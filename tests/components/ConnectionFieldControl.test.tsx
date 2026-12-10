@@ -4,8 +4,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { ConnectionFieldControl, ConnectionFieldGroupRow } from "@/components/ConnectionFieldControl";
-import type { ConnectionFormSpec } from "@/lib/db/connection-form";
-import type { ConnectionField } from "@/lib/db/connection-fields";
+import type { ConnectionFormSpec, DialogField } from "@/lib/db/connection-form";
 
 /**
  * The one renderer every connection field the dialog does not lay out itself is drawn by: each control kind a
@@ -26,8 +25,25 @@ function spec(extra: Partial<ConnectionFormSpec> = {}): ConnectionFormSpec {
   };
 }
 
-function draw(field: ConnectionField, value = "", config = spec(), extra: { credentialWarning?: string } = {}) {
-  const onChange = mock<(field: ConnectionField, value: string) => void>(() => {});
+/**
+ * The form of an engine that declares `name` for itself, granted public, drawn by `control` and saved by `save`, as
+ * RabbitMQ declares its AMQP port and Modbus its register map.
+ */
+function declaringSpec(
+  name: string,
+  control: NonNullable<ConnectionFormSpec["declaredFields"]>[string]["control"],
+  save: NonNullable<ConnectionFormSpec["declaredFields"]>[string]["save"],
+): ConnectionFormSpec {
+  return spec({
+    connectionFields: ["host", name],
+    fieldLabels: { [name]: name },
+    declaredFields: { [name]: { slot: "body", save, label: name, control } },
+    fieldClasses: { [name]: "public" },
+  });
+}
+
+function draw(field: DialogField, value = "", config = spec(), extra: { credentialWarning?: string } = {}) {
+  const onChange = mock<(field: DialogField, value: string) => void>(() => {});
   const view = render(
     <ConnectionFieldControl
       config={config}
@@ -86,29 +102,74 @@ describe("a text field", () => {
   });
 
   test("leaves spell check and autofill to the browser for a free field, and asks for digits for a numeric one", () => {
-    const free = draw("authSource").container.querySelector("input#authSource") as HTMLInputElement;
+    const freeSpec = declaringSpec("tenantNote", { kind: "text", typing: "free", monospace: true }, "nonEmpty");
+    const free = draw("tenantNote", "", freeSpec).container.querySelector("input#tenantNote") as HTMLInputElement;
     expect(free.hasAttribute("autocomplete")).toBe(false);
     expect(free.hasAttribute("spellcheck")).toBe(false);
     cleanup();
-    const unfilled = draw("apiKeyId").container.querySelector("input#apiKeyId") as HTMLInputElement;
+    const unfilledSpec = declaringSpec(
+      "tenantKeyId",
+      { kind: "text", typing: "unfilled", monospace: true },
+      "nonEmpty",
+    );
+    const unfilled = draw("tenantKeyId", "", unfilledSpec).container.querySelector(
+      "input#tenantKeyId",
+    ) as HTMLInputElement;
     expect(unfilled.getAttribute("autocomplete")).toBe("off");
     expect(unfilled.hasAttribute("spellcheck")).toBe(false);
     cleanup();
-    const numeric = draw("amqpPort").container.querySelector("input#amqpPort") as HTMLInputElement;
+    const numericSpec = declaringSpec(
+      "brokerPort",
+      { kind: "text", typing: "unchecked", monospace: true, numeric: true },
+      "typed",
+    );
+    const numeric = draw("brokerPort", "", numericSpec).container.querySelector("input#brokerPort") as HTMLInputElement;
     expect(numeric.getAttribute("inputmode")).toBe("numeric");
     expect(numeric.getAttribute("spellcheck")).toBe("false");
     expect(numeric.hasAttribute("autocapitalize")).toBe(false);
   });
 
   test("draws a compact field with no icon and no label association", () => {
-    const { container, onChange } = draw("serviceName", "svc");
+    // A field its engine declares behind Advanced, as Oracle declares its service name (#3309).
+    const config = spec({
+      connectionFields: ["host", "tenantService"],
+      fieldLabels: { tenantService: "Service Name" },
+      fieldPlaceholders: { tenantService: "ORCL or XEPDB1" },
+      declaredFields: {
+        tenantService: {
+          slot: "body",
+          save: "nonEmpty",
+          label: "Service Name",
+          placeholder: "",
+          control: { kind: "text", typing: "free", compact: true },
+        },
+      },
+      fieldClasses: { tenantService: "identity" },
+    });
+    const { container, onChange } = draw("tenantService", "svc", config);
     expect(container.querySelector("label")?.hasAttribute("for")).toBe(false);
     const box = container.querySelector("input") as HTMLInputElement;
     expect(box.id).toBe("");
     expect(box.placeholder).toBe("ORCL or XEPDB1");
     expect(box.className).toContain("h-9");
+    expect(box.hasAttribute("autocomplete")).toBe(false);
+    expect(box.className).not.toContain("font-mono");
     fireEvent.change(box, { target: { value: "orcl" } });
-    expect(onChange).toHaveBeenCalledWith("serviceName", "orcl");
+    expect(onChange).toHaveBeenCalledWith("tenantService", "orcl");
+  });
+
+  test("masks a compact field Studio stores as secret and draws it monospace where declared", () => {
+    // A secret drawn behind Advanced is masked there as it is in the open (#3309, the class of the m11-03 S2a blocker).
+    const config = declaringSpec(
+      "tenantSeal",
+      { kind: "text", typing: "secret", monospace: true, compact: true },
+      "nonEmpty",
+    );
+    const box = draw("tenantSeal", "", config).container.querySelector("input") as HTMLInputElement;
+    expect(box.type).toBe("password");
+    expect(box.getAttribute("autocomplete")).toBe("new-password");
+    expect(box.className).toContain("font-mono");
+    expect(box.className).toContain("h-9");
   });
 
   test("draws the dialog's note only while the engine declares no example of its own", () => {
@@ -135,7 +196,23 @@ describe("a select", () => {
   };
 
   test("offers None before the engine's choices where the descriptor says so", () => {
-    const { container, onChange } = draw("saslMechanism", "", spec({ fieldOptions: options }));
+    // A select an engine declares for itself that offers None, as Kafka's mechanism is.
+    const declared = spec({
+      connectionFields: ["host", "saslMechanism", "user", "password"],
+      fieldOptions: options,
+      fieldLabels: { saslMechanism: "SASL mechanism" },
+      declaredFields: {
+        saslMechanism: {
+          slot: "body",
+          save: "nonEmpty",
+          label: "SASL mechanism",
+          icon: "key",
+          control: { kind: "select", offerNone: true },
+        },
+      },
+      fieldClasses: { saslMechanism: "identity" },
+    });
+    const { container, onChange } = draw("saslMechanism", "", declared);
     const select = container.querySelector("select#saslMechanism") as HTMLSelectElement;
     expect(Array.from(select.options).map((option) => option.textContent)).toEqual(["None", "PLAIN"]);
     fireEvent.change(select, { target: { value: "plain" } });
@@ -143,42 +220,27 @@ describe("a select", () => {
   });
 
   test("offers only the engine's choices for a field that always holds one, and none where it declares none", () => {
-    const { container } = draw("authMethod", "pat", spec({ fieldOptions: options }));
+    // A sign-in select the engine declares for itself with no None choice, as Snowflake's package does (#3309).
+    const signIn = declaringSpec("authMethod", { kind: "select", offerNone: false }, "always");
+    const { container } = draw("authMethod", "pat", { ...signIn, fieldOptions: options });
     expect(Array.from((container.querySelector("select") as HTMLSelectElement).options).map((o) => o.value)).toEqual([
       "pat",
     ]);
     cleanup();
-    const bare = draw("authMethod", "", spec()).container.querySelector("select") as HTMLSelectElement;
+    const bare = draw("authMethod", "", signIn).container.querySelector("select") as HTMLSelectElement;
     expect(bare.options.length).toBe(0);
-  });
-});
-
-describe("a toggle", () => {
-  test("presses the choice the provider makes for an empty value, and reports a pressed one", () => {
-    const { container, onChange } = draw("securityMode", "");
-    const fieldset = container.querySelector("fieldset#securityMode") as HTMLFieldSetElement;
-    expect(fieldset.getAttribute("aria-label")).toBe("Security mode");
-    const pressed = Array.from(fieldset.querySelectorAll("button")).map((b) => b.getAttribute("aria-pressed"));
-    expect(pressed).toEqual(["false", "false", "true"]);
-    fireEvent.click(screen.getByText("Sign"));
-    expect(onChange).toHaveBeenCalledWith("securityMode", "Sign");
-  });
-
-  test("presses the stored choice", () => {
-    const { container } = draw("securityMode", "None");
-    const pressed = Array.from(container.querySelectorAll("button")).map((b) => b.getAttribute("aria-pressed"));
-    expect(pressed).toEqual(["true", "false", "false"]);
   });
 });
 
 describe("a text area", () => {
   test("draws a verbatim multi-line box of the declared height", () => {
-    const { container, onChange } = draw("registerMap", "{}");
-    const area = container.querySelector("textarea#registerMap") as HTMLTextAreaElement;
+    const areaSpec = declaringSpec("pointMap", { kind: "textarea", rows: 6 }, "nonEmpty");
+    const { container, onChange } = draw("pointMap", "{}", areaSpec);
+    const area = container.querySelector("textarea#pointMap") as HTMLTextAreaElement;
     expect(area.getAttribute("rows")).toBe("6");
     expect(area.getAttribute("spellcheck")).toBe("false");
     fireEvent.change(area, { target: { value: "[]" } });
-    expect(onChange).toHaveBeenCalledWith("registerMap", "[]");
+    expect(onChange).toHaveBeenCalledWith("pointMap", "[]");
   });
 });
 
@@ -202,30 +264,22 @@ describe("a private key", () => {
 });
 
 describe("a row of fields", () => {
-  test("draws its fields side by side, a lone one across the row, and the group's note", () => {
+  test("draws its fields side by side and a lone one across the row", () => {
     const onChange = mock(() => {});
     const { container } = render(
       <ConnectionFieldGroupRow
         config={spec()}
-        group="apiKey"
-        fields={["apiKeyId", "apiKeySecret"]}
-        values={{ apiKeyId: "", apiKeySecret: "" }}
+        fields={["user", "password"]}
+        values={{ user: "", password: "" }}
         onChange={onChange}
       />,
     );
     const row = container.firstElementChild as HTMLElement;
     expect(row.className).toBe("grid grid-cols-1 md:grid-cols-2 gap-4");
-    expect(row.children.length).toBe(3);
-    expect(screen.getByText(/Kibana shows this pair/)).not.toBeNull();
+    expect(row.children.length).toBe(2);
     cleanup();
     const lone = render(
-      <ConnectionFieldGroupRow
-        config={spec()}
-        group="login"
-        fields={["password"]}
-        values={{ password: "" }}
-        onChange={onChange}
-      />,
+      <ConnectionFieldGroupRow config={spec()} fields={["password"]} values={{ password: "" }} onChange={onChange} />,
     ).container.firstElementChild as HTMLElement;
     expect(lone.children.length).toBe(1);
     expect((lone.firstElementChild as HTMLElement).className).toBe("space-y-2 md:col-span-2");
@@ -233,7 +287,7 @@ describe("a row of fields", () => {
 
   test("draws an always-drawn row with none of its fields as an empty row", () => {
     const { container } = render(
-      <ConnectionFieldGroupRow config={spec()} group="login" fields={[]} values={{}} onChange={() => {}} />,
+      <ConnectionFieldGroupRow config={spec()} fields={[]} values={{}} onChange={() => {}} />,
     );
     expect((container.firstElementChild as HTMLElement).children.length).toBe(0);
   });

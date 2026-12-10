@@ -13,6 +13,7 @@
       "*.mts",
       "*.mjs",
       "vscode-extension/**",
+      "!src/lib/yaml/yaml-entry.generated.mjs",
       "!vscode-extension/dist",
       "!vscode-extension/out",
       "!vscode-extension/dist-vsix",

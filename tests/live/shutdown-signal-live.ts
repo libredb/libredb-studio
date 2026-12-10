@@ -6,11 +6,13 @@
  * installs its own SIGTERM and SIGINT listener unless `NEXT_MANUAL_SIG_HANDLE` is set, `register()` runs in Next.js's
  * own start-up, and the exit code is what a platform sees (docs/DISTRIBUTION.md#stopping-the-server).
  *
- * Each case starts its own server with `node server.js` from `LIBREDB_LIVE_STANDALONE_DIR`, a directory holding
- * `server.js`: a local `.next/standalone` after `DOCKER_BUILD=true bun run build`, or the CI payload tarball extracted
- * with `--strip-components=1`. The server gets an explicit environment, with only PATH and HOME taken from the caller,
- * so a developer's `.env` keys or `SEED_CONFIG_PATH` never reach it: its own free port and data directory, SQLite
- * storage, both samples off, and a JWT secret and passwords generated at run time. The case waits for a 200 from
+ * Each case starts its own server with `node server.js` from `LIBREDB_LIVE_STANDALONE_DIR`, a payload directory holding
+ * `server.js` and its bundled providers directory `providers/`: the CI payload tarball extracted with
+ * `--strip-components=1`, or a local payload from scripts/build-standalone-payload.sh. The server gets an explicit
+ * environment, with only PATH and HOME taken from the caller, so a developer's `.env` keys or `SEED_CONFIG_PATH` never
+ * reach it: its own free port and data directory, SQLite storage, both samples off, a JWT secret and passwords
+ * generated at run time, and `LIBREDB_BUNDLED_PROVIDERS_DIR` set to the payload's `providers/`, as every launcher sets
+ * it, since Studio refuses to boot with no providers directory set. The case waits for a 200 from
  * `GET /health`, which proves `register()` has run and loads no provider factory, then sends one more, so the
  * request drain has seen the server, sends the signal to the server's PID, waits at most 30 s for it to exit (killing
  * it and failing past that), and removes the data directory.
@@ -25,7 +27,9 @@
  * in Docker (`docker run --memory 2g` on a loopback port Docker picks, removed at the end; the name's prefix is
  * `LIBREDB_LIVE_PG_CONTAINER_PREFIX` when set), build a governance source in a throwaway database with
  * tests/helpers/governance/fixture-ddl.ts, seal one governed PostgreSQL connection to a key drawn at run time, and
- * sign a session cookie with Studio's own `signJWT`. So they need Docker, and fail by name without it.
+ * sign a session cookie with Studio's own `signJWT`. So they need Docker, and fail by name without it. Their server
+ * serves PostgreSQL from the PostgreSQL provider package in the payload's bundled providers directory, with
+ * `GOVERNANCE_ALLOWED_ENGINES=postgres`.
  *
  * It prints one line per case, `ok   <case>` or `FAIL <case>` with the reason and the server's output, and exits
  * non-zero when any case failed. Output written at exit reaches a pipe on Linux synchronously, which the cases that
@@ -34,7 +38,7 @@
  * It is NOT in `bun run test`: the runner excludes `tests/live/` by name (`EXCLUDED` in `tests/runner/discover.ts`).
  * CI runs it in the "Shutdown Signal Live Check" job of .github/workflows/ci.yml, against the engine smoke payload.
  *
- *   LIBREDB_LIVE_STANDALONE_DIR="$PWD/.next/standalone" bun tests/live/shutdown-signal-live.ts
+ *   LIBREDB_LIVE_STANDALONE_DIR=/path/to/extracted/payload bun tests/live/shutdown-signal-live.ts
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -55,11 +59,13 @@ import { installNextHeadersMock } from "../helpers/next-cookie-jar";
 installNextHeadersMock();
 const { signJWT } = await import("../../src/lib/auth");
 
-/** The directory holding the standalone server.js, from `LIBREDB_LIVE_STANDALONE_DIR`. */
+/** The payload directory holding the standalone server.js and its bundled providers, from `LIBREDB_LIVE_STANDALONE_DIR`. */
 function standaloneDir(): string {
   const dir = process.env.LIBREDB_LIVE_STANDALONE_DIR;
-  if (!dir || !existsSync(path.join(dir, "server.js"))) {
-    throw new Error("LIBREDB_LIVE_STANDALONE_DIR must name a directory holding the standalone server.js");
+  if (!dir || !existsSync(path.join(dir, "server.js")) || !existsSync(path.join(dir, "providers"))) {
+    throw new Error(
+      "LIBREDB_LIVE_STANDALONE_DIR must name a payload directory holding the standalone server.js and its bundled providers directory providers/",
+    );
   }
   return dir;
 }
@@ -139,6 +145,7 @@ async function startServer(extra: Extra): Promise<Server> {
     JWT_SECRET: randomBytes(32).toString("hex"),
     ADMIN_PASSWORD: randomUUID(),
     USER_PASSWORD: randomUUID(),
+    LIBREDB_BUNDLED_PROVIDERS_DIR: path.join(STANDALONE_DIR, "providers"),
     ...extra,
   };
   for (const [name, value] of Object.entries(env)) if (value === undefined) delete env[name];
@@ -478,7 +485,7 @@ async function startGovernance(): Promise<Governance> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 60 && !ready; attempt += 1) {
     try {
-      // Over TCP, where only the real server listens (see tests/live/postgres-read-only-live.ts).
+      // Over TCP, where only the real server listens (see packages/provider-postgres/tests/live/postgres-read-only-live.ts).
       docker(["exec", PG_CONTAINER, "pg_isready", "-q", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres"]);
       ready = true;
     } catch (error) {
@@ -561,6 +568,9 @@ async function startGovernance(): Promise<Governance> {
       GOVERNANCE_SOURCE: "postgres",
       GOVERNANCE_POSTGRES_URL: `postgresql://libredb_studio:${studio}@127.0.0.1:${pgPort}/${database}?sslmode=disable`,
       GOVERNANCE_PRIVATE_KEYS_FILE: keyringFileOf(key),
+      // PostgreSQL is served by its provider package from the bundled providers directory every case's server is given;
+      // a governed row is admitted only for an engine an admitted package serves and GOVERNANCE_ALLOWED_ENGINES names.
+      GOVERNANCE_ALLOWED_ENGINES: "postgres",
     },
   };
 }

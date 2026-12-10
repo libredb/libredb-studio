@@ -1,12 +1,12 @@
 /**
  * Refuse a database path that exists and is not a regular file, for the embedded engines.
  *
- * SQLite, DuckDB and LibreDB open the file a person typed, on the server itself. Opening a FIFO for
- * reading waits for a writer that never comes, and these opens are synchronous: DuckDB's header read
- * and SQLite's read-only open of a FIFO never returned (measured on bun 1.4.2). In the server's own
- * process that blocks the event loop, so one Test Connection hung the whole server; in SQLite's worker
- * process it left the request unanswered for good. Other kinds answered wrongly instead: SQLite
- * reported a connection to /dev/null and /dev/zero, and LibreDB to a FIFO.
+ * The embedded engines open the file a person typed, on the server itself. Opening a FIFO for
+ * reading waits for a writer that never comes, and these opens are synchronous: one engine's header read
+ * and another's read-only open of a FIFO never returned (measured on bun 1.4.2). In the server's own
+ * process that blocks the event loop, so one Test Connection hung the whole server; in an engine's worker
+ * process it left the request unanswered for good. Other kinds answered wrongly instead: one engine
+ * reported a connection to /dev/null and /dev/zero, and another to a FIFO.
  *
  * So this asks `stat`, which never opens the path and follows a symlink to its target, before anything
  * opens or reads it. A regular file passes, a symlink to one too, and a missing path passes so the
@@ -15,7 +15,7 @@
  * engine: each provider raises the refusal as its own open failure.
  *
  * The engines also open the files they keep beside the database by name, and a FIFO at one of those
- * hung the server the same way: LibreDB's `.lock`, SQLite's `-journal` and DuckDB's `.wal` (measured on
+ * hung the server the same way: a `.lock`, a `-journal` and a `.wal` file (measured on
  * bun 1.4.2 and Node v24.14.0). So each provider passes its sidecar suffixes too
  * (`assertRegularFilesOrMissing`).
  *

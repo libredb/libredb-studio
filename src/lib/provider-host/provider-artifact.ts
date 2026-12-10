@@ -1,6 +1,6 @@
 /**
- * What a provider package's artifact is, as Studio reads it from the providers directory (docs/providers/CONTRACT.md,
- * clauses C-91 to C-94): where its directory is, which files it holds, their digest, and the identity its package.json
+ * What a provider package's artifact is, as Studio reads it from the providers directory:
+ * where its directory is, which files it holds, their digest, and the identity its package.json
  * and manifest give. The lock reader (`./providers-lock`) and the lock command (`scripts/providers-lock.ts`) both use
  * these functions, so the digest a lock pins is computed exactly as the read that checks it computes it. Nothing here
  * knows the lock, and nothing here imports or runs a package's code.

@@ -1,7 +1,7 @@
 /**
- * Pure derivations over an engine's object model (docs/providers/CONTRACT.md, clause M-89), in either of the two forms
+ * Pure derivations over an engine's object model, in either of the two forms
  * it is stated in: the engine declaration's `objects` member, which a provider package's session states and which
- * writes every member out with `null` where the engine has none, and a legacy provider's `ProviderCapabilities`, which
+ * writes every member out with `null` where the engine has none, and `ProviderCapabilities`, which
  * leaves such a member absent. `ObjectModelView` is the one type both satisfy, and every reader here reads `null` and
  * absent alike.
  *
@@ -12,7 +12,6 @@
 import { QueryError } from "@/lib/db/errors";
 import type {
   ContainerLevelSpec,
-  DatabaseType,
   KindCount,
   ObjectKindSpec,
   ObjectSourcePart,
@@ -21,7 +20,7 @@ import type {
 import type { IndexSchema } from "@/lib/types";
 
 /**
- * One object kind as an engine's object model states it: an `ObjectKindSpec` of a legacy provider's capabilities, or
+ * One object kind as an engine's object model states it: an `ObjectKindSpec` of `ProviderCapabilities`, or
  * an `ObjectKind` of an engine declaration, which writes `null` where the spec leaves a member out. Every member but
  * the kind's identity is optional, and each reader here reads `null` and absent alike.
  */
@@ -53,7 +52,7 @@ export interface RowActionView {
 
 /**
  * The members of an engine's object model the readers here take, as both forms state them: a session's `objectModel`
- * (the SDK's `ObjectModel`) and a legacy provider's `ProviderCapabilities` each satisfy it. Generic over the kind and
+ * (the SDK's `ObjectModel`) and `ProviderCapabilities` each satisfy it. Generic over the kind and
  * the row action, so a reader that answers a kind or an action answers the caller's own type.
  */
 export interface ObjectModelView<K extends ObjectKindView = ObjectKindView, A extends RowActionView = RowActionView> {
@@ -64,7 +63,7 @@ export interface ObjectModelView<K extends ObjectKindView = ObjectKindView, A ex
   readonly containersNameKinds?: boolean;
 }
 
-/** Whether a member of the model is stated: neither absent, as a legacy provider leaves it, nor `null`, as a declaration writes it. */
+/** Whether a member of the model is stated: neither absent, as capabilities leave it, nor `null`, as a declaration writes it. */
 function stated<T>(value: T | null | undefined): value is T {
   return value !== undefined && value !== null;
 }
@@ -152,8 +151,7 @@ export function kindsForContainer<K extends ObjectKindView>(
  *
  * The one reader of the field. An embedded host's declaration is not type-checked at run time and the
  * tree reads the group inside its render, so `group: null`, or a group without a string `id` and a
- * string `label`, is read as no group, the way `registeredDialect` reads a host's dialect, rather than
- * thrown on.
+ * string `label`, is read as no group rather than thrown on.
  */
 export function kindGroup(spec: ObjectKindView): { readonly id: string; readonly label: string } | undefined {
   const group: unknown = spec.group;
@@ -216,10 +214,11 @@ export function activationRowActionForKind<A extends RowActionView>(
  * (#1089 3.4, 4.6).
  *
  * It is what the Keys panel's activation reads to open a key's Source tab instead of running a
- * generated read; Redis declares no such kind and keeps its generated read. It answers the FIRST
- * such kind, and on a declaration the census admits that is the only one:
- * `tests/isolated/object-source-declarations.test.ts` refuses a second, one without `hasSource` and
- * one on capabilities without `keyScan`.
+ * generated read; a key-value engine that declares no such kind keeps its generated read. It answers the FIRST
+ * such kind, and on a declaration admission takes that is the only one: the SDK's manifest validation refuses a
+ * package's key-browser kind named as its walk's root kind, and the legacy fleet's source census refused a second, one
+ * without `hasSource` and one on capabilities without `keyScan`, until LibreDB, the last legacy engine, moved into its
+ * provider package (#3182).
  */
 export function keyBrowserKind<K extends ObjectKindView>(model: ObjectModelView<K>): K | undefined {
   return declaredKinds(model).find((kind) => kind.enumeratedBy === "key-browser");
@@ -231,12 +230,12 @@ export function keyBrowserKind<K extends ObjectKindView>(model: ObjectModelView<
  */
 export type ObjectPathShapeEngine = {
   /** The engine code the thrown `QueryError` is stamped with. */
-  code: DatabaseType;
-  /** The message's opening subject, article included: "A PostgreSQL", "An Oracle". */
+  code: string;
+  /** The message's opening subject, article included: the engine's display name after "A" or "An". */
   label: string;
   /**
-   * Whether a kind that declares `attachedTo` also admits the bare shape. MySQL and
-   * Oracle answer yes; every other engine requires the attached segment.
+   * Whether a kind that declares `attachedTo` also admits the bare shape. Two shipped
+   * engines answer yes; every other engine requires the attached segment.
    */
   attachedSegment: "required" | "optional";
 };
@@ -244,8 +243,7 @@ export type ObjectPathShapeEngine = {
 /**
  * The container levels this engine declares, sliced to the depth `containerDepth()`
  * reports. The same derivation every provider kept locally; hoisted with the assert so
- * the depth rule and the level list cannot be taken by two different rules. Exported for
- * `jsonCommandAddress`, which reads a MongoDB statement's database the same way.
+ * the depth rule and the level list cannot be taken by two different rules.
  */
 export function declaredLevels(model: ObjectModelView): readonly ContainerLevelSpec[] {
   return (model.containerLevels ?? []).slice(0, containerDepth(model));
@@ -266,10 +264,9 @@ export function catalogOfPath(capabilities: ProviderCapabilities, path: readonly
  * Refuses a path no shape of this kind admits, naming every shape it does admit.
  *
  * Hoisted from nine provider-local copies (#978) that had drifted apart in more than the
- * signature. MySQL and Oracle read an attached kind by EITHER address, so they name both
- * shapes in the error and carry `attachedSegment: "optional"`; PostgreSQL, SQLite,
- * libSQL and Cassandra require the attached segment; ClickHouse, Redis and MongoDB
- * declare no attached kind, so the policy never fires for them. The engine descriptor
+ * signature. Two engines read an attached kind by EITHER address, so they name both
+ * shapes in the error and carry `attachedSegment: "optional"`; four require the attached
+ * segment; three declare no attached kind, so the policy never fires for them. The engine descriptor
  * keeps those behaviours exactly as they were, because a hoist that quietly picked one
  * would change what a bare-shaped path means on four engines.
  *
@@ -317,7 +314,7 @@ export function assertObjectPathShape(
  * SPEAKS: its opening words, and which field of a level spells a shape.
  *
  * A rule that only one engine's reads need stays in that engine's file, next to the reads it
- * protects, the way PostgreSQL's `containerSchema` refuses a declaration that names no `schema`
+ * protects, the way one package's `containerSchema` refuses a declaration that names no `schema`
  * level (#1092). A field here that only one engine would set is a sign that its rule belongs in
  * that engine.
  *
@@ -327,13 +324,13 @@ export function assertObjectPathShape(
  */
 export type ContainerPathShapeEngine = {
   /** The engine code the thrown `QueryError` is stamped with. */
-  code: DatabaseType;
-  /** The message's opening subject, article included: "A MySQL", "An Oracle". */
+  code: string;
+  /** The message's opening subject, article included: the engine's display name after "A" or "An". */
   label: string;
   /**
    * Which field of a declared level spells the shape. `label` is the engine's own word for
-   * a person reading a refusal, which is what most engines print; `id` is what Trino and
-   * PostgreSQL print, because a declaration whose label is prose would otherwise describe
+   * a person reading a refusal, which is what most engines print; `id` is what two shipped
+   * engines print, because a declaration whose label is prose would otherwise describe
    * a shape no read accepts, since every read binds its segment by `id`. On both engines'
    * own declarations the two are the same word, so only a varied declaration shows it.
    * The HTTP route's refusal always spells by `label`, because it binds nothing (#1147).
@@ -380,8 +377,8 @@ export function acceptedContainerShapes(model: ObjectModelView): readonly (reado
  * The empty wording follows from the shapes, which is to say from the declared policy: over no
  * level, `exact` accepts the empty path alone and prints `empty`, and `prefixes` accepts nothing
  * and prints `nothing: this declaration carries no container level`. An empty join would read as a
- * formatting bug rather than as the fact it is, which is how SQL Server's copy came to print
- * `A SQL Server container path is , received [...]` (#1065).
+ * formatting bug rather than as the fact it is, which is how one engine's copy came to print
+ * `A <engine> container path is , received [...]` (#1065).
  */
 export function renderContainerShapes(
   shapes: readonly (readonly ContainerLevelSpec[])[],
@@ -429,10 +426,9 @@ export function assertContainerPathShape(
  * Deliberately NOT conjoined with any engine-wide flag, and the name says `kind` so a caller
  * cannot mistake the scope. The engine-wide `supportsInlineRowEdit` gates the results grid's
  * inline row editor (`canEditRows` in `src/components/Studio.tsx`), and folding it in here
- * would answer false for three engines that do take row writes: MongoDB, Couchbase and
- * Cassandra all declare `supportsInlineRowEdit: false` in `getCapabilities()`
- * (`src/lib/db/providers/document/mongodb/index.ts`,
- * `src/lib/db/providers/document/couchbase/index.ts` and `src/lib/db/providers/sql/cassandra/index.ts`),
+ * would answer false for three engines that do take row writes: all three answer `supportsInlineRowEdit` false
+ * from their provider packages: two manifests state no SQL writing forms, and the third states its inline row edit
+ * not offered,
  * and #789 declares a kind that accepts a row write on
  * each of the three, so a conjunction would silently drop all three out of the import
  * target list.
@@ -471,7 +467,7 @@ export function offersTestDataGeneration(capabilities: ProviderCapabilities, id:
  * these kinds when it asks the inventory route for objects, which is both a correctness fact
  * and a cost one: the flat readings hold relations and nothing else, so every routine,
  * trigger and event in a full answer is an object the join can never match and can only
- * CONTEST - measured on MySQL 26.7.0, where a table, a procedure and an event called `foo`
+ * CONTEST - measured on one shipped engine, where a table, a procedure and an event called `foo`
  * carry the identical address and the table therefore came back with no kind at all - and
  * asking for three kinds instead of seven is three listings per container instead of seven.
  * `tests/helpers/object-surface-conformance.ts` reads it to perform that same join, so the
@@ -482,7 +478,7 @@ export function offersTestDataGeneration(capabilities: ProviderCapabilities, id:
  *
  * A KIND THE KEYS PANEL ENUMERATES IS NOT ONE OF THESE, for the same reason it is not in
  * `enumerableKinds`: every reader of this function LISTS what it names, and that kind is listed by
- * the Keys panel alone. Measured in a browser on OPC UA, where it was not excluded: connecting
+ * the Keys panel alone. Measured in a browser on an industrial engine, where it was not excluded: connecting
  * asked the inventory route for the `node` kind, the provider refused it by design ("nodes are
  * listed in the Keys panel, one level at a time"), and the reader's first screen after connecting
  * carried a red "Schema Error" toast quoting that sentence - a refusal drawn as a failure, on
@@ -490,8 +486,8 @@ export function offersTestDataGeneration(capabilities: ProviderCapabilities, id:
  * kind: "nothing declared a kind whose rows this list renders, so there is nothing to ask for and
  * nothing to show. It is not reported as an error, because no reading failed."
  *
- * ONE ENGINE'S ANSWER CHANGES, measured over all 33 shipped declarations: `opcua`, from `["node"]`
- * to `[]`. MQTT's own kind declares `role: "config"` rather than `"relation"`, so it was never
+ * ONE ENGINE'S ANSWER CHANGES, measured over all 33 shipped declarations: that industrial engine's, from
+ * `["node"]` to `[]`. A message engine's own kind declares `role: "config"` rather than `"relation"`, so it was never
  * among these and answers `[]` either way - what the two engines share is `enumerableKinds`, which
  * is the rule the sidebar and the tree read.
  */
@@ -515,7 +511,7 @@ export function relationKindIds(model: ObjectModelView): readonly string[] {
  * TypeScript 6.0.3.
  *
  * The arm is read by its member's value, never by the member's presence: a member of another arm present with no
- * value reads as absent (docs/providers/CONTRACT.md, clause C-62), so `{ count: 5, unavailable: undefined }`, which
+ * value reads as absent, so `{ count: 5, unavailable: undefined }`, which
  * the tree answer check admits, is a count. The `in` only narrows the type for the value's reading.
  */
 export function isCountUnavailable(count: KindCount): count is { readonly unavailable: string } {
@@ -564,7 +560,7 @@ export function isCountSampled(count: KindCount): count is { readonly count: num
  * Absent and undeclared both read as false, and the name says the scope, for the reason
  * `kindAcceptsRowWrites` gives. The agent's grounding walk is the one reader: for such a kind whose
  * count answered `{ unavailable }` it sends no listing, which would only meet the same refusal and
- * end the whole capture, and carries the sentence as `AgentInventoryKind.unavailable` instead. A kind
+ * cost a failed read, and carries the sentence as `AgentInventoryKind.unavailable` instead. A kind
  * that declares nothing is walked exactly as before, a refused count and all.
  */
 export function kindCountIsListing(model: ObjectModelView, id: string): boolean {
@@ -597,7 +593,7 @@ export function kindNamesWithheld(kind: ObjectKindView | undefined): boolean {
  * per call, and it is here rather than in each provider because fourteen copies of a
  * sentence is how the three phrasings happened.
  *
- * A provider that applies a SECOND bound of its own - redis and libredb walk a bounded
+ * A provider that applies a SECOND bound of its own - a provider that walks a bounded
  * keyspace - names that one in its own words and joins the two, because they are two
  * different bounds rather than two phrasings of one. The shared conformance guard asks
  * only that a caller-bounded batch's reason CONTAIN this sentence, never that it equal
@@ -655,7 +651,7 @@ export function kindAcceptsSourceEdits(model: ObjectModelView, id: string): bool
  *
  * A part's form is read by its member's VALUE, as `isCountUnavailable` reads a count's: a part
  * holding `unavailable` as an own `undefined` is not a refusal, as the SDK's `checkSourceAnswer`
- * reads it and `boundSourceAnswer` rebuilds it (docs/providers/CONTRACT.md, clause C-115). The
+ * reads it and `boundSourceAnswer` rebuilds it. The
  * `in` only narrows the type.
  */
 export function isSourcePartUnavailable(part: ObjectSourcePart): part is {
@@ -690,8 +686,7 @@ export function isSourcePartStatement(
  *
  * Hoisted in the same spirit as the provider SDK's `applySourceBound` and for the same measured reason
  * standing ruling 5h gives for `comparePaths`: this preamble was written NINE times, verbatim,
- * across `sqlite`, `libsql`, `clickhouse`, `cassandra`, `trino`, `postgres`, `mssql`, `mysql`
- * and `duckdb`, and SonarCloud's duplication report on PR #820 named one of its copies as a
+ * across nine SQL providers, and SonarCloud's duplication report on PR #820 named one of its copies as a
  * block repeating across five providers at once. The only thing that ever differed between the
  * nine was the engine's display name and its type id, so both are arguments.
  *
@@ -718,7 +713,7 @@ export function isSourcePartStatement(
 export function requireSourceKind<K extends ObjectKindView>(
   model: ObjectModelView<K>,
   kind: string,
-  engine: { readonly displayName: string; readonly type: DatabaseType },
+  engine: { readonly displayName: string; readonly type: string },
 ): K & { readonly sourceLanguage: string } {
   const spec = findKind(model, kind);
   if (spec === undefined) {
@@ -753,12 +748,13 @@ export function requireSourceKind<K extends ObjectKindView>(
  *
  * THE ENGINE IS ONE ARGUMENT rather than two adjacent strings, for `requireSourceKind`'s measured
  * reason: both are strings, a positional pair of them can be swapped silently, and an object at
- * the call site names each one.
+ * the call site names each one. `engine.type` names the refusal's provider, where it is defined; both callers, the
+ * edit routes, pass undefined, since they ask a provider package's engine of the opened session's model.
  */
 export function requireEditableKind<K extends ObjectKindView>(
   model: ObjectModelView<K>,
   kind: string,
-  engine: { readonly displayName: string; readonly type: DatabaseType },
+  engine: { readonly displayName: string; readonly type: string | undefined },
 ): K & { readonly sourceLanguage: string } {
   const spec = findKind(model, kind);
   if (spec === undefined) {

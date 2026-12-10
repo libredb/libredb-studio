@@ -2,12 +2,13 @@
 
 import { useState, useCallback, useMemo } from "react";
 import type { DatabaseConnection } from "@/lib/types";
+import type { ObjectRequestInput, SqlWritingAnswer, SqlWritingInput } from "@/lib/db/types";
 import { schemaContextOf, type DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import type { ObjectSource } from "@/components/object-tree";
 import type { ObjectSourceApplier, ObjectSourceReader } from "@/components/object-source";
 import { EDIT_PLAN_EXECUTABLE_LIMIT } from "@/lib/db/object-edit";
-import { SOURCE_CHARACTER_LIMIT } from "@libredb/provider-sdk/calls";
+import { checkFunctionAnswer, SOURCE_CHARACTER_LIMIT } from "@libredb/provider-sdk/calls";
 import { useReadGeneration } from "@/hooks/use-read-generation";
 import { defaultConnection, unavailableConnectionNotice, type UnavailableNotice } from "@/lib/connection-availability";
 import { engineRefusal } from "@/lib/catalog/client-catalog";
@@ -22,8 +23,8 @@ import type { WorkspaceConnection, WorkspaceObjectReader } from "@/workspace/typ
  * over `src/app/api/db/objects/edit-plan/route.ts` and `.../edit-apply/route.ts` finds exactly three
  * bounds and all three are inbound, the body bytes (`EDIT_BODY_BYTE_LIMIT`), the submitted text
  * (`EDIT_CHARACTER_LIMIT`) and the plan's executable length (`EDIT_PLAN_EXECUTABLE_LIMIT`). Nothing
- * there bounds what they ANSWER: `libraryFact` in `src/lib/db/providers/keyvalue/redis.ts` builds
- * `observed` straight from `FUNCTION LIST`, and a refusal sentence is whatever the engine said. So
+ * there bounds what they ANSWER: a provider's catalog read builds a consequence's `observed`, and a
+ * refusal sentence is whatever the engine said. So
  * the hazard is on BOTH shells and only its author differs: there a provider's catalog read, here a
  * plain JavaScript object an adopter constructed.
  *
@@ -72,6 +73,31 @@ const UNREADABLE_BUILD_ANSWER =
  */
 const UNREADABLE_APPLY_ANSWER =
   "The apply was sent and the host answered with more text than LibreDB can read, so LibreDB cannot say whether this change landed. Re-read this definition before trying again.";
+
+/** OURS: the host answered a request that is not of the request form, so nothing is opened and nothing quoted. */
+const UNREADABLE_REQUEST_ANSWER = "This host answered no request this workspace can open for this object.";
+
+/** OURS: the host's request writer rejected with no `Error` sentence of its own to draw. */
+const REQUEST_WRITER_FAILED = "This host's request writer failed without a sentence.";
+
+/** OURS: the host answered SQL of neither form a `SqlWritingAnswer` takes, so nothing is written and nothing quoted. */
+const UNREADABLE_SQL_ANSWER = "This host answered no SQL this workspace can read.";
+
+/** OURS: the host's SQL writer rejected with no `Error` sentence of its own to draw. */
+const SQL_WRITER_FAILED = "This host's SQL writer failed without a sentence.";
+
+/**
+ * Asks the host for the SQL Studio's server writes with a provider package engine's own functions: what its
+ * `writeEngineSql` answered for `connection` and `input`. Always rejects with an `Error` whose message is a sentence the
+ * user reads.
+ */
+type EngineSqlWriter = (connection: DatabaseConnection, input: SqlWritingInput) => Promise<SqlWritingAnswer>;
+
+/**
+ * Asks the host for the request of a provider package engine's object: the text its `writeObjectRequest` answered for
+ * `connection` and `input`. Always rejects with an `Error` whose message is a sentence the user reads.
+ */
+type ObjectRequestWriter = (connection: DatabaseConnection, input: ObjectRequestInput) => Promise<string>;
 
 /**
  * The host's answer, COPIED as it is counted, and the copy is what everything downstream reads.
@@ -526,6 +552,94 @@ export function useConnectionAdapter({
   }, [onObjectsFetch]);
 
   /**
+   * The REQUEST seam, built beside `sourceReader` and for its reasons: what the shell asks for the text of a tree
+   * click, of Generate Query or of a row action on an engine whose provider package writes its own requests
+   * (`WorkspaceObjectReader`'s `writeObjectRequest`).
+   *
+   * `undefined` when the host declared no `writeObjectRequest`, which is B76's answer: the shell then offers no such
+   * request and says why, rather than asking a method that is not there.
+   *
+   * BOUND: the method is called with `.call(onObjectsFetch, ...)`, so a host class whose method reaches `this` is
+   * answered as it would be called on the object. `async` IS LOAD-BEARING, as it is on `sourceReader`: a method that
+   * throws before returning becomes a rejection, and one that returns no promise answers a value the check below
+   * refuses. The host is handed a frozen input whose path is a frozen copy and whose columns are frozen records of each
+   * column's name and type alone, so it cannot write into the shell's own and reads no other member of a column row,
+   * with `namesKey: true` where the path names one key and no such member otherwise, and the object's readable pieces as
+   * a frozen list of frozen copies where the input states them and no such member otherwise. A row action's input is
+   * handed as a frozen record of its form, a frozen copy of its path, its action and its kind alone.
+   *
+   * The answer is held to the request form with the SDK's own check, the one the server holds a package's answer to
+   * (`checkFunctionAnswer` at a request slot), whatever backend the host has; a decline (null) is not a text either.
+   * Anything else rejects with `UNREADABLE_REQUEST_ANSWER`, quoting nothing. A rejection is the host's own `Error`
+   * where it carries a sentence, else `REQUEST_WRITER_FAILED`, so the shell always has a sentence to draw.
+   */
+  const requestWriter = useMemo<ObjectRequestWriter | undefined>(() => {
+    const write = onObjectsFetch.writeObjectRequest;
+    if (write === undefined) return undefined;
+    return async (connection, input) => {
+      const handed: ObjectRequestInput =
+        input.form === "rowAction"
+          ? Object.freeze({
+              form: input.form,
+              path: Object.freeze([...input.path]),
+              action: input.action,
+              kind: input.kind,
+            })
+          : Object.freeze({
+              form: input.form,
+              path: Object.freeze([...input.path]),
+              columns: Object.freeze(input.columns.map(({ name, type }) => Object.freeze({ name, type }))),
+              ...(input.namesKey === true ? { namesKey: true as const } : {}),
+              ...(input.readRanges === undefined
+                ? {}
+                : { readRanges: Object.freeze(input.readRanges.map((piece) => Object.freeze({ ...piece }))) }),
+            });
+      let answer: unknown;
+      try {
+        answer = await write.call(onObjectsFetch, connection.id, handed);
+      } catch (error) {
+        throw error instanceof Error && error.message !== "" ? error : new Error(REQUEST_WRITER_FAILED);
+      }
+      const check = checkFunctionAnswer("/editor/dialect/requestFunctions/table", answer, []);
+      if (check.kind === "refused" || check.answer === null) throw new Error(UNREADABLE_REQUEST_ANSWER);
+      return check.answer;
+    };
+  }, [onObjectsFetch]);
+
+  /**
+   * The SQL WRITING seam, built beside `requestWriter` and for its reasons: what the shell asks for the SQL Studio's
+   * server writes with a provider package engine's own SQL writing functions (`WorkspaceObjectReader`'s
+   * `writeEngineSql`), an export's chunks among them.
+   *
+   * `undefined` when the host declared no `writeEngineSql`, which is B76's answer: the shell then refuses those forms
+   * with its own sentence and writes nothing (src/lib/export/sql-export-chunks.ts).
+   *
+   * BOUND, and `async`, for `requestWriter`'s reasons. The answer is copied as its form: a text, or values and binds,
+   * each a list of texts; anything else rejects with `UNREADABLE_SQL_ANSWER`, quoting nothing. A rejection is the host's
+   * own `Error` where it carries a sentence, else `SQL_WRITER_FAILED`.
+   */
+  const sqlWriter = useMemo<EngineSqlWriter | undefined>(() => {
+    const write = onObjectsFetch.writeEngineSql;
+    if (write === undefined) return undefined;
+    return async (connection, input) => {
+      let answer: unknown;
+      try {
+        answer = await write.call(onObjectsFetch, connection.id, input);
+      } catch (error) {
+        throw error instanceof Error && error.message !== "" ? error : new Error(SQL_WRITER_FAILED);
+      }
+      const record = typeof answer === "object" && answer !== null ? (answer as Record<string, unknown>) : {};
+      if (typeof record.text === "string") return Object.freeze({ text: record.text });
+      const texts = (value: unknown): value is string[] =>
+        Array.isArray(value) && value.every((item) => typeof item === "string");
+      if (texts(record.values) && texts(record.binds)) {
+        return Object.freeze({ values: Object.freeze([...record.values]), binds: Object.freeze([...record.binds]) });
+      }
+      throw new Error(UNREADABLE_SQL_ANSWER);
+    };
+  }, [onObjectsFetch]);
+
+  /**
    * The APPLY seam, built beside `sourceReader` and for all of its reasons (#789 Phase 3).
    *
    * `undefined` when the host declared no `objectEditor`, which is what withholds `onApply` from
@@ -569,7 +683,7 @@ export function useConnectionAdapter({
   }, [onObjectsFetch]);
 
   // The same derivation as the standalone shell's, so a host's `readRanges` reaches the
-  // generators and never the AI panels (etcd spec E13).
+  // generators and never the AI panels (spec E13).
   const schemaContext = useMemo(() => schemaContextOf(schema), [schema]);
 
   // The embedded shell's stand-in for `useProviderMetadata`: it has no
@@ -611,6 +725,10 @@ export function useConnectionAdapter({
     sourceReader,
     /** The host's own object editor, or `undefined` where it declared none. */
     sourceApplier,
+    /** The host's own request writer, held to the request form, or `undefined` where it declared none. */
+    requestWriter,
+    /** The host's own SQL writer, its answer held to its form, or `undefined` where it declared none. */
+    sqlWriter,
     schemaContext,
     clearSchema,
     /**

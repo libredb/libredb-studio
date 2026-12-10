@@ -29,8 +29,6 @@ const everySecret: SecretFieldRecord = {
   privateKey: "pk",
   privateKeyPassphrase: "pkp",
   agentPassword: "ap",
-  apiKeyId: "kid",
-  apiKeySecret: "ksec",
   ssl: { mode: "require", caCert: "ca", clientKey: "ck" },
   sshTunnel: {
     enabled: true,
@@ -50,8 +48,6 @@ const EVERY_VALUE = {
   privateKey: "pk",
   privateKeyPassphrase: "pkp",
   agentPassword: "ap",
-  apiKeyId: "kid",
-  apiKeySecret: "ksec",
   "ssl.clientKey": "ck",
   "sshTunnel.password": "tp",
   "sshTunnel.privateKey": "tk",
@@ -62,8 +58,8 @@ const bare: SecretFieldRecord = { id: "c2", name: "bare", type: "mysql", created
 
 describe("splitting a connection into its public fields and its secrets", () => {
   test("secretFieldValues collects every secret path, and withoutSecretFields keeps the rest", () => {
-    expect(secretFieldValues(everySecret)).toEqual(EVERY_VALUE);
-    expect(withoutSecretFields(everySecret)).toEqual({
+    expect(secretFieldValues(everySecret, null)).toEqual(EVERY_VALUE);
+    expect(withoutSecretFields(everySecret, null)).toEqual({
       id: "c1",
       name: "every secret",
       type: "postgres",
@@ -78,20 +74,22 @@ describe("splitting a connection into its public fields and its secrets", () => 
   });
 
   test("joining the split back gives the connection, with a string or a Date createdAt", () => {
-    expect(withSecretFieldValues(withoutSecretFields(everySecret), secretFieldValues(everySecret))).toEqual(
-      everySecret,
-    );
+    expect(
+      withSecretFieldValues(withoutSecretFields(everySecret, null), secretFieldValues(everySecret, null), null),
+    ).toEqual(everySecret);
     const dated = { ...everySecret, createdAt: new Date("2026-10-20T00:00:00.000Z") };
-    expect(withSecretFieldValues(withoutSecretFields(dated), secretFieldValues(dated))).toEqual(dated);
+    expect(withSecretFieldValues(withoutSecretFields(dated, null), secretFieldValues(dated, null), null)).toEqual(
+      dated,
+    );
   });
 
   test("no call mutates its input, and the join copies each container", () => {
     const before = structuredClone(everySecret);
-    const stripped = withoutSecretFields(everySecret);
-    const values = secretFieldValues(everySecret);
-    const joined = withSecretFieldValues(stripped, values);
+    const stripped = withoutSecretFields(everySecret, null);
+    const values = secretFieldValues(everySecret, null);
+    const joined = withSecretFieldValues(stripped, values, null);
     expect(everySecret).toEqual(before);
-    expect(stripped).toEqual(withoutSecretFields(before));
+    expect(stripped).toEqual(withoutSecretFields(before, null));
     expect(joined).not.toBe(stripped);
     expect(joined.ssl).not.toBe(stripped.ssl);
     expect(joined.sshTunnel).not.toBe(stripped.sshTunnel);
@@ -99,22 +97,79 @@ describe("splitting a connection into its public fields and its secrets", () => 
 
   test("an empty value is neither collected nor dropped", () => {
     const blank = { ...everySecret, password: "", ssl: { mode: "require" as const, clientKey: "" } };
-    const values = secretFieldValues(blank);
+    const values = secretFieldValues(blank, null);
     expect(values).not.toHaveProperty("password");
     expect(values).not.toHaveProperty(["ssl.clientKey"]);
-    expect(withoutSecretFields(blank).password).toBe("");
-    expect(withoutSecretFields(blank).ssl).toEqual({ mode: "require", clientKey: "" });
-    expect(withSecretFieldValues(withoutSecretFields(blank), values)).toEqual(blank);
+    expect(withoutSecretFields(blank, null).password).toBe("");
+    expect(withoutSecretFields(blank, null).ssl).toEqual({ mode: "require", clientKey: "" });
+    expect(withSecretFieldValues(withoutSecretFields(blank, null), values, null)).toEqual(blank);
   });
 
   test("a connection with no containers and no secrets splits to nothing", () => {
-    expect(secretFieldValues(bare)).toEqual({});
-    expect(withSecretFieldValues(bare, {})).toEqual(bare);
+    expect(secretFieldValues(bare, null)).toEqual({});
+    expect(withSecretFieldValues(bare, {}, null)).toEqual(bare);
+  });
+});
+
+describe("the classes of a record's engine", () => {
+  /** `everySecret` with two keys core's maps do not name: a text value and a list. */
+  const withOthers = { ...everySecret, routeNote: "route-a", roles: ["analyst"] } as SecretFieldRecord;
+
+  test("with no engine classes every walk visits core fields only, as before", () => {
+    // Core's secrets, and nothing else: the other text key is neither collected nor withheld.
+    expect(Object.keys(secretFieldValues(withOthers, null)).sort()).toEqual(
+      Object.keys(secretFieldValues(everySecret, null)).sort(),
+    );
+    expect(withoutSecretFields(withOthers, null)).toMatchObject({ routeNote: "route-a", roles: ["analyst"] });
+    expect(secretFields.identityFields(withOthers, null)).toEqual(secretFields.identityFields(everySecret, null));
+    expect(secretFields.nonTextSecretPaths(withOthers, null)).toEqual([]);
+    // Such a record holds a text key only its engine can classify, and nothing else does.
+    expect(secretFields.unclassifiedFields(withOthers, null)).toEqual(["routeNote"]);
+    expect(secretFields.unclassifiedFields(everySecret, null)).toEqual([]);
+    expect(secretFields.unclassifiedFields(withOthers, [])).toEqual([]);
+  });
+
+  test("with classes, a declared field is read at its class, and a stored record's other text key as secret, a list left as it is", () => {
+    const declared = [
+      { field: "routeNote", class: "public" },
+      { field: "tenantToken", class: "secret" },
+    ] as const;
+    const record = { ...withOthers, tenantToken: "tok", strayText: "stray" } as SecretFieldRecord;
+
+    // A connection in memory: its engine's declared secret is one, an undeclared member is not walked.
+    expect(secretFieldValues(record, declared)).toMatchObject({ tenantToken: "tok" });
+    expect(Object.hasOwn(secretFieldValues(record, declared), "strayText")).toBe(false);
+    expect(withoutSecretFields(record, declared)).toMatchObject({ strayText: "stray", routeNote: "route-a" });
+    // A stored record: every other text key is a secret too, a list is not.
+    const classes = secretFields.storedRecordClasses(record, declared);
+    expect(classes).toEqual([...declared, { field: "strayText", class: "secret" }]);
+    expect(secretFields.storedRecordClasses(record, null)).toBeNull();
+    expect(secretFieldValues(record, classes)).toMatchObject({ tenantToken: "tok", strayText: "stray" });
+    expect(Object.hasOwn(secretFieldValues(record, classes), "routeNote")).toBe(false);
+    expect(Object.hasOwn(secretFieldValues(record, classes), "roles")).toBe(false);
+    // The join writes a declared secret and an undeclared root path back, and refuses a declared readable one.
+    const joined = withSecretFieldValues(
+      withoutSecretFields(record, classes),
+      secretFieldValues(record, classes),
+      classes,
+    );
+    expect(joined).toEqual(record);
+    expect(() => withSecretFieldValues(record, { routeNote: "x" }, classes)).toThrow(
+      '"routeNote" is not a secret field of a connection.',
+    );
+    // A declared secret holding a value that is not text is named; an undeclared one is not secret.
+    expect(secretFields.nonTextSecretPaths({ ...record, tenantToken: 7 } as never, classes)).toEqual(["tenantToken"]);
+    // A stray `__proto__` member stays a plain member, sealed and written back as one.
+    const stray = JSON.parse('{"id":"c2","type":"postgres","__proto__":"leaked"}') as SecretFieldRecord;
+    const sealed = secretFields.walkSecretFields(stray, () => "sealed", secretFields.storedRecordClasses(stray, []))
+      .connection as Record<string, unknown>;
+    expect(Object.getPrototypeOf(sealed)).toBe(Object.prototype);
+    expect(Object.getOwnPropertyDescriptor(sealed, "__proto__")?.value).toBe("sealed");
   });
 });
 
 describe("withSecretFieldValues refuses a path it must not write", () => {
-  const stripped = withoutSecretFields(everySecret);
+  const stripped = withoutSecretFields(everySecret, null);
 
   for (const values of [
     { host: "x" },
@@ -126,15 +181,17 @@ describe("withSecretFieldValues refuses a path it must not write", () => {
   ]) {
     const path = Object.keys(values)[0];
     test(`"${path}" is not a secret path`, () => {
-      expect(() => withSecretFieldValues(stripped, values)).toThrow(`"${path}" is not a secret field of a connection.`);
+      expect(() => withSecretFieldValues(stripped, values, null)).toThrow(
+        `"${path}" is not a secret field of a connection.`,
+      );
     });
   }
 
   test("a path whose container the connection does not have", () => {
-    expect(() => withSecretFieldValues(bare, { "ssl.clientKey": "x" })).toThrow(
+    expect(() => withSecretFieldValues(bare, { "ssl.clientKey": "x" }, null)).toThrow(
       '"ssl.clientKey" belongs in the connection\'s ssl object, which this connection does not have.',
     );
-    expect(() => withSecretFieldValues(bare, { "sshTunnel.password": "x" })).toThrow(
+    expect(() => withSecretFieldValues(bare, { "sshTunnel.password": "x" }, null)).toThrow(
       '"sshTunnel.password" belongs in the connection\'s sshTunnel object, which this connection does not have.',
     );
   });
@@ -149,7 +206,7 @@ describe("withSecretFieldValues refuses a path it must not write", () => {
     for (const connection of notObjects) {
       const container = "ssl" in connection ? "ssl" : "sshTunnel";
       const path = container === "ssl" ? "ssl.clientKey" : "sshTunnel.password";
-      expect(() => withSecretFieldValues(connection, { [path]: "x" })).toThrow(
+      expect(() => withSecretFieldValues(connection, { [path]: "x" }, null)).toThrow(
         `"${path}" belongs in the connection's ${container} object, which this connection does not have.`,
       );
     }
@@ -157,7 +214,7 @@ describe("withSecretFieldValues refuses a path it must not write", () => {
 
   test("a container no path writes into is left exactly as it was", () => {
     const connection = { ...bare, ssl: "require" } as unknown as SecretFieldRecord;
-    expect(withSecretFieldValues(connection, { password: "x" })).toEqual({
+    expect(withSecretFieldValues(connection, { password: "x" }, null)).toEqual({
       ...bare,
       ssl: "require",
       password: "x",
@@ -166,7 +223,7 @@ describe("withSecretFieldValues refuses a path it must not write", () => {
 
   test("the input is unchanged after a throw", () => {
     const connection = { ...bare };
-    expect(() => withSecretFieldValues(connection, { password: "x", "ssl.clientKey": "x" })).toThrow();
+    expect(() => withSecretFieldValues(connection, { password: "x", "ssl.clientKey": "x" }, null)).toThrow();
     expect(connection).toEqual(bare);
   });
 });
@@ -216,19 +273,23 @@ describe("withSecretFieldValues writes exactly the paths walkSecretFields visits
 
   test("the walk collects exactly the secret paths of a connection that sets every field", () => {
     expect(secretPaths).toEqual(expect.arrayContaining(["password", "ssl.clientKey", "sshTunnel.passphrase"]));
-    expect(secretFieldValues(everyField)).toEqual(Object.fromEntries(secretPaths.map((path) => [path, valueOf(path)])));
+    expect(secretFieldValues(everyField, null)).toEqual(
+      Object.fromEntries(secretPaths.map((path) => [path, valueOf(path)])),
+    );
   });
 
   test("the join writes every one of them back", () => {
-    expect(withSecretFieldValues(withoutSecretFields(everyField), secretFieldValues(everyField))).toEqual(everyField);
+    expect(
+      withSecretFieldValues(withoutSecretFields(everyField, null), secretFieldValues(everyField, null), null),
+    ).toEqual(everyField);
   });
 
   test("the join refuses the path of every field the maps do not call secret", () => {
     expect(otherPaths).toEqual(expect.arrayContaining(["host", "ssl", "ssl.caCert", "sshTunnel.hostKeyFingerprint"]));
-    const stripped = withoutSecretFields(everyField);
+    const stripped = withoutSecretFields(everyField, null);
     const outcome = (path: string): string => {
       try {
-        withSecretFieldValues(stripped, { [path]: "x" });
+        withSecretFieldValues(stripped, { [path]: "x" }, null);
         return "written";
       } catch (error) {
         return (error as Error).message;

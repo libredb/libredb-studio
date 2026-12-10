@@ -153,11 +153,25 @@ export type StoredSecret =
   | { kind: "v2"; value: string }
   | { kind: "unopenable" };
 
-/** Opens one envelope body; null when it does not authenticate under this key and `aad`. */
-function openBody(iv64: string, body64: string, aad: Uint8Array | null): string | null {
+/**
+ * The IV and sealed body of an envelope's two segments, or null when they cannot be one: an IV that does not decode to
+ * 12 bytes or a body shorter than the 16-byte tag. Both the open (`openBody`) and the shape test
+ * (`isWellFormedEnvelope`) decode through this one function, so a value is well-formed exactly when an open tries it.
+ * `Buffer.from(text, "base64url")` also reads `=` padding and the standard alphabet's `+` and `/`, and skips any other
+ * character, on Node and Bun alike; Studio writes unpadded base64url only, and a value spelled another way by a hand
+ * edit or another writer still opens, so it is well-formed too.
+ */
+function envelopeSegments(iv64: string, body64: string): { iv: Buffer; sealed: Buffer } | null {
   const iv = Buffer.from(iv64, "base64url");
   const sealed = Buffer.from(body64, "base64url");
-  if (iv.length !== IV_BYTES || sealed.length < TAG_BYTES) return null;
+  return iv.length === IV_BYTES && sealed.length >= TAG_BYTES ? { iv, sealed } : null;
+}
+
+/** Opens one envelope body; null when it does not authenticate under this key and `aad`. */
+function openBody(iv64: string, body64: string, aad: Uint8Array | null): string | null {
+  const segments = envelopeSegments(iv64, body64);
+  if (segments === null) return null;
+  const { iv, sealed } = segments;
   try {
     const decipher = createDecipheriv(ALGORITHM, encryptionKey(), iv);
     if (aad) decipher.setAAD(aad);
@@ -192,19 +206,29 @@ export function openSecret(stored: string, binding: EnvelopeBinding): StoredSecr
   return { kind: "unopenable" };
 }
 
-const BASE64URL = /^[A-Za-z0-9_-]+$/;
-
 /**
- * Whether `stored` is a well-formed version 1 envelope: `v1`, a base64url IV of 12 bytes and a base64url body of at least
- * the 16-byte tag, the shape `openSecret` opens, whether or not the key in use opens it. Such a value that does not open
+ * Whether `stored` is a well-formed version 1 envelope: `v1`, an IV that decodes to 12 bytes and a body that decodes to
+ * at least the 16-byte tag (`envelopeSegments`), the shape `openSecret` opens, whether or not the key in use opens it. Such a value that does not open
  * was sealed under another key; the re-seal refuses to retire version 1 over it (./reseal.ts).
  */
 export function isVersionOneEnvelope(stored: string): boolean {
+  return isWellFormedEnvelope(stored, PREVIOUS_VERSION);
+}
+
+/**
+ * Whether `stored` is a well-formed version 2 envelope, in the shape `isVersionOneEnvelope` reads, whether or not it
+ * opens anywhere: what the store keeps as given in a record of an engine it does not serve, whose values it cannot bind
+ * (./connection-secrets.ts).
+ */
+export function isVersionTwoEnvelope(stored: string): boolean {
+  return isWellFormedEnvelope(stored, ENVELOPE_VERSION);
+}
+
+/** Whether `stored` is `version` and two segments `envelopeSegments` decodes: the shape `openSecret` tries to open. */
+function isWellFormedEnvelope(stored: string, version: string): boolean {
   const parts = stored.split(":");
-  if (parts.length !== 3 || parts[0] !== PREVIOUS_VERSION) return false;
-  const [, iv64, body64] = parts;
-  if (!BASE64URL.test(iv64) || !BASE64URL.test(body64)) return false;
-  return Buffer.from(iv64, "base64url").length === IV_BYTES && Buffer.from(body64, "base64url").length >= TAG_BYTES;
+  if (parts.length !== 3 || parts[0] !== version) return false;
+  return envelopeSegments(parts[1], parts[2]) !== null;
 }
 
 /** Why a stored value was not handed back: it does not open here, or it is version 1 or unsealed after retirement. */

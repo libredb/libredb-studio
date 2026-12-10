@@ -1,5 +1,5 @@
 /**
- * The SDK's source bounds and its bound helper (docs/providers/CONTRACT.md, clause C-115): `applySourceBound` cuts one
+ * The SDK's source bounds and its bound helper: `applySourceBound` cuts one
  * text at a character bound and marks only a text it cut, and `boundSourceAnswer` cuts each readable part of a source
  * document whose text is past `SOURCE_CHARACTER_LIMIT`, reading each part's form as `checkSourceAnswer` does, without
  * the members it holds with no value, and leaving every other part as answered.

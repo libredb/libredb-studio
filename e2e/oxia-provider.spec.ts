@@ -1,8 +1,8 @@
 import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { CREDENTIAL_WARNINGS } from "../src/lib/db/credential-warnings";
-import { parseDataServers } from "../src/lib/db/providers/keyvalue/oxia/connection-options";
-import { DB_UI_CONFIG, READ_ONLY_FIXED_HINT } from "../src/lib/db-ui-config";
+import { READ_ONLY_FIXED_HINT } from "../src/lib/db-ui-config";
 import { openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
@@ -12,12 +12,33 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * the engine record's `grants.readOnlyEnforced`, the credential record), which is why this runs in a browser. Every refusal it asserts is
  * answered by the server before any socket to an Oxia server opens, so no Oxia is needed and CI runs it as it is. It
  * runs on the second server because Test Connection spends the shared account's per-process rate-limit bucket, and it
- * signs in as the admin for the reason e2e/neo4j-provider.spec.ts gives. Every sentence it expects is imported from
- * the module that owns it. The JWT it pastes is minted here from a stand-in secret and declares no `exp`; none is
- * written into a file.
+ * signs in as the admin for the reason e2e/neo4j-provider.spec.ts gives. Every sentence it expects is read from what
+ * owns it: the label, the field labels, the hints and the token warning from the Oxia provider package's manifest,
+ * read from the working directory, the repository root Playwright runs from, since Playwright loads a spec as
+ * CommonJS; the fixed Read-only sentence from Studio's module; and the Data servers refusal from Studio's own answer to
+ * the Test Connection request the dialog sends. The JWT it pastes is minted here from a stand-in secret and declares no
+ * `exp`; none is written into a file.
  */
-const oxia = DB_UI_CONFIG.oxia;
-const jwt = CREDENTIAL_WARNINGS.oxia?.find((entry) => entry.kind === "jwt");
+interface DialogText {
+  readonly field: string;
+  readonly text: string;
+}
+const manifest = JSON.parse(
+  readFileSync(path.join(process.cwd(), "packages/provider-oxia/libredb-provider.json"), "utf8"),
+) as {
+  readonly engines: readonly {
+    readonly displayName: string;
+    readonly connection: {
+      readonly dialog: { readonly labels: readonly DialogText[]; readonly hints: readonly DialogText[] };
+      readonly credentialWarnings: readonly { readonly kind: string; readonly message: string }[];
+    };
+  }[];
+};
+const engine = manifest.engines[0];
+if (engine === undefined) throw new Error("the Oxia provider package's manifest states no engine");
+const textOf = (texts: readonly DialogText[], field: string): string =>
+  texts.find((entry) => entry.field === field)?.text ?? "";
+const jwt = engine.connection.credentialWarnings.find((entry) => entry.kind === "jwt");
 const TEST_JWT_SECRET = "password-second";
 const TEST_TOKEN = "e2e.token.value";
 const WILDCARD_SERVERS = "a.internal:6648, *.oxia.internal:6648";
@@ -26,16 +47,6 @@ function mintNoExpiry(): string {
   const b64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const head = `${b64url({ alg: "HS256", typ: "JWT" })}.${b64url({ sub: "e2e" })}`;
   return `${head}.${createHmac("sha256", TEST_JWT_SECRET).update(head).digest("base64url")}`;
-}
-
-/** The refusal `parseDataServers` raises for a text, read from the code rather than typed here. */
-function dataServersRefusal(text: string): string {
-  try {
-    parseDataServers(text);
-  } catch (error) {
-    return (error as Error).message;
-  }
-  throw new Error(`parseDataServers accepted ${text}`);
 }
 
 test.describe("Oxia in the connection dialog", () => {
@@ -51,7 +62,7 @@ test.describe("Oxia in the connection dialog", () => {
 
     await openConnectionDialog(page);
     await expect(page.locator('[role="dialog"]')).toBeVisible({ timeout: 5000 });
-    await page.locator('[role="dialog"]').getByRole("button", { name: oxia.label, exact: true }).click();
+    await page.locator('[role="dialog"]').getByRole("button", { name: engine.displayName, exact: true }).click();
   });
 
   test("is offered as its own driver, prefills port 6648 and offers no connection string", async ({ page }) => {
@@ -69,9 +80,15 @@ test.describe("Oxia in the connection dialog", () => {
       await expect(dialog.locator(`#${id}`)).toBeVisible();
     }
     await expect(dialog.locator("#user")).toHaveCount(0);
-    await expect(dialog.locator('label[for="password"]')).toHaveText(oxia.fieldLabels?.password ?? "");
-    await expect(dialog.locator('label[for="database"]')).toHaveText(oxia.fieldLabels?.database ?? "");
-    await expect(dialog.locator('label[for="dataServers"]')).toHaveText(oxia.fieldLabels?.dataServers ?? "");
+    await expect(dialog.locator('label[for="password"]')).toHaveText(
+      textOf(engine.connection.dialog.labels, "password"),
+    );
+    await expect(dialog.locator('label[for="database"]')).toHaveText(
+      textOf(engine.connection.dialog.labels, "database"),
+    );
+    await expect(dialog.locator('label[for="dataServers"]')).toHaveText(
+      textOf(engine.connection.dialog.labels, "dataServers"),
+    );
     await expect(dialog.getByText("SSL / TLS", { exact: true })).toBeVisible();
     await expect(dialog.getByText("SSH Tunnel", { exact: true })).toBeVisible();
     await expect(dialog.getByRole("checkbox", { name: "Read-only", exact: true })).toHaveCount(0);
@@ -83,13 +100,13 @@ test.describe("Oxia in the connection dialog", () => {
     // The consent box and its hint are drawn while SSL Mode is disable, the default.
     for (const field of ["host", "password", "database", "dataServers", "allowInsecureAuth"] as const) {
       // oxlint-disable-next-line no-await-in-loop -- one hint at a time, so a failure names its field.
-      await expect(dialog.getByTestId(`${field}-hint`)).toHaveText(oxia.fieldHints?.[field] ?? "");
+      await expect(dialog.getByTestId(`${field}-hint`)).toHaveText(textOf(engine.connection.dialog.hints, field));
     }
     await expect(dialog.locator("#readOnly-hint")).toHaveText(READ_ONLY_FIXED_HINT);
   });
 
   test("the credential warning shows before Test Connection for a JWT with no exp", async ({ page }) => {
-    if (jwt?.kind !== "jwt") throw new Error("the oxia record declares no jwt entry");
+    if (jwt === undefined) throw new Error("the Oxia manifest declares no jwt entry");
     const dialog = page.locator('[role="dialog"]');
     await dialog.locator("#password").fill(mintNoExpiry());
     await expect(dialog.getByTestId("credential-warning")).toContainText(jwt.message);
@@ -111,7 +128,12 @@ test.describe("Oxia in the connection dialog", () => {
   });
 
   test("a Data servers entry with a wildcard is refused naming its position, never its text", async ({ page }) => {
-    const refusal = dataServersRefusal(WILDCARD_SERVERS);
+    // Studio's answer to the request the dialog sends, read from the same route in the signed-in page's context.
+    const answer = await page.request.post("/api/db/test-connection", {
+      data: { connection: { type: "oxia", host: "oxia.example.com", port: 6648, dataServers: WILDCARD_SERVERS } },
+    });
+    const refusal = ((await answer.json()) as { error?: string }).error ?? "";
+    expect(refusal).not.toBe("");
     expect(refusal).not.toContain("*.oxia.internal");
     const dialog = page.locator('[role="dialog"]');
     await dialog.locator("#host").fill("oxia.example.com");
@@ -122,7 +144,8 @@ test.describe("Oxia in the connection dialog", () => {
     await expect(result).not.toContainText("*.oxia.internal");
   });
 
-  // A tunnel with Data servers is refused in tests/unit/db/oxia/connection-options.test.ts case 10 (ruling R29).
+  // A tunnel with Data servers is refused in the Oxia provider package's tests/unit/connection-options.test.ts
+  // case 10 (ruling R29).
 
   test("another engine draws no Data servers box", async ({ page }) => {
     const dialog = page.locator('[role="dialog"]');

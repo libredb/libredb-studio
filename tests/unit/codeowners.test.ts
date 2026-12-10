@@ -1,11 +1,12 @@
 /**
- * The owner's review of every claim-bearing path (docs/providers/CONTRACT.md, clause M-84): a first-party package
- * states its grants in its own manifest, so `.github/CODEOWNERS` requests the repository owner's review of every
- * provider package's manifest, the grant register's sources, the three modules that read a grant and compute its claim
- * digests, the three modules that decide where a grant comes from (the manifest's grant reader, the providers lock's
- * format and boot), the census that holds every bundled package's grants to its own manifest, this test, and the
- * CODEOWNERS file itself, so a change that drops a rule or weakens a check requests the same review. GitHub does not
- * enforce the file locally, and only requests a review while code owner review is not required, so this test holds it.
+ * The owner's review of every claim-bearing path: a first-party package states its grants in its own manifest, so
+ * `.github/CODEOWNERS` requests the repository owner's review of every provider package's manifest, the grant
+ * register's sources, the four modules that read a grant and compute its claim digests (the grant reader, Studio's two
+ * digest modules and the SDK's digest module they re-export), the three modules that decide where a grant comes from
+ * (the manifest's grant reader, the providers lock's format and boot), the census that holds every bundled package's
+ * grants to its own manifest, this test, and the CODEOWNERS file itself, so a change that drops a rule or weakens a
+ * check requests the same review. GitHub does not enforce the file locally, and only requests a review while code owner
+ * review is not required, so this test holds it.
  *
  * The file is read with GitHub's documented rules for the subset it admits: each line that is not blank and does not
  * start with `#` is a pattern followed by its owners; a pattern starts with `/`, anchored at the repository's root; `*`
@@ -16,7 +17,7 @@
  *
  * The claim-bearing paths are computed, never listed: the manifest of every provider package of the repository
  * (`providerPackageDirectories` in scripts/workspace-packages.mjs), every file under packages/grant-register/src/,
- * the six modules, the census, this test, the file itself, and the manifest path of a provider package that does not exist yet, so the next
+ * those modules, the census, this test, the file itself, and the manifest path of a provider package that does not exist yet, so the next
  * engine's move needs no CODEOWNERS edit. Paths are repository-relative with `/`, on every platform.
  */
 import { describe, expect, test } from "bun:test";
@@ -31,14 +32,29 @@ const CODEOWNERS_FILE = ".github/CODEOWNERS";
 /** The repository's owner, whose review every claim-bearing path requests. */
 const OWNER = "@cevheri";
 
-/** The modules that read a grant and compute its claim digests. */
-const CLAIM_MODULES = ["src/lib/db/claim-grants.ts", "src/lib/db/grammar-digest.ts", "src/lib/db/language-digest.ts"];
+/**
+ * The modules that read a grant and compute its claim digests, the table of absent readings, which says what a
+ * member a digest-pinned segment leaves out reads as, so it is part of what a reviewed digest means, and the SDK's
+ * composer, which writes a manifest's grant before the grant register reads it.
+ */
+const CLAIM_MODULES = [
+  "src/lib/db/claim-grants.ts",
+  "src/lib/db/grammar-digest.ts",
+  "src/lib/db/language-digest.ts",
+  "packages/provider-sdk/src/manifest/digests.ts",
+  "packages/provider-sdk/src/manifest/absent-readings.ts",
+  "packages/provider-sdk/src/manifest/compose.ts",
+];
 
-/** The modules that decide where an admitted package's grant comes from: its manifest or its lock entry. */
+/**
+ * The modules that decide where an admitted package's grant comes from: its manifest or its lock entry, for a package
+ * boot admits and for one the published library's build composed.
+ */
 const GRANT_SOURCE_MODULES = [
   "src/lib/provider-host/manifest-grants.ts",
   "src/lib/provider-host/providers-lock-format.ts",
   "src/lib/provider-host/boot.ts",
+  "src/lib/provider-host/composed-admission.ts",
 ];
 
 /** The tests that hold the claim-bearing rules: the census of every bundled package's grants, and this test. */

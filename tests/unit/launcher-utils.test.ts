@@ -18,28 +18,39 @@ import {
   assessProvenance,
   extractArchive,
   extractionCommand,
+  LAUNCH_DIRECTORY_VARIABLE,
   LauncherUsageError,
+  launchDirectoryEnv,
+  MALLOC_TUNABLES_VARIABLE,
   MANUAL_SIGNAL_HANDLING_VARIABLE,
+  mallocTunablesEnv,
   manualSignalHandlingEnv,
   mcpUrlFor,
   parseLauncherArgs,
   parseSha256Sums,
   PATH_VARIABLES,
-  preservePayloadData,
   releaseDownloadUrl,
   resolveBindAddress,
   resolveCacheDir,
   resolveLedgerDir,
+  resolveDataDir,
   resolvePathVariables,
-  seedAssetsEnv,
+  SAMPLE_PATH_VARIABLE_FORM as LAUNCHER_SAMPLE_PATH_VARIABLE_FORM,
   sha256File,
+  STORAGE_FILE_NAME,
+  STORAGE_PATH_VARIABLE,
+  storagePathEnv,
   URL_PATH_VARIABLES,
   OTHER_PROGRAM_PATH_VARIABLES,
 } from "../../bin/lib/launcher-utils.mjs";
+import { DEFAULT_STORAGE_SQLITE_PATH } from "@/lib/data-dir";
+import { LAUNCH_DIRECTORY_VARIABLE as HOST_LAUNCH_DIRECTORY_VARIABLE } from "@/lib/provider-host/launch-directory";
+import { SAMPLE_PATH_VARIABLE_FORM, samplePathVariable } from "@/lib/seed/sample-names";
 import { MANUAL_SIGNAL_HANDLING_VARIABLE as SERVER_MANUAL_SIGNAL_HANDLING_VARIABLE } from "@/lib/shutdown-handler";
 import { type SpawnProbeOptions, spawnProbe, untilPrinted } from "../helpers/launcher-spawn-probe";
 import { describeIf, missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools";
 import { howItFailed } from "../helpers/spawn-outcome";
+import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "launcher-utils-test-"));
 /*
@@ -54,6 +65,30 @@ const TAR = resolveUnixTool("tar");
 afterAll(() => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
+
+/** The text of every `.ts` and `.tsx` file under `dir`. */
+function sourceTexts(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...sourceTexts(full));
+    else if (/\.tsx?$/.test(entry.name)) out.push(fs.readFileSync(full, "utf8"));
+  }
+  return out;
+}
+
+/** Every variable a provider package of the repository declares as a path (`runtime.env[].path`). */
+function declaredPathVariables(): Set<string> {
+  const root = path.resolve(import.meta.dir, "../..");
+  const names = new Set<string>();
+  for (const directory of providerPackageDirectories(root)) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, directory, "libredb-provider.json"), "utf8")) as {
+      readonly runtime?: { readonly env?: readonly { readonly name: string; readonly path?: true }[] };
+    };
+    for (const variable of manifest.runtime?.env ?? []) if (variable.path === true) names.add(variable.name);
+  }
+  return names;
+}
 
 describe("artifactName", () => {
   test("maps every supported platform-arch pair to the release tarball name", () => {
@@ -165,19 +200,57 @@ describe("resolveLedgerDir", () => {
    * The agent's run history (#331 T5). The payload is spawned with `cwd` set to
    * the extracted payload directory, so the workflow SDK's own default —
    * ".workflow-data" resolved against the working directory — would put the
-   * ledger inside a cache that `preservePayloadData` does not carry across a
-   * re-extraction. Beside the cache, not inside it, for the same reason the
-   * version is left out of the path: run history belongs to the user, not to the
-   * release they happened to start.
+   * ledger inside a cache that a re-extraction replaces. Beside the cache, not
+   * inside it, for the same reason the version is left out of the path: run
+   * history belongs to the user, not to the release they happened to start.
    */
   test("resolves beside the payload cache, not inside a versioned one", () => {
-    expect(resolveLedgerDir("/home/alice")).toBe(path.join("/home/alice", ".libredb-studio", "workflow-data"));
+    expect(resolveLedgerDir("/home/alice")).toBe(path.resolve("/home/alice", ".libredb-studio", "workflow-data"));
   });
 
   test("does not depend on the working directory, which is what loses a run's history", () => {
     // The whole point: two `npx` invocations from two folders must reach one
     // ledger. A cwd-relative default silently gives each folder its own.
     expect(path.isAbsolute(resolveLedgerDir("/home/alice"))).toBe(true);
+  });
+
+  test("is absolute when the home directory is relative, since the server runs from the payload", () => {
+    expect(resolveLedgerDir("rel-home")).toBe(path.resolve("rel-home", ".libredb-studio", "workflow-data"));
+  });
+});
+
+describe("resolveDataDir", () => {
+  test("resolves to <home>/.libredb-studio/data, beside the per-version caches", () => {
+    expect(resolveDataDir("/home/alice")).toBe(path.resolve("/home/alice", ".libredb-studio", "data"));
+    expect(path.relative(resolveCacheDir("2.0.1", "/home/alice"), resolveDataDir("/home/alice"))).toMatch(/^\.\./);
+  });
+
+  test("no release version names the data directory, so no cache directory can be it", () => {
+    expect(() => assertReleaseVersion("data")).toThrow();
+  });
+
+  test("is absolute when the home directory is relative, since the server runs from the payload", () => {
+    expect(resolveDataDir("rel-home")).toBe(path.resolve("rel-home", ".libredb-studio", "data"));
+    expect(path.isAbsolute(resolveDataDir("rel-home"))).toBe(true);
+  });
+});
+
+describe("storagePathEnv", () => {
+  test("names the storage file in the data directory when the operator set none, empty included", () => {
+    const expected = { [STORAGE_PATH_VARIABLE]: path.join(resolveDataDir("/home/alice"), STORAGE_FILE_NAME) };
+    expect(storagePathEnv("/home/alice", undefined)).toEqual(expected);
+    expect(storagePathEnv("/home/alice", "")).toEqual(expected);
+  });
+
+  test("adds nothing when the operator set a storage path", () => {
+    expect(storagePathEnv("/home/alice", "/srv/studio/store.db")).toEqual({});
+    expect(storagePathEnv("/home/alice", "./store.db")).toEqual({});
+  });
+
+  test("the launcher's names agree with the server's: the variable and the storage file", () => {
+    expect(STORAGE_PATH_VARIABLE).toBe("STORAGE_SQLITE_PATH");
+    expect(PATH_VARIABLES).toContain(STORAGE_PATH_VARIABLE);
+    expect(STORAGE_FILE_NAME).toBe(path.basename(DEFAULT_STORAGE_SQLITE_PATH));
   });
 });
 
@@ -356,63 +429,6 @@ describe("assessNodeRuntime", () => {
   });
 });
 
-describe("preservePayloadData", () => {
-  // Simulates bin/studio.js's extract(): tar always unpacks a fresh, empty
-  // data/ dir (per scripts/build-standalone-payload.sh) into a staging
-  // directory before it replaces the previous payload directory. Without
-  // this helper that swap wipes payload/data - the generated
-  // auth-bootstrap.json and any SQLite storage file (issue #132).
-  function makeDirs() {
-    const payloadDir = fs.mkdtempSync(path.join(tempDir, "payload-"));
-    const staging = fs.mkdtempSync(path.join(tempDir, "staging-"));
-    return { payloadDir, staging };
-  }
-
-  test("moves an existing payload/data over the freshly extracted (empty) staging data dir", () => {
-    const { payloadDir, staging } = makeDirs();
-    fs.mkdirSync(path.join(payloadDir, "data"));
-    fs.writeFileSync(path.join(payloadDir, "data", "auth-bootstrap.json"), '{"password":"A"}');
-    fs.mkdirSync(path.join(staging, "data")); // tarball's fresh, empty data/ dir
-
-    preservePayloadData(payloadDir, staging);
-
-    expect(fs.readFileSync(path.join(staging, "data", "auth-bootstrap.json"), "utf8")).toBe('{"password":"A"}');
-    expect(fs.existsSync(path.join(payloadDir, "data"))).toBe(false);
-  });
-
-  test("preserves non-empty data dirs containing generated SQLite storage state too", () => {
-    const { payloadDir, staging } = makeDirs();
-    fs.mkdirSync(path.join(payloadDir, "data"));
-    fs.writeFileSync(path.join(payloadDir, "data", "auth-bootstrap.json"), '{"password":"A"}');
-    fs.writeFileSync(path.join(payloadDir, "data", "libredb-storage.db"), "binary-sqlite-bytes");
-    fs.mkdirSync(path.join(staging, "data"));
-
-    preservePayloadData(payloadDir, staging);
-
-    expect(fs.readdirSync(path.join(staging, "data")).sort()).toEqual(["auth-bootstrap.json", "libredb-storage.db"]);
-  });
-
-  test("is a no-op on first extraction (no previous payload directory)", () => {
-    const { payloadDir, staging } = makeDirs();
-    fs.rmSync(payloadDir, { recursive: true, force: true });
-    fs.mkdirSync(path.join(staging, "data"));
-    fs.writeFileSync(path.join(staging, "data", ".gitkeep"), "");
-
-    expect(() => preservePayloadData(payloadDir, staging)).not.toThrow();
-    expect(fs.readdirSync(path.join(staging, "data"))).toEqual([".gitkeep"]);
-  });
-
-  test("is a no-op when the previous payload has no data dir", () => {
-    const { payloadDir, staging } = makeDirs();
-    fs.mkdirSync(path.join(staging, "data"));
-    fs.writeFileSync(path.join(staging, "data", ".gitkeep"), "");
-
-    preservePayloadData(payloadDir, staging);
-
-    expect(fs.readdirSync(path.join(staging, "data"))).toEqual([".gitkeep"]);
-  });
-});
-
 describeIf(missingUnixTool("tar"), "extractArchive", () => {
   // Release tarballs are packed with a top-level libredb-studio-<version>/
   // root (issue #133, scripts/lib/pack-standalone-tarball.sh) instead of a
@@ -570,6 +586,12 @@ describe("assessProvenance", () => {
       expect(result.message).toContain("LIBREDB_STUDIO_SKIP_PROVENANCE");
     });
 
+    test("advises deleting that version's cache only, never the directory that holds the user's data", () => {
+      const result = assess({ stderr: ATTESTATION_404, version: "0.9.63" });
+      expect(result.message).toContain("rm -rf ~/.libredb-studio/0.9.63 ");
+      expect(result.message).not.toMatch(/rm -rf ~\/\.libredb-studio(?!\/0\.9\.63 )/);
+    });
+
     test.each(["0.9.63", "0.9.64", "0.10.0", "1.0.0"])("refuses for %s (numeric compare, not string)", (version) => {
       expect(assess({ stderr: ATTESTATION_404, version }).action).toBe("fail");
     });
@@ -631,6 +653,15 @@ describe("resolvePathVariables", () => {
     expect(resolvePathVariables({ [name]: "./data/x" }, cwd)[name]).toBe(path.join(cwd, "data", "x"));
   });
 
+  test("every variable the launcher resolves is one Studio's own source reads", () => {
+    // A variable only a provider package reads is the package's: its manifest declares it as a path
+    // (`runtime.env[].path`) and the host resolves it against the launch directory, so the launcher names none.
+    // NODE_EXTRA_CA_CERTS, which Node reads when server.js starts, is read by src/lib/db/trust-material.ts too.
+    const sources = sourceTexts(path.resolve(import.meta.dir, "../../src"));
+    const unread = PATH_VARIABLES.filter((name) => !sources.some((text) => new RegExp(`\\b${name}\\b`).test(text)));
+    expect(unread).toEqual([]);
+  });
+
   test("resolves a bare relative name, not only one starting with ./", () => {
     expect(resolvePathVariables({ SEED_CONFIG_PATH: "seed.yaml" }, cwd).SEED_CONFIG_PATH).toBe(
       path.join(cwd, "seed.yaml"),
@@ -678,6 +709,28 @@ describe("resolvePathVariables", () => {
     ]);
   });
 
+  test("a served sample's path variable is classified as a path", () => {
+    // Every sample's path override follows from its engine id (src/lib/seed/sample-names.ts), so the launcher, which
+    // runs before the server and ships without src, classifies it by the same name form rather than by a list.
+    expect(LAUNCHER_SAMPLE_PATH_VARIABLE_FORM.source).toBe(SAMPLE_PATH_VARIABLE_FORM.source);
+    expect(LAUNCHER_SAMPLE_PATH_VARIABLE_FORM.flags).toBe(SAMPLE_PATH_VARIABLE_FORM.flags);
+
+    const planted = samplePathVariable("acmelauncher");
+    const absolute = path.resolve(tempDir, "sample.db");
+    const resembling = [`${planted}S`, `X_${planted}`, planted.toLowerCase(), "ACME_STORE_EMBEDDED_SAMPLE_PATH"];
+    const env: Record<string, string> = { [planted]: "./samples/acme.db", ABSOLUTE_EMBEDDED_SAMPLE_PATH: absolute };
+    for (const name of resembling) env[name] = "./not/resolved";
+    env.EMPTY_EMBEDDED_SAMPLE_PATH = "  ";
+
+    const resolved = resolvePathVariables(env, cwd);
+    expect(resolved[planted]).toBe(path.join(cwd, "samples", "acme.db"));
+    expect(resolved.ABSOLUTE_EMBEDDED_SAMPLE_PATH).toBe(absolute);
+    expect(resolved.EMPTY_EMBEDDED_SAMPLE_PATH).toBe("  ");
+    for (const name of resembling) expect(resolved[name]).toBe("./not/resolved");
+    // No sample's path is listed by name.
+    expect(PATH_VARIABLES.filter((name) => SAMPLE_PATH_VARIABLE_FORM.test(name))).toEqual([]);
+  });
+
   test("resolves the Kubernetes discovery export path, which the server reads", () => {
     expect(PATH_VARIABLES).toContain("SEED_KUBERNETES_DISCOVERY_PATH");
   });
@@ -708,9 +761,9 @@ describe("resolvePathVariables", () => {
 
   /*
     The guard that keeps the list honest: a new *_PATH, *_DIR or *_FILE variable documented in
-    .env.example must be classified here, either resolved (PATH_VARIABLES) or left alone with a
-    reason (URL_PATH_VARIABLES, OTHER_PROGRAM_PATH_VARIABLES), so it cannot silently keep the old
-    cwd-relative behaviour.
+    .env.example must be classified here, either resolved (PATH_VARIABLES, or declared as a path by a
+    provider package's manifest and resolved by the host) or left alone with a reason (URL_PATH_VARIABLES,
+    OTHER_PROGRAM_PATH_VARIABLES), so it cannot silently keep the old cwd-relative behaviour.
   */
   test("every *_PATH, *_DIR or *_FILE variable in .env.example is classified", () => {
     const example = fs.readFileSync(path.resolve(import.meta.dir, "../../.env.example"), "utf8");
@@ -718,43 +771,27 @@ describe("resolvePathVariables", () => {
     // The control: the pattern does find the variables this fix was written for.
     expect(documented).toContain("SEED_CONFIG_PATH");
     expect(documented).toContain("BASE_PATH");
+    // A variable a provider package's manifest declares as a path is resolved by the host against the launch
+    // directory the launcher states, so it is classified by that declaration, read from the manifests.
+    const declaredAsPath = declaredPathVariables();
+    expect(
+      documented.filter((name) => declaredAsPath.has(name) && !PATH_VARIABLES.includes(name)).length,
+    ).toBeGreaterThan(0);
     const classified = new Set([
       ...PATH_VARIABLES,
       ...Object.keys(URL_PATH_VARIABLES),
       ...Object.keys(OTHER_PROGRAM_PATH_VARIABLES),
+      ...declaredAsPath,
     ]);
-    expect(documented.filter((name) => !classified.has(name))).toEqual([]);
+    // A sample's path override is classified by its name's form.
+    const byForm = documented.filter((name) => LAUNCHER_SAMPLE_PATH_VARIABLE_FORM.test(name));
+    expect(byForm.length).toBeGreaterThan(0);
+    expect(documented.filter((name) => !classified.has(name) && !byForm.includes(name))).toEqual([]);
   });
 
   test("no variable is both resolved and excluded", () => {
     expect(PATH_VARIABLES.filter((name) => Object.hasOwn(URL_PATH_VARIABLES, name))).toEqual([]);
     expect(PATH_VARIABLES.filter((name) => Object.hasOwn(OTHER_PROGRAM_PATH_VARIABLES, name))).toEqual([]);
-  });
-});
-
-describe("seedAssetsEnv", () => {
-  const payloadDir = path.join(tempDir, "payload");
-
-  test("points the server at the payload's seed-assets when the operator set none", () => {
-    expect(seedAssetsEnv(payloadDir, undefined)).toEqual({ SEED_ASSETS_DIR: path.join(payloadDir, "seed-assets") });
-  });
-
-  test("treats an empty or whitespace-only value as unset", () => {
-    for (const current of ["", "   ", "\t\n"]) {
-      expect(seedAssetsEnv(payloadDir, current)).toEqual({ SEED_ASSETS_DIR: path.join(payloadDir, "seed-assets") });
-    }
-  });
-
-  test("keeps the operator's own value", () => {
-    expect(seedAssetsEnv(payloadDir, path.join(tempDir, "own-assets"))).toEqual({});
-  });
-
-  test("hands an absolute path when the payload directory is relative", () => {
-    // A relative HOME gives a relative payload directory, and server.js changes into it before it reads
-    // SEED_ASSETS_DIR, so the value is resolved here against the launcher's directory, as spawn resolves cwd.
-    expect(seedAssetsEnv(path.join("rel-home", "payload"), undefined)).toEqual({
-      SEED_ASSETS_DIR: path.resolve("rel-home", "payload", "seed-assets"),
-    });
   });
 });
 
@@ -769,6 +806,17 @@ describe("bundledProvidersEnv", () => {
     expect(bundledProvidersEnv(path.join("rel-home", "payload"))).toEqual({
       LIBREDB_BUNDLED_PROVIDERS_DIR: path.resolve("rel-home", "payload", "providers"),
     });
+  });
+});
+
+describe("launchDirectoryEnv", () => {
+  test("the launcher's and the host's names of that variable are one", () => {
+    expect(LAUNCH_DIRECTORY_VARIABLE).toBe(HOST_LAUNCH_DIRECTORY_VARIABLE);
+  });
+
+  test("names the directory the launcher was run from", () => {
+    const cwd = path.join(tempDir, "invoked-from");
+    expect(launchDirectoryEnv(cwd)).toEqual({ [LAUNCH_DIRECTORY_VARIABLE]: cwd });
   });
 });
 
@@ -791,6 +839,24 @@ describe("manualSignalHandlingEnv", () => {
   test.each(["", "true", "1"])("keeps an operator's value %p on Node.js and on Bun", (current) => {
     expect(manualSignalHandlingEnv(onNode, current)).toEqual({});
     expect(manualSignalHandlingEnv(onBun, current)).toEqual({});
+  });
+});
+
+describe("mallocTunablesEnv", () => {
+  test("fixes glibc's mmap threshold for the server on Linux when the operator set none", () => {
+    expect(MALLOC_TUNABLES_VARIABLE).toBe("GLIBC_TUNABLES");
+    expect(mallocTunablesEnv("linux", undefined)).toEqual({ GLIBC_TUNABLES: "glibc.malloc.mmap_threshold=131072" });
+  });
+
+  test.each(["", "glibc.malloc.arena_max=2", "glibc.malloc.mmap_threshold=262144"])(
+    "passes an operator's GLIBC_TUNABLES on untouched, an empty one included: %p",
+    (current) => {
+      expect(mallocTunablesEnv("linux", current)).toEqual({});
+    },
+  );
+
+  test.each(["darwin", "win32"] as const)("adds nothing on %s", (platform) => {
+    expect(mallocTunablesEnv(platform, undefined)).toEqual({});
   });
 });
 
@@ -935,7 +1001,8 @@ describe("launcher startup URL", () => {
     const output = run.stdout.toString();
     expect(output).toContain(`Starting LibreDB Studio ${version} on ${url}\n`);
     expect(output).toContain(`BIND=${host}\n`);
-    expect(output.match(/^Starting LibreDB Studio ([0-9][0-9.]*) /m)?.[1]).toBe(version);
+    // The class after the first digit reads a release candidate such as 2.0.0-rc.1 as well as a release.
+    expect(output.match(/^Starting LibreDB Studio ([0-9][0-9A-Za-z.-]*) /m)?.[1]).toBe(version);
   });
 });
 
@@ -1074,7 +1141,13 @@ describe("launcher MCP URL", () => {
  * point into the cache and seed connections were silently skipped.
  */
 describe("launcher path variables", () => {
-  test("resolves a relative path against the directory the launcher was run from", () => {
+  /** Runs bin/studio.js from a fresh directory with `overrides`; the stub payload prints what it was given. */
+  function launchFrom(overrides: Record<string, string>): {
+    exitCode: number;
+    stdout: string;
+    stderr: string;
+    invokedFrom: string;
+  } {
     const node = Bun.which("node");
     expect(node).not.toBeNull();
     const ambient = Bun.spawnSync([node!, "-p", "process.versions.node"]).stdout.toString().trim();
@@ -1088,7 +1161,8 @@ describe("launcher path variables", () => {
     fs.mkdirSync(payload, { recursive: true });
     fs.writeFileSync(
       path.join(payload, "server.js"),
-      'console.log("SEED=" + process.env.SEED_CONFIG_PATH); console.log("BASE=" + process.env.BASE_PATH);',
+      'console.log("SEED=" + process.env.SEED_CONFIG_PATH); console.log("BASE=" + process.env.BASE_PATH); ' +
+        `console.log("LAUNCH=" + process.env.${LAUNCH_DIRECTORY_VARIABLE});`,
     );
     const preload = path.join(home, "home-fixture.mjs");
     fs.writeFileSync(
@@ -1097,112 +1171,43 @@ describe("launcher path variables", () => {
         `os.homedir = () => ${JSON.stringify(home)}; syncBuiltinESMExports();`,
     );
     const env = { ...process.env };
-    for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME"]) delete env[name];
-    Object.assign(env, { SEED_CONFIG_PATH: "./seed-connections.yaml", BASE_PATH: "/tools/libredb" });
+    for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME", LAUNCH_DIRECTORY_VARIABLE])
+      delete env[name];
+    Object.assign(env, overrides);
     const run = Bun.spawnSync([node!, "--import", pathToFileURL(preload).href, path.join(root, "bin/studio.js")], {
       cwd: invokedFrom,
       env,
       stdout: "pipe",
       stderr: "pipe",
     });
-    expect(run.exitCode, `launcher stderr: ${run.stderr.toString()}`).toBe(0);
-    const output = run.stdout.toString();
-    // realpath: on macOS the temp directory is a symlink, and process.cwd() reports its target.
-    expect(output).toContain(`SEED=${path.join(fs.realpathSync(invokedFrom), "seed-connections.yaml")}\n`);
-    expect(output).toContain("BASE=/tools/libredb\n");
-  });
-});
-
-/**
- * The seed assets directory the launcher hands the server (docs/DISTRIBUTION.md, "Built-in sample
- * assets"), read back from a real launcher process on the harness of `launcher MCP URL` above: the
- * stub payload prints what it was given.
- */
-describe("launcher seed assets directory", () => {
-  /**
-   * With `relativeHome`, os.homedir() reports the fixture home by its bare name and the launcher runs from
-   * the home's parent directory, as with a relative HOME on POSIX, where os.homedir() returns HOME as given.
-   */
-  function launch(
-    overrides: Record<string, string> = {},
-    cwd?: string,
-    { relativeHome = false } = {},
-  ): { output: string; payload: string } {
-    const node = Bun.which("node");
-    expect(node).not.toBeNull();
-    const ambient = Bun.spawnSync([node!, "-p", "process.versions.node"]).stdout.toString().trim();
-    expect(assessNodeRuntime(ambient).message).toBeNull();
-
-    const home = fs.mkdtempSync(path.join(tempDir, "seed-assets-"));
-    if (relativeHome) cwd = path.dirname(home);
-    const root = path.resolve(import.meta.dir, "../..");
-    const version = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
-    const payload = path.join(home, ".libredb-studio", version, "payload");
-    fs.mkdirSync(payload, { recursive: true });
-    fs.writeFileSync(path.join(payload, "server.js"), 'console.log("SEED_ASSETS=" + process.env.SEED_ASSETS_DIR);');
-    const preload = path.join(home, "home-fixture.mjs");
-    fs.writeFileSync(
-      preload,
-      'import os from "node:os"; import { syncBuiltinESMExports } from "node:module"; ' +
-        `os.homedir = () => ${JSON.stringify(relativeHome ? path.basename(home) : home)}; syncBuiltinESMExports();`,
-    );
-    const env = { ...process.env };
-    for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME", "SEED_ASSETS_DIR"])
-      delete env[name];
-    Object.assign(env, overrides);
-    const run = Bun.spawnSync([node!, "--import", pathToFileURL(preload).href, path.join(root, "bin/studio.js")], {
-      cwd,
-      env,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(run.exitCode, `launcher stderr: ${run.stderr.toString()}`).toBe(0);
-    return { output: run.stdout.toString(), payload };
+    return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString(), invokedFrom };
   }
 
-  test("hands the server the payload's seed-assets when the operator set none", () => {
-    const { output, payload } = launch();
-    expect(output).toContain(`SEED_ASSETS=${path.join(payload, "seed-assets")}\n`);
-  });
-
-  test("hands an absolute seed-assets path when the home directory is relative", () => {
-    const { output, payload } = launch({}, undefined, { relativeHome: true });
+  test("resolves a relative path against the directory the launcher was run from", () => {
+    const { exitCode, stdout, stderr, invokedFrom } = launchFrom({
+      SEED_CONFIG_PATH: "./seed-connections.yaml",
+      BASE_PATH: "/tools/libredb",
+    });
+    expect(exitCode, `launcher stderr: ${stderr}`).toBe(0);
     // realpath: on macOS the temp directory is a symlink, and process.cwd() reports its target.
-    expect(output).toContain(`SEED_ASSETS=${path.join(fs.realpathSync(payload), "seed-assets")}\n`);
+    expect(stdout).toContain(`SEED=${path.join(fs.realpathSync(invokedFrom), "seed-connections.yaml")}\n`);
+    expect(stdout).toContain("BASE=/tools/libredb\n");
   });
 
-  test("treats a whitespace-only SEED_ASSETS_DIR as unset", () => {
-    const { output, payload } = launch({ SEED_ASSETS_DIR: "   " });
-    expect(output).toContain(`SEED_ASSETS=${path.join(payload, "seed-assets")}\n`);
+  test("the launcher states the directory it was run from, whatever the caller set", () => {
+    const callers: Record<string, string>[] = [{}, { [LAUNCH_DIRECTORY_VARIABLE]: path.join(tempDir, "caller-set") }];
+    for (const overrides of callers) {
+      const { exitCode, stdout, stderr, invokedFrom } = launchFrom(overrides);
+      expect(exitCode, `launcher stderr: ${stderr}`).toBe(0);
+      // realpath: on macOS the temp directory is a symlink, and process.cwd() reports its target.
+      expect(stdout).toContain(`LAUNCH=${fs.realpathSync(invokedFrom)}\n`);
+    }
   });
-
-  test("leaves an operator's absolute SEED_ASSETS_DIR untouched", () => {
-    const own = path.join(tempDir, "operator-seed-assets");
-    expect(launch({ SEED_ASSETS_DIR: own }).output).toContain(`SEED_ASSETS=${own}\n`);
-  });
-
-  test("resolves an operator's relative SEED_ASSETS_DIR against the directory the launcher was run from", () => {
-    const invokedFrom = fs.mkdtempSync(path.join(tempDir, "invoked-"));
-    const { output } = launch({ SEED_ASSETS_DIR: "./my-assets" }, invokedFrom);
-    // realpath: on macOS the temp directory is a symlink, and process.cwd() reports its target.
-    expect(output).toContain(`SEED_ASSETS=${path.join(fs.realpathSync(invokedFrom), "my-assets")}\n`);
-  });
-
-  // Only Windows reads environment names without letter case, and only there does spawn keep one of two names
-  // differing in case: a plain-object read of SEED_ASSETS_DIR would miss this value, and the default would win.
-  testIf(
-    process.platform === "win32" ? null : "letter case in environment names: only Windows ignores it",
-    "keeps an operator's seed_assets_dir in another letter case",
-    () => {
-      const own = path.join(tempDir, "operator-seed-assets-lowercase");
-      expect(launch({ seed_assets_dir: own }).output).toContain(`SEED_ASSETS=${own}\n`);
-    },
-  );
 });
 
 /**
  * The bundled providers directory the launcher hands the server (docs/DISTRIBUTION.md, "Bundled providers
- * directory"), read back from a real launcher process on the harness of `launcher seed assets directory` above: the
+ * directory"), read back from a real launcher process on the harness of `launcher MCP URL` above: the
  * stub payload prints what it was given. The launcher always sets it, and refuses a value the caller set.
  */
 describe("launcher bundled providers directory", () => {
@@ -1291,6 +1296,203 @@ describe("launcher bundled providers directory", () => {
 });
 
 /**
+ * Where the launcher has the server keep its data: the generated credentials, the storage database, the built-in
+ * samples and the state directories engines declare all live in the directory of STORAGE_SQLITE_PATH
+ * (src/lib/data-dir.ts). Each launcher below is a planted package root holding copies of bin/ beside a package.json
+ * of the version under test, so two versions can run against one home, and a preload replaces os.homedir() with the
+ * fixture home, the same on all three platforms. The stub payload stands for the server's own rule and nothing else:
+ * it resolves STORAGE_SQLITE_PATH, or the server's default when that is unset or empty, against its working directory,
+ * prints the directory as DATA=, and keeps an auth-bootstrap.json there the way the server's first run does.
+ */
+describe("launcher data location", () => {
+  const STUB_SERVER = [
+    'const fs = require("node:fs");',
+    'const path = require("node:path");',
+    `const storage = path.resolve(process.env.STORAGE_SQLITE_PATH || ${JSON.stringify(DEFAULT_STORAGE_SQLITE_PATH)});`,
+    'const bootstrap = path.join(path.dirname(storage), "auth-bootstrap.json");',
+    'console.log("DATA=" + path.dirname(storage));',
+    'console.log("STORAGE_SQLITE_PATH=" + process.env.STORAGE_SQLITE_PATH);',
+    'console.log("STORAGE_PROVIDER=" + process.env.STORAGE_PROVIDER);',
+    'console.log("WORKFLOW_LOCAL_DATA_DIR=" + process.env.WORKFLOW_LOCAL_DATA_DIR);',
+    'if (fs.existsSync(bootstrap)) console.log("KEPT=" + fs.readFileSync(bootstrap, "utf8"));',
+    "else {",
+    "  fs.mkdirSync(path.dirname(bootstrap), { recursive: true });",
+    '  fs.writeFileSync(bootstrap, "written-by-" + path.basename(path.dirname(process.cwd())));',
+    '  console.log("FIRST_RUN");',
+    "}",
+    "",
+  ].join("\n");
+
+  /** A fixture home, and the directory the launcher is run from (its parent with `relativeHome`). */
+  function fixtureHome(): { home: string; invokedFrom: string } {
+    const root = fs.mkdtempSync(path.join(tempDir, "data-location-"));
+    const home = path.join(root, "home");
+    const invokedFrom = path.join(root, "invoked");
+    fs.mkdirSync(home);
+    fs.mkdirSync(invokedFrom);
+    return { home, invokedFrom };
+  }
+
+  /** A package root holding copies of the launcher under `version`, and that version's cached stub payload. */
+  function plant(home: string, version: string): string {
+    const root = path.resolve(import.meta.dir, "../..");
+    const planted = fs.mkdtempSync(path.join(tempDir, `launcher-${version}-`));
+    for (const file of ["bin/studio.js", "bin/lib/launcher-utils.mjs", "bin/package.json"]) {
+      fs.mkdirSync(path.dirname(path.join(planted, file)), { recursive: true });
+      fs.copyFileSync(path.join(root, file), path.join(planted, file));
+    }
+    fs.writeFileSync(path.join(planted, "package.json"), JSON.stringify({ name: "@libredb/studio", version }));
+    const payload = path.join(home, ".libredb-studio", version, "payload");
+    fs.mkdirSync(payload, { recursive: true });
+    fs.writeFileSync(path.join(payload, "server.js"), STUB_SERVER);
+    return planted;
+  }
+
+  /**
+   * Runs the planted launcher with `args`. The environment is the ambient one without the variables that would
+   * decide the outcome, so a contributor's own export decides nothing, plus `overrides`. With `relativeHome`,
+   * os.homedir() reports the home by its bare name and the launcher runs from the home's parent, as with a relative
+   * HOME on POSIX, where os.homedir() returns HOME as given.
+   */
+  function launch(
+    planted: string,
+    home: string,
+    {
+      overrides = {},
+      relativeHome = false,
+      invokedFrom,
+      args = [],
+    }: { overrides?: Record<string, string>; relativeHome?: boolean; invokedFrom?: string; args?: string[] } = {},
+  ): string[] {
+    const node = Bun.which("node");
+    expect(node).not.toBeNull();
+    const ambient = Bun.spawnSync([node!, "-p", "process.versions.node"]).stdout.toString().trim();
+    expect(assessNodeRuntime(ambient).message).toBeNull();
+    const preload = path.join(planted, "home-fixture.mjs");
+    fs.writeFileSync(
+      preload,
+      'import os from "node:os"; import { syncBuiltinESMExports } from "node:module"; ' +
+        `os.homedir = () => ${JSON.stringify(relativeHome ? path.basename(home) : home)}; syncBuiltinESMExports();`,
+    );
+    const env = { ...process.env };
+    for (const name of [
+      "PORT",
+      "LIBREDB_STUDIO_ARCHIVE",
+      "LIBREDB_BIND",
+      "HOSTNAME",
+      "STORAGE_SQLITE_PATH",
+      "STORAGE_PROVIDER",
+      "WORKFLOW_LOCAL_DATA_DIR",
+    ])
+      delete env[name];
+    Object.assign(env, overrides);
+    const run = Bun.spawnSync(
+      [node!, "--import", pathToFileURL(preload).href, path.join(planted, "bin", "studio.js"), ...args],
+      {
+        cwd: relativeHome ? path.dirname(home) : invokedFrom,
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 60_000,
+      },
+    );
+    expect(run.exitCode, `launcher stderr: ${run.stderr.toString()}`).toBe(0);
+    return run.stdout.toString().split(/\r?\n/).filter(Boolean);
+  }
+
+  test("the launcher of a later version starts the server on the data the earlier version's launcher left", () => {
+    const { home } = fixtureHome();
+    const first = launch(plant(home, "2.0.0"), home);
+    const second = launch(plant(home, "2.0.1"), home);
+
+    // What a user sees first: the second version keeps the credentials the first one wrote.
+    expect(second).toContain("KEPT=written-by-2.0.0");
+    expect(second).not.toContain("FIRST_RUN");
+    expect(first).toContain("FIRST_RUN");
+    const data = path.join(home, ".libredb-studio", "data");
+    expect(first).toContain(`DATA=${data}`);
+    expect(second).toContain(`DATA=${data}`);
+    expect(second).toContain(`STORAGE_SQLITE_PATH=${path.join(data, "libredb-storage.db")}`);
+  });
+
+  test("an operator's STORAGE_SQLITE_PATH is kept: absolute as given, relative against the launch directory", () => {
+    const { home, invokedFrom } = fixtureHome();
+    const planted = plant(home, "2.0.0");
+    const own = path.join(tempDir, "own-storage", "store.db");
+    expect(launch(planted, home, { overrides: { STORAGE_SQLITE_PATH: own } })).toContain(`DATA=${path.dirname(own)}`);
+    // realpath: on macOS the temp directory is a symlink, and process.cwd() reports its target.
+    expect(launch(planted, home, { overrides: { STORAGE_SQLITE_PATH: "./mine/store.db" }, invokedFrom })).toContain(
+      `DATA=${path.join(fs.realpathSync(invokedFrom), "mine")}`,
+    );
+  });
+
+  // The empty value is a POSIX case: Bun's spawn on Windows is not relied on to pass an empty value through.
+  testIf(
+    process.platform === "win32" ? "an empty environment value: Bun's spawn on Windows does not pass it" : null,
+    "an empty STORAGE_SQLITE_PATH counts as unset",
+    () => {
+      const { home } = fixtureHome();
+      expect(launch(plant(home, "2.0.0"), home, { overrides: { STORAGE_SQLITE_PATH: "" } })).toContain(
+        `DATA=${path.join(home, ".libredb-studio", "data")}`,
+      );
+    },
+  );
+
+  test("the launcher neither sets nor reads STORAGE_PROVIDER: every storage mode gets the same data directory", () => {
+    const { home } = fixtureHome();
+    const planted = plant(home, "2.0.0");
+    const data = path.join(home, ".libredb-studio", "data");
+    for (const provider of [undefined, "sqlite", "postgres"]) {
+      const out = launch(planted, home, { overrides: provider === undefined ? {} : { STORAGE_PROVIDER: provider } });
+      expect([provider, out.includes(`DATA=${data}`), out.includes(`STORAGE_PROVIDER=${provider}`)]).toEqual([
+        provider,
+        true,
+        true,
+      ]);
+    }
+  });
+
+  test("hands an absolute storage path when the home directory is relative", () => {
+    const { home } = fixtureHome();
+    const out = launch(plant(home, "2.0.0"), home, { relativeHome: true });
+    // realpath: on macOS the temp directory is a symlink, and process.cwd() reports its target.
+    const data = path.join(fs.realpathSync(home), ".libredb-studio", "data");
+    expect(out).toContain(`STORAGE_SQLITE_PATH=${path.join(data, "libredb-storage.db")}`);
+    expect(out).toContain(`DATA=${data}`);
+  });
+
+  test("hands an absolute agent ledger directory when the home directory is relative", () => {
+    const { home } = fixtureHome();
+    const out = launch(plant(home, "2.0.0"), home, { relativeHome: true });
+    // realpath: on macOS the temp directory is a symlink, and process.cwd() reports its target.
+    expect(out).toContain(
+      `WORKFLOW_LOCAL_DATA_DIR=${path.join(fs.realpathSync(home), ".libredb-studio", "workflow-data")}`,
+    );
+  });
+
+  // Only Windows reads environment names without letter case.
+  testIf(
+    process.platform === "win32" ? null : "letter case in environment names: only Windows ignores it",
+    "keeps a storage path set under a name in another letter case and adds no default",
+    () => {
+      const { home } = fixtureHome();
+      const own = path.join(tempDir, "lower-case-storage", "store.db");
+      const out = launch(plant(home, "2.0.0"), home, { overrides: { storage_sqlite_path: own } });
+      expect(out).toContain(`DATA=${path.dirname(own)}`);
+      expect(out).not.toContain(`DATA=${path.join(home, ".libredb-studio", "data")}`);
+    },
+  );
+
+  test("the launcher's help says where the data are kept and names the variable that moves them", () => {
+    const { home } = fixtureHome();
+    const text = launch(plant(home, "2.0.0"), home, { args: ["--help"] }).join("\n");
+    expect(text).toContain("~/.libredb-studio/data");
+    expect(text).toContain("STORAGE_SQLITE_PATH");
+    expect(text.replace(/\s+/g, " ")).toMatch(/~\/\.libredb-studio\/data unless STORAGE_SQLITE_PATH/);
+  });
+});
+
+/**
  * The exit owner the launcher hands the server (docs/DISTRIBUTION.md, "Stopping the server"), read back from a
  * real launcher process: the stub payload prints the variable it was given and the runtime it runs on. The
  * launcher spawns process.execPath, so the server runs on the launcher's own runtime.
@@ -1306,7 +1508,8 @@ describe("launcher NEXT_MANUAL_SIG_HANDLE", () => {
     fs.writeFileSync(
       path.join(payload, "server.js"),
       'console.log("MANUAL=" + (process.env.NEXT_MANUAL_SIG_HANDLE ?? "<unset>")); ' +
-        'console.log("RUNTIME=" + (typeof process.versions.bun === "string" ? "bun" : "node"));',
+        'console.log("RUNTIME=" + (typeof process.versions.bun === "string" ? "bun" : "node")); ' +
+        'console.log("TUNABLES=" + (process.env.GLIBC_TUNABLES ?? "<unset>"));',
     );
     return home;
   }
@@ -1314,10 +1517,9 @@ describe("launcher NEXT_MANUAL_SIG_HANDLE", () => {
   function baseEnv(home: string, overrides: Record<string, string>): Record<string, string | undefined> {
     const env: Record<string, string | undefined> = { ...process.env };
     for (const name of Object.keys(env)) {
-      if (name.toUpperCase() === "NEXT_MANUAL_SIG_HANDLE") delete env[name];
+      if (["NEXT_MANUAL_SIG_HANDLE", "GLIBC_TUNABLES"].includes(name.toUpperCase())) delete env[name];
     }
-    for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME", "SEED_ASSETS_DIR"])
-      delete env[name];
+    for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME"]) delete env[name];
     Object.assign(env, { HOME: home, USERPROFILE: home }, overrides);
     return env;
   }
@@ -1380,6 +1582,19 @@ describe("launcher NEXT_MANUAL_SIG_HANDLE", () => {
     const output = onNode();
     expect(output).toContain("RUNTIME=node\n");
     expect(output).toContain("MANUAL=true\n");
+  });
+
+  // The launcher reads process.platform, so the expected value follows the platform the test runs on.
+  test("hands the server glibc's fixed mmap threshold on Linux and nothing elsewhere, beside NEXT_MANUAL_SIG_HANDLE", () => {
+    const output = onNode();
+    expect(output).toContain("MANUAL=true\n");
+    expect(output).toContain(
+      process.platform === "linux" ? "TUNABLES=glibc.malloc.mmap_threshold=131072\n" : "TUNABLES=<unset>\n",
+    );
+  });
+
+  test("keeps an operator's GLIBC_TUNABLES as given", () => {
+    expect(onNode({ GLIBC_TUNABLES: "glibc.malloc.arena_max=2" })).toContain("TUNABLES=glibc.malloc.arena_max=2\n");
   });
 
   test("on Node.js keeps an operator's empty NEXT_MANUAL_SIG_HANDLE, which leaves the exit to Next.js's handler", () => {

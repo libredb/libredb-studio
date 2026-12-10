@@ -76,7 +76,7 @@ CREATE TABLE customers (id integer PRIMARY KEY, name text NOT NULL, email text N
 CREATE TABLE orders (id integer PRIMARY KEY, customer_id integer NOT NULL REFERENCES customers(id), status text NOT NULL, total numeric(10,2) NOT NULL);
 ${insertCustomers("customers")}
 ${insertOrders("orders")}
--- docs/providers/postgres.md section 12.3: the agent refuses a superuser, so it gets its own SELECT-only role.
+-- The agent refuses a superuser, so it gets its own SELECT-only role.
 CREATE ROLE libredb_agent LOGIN PASSWORD '${s.agent}';
 GRANT CONNECT ON DATABASE shop TO libredb_agent;
 GRANT USAGE ON SCHEMA public TO libredb_agent;
@@ -109,7 +109,7 @@ CREATE TABLE customers (id INT PRIMARY KEY, name VARCHAR(80) NOT NULL, email VAR
 CREATE TABLE orders (id INT PRIMARY KEY, customer_id INT NOT NULL, status VARCHAR(20) NOT NULL, total DECIMAL(10,2) NOT NULL, FOREIGN KEY (customer_id) REFERENCES customers(id));
 ${insertCustomers("customers")}
 ${insertOrders("orders")}
--- docs/providers/mysql.md section 12.1: the agent refuses an owner account.
+-- The agent refuses an owner account.
 CREATE USER 'libredb_agent'@'%' IDENTIFIED BY '${s.agent}';
 GRANT SELECT, SHOW VIEW ON shop.* TO 'libredb_agent'@'%';
 `,
@@ -118,7 +118,7 @@ GRANT SELECT, SHOW VIEW ON shop.* TO 'libredb_agent'@'%';
     treePath: ["shop", "Tables"],
     objects: { customers: "city", orders: "status" },
     queries: sqlQueries(),
-    // Documented: on MySQL the gate never fires (docs/AGENT.md), so a ticked run is always `applied`.
+    // Measured: on MySQL the gate never fires, so a ticked run is always `applied`.
     autoExecute: { offered: true, handover: ["applied"] },
   },
 
@@ -147,7 +147,7 @@ GO
 ${insertCustomers("dbo.customers")}
 ${insertOrders("dbo.orders")}
 GO
--- docs/providers/mssql.md section 12.1: a db_owner login ends the run PROFILE_PRIVILEGES_TOO_BROAD.
+-- A db_owner login ends the run PROFILE_PRIVILEGES_TOO_BROAD.
 CREATE LOGIN libredb_agent WITH PASSWORD = '${s.agent}';
 CREATE USER libredb_agent FOR LOGIN libredb_agent;
 ALTER ROLE db_datareader ADD MEMBER libredb_agent;
@@ -161,7 +161,7 @@ GO
     treePath: ["shopdb", "dbo", "Tables"],
     objects: { customers: "city", orders: "status" },
     queries: sqlQueries("dbo."),
-    // Documented: on SQL Server the gate never fires (docs/AGENT.md, backlog A6).
+    // Measured: on SQL Server the gate never fires.
     autoExecute: { offered: true, handover: ["applied"] },
   },
 
@@ -183,7 +183,7 @@ admin.auth(${JSON.stringify(s.rootUser)}, ${JSON.stringify(s.root)});
 const shop = admin.getSiblingDB("shop");
 shop.customers.insertMany(${JSON.stringify(CUSTOMERS.map(([id, name, email, city]) => ({ _id: id, name, email, city })))});
 shop.orders.insertMany(${JSON.stringify(ORDERS.map(([id, customerId, status, total]) => ({ _id: id, customerId, status, total })))});
-// docs/providers/mongodb.md "Setting up the agent's user": read on the one database, nothing else.
+// The agent's user: read on the one database, nothing else.
 shop.createUser({ user: "libredb_agent", pwd: "${s.agent}", roles: [{ role: "read", db: "shop" }] });
 print("customers=" + shop.customers.countDocuments() + " orders=" + shop.orders.countDocuments());
 `,
@@ -221,7 +221,7 @@ print("customers=" + shop.customers.countDocuments() + " orders=" + shop.orders.
         expect: ["E2E Probe", "Trabzon"],
       },
     },
-    // Documented: auto-execute is not offered on MongoDB (docs/AGENT.md B118), so the control is absent.
+    // Auto-execute is not offered on MongoDB, so the control is absent.
     autoExecute: { offered: false, handover: ["none"] },
   },
 

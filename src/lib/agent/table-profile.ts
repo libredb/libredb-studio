@@ -29,10 +29,11 @@
  *    grammars (B26; see `PROFILE_SHAPES`).
  */
 
-import { quoteIdentifier } from "@/lib/sql/identifier";
-import type { ColumnSchema, DatabaseType } from "@/lib/types";
+import type { AgentProfileComposition } from "@libredb/provider-sdk/agent";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
+import type { ColumnSchema } from "@/lib/types";
 import { AgentComposedSqlError, MAX_CATALOG_SELECTOR_LENGTH } from "./composed-sql-primitives";
-import { engineServerDialect } from "./languages/engines/server";
+import { engineServerDialect } from "./package-dialect";
 import type { AgentInventoryObject } from "./types";
 
 /**
@@ -96,14 +97,14 @@ const PII_NAME_WORDS: readonly string[] = Object.freeze([
  * Types this module is willing to apply a text shape test to.
  *
  * It matches a SPELLING, which makes it only as good as the spelling it is handed, and
- * the DECLARED one is not always usable. On SQL Server an ALIAS type is reported by its
+ * the DECLARED one is not always usable. On one shipped engine an ALIAS type is reported by its
  * own name, so `Person.PersonPhone.PhoneNumber` is declared `Phone` and
- * `Person.Person.FirstName` is `Name` (measured on AdventureWorks2022 via `sys.columns`,
+ * `Person.Person.FirstName` is `Name` (measured on that engine's sample database,
  * where `TYPE_NAME(user_type_id)` answers `Phone` and `TYPE_NAME(system_type_id)` answers
  * `nvarchar`), and no pattern over a name the schema's author invented can tell a text
  * alias from a numeric one.
  *
- * So the fix is where the type is READ rather than here, and it landed: the mssql
+ * So the fix is where the type is READ rather than here, and it landed: that engine's
  * provider reports the base type beside the declared one (`ColumnSchema.baseType`), and
  * every type test in this file matches `decidableType` below, which prefers it. An
  * alias-typed column therefore gets its shape tests. Measured end to end after that
@@ -130,49 +131,10 @@ export const DIGIT_RUN_LENGTH = 9;
 /**
  * How one engine composes a profile: the server dialect member `profileComposition`, which each SQL engine's overlay
  * in `languages/sql/engines/` supplies or declares `"unsupported"`. The core passes the shapes' own constants into the
- * shape tests, so an overlay needs nothing from this module but its types.
+ * shape tests, so an overlay needs nothing from this module but its types. The SDK's type
+ * (`@libredb/provider-sdk/agent`), so a provider package's shape tests are typed by the same declaration.
  */
-export interface AgentProfileComposition {
-  /** The shape tests, each over an already-quoted column reference, in this engine's spelling (see `PROFILE_SHAPES`). */
-  readonly shapeTests: {
-    readonly email: (quotedColumn: string, likePattern: string) => string;
-    readonly digitRun: (quotedColumn: string, runLength: number) => string;
-  };
-  /**
-   * Types with no equality operator, so `count(DISTINCT …)` refuses them.
-   *
-   * PostgreSQL answers `could not identify an equality operator for type json` — and
-   * because one unsupported column aborts the WHOLE aggregate, a single `json` column
-   * would have failed distribution and pattern profiling for the entire table. Found
-   * by review on #345.
-   *
-   * An exclusion rather than an allowlist of comparable types, deliberately: the
-   * comparable set is open (every domain, every enum, every extension type), so an
-   * allowlist would refuse to count things it simply had not heard of. This list is
-   * the closed set that genuinely has no default equality.
-   */
-  readonly incomparableType: RegExp;
-  /**
-   * Types the engine refuses to COUNT at all, so the column is left out whole.
-   *
-   * Stronger than `incomparableType`, and therefore its own set: an incomparable type
-   * still has a presence count and only loses its distinct count, while a column of one
-   * of these types cannot be projected at all. SQL Server answers
-   * "Operand data type text is invalid for count operator" (Msg 8117) for a plain
-   * `count([col])` on `text`, `ntext` and `image` - measured on 2022 CU26, one probe
-   * column per type. Because the whole profile is ONE aggregate over one scan, a single
-   * such column would fail the statement and with it every other column's statistics, so
-   * the column contributes no presence, no distinct count and no shape test. That reads
-   * back as "the engine was not asked about this column", which is exactly true: a
-   * column the composer left out is absent from the profile rather than reported as
-   * empty (see `readTableProfile`).
-   *
-   * Only SQL Server has such a set. PostgreSQL and SQLite count presence for every type
-   * this module has met, including the ones they refuse to count DISTINCT, so an entry
-   * for them would be an assertion nothing measured.
-   */
-  readonly uncountableType?: RegExp;
-}
+export type { AgentProfileComposition } from "@libredb/provider-sdk/agent";
 
 /** One value shape, and how each engine spells the test for it. */
 interface ProfileShape {
@@ -191,16 +153,15 @@ interface ProfileShape {
  * pattern operator all three dialects spell the same way, and `_` in it means "any
  * character" rather than "any digit" — so a digit run cannot be expressed in the
  * intersection at all, and an earlier draft's `LIKE '%_________%'` would have
- * reported `suspected_pii` for essentially every text column. PostgreSQL spells the
- * run `~ '[0-9]{9,}'`, SQLite spells it `GLOB '*[0-9]…*'` and T-SQL spells it as the
+ * reported `suspected_pii` for essentially every text column. One dialect spells the
+ * run `~ '[0-9]{9,}'`, another spells it `GLOB '*[0-9]…*'` and a third spells it as the
  * character class repeated inside a `LIKE`.
  *
  * Every spelling was run against a live engine and returned the same counts, so the
- * dialects agree about what a run is rather than each merely being accepted: PostgreSQL
- * 18 and SQLite 3.53 over the same four rows, and the T-SQL pair replayed on SQL Server
- * 2022 CU26 over four values (a nine-digit run, an eight-digit one, an email and a plain
- * string), which counted the nine-digit run once and the email once. The SQLite arm is
- * executed end to end in `tests/unit/lib/agent/table-profile.test.ts`.
+ * dialects agree about what a run is rather than each merely being accepted: three shipped
+ * engines over the same four values (a nine-digit run, an eight-digit one, an email and a plain
+ * string), which counted the nine-digit run once and the email once. An arm a provider package
+ * states is executed on a live engine in that package's own tests.
  */
 const EMAIL_SHAPE_TEST: ProfileShape = Object.freeze({
   alias: "shaped",
@@ -274,8 +235,8 @@ function assertProfileTable(value: string): string {
 }
 
 /**
- * The resolved address, one quoted identifier per SEGMENT, each in the DIALECT's own quote:
- * `"` on PostgreSQL and SQLite, `[…]` on SQL Server (`quoteIdentifier`).
+ * The resolved address, one quoted identifier per SEGMENT, each in the engine's own quote, its record's identifier
+ * writer (`quoteIdentifier`): `"` on most SQL engines, `[…]` on another.
  *
  * A schema and a table was enough while a resolution produced at most those two, and it is
  * not any more: an address is as deep as the object read made it, and joining its leading
@@ -284,17 +245,34 @@ function assertProfileTable(value: string): string {
  * segment is the only shape that cannot invent one. An empty address composes nothing: there
  * is no name in it to profile.
  */
-function quoteTarget(dialect: DatabaseType, segments: readonly string[]): string {
+function quoteTarget(quoteIdentifier: (name: string) => string, segments: readonly string[]): string {
   if (segments.length === 0) {
     throw new AgentComposedSqlError("a profile needs one table name of a usable length", "INVALID_SELECTOR");
   }
-  return segments.map((segment) => quoteIdentifier(assertProfileTable(segment), dialect)).join(".");
+  return segments.map((segment) => quoteIdentifier(assertProfileTable(segment))).join(".");
+}
+
+/**
+ * The identifier writer of engine `dialect`'s record (`EngineRecord.sqlWriting`),
+ * composed from its provider package's declaration.
+ *
+ * @throws {Error} A host defect, for an engine with a profile composition and no SQL writing, which the SDK's validator
+ *   refuses for a package.
+ */
+function identifierWriter(dialect: string): (name: string) => string {
+  const writing = servedEngineRecord(dialect).sqlWriting;
+  if (writing === null) {
+    throw new Error(
+      `composeTableProfile: the engine ${dialect} composes a profile and states no SQL writing: a host defect`,
+    );
+  }
+  return writing.quoteIdentifier;
 }
 
 /**
  * The spelling a TYPE TEST must match against, which is not always the declared one.
  *
- * SQL Server alias types are why: `Person.PersonPhone.PhoneNumber` is declared `Phone`,
+ * One engine's alias types are why: `Person.PersonPhone.PhoneNumber` is declared `Phone`,
  * an alias over `nvarchar`, and `Person.Person.FirstName` is `Name` over the same. The
  * declared name is what a person wants to see and what `type` carries; it is a name the
  * schema's author invented, so every regex below would match nothing against it, and the
@@ -326,7 +304,7 @@ const isCountable = (column: ColumnSchema, composition: AgentProfileComposition)
  *
  * The shape tests are applied only to columns whose type reads as textual - the base
  * type where the engine reports one, the declared type otherwise (`decidableType`):
- * comparing an integer column to a string pattern is an error on PostgreSQL, and
+ * comparing an integer column to a string pattern is an error on a strictly typed engine, and
  * casting every column to text to avoid that would turn a bounded read into a full
  * conversion of the table.
  *
@@ -336,7 +314,7 @@ const isCountable = (column: ColumnSchema, composition: AgentProfileComposition)
  * the row count is a profile, a smaller one than was asked for.
  */
 export function composeTableProfile(
-  dialect: DatabaseType,
+  dialect: string,
   selector: { readonly segments: readonly string[]; readonly depth: AgentProfileDepth },
   columns: readonly ColumnSchema[],
 ): string {
@@ -350,13 +328,14 @@ export function composeTableProfile(
   if (columns.length === 0) {
     throw new AgentComposedSqlError("that table has no columns to profile", "INVALID_SELECTOR");
   }
+  const quoteIdentifier = identifierWriter(dialect);
 
   const parts = ["count(*) AS row_count"];
   columns.forEach((column, index) => {
     // A type the engine refuses to count contributes NOTHING: one such column in the
     // projection fails the single aggregate and takes the whole table's profile with it.
     if (!isCountable(column, composition)) return;
-    const quoted = quoteIdentifier(column.name, dialect);
+    const quoted = quoteIdentifier(column.name);
     parts.push(`count(${quoted}) AS ${alias("present", index)}`);
     // A type with no equality operator is skipped rather than counted: its absence
     // reads as "the engine did not report this", which is exactly true.
@@ -372,7 +351,7 @@ export function composeTableProfile(
     }
   });
 
-  return `SELECT ${parts.join(", ")} FROM ${quoteTarget(dialect, selector.segments)}`;
+  return `SELECT ${parts.join(", ")} FROM ${quoteTarget(quoteIdentifier, selector.segments)}`;
 }
 
 // ─── reading the result back ────────────────────────────────────────────────
@@ -381,7 +360,7 @@ const count = (row: Record<string, unknown>, key: string): number | undefined =>
   const value = row[key];
   if (typeof value === "number" && Number.isFinite(value)) return value;
   // `count()` comes back as a bigint on some drivers and as a numeric string on
-  // node-postgres, which returns int8 as text to avoid losing precision.
+  // another, which returns an eight-byte integer as text to avoid losing precision.
   if (typeof value === "bigint") return Number(value);
   if (typeof value === "string" && /^\d+$/.test(value)) return Number(value);
   return undefined;
@@ -395,7 +374,7 @@ const count = (row: Record<string, unknown>, key: string): number | undefined =>
  * A COLUMN the engine did not report is absent the same way, and for the same reason.
  * The composer leaves an uncountable column out of the projection whole
  * (`uncountableType`), and reading its missing presence count back as zero would make
- * a `text` column on SQL Server arrive as `high_null` at 100% - a finding derived from
+ * a `text` column on one shipped engine arrive as `high_null` at 100% - a finding derived from
  * a question nobody asked. The aliases carry the column's own index, so dropping one
  * column cannot shift another's statistics onto it.
  */
@@ -531,13 +510,12 @@ function deriveFindings(rowCount: number, profiles: readonly AgentColumnProfile[
  *
  * Stated that precisely because the inventory still has a known blind spot, and a
  * finding worded as "this foreign key is unindexed" would overstate it:
- * **PostgreSQL expression indexes are absent**, and a partly-expression index
- * appears carrying only its plain columns (#463).
+ * **expression indexes are absent**, and a partly-expression index appears carrying only its plain columns (#463).
  *
- * SQLite's constraint-created indexes WERE a second blind spot (B25) and are not
- * one any more: SQLite stores no DDL for them, so the composed index read cannot
- * see them, and `parseSqliteTableDdl` now reports the ones a `UNIQUE` constraint
- * creates out of the table's own DDL — as an index named `(unique constraint)`,
+ * An embedded engine's constraint-created indexes WERE a second blind spot (B25) and are not
+ * one any more: that engine stores no DDL for them, so the composed index read cannot
+ * see them, and its provider package's table DDL reader now reports the ones a `UNIQUE` constraint
+ * creates out of the table's own DDL - as an index named `(unique constraint)`,
  * which is plain words rather than a name anybody could mistake for a user's
  * `CREATE INDEX`. A `PRIMARY KEY` needs no such row: it is read from the column
  * inventory below, not from the index one.
@@ -545,7 +523,7 @@ function deriveFindings(rowCount: number, profiles: readonly AgentColumnProfile[
  * COVERAGE IS A PREFIX TEST, not a membership test: an index serves a lookup on the
  * column it LEADS on, so `UNIQUE (note, parent_id)` does not cover `parent_id`.
  *
- * Composite foreign keys are SKIPPED rather than guessed at: PostgreSQL's catalog
+ * Composite foreign keys are SKIPPED rather than guessed at: one engine's catalog
  * read returns them as the cross product of both sides (B8), so their columns
  * cannot be regrouped into the key they belong to, and a covering test over the
  * wrong grouping would be an answer about a key that does not exist.
@@ -554,7 +532,7 @@ export function findUnindexedForeignKeys(table: AgentInventoryObject): readonly 
   if (!Array.isArray(table.indexes)) return [];
   const keys = table.foreignKeys ?? [];
   // More than one edge from a table is where a composite key becomes
-  // indistinguishable from several single-column ones on PostgreSQL.
+  // indistinguishable from several single-column ones on that engine.
   const byTarget = new Map<string, number>();
   for (const key of keys) byTarget.set(key.referencedTable, (byTarget.get(key.referencedTable) ?? 0) + 1);
 

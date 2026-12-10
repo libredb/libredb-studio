@@ -13,6 +13,7 @@
  *    content instead of splicing it into a sentence.
  */
 
+import { randomUUID } from "node:crypto";
 import { describe, test, expect } from "bun:test";
 import {
   connectionRefusalSentence,
@@ -22,14 +23,29 @@ import {
 } from "@/components/agent/timeline";
 import { AGENT_MAX_REPAIR_ATTEMPTS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { PLAN_NO_STATEMENT_MARKER } from "@/lib/agent/plan-draft";
+import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
+import { enginesNamedIn } from "../../helpers/published-engines";
+import { clientPacksOf, composeDeclaredLanguages } from "@/lib/agent/languages/declared-registry";
+import { agentRailOf } from "@/lib/agent/posture";
+import type { ClientAgentRail, ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
+import {
+  type AgentCuratedReading,
+  type AgentRecommendationCard,
+  composeStatementLanguageData,
+  type StatementLanguageData,
+} from "@libredb/provider-sdk/manifest";
 import { nextStatus, type AgentLedgerEntry } from "@/lib/agent/run-store";
 import {
   DEFAULT_AGENT_WORKFLOW_READING,
   DEFAULT_AGENT_WORKFLOW_SOURCE,
   DEFAULT_AGENT_WORKFLOW_TYPE,
+  type AgentRunEvent,
   type AgentRunFailureReason,
   type AgentRunStatus,
 } from "@/lib/agent/types";
+import type { EditorLanguage } from "@/lib/editor/tab-language";
+import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
+import { acmereadCard, acmereadCardData, acmereadReadingData } from "../../helpers/declared-agent-language";
 
 const OPENED: AgentLedgerEntry = {
   kind: "run-opened",
@@ -253,9 +269,9 @@ describe("foldLedgerEntries", () => {
     "agent-principal-underprivileged":
       "The credential this run would execute as, a database user or a token, lacks a privilege the read-only path needs, so the profile refused it. Grant it that privilege, or connect with a credential that holds it.",
     "server-authorization-off":
-      "This database server does not enforce authorization, so no user's read-only boundary holds there and agent mode cannot run. Turn on the server's authorization (on MongoDB, security.authorization) and connect as a read-only user.",
+      "This database server does not enforce authorization, so no user's read-only boundary holds there and agent mode cannot run. Turn on the server's authorization and connect as a read-only user.",
     "profile-target-unsupported":
-      "Agent mode runs on this engine, but not against this server or target: a compatible server whose read-only enforcement is not measured, such as FerretDB on the MongoDB wire or Percona on the MySQL wire, or an in-memory database. Plan mode and the operations workflow still work.",
+      "Agent mode runs on this engine, but not against this server or target: a compatible server whose read-only enforcement is not measured, or an in-memory database. Plan mode and the operations workflow still work.",
     "connection-unresolvable": "This run's database connection no longer resolves on the server.",
     "provider-unknown": "No provider for this run's connection type is installed in this LibreDB Studio.",
     "read-roots-required":
@@ -273,6 +289,15 @@ describe("foldLedgerEntries", () => {
     "a run that failed %s says so in its own sentence",
     (reason, sentence) => {
       expect(failureDetail(reason)).toBe(sentence);
+    },
+  );
+
+  // A failure sentence is the repair any engine's user follows, so an engine's own spelling of that repair belongs to
+  // its package's refusal text, never to Studio's sentence.
+  test.each(Object.keys(FAILURE_SENTENCE_OF) as AgentRunFailureReason[])(
+    "the sentence a run that failed %s shows names no engine",
+    (reason) => {
+      expect(enginesNamedIn(failureDetail(reason))).toEqual([]);
     },
   );
 
@@ -408,7 +433,7 @@ describe("foldLedgerEntries", () => {
         }),
       );
 
-      expect(item?.headline).toBe("Statement drafted — not classified as a read");
+      expect(item?.headline).toBe("Statement drafted, not classified as a read");
       expect(item?.detail).toContain("NON_READ_STATEMENT");
       expect(item?.detail).toContain("marked, not blocked");
     });
@@ -441,7 +466,7 @@ describe("foldLedgerEntries", () => {
         }),
       );
 
-      expect(item?.headline).toBe("Statement drafted — not classified as a read");
+      expect(item?.headline).toBe("Statement drafted, not classified as a read");
       expect(`${item?.headline} ${item?.detail}`).not.toContain("change or delete");
       expect(item?.detail).toContain("DIALECT_AMBIGUOUS_TEXT");
     });
@@ -517,7 +542,7 @@ describe("foldLedgerEntries", () => {
         }),
       );
 
-      expect(item?.headline).toBe("Statement drafted — not examined by the statement guard");
+      expect(item?.headline).toBe("Statement drafted, not examined by the statement guard");
       expect(item?.detail).toContain("The statement guard reads SQL, and this engine's statements are not SQL");
       expect(item?.detail).toContain("nothing here examined this draft at all");
       // Never the sentence that blames the draft, and never a reason code: there was no
@@ -540,8 +565,8 @@ describe("foldLedgerEntries", () => {
           event: {
             kind: "plan-statement-drafted",
             atMs: 8,
-            sql: "INFO memory",
-            dialect: "redis",
+            sql: "prefix users:",
+            dialect: "libredb",
             readOnly: false,
             guardApplicable: false,
             identifiers: { kind: "not-applicable" },
@@ -576,7 +601,7 @@ describe("foldLedgerEntries", () => {
         }),
       );
 
-      expect(item?.headline).toBe("Statement drafted — not classified as a read");
+      expect(item?.headline).toBe("Statement drafted, not classified as a read");
       expect(item?.detail).toContain("NON_READ_STATEMENT");
       // And the card is handed the DEFAULT rather than the absence: the fold resolves
       // it once, here, so no consumer can spell the derivation the wrong way round and
@@ -591,8 +616,8 @@ describe("foldLedgerEntries", () => {
           event: {
             kind: "plan-statement-drafted",
             atMs: 8,
-            sql: "INFO memory",
-            dialect: "redis",
+            sql: "prefix users:",
+            dialect: "libredb",
             readOnly: false,
             guardApplicable: false,
             identifiers: { kind: "not-applicable" },
@@ -601,7 +626,7 @@ describe("foldLedgerEntries", () => {
       );
 
       expect(item?.planStatement).toEqual({
-        sql: "INFO memory",
+        sql: "prefix users:",
         readOnly: false,
         guardApplicable: false,
         identifiers: { kind: "not-applicable" },
@@ -611,12 +636,137 @@ describe("foldLedgerEntries", () => {
     });
 
     /*
+      #3379. A draft the guard cannot read is read by the engine's own request check where its provider package
+      states one, and the entry says which check it was and what it said, never more: a refusal is marked in the
+      headline with the check's own sentence quoted, and a draft the check did not refuse reads as drafted, with what
+      that does not promise.
+    */
+    const requestChecked = (
+      requestCheck: PlanDraftRequestCheck,
+      identifiers: Extract<AgentRunEvent, { kind: "plan-statement-drafted" }>["identifiers"] = {
+        kind: "not-applicable",
+      },
+    ) =>
+      drafted(
+        event({
+          kind: "event",
+          event: {
+            kind: "plan-statement-drafted",
+            atMs: 8,
+            sql: "scan orders",
+            dialect: "acme",
+            readOnly: false,
+            guardApplicable: false,
+            identifiers,
+            requestCheck,
+          },
+        }),
+      );
+
+    test("a draft the editor's check refuses is marked in the headline, and the check's sentence is quoted", () => {
+      const sentence = `refused ${randomUUID()}`;
+      const requestCheck: PlanDraftRequestCheck = { rules: "editor", verdict: "refused", sentence };
+      const item = requestChecked(requestCheck);
+
+      expect(item?.headline).toBe("Statement drafted, refused by the engine's request check");
+      expect(
+        item?.detail?.startsWith(
+          "The check this engine's editor runs before it sends a statement refuses this draft, in the sentence quoted below. It is marked, not blocked: nothing was run.",
+        ),
+      ).toBe(true);
+      // The check's words are content, quoted, never spliced into the app's sentence.
+      expect(item?.quoted).toBe(sentence);
+      expect(item?.detail).not.toContain(sentence);
+      expect(item?.planStatement?.requestCheck).toEqual(requestCheck);
+    });
+
+    test("a draft the agent request rules refuse says whose rules they are", () => {
+      const sentence = `refused ${randomUUID()}`;
+      const item = requestChecked({ rules: "agent", verdict: "refused", code: "bad-sequence", sentence });
+
+      expect(item?.headline).toBe("Statement drafted, refused by the engine's request check");
+      expect(
+        item?.detail?.startsWith(
+          "This engine's request rules refuse this draft, in the sentence quoted below. It is marked, not blocked: nothing was run.",
+        ),
+      ).toBe(true);
+      expect(item?.quoted).toBe(sentence);
+    });
+
+    test("a draft a request check did not refuse reads as drafted, with what that does not promise", () => {
+      const editor = requestChecked({ rules: "editor", verdict: "accepted" });
+      expect(editor?.headline).toBe("Statement drafted");
+      expect(
+        editor?.detail?.startsWith(
+          "The check this engine's editor runs before it sends a statement read this draft and did not refuse it, which is not a promise about what it does.",
+        ),
+      ).toBe(true);
+      expect(editor?.quoted).toBeUndefined();
+
+      const agent = requestChecked({ rules: "agent", verdict: "accepted" });
+      expect(agent?.headline).toBe("Statement drafted");
+      expect(
+        agent?.detail?.startsWith(
+          "This engine's request rules read this draft and did not refuse it, which is not a promise about what it does.",
+        ),
+      ).toBe(true);
+      expect(agent?.quoted).toBeUndefined();
+      expect(agent?.planStatement?.requestCheck).toEqual({ rules: "agent", verdict: "accepted" });
+    });
+
+    test("a request-checked draft whose names nothing read says so without naming SQL", () => {
+      const item = requestChecked({ rules: "agent", verdict: "accepted" });
+
+      expect(
+        item?.detail?.endsWith(
+          "The objects this draft names were not looked for in the inventory: the request check reads how a request is written, not whether what it names exists.",
+        ),
+      ).toBe(true);
+      expect(item?.detail).not.toContain("reads SQL");
+    });
+
+    test("a request-checked draft keeps the name check's finding", () => {
+      const item = requestChecked(
+        { rules: "agent", verdict: "accepted" },
+        { kind: "checked", unknownTables: ["ghost"] },
+      );
+
+      expect(
+        item?.detail?.endsWith(
+          "1 name(s) it uses are not in the inventory this run read, so it may not run as written.",
+        ),
+      ).toBe(true);
+      expect(item?.detail).not.toContain("ghost");
+    });
+
+    test("a request-checked entry holds no em or en dash", () => {
+      const entries = [
+        requestChecked({ rules: "editor", verdict: "refused", sentence: "refused" }),
+        requestChecked({ rules: "editor", verdict: "accepted" }),
+        requestChecked({ rules: "agent", verdict: "refused", code: "c", sentence: "refused" }),
+        requestChecked({ rules: "agent", verdict: "accepted" }, { kind: "checked", unknownTables: ["ghost"] }),
+      ];
+      for (const item of entries) {
+        const text = `${item?.headline} ${item?.detail} ${item?.quoted ?? ""}`;
+        // By code point, so no dash is written in this file: U+2013 is the en dash and U+2014 the em dash.
+        expect(text).not.toContain(String.fromCodePoint(0x2013));
+        expect(text).not.toContain(String.fromCodePoint(0x2014));
+      }
+    });
+
+    /*
       The language the server resolved from the run's capabilities when it recorded the draft
       (#1089). The rail renders the card with no capabilities, so this is the one fact that tints
-      an etcd draft in etcd's accent rather than the neutral one, and the fold carries it as
-      recorded. A ledger written before the field existed carries none, and the fold adds none.
+      a draft of a JSON dialect in its own accent rather than the neutral one, and the fold carries
+      it as recorded. A ledger written before the field existed carries none, and the fold adds none.
+      The dialect and its tab's Monaco id are read at run time from a planted package engine whose
+      entry states a dialect: no bundled engine states one since LibreDB's moved into its provider
+      package (#3182).
     */
     test("the card is handed the editor language the server recorded with the draft", () => {
+      const editor = plantedEditorEngine().engine.client.editor;
+      if (editor.queryDialect === null) throw new Error("the planted engine's entry states no dialect");
+      const language = editor.tabEditor.monacoId as EditorLanguage;
       const item = drafted(
         event({
           kind: "event",
@@ -624,8 +774,8 @@ describe("foldLedgerEntries", () => {
             kind: "plan-statement-drafted",
             atMs: 8,
             sql: "get /config/ --prefix",
-            dialect: "etcd",
-            language: "etcd",
+            dialect: editor.queryDialect,
+            language,
             readOnly: false,
             guardApplicable: false,
             identifiers: { kind: "not-applicable" },
@@ -633,7 +783,7 @@ describe("foldLedgerEntries", () => {
         }),
       );
 
-      expect(item?.planStatement?.language).toBe("etcd");
+      expect(item?.planStatement?.language).toBe(language);
     });
 
     /*
@@ -1120,6 +1270,121 @@ describe("foldLedgerEntries", () => {
   });
 
   /**
+   * #3377: an inventory its reading left in part. The entry is the one place a reader learns, before the answer, that
+   * an object of an unread part was not given to the run, so it is a substantive entry with its own headline and not
+   * folded under Run setup; the part is named in Studio's words and the reason quoted as the engine said it.
+   */
+  describe("an inventory read in part", () => {
+    const FUNCTION_REASON = "Redis refused the read: the 'function|list' command is not granted (NOPERM).";
+    const CATALOG_REASON = "[CATALOG_NOT_FOUND] The catalog studio_unloaded is not loaded.";
+    const KINDS = [
+      { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },
+      { id: "function", role: "routine", label: "Function Library", labelPlural: "Function Libraries" },
+    ] as const;
+    const captured = (snapshot: Record<string, unknown>): AgentLedgerEntry =>
+      event({
+        kind: "event",
+        event: {
+          kind: "context-captured",
+          atMs: 3,
+          fingerprint: "abcdef1234567890",
+          tableCount: 1,
+          snapshot: {
+            connectionId: "c1",
+            fingerprint: "abcdef1234567890",
+            capturedAtMs: 1,
+            objects: [{ name: "orders", kind: "table", columns: [] }],
+            kinds: KINDS,
+            ...snapshot,
+          },
+        },
+      } as unknown as AgentLedgerEntry & { kind: "event" });
+    const reused = (extra: Record<string, unknown>): AgentLedgerEntry =>
+      event({
+        kind: "event",
+        event: { kind: "context-reused", atMs: 3, fingerprint: "abcdef1234", tableCount: 1, ageMs: 0, ...extra },
+      } as AgentLedgerEntry & { kind: "event" });
+
+    test("a capture that left a part unread folds to its own headline, names the part and quotes the reason, outside Run setup", () => {
+      const view = foldLedgerEntries([
+        captured({
+          unreadParts: [
+            { read: "list", container: "0", containerLabel: "Database", kind: "function", reason: FUNCTION_REASON },
+          ],
+        }),
+      ]);
+
+      expect(view.items[0].headline).toBe("Schema captured in part");
+      expect(view.items[0].detail).toBe(
+        '1 table, fingerprint abcdef12. Not given to this run, because the server could not read it: the Function Libraries of the Database "0".',
+      );
+      expect(view.items[0].quoted).toBe(FUNCTION_REASON);
+      expect(view.items[0].chrome).toBeUndefined();
+      // Still the run's grounding: the surfaces that state where an answer came from read it as they read a whole one.
+      expect(view.capture?.fingerprint).toBe("abcdef1234567890");
+    });
+
+    test("a kind that could not be read and a catalog that could not be listed are stated the same way", () => {
+      const view = foldLedgerEntries([
+        captured({
+          kinds: [KINDS[0], { ...KINDS[1], unavailable: FUNCTION_REASON }],
+          unreadContainers: {
+            count: 1,
+            label: "Catalog",
+            labelPlural: "Catalogs",
+            read: ["spark_catalog"],
+            unlistedParents: [{ path: "studio_unloaded", label: "Catalog", reason: CATALOG_REASON }],
+          },
+        }),
+      ]);
+
+      expect(view.items[0].headline).toBe("Schema captured in part");
+      expect(view.items[0].detail).toBe(
+        '1 table, fingerprint abcdef12. Not given to this run, because the server could not read them: the Function Libraries; and the Catalog "studio_unloaded".',
+      );
+      // Each distinct reason on its own line.
+      expect(view.items[0].quoted).toBe(`${FUNCTION_REASON}\n${CATALOG_REASON}`);
+      expect(view.items[0].chrome).toBeUndefined();
+    });
+
+    test("a reused inventory that left a part unread says so", () => {
+      const view = foldLedgerEntries([
+        reused({
+          unread: {
+            named: [
+              { part: 'the Function Libraries of the Database "0"', reason: FUNCTION_REASON },
+              { part: 'the Function Libraries of the Database "1"', reason: FUNCTION_REASON },
+              { part: 'the Catalog "studio_unloaded"', reason: CATALOG_REASON },
+            ],
+            notNamed: 2,
+          },
+        }),
+      ]);
+
+      expect(view.items[0].headline).toBe("Schema reused in part");
+      expect(view.items[0].detail).toBe(
+        '1 table, fingerprint abcdef12, read by an earlier run and under a minute old. Not given to this run, because the server could not read them: the Function Libraries of the Database "0"; the Function Libraries of the Database "1"; the Catalog "studio_unloaded"; and 2 more.',
+      );
+      expect(view.items[0].quoted).toBe(`${FUNCTION_REASON}\n${CATALOG_REASON}`);
+      expect(view.items[0].chrome).toBeUndefined();
+    });
+
+    test("a whole capture and a whole reuse fold exactly as before", () => {
+      const view = foldLedgerEntries([captured({}), reused({})]);
+
+      expect(view.items.map(({ headline, detail, quoted, chrome }) => ({ headline, detail, quoted, chrome }))).toEqual([
+        { headline: "Schema captured", detail: "1 table, fingerprint abcdef12", quoted: undefined, chrome: true },
+        {
+          headline: "Schema reused",
+          detail: "1 table, fingerprint abcdef12, read by an earlier run and under a minute old",
+          quoted: undefined,
+          chrome: undefined,
+        },
+      ]);
+    });
+  });
+
+  /**
    * The run's grounding, folded once for the surfaces that state where an answer came
    * from rather than the order it arrived in.
    */
@@ -1192,7 +1457,7 @@ describe("foldLedgerEntries", () => {
     ]);
 
     expect(view.items[0].headline).toBe("Schema not captured");
-    expect(view.items[0].detail).toBe("CATALOG_READ_REFUSED — 536 rows read against a bound of 200");
+    expect(view.items[0].detail).toBe("CATALOG_READ_REFUSED: 536 rows read against a bound of 200");
     // Chrome, like the successful capture beside it: it is the run's own scaffolding
     // rather than something the run found.
     expect(view.items[0].chrome).toBe(true);
@@ -2659,208 +2924,188 @@ describe("a recommendation reads as a proposal, never as something that happened
   });
 });
 
-describe("a resources recommendation folds", () => {
-  test("it has an entry and offers nothing to the editor", () => {
-    const view = foldLedgerEntries([
-      OPENED,
-      event({
-        kind: "event",
-        event: {
-          kind: "recommendation",
-          atMs: 6,
-          change: "resources",
-          namespace: "shop",
-          ownerKind: "Deployment",
-          ownerName: "web",
-          container: "web",
-          current: { requests: { cpu: "500m", memory: "256Mi" }, limits: { cpu: "1", memory: "512Mi" } },
-          proposed: { requests: { cpu: "150m", memory: "128Mi" }, limits: { cpu: "500m", memory: "256Mi" } },
-          rationale: "The container uses a third of its request.",
-          evidence: [{ source: "artifact", correlationId: "u1" }],
-        },
-      } as AgentLedgerEntry & { kind: "event" }),
-    ]);
+/*
+  Studio's own cards are the statement card's two words. A card an earlier Studio's own arm recorded under another word
+  reads as any stored card does: by the card the run's engine's package declares for its word, and in Studio's sentence
+  naming the word where no card the browser holds reads it.
+*/
+describe("a stored card of a word Studio's own cards no longer hold", () => {
+  /** The card words of `card`, stated by the planted language `acmestoredcard` of the engine `acmestoredengine`. */
+  const wordsOf = (card: AgentRecommendationCard) => {
+    const packs = clientPacksOf(
+      composeDeclaredLanguages([
+        composeStatementLanguageData(acmereadCardData("acmestoredcard", "run_acmestoredcard_read", card)),
+      ]),
+    );
+    const rail = agentRailOf({ id: "acmestoredengine", grants: { statementLanguage: "acmestoredcard" } }, packs);
+    const words = (JSON.parse(JSON.stringify(rail)) as ClientAgentRail).readings;
+    if (words?.card === undefined) throw new Error("the rail of a language that states a card carries no card words");
+    return words;
+  };
+  const text = (name: string, required: boolean, maxLength: number) =>
+    ({ name, kind: "text", required, maxLength }) as const;
+  const quantities = (name: string) =>
+    ({ name, kind: "group", fields: [text("cpu", false, 32), text("memory", false, 32)] }) as const;
+  const side = (name: string) =>
+    ({ name, kind: "group", fields: [quantities("requests"), quantities("limits")] }) as const;
 
-    expect(view.items).toHaveLength(2);
-    expect(view.items[1]).toMatchObject({
+  /** A planted card of the word `resources` reading the members a stored resources card holds. */
+  const resourcesCard = (): AgentRecommendationCard => ({
+    ...acmereadCard(),
+    change: "resources",
+    fields: [
+      text("namespace", true, 1024),
+      text("ownerKind", true, 1024),
+      text("ownerName", true, 1024),
+      text("container", true, 1024),
+      side("current"),
+      side("proposed"),
+    ],
+    text: {
+      recorded: ["Recorded new sizes for ", { fill: "container" }, "."],
+      priorProgress: ["New sizes for ", { fill: "container" }, " were already recommended."],
+    },
+    timeline: {
+      headline: "Planted sizes recommended",
+      caveat: "Not applied: nothing here changes the planted server.",
+      quoted: [
+        { fill: "ownerKind" },
+        "/",
+        { fill: "ownerName" },
+        ", container ",
+        { fill: "container" },
+        ": requests ",
+        { fill: "current.requests" },
+        " to ",
+        { fill: "proposed.requests" },
+        "; limits ",
+        { fill: "current.limits" },
+        " to ",
+        { fill: "proposed.limits" },
+      ],
+    },
+  });
+
+  /** A planted card of the word `document-index` whose fields are text, as a declared card's are. */
+  const documentIndexCard = (): AgentRecommendationCard => ({
+    ...acmereadCard(),
+    change: "document-index",
+    fields: [
+      text("collection", true, 256),
+      text("keys", true, 1024),
+      text("database", false, 256),
+      text("options", false, 1024),
+    ],
+    text: {
+      recorded: ["Recorded an index on ", { fill: "collection" }, "."],
+      priorProgress: ["An index on ", { fill: "collection" }, " was already recommended."],
+    },
+    timeline: {
+      headline: "Planted index recommended",
+      caveat: "Not applied: nothing here changes the planted server.",
+      quoted: ["index ", { fill: "keys" }, " on ", { fill: "collection" }],
+    },
+  });
+
+  const stored = (members: Record<string, unknown>): AgentLedgerEntry =>
+    event({
+      kind: "event",
+      event: {
+        kind: "recommendation",
+        atMs: 6,
+        evidence: [{ source: "artifact", correlationId: "u1" }],
+        ...members,
+      },
+    } as unknown as AgentLedgerEntry & { kind: "event" });
+  const undeclared = (word: string) => ({
+    tone: "progress" as const,
+    headline: "Change recommended",
+    detail: `A change was recommended under the card ${word}, which its provider package no longer declares. The run made no change.`,
+    quoted: undefined,
+    applySql: undefined,
+  });
+  const entryOf = (entry: AgentLedgerEntry, words?: ClientAgentReadingWords) => {
+    const item = foldLedgerEntries([OPENED, entry], words).items[1];
+    return {
+      tone: item?.tone,
+      headline: item?.headline,
+      detail: item?.detail,
+      quoted: item?.quoted,
+      applySql: item?.applySql,
+    };
+  };
+
+  test("a stored resources card reads by the card its engine's package declares, and in Studio's sentence without the package", () => {
+    const full = stored({
+      change: "resources",
+      namespace: "shop",
+      ownerKind: "Deployment",
+      ownerName: "web",
+      container: "web",
+      current: { requests: { cpu: "500m", memory: "256Mi" }, limits: { cpu: "1", memory: "512Mi" } },
+      proposed: { requests: { cpu: "150m", memory: "128Mi" }, limits: { cpu: "500m", memory: "256Mi" } },
+      rationale: "The container uses a third of its request.",
+    });
+    // A side with nothing set reads as unset, and a half-set side names the missing half, by Studio's group rule.
+    const halfSet = stored({
+      change: "resources",
+      namespace: "shop",
+      ownerKind: "StatefulSet",
+      ownerName: "db",
+      container: "postgres",
+      current: { requests: {}, limits: {} },
+      proposed: { requests: { cpu: "250m" }, limits: { memory: "1Gi" } },
+      rationale: "The container has no requests at all.",
+    });
+    const words = wordsOf(resourcesCard());
+
+    expect(entryOf(full, words)).toEqual({
       tone: "progress",
-      headline: "Resources recommended",
-      detail: "The container uses a third of its request. Not applied: nothing here changes the cluster.",
+      headline: "Planted sizes recommended",
+      detail: "The container uses a third of its request. Not applied: nothing here changes the planted server.",
       quoted:
         "Deployment/web, container web: requests cpu 500m, memory 256Mi to cpu 150m, memory 128Mi; limits cpu 1, memory 512Mi to cpu 500m, memory 256Mi",
+      applySql: undefined,
     });
-    expect(view.items[1]?.applySql).toBeUndefined();
-  });
-
-  /*
-    The document-index card (issue #1614): no statement to hand the editor, because the editor's command envelope
-    creates no index. What it quotes is the mongosh helper, which names the index itself: the createIndexes command
-    with no `name` in its index spec is refused by the server (FailedToParse, measured on 9.0.4 and 7.0.43). The names
-    are JSON-quoted and read through getCollection, so a collection named with a dot or a dash pastes as written.
-  */
-  /** A document-index card, with the fields given; a rationale of null is a card that states none, as one may. */
-  const documentIndex = ({
-    rationale = "The plan reads a COLLSCAN on a filtered customer.",
-    ...fields
-  }: {
-    readonly database?: string;
-    readonly options?: Record<string, unknown>;
-    readonly rationale?: string | null;
-  }) =>
-    foldLedgerEntries([
-      OPENED,
-      event({
-        kind: "event",
-        event: {
-          kind: "recommendation",
-          atMs: 6,
-          change: "document-index",
-          collection: "orders",
-          keys: { customer: 1, status: -1 },
-          ...fields,
-          ...(rationale === null ? {} : { rationale }),
-          evidence: [{ source: "artifact", correlationId: "p1" }],
-        },
-      } as AgentLedgerEntry & { kind: "event" }),
-    ]);
-
-  test("a document index is data the user applies in their own tool, never an editor statement", () => {
-    const view = documentIndex({ database: "app" });
-
-    expect(view.items).toHaveLength(2);
-    expect(view.items[1]).toMatchObject({
+    expect(entryOf(halfSet, words)).toEqual({
       tone: "progress",
-      headline: "Index recommended",
-      detail: "The plan reads a COLLSCAN on a filtered customer. Not applied: nothing here runs this statement.",
+      headline: "Planted sizes recommended",
+      detail: "The container has no requests at all. Not applied: nothing here changes the planted server.",
+      quoted:
+        "StatefulSet/db, container postgres: requests unset to cpu 250m, memory unset; limits unset to cpu unset, memory 1Gi",
+      applySql: undefined,
     });
-    expect(view.items[1]?.quoted).toBe(
-      'db.getSiblingDB("app").getCollection("orders").createIndex({"customer":1,"status":-1})',
-    );
-    expect(view.items[1]?.applySql).toBeUndefined();
+    expect(entryOf(full)).toEqual(undeclared("resources"));
+    expect(entryOf(halfSet)).toEqual(undeclared("resources"));
   });
 
-  test("a document index's options follow its keys, and the database is named only where the run knew it", () => {
-    expect(documentIndex({ database: "app", options: { unique: true } }).items[1]?.quoted).toBe(
-      'db.getSiblingDB("app").getCollection("orders").createIndex({"customer":1,"status":-1}, {"unique":true})',
-    );
-    expect(documentIndex({}).items[1]?.quoted).toBe(
-      'db.getCollection("orders").createIndex({"customer":1,"status":-1})',
-    );
-    expect(documentIndex({ options: { unique: true } }).items[1]?.quoted).toBe(
-      'db.getCollection("orders").createIndex({"customer":1,"status":-1}, {"unique":true})',
-    );
-  });
+  test("a stored document-index card reads by a card that declares its word, and in Studio's sentence where none does", () => {
+    const words = wordsOf(documentIndexCard());
+    const asText = stored({
+      change: "document-index",
+      collection: "orders",
+      keys: '{"customer":1}',
+      database: "app",
+      rationale: "The plan reads a COLLSCAN on a filtered customer.",
+    });
+    // As an earlier Studio's own arm stored it: its keys an object, which no text field of a card reads.
+    const legacy = stored({
+      change: "document-index",
+      collection: "orders",
+      database: "app",
+      keys: { customer: 1, status: -1 },
+      rationale: "The plan reads a COLLSCAN on a filtered customer.",
+    });
 
-  test("a document index stating no rationale reads as the caveat alone, never as an undefined one", () => {
-    // The card's schema leaves the rationale optional, where the statement card's requires one.
-    expect(documentIndex({ database: "app", rationale: null }).items[1]?.detail).toBe(
-      "Not applied: nothing here runs this statement.",
-    );
-  });
-
-  test("a side with nothing set reads as unset, and a half-set side names the missing half", () => {
-    const view = foldLedgerEntries([
-      OPENED,
-      event({
-        kind: "event",
-        event: {
-          kind: "recommendation",
-          atMs: 6,
-          change: "resources",
-          namespace: "shop",
-          ownerKind: "StatefulSet",
-          ownerName: "db",
-          container: "postgres",
-          current: { requests: {}, limits: {} },
-          proposed: { requests: { cpu: "250m" }, limits: { memory: "1Gi" } },
-          rationale: "The container has no requests at all.",
-          evidence: [{ source: "artifact", correlationId: "u1" }],
-        },
-      } as AgentLedgerEntry & { kind: "event" }),
-    ]);
-
-    expect(view.items[1]?.quoted).toBe(
-      "StatefulSet/db, container postgres: requests unset to cpu 250m, memory unset; limits unset to cpu unset, memory 1Gi",
-    );
-    expect(view.items[1]?.applySql).toBeUndefined();
-  });
-});
-
-describe("a cluster usage reading folds", () => {
-  test("a usage reading, a cluster without usage metrics and its refusal each have an entry", () => {
-    const view = foldLedgerEntries([
-      OPENED,
-      event({
-        kind: "event",
-        event: {
-          kind: "usage-read",
-          atMs: 7,
-          artifact: {
-            correlationId: "corr-usage",
-            runId: "run-1",
-            operationId: "cluster.usage.read",
-            summary: { rowCount: 3, columnNames: ["pod"], elapsedMs: 9 },
-          },
-          namespace: "shop",
-        },
-      }),
-      event({ kind: "event", event: { kind: "usage-unavailable", atMs: 8, namespace: "web" } }),
-      event({
-        kind: "event",
-        event: {
-          kind: "tool-refused",
-          atMs: 9,
-          stepId: "s1",
-          refusal: { class: "reading-refused", reasonCode: "METRICS_UNAVAILABLE" },
-        },
-      }),
-    ]);
-
-    expect(view.items[1]).toMatchObject({
+    expect(entryOf(asText, words)).toEqual({
       tone: "progress",
-      headline: "Read container usage in shop",
-      detail: "3 container(s), against their requests and limits.",
-      artifactId: "corr-usage",
+      headline: "Planted index recommended",
+      detail: "The plan reads a COLLSCAN on a filtered customer. Not applied: nothing here changes the planted server.",
+      quoted: 'index {"customer":1} on orders',
+      applySql: undefined,
     });
-    expect(view.items[1]?.applySql).toBeUndefined();
-    expect(view.items[2]).toMatchObject({
-      tone: "neutral",
-      headline: "No usage metrics",
-      detail: "This cluster serves no metrics.k8s.io, so usage could not be read: install metrics-server.",
-    });
-    expect(view.items[2]?.artifactId).toBeUndefined();
-    expect(view.items[3]?.headline).toBe("This cluster serves no usage metrics");
-    expect(view.items[3]?.detail).toBe("METRICS_UNAVAILABLE");
-  });
-});
-
-describe("a workload profile folds", () => {
-  test("a workload profile has an entry naming its namespace and citing its artifact", () => {
-    const view = foldLedgerEntries([
-      OPENED,
-      event({
-        kind: "event",
-        event: {
-          kind: "workloads-profiled",
-          atMs: 7,
-          artifact: {
-            correlationId: "corr-profile",
-            runId: "run-1",
-            operationId: "cluster.workloads.read",
-            summary: { rowCount: 5, columnNames: ["kind"], elapsedMs: 9 },
-          },
-          namespace: "shop",
-        },
-      }),
-    ]);
-
-    expect(view.items[1]).toMatchObject({
-      tone: "progress",
-      headline: "Profiled the workloads of shop",
-      detail: "5 workload(s).",
-      artifactId: "corr-profile",
-    });
-    expect(view.items[1]?.applySql).toBeUndefined();
+    expect(entryOf(legacy, words)).toEqual(undeclared("document-index"));
+    expect(entryOf(legacy)).toEqual(undeclared("document-index"));
   });
 });
 
@@ -2967,41 +3212,6 @@ describe("an ending says whether the run ANSWERED, not only how it stopped (B24)
     expect(view.items[1]?.detail).toContain("before-and-after plan comparison");
   });
 
-  test("a resource-efficiency shortfall names usage, and a cluster without metrics names metrics-server", () => {
-    const said = (code: "no-usage-reading" | "no-usage-evidence" | "no-usage-metrics") =>
-      foldLedgerEntries([
-        OPENED,
-        finished(
-          "succeeded",
-          { outcome: "unanswered", verifier: "agent-query-optimization-kubectl.1", unmet: [code] },
-          "report-composed",
-        ),
-      ]).items[1]?.detail;
-
-    expect(said("no-usage-reading")).toContain(
-      "No usage was read, so how the containers use their requests was never established.",
-    );
-    expect(said("no-usage-evidence")).toContain("The report rests on no usage reading of this run.");
-    expect(said("no-usage-metrics")).toContain(
-      "This cluster serves no usage metrics: install metrics-server to measure usage.",
-    );
-  });
-
-  test("a cluster-health shortfall says the namespace's health was never established", () => {
-    const view = foldLedgerEntries([
-      OPENED,
-      finished(
-        "succeeded",
-        { outcome: "unanswered", verifier: "agent-database-assessment-kubectl.1", unmet: ["no-workload-profile"] },
-        "report-composed",
-      ),
-    ]);
-
-    expect(view.items[1]?.detail).toContain(
-      "No workloads were profiled, so the namespace's health was never established.",
-    );
-  });
-
   test("every shortfall has words, so none reaches a user as a raw code", () => {
     for (const code of [
       "no-report",
@@ -3013,10 +3223,6 @@ describe("an ending says whether the run ANSWERED, not only how it stopped (B24)
       "no-table-profile",
       "no-reading",
       "no-answer",
-      "no-usage-reading",
-      "no-usage-evidence",
-      "no-usage-metrics",
-      "no-workload-profile",
       "cancelled",
     ]) {
       const view = foldLedgerEntries([
@@ -3595,5 +3801,421 @@ describe("a refusal of the connection itself", () => {
   test("is not every failure, and not a run with none", () => {
     expect(connectionRefusalSentence(ended("model-unavailable"))).toBeNull();
     expect(connectionRefusalSentence(foldLedgerEntries([OPENED]))).toBeNull();
+  });
+});
+
+describe("a provider package's own refusal of the read-only profile", () => {
+  /*
+    The heading each reason a package's refusal is recorded under is shown with, beside the package's sentence: what
+    the reason code states, and no repair and no example, so it cannot contradict the package's own words. Total over
+    the five reasons, so a sixth does not compile here until its heading is pinned.
+  */
+  const HEADING_OF = {
+    "engine-unsupported":
+      "This connection's provider package grants no read-only execution profile here, so agent mode cannot run on it.",
+    "profile-target-unsupported":
+      "Agent mode runs on this engine, but its provider package does not grant the read-only profile against this server or target.",
+    "agent-principal-refused":
+      "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it.",
+    "agent-principal-underprivileged":
+      "The credential this run would execute as, a database user or a token, lacks a privilege the read-only path needs, so the profile refused it.",
+    "server-authorization-off":
+      "This database server does not enforce what a read-only boundary needs, so no user is held read-only there and agent mode cannot run.",
+  } as const satisfies Partial<Record<AgentRunFailureReason, string>>;
+  type PackageReason = keyof typeof HEADING_OF;
+  const REASONS = Object.keys(HEADING_OF) as PackageReason[];
+
+  /** The full sentence each of the five reasons reads where no package sentence is recorded, as it always has. */
+  const FULL_SENTENCE_OF: Readonly<Record<PackageReason, string>> = {
+    "engine-unsupported": "The agent cannot run on this database engine: it offers no read-only execution profile.",
+    "profile-target-unsupported":
+      "Agent mode runs on this engine, but not against this server or target: a compatible server whose read-only enforcement is not measured, or an in-memory database. Plan mode and the operations workflow still work.",
+    "agent-principal-refused":
+      "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it. Connect with a credential that holds only read privileges.",
+    "agent-principal-underprivileged":
+      "The credential this run would execute as, a database user or a token, lacks a privilege the read-only path needs, so the profile refused it. Grant it that privilege, or connect with a credential that holds it.",
+    "server-authorization-off":
+      "This database server does not enforce authorization, so no user's read-only boundary holds there and agent mode cannot run. Turn on the server's authorization and connect as a read-only user.",
+  };
+
+  const LABEL = "The provider package's reason, in its own words:";
+
+  const refusedBy = (reason: string, packageSentence: unknown, before: readonly AgentLedgerEntry[] = []) =>
+    foldLedgerEntries([
+      OPENED,
+      ...before,
+      event({
+        kind: "event",
+        event: { kind: "run-finished", atMs: 9, status: "failed", reason, packageSentence } as never,
+      }),
+    ]);
+
+  test.each(REASONS)(
+    "a failed run whose ending records a provider package's sentence is described by its reason's heading, and the sentence is folded beside it: %s",
+    (reason) => {
+      const words = `The read-only profile needs another server setting ${randomUUID()}.`;
+      const view = refusedBy(reason, words);
+
+      expect(describeRunFailure(view)).toBe(HEADING_OF[reason]);
+      expect(view.packageRefusal).toBe(words);
+      // A heading names no engine and holds no dash, as every sentence of the rail.
+      expect(enginesNamedIn(HEADING_OF[reason])).toEqual([]);
+      expect(/[\u2013\u2014]/.test(HEADING_OF[reason])).toBe(false);
+    },
+  );
+
+  test.each(REASONS)("an ending with no package sentence reads the sentence it always read: %s", (reason) => {
+    const view = refusedBy(reason, undefined);
+
+    expect(describeRunFailure(view)).toBe(FULL_SENTENCE_OF[reason]);
+    expect(view.packageRefusal).toBeNull();
+    expect(view.items.at(-1)?.detail).toBe(FULL_SENTENCE_OF[reason]);
+    expect(view.items.at(-1)?.quoted).toBeUndefined();
+  });
+
+  test("the run-finished entry quotes the package's sentence under the heading and the label, a late stop's note before the label", () => {
+    const words = `Run, as an administrator, the grant this check names ${randomUUID()}.`;
+    const plain = refusedBy("agent-principal-refused", words).items.at(-1);
+    expect(plain?.detail).toBe(`${HEADING_OF["agent-principal-refused"]} ${LABEL}`);
+    expect(plain?.quoted).toBe(words);
+    // The package's words are quoted, never spliced into a sentence of Studio's.
+    expect(plain?.detail).not.toContain(words);
+
+    const stopped = refusedBy("agent-principal-refused", words, [
+      { kind: "cancellation-requested", atMs: 7, bySessionId: "ada" },
+    ]).items.at(-1);
+    expect(stopped?.detail).toBe(
+      `${HEADING_OF["agent-principal-refused"]} A stop was requested before this ending: the run took no further database step, and finished what it already had in hand. ${LABEL}`,
+    );
+    expect(stopped?.quoted).toBe(words);
+  });
+
+  test.each([
+    ["a number", 7],
+    ["an object", { words: "refused" }],
+    ["an empty string", ""],
+  ] as const)("a package sentence that is %s is not read", (_label, value) => {
+    const view = refusedBy("agent-principal-refused", value);
+
+    expect(view.packageRefusal).toBeNull();
+    expect(describeRunFailure(view)).toBe(FULL_SENTENCE_OF["agent-principal-refused"]);
+    expect(view.items.at(-1)?.detail).toBe(FULL_SENTENCE_OF["agent-principal-refused"]);
+    expect(view.items.at(-1)?.quoted).toBeUndefined();
+  });
+
+  test("a package sentence beside a reason no package refusal is recorded under is not read", () => {
+    // The server records one only for a package's profile refusal, whose reasons are the five above; a line holding
+    // one beside another reason is not that, so it reads as the reason alone.
+    const view = refusedBy("model-unavailable", `words ${randomUUID()}`);
+
+    expect(view.packageRefusal).toBeNull();
+    expect(describeRunFailure(view)).toBe("The model provider is not configured or could not be reached.");
+    expect(view.items.at(-1)?.quoted).toBeUndefined();
+  });
+
+  test("the connection refusal sentence is the heading where the package spoke", () => {
+    for (const reason of REASONS.filter((each) => each !== "engine-unsupported")) {
+      expect(connectionRefusalSentence(refusedBy(reason, `words ${randomUUID()}`)), reason).toBe(HEADING_OF[reason]);
+      expect(connectionRefusalSentence(refusedBy(reason, undefined)), reason).toBe(FULL_SENTENCE_OF[reason]);
+    }
+    // An unsupported engine is not a refusal of the connection, with or without the package's words.
+    expect(connectionRefusalSentence(refusedBy("engine-unsupported", `words ${randomUUID()}`))).toBeNull();
+  });
+});
+
+describe("what a provider package's curated reading wrote, in Studio's own sentence", () => {
+  test("a declared evidence event, a declared refusal code and a declared shortfall each read in Studio's own sentence", () => {
+    // The browser holds none of the package's words, so each reads in a sentence true whether or not it ever does.
+    const view = foldLedgerEntries([
+      OPENED,
+      event({
+        kind: "event",
+        event: {
+          kind: "declared-evidence",
+          atMs: 2,
+          event: "widgets-sampled" as never,
+          artifact: {
+            correlationId: "corr-sample",
+            runId: "arun_1",
+            operationId: "acmeread.sample.read",
+            summary: { rowCount: 1, columnNames: ["widget"], elapsedMs: 3 },
+          },
+          values: { space: "w1" },
+        },
+      }),
+      event({
+        kind: "event",
+        event: { kind: "declared-evidence", atMs: 3, event: "sampler-offline" as never, values: { space: "w1" } },
+      }),
+      event({
+        kind: "event",
+        event: {
+          kind: "tool-refused",
+          atMs: 4,
+          stepId: "s1",
+          refusal: { class: "reading-refused", reasonCode: "SAMPLER_OFFLINE" as never, elapsedMs: 2 },
+        },
+      }),
+      event({
+        kind: "event",
+        event: {
+          kind: "run-finished",
+          atMs: 5,
+          status: "succeeded",
+          stopReason: "report-composed",
+          goalVerdict: {
+            outcome: "unanswered",
+            verifier: "agent-database-assessment-acmeread.1" as never,
+            unmet: ["no-widget-sample" as never, "no-report"],
+          },
+        },
+      }),
+    ]);
+    expect(
+      view.items.slice(1).map(({ tone, headline, detail, artifactId }) => ({ tone, headline, detail, artifactId })),
+    ).toEqual([
+      {
+        tone: "progress",
+        headline: "Recorded a reading its provider package declares",
+        detail: "widgets-sampled: 1 row(s).",
+        artifactId: "corr-sample",
+      },
+      {
+        tone: "neutral",
+        headline: "The provider package recorded a fact about the engine",
+        detail: "sampler-offline",
+        artifactId: undefined,
+      },
+      {
+        tone: "refused",
+        headline: "The engine's provider package refused the reading",
+        detail: "SAMPLER_OFFLINE",
+        artifactId: undefined,
+      },
+      {
+        tone: expect.any(String),
+        headline: "Run did not answer",
+        detail:
+          "The run fell short of its provider package's goal rule (no-widget-sample). The run finished without composing a cited report, so nothing it found was written down.",
+        artifactId: undefined,
+      },
+    ]);
+  });
+
+  test("a declared reading's events and shortfalls are shown in the language's declared words", () => {
+    // The words travel as the browser holds them: composed by the server into the engine's agent rail (`agentRailOf`
+    // over the registry composed from the language's data), sent as JSON and read back.
+    const data = acmereadReadingData("acmeread");
+    const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
+    const [reading] = agent.readings as readonly AgentCuratedReading[];
+    const stated: AgentCuratedReading = {
+      ...(reading as AgentCuratedReading),
+      evidence: {
+        ...(reading as AgentCuratedReading).evidence,
+        // An optional field the model left out fills as the empty string, as the server's texts do.
+        timeline: {
+          headline: ["Sampled the widgets of ", { fill: "space" }, ' under "', { fill: "filter" }, '"'],
+          detail: [{ fill: "rows" }, " widget(s)."],
+        },
+      },
+    };
+    const packs = clientPacksOf(
+      composeDeclaredLanguages([composeStatementLanguageData({ ...data, agent: { ...agent, readings: [stated] } })]),
+    );
+    const rail = agentRailOf({ id: "acmeengine", grants: { statementLanguage: "acmeread" } }, packs);
+    const words = (JSON.parse(JSON.stringify(rail)) as ClientAgentRail).readings;
+    if (words === undefined) throw new Error("the rail of a language that states a reading carries no reading words");
+
+    const sampled = (atMs: number, spelling: string, values: Record<string, string>) =>
+      event({
+        kind: "event",
+        event: {
+          kind: "declared-evidence",
+          atMs,
+          event: spelling as never,
+          artifact: {
+            correlationId: `corr-${atMs}`,
+            runId: "arun_1",
+            operationId: "acmeread.sample.read",
+            summary: { rowCount: 3, columnNames: ["widget"], elapsedMs: 3 },
+          },
+          values,
+        },
+      });
+    const view = foldLedgerEntries(
+      [
+        OPENED,
+        sampled(2, "widgets-sampled", { space: "w1" }),
+        sampled(3, "widgets-sampled", { space: "w2", filter: "big" }),
+        event({
+          kind: "event",
+          event: { kind: "declared-evidence", atMs: 4, event: "sampler-offline" as never, values: { space: "w3" } },
+        }),
+        event({
+          kind: "event",
+          event: {
+            kind: "tool-refused",
+            atMs: 5,
+            stepId: "s1",
+            refusal: { class: "reading-refused", reasonCode: "SAMPLER_OFFLINE" as never, elapsedMs: 2 },
+          },
+        }),
+        // A spelling the language no longer states, and one it states for the other role, read in Studio's sentence.
+        sampled(6, "widgets-counted", { space: "w4" }),
+        sampled(7, "sampler-offline", { space: "w5" }),
+        event({
+          kind: "event",
+          event: {
+            kind: "tool-refused",
+            atMs: 8,
+            stepId: "s2",
+            refusal: { class: "reading-refused", reasonCode: "SAMPLER_GONE" as never, elapsedMs: 2 },
+          },
+        }),
+        event({
+          kind: "event",
+          event: {
+            kind: "run-finished",
+            atMs: 9,
+            status: "succeeded",
+            stopReason: "report-composed",
+            goalVerdict: {
+              outcome: "unanswered",
+              verifier: "agent-database-assessment-acmeread.1" as never,
+              unmet: ["no-widget-sample" as never, "no-widget-gauge" as never],
+            },
+          },
+        }),
+      ],
+      words,
+    );
+    expect(
+      view.items.slice(1).map(({ tone, headline, detail, artifactId }) => ({ tone, headline, detail, artifactId })),
+    ).toEqual([
+      {
+        tone: "progress",
+        headline: 'Sampled the widgets of w1 under ""',
+        detail: "3 widget(s).",
+        artifactId: "corr-2",
+      },
+      {
+        tone: "progress",
+        headline: 'Sampled the widgets of w2 under "big"',
+        detail: "3 widget(s).",
+        artifactId: "corr-3",
+      },
+      { tone: "neutral", headline: "No sampler", detail: "No sampler answers in w3.", artifactId: undefined },
+      { tone: "refused", headline: "This server runs no sampler", detail: "SAMPLER_OFFLINE", artifactId: undefined },
+      {
+        tone: "progress",
+        headline: "Recorded a reading its provider package declares",
+        detail: "widgets-counted: 3 row(s).",
+        artifactId: "corr-6",
+      },
+      {
+        tone: "progress",
+        headline: "Recorded a reading its provider package declares",
+        detail: "sampler-offline: 3 row(s).",
+        artifactId: "corr-7",
+      },
+      {
+        tone: "refused",
+        headline: "The engine's provider package refused the reading",
+        detail: "SAMPLER_GONE",
+        artifactId: undefined,
+      },
+      {
+        tone: expect.any(String),
+        headline: "Run did not answer",
+        detail: "No widgets were sampled. The run fell short of its provider package's goal rule (no-widget-gauge).",
+        artifactId: undefined,
+      },
+    ]);
+  });
+
+  test("a declared card's entry quotes the change by its declared line and offers nothing to an editor", () => {
+    // The card's words travel as the reading words do: composed into the engine's agent rail and read back from JSON.
+    const packs = clientPacksOf(
+      composeDeclaredLanguages([composeStatementLanguageData(acmereadCardData("acmecarded", "run_acmecarded_read"))]),
+    );
+    const rail = agentRailOf({ id: "acmeengine", grants: { statementLanguage: "acmecarded" } }, packs);
+    const words = (JSON.parse(JSON.stringify(rail)) as ClientAgentRail).readings;
+    if (words?.card === undefined) throw new Error("the rail of a language that states a card carries no card words");
+
+    const evidence = [{ source: "artifact" as const, correlationId: "corr-2" }] as const;
+    const recommended = (atMs: number, members: Record<string, unknown>) =>
+      event({
+        kind: "event",
+        event: { kind: "recommendation", atMs, rationale: "The gauge reads low.", evidence, ...members } as never,
+      });
+    const view = foldLedgerEntries(
+      [
+        OPENED,
+        recommended(2, { change: "resize", space: "w1", ownerKind: "Deployment", current: { limits: { low: "2" } } }),
+        // A group written empty is read as a group of no written leaf: `unset` alone.
+        recommended(3, { change: "resize", space: "w2", ownerKind: "Job", current: { limits: {} } }),
+        // A word the language no longer declares, and a member its card no longer reads: Studio's stated sentence.
+        recommended(4, { change: "regrow", space: "w3" }),
+        recommended(5, { change: "resize", space: "w4", ownerKind: "Job", current: { limits: {} }, retired: "x" }),
+      ],
+      words,
+    );
+    const items = view.items.slice(1);
+    expect(items.map(({ tone, headline, detail, quoted }) => ({ tone, headline, detail, quoted }))).toEqual([
+      {
+        tone: "progress",
+        headline: "Recommended a resize",
+        detail: "The gauge reads low. Not applied: nothing here changes the server.",
+        quoted: "resize Deployment from low 2",
+      },
+      {
+        tone: "progress",
+        headline: "Recommended a resize",
+        detail: "The gauge reads low. Not applied: nothing here changes the server.",
+        quoted: "resize Job from unset",
+      },
+      {
+        tone: "progress",
+        headline: "Change recommended",
+        detail:
+          "A change was recommended under the card regrow, which its provider package no longer declares. The run made no change.",
+        quoted: undefined,
+      },
+      {
+        tone: "progress",
+        headline: "Change recommended",
+        detail:
+          "A change was recommended under the card resize, which its provider package no longer declares. The run made no change.",
+        quoted: undefined,
+      },
+    ]);
+    // Nothing is handed to an editor: a declared card states its change as data, never as a statement.
+    for (const item of items) expect(item.applySql).toBeUndefined();
+
+    // Without the run's engine's words the browser cannot read the card, and says so in the same sentence.
+    expect(foldLedgerEntries([OPENED, recommended(2, { change: "resize", space: "w1" })]).items[1]?.detail).toBe(
+      "A change was recommended under the card resize, which its provider package no longer declares. The run made no change.",
+    );
+  });
+
+  test("a run whose provider package no longer states its goal rule ends with no verdict, in Studio's sentence", () => {
+    const view = foldLedgerEntries([
+      OPENED,
+      event({
+        kind: "event",
+        event: {
+          kind: "run-finished",
+          atMs: 5,
+          status: "succeeded",
+          stopReason: "report-composed",
+          goalRuleWithdrawn: "agent-database-assessment-acmeread.1" as never,
+        },
+      }),
+    ]);
+    expect(view.items[1]).toMatchObject({
+      headline: "Run succeeded",
+      detail:
+        'This run is judged by the goal rule "agent-database-assessment-acmeread.1", which its provider package no longer states, so it has no goal verdict.',
+    });
   });
 });

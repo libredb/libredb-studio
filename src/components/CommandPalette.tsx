@@ -31,7 +31,7 @@ import { relationObjects, type DetailedObject } from "@/lib/db/detailed-object";
 import { pathKey } from "@/lib/db/object-path";
 import { offersSchemaDiagram, type ProviderCapabilities } from "@/lib/db/types";
 import { storage } from "@/lib/storage";
-import { engineOf, engineRefusal } from "@/lib/catalog/client-catalog";
+import { engineOf, engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { enginePresentation, UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { unavailableSavedQueryNotice } from "@/lib/connection-availability";
@@ -190,13 +190,14 @@ export function CommandPalette({
             <Gauge strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-purple" />
             <span>Monitoring</span>
           </CommandItem>
-          {/* Not on a Cypher connection: its relationship types are no tables (SR20). */}
-          {activeConnection && offersSchemaDiagram(capabilities) && (
-            <CommandItem onSelect={() => runAction(onShowDiagram)}>
-              <Layers strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-cyan" />
-              <span>Schema Diagram (ERD)</span>
-            </CommandItem>
-          )}
+          {/* Not for an engine whose catalog entry withholds the diagram, nor where the session offers no tree. */}
+          {activeConnection &&
+            offersSchemaDiagram(capabilities, servedEngine(engineCatalog, activeConnection.type).client.editor) && (
+              <CommandItem onSelect={() => runAction(onShowDiagram)}>
+                <Layers strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-cyan" />
+                <span>Schema Diagram (ERD)</span>
+              </CommandItem>
+            )}
           <CommandItem onSelect={() => runAction(onLogout)}>
             <LogOut strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-red" />
             <span>Logout</span>

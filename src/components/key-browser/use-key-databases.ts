@@ -3,13 +3,13 @@
 /**
  * The containers a walk can be pointed at, read so a reader can choose one.
  *
- * A WALK NAMES ONE DATABASE AND NOT THE ENGINE'S WHOLE KEY SPACE. Redis holds a fixed number of
- * NUMBERED databases, `SELECT` decides which one a connection talks to, and the walk takes the
+ * A WALK NAMES ONE DATABASE AND NOT THE ENGINE'S WHOLE KEY SPACE. A key-value engine may hold a fixed
+ * number of NUMBERED databases, `SELECT` decides which one a connection talks to, and the walk takes the
  * number as an argument — so a panel that never read the list could only ever walk whichever
  * database the session happened to be in, and a reader would have no way to reach the other fifteen.
  *
  * THE COUNT IS READ AND NEVER ASSUMED. `CONFIG GET databases` answers 16 on a stock server and 1 on
- * the same image started in cluster mode (measured 2026-09-11, see `docs/providers/redis.md`), and
+ * the same image started in cluster mode (measured 2026-09-11), and
  * an engine is not obliged to number its containers at all. So this reads the engine's own container
  * list — the same `POST /api/db/objects/containers` the object tree's top level comes from, because
  * a database on this engine IS that tree's container level — rather than inventing a range.

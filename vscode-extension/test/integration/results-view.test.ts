@@ -10,8 +10,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { executionUiFor } from "@/lib/db/execution-ui";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { spanGrammarOf } from "@/lib/sql/spans";
 import { BackendClient } from "../../src/host/backend-client";
 import { type BackendCrash, type BackendLink, BackendSupervisor } from "../../src/host/backend-supervisor";
@@ -54,6 +53,7 @@ import { EMPTY_AND_NOTICES, FAILURES, LOAD_MORE_ON_POSTGRES, MONGODB_DOCUMENTS }
 import { type EngineService, type RunningEngine, START_DEADLINE_MS, startEngine, stopEngine } from "./containers";
 import { ENGINES, type EngineFixture } from "./engines";
 import { type BackendRuntime, backendRuntime, forkBackend } from "./runtime";
+import { admitShippedPackages } from "./served-catalog";
 
 const EXTENSION_ROOT = join(__dirname, "..", "..");
 const POSTURE = { allowExternalFileAccess: false };
@@ -187,7 +187,17 @@ describe("the Results view against PostgreSQL, SQL Server, MySQL and MongoDB", (
   /** The view's host side over the link: a presenter whose PageRunner is the run service it presents for. */
   function hostOver(link: ConstructorParameters<typeof BackendClient>[0]): Host {
     const opened = new OpenConnections();
-    const client = new BackendClient(link, new ProfileConnectionSource({ store, window, workspace }), opened);
+    const client: BackendClient = new BackendClient(
+      link,
+      // Read only at an open, once the client is set.
+      new ProfileConnectionSource({
+        store,
+        catalog: async () => (await client.servedCatalog()).catalog,
+        window,
+        workspace,
+      }),
+      opened,
+    );
     const runs = new RunRegistry(() => new CancellationTokenSource());
     const posted: HostToWebview[] = [];
     const sent: RunQueryParams[] = [];
@@ -300,6 +310,7 @@ describe("the Results view against PostgreSQL, SQL Server, MySQL and MongoDB", (
 
   before(async function () {
     this.timeout(900_000);
+    await admitShippedPackages();
     runtime = await backendRuntime();
     console.log(`runtime ${runtime.name}: ${runtime.execPath}`);
     const runId = `${process.pid}-${Date.now()}`;
@@ -370,11 +381,15 @@ describe("the Results view against PostgreSQL, SQL Server, MySQL and MongoDB", (
     }
   });
 
-  it("posts the commit keyword and the span grammar connection/open answers, the registries' for each engine (H1)", async () => {
+  it("posts the commit keyword and the span grammar connection/open answers, the served record's for each engine (H1)", async () => {
     for (const fixture of ENGINES) {
       const id = profileId(fixture.service);
       const type = fixture.connection(engineOf(fixture.service), id).type;
-      const expected = executionUiFor(type).commitKeyword;
+      const record = servedEngineRecord(type);
+      assert.equal(record.grants.reviewedGrammar, true, fixture.service);
+      const grammar = record.statementGrammar;
+      assert.ok(grammar !== null, `${fixture.service}: its record declares no statement grammar`);
+      const expected = record.client.editor.executionUi.commitKeyword;
       const text =
         fixture.service === "mongodb"
           ? JSON.stringify({ collection: "it_four", operation: "find", filter: {} })
@@ -383,8 +398,9 @@ describe("the Results view against PostgreSQL, SQL Server, MySQL and MongoDB", (
       console.log(`${fixture.service}: commitKeyword ${JSON.stringify(grid.commitKeyword)}`);
       assert.equal(host.opened.get(id)?.description.commitKeyword, expected, fixture.service);
       assert.equal(grid.commitKeyword, expected, fixture.service);
-      // The grid's grammar is the open answer's, the span facts of the row Studio's grammar table holds for the type.
-      assert.deepEqual(grid.resultGrammar, spanGrammarOf(resolveSqlGrammar(type)), fixture.service);
+      // The grid's grammar is the open answer's, the span facts of the grammar the engine's record declares, which its
+      // register row reviewed.
+      assert.deepEqual(grid.resultGrammar, spanGrammarOf(grammar), fixture.service);
       assert.equal(Object.hasOwn(grid, "databaseType"), false, fixture.service);
     }
   });

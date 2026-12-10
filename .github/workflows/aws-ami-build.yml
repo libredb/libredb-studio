@@ -111,10 +111,11 @@ jobs:
             VERSION=$(node -p 'require(process.env.GITHUB_WORKSPACE + "/package.json").version')
           fi
 
-          # A marketplace version is a product release. Prereleases ship here
-          # (release-artifacts.yml triggers on `0.0.0-*` tags) and they are NOT
-          # flagged `prerelease` on the GitHub release, so the tag shape - not
-          # the flag - is what tells them apart.
+          # A marketplace version is a product release. Release candidates ship
+          # here too (release-artifacts.yml triggers on `0.0.0-*` tags); the
+          # release chain flags them `prerelease` on the GitHub release, but a
+          # dispatched run has no release to read, so the version shape - not
+          # the flag - is what tells them apart on every path.
           case "$VERSION" in
             *[!0-9.]*|*..*|.*|*.) refuse "version is not a product release: $VERSION" ;;
           esac
@@ -189,7 +190,7 @@ jobs:
           fi
           echo "IMAGE_REF=ghcr.io/libredb/libredb-studio@${DIGEST}" >> "$GITHUB_ENV"
 
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ vars.AWS_AMI_BUILD_ROLE_ARN }}
           aws-region: us-east-1

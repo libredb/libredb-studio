@@ -1,19 +1,31 @@
 /**
  * The shared matching of a credential's forms held to realistic server text: every captured server answer and log
- * under tests/fixtures and the driver error corpus, read at run time.
+ * under tests/fixtures, each provider package's tests/fixtures (scripts/workspace-packages.mjs lists the packages) and
+ * the driver error corpus, read at run time, so an engine's fixtures still count once they move into its package. A
+ * `legacy-` file is a parity record of a legacy implementation, the statements, tokens, verdicts and declarations
+ * Studio itself wrote, some of them mutated on purpose, and no server's text, so it is not read.
  *
  * A generated credential of any common shape withholds none of them. For a word the texts themselves use, reading a
- * text through its JSON string escapes and without the dropped control characters withholds nothing the text as
- * written does not already hold, and every text the base64 offset forms withhold holds the word base64-encoded behind
- * a prefix, its first character tolerated in the top bits the prefix's characters carry.
+ * text through its JSON string escapes withholds nothing the text as written, or as the logger writes it without the
+ * control characters it drops (`withoutDroppedControls`), does not already hold. The logger's text is what a log line
+ * shows, so a word a dropped control character splits is withheld rightly, and a planted text holds that case whatever
+ * the corpus holds. Every text the base64 offset forms withhold holds the word base64-encoded behind a prefix, its
+ * first character tolerated in the top bits the prefix's characters carry.
  */
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { holdsSecretForm, secretForms, serverText } from "@/lib/db/utils/server-text";
+import { withoutDroppedControls } from "@/lib/logged-text";
+import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
 import { CORPUS_MESSAGES } from "../../fixtures/driver-errors/corpus";
 
-const FIXTURES = join(import.meta.dir, "../../fixtures");
+const ROOT = join(import.meta.dir, "../../..");
+const FIXTURES = join(ROOT, "tests", "fixtures");
+/** Each provider package's tests/fixtures directory that exists, in the listing's sorted order. */
+const PACKAGE_FIXTURES = providerPackageDirectories(ROOT)
+  .map((directory: string) => join(ROOT, directory, "tests", "fixtures"))
+  .filter((directory: string) => existsSync(directory));
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 /**
  * The words sampled from the corpus. About one corpus word in 27 has a base64 offset form some captured text holds (108
@@ -39,7 +51,7 @@ function corpus(): string[] {
       const path = join(dir, entry);
       const info = statSync(path);
       if (info.isDirectory()) visit(path);
-      else if (info.size <= MAX_FILE_BYTES && /\.(json|txt|log|ndjson)$/.test(entry)) {
+      else if (info.size <= MAX_FILE_BYTES && /\.(json|txt|log|ndjson)$/.test(entry) && !entry.startsWith("legacy-")) {
         const raw = readFileSync(path, "utf8");
         if (entry.endsWith(".json")) {
           try {
@@ -54,6 +66,7 @@ function corpus(): string[] {
   };
   for (const message of CORPUS_MESSAGES) add(message);
   visit(FIXTURES);
+  for (const directory of PACKAGE_FIXTURES) visit(directory);
   return [...texts];
 }
 
@@ -92,6 +105,24 @@ function holdsWordAtOffset(run: string, word: string): boolean {
   return false;
 }
 
+/**
+ * Each pair of a word and a text its forms withhold through a reading while neither the text as written nor the text
+ * as the logger writes it holds one of them, the text printed as a JSON string so its control characters show.
+ */
+function addedByReadings(words: readonly string[], candidates: readonly string[]): [string, string][] {
+  const added: [string, string][] = [];
+  for (const word of words) {
+    const forms = secretForms([word]);
+    for (const text of candidates) {
+      const logged = withoutDroppedControls(text);
+      if (holdsSecretForm(text, forms) && !forms.some((form) => text.includes(form) || logged.includes(form))) {
+        added.push([word, JSON.stringify(text)]);
+      }
+    }
+  }
+  return added;
+}
+
 describe("the shared matching on realistic server text", () => {
   test("the corpus is the captured server text it is meant to be", () => {
     expect(texts.length).toBeGreaterThan(100_000);
@@ -112,20 +143,40 @@ describe("the shared matching on realistic server text", () => {
 
   const words = corpusWords();
 
-  test("the readings withhold no text for a word the texts use unless the text as written already holds one of its forms", () => {
+  test("the readings withhold no text for a word the texts use unless the text as written, or as the logger writes it, already holds one of its forms", () => {
     const readable = texts.filter((text) =>
       /\\(?:u[0-9a-fA-F]{4}|["\\/bfnrt])|[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text),
     );
     expect(readable.length).toBeGreaterThan(1_000);
-    const added: [string, string][] = [];
-    for (const word of words) {
-      const forms = secretForms([word]);
-      for (const text of readable) {
-        if (holdsSecretForm(text, forms) && !forms.some((form) => text.includes(form))) added.push([word, text]);
-      }
-    }
-    expect(added.slice(0, 5)).toEqual([]);
+    expect(addedByReadings(words, readable).slice(0, 5)).toEqual([]);
   }, 60_000);
+
+  test("a word split by a control character the logger drops is withheld, and the property reads it as the logger writes it", () => {
+    const failures: [string, string, string][] = [];
+    for (const word of words) {
+      const text = `name "${word.slice(0, 3)}\u0007${word.slice(3)}"`;
+      const forms = secretForms([word]);
+      const shown = JSON.stringify(text);
+      if (forms.some((form) => text.includes(form))) failures.push([word, shown, "holds a form as written"]);
+      if (serverText(text, forms) === text) failures.push([word, shown, "not withheld"]);
+      for (const [, added] of addedByReadings([word], [text])) failures.push([word, added, "reported"]);
+    }
+    expect(failures.slice(0, 5)).toEqual([]);
+  });
+
+  test("the property still reports a JSON escape reading that adds a form the text as written and the logger's text lack", () => {
+    const missed: [string, string[]][] = [];
+    for (const word of words) {
+      const hex = word.charCodeAt(3).toString(16).padStart(4, "0");
+      const planted = [
+        `name "${word.slice(0, 3)}\\u${hex}${word.slice(4)}"`,
+        `name "${word.slice(0, 3)}\\u00\u0007${hex.slice(2)}${word.slice(4)}"`,
+      ];
+      const reported = addedByReadings([word], planted).map(([, text]) => text);
+      if (reported.length !== planted.length) missed.push([word, reported]);
+    }
+    expect(missed.slice(0, 5)).toEqual([]);
+  });
 
   test("the offset check reads a word whose last bytes sit in the run's final partial group", () => {
     // Unpadded base64 of 14 bytes ends in a two-character group that holds the word's last byte, as a captured MQTT

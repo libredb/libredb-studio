@@ -12,6 +12,7 @@ mock.module("@/lib/logger", () => ({
   logger: { debug, info, warn, error },
 }));
 
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { resetCache } from "@/lib/seed";
 import type { DiscoveredService, DiscoveryExport } from "@/lib/seed/discovery-export";
 import {
@@ -22,7 +23,13 @@ import {
   type DiscoveryStatus,
 } from "@/lib/seed/discovery-loader";
 import { defaultProbe } from "@/lib/seed/discovery-probe";
+import { servingCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
+
 import { postgresService, writeDiscoveryExport, type DiscoveryExportFixture } from "../../helpers/discovery-fixture";
+
+// A discovered service is connected by its provider package's discovery function, so the packages serve their
+// functions.
+const SERVED = await servingCommittedPackagesWithFunctions("provider-mysql", "provider-postgres");
 
 const T0 = Date.parse("2026-10-04T12:00:00.000Z");
 const MAX_AGE_MS = 60_000;
@@ -109,8 +116,12 @@ function countingRead(): { reads: string[]; readFile: (target: string) => Promis
   };
 }
 
+// MARIADB maps to the mysql engine, which the MySQL provider package serves, and POSTGRES to the postgres engine, which
+// the PostgreSQL provider package serves (#3177), so each case runs with both packages admitted, as boot admits a
+// bundled package.
 describe("discovery-loader", () => {
   beforeEach(() => {
+    installServerCatalog(SERVED);
     resetDiscoveryCache();
     resetCache();
     for (const logger of [debug, info, warn, error]) logger.mockClear();
@@ -123,6 +134,7 @@ describe("discovery-loader", () => {
   });
 
   afterEach(() => {
+    forgetServerCatalog();
     rmSync(dir, { recursive: true, force: true });
     delete process.env.SEED_DISCOVERY_PATH;
     delete process.env.SEED_DISCOVERY_MAX_AGE_MS;
@@ -753,6 +765,39 @@ describe("discovery-loader", () => {
 
       expect(status.connected).toEqual([PG_CONNECTED]);
       expect(status.skipped).toEqual([{ appName: "nopass", reason: expect.any(String) }]);
+    });
+
+    it("skips a built image two engines' env match keys claim, with the detection's reason, without probing it", async () => {
+      const both = service("both", "img-captain-both:3", {
+        MYSQL_ROOT_PASSWORD: "both-secret",
+        POSTGRES_PASSWORD: "both-secret",
+      });
+      write(exportFile({ services: [both, POSTGRES] }));
+
+      const status = await statusNow();
+
+      expect(status.connected).toEqual([PG_CONNECTED]);
+      expect(status.skipped).toEqual([
+        {
+          appName: "both",
+          reason:
+            "the environment matches more than one engine: mysql (MYSQL_ROOT_PASSWORD), postgres (POSTGRES_PASSWORD)",
+        },
+      ]);
+      expect(probe).not.toHaveBeenCalled();
+    });
+
+    it("ignores, without skipping or probing, a container its package's function answers is none of its engine's", async () => {
+      // The Redis package recognises REDIS_PASSWORD on a built image, and answers not matched where no command line
+      // names it, since the redis image itself ignores that key.
+      forgetServerCatalog();
+      installServerCatalog(await servingCommittedPackagesWithFunctions("provider-redis"));
+      write(exportFile({ services: [service("cache", "img-captain-cache:3", { REDIS_PASSWORD: "cache-secret" })] }));
+
+      const status = await statusNow();
+
+      expect([status.connected, status.skipped]).toEqual([[], []]);
+      expect(probe).not.toHaveBeenCalled();
     });
 
     it("skips a discovered id the seed file already uses, without probing it", async () => {

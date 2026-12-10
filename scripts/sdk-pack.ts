@@ -36,6 +36,8 @@
  *
  * Installing the tarball needs its dependency, ajv, from a registry or as a tarball beside it; the pack test
  * (packages/provider-sdk/tests/pack.test.ts) packs ajv's closure from the repository's install and installs offline.
+ * Its optional peer, @grpc/grpc-js, is needed only by a consumer that imports the `/grpc` entry: the build keeps it
+ * external, as it keeps the dependency, and the pack test installs one consumer with it and one without.
  *
  * Run: bun run sdk:pack -- --out <dir>
  * `<dir>` is resolved against the working directory and created when absent. The tarball's absolute path is the only
@@ -62,6 +64,12 @@ export const SDK_DIRECTORY = path.join(REPO_ROOT, "packages", "provider-sdk");
 
 /** The compiler options the build reads, named so no tool discovers them and the build inherits nothing else. */
 export const SDK_BUILD_TSCONFIG = path.join(SDK_DIRECTORY, "tsconfig.build.json");
+
+/**
+ * The SDK's two documents, the provider author's guide and the provider contract, copied to the package's root as they
+ * are, so a developer who installs the tarball reads the rules the SDK was built with.
+ */
+const SDK_DOCUMENTS = ["README.md", "CONTRACT.md"] as const;
 
 const USAGE = "Usage: bun run sdk:pack -- --out <dir>";
 
@@ -195,7 +203,10 @@ export async function packSdk(out: string): Promise<string> {
         sourcemap: false,
         minify: false,
         removeNodeProtocol: false,
-        external: Object.keys((manifest.dependencies ?? {}) as Record<string, string>),
+        external: [
+          ...Object.keys((manifest.dependencies ?? {}) as Record<string, string>),
+          ...Object.keys((manifest.peerDependencies ?? {}) as Record<string, string>),
+        ],
         outExtension: () => ({ js: ".js", dts: ".d.ts" }),
         tsconfig: SDK_BUILD_TSCONFIG,
         esbuildOptions(options) {
@@ -211,6 +222,9 @@ export async function packSdk(out: string): Promise<string> {
       copyFileSync(copy.from, path.join(staged, copy.to));
     }
     copyFileSync(path.join(REPO_ROOT, "LICENSE"), path.join(staged, "LICENSE"));
+    for (const document of SDK_DOCUMENTS) {
+      copyFileSync(path.join(SDK_DIRECTORY, document), path.join(staged, document));
+    }
     writeFileSync(path.join(staged, "package.json"), `${JSON.stringify(published, null, 2)}\n`);
     const missing = missingPublishedFiles(published, staged);
     if (missing.length > 0) throw new Error(`the built package lacks ${missing.join(", ")}`);

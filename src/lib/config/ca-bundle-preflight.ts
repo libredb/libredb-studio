@@ -19,7 +19,7 @@
  *
  * The check is core's read of the trust material (`trustMaterialSetting` in
  * `@/lib/db/trust-material`), which keeps the file's CA certificates for the life of the
- * process for the providers whose TLS does not read Node's store (Db2). So the boot read is the
+ * process for the providers whose TLS does not read Node's store. So the boot read is the
  * read every later build of such a provider is handed, as Node's own read at start is the one
  * its TLS keeps, and the files refused here are the files that module refuses: missing,
  * unreadable, empty, holding a block under the legacy `X509 CERTIFICATE` label, holding no
@@ -37,7 +37,7 @@ function refuse(path: string, reason: string): false {
       ` Path: ${path}`,
       ` Reason: ${reason}`,
       " Node would warn and trust none or only part of it, or, for a legacy label,",
-      " trust a CA that Studio's Db2 connections would not, so TLS connections",
+      " trust a CA that a provider's own TLS stack would not, so TLS connections",
       " behind the private CA would fail later. Fix it either way:",
       "   1. Point NODE_EXTRA_CA_CERTS at a PEM file holding the CA certificates",
       "   2. Unset NODE_EXTRA_CA_CERTS when no private CA is needed",

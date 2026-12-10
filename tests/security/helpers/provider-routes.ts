@@ -60,7 +60,7 @@ export const ROUTES_WITHOUT_A_PROVIDER: Record<string, string> = {
   "agent/runs/[runId]":
     "reads, cancels, pauses and resumes one run's own durable ledger; the resume action drives the run in-process, which reaches a provider, but the route still requires a session (guardRoute, through src/lib/api/agent-run-access.ts)",
   "agent/runs/[runId]/artifacts/[correlationId]":
-    "hands back rows one run already stored, from process memory; no database or LLM provider is reached to answer it (GET, no POST export). Same guardRoute path as above, through src/lib/api/agent-run-access.ts, and tests/api/agent/artifacts.test.ts proves an unauthenticated caller gets 401 and reads nothing",
+    "hands back rows one run already stored, from process memory, and for a plan operation the plan drawn from those rows by the format the run's engine declares, by the function its package declares where it names a renderer, package code that is handed the stored rows and reaches no connection; no database or LLM provider is reached to answer it (GET, no POST export). Same guardRoute path as above, through src/lib/api/agent-run-access.ts, and tests/api/agent/artifacts.test.ts proves an unauthenticated caller gets 401 and reads nothing",
   "agent/runs/[runId]/stream":
     "follows one run's own durable ledger; no database or LLM provider (GET, no POST export). Same guardRoute path as above",
   "auth/launch": "exchanges a platform launch token for a session; a session cannot be required before one exists",
@@ -123,12 +123,14 @@ export const CONNECTION_ROUTES: Readonly<Record<string, Readonly<Record<string, 
   "db/objects/edit-plan": { path: ["public", "orders_view"], kind: "view", partId: "definition", text: "SELECT 1" },
   "db/objects/inventory": {},
   "db/objects/list": { container: ["public"], kind: "table" },
+  "db/objects/request": { form: "table", path: ["public", "orders"] },
   "db/objects/search": { term: "orders" },
   "db/objects/source": { path: ["public", "orders_view"], kind: "view" },
   "db/pool-stats": {},
   "db/profile": { tablePath: ["public", "orders"], columns: ["id"] },
   "db/provider-meta": {},
   "db/query": { sql: "SELECT 1" },
+  "db/sql-writing": { form: "bound-edit", edits: [] },
   "db/statement/analyze": { text: "SELECT 1", selection: { start: 0, end: 0 }, cursor: 0 },
   "db/test-connection": {},
   "db/transaction": { action: "begin" },
@@ -147,6 +149,10 @@ export const PROVIDER_ROUTES_WITHOUT_A_CONNECTION_BODY: Readonly<Record<string, 
     "takes only a connectionId, which it resolves as a seed id, never an inline connection; under governance it answers as with the agent switched off (tests/security/governance-holds.test.ts)",
   "agent/runs/[runId]/handover":
     "resolves only the connectionId the run recorded, under the run's own actor, and reads no connection from the request; under governance it answers as with the agent switched off (tests/security/governance-holds.test.ts)",
+  "connections/import":
+    "runs a provider package's connection importer on a pasted text and takes no connection: it opens no provider and resolves no connection, only the engine its body names, and with custom connections off, governance mode among them, it answers 403 before it reads the body (tests/api/connection-import.test.ts)",
+  "connections/paste":
+    "runs a provider package's paste reader on a pasted connection string and takes no connection: it opens no provider and resolves no connection, only the engine its body names, and with custom connections off, governance mode among them, it answers 403 before it reads the body (tests/api/connections/paste.test.ts)",
   "ai/describe-schema": "reaches only an LLM: the schema it describes arrives as text, and no connection is resolved",
   "ai/explain": "reaches only an LLM: the statement and the plan arrive as text, and no connection is resolved",
   "ai/query-safety": "reaches only an LLM: the statement arrives as text, and no connection is resolved",

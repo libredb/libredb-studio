@@ -4,6 +4,7 @@ import React, { useEffect, useState, type RefObject } from "react";
 import { Info, Play } from "lucide-react";
 import type { AgentModuleLanguageId } from "@/lib/agent/agent-manifest";
 import { AGENT_HANDOVER_BUDGET } from "@/lib/agent/execution-policy";
+import { projectClientPacks } from "@/lib/agent/languages/client";
 import { autoExecuteTerms } from "@/lib/agent/posture";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { executionUiOf } from "@/lib/catalog/editor-facts";
@@ -92,6 +93,9 @@ interface HandoverChip {
   readonly tone: "neutral" | "warn";
 }
 
+/** The chips of a language that hands no answer over: none. */
+const NO_HANDOVER_CHIPS: readonly HandoverChip[] = Object.freeze([]);
+
 /**
  * What the editor hand-over costs, in chips, per language, and keyed rather than compared, like
  * the terms they label, with every figure read from the budget the server enforces rather than
@@ -99,42 +103,23 @@ interface HandoverChip {
  * the same numbers `AGENT_HANDOVER_BUDGET` hands the replay.
  *
  * Only SQL hands an answer over, and replays it in the same database-enforced read-only
- * session the run's own read used. A kubectl or MongoDB answer is never run in the editor, as
- * their terms say, so there is no editor run to bound and no chip to show.
+ * session the run's own read used. Every other module language's answer is never run in the
+ * editor, as its terms say, so there is no editor run to bound and no chip to show.
  *
  * "no time limit" is the word for the ceiling, not for an absent field: the plumbing cannot
- * express an absent timeout, so `AGENT_HANDOVER_BUDGET` carries PostgreSQL's own 32-bit
- * maximum — a little over 24 days — and `execution-policy.ts` states in its own header that
+ * express an absent timeout, so `AGENT_HANDOVER_BUDGET` carries the 32-bit
+ * maximum a statement timeout setting takes - a little over 24 days - and `execution-policy.ts` states in its own header that
  * "no" is the part of the promise that does not hold literally. The terms popover carries
  * that full claim; the chip is its label, and sits beside it.
  */
-const HANDOVER_CHIPS: Readonly<Record<AgentModuleLanguageId, readonly HandoverChip[]>> = {
+const HANDOVER_CHIPS: Readonly<Record<AgentModuleLanguageId, readonly HandoverChip[]>> = Object.freeze({
+  ...projectClientPacks(() => NO_HANDOVER_CHIPS),
   sql: [
     { text: "same read-only session", tone: "neutral" },
     { text: `${AGENT_HANDOVER_BUDGET.maxResultRows} rows`, tone: "neutral" },
     { text: "no time limit", tone: "warn" },
   ],
-  kubectl: [],
-  mongo: [],
-  libredbkv: [],
-  influxql: [],
-  weaviateapi: [],
-  qdrantapi: [],
-  cypher: [],
-  milvusrpc: [],
-  rediscli: [],
-  etcdctl: [],
-  oxiacli: [],
-  rabbitread: [],
-  s3api: [],
-  fsquery: [],
-  snmpget: [],
-  netconfrpc: [],
-  modbusread: [],
-  promql: [],
-  opcuaread: [],
-  mtconnectread: [],
-};
+});
 
 export function ConsentCard({
   workflowType,
@@ -258,7 +243,7 @@ export function ConsentCard({
             {[
               ...HANDOVER_CHIPS[language],
               /*
-                The SQLite chip is the label of the sentence below it, not a second opinion:
+                The engine's deadline chip is the label of the sentence below it, not a second opinion:
                 the two are adjacent, so nothing can show the compressed form alone.
               */
               ...(consentDeadline === null ? [] : [{ text: consentDeadline.chip, tone: "warn" as const }]),
@@ -277,14 +262,14 @@ export function ConsentCard({
         )}
         {/*
           Read off the SNAPSHOT, like everything else in this panel: a user who switches to
-          PostgreSQL while the step stands still opens the run on SQLite, and a warning that
+          another engine while the step stands still opens the run on the first one, and a warning that
           left with the switch would have been withdrawn from the one run it is true of.
 
           Ungated by the tick, because it is true of the run either way — the tick only
           decides whether a second, unbounded read joins the run's own.
         */}
         {consentDeadline !== null && (
-          <p data-testid="agent-auto-execute-sqlite" className="ml-5 text-[0.625rem] text-warning/70">
+          <p data-testid="agent-auto-execute-deadline" className="ml-5 text-[0.625rem] text-warning/70">
             {consentDeadline.sentence}
           </p>
         )}

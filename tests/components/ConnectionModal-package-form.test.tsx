@@ -6,7 +6,6 @@ import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal } from "@/components/ConnectionModal";
 import { CONNECTION_IMPORT_ACTION_ID } from "@/components/ConnectionImportPanel";
-import { expectNoBundledRows } from "../helpers/bundled-rows";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { withDialogFacts } from "../helpers/package-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
@@ -15,7 +14,7 @@ import { plantedClientCatalog } from "../helpers/planted-client-catalog";
  * The connection dialog over a provider package's engine, through the real dialog, the real form hook and the real
  * composer, with nothing mocked: choosing the planted engine (`withDialogFacts` in tests/helpers/package-catalog.ts)
  * draws exactly the form its catalog entry declares, and none of the functions it names by the names Studio's own
- * engines use (docs/providers/CONTRACT.md, clause M-32).
+ * engines use.
  */
 
 // The dialog's banners animate in; happy-dom cancels an animation still running when the test ends.
@@ -56,7 +55,6 @@ function drawnBoxes(): string[] {
 describe("ConnectionModal: a provider package's engine", () => {
   test("choosing a package engine draws its form and logs nothing", () => {
     // The engine has no row in any table of bundled rows: the dialog draws it from its catalog entry alone.
-    expectNoBundledRows("acmeform");
     const errors = spyOn(console, "error");
     try {
       chooseAcmeForm();
@@ -130,13 +128,53 @@ describe("ConnectionModal: a provider package's engine", () => {
     expect(input("port").value).toBe("9443");
   });
 
-  test("the Host box draws the declared static hint and no derived one, and no import is offered", () => {
+  test("the Host box draws the declared static hint and no derived one, and the declared import is offered", () => {
     chooseAcmeForm();
     for (const text of ["myorg-myaccount", "acme.example", ""]) {
       fireEvent.change(input("host"), { target: { value: text } });
       expect(screen.getByTestId("host-hint").textContent).toBe("The Acme server's host name.");
     }
-    expect(screen.queryByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeNull();
-    expect(screen.queryByText("Import Acme profile")).toBeNull();
+    expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID).textContent).toBe("Import Acme profile");
+  });
+});
+
+/**
+ * A provider package's engine addressed by its Host box alone: its form lists no port and declares no host default, so
+ * the dialog draws no port box and puts no generic host into the box; an engine addressed by host and port, chosen
+ * after it, gets its declared port and the generic host default back.
+ */
+describe("ConnectionModal: a provider package's engine whose form lists no port", () => {
+  const catalog = plantedClientCatalog(["acmeendpoint", "acmeaddressed"], [], {
+    acmeendpoint: (engine) => {
+      (engine as Record<string, unknown>).displayName = "Acme Endpoint";
+      engine.connection.fields = (engine.connection.fields as string[]).filter((field) => field !== "port");
+      delete engine.connection.defaults;
+    },
+    acmeaddressed: (engine) => {
+      (engine as Record<string, unknown>).displayName = "Acme Addressed";
+      engine.connection.defaults = { port: 7443 };
+    },
+  }).client;
+
+  function choose(name: string): void {
+    fireEvent.click(screen.getByRole("button", { name }));
+  }
+
+  test("draws no port box, and does not pre-fill the Host box with a generic host default", () => {
+    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog });
+    choose("Acme Endpoint");
+
+    expect(document.getElementById("port")).toBeNull();
+    expect(input("host").value).toBe("");
+  });
+
+  test("an engine addressed by host and port keeps both, and the host default comes back", () => {
+    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog });
+    choose("Acme Endpoint");
+    expect(input("host").value).toBe("");
+
+    choose("Acme Addressed");
+    expect(input("host").value).toBe("localhost");
+    expect(input("port").value).toBe("7443");
   });
 });

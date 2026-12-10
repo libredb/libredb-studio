@@ -8,7 +8,6 @@ import { execFile } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import * as vscode from "vscode";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { MORE_OPTIONS_TOOLTIP } from "../../src/host/connections/add-connection-flow";
 import { COMMANDS, CONNECTIONS_VIEW, CONTEXT_KEYS, RESULTS_VIEW } from "../../src/host/names";
 import { LOAD_MORE_REFUSED } from "../../src/host/results/results-presenter";
@@ -21,7 +20,7 @@ import {
   startEngine,
   stopEngine,
 } from "../integration/containers";
-import { ENGINES } from "../integration/engines";
+import { ENGINES, engineFixture } from "../integration/engines";
 import { contextValue, hostCapture, installHostCapture } from "./host-capture";
 import { connectionsTree, installTreeCapture } from "./tree-capture";
 
@@ -146,7 +145,7 @@ async function waitForLogin(engine: RunningEngine): Promise<number> {
 /** The add walk of each engine, built at run time from its container's environment and port. */
 function walkOf(engine: RunningEngine): WalkStep[] {
   const env = engine.environment;
-  const label = CONNECTION_FORM[engine.service].label;
+  const { label } = engineFixture(engine.service);
   const details = (user: string, password: string, database: string): WalkStep[] => [
     { choose: label },
     { choose: "Enter connection details" },
@@ -161,7 +160,7 @@ function walkOf(engine: RunningEngine): WalkStep[] {
       return details(env.POSTGRES_USER, env.POSTGRES_PASSWORD, env.POSTGRES_DB);
     case "mysql":
       return details("root", env.MYSQL_ROOT_PASSWORD, env.MYSQL_DATABASE);
-    // docs/providers/mssql.md section 4.3: require encrypts and skips the validation a self-signed local server fails.
+    // The SQL Server TLS mode require encrypts and skips the validation a self-signed local server fails.
     // More Options on the Database box opens Review, which sets the database, then SSL mode.
     case "mssql":
       return [
@@ -352,7 +351,7 @@ describe("the first-run flow in a real extension host", () => {
   });
 
   for (const fixture of ENGINES) {
-    describe(`on ${CONNECTION_FORM[fixture.service].label}`, () => {
+    describe(`on ${fixture.label}`, () => {
       let connectionId: string | undefined;
       let connectionName: string | undefined;
       let queryEditor: vscode.TextEditor | undefined;
@@ -527,9 +526,12 @@ describe("the first-run flow in a real extension host", () => {
           const values = [...succeeded.page.rows, ...(more[1].page?.rows ?? [])].map((row) => Number(row.n));
           assert.deepEqual(new Set(values), new Set([1, 2, 3, 4]));
         } else {
-          // Part 4 criterion 11: every row in one page and no Load More. The page says no more rows follow, which is
-          // the first of criterion 7's refusals the record fails, ahead of the connection's lack of pagination.
-          assert.equal(succeeded.page.rows.length, 4);
+          // The host cuts every engine's page at its limit, so the first page of four rows is two rows. An engine that
+          // cannot apply an offset answers that no more rows follow rather than offer a page that re-reads the first,
+          // and no Load More: that is the first of criterion 7's refusals the record fails, ahead of the connection's
+          // lack of pagination. The case reads the grid's capability, never the type.
+          assert.equal(succeeded.page.rows.length, 2);
+          assert.equal(succeeded.page.pagination.limit, 2);
           assert.equal(succeeded.page.pagination.hasMore, false);
           await delay(1000);
           assert.deepEqual(results.posted.slice(pagedFrom), []);

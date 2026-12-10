@@ -1,6 +1,6 @@
 /**
- * A turn of the event loop before every pull (src/lib/provider-host/core/turns.ts; docs/providers/CONTRACT.md, clause
- * C-49): a page pumped over a source already in memory never leaves the microtask queue on its own, so the host awaits
+ * A turn of the event loop before every pull (src/lib/provider-host/core/turns.ts):
+ * a page pumped over a source already in memory never leaves the microtask queue on its own, so the host awaits
  * one `setImmediate` turn before each pull, and refuses the pull when the call's signal aborted or its deadline passed
  * during that turn.
  *
@@ -17,6 +17,7 @@ import {
   pumpPage,
   type ResultSource,
   rowsSource,
+  sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
 import { withTurns } from "@/lib/provider-host/core/turns";
 
@@ -74,6 +75,17 @@ describe("withTurns", () => {
     expect(turned.columns).toBe(inner.columns);
     expect(turned.rowCount).toBe(rows.length);
     expect(Object.hasOwn(withTurns(rowsSource([{ name: "v" }], rows), contextOf()), "rowCount")).toBe(false);
+  });
+
+  test("the wrapped source states sparseRows exactly where its source does", async () => {
+    const sparse = withTurns(sparseRowsSource([{ name: "v" }, { name: "w" }], [["a", undefined]]), contextOf());
+    const plain = withTurns(rowsSource([{ name: "v" }], rows), contextOf());
+
+    expect(Object.getOwnPropertyDescriptor(sparse, "sparseRows")?.value).toBe(true);
+    expect(Object.hasOwn(plain, "sparseRows")).toBe(false);
+    // The pump reads the wrapper's statement, so the absent cell it forwards is measured as null.
+    const page = await pumpPage(sparse, LIMITS, contextOf());
+    expect(page.bytes).toBe(encodedRowBytes(["a", null]));
   });
 
   test("a signal that aborts during the turn stops the pull it precedes", async () => {

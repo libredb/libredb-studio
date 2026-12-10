@@ -1,28 +1,19 @@
 /**
- * The published engine set (D4): the engines every channel ships and the storefront copy counts. It is the legacy
- * engines of the one shipped list (tests/helpers/shipped-engines.ts, the repository's own committed declarations),
- * the external ones named by their `DB_UI_CONFIG` label, plus every external engine of the packages
- * `distribution/bundled-providers.json` lists (`bundledProviderPackages` in scripts/bundled-providers.ts), named by its
- * manifest's `displayName`, since every channel bundles those packages too. A `root` argument plants the list and its
- * packages only; the legacy half is always the repository's. An engine that moves from a declaration into a listed
- * package changes no published count.
+ * The published engine set (D4): the engines every channel ships and the storefront copy counts. It is every external
+ * engine of the packages `distribution/bundled-providers.json` lists (`bundledProviderPackages` in
+ * scripts/bundled-providers.ts), named by its manifest's `displayName`, since every channel bundles those packages and
+ * every engine is served by a provider package. A `root` argument plants the list and its packages.
  *
- * Read by the tests that hold a published numeral or a published engine list. A listed package that serves an engine
- * id Studio's bundled catalog serves, a list the reader refuses and a manifest that does not state each engine's id,
- * display name and location are each thrown by name, never counted twice or skipped.
+ * Read by the tests that hold a published numeral or a published engine list. A list the reader refuses and a manifest
+ * that does not state each engine's id, display name and location are each thrown by name, never counted or skipped.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { RegisterPackageRow } from "@libredb/grant-register";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
-import { DB_UI_CONFIG } from "@/lib/db-ui-config";
-import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
-import { isDatabaseType } from "@/lib/db/type-id";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { bundledProviderPackages } from "../../scripts/bundled-providers";
-import { legacyEngineIds, shippedEngines } from "./shipped-engines";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 
@@ -48,25 +39,14 @@ function packageEngines(root: string, directory: string): PublishedEngine[] {
   }
   return engines
     .filter((engine) => engine.location === "external")
-    .map((engine) => {
-      if (isDatabaseType(engine.id)) {
-        throw new Error(`${directory} serves the engine id ${engine.id}, which Studio's bundled catalog serves`);
-      }
-      return { type: engine.id, name: engine.displayName };
-    });
+    .map((engine) => ({ type: engine.id, name: engine.displayName }));
 }
 
-/** The published external engines: the legacy engines', then each listed package's, in the list's order. */
+/** The published external engines: each listed package's, in the list's order. */
 export function publishedExternalEngines(root: string = REPOSITORY_ROOT): readonly PublishedEngine[] {
   const listed = bundledProviderPackages(root);
   if (!listed.ok) throw new Error(listed.refusal);
-  const legacyExternal = shippedEngines().filter(
-    ({ layout, declaration }) => layout === "legacy" && declaration.location === "external",
-  );
-  return [
-    ...legacyExternal.map(({ id }) => ({ type: id, name: DB_UI_CONFIG[id as BundledEngineId].label })),
-    ...listed.packages.flatMap((directory) => packageEngines(root, directory)),
-  ];
+  return listed.packages.flatMap((directory) => packageEngines(root, directory));
 }
 
 /**
@@ -89,21 +69,33 @@ function packageRelatives(root: string, directory: string): string[] {
 }
 
 /**
- * The published wire-compatible products' names: Studio's bundled rows (`WIRE_COMPATIBLE_ENGINES`), then each listed
- * package's declared relatives, in the list's order, the names the login line shows a served Studio.
+ * The published wire-compatible products' names: each listed package's declared relatives, in the list's order, the
+ * names the login line shows a served Studio.
  */
 export function publishedWireCompatibleNames(root: string = REPOSITORY_ROOT): readonly string[] {
   const listed = bundledProviderPackages(root);
   if (!listed.ok) throw new Error(listed.refusal);
-  return [
-    ...WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
-    ...listed.packages.flatMap((directory) => packageRelatives(root, directory)),
-  ];
+  return listed.packages.flatMap((directory) => packageRelatives(root, directory));
 }
 
 /** The published connectable product count: the published external engines plus the wire-compatible products. */
 export function publishedConnectableProductCount(root: string = REPOSITORY_ROOT): number {
   return publishedExternalEngines(root).length + publishedWireCompatibleNames(root).length;
+}
+
+/**
+ * The published external engines' ids and display names and the published wire-compatible products' names that `text`
+ * names, each as a whole word in any letter case, in that order: what copy Studio shows on every engine must leave
+ * empty.
+ */
+export function enginesNamedIn(text: string, root: string = REPOSITORY_ROOT): readonly string[] {
+  const words = [
+    ...publishedExternalEngines(root).flatMap(({ type, name }) => [type, name]),
+    ...publishedWireCompatibleNames(root),
+  ];
+  return words.filter((word) =>
+    new RegExp(`(?<![A-Za-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9])`, "i").test(text),
+  );
 }
 
 /**
@@ -126,6 +118,27 @@ export function publishedPackageAgentLanguages(root: string = REPOSITORY_ROOT): 
 }
 
 /**
+ * The goal rules the listed packages' curated readings state, by verifier id, in the list's order: Studio resolves each
+ * from its package's manifest once the package is admitted from the bundled providers directory, so a shipped Studio
+ * judges a run by it although no rule of Studio's own states it.
+ */
+export function publishedPackageGoalVerifiers(root: string = REPOSITORY_ROOT): readonly string[] {
+  const listed = bundledProviderPackages(root);
+  if (!listed.ok) throw new Error(listed.refusal);
+  return listed.packages.flatMap((directory) => {
+    const manifestFile = path.join(root, ...directory.split("/"), "libredb-provider.json");
+    const manifest = JSON.parse(readFileSync(manifestFile, "utf8")) as {
+      engines: {
+        statementLanguageData?: { agent: { readings?: { goal: { verifier: string } }[] } | null } | null;
+      }[];
+    };
+    return manifest.engines.flatMap(({ statementLanguageData: data }) =>
+      (data?.agent?.readings ?? []).map(({ goal }) => goal.verifier),
+    );
+  });
+}
+
+/**
  * The engine declarations of the listed packages' manifests, in the list's order, each engine as its manifest states
  * it: the data a published fact that a bundled declaration would state is read from for a packaged engine.
  */
@@ -140,11 +153,6 @@ export function publishedPackageEngineDeclarations(
     if (!Array.isArray(engines)) throw new Error(`${manifestFile} has no engines array`);
     return engines as ({ readonly id: string } & Readonly<Record<string, unknown>>)[];
   });
-}
-
-/** Every published engine id: the legacy engines' (`legacyEngineIds`), then each listed package's. */
-export function publishedEngineIds(root: string = REPOSITORY_ROOT): readonly string[] {
-  return [...legacyEngineIds(), ...publishedPackageEngineDeclarations(root).map(({ id }) => id)];
 }
 
 /**

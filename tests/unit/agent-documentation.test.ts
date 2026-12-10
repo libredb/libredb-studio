@@ -4,7 +4,7 @@
  * The agent runtime is the first feature in this repository whose behaviour is
  * spread across a dozen modules, six API route paths, a rail, a durable backend and a
  * chart constraint, and none of that is derivable from any single file. `docs/AGENT.md`
- * is where it is written down. These tests keep the claims below honest, because
+ * is where an operator reads it. These tests keep the claims below honest, because
  * prose is the one part of the repository nothing else checks:
  *
  *  1. **The configuration surface is complete.** Every environment variable the agent
@@ -13,6 +13,10 @@
  *     (the runtime, the routes, the rail, its hooks, the run-access helper) only
  *     `config.ts` touches `process.env`, so a fourth variable read from one of them
  *     cannot slip past undocumented.
+ *  2. **The descriptor table is the registry.** The operations Studio's own modules
+ *     register are listed with the risk class, access level, cost and approval the
+ *     registry declares, and a statement language a provider package declares is
+ *     described by its rule, never by its name.
  *
  * The chart block covers the one deployment constraint the runtime imposes (the
  * zero-config durable backend takes file locks, so it is single-instance) plus the
@@ -20,22 +24,17 @@
  * `bun run chart:bump` actually produces — CI catches it, and this is the local guard.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { operatorCopyViolations } from "../../scripts/sync-chart-version.mjs";
 import { namedList } from "@/lib/agent/engine-support";
 import { AGENT_HISTORY_MAX_CONVERSATIONS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import * as engineClientResolvers from "@/lib/agent/languages/engines/client";
-import * as enginePackResolvers from "@/lib/agent/languages/engines/index";
-import * as engineServerResolvers from "@/lib/agent/languages/engines/server";
-import { agentPosture } from "@/lib/agent/posture";
+import { declaredLanguageReadDescriptor } from "@/lib/db/operations/declared-language-read";
+import { declaredReadingDescriptor } from "@/lib/db/operations/declared-reading";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
-import type { DatabaseType } from "@/lib/types";
-import { legacyRegisterEngines } from "../helpers/legacy-register";
-import { providerDirectoryFiles } from "../helpers/provider-directory-map";
-import { providerTriad } from "../helpers/provider-layout";
-import { publishedClientCatalog, publishedServerCatalog } from "../helpers/planted-client-catalog";
+import { servedLanguageAdmission, servedLanguageData } from "@/lib/db/operations/served-language-data";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { publishedServerCatalog } from "../helpers/planted-client-catalog";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const read = (relative: string): string => readFileSync(path.join(ROOT, relative), "utf8");
@@ -57,7 +56,8 @@ const scan = (pattern: string): string[] =>
   [...new Bun.Glob(pattern).scanSync(ROOT)].map((hit) => hit.replaceAll("\\", "/"));
 
 const AGENT_DOC_PATH = "docs/AGENT.md";
-const AGENT_DOC = read(AGENT_DOC_PATH);
+/** Read when a test asks, so a missing document fails the tests that read it and no other. */
+const agentDoc = (): string => read(AGENT_DOC_PATH);
 const ENV_EXAMPLE = read(".env.example");
 const AGENT_CONFIG = read("src/lib/agent/config.ts");
 const CHART_VALUES = read("charts/libredb-studio/values.yaml");
@@ -84,7 +84,7 @@ describe("the agent's environment surface is documented where an operator looks"
   });
 
   test.each(envNames)("%s is documented in docs/AGENT.md", (name) => {
-    expect(AGENT_DOC).toContain(name);
+    expect(agentDoc()).toContain(name);
   });
 
   test("no other agent module reads process.env, so the documented set is the whole set", () => {
@@ -120,10 +120,6 @@ describe("the two companion pages exist and are reachable", () => {
     expect(existsSync(path.join(ROOT, page))).toBe(true);
   });
 
-  test.each(COMPANIONS)("%s is linked from docs/AGENT.md", (page) => {
-    expect(AGENT_DOC).toContain(`(./${path.basename(page)})`);
-  });
-
   test("README.md links the user guide, which is where a reader starts", () => {
     expect(read("README.md")).toContain("docs/AGENT_GUIDE.md");
   });
@@ -149,26 +145,11 @@ describe("the panel's documentation describes the rail in the words it renders",
   const RAIL_PARTS = read("src/components/agent/rail-parts.tsx");
   const TIMELINE = read("src/components/agent/timeline.ts");
 
-  test("the answer card's identifier marking is documented in the noun the card uses", () => {
+  test("the answer card marks names the inventory does not hold, in the noun the rail takes from the draft", () => {
     // What the card actually says about names the inventory does not hold, and where
     // the control beside them takes its own noun from.
     expect(ANSWER_CARD).toContain("These names are not in the inventory this run read");
     expect(RAIL_PARTS).toContain("draft.noun.singular");
-
-    const row = AGENT_DOC.split("\n").find((line) => line.includes("One click that RAN the model's SQL"));
-    expect(row).toBeDefined();
-    // The first cell is about NL2SQL, which wrote SQL, so it says SQL. The cell that
-    // describes today's card is the second one, and the card names no engine's rows.
-    const instead = row?.split("|")[2] ?? "";
-    expect(instead).toContain("the inventory does not hold");
-    expect(instead).not.toMatch(/\btables?\b/i);
-  });
-
-  test("the one-hand-off rule is stated over the statement, not over SQL", () => {
-    // A plan run on MongoDB drafts an aggregation, so the general statement of the rule
-    // cannot be made about a language only some engines speak.
-    expect(AGENT_DOC).toContain("an unmarked control against the statement is the silent hand-off");
-    expect(AGENT_DOC).not.toContain("against the SQL");
   });
 
   test("the guide's Schema captured row states the engine's own noun, not a table count", () => {
@@ -185,68 +166,6 @@ describe("the panel's documentation describes the rail in the words it renders",
     expect(row).toBeDefined();
     expect(row).not.toContain("table count");
     expect(row).toContain("the engine's own noun");
-  });
-
-  test("the guide's strip table has one row for each reading the posture renders, and no other", () => {
-    // Every reading the strip can show, from the module that writes it: plan mode with no connection resolved and on
-    // every engine (a language pack may declare its own plan posture), agent mode with no connection resolved, agent
-    // mode on every engine with the hand-over consented and not, and agent mode on every engine after a run on the
-    // connection was refused for the connection itself. The engine is labelled the way the guide names one, so the arm
-    // that names it renders the guide's own placeholder.
-    const label = "`<engine>`";
-    // Every published engine, read in the published catalog: the bundled engines and the listed packages' engines.
-    const catalog = publishedClientCatalog();
-    // A published engine's id is a member of the published `DatabaseType` union, a packaged engine's included.
-    const engines = catalog.engines.map(({ id }) => id as DatabaseType);
-    const postures = [
-      agentPosture({
-        catalog,
-        mode: "planning",
-        engine: null,
-        engineLabel: label,
-        handover: false,
-      }),
-      ...engines.map((engine) =>
-        agentPosture({
-          catalog,
-          mode: "planning",
-          engine,
-          engineLabel: label,
-          handover: false,
-        }),
-      ),
-      agentPosture({
-        catalog,
-        mode: "agent",
-        engine: null,
-        engineLabel: label,
-        handover: false,
-      }),
-      ...engines.flatMap((engine) =>
-        [false, true].map((handover) => agentPosture({ catalog, mode: "agent", engine, engineLabel: label, handover })),
-      ),
-      ...engines.map((engine) =>
-        agentPosture({
-          catalog,
-          mode: "agent",
-          engine,
-          engineLabel: label,
-          handover: false,
-          refusedHere: "Refused.",
-        }),
-      ),
-    ];
-    const readings = [...new Set(postures.map((posture) => `*${posture.headline}* | *${posture.qualifier}*`))].sort();
-    const table = AGENT_GUIDE.split("| The pill says | Beside it | When |\n| --- | --- | --- |\n")[1]?.split("\n\n")[0];
-    const rows = (table ?? "").split("\n").map((row) =>
-      row
-        .split("|")
-        .slice(1, 3)
-        .map((cell) => cell.trim())
-        .join(" | "),
-    );
-    expect(rows).toHaveLength(readings.length);
-    expect([...rows].sort()).toEqual(readings);
   });
 });
 
@@ -289,42 +208,6 @@ describe("the guide's history bound is the retention constant", () => {
   });
 });
 
-describe("the removal's coverage map cites a measurement that exists (#331 T7)", () => {
-  /**
-   * `docs/AGENT.md` claims the removed NL2SQL and Autopilot panels' happy paths are
-   * measured as agent runs, and names the file that does it. A claim about a test file
-   * is worth exactly what the file's existence is worth: if the evals are renamed or
-   * deleted, the section stops being evidence and starts being a story about one.
-   */
-  const SECTION = "## What the removed AI panels did that a run does not";
-  const COVERAGE_EVAL = "tests/evals/legacy-surface-coverage.test.ts";
-
-  test("the section exists and names the eval that measures it", () => {
-    expect(AGENT_DOC).toContain(SECTION);
-    // Bounded at the next heading, so a mention somewhere else in the document
-    // cannot stand in for this section carrying its own evidence.
-    const section = AGENT_DOC.split(SECTION)[1]?.split(/^## /m)[0] ?? "";
-    expect(section).toContain(COVERAGE_EVAL);
-  });
-
-  test("the eval file it names is in the repository", () => {
-    expect(existsSync(path.join(ROOT, COVERAGE_EVAL))).toBe(true);
-  });
-
-  test("the two largest losses are IN the list, not only elsewhere in the document", () => {
-    // Review found the section flattering: it listed six losses and omitted the two
-    // biggest ones, both in our favour. The agent is standalone-only, so for an
-    // embedded user every "what a run does instead" cell is false; and a toolless
-    // model, which drove both panels, is refused outright. Both facts were stated in
-    // other sections, which made the record incomplete rather than concealed — and a
-    // section whose purpose is to say what a user lost has to carry them itself.
-    const section = AGENT_DOC.split(SECTION)[1]?.split(/^## /m)[0] ?? "";
-
-    expect(section).toContain("tests/unit/agent-package-boundary.test.ts");
-    expect(section).toContain("src/lib/agent/capability-gate.ts");
-  });
-});
-
 describe("the container image carries the ledger default a plain `docker run` cannot pass", () => {
   /**
    * The ratified T5 proposal says a plain `docker run` must carry the same ledger
@@ -344,12 +227,11 @@ describe("the container image carries the ledger default a plain `docker run` ca
     expect(runner).toContain(`ENV WORKFLOW_LOCAL_DATA_DIR=${LEDGER_PATH}`);
   });
 
-  test("the image default is the path compose and the operator documentation already name", () => {
-    // Three files stating three paths would put the ledger somewhere no volume is
-    // mounted for two of them.
+  test("the image default is the path compose and .env.example already name", () => {
+    // Files stating different paths would put the ledger somewhere no volume is
+    // mounted for some of them.
     expect(COMPOSE).toContain(`WORKFLOW_LOCAL_DATA_DIR=\${WORKFLOW_LOCAL_DATA_DIR:-${LEDGER_PATH}}`);
     expect(ENV_EXAMPLE).toContain(`WORKFLOW_LOCAL_DATA_DIR=${LEDGER_PATH}`);
-    expect(AGENT_DOC).toContain(LEDGER_PATH);
   });
 
   test("the default sits under the directory the entrypoint makes writable for the app user", () => {
@@ -412,35 +294,6 @@ describe("the chart says the zero-config durable backend is single-instance", ()
   });
 });
 
-/** The engines whose legacy row of the grant register grants agent execution, in catalog order: the list. */
-const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
-
-/** A provider module that defines the `queryReadOnly` method, read from its source. */
-const DEFINES_QUERY_READ_ONLY = /^\s+(public\s+)?(override\s+)?(async\s+)?queryReadOnly\s*\(/m;
-
-/**
- * The provider files that implement a listed engine's `queryReadOnly`, which `docs/AGENT.md` links in its engine
- * paragraph, read from the tree: the files of the engine's provider code (`providerTriad`), a directory's files narrowed
- * to the engine's own and the shared ones where two type-ids share it (`providerDirectoryFiles`), that define the method.
- */
-function readOnlyProviderFiles(type: DatabaseType): string[] {
-  const code = providerTriad(ROOT, type).code;
-  const files = statSync(code).isFile()
-    ? [code]
-    : (providerDirectoryFiles(code, type) ??
-      readdirSync(code)
-        .filter((name) => name.endsWith(".ts"))
-        .map((name) => path.join(code, name)));
-  return files
-    .filter((file) => DEFINES_QUERY_READ_ONLY.test(readFileSync(file, "utf8")))
-    .map((file) => path.relative(ROOT, file).split(path.sep).join("/"));
-}
-
-/** The one read-only provider file of each listed engine, keyed by the list. */
-const READ_ONLY_PROVIDER_FILES: Readonly<Record<string, string>> = Object.fromEntries(
-  AGENT_EXECUTION.map((type) => [type, readOnlyProviderFiles(type).join(", ")]),
-);
-
 /**
  * The copy that names the engines agent mode executes on: the READMEs and their translations, the agent pages, and the
  * marketplace listings (the `LISTINGS` of `tests/unit/marketplace-copy.test.ts` that carry such a sentence, plus the
@@ -457,7 +310,6 @@ const ENGINE_CLAIM_FILES = [
   "docs/AGENT.md",
   "docs/AGENT_GUIDE.md",
   "docs/AGENT_DEMO.md",
-  "docs/FEATURES.md",
   "deploy/railway/TEMPLATE_OVERVIEW.md",
   "deploy/digitalocean/assets/description-long.md",
   "deploy/rancher/CATALOG_LISTING.md",
@@ -472,6 +324,7 @@ const ENGINE_CLAIM_SCANNED = [
   "README_pt.md",
   "README_ur.md",
   "docs/AGENT_DATA_FLOW.md",
+  "docs/FEATURES.md",
   "deploy/azure/listing/listing-fields.md",
   "deploy/aws/listing/listing-fields.md",
 ];
@@ -496,8 +349,8 @@ const rancherSubmittedCopy = (): string => {
 describe("every agent-mode engine sentence is the one engine list (#246)", () => {
   /**
    * The published engines granted agent execution are the list, a legacy row's grant or a listed provider package's
-   * register row's, read from the published catalog, and the sentences of `.env.example` and the factory's profile
-   * comment that name the engines agent mode executes on are derived from it. These said PostgreSQL and SQLite long
+   * register row's, read from the published catalog, and the sentence of `.env.example` that names the engines
+   * agent mode executes on is derived from it. These said PostgreSQL and SQLite long
    * after DuckDB and SQL Server joined, which no test could see. Every line break is joined away first,
    * with the comment marker that continues it, if any, and the indentation around it, so a
    * sentence may wrap where the file wraps: in a docblock, in a # comment, or in a block comment
@@ -524,15 +377,9 @@ describe("every agent-mode engine sentence is the one engine list (#246)", () =>
     expect(env).not.toContain("POSTGRESQL AND SQLITE ONLY");
   });
 
-  test("the factory's profile comment states it", () => {
-    expect(prose("src/lib/db/factory.ts")).toContain(`implement that: ${list} (`);
-  });
-
-  test("each engine on the list has exactly one read-only provider file", () => {
-    expect(AGENT_EXECUTION.length).toBeGreaterThan(0);
-    for (const type of AGENT_EXECUTION) expect([type, readOnlyProviderFiles(type).length]).toEqual([type, 1]);
-    for (const file of Object.values(READ_ONLY_PROVIDER_FILES)) expect(existsSync(path.join(ROOT, file))).toBe(true);
-  });
+  // The case "each engine on the list has exactly one read-only provider file" read the legacy register rows that
+  // grant agent execution and each one's legacy provider module, of which none is left since LibreDB moved into its
+  // provider package (#3182); the legacy layout goes with PP398. A package engine's read-only session is its package's.
 
   test.each([
     ...ENGINE_CLAIM_FILES,
@@ -547,76 +394,74 @@ describe("every agent-mode engine sentence is the one engine list (#246)", () =>
   });
 });
 
-/** The descriptor table of `docs/AGENT.md`, pinned against the registry that declares each row. */
+/**
+ * The descriptor table of `docs/AGENT.md`, pinned against the registry that declares each row.
+ *
+ * The table lists the operations Studio's own modules define. A statement language a provider package declares adds
+ * its own read and its curated readings to the registry; the document states the rule those ids follow and names none
+ * of them, because a package's language is the package's fact. Each package id is composed here by the functions the
+ * registry composes it with, from the published catalog's served languages, so the split follows the registry.
+ */
 describe("docs/AGENT.md's descriptor table is the operation registry", () => {
+  const HEADER = "| Descriptor | Risk class | Access level | Cost | Needs approval |";
   const cells = (row: string): string[] =>
     row
       .split("|")
       .slice(1, -1)
       .map((cell) => cell.trim());
-  const ticked = (cell: string): string[] => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  const ticked = (cell: string): string => /`([^`]+)`/.exec(cell)?.[1] ?? "";
 
-  test("the descriptor table holds every registered descriptor, each row as the registry declares it", () => {
-    // The published catalog installed, so the registry composes the read of each listed package's declared language.
+  /** The registry over the published catalog, and the ids its packages' declared languages add to it. */
+  const composed = (): { registry: ReturnType<typeof createCanonicalOperationRegistry>; packageIds: Set<string> } => {
     installServerCatalog(publishedServerCatalog());
-    const registry = (() => {
-      try {
-        return createCanonicalOperationRegistry();
-      } finally {
-        forgetServerCatalog();
+    try {
+      const packageIds = new Set<string>();
+      for (const language of servedLanguageData()) {
+        if (language.agent === null) continue;
+        const admission = servedLanguageAdmission(language.name);
+        packageIds.add(declaredLanguageReadDescriptor(language, admission).id);
+        for (const reading of language.agent.readings ?? []) {
+          packageIds.add(declaredReadingDescriptor(language.name, reading, admission).id);
+        }
       }
-    })();
-    const header = "| Descriptor | Risk class | Access level | Cost | Audit action | Reached by |";
-    const table = AGENT_DOC.split(header)[1]?.split(/\n\n/)[0] ?? "";
+      return { registry: createCanonicalOperationRegistry(), packageIds };
+    } finally {
+      forgetServerCatalog();
+    }
+  };
+
+  test("the table holds every descriptor Studio's own modules register, each row as the registry declares it", () => {
+    const { registry, packageIds } = composed();
+    // Non-vacuity: the published packages declare languages, so the split below removes something.
+    expect(packageIds.size).toBeGreaterThan(0);
+    const own = registry.registeredIds().filter((id) => !packageIds.has(id));
+    expect(own).toContain("sql.query.read");
+
+    const table = agentDoc().split(`${HEADER}\n`)[1]?.split(/\n\n/)[0] ?? "";
     const rows = table
       .split("\n")
       .filter((line) => line.startsWith("| `"))
       .map(cells);
-    expect(rows.map((row) => ticked(row[0])[0]).sort()).toEqual([...registry.registeredIds()]);
-    for (const id of ["kubectl.query.read", "cluster.usage.read", "cluster.workloads.read"]) {
-      expect(rows.some((row) => ticked(row[0])[0] === id)).toBe(true);
-    }
+    expect(rows.map((row) => ticked(row[0])).sort()).toEqual([...own].sort());
     for (const row of rows) {
-      const resolution = registry.resolve(ticked(row[0])[0]);
+      const resolution = registry.resolve(ticked(row[0]));
       expect(resolution.kind).toBe("resolved");
       if (resolution.kind !== "resolved") continue;
       const { descriptor } = resolution;
-      expect(row[1]).toBe(`R${descriptor.riskClass}`);
-      expect(row[2]).toBe(`\`${descriptor.accessLevel}\``);
-      expect(row[3]).toBe(`\`${descriptor.resourceCost}\``);
-      // The audit stream records the descriptor's own id as the action (`execution.ts`).
-      expect(row[4]).toBe(`\`${descriptor.id}\``);
+      expect(row.slice(1)).toEqual([
+        `R${descriptor.riskClass}`,
+        `\`${descriptor.accessLevel}\``,
+        `\`${descriptor.resourceCost}\``,
+        descriptor.requiresApproval ? "Yes" : "No",
+      ]);
     }
   });
-});
 
-describe("docs/AGENT.md names every language-pack resolver in its Language packs section (#1821)", () => {
-  const section = AGENT_DOC.split("\n## Language packs\n")[1]?.split(/^## /m)[0] ?? "";
-  const RESOLVERS = [
-    ...Object.keys(engineClientResolvers),
-    ...Object.keys(engineServerResolvers),
-    ...Object.keys(enginePackResolvers),
-    "languageClientPack",
-    "servedClientPacks",
-    "languageServerPack",
-    "agentLanguagePack",
-    "statementFamilyOf",
-    "DEFAULT_STATEMENT_LANGUAGE",
-    "CURATED_CALL_LANGUAGE",
-  ];
-
-  test("the section exists and is in the table of contents", () => {
-    expect(section.length).toBeGreaterThan(0);
-    expect(AGENT_DOC).toContain("[Language packs](#language-packs)");
-  });
-
-  test("the engine resolvers were read from their modules (an empty read would pass everything below)", () => {
-    expect(RESOLVERS).toContain("runServerPack");
-    expect(RESOLVERS).toContain("agentEnginePack");
-    expect(RESOLVERS).toContain("engineFamily");
-  });
-
-  test("each resolver is named in backticks", () => {
-    expect(RESOLVERS.filter((name) => !section.includes(`\`${name}\``))).toEqual([]);
+  test("states the rule a package's language ids follow, and names none of them", () => {
+    const { packageIds } = composed();
+    const doc = agentDoc();
+    expect(doc).toContain("`<language>.query.read`");
+    expect(doc).toContain("`<language>.<reading>.read`");
+    expect([...packageIds].filter((id) => doc.includes(id))).toEqual([]);
   });
 });

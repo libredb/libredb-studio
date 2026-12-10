@@ -63,7 +63,7 @@ interface SchemaDiagramProps {
    * The provider's own declaration. WHICH kinds this diagram draws is a filter over the
    * kinds the engine declared with `role: "relation"`, not a constant in this file: a
    * diagram is columns and foreign keys, which is what a relation has and a routine, a
-   * trigger and a ClickHouse dictionary do not. A new engine's relation kind is therefore
+   * trigger and a dictionary do not. A new engine's relation kind is therefore
    * drawn with no change here (#789).
    *
    * Optional because the metadata read is asynchronous, and an empty canvas while it is in
@@ -257,7 +257,7 @@ function SchemaDiagramInner({
           positionsRef.current.set(node.id, node.position);
         }
         setNodes(layouted);
-        yieldToPaint().then(() => {
+        void yieldToPaint().then(() => {
           if (!cancelled) reactFlowInstance.fitView({ padding: 0.15 });
         });
       })

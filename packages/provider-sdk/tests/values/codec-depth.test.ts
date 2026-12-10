@@ -1,11 +1,11 @@
 /**
- * The value codec's depth bound (CONTRACT.md V-8) past any stack: a value nested 100,000 deep, and a cyclic one, is
+ * The value codec's depth bound, `MAX_VALUE_DEPTH`, past any stack: a value nested 100,000 deep, and a cyclic one, is
  * refused by the bound with a `ValueCodecError`, on Node, the production runtime, and never overflows the stack.
  *
  * The cases run in a Node child with its old space limited to `HEAP_LIMIT_MIB` and a timeout of `CHILD_TIMEOUT_MS`,
  * so a codec without the bound fails here within milliseconds (the child reports a `RangeError`), and one that grew
  * without limit would end the child, never this process. The child runs a bundle that Bun.build({ target: "node" })
- * makes of `@libredb/provider-sdk/values` around the text of `runCases`, as tests/unit/db/databend/wire-heap.test.ts
+ * makes of `@libredb/provider-sdk/values` around the text of `runCases`, as packages/provider-databend/tests/unit/wire-heap.test.ts
  * runs its cases. The child is the node on PATH, so CI's Node 24 runs it.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";

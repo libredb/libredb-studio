@@ -1,19 +1,19 @@
 /**
- * The object tree's caller facade (src/lib/api/object-tree.ts; docs/providers/CONTRACT.md, clause C-65): each tree read
- * of the object routes and the VS Code backend is one host core tree call on the session of the target its caller hands
- * it, a legacy provider's bridged session (`providerTreeTarget` in src/lib/api/session-target.ts) or a provider
- * package's, under a deadline of its own, the statement timeout plus ten seconds from that read's start, and the
- * caller's signal, and answers the session's own answer by reference.
+ * The object tree's caller facade (src/lib/api/object-tree.ts): each tree read of the object routes and the VS Code
+ * backend is one host core tree call on the session of the target its caller hands it, a provider package's session
+ * (`entryTreeTarget` in src/lib/api/session-target.ts), under a deadline of its own, the statement timeout plus ten
+ * seconds from that read's start, and the caller's signal, and answers the session's own answer by reference.
  *
  * The real host core is installed for the file; a case that needs a record the real core would answer only at a real
  * deadline installs a core of its own around the real one and restores it. Every double signals when the read reaches
- * it, and no assertion follows a timer. `object-tree-bounds.test.ts` holds a read that never answers, with a real
- * deadline, in a bounded Node child.
+ * it, and no assertion follows a timer. A bounded Node child held a read that never answers, with a real deadline, over
+ * the legacy bridge's target until LibreDB, the last legacy engine, moved into its provider package (#3182); restating
+ * it on a package session's target is backlog PP398.
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { CallContext, SocketEgress, TreeAnswer, TreeRequest } from "@libredb/provider-sdk/calls";
-import { EXECUTE_SLACK_MS, executeDeadline } from "@/lib/api/editor-query";
+import { EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
 import {
   type GrantedObjectTree,
   grantedObjectTree,
@@ -22,7 +22,7 @@ import {
   objectTreeWithinCall,
 } from "@/lib/api/object-tree";
 import type { BudgetGrant } from "@/lib/api/provider-monitoring";
-import { providerTreeTarget, type TreeTarget } from "@/lib/api/session-target";
+import type { TreeTarget } from "@/lib/api/session-target";
 import { errorOutcome } from "@/lib/db/error-record";
 import {
   FacetNotOfferedError,
@@ -31,19 +31,32 @@ import {
   StudioTimeoutRefusal,
   waitedSeconds,
 } from "@/lib/db/errors";
+import { RunReadAllowance } from "@/lib/db/read-allowance";
 import type { DatabaseProvider } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
-import { RunReadAllowance } from "@/lib/db/read-allowance";
 import { HOST_DEFECT_PREFIX, HostDefectError } from "@/lib/provider-host/access";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { RefusedRecord, StoppedRecord } from "@/lib/provider-host/core/console";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import { declaredObjectModel } from "@/lib/provider-host/legacy-object-model";
+import { composeObjectModel } from "@libredb/provider-sdk/manifest";
+import { declaredObjectModel } from "../../../helpers/declared-object-model";
 import type { DatabaseConnection } from "@/lib/types";
-import { createMockProvider } from "../../../helpers/mock-provider";
+import { createMockProvider, mockProviderSessions, statementTimeoutOf } from "../../../helpers/mock-provider";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+
+/**
+ * The sessions every case's double is served by: PostgreSQL's committed package, its session the double
+ * (tests/helpers/mock-provider.ts `mockProviderSessions`), its object model the record's. The cases read a legacy
+ * provider's bridged target before LibreDB, the last legacy engine, moved into its provider package (#3182); the
+ * bridge's own reads (an object model from the provider's capabilities, the billed-read allowance it hands a provider,
+ * a whole-server walk) go with the legacy machinery in M18a (backlog PP398).
+ */
+const sessions = await mockProviderSessions();
+beforeAll(() => installServerCatalog(sessions.catalog));
+afterAll(forgetServerCatalog);
 
 const ROUTE = "object-tree-test";
 const marker = (): string => randomUUID();
@@ -186,7 +199,7 @@ describe("objectTree", () => {
         },
       }),
       async () => {
-        const tree = objectTree(providerTreeTarget(provider), new AbortController().signal, ROUTE, steppedClock);
+        const tree = objectTree(await sessions.tree(provider), new AbortController().signal, ROUTE, steppedClock);
         await tree.listContainers(parent);
         await tree.listContainers();
         await tree.countObjects(container);
@@ -208,9 +221,13 @@ describe("objectTree", () => {
     ]);
     expect(Object.hasOwn(seen[1]?.request ?? {}, "parent")).toBe(false);
     expect(Object.hasOwn(seen[5]?.request ?? {}, "defaultSql")).toBe(false);
-    expect(seen.map(({ ctx }) => ctx.deadline)).toEqual(starts.map((start) => executeDeadline(provider, start)));
+    expect(seen.map(({ ctx }) => ctx.deadline)).toEqual(
+      starts.map((start) => executeDeadlineFor(statementTimeoutOf(provider), start)),
+    );
     expect(new Set(starts).size).toBe(7);
-    expect(executeDeadline(provider, starts[0] as number)).toBe((starts[0] as number) + 2_000 + EXECUTE_SLACK_MS);
+    expect(executeDeadlineFor(statementTimeoutOf(provider), starts[0] as number)).toBe(
+      (starts[0] as number) + 2_000 + EXECUTE_SLACK_MS,
+    );
     for (const owned of [parent, container, path]) expect(Object.isFrozen(owned)).toBe(false);
     const requests = seen.map(({ request }) => request as Partial<Record<"parent" | "container" | "path", unknown>>);
     expect(requests[0]?.parent).not.toBe(parent);
@@ -230,30 +247,31 @@ describe("objectTree", () => {
     mockOf(provider.listObjects).mockImplementation(async () => objects);
     mockOf(provider.describeObject).mockImplementation(async () => detail);
     mockOf(provider.describeObjects).mockImplementation(async () => batch);
-    const tree = objectTree(providerTreeTarget(provider), new AbortController().signal, ROUTE);
+    const target = await sessions.tree(provider);
+    const tree = objectTree(target, new AbortController().signal, ROUTE);
 
     expect(await tree.listContainers()).toBe(containers);
     expect(await tree.countObjects(["app"])).toBe(counts);
     expect(await tree.listObjects(["app"], "table")).toBe(objects);
     expect(await tree.describeObject(["app", "orders"], "table")).toBe(detail);
     expect(await tree.describeObjects(["app"], "table", 3)).toBe(batch);
-    expect(tree.objectModel).toEqual(declaredObjectModel(provider.getCapabilities()));
+    expect(tree.objectModel).toBe(target.session.objectModel as NonNullable<typeof target.session.objectModel>);
   });
 
-  test("the editor's tree reads every read on one bridged session, and its object model is that session's", async () => {
+  test("the editor's tree reads every read on one session, and its object model is that session's", async () => {
     const provider = providerOf();
-    const sessions: unknown[] = [];
+    const seenSessions: unknown[] = [];
     const unstated = marker();
     const { tree, refused } = await withCore(
       (real) => ({
         ...real,
         treeCall: (session, request, ctx, ports) => {
-          sessions.push(session);
+          seenSessions.push(session);
           return real.treeCall(session, request, ctx, ports);
         },
       }),
       async () => {
-        const read = objectTree(providerTreeTarget(provider), new AbortController().signal, ROUTE);
+        const read = objectTree(await sessions.tree(provider), new AbortController().signal, ROUTE);
         await read.listContainers();
         await read.countObjects(["app"]);
         await read.listObjects(["app"], "view");
@@ -261,10 +279,10 @@ describe("objectTree", () => {
       },
     );
 
-    expect(sessions).toHaveLength(4);
-    expect(new Set(sessions).size).toBe(1);
-    expect(tree.objectModel === (sessions[0] as { objectModel: unknown }).objectModel).toBe(true);
-    expect(tree.objectModel.objectKinds.map((kind) => kind.id)).toEqual(["table", "view"]);
+    expect(seenSessions).toHaveLength(4);
+    expect(new Set(seenSessions).size).toBe(1);
+    expect(tree.objectModel === (seenSessions[0] as { objectModel: unknown }).objectModel).toBe(true);
+    expect(tree.objectModel.objectKinds.map((kind) => kind.id)).toEqual(expect.arrayContaining(["table", "view"]));
     // A kind the session's model does not state is refused before the provider is asked, in Studio's words.
     expect(refused).toBeInstanceOf(StudioObjectModelRefusal);
     expect(errorOutcome(refused)).toBe("not-sent");
@@ -280,7 +298,7 @@ describe("objectTree", () => {
         throw thrown[index];
       });
     });
-    const tree = objectTree(providerTreeTarget(provider), new AbortController().signal, ROUTE);
+    const tree = objectTree(await sessions.tree(provider), new AbortController().signal, ROUTE);
 
     const caught = await Promise.all(READS.map(({ run }) => failure(() => run(tree))));
 
@@ -305,7 +323,7 @@ describe("objectTree", () => {
           return pending.promise;
         });
         const caller = new AbortController();
-        const reading = failure(() => run(objectTree(providerTreeTarget(provider), caller.signal, ROUTE)));
+        const reading = failure(async () => run(objectTree(await sessions.tree(provider), caller.signal, ROUTE)));
         // oxlint-disable-next-line no-await-in-loop -- one read at a time, so each read's log is its own.
         await reached.promise;
         caller.abort(new DOMException("The request went away.", "AbortError"));
@@ -336,7 +354,7 @@ describe("objectTree", () => {
     const provider = providerOf();
     const caller = new AbortController();
     caller.abort(new DOMException("The request went away.", "AbortError"));
-    const tree = objectTree(providerTreeTarget(provider), caller.signal, ROUTE);
+    const tree = objectTree(await sessions.tree(provider), caller.signal, ROUTE);
 
     const caught = await Promise.all(READS.map(({ run }) => failure(() => run(tree))));
 
@@ -353,7 +371,9 @@ describe("objectTree", () => {
     const behind = () => Date.now() - queryTimeout - EXECUTE_SLACK_MS - 1_000;
     const refused = await Promise.all(
       READS.map(({ run }) =>
-        failure(() => run(objectTree(providerTreeTarget(provider), new AbortController().signal, ROUTE, behind))),
+        failure(async () =>
+          run(objectTree(await sessions.tree(provider), new AbortController().signal, ROUTE, behind)),
+        ),
       ),
     );
     const stopped = await withCore(
@@ -368,7 +388,7 @@ describe("objectTree", () => {
       () =>
         Promise.all(
           READS.map(({ run }) =>
-            failure(() => run(objectTree(providerTreeTarget(provider), new AbortController().signal, ROUTE))),
+            failure(async () => run(objectTree(await sessions.tree(provider), new AbortController().signal, ROUTE))),
           ),
         ),
     );
@@ -386,7 +406,7 @@ describe("objectTree", () => {
     for (const { action } of READS) expect(mockOf(provider[MEMBER[action]])).not.toHaveBeenCalled();
   });
 
-  test("a tree read refused for any other reason is answered as a defect of Studio's bridge, named by its rule", async () => {
+  test("a tree read refused for any other reason is answered as a host defect, named by its rule", async () => {
     const provider = providerOf();
     const caught = await withCore(
       (real) => ({
@@ -394,13 +414,13 @@ describe("objectTree", () => {
         treeCall: async (): Promise<RefusedRecord> => ({
           kind: "refused",
           called: false,
-          // A rule none of the accessor's rows for a refusing package session reads (clause C-111).
+          // A rule none of the accessor's rows for a refusing package session reads.
           refusals: [{ rule: "request-field-empty", pointer: "/objects/tree", name: "objects.tree" }],
         }),
       }),
       () =>
-        failure(() =>
-          objectTree(providerTreeTarget(provider), new AbortController().signal, ROUTE).listObjects(["app"], "table"),
+        failure(async () =>
+          objectTree(await sessions.tree(provider), new AbortController().signal, ROUTE).listObjects(["app"], "table"),
         ),
     );
 
@@ -412,7 +432,7 @@ describe("objectTree", () => {
   });
 
   test("a tree answer the core refuses as tree-answer-unreadable is answered as a host defect naming the rule, with no check of the facade's own", async () => {
-    // The legacy provider's own answers, each outside its action's form, which the bridge passes by reference.
+    // The double's own answers, each outside its action's form, which its package session passes by reference.
     const malformed: Partial<DatabaseProvider> = {
       listContainers: mock(async () => [{ path: ["app"], name: 1, level: 0 }]) as never,
       countObjects: mock(async () => ({ table: { count: -1 } })) as never,
@@ -435,16 +455,22 @@ describe("objectTree", () => {
 
     const editor = await Promise.all(
       READS.map(({ run }) =>
-        failure(() =>
+        failure(async () =>
           run(
-            objectTree(providerTreeTarget(Object.assign(providerOf(), malformed)), new AbortController().signal, ROUTE),
+            objectTree(
+              await sessions.tree(Object.assign(providerOf(), malformed)),
+              new AbortController().signal,
+              ROUTE,
+            ),
           ),
         ),
       ),
     );
     const granted = await Promise.all(
       GRANTED_READS.map(({ run }) =>
-        failure(() => run(grantedObjectTree(providerTreeTarget(Object.assign(providerOf(), malformed)), grantOf()))),
+        failure(async () =>
+          run(grantedObjectTree(await sessions.tree(Object.assign(providerOf(), malformed)), grantOf())),
+        ),
       ),
     );
 
@@ -470,21 +496,26 @@ describe("objectTree", () => {
       inventoryNeedsConfiguration: mock<() => Promise<string | undefined>>(async () => reason),
     });
 
-    const listed = await objectTree(providerTreeTarget(provider), new AbortController().signal, ROUTE).listContainers();
-    const whole = await grantedObjectTree(providerTreeTarget(provider), grantOf()).containers();
+    const listed = await objectTree(
+      await sessions.tree(provider),
+      new AbortController().signal,
+      ROUTE,
+    ).listContainers();
+    const whole = await grantedObjectTree(await sessions.tree(provider), grantOf()).containers();
 
     expect(listed).toEqual([]);
     expect(whole).toEqual({ containers: [], needsConfiguration: reason });
     expect(mockOf(provider.listContainers)).not.toHaveBeenCalled();
   });
 
-  test("a tree read before the host core is installed fails by name and sends the provider no tree call, its capabilities read once when the facade is built", async () => {
+  test("a tree read before the host core is installed fails by name and sends the provider no tree call", async () => {
     const provider = providerOf();
+    const target = await sessions.tree(provider);
     const real = hostCore();
     forgetHostCore();
     let caught: unknown[];
     try {
-      const tree = objectTree(providerTreeTarget(provider), new AbortController().signal, ROUTE);
+      const tree = objectTree(target, new AbortController().signal, ROUTE);
       caught = await Promise.all(READS.map(({ run }) => failure(() => run(tree))));
     } finally {
       installHostCore(real, "test");
@@ -492,13 +523,14 @@ describe("objectTree", () => {
 
     for (const error of caught) expect(error).toBeInstanceOf(HostCoreBootOrderError);
     for (const { action } of READS) expect(mockOf(provider[MEMBER[action]])).not.toHaveBeenCalled();
-    // Building the facade states its session's object model, the one provider read made before the core is read.
-    expect(mockOf(provider.getCapabilities)).toHaveBeenCalledTimes(1);
+    // The bridge read the provider's capabilities once for the object model when the facade was built; a package
+    // session's object model is its record's, so the case reads no capabilities since LibreDB, the last legacy engine,
+    // moved into its provider package (#3182); the bridge goes with the legacy machinery in M18a (backlog PP398).
   });
 });
 
 describe("grantedObjectTree", () => {
-  test("each granted read is one host core tree call on the walk's one bridged session, a fresh request, and a fresh context on the grant's one deadline and one signal, of deadline, signal and env alone", async () => {
+  test("each granted read is one host core tree call on the walk's one session, a fresh request, and a fresh context on the grant's one deadline and one signal, of deadline, signal, env and the session's socket egress alone", async () => {
     const provider = providerOf();
     const seen: { session: unknown; request: TreeRequest; ctx: CallContext }[] = [];
     const container = ["app"];
@@ -512,7 +544,7 @@ describe("grantedObjectTree", () => {
         },
       }),
       async () => {
-        const tree = grantedObjectTree(providerTreeTarget(provider), grant);
+        const tree = grantedObjectTree(await sessions.tree(provider), grant);
         await tree.containers();
         await tree.containers(container);
         await tree.countObjects(container);
@@ -532,7 +564,7 @@ describe("grantedObjectTree", () => {
     expect(new Set(seen.map(({ ctx }) => ctx)).size).toBe(seen.length);
     expect(new Set(seen.map(({ ctx }) => ctx.signal)).size).toBe(1);
     for (const { ctx } of seen) {
-      expect(Object.keys(ctx).sort()).toEqual(["deadline", "env", "signal"]);
+      expect(Object.keys(ctx).sort()).toEqual(["deadline", "env", "signal", "socketEgress"]);
       expect(ctx.deadline).toBe(grant.deadline);
       expect(ctx.signal.aborted).toBe(false);
     }
@@ -542,35 +574,10 @@ describe("grantedObjectTree", () => {
     expect(grant.hold).not.toHaveBeenCalled();
   });
 
-  test("a granted read hands the target's read allowance to the bridge by reference, and none where the target has none", async () => {
-    const readAllowance = new RunReadAllowance(5);
-    const billed = providerOf();
-    const tree = grantedObjectTree(providerTreeTarget(billed, { readAllowance }), grantOf());
-    await tree.countObjects(["app"]);
-    await tree.listObjects(["app"], "table");
-    await tree.describeObjects(["app"], "table", 3);
-    const unbilled = providerOf();
-    const plain = grantedObjectTree(providerTreeTarget(unbilled), grantOf());
-    await plain.countObjects(["app"]);
-    await plain.listObjects(["app"], "table");
-    await plain.describeObjects(["app"], "table", 3);
-
-    expect(mockOf(billed.countObjects).mock.calls).toEqual([[["app"], { readAllowance }]]);
-    expect(mockOf(billed.listObjects).mock.calls).toEqual([[["app"], "table", { readAllowance }]]);
-    expect(mockOf(billed.describeObjects).mock.calls).toEqual([[["app"], "table", 3, { readAllowance }]]);
-    const [, counted] = mockOf(billed.countObjects).mock.calls[0] as [unknown, { readAllowance: unknown }];
-    const [, , listed] = mockOf(billed.listObjects).mock.calls[0] as [unknown, unknown, { readAllowance: unknown }];
-    const [, , , described] = mockOf(billed.describeObjects).mock.calls[0] as [
-      unknown,
-      unknown,
-      unknown,
-      { readAllowance: unknown },
-    ];
-    for (const options of [counted, listed, described]) expect(options.readAllowance).toBe(readAllowance);
-    expect(mockOf(unbilled.countObjects).mock.calls[0]).toHaveLength(1);
-    expect(mockOf(unbilled.listObjects).mock.calls[0]).toHaveLength(2);
-    expect(mockOf(unbilled.describeObjects).mock.calls[0]).toHaveLength(3);
-  });
+  // The case "a granted read hands the target's read allowance to the bridge by reference, and none where the target
+  // has none" read the legacy bridge's billed reads, which a package session's tree request does not carry; it was
+  // dropped when LibreDB, the last legacy engine, moved into its provider package (#3182), and the bridge goes with the
+  // legacy machinery in M18a (backlog PP398).
 
   test("a granted read its deadline stopped answers the grant's own time refusal, hands the stopped read's settlement to the grant's hold, and logs a later failure by kind and code only", async () => {
     const warned: unknown[][] = [];
@@ -589,7 +596,7 @@ describe("grantedObjectTree", () => {
       );
       const refusal = new Error(marker());
       const grant = grantOf({ deadline: Date.now() + 50 }, refusal);
-      const tree = grantedObjectTree(providerTreeTarget(provider), grant);
+      const tree = grantedObjectTree(await sessions.tree(provider), grant);
 
       // A plain await of the read, which the grant's real deadline ends.
       const caught = await failure(() => tree.countObjects(["app"]));
@@ -625,7 +632,7 @@ describe("grantedObjectTree", () => {
     const provider = providerOf();
     const refusal = new Error(marker());
     const grant = grantOf({ deadline: Date.now() - 1 }, refusal);
-    const tree = grantedObjectTree(providerTreeTarget(provider), grant);
+    const tree = grantedObjectTree(await sessions.tree(provider), grant);
 
     const caught = await Promise.all(GRANTED_READS.map(({ run }) => failure(() => run(tree))));
 
@@ -642,7 +649,7 @@ describe("grantedObjectTree", () => {
         throw thrown[index];
       });
     });
-    const tree = grantedObjectTree(providerTreeTarget(provider), grantOf());
+    const tree = grantedObjectTree(await sessions.tree(provider), grantOf());
 
     const caught = await Promise.all(GRANTED_READS.map(({ run }) => failure(() => run(tree))));
 
@@ -651,13 +658,14 @@ describe("grantedObjectTree", () => {
     });
   });
 
-  test("a granted tree before the host core is installed throws by name and reads nothing", () => {
+  test("a granted tree before the host core is installed throws by name and reads nothing", async () => {
     const provider = providerOf();
+    const target = await sessions.tree(provider);
     const real = hostCore();
     forgetHostCore();
     let thrown: unknown;
     try {
-      grantedObjectTree(providerTreeTarget(provider), grantOf());
+      grantedObjectTree(target, grantOf());
     } catch (error) {
       thrown = error;
     } finally {
@@ -692,7 +700,7 @@ const WITHIN_READS: readonly {
 ];
 
 describe("objectTreeWithinCall", () => {
-  test("each read is one host core tree call on the tree's one bridged session, a fresh request, and a fresh context on the call's one deadline and one signal, of deadline, signal and env alone", async () => {
+  test("each read is one host core tree call on the tree's one session, a fresh request, and a fresh context on the call's one deadline and one signal, of deadline, signal, env and the session's socket egress alone", async () => {
     const provider = providerOf();
     const seen: { session: unknown; request: TreeRequest; ctx: CallContext }[] = [];
     const parent = ["app"];
@@ -708,7 +716,7 @@ describe("objectTreeWithinCall", () => {
         },
       }),
       async () => {
-        const tree = objectTreeWithinCall(providerTreeTarget(provider), call);
+        const tree = objectTreeWithinCall(await sessions.tree(provider), call);
         await tree.listContainers();
         await tree.listContainers(parent);
         await tree.listObjects(parent, "table");
@@ -726,7 +734,7 @@ describe("objectTreeWithinCall", () => {
     expect(new Set(seen.map(({ ctx }) => ctx)).size).toBe(seen.length);
     expect(new Set(seen.map(({ ctx }) => ctx.signal)).size).toBe(1);
     for (const { ctx } of seen) {
-      expect(Object.keys(ctx).sort()).toEqual(["deadline", "env", "signal"]);
+      expect(Object.keys(ctx).sort()).toEqual(["deadline", "env", "signal", "socketEgress"]);
       expect(ctx.deadline).toBe(call.deadline);
       expect(ctx.signal.aborted).toBe(false);
     }
@@ -749,17 +757,18 @@ describe("objectTreeWithinCall", () => {
     mockOf(provider.listContainers).mockImplementation(async () => containers);
     mockOf(provider.listObjects).mockImplementation(async () => objects);
     mockOf(provider.describeObject).mockImplementation(async () => detail);
-    const tree = objectTreeWithinCall(providerTreeTarget(provider), withinCallOf());
+    const target = await sessions.tree(provider);
+    const tree = objectTreeWithinCall(target, withinCallOf());
 
     expect(await tree.listContainers()).toBe(containers);
     expect(await tree.listObjects(["app"], "table")).toBe(objects);
     expect(await tree.describeObject(["app", "orders"], "table")).toBe(detail);
-    expect(tree.objectModel).toEqual(declaredObjectModel(provider.getCapabilities()));
+    expect(tree.objectModel).toBe(target.session.objectModel as NonNullable<typeof target.session.objectModel>);
 
     const unconfigured = Object.assign(providerOf(), {
       inventoryNeedsConfiguration: mock<() => Promise<string | undefined>>(async () => marker()),
     });
-    expect(await objectTreeWithinCall(providerTreeTarget(unconfigured), withinCallOf()).listContainers()).toEqual([]);
+    expect(await objectTreeWithinCall(await sessions.tree(unconfigured), withinCallOf()).listContainers()).toEqual([]);
     expect(mockOf(unconfigured.listContainers)).not.toHaveBeenCalled();
   });
 
@@ -779,7 +788,9 @@ describe("objectTreeWithinCall", () => {
           return pending.promise;
         });
         const caller = new AbortController();
-        const reading = failure(() => run(objectTreeWithinCall(providerTreeTarget(provider), withinCallOf(caller))));
+        const reading = failure(async () =>
+          run(objectTreeWithinCall(await sessions.tree(provider), withinCallOf(caller))),
+        );
         // oxlint-disable-next-line no-await-in-loop -- one read at a time, so each read's log is its own.
         await entered.promise;
         caller.abort(new DOMException("The request went away.", "AbortError"));
@@ -829,8 +840,8 @@ describe("objectTreeWithinCall", () => {
       };
 
       // A plain await of the read, which the call's real deadline ends.
-      const caught = await failure(() =>
-        objectTreeWithinCall(providerTreeTarget(provider), call).describeObject(["app", "t"], "table"),
+      const caught = await failure(async () =>
+        objectTreeWithinCall(await sessions.tree(provider), call).describeObject(["app", "t"], "table"),
       );
 
       expect(built).toHaveLength(1);
@@ -854,13 +865,13 @@ describe("objectTreeWithinCall", () => {
     const passedProvider = providerOf();
     const refusal = new Error(marker());
     const passed = objectTreeWithinCall(
-      providerTreeTarget(passedProvider),
+      await sessions.tree(passedProvider),
       withinCallOf(new AbortController(), -1, refusal),
     );
     const leftProvider = providerOf();
     const caller = new AbortController();
     caller.abort(new DOMException("The request went away.", "AbortError"));
-    const left = objectTreeWithinCall(providerTreeTarget(leftProvider), withinCallOf(caller));
+    const left = objectTreeWithinCall(await sessions.tree(leftProvider), withinCallOf(caller));
 
     const late = await Promise.all(WITHIN_READS.map(({ run }) => failure(() => run(passed))));
     const gone = await Promise.all(WITHIN_READS.map(({ run }) => failure(() => run(left))));
@@ -888,7 +899,7 @@ describe("objectTreeWithinCall", () => {
     mockOf(syncProvider.listContainers).mockImplementation(() => {
       throw syncThrown;
     });
-    const tree = objectTreeWithinCall(providerTreeTarget(provider), withinCallOf());
+    const tree = objectTreeWithinCall(await sessions.tree(provider), withinCallOf());
 
     const caught = await Promise.all(WITHIN_READS.map(({ run }) => failure(() => run(tree))));
 
@@ -896,17 +907,20 @@ describe("objectTreeWithinCall", () => {
       expect(error).toBe(thrown[index]);
     });
     expect(
-      await failure(() => objectTreeWithinCall(providerTreeTarget(syncProvider), withinCallOf()).listContainers()),
+      await failure(async () =>
+        objectTreeWithinCall(await sessions.tree(syncProvider), withinCallOf()).listContainers(),
+      ),
     ).toBe(syncThrown);
   });
 
-  test("before the host core is installed it throws by name and reads nothing", () => {
+  test("before the host core is installed it throws by name and reads nothing", async () => {
     const provider = providerOf();
+    const target = await sessions.tree(provider);
     const real = hostCore();
     forgetHostCore();
     let thrown: unknown;
     try {
-      objectTreeWithinCall(providerTreeTarget(provider), withinCallOf());
+      objectTreeWithinCall(target, withinCallOf());
     } catch (error) {
       thrown = error;
     } finally {
@@ -935,7 +949,8 @@ function callsWith(tree: "offered" | "not-offered") {
 
 /**
  * A target of a session of the package form: a tree function recording each call's request and context and answering
- * an empty answer of its action, the provider double's object model, an environment of its own and run marks counted.
+ * an empty answer of its action, the object model the provider double's capabilities state, an environment of its own
+ * and run marks counted.
  */
 function packageTarget(tree: "offered" | "not-offered" = "offered", timeout = 2_000) {
   const calls: { request: TreeRequest; ctx: CallContext }[] = [];
@@ -952,7 +967,7 @@ function packageTarget(tree: "offered" | "not-offered" = "offered", timeout = 2_
   const target: TreeTarget = {
     session: {
       calls: callsWith(tree),
-      objectModel: providerTreeTarget(providerOf()).session.objectModel,
+      objectModel: composeObjectModel(declaredObjectModel(providerOf().getCapabilities())),
       tree: async (request, ctx) => {
         calls.push({ request, ctx });
         return empty[request.action];
@@ -973,7 +988,7 @@ function packageTarget(tree: "offered" | "not-offered" = "offered", timeout = 2_
 }
 
 describe("the tree facades on a session target", () => {
-  test("the tree facades read any session the target states, a package's and the bridge's alike, under its environment and timeout, counting each read on the entry", async () => {
+  test("the tree facades read any session the target states, a crafted package form's and an opened package session's alike, under its environment and timeout, counting each read on the entry", async () => {
     const { target, calls, marks, env, socketEgress } = packageTarget("offered", 2_000);
     const start = Date.now();
     const tree = objectTree(target, new AbortController().signal, ROUTE, () => start);
@@ -1010,12 +1025,41 @@ describe("the tree facades on a session target", () => {
     expect(caught).toBe(thrown);
     expect(failed.marks).toEqual(["started", "ended undefined"]);
 
-    // The bridge's session of a legacy provider is read the same way, under the provider's own statement timeout.
+    // A package session opened over a double is read the same way, under its connection's own statement timeout. The
+    // case read the legacy bridge's session before LibreDB, the last legacy engine, moved into its provider package
+    // (#3182); the bridge goes with the legacy machinery in M18a (backlog PP398).
     const provider = providerOf(4_000);
-    const bridged = providerTreeTarget(provider);
-    expect(bridged.timeout()).toBe(4_000);
-    await objectTree(bridged, new AbortController().signal, ROUTE).listObjects(["app"], "table");
+    const opened = await sessions.tree(provider);
+    expect(opened.timeout()).toBe(4_000);
+    await objectTree(opened, new AbortController().signal, ROUTE).listObjects(["app"], "table");
     expect(mockOf(provider.listObjects)).toHaveBeenCalledTimes(1);
+  });
+
+  test("each tree read on a target holding a run's read allowance carries the host's service over that ledger, and a read on any other target carries none", async () => {
+    const ledger = new RunReadAllowance(5);
+    const charged = packageTarget();
+    const target: TreeTarget = { ...charged.target, readAllowance: ledger };
+    const granted = grantedObjectTree(target, grantOf());
+    await Promise.all(GRANTED_READS.map(({ run }) => run(granted)));
+    await objectTree(target, new AbortController().signal, ROUTE).listObjects(["app"], "table");
+    expect(charged.calls.length).toBe(GRANTED_READS.length + 1);
+    for (const { ctx } of charged.calls) {
+      const allowance = ctx.readAllowance;
+      if (allowance === undefined) throw new Error("a read on a target holding an allowance carried none");
+      // The host's service, never the ledger itself, over the one ledger: a charge spends it.
+      expect(allowance).not.toBe(ledger);
+      expect(allowance.spent()).toBe(ledger.spent());
+    }
+    charged.calls[0]?.ctx.readAllowance?.charge(2);
+    expect(ledger.spent()).toBe(2);
+
+    // An editor's tree, an MCP call's and a walk's on a target holding no allowance carry none.
+    const plain = packageTarget();
+    await objectTree(plain.target, new AbortController().signal, ROUTE).listObjects(["app"], "table");
+    await objectTreeWithinCall(plain.target, withinCallOf()).listObjects(["app"], "table");
+    await grantedObjectTree(plain.target, grantOf()).listObjects(["app"], "table");
+    expect(plain.calls).toHaveLength(3);
+    for (const { ctx } of plain.calls) expect(Object.hasOwn(ctx, "readAllowance")).toBe(false);
   });
 
   test("a target whose session does not offer objects.tree is refused when the facade is built, before any read", async () => {

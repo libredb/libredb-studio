@@ -248,9 +248,11 @@ import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { SchemaDiff } from "@/components/SchemaDiff";
 import { logger } from "@/lib/logger";
 import { mockSchema } from "../fixtures/schemas";
-import { mockMySQLConnection, mockPostgresConnection } from "../fixtures/connections";
+import { mockSecondPostgresConnection, mockPostgresConnection } from "../fixtures/connections";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
-import { MIGRATION_DDL_NOT_HELD_REFUSAL } from "@/lib/db/migration-ddl";
+import { plantedSqlEngine } from "../helpers/planted-sql-engine";
+import { randomUUID } from "node:crypto";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { DatabaseConnection } from "@/lib/types";
 import path from "node:path";
 
@@ -963,7 +965,7 @@ describe("SchemaDiff", () => {
         // While it is still in flight the user switches to B, whose own read lands.
         const b = answerSchemaReads([{ name: "b_table" }]);
         await act(async () => {
-          view.rerender(<SchemaDiff schema={mockSchema} connection={mockMySQLConnection} />);
+          view.rerender(<SchemaDiff schema={mockSchema} connection={mockSecondPostgresConnection} />);
         });
         b.restore();
 
@@ -1009,7 +1011,7 @@ describe("SchemaDiff", () => {
 
         const b = answerSchemaReads([{ name: "b_table" }]);
         await act(async () => {
-          view.rerender(<SchemaDiff schema={mockSchema} connection={mockMySQLConnection} />);
+          view.rerender(<SchemaDiff schema={mockSchema} connection={mockSecondPostgresConnection} />);
         });
         b.restore();
 
@@ -1437,7 +1439,7 @@ describe("SchemaDiff", () => {
         // A different entry, and it is not their report to answer.
         const c = answerSchemaReads([{ name: "mysql_table" }]);
         await act(async () => {
-          view.rerender(<SchemaDiff schema={mockSchema} connection={mockMySQLConnection} />);
+          view.rerender(<SchemaDiff schema={mockSchema} connection={mockSecondPostgresConnection} />);
           await new Promise((r) => setTimeout(r, 0));
         });
         c.restore();
@@ -1471,7 +1473,7 @@ describe("SchemaDiff", () => {
         // The user moves to another database, which reads cleanly.
         const b = answerSchemaReads([{ name: "b_table" }]);
         await act(async () => {
-          view.rerender(<SchemaDiff schema={mockSchema} connection={mockMySQLConnection} />);
+          view.rerender(<SchemaDiff schema={mockSchema} connection={mockSecondPostgresConnection} />);
           await new Promise((r) => setTimeout(r, 0));
         });
         b.restore();
@@ -2537,19 +2539,64 @@ describe("SchemaDiff", () => {
       await waitFor(() => expect(getByTestId("schema-diff-migration-copy").textContent).toContain("Copied"));
     });
 
-    // Studio composes no migration DDL for a provider package's engine (docs/providers/CONTRACT.md, C-106), so the
-    // view says so in the place the migration would stand, and the generator is never asked for one.
-    test("a package engine's migration is refused by name, and no migration is generated for it", () => {
+    // A provider package's engine is written from its served entry as a bundled engine is:
+    // the generator receives the catalog's served engine and its text is shown.
+    test("a package engine's migration is generated from its served entry", () => {
       const packageId = "acmediff";
       const connection = { ...mockPostgresConnection, id: "pkg-1", type: packageId } as unknown as DatabaseConnection;
-      const { getByText, container } = render(<SchemaDiff schema={mockSchema} connection={connection} />, {
-        catalog: plantedClientCatalog([packageId]).client,
-      });
+      const catalog = plantedClientCatalog([packageId]).client;
+      const { getByText, container } = render(<SchemaDiff schema={mockSchema} connection={connection} />, { catalog });
       changeTarget("snap-1");
       fireEvent.click(getByText("SQL Migration"));
 
-      expect(container.querySelector("pre")?.textContent).toBe(MIGRATION_DDL_NOT_HELD_REFUSAL);
-      expect(mockGenerateMigrationSQL).not.toHaveBeenCalled();
+      expect(container.querySelector("pre")?.textContent).toBe(
+        "CREATE TABLE new_table (\n  id integer\n);\nDROP TABLE old_table;",
+      );
+      const served = catalog.engines.find((engine) => engine.id === packageId);
+      expect(served).toBeDefined();
+      const engines = (mockGenerateMigrationSQL.mock.calls as unknown[][]).map((call) => call[1]);
+      expect(engines.length).toBeGreaterThan(0);
+      expect(engines.every((engine) => engine === served)).toBe(true);
+    });
+
+    // An engine whose provider package names its own migration function is written by Studio's server: the panel posts
+    // the diff to POST /api/db/sql-writing and shows the text it answered, and never writes it in the browser.
+    test("a package engine whose package writes its migration shows the text Studio's server wrote", async () => {
+      const planted = plantedSqlEngine({
+        functions: { acmeColumn: () => "x" },
+        edit: (engine) => {
+          (engine.migrationDdl as Record<string, unknown>).columnDef = "acmeColumn";
+        },
+      });
+      const marker = randomUUID();
+      const posted: Record<string, unknown>[] = [];
+      const orig = globalThis.fetch;
+      globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+        if (!String(url).endsWith("/api/db/sql-writing")) return orig(url, init);
+        posted.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ text: `-- ${marker}` }), { status: 200 });
+      }) as unknown as typeof fetch;
+      try {
+        const connection = {
+          ...mockPostgresConnection,
+          id: "pkg-writes",
+          type: planted.engine.id,
+        } as unknown as DatabaseConnection;
+        const { getByText, container } = render(<SchemaDiff schema={mockSchema} connection={connection} />, {
+          catalog: planted.catalog,
+        });
+        changeTarget("snap-1");
+        fireEvent.click(getByText("SQL Migration"));
+        await waitFor(() => expect(container.querySelector("pre")?.textContent).toBe(`-- ${marker}`));
+        expect(posted).toHaveLength(1);
+        expect(posted[0]).toMatchObject({ form: "migration", diff: mockDiffWithChanges });
+        const engines = (mockGenerateMigrationSQL.mock.calls as unknown[][]).map(
+          (call) => (call[1] as ClientEngine)?.id,
+        );
+        expect(engines).not.toContain(planted.engine.id);
+      } finally {
+        globalThis.fetch = orig;
+      }
     });
 
     test("has no copy button while the diff view is showing", () => {
@@ -2557,18 +2604,19 @@ describe("SchemaDiff", () => {
       expect(queryByTestId("schema-diff-migration-copy")).toBeNull();
     });
 
-    test("generateMigrationSQL receives correct dialect", () => {
+    test("the generator receives the connection's served engine", () => {
       renderWithDiff();
-      if (mockGenerateMigrationSQL.mock.calls.length > 0) {
-        const dialect = (mockGenerateMigrationSQL.mock.calls as unknown[][])[0][1];
-        expect(dialect).toBe("postgres");
-      }
+      const calls = mockGenerateMigrationSQL.mock.calls as unknown[][];
+      expect(calls.length).toBeGreaterThan(0);
+      const engine = calls[0][1] as ClientEngine;
+      expect(engine.id).toBe(mockPostgresConnection.type);
+      expect(engine.client.migrationDdl).not.toBeNull();
     });
 
-    // With no connection the panel hands the generator no dialect, and the migration DDL registry
-    // answers with its no-connection row. What the user sees is unchanged: the generator is mocked in
-    // this file, so the real one runs in a fresh process on the diff and dialect the panel passed.
-    test("defaults to postgres dialect when connection is null", () => {
+    // With no connection the panel hands the generator no engine, and the generator writes Studio's
+    // no-connection migration DDL. What the user sees is unchanged: the generator is mocked in
+    // this file, so the real one runs in a fresh process on the diff the panel passed.
+    test("names no engine in the migration header when connection is null", () => {
       renderDiff({ connection: null });
       changeTarget("snap-1");
       expect(mockGenerateMigrationSQL).toHaveBeenCalled();
@@ -2585,7 +2633,7 @@ describe("SchemaDiff", () => {
       });
       expect(child.stderr.toString()).toBe("");
       expect(child.exitCode).toBe(0);
-      expect(child.stdout.toString()).toContain("-- Dialect: postgres");
+      expect(child.stdout.toString()).toContain("-- Dialect: none (no connection open)\n");
     });
 
     test("schema-diff-migration-copy button renders and copies migration SQL", () => {
@@ -3092,7 +3140,7 @@ describe("SchemaDiff", () => {
         // The second connection's read never lands, which is the window that matters.
         holdInventory = true;
         await act(async () => {
-          rendered.rerender(<SchemaDiff schema={mockSchema} connection={mockMySQLConnection} />);
+          rendered.rerender(<SchemaDiff schema={mockSchema} connection={mockSecondPostgresConnection} />);
         });
 
         const latest = (mockDiffSchemas.mock.calls as unknown[][]).at(-1)!;
@@ -4477,8 +4525,8 @@ describe("SchemaDiff on a session-scoped engine", () => {
   });
 
   // R4-1: the agent walk's scope alone does not narrow a diff. RabbitMQ marks `/` as its walk's default only because
-  // the broker holds it, and its form names no virtual host; Kubernetes walks its namespace plus Cluster. Both diffs
-  // read every container, exactly as before SF-004, with no container listing and no refusal.
+  // the broker holds it, and its form names no virtual host; a namespaced engine walks its namespace plus a fixed
+  // extra container. Both diffs read every container, exactly as before SF-004, with no container listing and no refusal.
   test("an engine whose walk is scoped but whose diff is not reads every container, as before", async () => {
     const vhosts = {
       ok: true,
@@ -4504,14 +4552,14 @@ describe("SchemaDiff on a session-scoped engine", () => {
     for (const body of rooted.inventoryBodies) expect(body.containers).toBeUndefined();
     cleanup();
 
-    const kubernetes = {
+    const namespaced = {
       containerLevels: [{ id: "schema", label: "Namespace", labelPlural: "Namespaces" }],
       containersNameKinds: true,
       agentWalkScope: { mode: "session-default", alsoWalk: [["Cluster"]] },
     };
     const cluster = await snapshot(
       { "[]": { ok: true, body: [{ path: ["default"], name: "default", level: 0, isSessionDefault: true }] } },
-      kubernetes,
+      namespaced,
     );
     expect(cluster.listedParents).toEqual([]);
     for (const body of cluster.inventoryBodies) expect(body.containers).toBeUndefined();
@@ -4730,10 +4778,10 @@ describe("SchemaDiff on a session-container engine", () => {
       expect(inventoryBodies.at(-1)?.containers).toEqual([["analytics"]]);
 
       await act(async () => {
-        view.rerender(<SchemaDiff schema={mockSchema} connection={mockMySQLConnection} />);
+        view.rerender(<SchemaDiff schema={mockSchema} connection={mockSecondPostgresConnection} />);
       });
       const last = inventoryBodies.at(-1) as { connection: { id: string }; containers: unknown };
-      expect(last.connection.id).toBe(mockMySQLConnection.id);
+      expect(last.connection.id).toBe(mockSecondPostgresConnection.id);
       expect(last.containers).toEqual([["shop"]]);
     } finally {
       restore();

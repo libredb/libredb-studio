@@ -71,7 +71,7 @@ export interface ObjectSourceApplier {
  * no longer verifies. A plain `Error` collapses the
  * two into one sentence, and the sentence alone cannot be branched on: it is prose, it is
  * localisable, and matching substrings against it is the defect this repository already carries
- * in its own error mapper (MEASURED on PostgreSQL 18.4, an ownership refusal answers HTTP 500
+ * in its own error mapper (MEASURED on one shipped engine, an ownership refusal answers HTTP 500
  * because its message matches none of the mapper's substrings).
  *
  * The code is OPTIONAL because most failures have none: a 502 from a proxy, a 413 whose status

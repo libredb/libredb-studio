@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
 import {
@@ -188,8 +188,9 @@ describe("the affordance the route strips", () => {
   });
 
   test("offeredSourceEdits withdraws every edit offer where the record offers no object edit", () => {
-    // A provider package's record offers no object edit yet (`EngineOffers.objectEdit`), so an offer its package
-    // answered for a kind its model states editable would be an Edit button the edit routes then refuse.
+    // The record of a provider package that does not offer `objects.edit` offers no object edit
+    // (`EngineOffers.objectEdit`), so an offer its package answered for a kind its model states editable would be an
+    // Edit button the edit routes then refuse.
     const one = document({ ...READABLE, edit: { offered: true } });
     const offered = offeredSourceEdits(
       { ...one, parts: [one.parts[0], { ...one.parts[0], id: "second" }] },
@@ -280,36 +281,6 @@ describe("the wire body one refusal renders as", () => {
 });
 
 /**
- * The docblocks in `src/lib/api/object-route.ts` cite test files BY PATH as the evidence for the
- * claims they make, and a citation that points at nothing is worse than no citation: a reader who
- * cannot find the file concludes the claim was never measured, and a reader who does not look
- * concludes it was. This round found exactly that, twice: the fix round before it drove the two
- * body reads end to end from a file called `tests/api/object-route-handler.test.ts`, measured that
- * a second `mock.module("@/lib/db", ...)` in one process breaks `tests/api/db/profile.test.ts`,
- * DELETED that file and appended the tests to `tests/api/db-objects.test.ts`, and left both
- * docblock pointers aimed at the deleted path.
- *
- * THE POPULATION THIS RUNS OVER IS REAL AND IT IS NOT EMPTY: measured at this commit, the regex
- * below matches two citations in that one source file. If it ever matches zero the count assertion
- * fails, because a guard that certifies nothing when its population empties is the defect class
- * this phase keeps finding rather than a guard.
- *
- * Scope is ONE file on purpose. Forty-eight distinct `tests/...test.ts` paths are cited across
- * `src/` at this commit, and a repo-wide version of this check belongs to whoever owns the repo's
- * lint surface, not to this task.
- */
-describe("the test files object-route.ts cites in its docblocks", () => {
-  test("every cited path exists on disk", () => {
-    const source = readFileSync(join(import.meta.dir, "../../../../src/lib/api/object-route.ts"), "utf8");
-    const cited = [...new Set(source.match(/tests\/[A-Za-z0-9_./-]*\.test\.ts/g) ?? [])];
-
-    expect(cited.length).toBeGreaterThan(0);
-    const missing = cited.filter((relative) => !existsSync(join(import.meta.dir, "../../../..", relative)));
-    expect(missing).toEqual([]);
-  });
-});
-
-/**
  * The same docblocks cite SOURCE sites by name, `Class.method` or a route's `POST` in the file that holds it, never by
  * a hand-copied line number, which rots in silence: any insertion above the cited line invalidates it from a hand
  * nowhere near this module. It happened inside the branch that WROTE the paragraph: backlog entry DOC5 was filed
@@ -330,40 +301,18 @@ type CitedSite = {
   anchor: string;
 };
 
-const SRC_POSTGRES = "src/lib/db/providers/sql/postgres.ts";
-const SRC_TRINO = "src/lib/db/providers/sql/trino/index.ts";
-const SRC_REDIS = "src/lib/db/providers/keyvalue/redis.ts";
 const SRC_EDIT_PLAN = "src/app/api/db/objects/edit-plan/route.ts";
 const SRC_EDIT_APPLY = "src/app/api/db/objects/edit-apply/route.ts";
 const SRC_SOURCE = "src/app/api/db/objects/source/route.ts";
 
 const CITED_SITES: CitedSite[] = [
-  // The three producers of `edit`, one per day-one engine; Redis states its offer-on-a-truncated-part position there too.
-  { as: "providers/sql/postgres.ts", file: SRC_POSTGRES, anchor: "PostgresProvider.readObjectSource" },
-  { as: "providers/sql/trino/index.ts", file: SRC_TRINO, anchor: "TrinoProvider.readObjectSource" },
-  { as: "providers/keyvalue/redis.ts", file: SRC_REDIS, anchor: "RedisProvider.readObjectSource" },
-  { as: "redis.ts", file: SRC_REDIS, anchor: "RedisProvider.readObjectSource" },
   // The write path, THE KIND and THE SUBMITTED BOUND: asked on both edit routes.
   { as: "src/app/api/db/objects/edit-plan/route.ts", file: SRC_EDIT_PLAN, anchor: "POST" },
   { as: "src/app/api/db/objects/edit-apply/route.ts", file: SRC_EDIT_APPLY, anchor: "POST" },
   { as: "edit-plan/route.ts", file: SRC_EDIT_PLAN, anchor: "POST" },
-  // The write path, THE READ BOUND, in all three builders.
-  { as: "providers/sql/postgres.ts", file: SRC_POSTGRES, anchor: "PostgresProvider.buildObjectEdit" },
-  { as: "providers/keyvalue/redis.ts", file: SRC_REDIS, anchor: "RedisProvider.buildObjectEdit" },
-  { as: "providers/sql/trino/index.ts", file: SRC_TRINO, anchor: "TrinoProvider.buildObjectEdit" },
   // The one caller of `offeredSourceEdits`, which hands it only the document the host core checked and cut.
   { as: "src/app/api/db/objects/source/route.ts", file: SRC_SOURCE, anchor: "POST" },
 ];
-
-/** The facts each named site rests on, read from the file that holds it. */
-const SITE_FACTS: Record<string, readonly string[]> = {
-  "PostgresProvider.readObjectSource": ["edit: routineEditAffordance("],
-  "TrinoProvider.readObjectSource": ["spec.acceptsSourceEdits === true"],
-  "RedisProvider.readObjectSource": ["spec.acceptsSourceEdits === true", "IT IS OFFERED ON A TRUNCATED PART TOO"],
-  "PostgresProvider.buildObjectEdit": ["if (definition.length > EDIT_CHARACTER_LIMIT) {"],
-  "RedisProvider.buildObjectEdit": ["if (definition.length > EDIT_CHARACTER_LIMIT) {"],
-  "TrinoProvider.buildObjectEdit": ["if (definition.length > EDIT_CHARACTER_LIMIT) {"],
-};
 
 describe("the source sites object-route.ts cites in its docblocks", () => {
   const repoRoot = join(import.meta.dir, "../../../..");
@@ -381,13 +330,9 @@ describe("the source sites object-route.ts cites in its docblocks", () => {
       );
     });
     expect(missing).toEqual([]);
-    for (const [anchor, facts] of Object.entries(SITE_FACTS)) {
-      const file = CITED_SITES.find((site) => site.anchor === anchor)?.file ?? "";
-      for (const fact of facts) expect([anchor, read(file).includes(fact)]).toEqual([anchor, true]);
-    }
-    expect(read(SRC_EDIT_PLAN)).toContain("requireEditableKind(provider.getCapabilities(), kind,");
+    expect(read(SRC_EDIT_PLAN)).toContain("requireEditableKind(sourceModel(target.session), address.kind,");
     expect(read(SRC_EDIT_PLAN)).toContain("if (text.length > EDIT_CHARACTER_LIMIT) {");
-    expect(read(SRC_EDIT_APPLY)).toContain("requireEditableKind(provider.getCapabilities(), plan.kind,");
+    expect(read(SRC_EDIT_APPLY)).toContain("requireEditableKind(sourceModel(target.session), plan.kind,");
     expect(read(SRC_SOURCE)).toContain("const document = await objectSource(target, req.signal, context.route)");
     expect(read(SRC_SOURCE)).toContain(
       "offeredSourceEdits(document, sourceModel(target.session), context.engine.offers.objectEdit);",

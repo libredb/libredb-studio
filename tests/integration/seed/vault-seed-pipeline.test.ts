@@ -1,9 +1,17 @@
-import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { beforeAll, afterAll, describe, it, expect, beforeEach, afterEach } from "bun:test";
 import path from "path";
 import { getManagedConnections, getSeedConnectionByIdUnfiltered, resetCache } from "@/lib/seed";
 import { resetPlaintextWarnings } from "@/lib/seed/credential-resolver";
 import { resetVaultCache } from "@/lib/seed/vault-client";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");
 const REFERENCE = "${vault:secret/data/prod/postgres#password}";
@@ -48,8 +56,8 @@ describe("seed pipeline with Vault references", () => {
     const conns = await getManagedConnections(["admin"]);
 
     expect(conns).toHaveLength(3);
-    const unmanaged = conns.find((c) => c.seedId === "vault-mysql");
-    expect(unmanaged?.password).toBe("${vault:secret/data/prod/mysql#password}");
+    const unmanaged = conns.find((c) => c.seedId === "vault-analytics");
+    expect(unmanaged?.password).toBe("${vault:secret/data/prod/analytics#password}");
     expect(conns.find((c) => c.seedId === "env-postgres")?.password).toBe("env-secret");
     expect(vaultCalls).toHaveLength(0);
   });

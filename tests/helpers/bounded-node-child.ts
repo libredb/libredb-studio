@@ -21,6 +21,8 @@
  * A module whose real import cannot load under Node (one that reaches a native addon, as the provider factory reaches
  * ssh2's) is stubbed: each entry of `stubs` is written into the child's temporary directory, and a Bun.build plugin
  * resolves exactly its specifier to that file, so the child bundles the module under test with the stub in its place.
+ * A stub may also be a module of its own under a specifier no file has, which the case imports by that specifier like
+ * any other import: a way to hand the child data the test process built.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

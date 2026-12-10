@@ -124,7 +124,7 @@ function renderMenuItems({
     statementsRefused === null ? null : (
       <span className="block text-[0.6875rem] text-muted-foreground">{statementsRefused}</span>
     );
-  // Rows that are derived groupings are not addressable objects: a Redis `user:*`
+  // Rows that are derived groupings are not addressable objects: a key-value `user:*`
   // row is this server's summary of a key prefix, so profiling it has no target and
   // the provider answers 400 (#427). Gate on the declared capability, never on
   // connection.type. Absent capabilities read as "ordinary objects", matching the
@@ -148,8 +148,8 @@ function renderMenuItems({
 
   // The SAME question the monitoring Tables tab and the admin Operations tab ask, so
   // that three surfaces cannot disagree about what a provider declared (#496). Gating
-  // on `supportsMaintenance` alone is what put "Vacuum Table" on ONE SQLite table
-  // while the Tables tab correctly withheld it - SQLite's VACUUM takes no target, and
+  // on `supportsMaintenance` alone is what put "Vacuum Table" on ONE table of an engine
+  // whose VACUUM takes no target, while the Tables tab correctly withheld it, and
   // the page this item deep-links to therefore has no such control. Unknown
   // capabilities read as a denial here too: `/api/db/provider-meta` answers with
   // nothing both while it is in flight and when it failed.
@@ -157,7 +157,7 @@ function renderMenuItems({
   // The vacuum item follows `vacuumActionOperation`, not the literal `vacuum`: four
   // providers point that wording at an operation that is not a vacuum, and it is the
   // operation - not the label - whose targeting decides whether a table can be named.
-  // The row's kind too, as the desktop tree asks it: Db2's RUNSTATS runs on a table, not a view (#786).
+  // The row's kind too, as the desktop tree asks it: one engine's statistics run takes a table, not a view (#786).
   const analyzeControl = maintenanceControl(capabilities, "analyze", "perEntity", table.kind);
   const vacuumControl = maintenanceControl(
     capabilities,
@@ -202,7 +202,7 @@ function renderMenuItems({
         {"Copy Name"}
       </Item>
       {/* One rule heads the three row actions below, so it is drawn only when one of them is:
-          a PromQL row, or a menu whose capabilities are still unknown, offers none, and a rule
+          a metrics row, or a menu whose capabilities are still unknown, offers none, and a rule
           with nothing after it would end the menu on a line (#1085). */}
       {(offersProfile || offersCode || offersTestData) && <Separator />}
       {offersProfile && (
@@ -226,16 +226,16 @@ function renderMenuItems({
       {/* A PER-ROW maintenance action needs an addressable row AND an engine with
           maintenance to run: both items call `onOpenMaintenance("tables", table.path)`,
           and for a derived grouping there is no such object to name — which is exactly
-          the dead end #427 reported for Redis "Key Info".
+          the dead end #427 reported for a key-value engine's "Key Info".
 
           The rest of the condition is the same dead end reached the other way, and the
           #427 gate reached only its first case. Measured in the browser on 2026-08-19
-          against Elasticsearch 9.1.4: an index IS addressable, so both items rendered
+          against a search engine: an index IS addressable, so both items rendered
           on an engine that declares `supportsMaintenance: false`, and the page they
           open gates its Global Operations card on that same capability — so clicking
           "Merge Segments" landed on a page with no maintenance controls, no error and
           no explanation. `maintenanceControl` above closes the rest of it: an engine
-          that declares the operation but not for a single table (SQLite's VACUUM) is
+          that declares the operation but not for a single table (a whole-file VACUUM) is
           the same dead end with the capability flag switched on (#496).
 
           Global maintenance is unaffected wherever an engine has any: it lives on the

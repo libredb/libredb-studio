@@ -1,4 +1,3 @@
-import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { LAUNCH_E2E_ENV } from "./e2e/helpers/launch-token";
 
@@ -36,11 +35,6 @@ const unknownSeedPort = Number(process.env.E2E_UNKNOWN_SEED_PORT ?? 3015);
 // GitHub runners: the build's first output came 65 to 114 s after the command started in ten runs of main, and
 // two runs were stopped at the earlier 120 s before the build finished.
 const SERVER_START_TIMEOUT_MS = 300_000;
-
-// The built-in samples' assets, which the server reads from SEED_ASSETS_DIR (docs/DISTRIBUTION.md, "Built-in sample
-// assets"): every Studio server below names this checkout's own directory, so a value the caller exported never changes
-// what the suite checks.
-const seedAssetsEnv = { SEED_ASSETS_DIR: path.join(__dirname, "seed-assets") };
 
 const testCredentials = {
   JWT_SECRET: "test-jwt-secret-for-e2e-tests-32ch",
@@ -178,7 +172,7 @@ export default defineConfig({
       testMatch: /oxia-provider\.spec\.ts/,
     },
     {
-      // databend-provider.spec.ts reaches no Databend, but each of its seven tests signs in and opens the
+      // databend-provider.spec.ts reaches no Databend, but each of its six tests signs in and opens the
       // connection dialog, which spends the shared account's "query" bucket: in a full local run on 2026-10-08
       // three specs after it on the shared server read "Too many requests. Try again in 46 seconds.", so it
       // takes the second server for the reason kafka-provider.spec.ts does.
@@ -227,7 +221,7 @@ export default defineConfig({
     },
     {
       // firestore-provider.spec.ts browses a Firestore through a stub that replays the emulator captures of
-      // tests/fixtures/firestore/. FIRESTORE_EMULATOR_HOST is read from the server environment only and sends every
+      // packages/provider-firestore/tests/fixtures/firestore/. FIRESTORE_EMULATOR_HOST is read from the server environment only and sends every
       // Firestore connection on that server to it, so this spec has a server of its own and no other spec shares it.
       name: "chromium-firestore",
       use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${firestorePort}` },
@@ -310,7 +304,7 @@ export default defineConfig({
       url: `http://localhost:${port}`,
       reuseExistingServer: !process.env.CI,
       timeout: SERVER_START_TIMEOUT_MS,
-      env: { PORT: String(port), RATE_LIMIT_QUERY_MAX: "10000", ...seedAssetsEnv, ...testCredentials },
+      env: { PORT: String(port), RATE_LIMIT_QUERY_MAX: "10000", ...testCredentials },
     },
     {
       // Reuses the SAME build output as the server above - it only ever needs to wait for that
@@ -319,7 +313,7 @@ export default defineConfig({
       //
       // STORAGE_SQLITE_PATH is its own concern: getDataDir() (src/lib/data-dir.ts) derives the
       // sample-seed directory from it regardless of STORAGE_PROVIDER, and the embedded LibreDB
-      // sample takes an exclusive single-writer file lock (src/lib/db/providers/embedded/libredb.ts)
+      // sample takes an exclusive single-writer file lock (packages/provider-libredb/src/handles.ts)
       // that a second process cannot also hold - pointing this server at a separate data dir avoids
       // fighting the primary server for that file (and for the SQLite sample file alongside it).
       //
@@ -338,7 +332,6 @@ export default defineConfig({
         PORT: String(offlinePort),
         STORAGE_SQLITE_PATH: "./data-e2e-offline/libredb-storage.db",
         RATE_LIMIT_QUERY_MAX: "10000",
-        ...seedAssetsEnv,
         ...testCredentials,
       },
     },
@@ -362,7 +355,6 @@ export default defineConfig({
         // cases of passkey.spec.ts share one client budget; the defaults (5 and 10) would refuse them.
         RATE_LIMIT_LOGIN_MAX: "100",
         RATE_LIMIT_PASSKEY_MAX: "100",
-        ...seedAssetsEnv,
         ...testCredentials,
       },
     },
@@ -385,7 +377,6 @@ export default defineConfig({
         // provokes shares one client budget with every retry.
         RATE_LIMIT_LOGIN_MAX: "100",
         ...LAUNCH_E2E_ENV,
-        ...seedAssetsEnv,
         ...testCredentials,
       },
     },
@@ -404,7 +395,6 @@ export default defineConfig({
         LIBREDB_EMBEDDED_SAMPLE: "false",
         SQLITE_EMBEDDED_SAMPLE: "false",
         FIRESTORE_EMULATOR_HOST: `127.0.0.1:${firestoreStubPort}`,
-        ...seedAssetsEnv,
         ...testCredentials,
       },
     },
@@ -423,7 +413,6 @@ export default defineConfig({
         RATE_LIMIT_QUERY_MAX: "10000",
         LIBREDB_EMBEDDED_SAMPLE: "false",
         SQLITE_EMBEDDED_SAMPLE: "false",
-        ...seedAssetsEnv,
         ...testCredentials,
       },
     },

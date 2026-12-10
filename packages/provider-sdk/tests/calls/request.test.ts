@@ -1,31 +1,35 @@
 /**
- * The host refuses, before the call, a request field the session does not honour (docs/providers/CONTRACT.md, clause
- * C-9).
+ * The host refuses, before the call, a request field the session does not honour.
  *
  * Each case holds a request to the session's calls, the manifest's `calls` or the narrowed ones a refinement leaves,
  * and asserts the exact refusal list: a pointer into the request, the field's name, and never a value of the request.
  * A statement sent inside a transaction goes only to a session that offers `console.transaction`, and never with a
  * scope. A read-only execute goes only to a session opened under the read-only policy to be sent statements, and such
- * a session takes no other execute (clause C-78). A console facet call goes only to a session that offers the facet,
+ * a session takes no other execute. A console facet call goes only to a session that offers the facet,
  * and an object facet call only to one that offers the object facet, a maintenance facet call only to one that offers
- * the maintenance facet, and a monitoring facet call only to one that offers the monitoring facet (clause C-17).
+ * the maintenance facet, and a monitoring facet call only to one that offers the monitoring facet.
  * A maintenance run or preview request is held to the session's maintenance: an operation it lists, a placement its
  * spec offers, a preview its spec declares on a row, and no empty text where the request names something. A monitoring
- * panel request is held to the panels the session's engine offers (clause C-71). A tree request is held to the
- * session's object model: a container path its levels and path shapes admit, and a kind it states (clause M-89). A
+ * panel request is held to the panels the session's engine offers. A tree request is held to the
+ * session's object model: a container path its levels and path shapes admit, and a kind it states. A
  * source request is held to it too: a kind it states with source, and a path of at least one segment no deeper than
- * its levels admit for the kind (clauses C-17 and C-115). A key scan request is held to the engine's declared key scan
- * shape: a cursor in its spelling, a count from 1 to its maxCount and no empty pattern (clauses C-17 and C-117).
+ * its levels admit for the kind. A key scan request is held to the engine's declared key scan
+ * shape: a cursor in its spelling, a count from 1 to its maxCount and no empty pattern.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
+  type AgentReadingRequest,
   ANSWER_LIST_MAX,
   CALL_REFUSAL_RULES,
   type CallRefusal,
   CallRefusalError,
   callRefusalSentence,
+  checkAgentFacet,
+  checkAgentReadingRequest,
+  checkAgentReadingSession,
   checkConsoleFacet,
+  checkEditRequest,
   checkExecuteRequest,
   checkKeyScanRequest,
   checkMaintenanceFacet,
@@ -36,8 +40,12 @@ import {
   checkObjectsFacet,
   checkReadOnlyRequest,
   checkSourceRequest,
+  checkTestConnectionFacet,
   checkTreeRequest,
+  type EditRequest,
   type EngineMaintenance,
+  KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH,
+  type KeyScanRequest,
   type ExecuteRequest,
   type MaintenancePreviewRequest,
   type MaintenanceRunRequest,
@@ -47,18 +55,22 @@ import {
   type SourceRequest,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import type {
-  Calls,
-  KeyScanShape,
-  MaintenanceOperation,
-  MaintenanceSpec,
-  MonitoringPanels,
-  ObjectKind,
-  ObjectModel,
+import {
+  type AgentCuratedReading,
+  type ComposedCalls,
+  type ComposedObjectModel,
+  composeObjectModel,
+  type KeyScanShape,
+  type ComposedMaintenanceSpec,
+  type MaintenanceOperation,
+  type MonitoringPanels,
+  type ObjectKind,
+  type ObjectModel,
 } from "@libredb/provider-sdk/manifest";
+import { plantedReading } from "../helpers/planted-reading";
 
 /** The calls of a package that honours nothing and offers no facet. */
-const NOTHING: Calls = {
+const NOTHING: ComposedCalls = {
   console: { execute: { honours: [] }, cancel: "not-offered", endScope: "not-offered", transaction: "not-offered" },
   objects: { tree: "not-offered", source: "not-offered" },
   maintenance: { run: "not-offered", preview: "not-offered" },
@@ -66,7 +78,7 @@ const NOTHING: Calls = {
 };
 
 /** The calls of a package that honours every field and offers every facet. */
-const EVERYTHING: Calls = {
+const EVERYTHING: ComposedCalls = {
   console: {
     execute: { honours: ["params", "offset", "readOnly"] },
     cancel: "offered",
@@ -115,6 +127,20 @@ describe("checkExecuteRequest", () => {
     expect(checkExecuteRequest(NOTHING, { ...readOnly, params: [1] })).toEqual([PARAMS, READ_ONLY]);
     expect(callRefusalSentence(READ_ONLY)).toBe(
       'The request carries the field "readOnly" at "/readOnly", which the session\'s execute does not honour, so the call was not made.',
+    );
+  });
+
+  test("a plan request is sent only to a session whose execute honours plan", () => {
+    const planned: ExecuteRequest = { ...unlimited, plan: true };
+    const PLAN: CallRefusal = { rule: "request-field-not-honoured", pointer: "/plan", name: "plan" };
+    const honoursPlan: ComposedCalls = { ...NOTHING, console: { ...NOTHING.console, execute: { honours: ["plan"] } } };
+
+    expect(checkExecuteRequest(NOTHING, planned)).toEqual([PLAN]);
+    expect(checkExecuteRequest(NOTHING, { ...planned, params: [1] })).toEqual([PARAMS, PLAN]);
+    expect(checkExecuteRequest(honoursPlan, planned)).toEqual([]);
+    expect(checkExecuteRequest(EVERYTHING, planned)).toEqual([PLAN]);
+    expect(callRefusalSentence(PLAN)).toBe(
+      'The request carries the field "plan" at "/plan", which the session\'s execute does not honour, so the call was not made.',
     );
   });
 
@@ -325,6 +351,30 @@ describe("checkMonitoringFacet", () => {
   });
 });
 
+describe("checkTestConnectionFacet", () => {
+  test("a call of the Test Connection check is refused on a session that does not offer it", () => {
+    const refused: CallRefusal = {
+      rule: "facet-not-offered",
+      pointer: "/testConnection/check",
+      name: "testConnection.check",
+    };
+
+    // A session whose manifest leaves the segment out, or declares the check not-offered, does not offer it.
+    expect(checkTestConnectionFacet(NOTHING, "check")).toEqual([refused]);
+    expect(checkTestConnectionFacet(sessionCalls(EVERYTHING, undefined), "check")).toEqual([refused]);
+    expect(checkTestConnectionFacet({ ...EVERYTHING, testConnection: { check: "not-offered" } }, "check")).toEqual([
+      refused,
+    ]);
+    expect(callRefusalSentence(refused)).toBe(
+      'The session does not offer the facet "testConnection.check" at "/testConnection/check", so the call was not made.',
+    );
+    // A session that offers it is called.
+    const checking: ComposedCalls = { ...EVERYTHING, testConnection: { check: "offered" } };
+    expect(checkTestConnectionFacet(checking, "check")).toEqual([]);
+    expect(checkTestConnectionFacet(sessionCalls(checking, undefined), "check")).toEqual([]);
+  });
+});
+
 /** An engine that offers the overview, the slow queries and the table statistics, and no other panel. */
 const SOME_PANELS: MonitoringPanels = {
   overview: "offered",
@@ -412,29 +462,20 @@ describe("checkMonitoringPanelRequest", () => {
   });
 });
 
-/** An object kind `id`, every member written out as a declaration states a plain relation. */
+/** An object kind `id`, a relation with columns, stating only the members a declaration must and its columns. */
 function kindOf(id: string): ObjectKind {
-  return {
-    id,
-    role: "relation",
-    label: id,
-    labelPlural: id,
-    hasSource: false,
-    sourceLanguage: null,
-    hasColumns: true,
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
-    enumeratedBy: null,
-    countIsListing: false,
-    machineNames: null,
-    group: null,
-  };
+  return { id, role: "relation", label: id, labelPlural: id, hasColumns: true, enumeratedBy: null, machineNames: null };
 }
 
-/** An object model of `levels` container levels, the outer a catalog, addressed by `shapes`, stating the kinds given. */
-function modelOf(levels: 0 | 1 | 2, shapes: ObjectModel["containerPathShapes"], kinds: readonly string[]): ObjectModel {
+/**
+ * An object model of `levels` container levels, the outer a catalog, addressed by `shapes`, stating the kinds given, as
+ * a declaration states it.
+ */
+function authoredModelOf(
+  levels: 0 | 1 | 2,
+  shapes: ObjectModel["containerPathShapes"],
+  kinds: readonly string[],
+): ObjectModel {
   const schema = { id: "schema", label: "Folder", labelPlural: "Folders" } as const;
   const catalog = { id: "catalog", label: "Shelf", labelPlural: "Shelves" } as const;
   return {
@@ -442,14 +483,20 @@ function modelOf(levels: 0 | 1 | 2, shapes: ObjectModel["containerPathShapes"], 
     containerPathShapes: shapes,
     containerNameSpelling: null,
     objectKinds: kinds.map((id) => kindOf(id)),
-    rowActions: [],
     containersNameKinds: false,
-    tablesNeedContainer: false,
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
-    maskedNameKinds: [],
   };
+}
+
+/** `authoredModelOf`'s model composed, as a session holds it and its request checks read it. */
+function modelOf(
+  levels: 0 | 1 | 2,
+  shapes: ObjectModel["containerPathShapes"],
+  kinds: readonly string[],
+): ComposedObjectModel {
+  return composeObjectModel(authoredModelOf(levels, shapes, kinds));
 }
 
 const LEVEL_AT_PARENT: CallRefusal = { rule: "request-level-not-stated", pointer: "/parent" };
@@ -481,7 +528,7 @@ describe("checkTreeRequest", () => {
 
   test("a container no path shape of the object model's levels admits is refused at its pointer, under exact and prefixes alike", () => {
     /** The container lengths of 0 to 3 segments a count, a list and a describeMany over `model` admit. */
-    const admitted = (model: ObjectModel): number[][] =>
+    const admitted = (model: ComposedObjectModel): number[][] =>
       (["count", "list", "describeMany"] as const).map((action) =>
         [0, 1, 2, 3].filter((length) => {
           const container = pathOf(length);
@@ -520,7 +567,10 @@ describe("checkTreeRequest", () => {
       expect(checkTreeRequest(twoExact, { action: "describeMany", container, kind })).toEqual([KIND_AT_KIND]);
     }
     // A kind only the key browser enumerates is stated, so the request reaches the provider, which refuses listing it.
-    const keyed = { ...twoExact, objectKinds: [{ ...kindOf("key"), enumeratedBy: "key-browser" as const }] };
+    const keyed = composeObjectModel({
+      ...authoredModelOf(2, "exact", []),
+      objectKinds: [{ ...kindOf("key"), enumeratedBy: "key-browser" }],
+    });
     expect(checkTreeRequest(keyed, { action: "list", container, kind: "key" })).toEqual([]);
     // Both refusals of one request, container first.
     expect(checkTreeRequest(twoExact, { action: "list", container: pathOf(1), kind: "missing" })).toEqual([
@@ -577,7 +627,13 @@ function sourceKindOf(
   attachedTo: string | null = null,
   enumeratedBy: ObjectKind["enumeratedBy"] = null,
 ): ObjectKind {
-  return { ...kindOf(id), role: "routine", hasSource: true, sourceLanguage: "sql", attachedTo, enumeratedBy };
+  return {
+    ...kindOf(id),
+    role: "routine",
+    sourceLanguage: "sql",
+    ...(attachedTo === null ? {} : { attachedTo }),
+    enumeratedBy,
+  };
 }
 
 const SOURCE_KIND_AT_KIND: CallRefusal = { rule: "request-source-not-stated", pointer: "/kind" };
@@ -586,18 +642,19 @@ const PATH_NOT_ADMITTED: CallRefusal = { rule: "request-path-not-admitted", poin
 
 describe("checkSourceRequest", () => {
   /** A model of `levels` levels under `shapes`, stating a relation, a routine, a trigger on the relation and a key. */
-  const sourceModel = (levels: 0 | 1 | 2, shapes: ObjectModel["containerPathShapes"]): ObjectModel => ({
-    ...modelOf(levels, shapes, ["item"]),
-    objectKinds: [
-      kindOf("item"),
-      sourceKindOf("routine"),
-      sourceKindOf("trigger", "item"),
-      sourceKindOf("key", null, "key-browser"),
-    ],
-  });
+  const sourceModel = (levels: 0 | 1 | 2, shapes: ObjectModel["containerPathShapes"]): ComposedObjectModel =>
+    composeObjectModel({
+      ...authoredModelOf(levels, shapes, ["item"]),
+      objectKinds: [
+        kindOf("item"),
+        sourceKindOf("routine"),
+        sourceKindOf("trigger", "item"),
+        sourceKindOf("key", null, "key-browser"),
+      ],
+    });
 
   /** The path lengths of 0 to 9 segments a source request of `kind` over `model` is admitted at. */
-  const admitted = (model: ObjectModel, kind: string): number[] =>
+  const admitted = (model: ComposedObjectModel, kind: string): number[] =>
     [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((length) => {
       const refusals = checkSourceRequest(model, { path: pathOf(length), kind });
       if (refusals.length > 0) expect(refusals).toEqual([length === 0 ? PATH_EMPTY : PATH_NOT_ADMITTED]);
@@ -643,6 +700,20 @@ describe("checkSourceRequest", () => {
     );
   });
 
+  test("a source read of a kind attached to no other is refused one segment deeper, whatever the kind's authored form leaves out", () => {
+    // The kind states only what a declaration must, so every member it may leave out is absent from its authored form;
+    // the session's model is the composed one, so the check reads each such member at its absent reading.
+    const authored = sourceKindOf("routine");
+    expect(Object.hasOwn(authored, "group")).toBe(false);
+    // A kind that leaves attachedTo out hangs off its container, so its path is no deeper than its container's.
+    expect(Object.hasOwn(authored, "attachedTo")).toBe(false);
+    const model = composeObjectModel({ ...authoredModelOf(1, "exact", []), objectKinds: [authored] });
+
+    expect(model.objectKinds[0]?.attachedTo).toBeNull();
+    expect(admitted(model, "routine")).toEqual([1, 2]);
+    expect(checkSourceRequest(model, { path: pathOf(3), kind: "routine" })).toEqual([PATH_NOT_ADMITTED]);
+  });
+
   test("no source request refusal carries a value of the request", () => {
     const twoExact = sourceModel(2, "exact");
     const segment = randomUUID();
@@ -660,6 +731,74 @@ describe("checkSourceRequest", () => {
   });
 });
 
+describe("checkEditRequest", () => {
+  /** A model of two exact levels stating a relation, a routine that takes no edit, and an editable routine. */
+  const editModel = composeObjectModel({
+    ...authoredModelOf(2, "exact", ["item"]),
+    objectKinds: [kindOf("item"), sourceKindOf("routine"), { ...sourceKindOf("procedure"), acceptsSourceEdits: true }],
+  });
+  const EDIT_KIND_AT_KIND: CallRefusal = { rule: "request-edit-not-stated", pointer: "/kind" };
+  const requests = (path: readonly string[], kind: string): readonly EditRequest[] => [
+    { action: "plan", path, kind, partId: "definition", text: randomUUID() },
+    { action: "current", path, kind, partId: "definition" },
+    {
+      action: "apply",
+      path,
+      kind,
+      partId: "definition",
+      strategy: "replace-in-place-command",
+      unit: {
+        medium: "command",
+        name: "SET",
+        arguments: [],
+        payload: { text: "", language: "plaintext", segments: [{ from: "user", start: 0, end: 0 }] },
+      },
+      session: [],
+      revision: { check: "unavailable" },
+      consequences: [],
+    },
+  ];
+
+  test("an edit request is held to the object model: an unstated kind, a kind that takes no edit, an empty path, a path too deep", () => {
+    for (const request of requests(pathOf(3), "procedure")) expect(checkEditRequest(editModel, request)).toEqual([]);
+    for (const request of requests(pathOf(3), "missing")) {
+      expect(checkEditRequest(editModel, request)).toEqual([KIND_AT_KIND]);
+    }
+    // A kind the model states without an edit is refused whether or not it has source.
+    for (const kind of ["routine", "item"]) {
+      for (const request of requests(pathOf(3), kind)) {
+        expect(checkEditRequest(editModel, request)).toEqual([EDIT_KIND_AT_KIND]);
+      }
+    }
+    for (const request of requests([], "procedure")) expect(checkEditRequest(editModel, request)).toEqual([PATH_EMPTY]);
+    for (const request of requests(pathOf(4), "procedure")) {
+      expect(checkEditRequest(editModel, request)).toEqual([PATH_NOT_ADMITTED]);
+    }
+    expect(checkEditRequest(editModel, requests([], "routine")[0] as EditRequest)).toEqual([
+      PATH_EMPTY,
+      EDIT_KIND_AT_KIND,
+    ]);
+    expect(callRefusalSentence(EDIT_KIND_AT_KIND)).toBe(
+      'The request names at "/kind" an object kind the engine\'s object model does not state accepts source edits, so the call was not made.',
+    );
+    expect(CALL_REFUSAL_RULES).toContain("request-edit-not-stated");
+  });
+
+  test("an edit of a kind that leaves acceptsSourceEdits out is refused, and a source read of a kind that states no language is refused", () => {
+    // Each kind states only the members a declaration must, and the source kind its language.
+    const bare = { id: "routine", role: "routine", label: "Routine", labelPlural: "Routines" } as const;
+    const stated = { ...bare, enumeratedBy: null, machineNames: null } as ObjectKind;
+    const sourced = { ...stated, sourceLanguage: "sql" } as ObjectKind;
+    const model = (kind: ObjectKind) => composeObjectModel({ ...authoredModelOf(1, "exact", []), objectKinds: [kind] });
+
+    for (const request of requests(pathOf(2), "routine")) {
+      expect(checkEditRequest(model(sourced), request)).toEqual([EDIT_KIND_AT_KIND]);
+    }
+    expect(checkSourceRequest(model(sourced), { path: pathOf(2), kind: "routine" })).toEqual([]);
+    expect(checkSourceRequest(model(stated), { path: pathOf(2), kind: "routine" })).toEqual([SOURCE_KIND_AT_KIND]);
+  });
+});
+
 describe("checkKeyScanRequest", () => {
   /** A walk of pages of up to 10,000 keys under a `/` separator, a decimal cursor, a prefix pattern and no total. */
   const SHAPE: KeyScanShape = {
@@ -673,6 +812,8 @@ describe("checkKeyScanRequest", () => {
   const CURSOR: CallRefusal = { rule: "request-cursor-unreadable", pointer: "/cursor" };
   const COUNT: CallRefusal = { rule: "request-limit-out-of-range", pointer: "/count", name: "count" };
   const PATTERN: CallRefusal = { rule: "request-field-empty", pointer: "/pattern", name: "pattern" };
+  const LEVEL: CallRefusal = { rule: "request-key-scan-level-not-stated", pointer: "/level" };
+  const DATABASE: CallRefusal = { rule: "request-key-scan-database-not-stated", pointer: "/database" };
 
   test("a key scan request is checked against its declared shape", () => {
     expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 1 })).toEqual([]);
@@ -697,15 +838,152 @@ describe("checkKeyScanRequest", () => {
     expect(JSON.stringify(refusals) + new CallRefusalError(refusals).message).not.toContain(cursor);
     const { proxy, revoke } = Proxy.revocable({}, {});
     revoke();
-    expect(checkKeyScanRequest(SHAPE, proxy as never)).toEqual([CURSOR, PATTERN, COUNT]);
+    expect(checkKeyScanRequest(SHAPE, proxy as never)).toEqual([CURSOR, PATTERN, COUNT, LEVEL, DATABASE]);
     expect(callRefusalSentence(CURSOR)).toBe(
       'The request carries at "/cursor" a cursor that is not in the spelling the engine\'s key scan shape states, so the call was not made.',
     );
   });
 
+  test("an opaque cursor is held to its length and its characters, and read no further", () => {
+    const OPAQUE: KeyScanShape = { ...SHAPE, cursor: "opaque" };
+    const longest = "a".repeat(KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH);
+    const written = `k:${Buffer.from(randomUUID()).toString("base64url")}:h`;
+    // Any text of the closed set, up to the bound: Studio never parses it, so a decimal or the start reads the same.
+    for (const cursor of ["0", "12", "k::n", written, longest]) {
+      expect(checkKeyScanRequest(OPAQUE, { cursor, count: 10 })).toEqual([]);
+    }
+    // Empty, one character over the bound, a character outside A-Z a-z 0-9 _ - :, or no text at all.
+    for (const cursor of [
+      "",
+      `${longest}a`,
+      "k: :n",
+      "k:/:n",
+      "k:=:n",
+      "k:+:n",
+      "k:.:n",
+      "k:\u0000:n",
+      "k:\u202e:n",
+      "k:\u00e9:n",
+      7 as unknown as string,
+    ]) {
+      expect(checkKeyScanRequest(OPAQUE, { cursor, count: 10 })).toEqual([CURSOR]);
+    }
+    // The decimal spelling is unchanged: an opaque cursor is not one.
+    expect(checkKeyScanRequest(SHAPE, { cursor: written, count: 10 })).toEqual([CURSOR]);
+  });
+
+  test("a level is asked only of a shape that states levels, and only as the literal true", () => {
+    const LEVELS: KeyScanShape = { ...SHAPE, levels: true };
+    // A walk of keys is asked of either shape; a level only of the one that states levels.
+    expect(checkKeyScanRequest(LEVELS, { cursor: "0", count: 10 })).toEqual([]);
+    expect(checkKeyScanRequest(LEVELS, { cursor: "0", pattern: "plant/", count: 10, level: true })).toEqual([]);
+    expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 10, level: true })).toEqual([LEVEL]);
+    // Anything but the literal true is no level, under either shape.
+    for (const level of [false, 1, "true", null, {}] as unknown as true[]) {
+      expect(checkKeyScanRequest(LEVELS, { cursor: "0", count: 10, level })).toEqual([LEVEL]);
+      expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 10, level })).toEqual([LEVEL]);
+    }
+    // A getter is never called, and a reading that throws is refused at the member.
+    let called = false;
+    const getter = Object.defineProperty({ cursor: "0", count: 10 }, "level", {
+      get: () => {
+        called = true;
+        return true;
+      },
+      enumerable: true,
+    }) as KeyScanRequest;
+    expect(checkKeyScanRequest(LEVELS, getter)).toEqual([LEVEL]);
+    expect(called).toBe(false);
+    const thrown = new Proxy(
+      { cursor: "0", count: 10 },
+      {
+        getOwnPropertyDescriptor: (target, key) => {
+          if (key === "level") throw new Error(randomUUID());
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+      },
+    );
+    expect(checkKeyScanRequest(LEVELS, thrown as never)).toEqual([LEVEL]);
+    // In request order, after the count.
+    expect(checkKeyScanRequest(SHAPE, { cursor: "", count: 0, level: true })).toEqual([CURSOR, COUNT, LEVEL]);
+    expect(callRefusalSentence(LEVEL)).toBe(
+      'The request asks at "/level" for one level of the key space, which the engine\'s key scan shape does not state, so the call was not made.',
+    );
+  });
+
+  test("a level is asked of a shape that names its root kind as of one that states levels true", () => {
+    const ROOTED: KeyScanShape = { ...SHAPE, levels: { rootKind: "item" } };
+    expect(checkKeyScanRequest(ROOTED, { cursor: "0", count: 10 })).toEqual([]);
+    expect(checkKeyScanRequest(ROOTED, { cursor: "0", count: 10, level: true })).toEqual([]);
+    expect(checkKeyScanRequest(ROOTED, { cursor: "0", pattern: "plant/", count: 10, level: true })).toEqual([]);
+    // Anything but the literal true is still no level.
+    for (const level of [false, 1, "true", null, {}] as unknown as true[]) {
+      expect(checkKeyScanRequest(ROOTED, { cursor: "0", count: 10, level })).toEqual([LEVEL]);
+    }
+  });
+
+  test("a request names a numbered database only as a non-negative safe integer, and only to a shape that states one", () => {
+    const NUMBERED: KeyScanShape = { ...SHAPE, pattern: "glob", totalScope: "database", database: "numbered" };
+    // A database is named to the shape that states one; a request that names none walks the session's, under either.
+    expect(checkKeyScanRequest(NUMBERED, { cursor: "0", count: 10, database: 0 })).toEqual([]);
+    expect(checkKeyScanRequest(NUMBERED, { cursor: "0", pattern: "app:*", count: 10, database: 3 })).toEqual([]);
+    expect(checkKeyScanRequest(NUMBERED, { cursor: "0", count: 10, database: Number.MAX_SAFE_INTEGER })).toEqual([]);
+    expect(checkKeyScanRequest(NUMBERED, { cursor: "0", count: 10 })).toEqual([]);
+    expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 10 })).toEqual([]);
+    expect(checkKeyScanRequest(NUMBERED, { cursor: "0", count: 10, database: undefined })).toEqual([]);
+    // Any database to a shape that states none, and anything but a non-negative safe integer to one that does.
+    expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 10, database: 0 })).toEqual([DATABASE]);
+    expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 10, database: 3 })).toEqual([DATABASE]);
+    for (const database of [
+      -1,
+      1.5,
+      Number.MAX_SAFE_INTEGER + 1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      "3",
+      null,
+      true,
+      {},
+    ] as unknown as number[]) {
+      expect(checkKeyScanRequest(NUMBERED, { cursor: "0", count: 10, database })).toEqual([DATABASE]);
+      expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 10, database })).toEqual([DATABASE]);
+    }
+    // A getter is never called, and a reading that throws is refused at the member.
+    let called = false;
+    const getter = Object.defineProperty({ cursor: "0", count: 10 }, "database", {
+      get: () => {
+        called = true;
+        return 3;
+      },
+      enumerable: true,
+    }) as KeyScanRequest;
+    expect(checkKeyScanRequest(NUMBERED, getter)).toEqual([DATABASE]);
+    expect(called).toBe(false);
+    const thrown = new Proxy(
+      { cursor: "0", count: 10 },
+      {
+        getOwnPropertyDescriptor: (target, key) => {
+          if (key === "database") throw new Error(randomUUID());
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+      },
+    );
+    expect(checkKeyScanRequest(NUMBERED, thrown as never)).toEqual([DATABASE]);
+    // In request order, after the level.
+    expect(checkKeyScanRequest(SHAPE, { cursor: "", count: 0, level: true, database: 3 })).toEqual([
+      CURSOR,
+      COUNT,
+      LEVEL,
+      DATABASE,
+    ]);
+    expect(callRefusalSentence(DATABASE)).toBe(
+      'The request names at "/database" a numbered database, which the engine\'s key scan shape does not state or which is not a non-negative whole number, so the call was not made.',
+    );
+  });
+
   test("objects.keyScan left out of the calls is not offered, and a session that offers it is called", () => {
     const keyScan: CallRefusal = { rule: "facet-not-offered", pointer: "/objects/keyScan", name: "objects.keyScan" };
-    const walking: Calls = { ...EVERYTHING, objects: { ...EVERYTHING.objects, keyScan: "offered" } };
+    const walking: ComposedCalls = { ...EVERYTHING, objects: { ...EVERYTHING.objects, keyScan: "offered" } };
 
     expect(checkObjectsFacet(EVERYTHING, "keyScan")).toEqual([keyScan]);
     expect(checkObjectsFacet(sessionCalls(EVERYTHING, undefined), "keyScan")).toEqual([keyScan]);
@@ -714,13 +992,13 @@ describe("checkKeyScanRequest", () => {
   });
 });
 
-/** One maintenance spec, placed as given, with every other member as the declaration writes an unstated one. */
+/** One session's maintenance spec, composed, placed as given, with every other member at its none. */
 function specOf(
   operation: MaintenanceOperation,
   perEntity: boolean,
   global: boolean,
   preview = false,
-): MaintenanceSpec {
+): ComposedMaintenanceSpec {
   return {
     operation,
     label: operation,
@@ -922,5 +1200,199 @@ describe("CallRefusalError", () => {
       expect(callRefusalSentence(forms[0])).toContain("the top level");
       expect(callRefusalSentence(forms[1])).toContain('"/a\\nb"');
     }
+  });
+});
+
+describe("checkAgentFacet and checkAgentReadingRequest", () => {
+  test("a call of the agent reading is refused on a session that does not offer it", () => {
+    const refused: CallRefusal = { rule: "facet-not-offered", pointer: "/agent/reading", name: "agent.reading" };
+    // A session whose manifest leaves the segment out, or declares the call not-offered, does not offer it.
+    expect(checkAgentFacet(NOTHING, "reading")).toEqual([refused]);
+    expect(checkAgentFacet(sessionCalls(EVERYTHING, undefined), "reading")).toEqual([refused]);
+    expect(checkAgentFacet({ ...EVERYTHING, agent: { reading: "not-offered" } }, "reading")).toEqual([refused]);
+    // A session that offers it is called, and no refinement withdraws it.
+    const reading: ComposedCalls = { ...EVERYTHING, agent: { reading: "offered" } };
+    expect(checkAgentFacet(reading, "reading")).toEqual([]);
+    expect(sessionCalls(reading, undefined).agent).toEqual({ reading: "offered" });
+    expect(Object.isFrozen(sessionCalls(reading, undefined).agent)).toBe(true);
+    expect(
+      checkAgentFacet(sessionCalls(reading, { calls: { monitoring: { panel: "not-offered" } } }), "reading"),
+    ).toEqual([]);
+    expect(() => sessionCalls(reading, { calls: { agent: { reading: "not-offered" } } } as never)).toThrow(
+      CallRefusalError,
+    );
+  });
+
+  test("an agent reading asked on a session not opened read-only to be sent statements is refused by its own rule, and one opened so is not", () => {
+    // The model's input reaches the engine, so the reading runs only on the read-only statement session.
+    const refused: CallRefusal = { rule: "request-reading-session-not-read-only", pointer: "" };
+    expect(checkAgentReadingSession(false)).toEqual([refused]);
+    expect(checkAgentReadingSession(true)).toEqual([]);
+    expect(CALL_REFUSAL_RULES).toContain("request-reading-session-not-read-only");
+    expect(callRefusalSentence(refused)).toBe(
+      "The request at the top level asks for an agent reading on a session not opened under the read-only policy to be sent statements, so the call was not made.",
+    );
+  });
+
+  test("a request field takes a request of up to 65,536 code units that may span lines, and no blank one", () => {
+    const reading: AgentCuratedReading = {
+      ...plantedReading(),
+      input: [{ name: "command", kind: "request", required: true }],
+    };
+    const sent = (command: unknown): AgentReadingRequest => ({
+      reading: "sample",
+      input: { command } as never,
+      maxRows: 50,
+      maxBytes: 262_144,
+    });
+    const refused: CallRefusal[] = [{ rule: "request-input-value-refused", pointer: "/input/command" }];
+    // The language's form and its reader are Studio's admission before the call; the call's floor needs no form.
+    expect(checkAgentReadingRequest([reading], sent('{\n  "collection": "orders"\n}'))).toEqual([]);
+    expect(checkAgentReadingRequest([reading], sent("x".repeat(65_536)))).toEqual([]);
+    expect(checkAgentReadingRequest([reading], sent("x".repeat(65_537)))).toEqual(refused);
+    expect(checkAgentReadingRequest([reading], sent(" \n "))).toEqual(refused);
+    expect(checkAgentReadingRequest([reading], sent(""))).toEqual(refused);
+    expect(checkAgentReadingRequest([reading], sent(7))).toEqual(refused);
+  });
+
+  test("an agent reading request outside its stated input is refused by rule", () => {
+    const readings = [plantedReading()];
+    const value = randomUUID().replaceAll("-", "");
+    const request = (change: Partial<AgentReadingRequest> = {}): AgentReadingRequest => ({
+      reading: "sample",
+      input: { space: `s${value}`.slice(0, 63) },
+      maxRows: 50,
+      maxBytes: 262_144,
+      ...change,
+    });
+    const input = (pointer: string): CallRefusal => ({ rule: "request-input-value-refused", pointer });
+    const limit = (name: string): CallRefusal => ({ rule: "request-limit-out-of-range", pointer: `/${name}`, name });
+    let called = false;
+    const accessor = Object.defineProperty({}, "space", {
+      enumerable: true,
+      get: () => {
+        called = true;
+        return "a";
+      },
+    });
+    const cases: [string, AgentReadingRequest, CallRefusal[]][] = [
+      ["a label and a text within their bounds", request({ input: { space: "a-1", filter: "x".repeat(256) } }), []],
+      ["the longest label", request({ input: { space: "a".repeat(63) } }), []],
+      ["a ceiling's worth of rows", request({ maxRows: 1 }), []],
+      [
+        "an undeclared reading",
+        request({ reading: "gauge" }),
+        [{ rule: "request-reading-not-stated", pointer: "/reading" }],
+      ],
+      [
+        "an inherited reading",
+        request({ reading: "__proto__" }),
+        [{ rule: "request-reading-not-stated", pointer: "/reading" }],
+      ],
+      [
+        "an input key the reading does not state",
+        request({ input: { space: "a", [value]: "x" } }),
+        [{ rule: "request-input-key-not-stated", pointer: `/input/${value}`, name: value }],
+      ],
+      ["a required field absent", request({ input: { filter: "x" } }), [input("/input/space")]],
+      ["a label with an upper-case letter", request({ input: { space: "Bad_Label" } }), [input("/input/space")]],
+      ["a label of 64 characters", request({ input: { space: "a".repeat(64) } }), [input("/input/space")]],
+      ["an empty label", request({ input: { space: "" } }), [input("/input/space")]],
+      ["a label ending in a hyphen", request({ input: { space: "a-" } }), [input("/input/space")]],
+      ["a blank text", request({ input: { space: "a", filter: "   " } }), [input("/input/filter")]],
+      ["an empty text", request({ input: { space: "a", filter: "" } }), [input("/input/filter")]],
+      ["a text past its bound", request({ input: { space: "a", filter: "x".repeat(257) } }), [input("/input/filter")]],
+      ["a value that is no text", request({ input: { space: 5 } as never }), [input("/input/space")]],
+      ["a value behind an accessor", request({ input: accessor }), [input("/input/space")]],
+      ["an input that is no record", request({ input: ["a"] as never }), [input("/input")]],
+      ["rows past the ceiling", request({ maxRows: 51 }), [limit("maxRows")]],
+      ["no rows", request({ maxRows: 0 }), [limit("maxRows")]],
+      ["a fraction of a row", request({ maxRows: 1.5 }), [limit("maxRows")]],
+      ["no bytes", request({ maxBytes: 0 }), [limit("maxBytes")]],
+      ["an endless budget", request({ maxBytes: Number.POSITIVE_INFINITY }), [limit("maxBytes")]],
+    ];
+    expect(cases.map(([name, sent]) => [name, checkAgentReadingRequest(readings, sent)])).toEqual(
+      cases.map(([name, , refusals]) => [name, refusals]),
+    );
+    expect(called).toBe(false);
+    // An engine that states no reading takes none.
+    expect(checkAgentReadingRequest(undefined, request())).toEqual([
+      { rule: "request-reading-not-stated", pointer: "/reading" },
+    ]);
+    // No refusal carries a value of the request.
+    for (const [, sent] of cases) {
+      const refusals = checkAgentReadingRequest(readings, sent);
+      expect(new CallRefusalError(refusals).message).not.toContain(`s${value}`.slice(0, 63));
+    }
+    expect(callRefusalSentence({ rule: "request-input-value-refused", pointer: "/input/space" })).toBe(
+      'The request\'s input at "/input/space" is missing where the reading requires it, an accessor, or not a value of the kind and the bound the reading states for it, so the call was not made.',
+    );
+  });
+
+  test("a text value holding a control, separator or bidi format character is refused by its own rule, never repeating the value", () => {
+    // The value is stored in the reading's evidence event and filled into the timeline's texts, so a character that
+    // breaks a line or reorders the text around it never reaches the package.
+    const readings = [plantedReading()];
+    const value = randomUUID();
+    const request = (filter: string): AgentReadingRequest => ({
+      reading: "sample",
+      input: { space: "a", filter },
+      maxRows: 50,
+      maxBytes: 262_144,
+    });
+    const refused: CallRefusal[] = [{ rule: "request-input-character-refused", pointer: "/input/filter" }];
+    const cases: [string, string][] = [
+      ["a C0 control character", `${value}\u000a${value}`],
+      ["the delete character", `${value}\u007f`],
+      ["a C1 control character", `\u0085${value}`],
+      ["a line separator", `${value}\u2028${value}`],
+      ["a bidi format character", `${value}\u202e${value}`],
+    ];
+    expect(cases.map(([name, filter]) => [name, checkAgentReadingRequest(readings, request(filter))])).toEqual(
+      cases.map(([name]) => [name, refused]),
+    );
+    // Every refused code point, each range's ends included, and none of its neighbours.
+    const refusedPoints = [
+      [0x00, 0x1f],
+      [0x7f, 0x9f],
+      [0x061c, 0x061c],
+      [0x200e, 0x200f],
+      [0x2028, 0x2029],
+      [0x202a, 0x202e],
+      [0x2066, 0x2069],
+    ].flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, offset) => from + offset));
+    for (const point of refusedPoints) {
+      expect([point, checkAgentReadingRequest(readings, request(`a${String.fromCharCode(point)}b`))]).toEqual([
+        point,
+        refused,
+      ]);
+    }
+    for (const point of [0x20, 0x7e, 0xa0, 0x061b, 0x061d, 0x200d, 0x2010, 0x2027, 0x202f, 0x2065, 0x206a]) {
+      expect([point, checkAgentReadingRequest(readings, request(`a${String.fromCharCode(point)}b`))]).toEqual([
+        point,
+        [],
+      ]);
+    }
+    for (const [, filter] of cases) {
+      const message = new CallRefusalError(checkAgentReadingRequest(readings, request(filter))).message;
+      expect(message).not.toContain(value);
+    }
+    expect(callRefusalSentence(refused[0])).toBe(
+      "The request's input at \"/input/filter\" holds a control character, a line or paragraph separator or a bidi format character, which a reading's text field takes none of, so the call was not made.",
+    );
+  });
+
+  test("a text field that states no maxLength is a host defect naming the field, never a silent refusal", () => {
+    const reading = plantedReading();
+    const unbounded = { ...reading, input: [reading.input[0], { name: "filter", kind: "text", required: false }] };
+    const request: AgentReadingRequest = {
+      reading: "sample",
+      input: { space: "a", filter: "x" },
+      maxRows: 50,
+      maxBytes: 262_144,
+    };
+    expect(() => checkAgentReadingRequest([unbounded as AgentCuratedReading], request)).toThrow(
+      'The text field "filter" of the curated reading "sample" states no maxLength',
+    );
   });
 });

@@ -76,16 +76,16 @@ describe("shared keyboard shortcuts", () => {
 
   test("FEATURES shortcut list cannot drift from the registry", () => {
     const docs = readFileSync(new URL("../../docs/FEATURES.md", import.meta.url), "utf8");
-    expect(docs).toContain(shortcutDocumentation());
+    expect(docs, "run bun run shortcuts:sync").toContain(shortcutDocumentation());
   });
 
   test("regeneration replaces stale shortcuts, preserves surrounding prose and is idempotent", () => {
     for (const newline of ["\n", "\r\n"]) {
-      const before = ["# Features", "*   **Keyboard Shortcuts:** stale", "Other features", ""].join(newline);
+      const before = ["# Features", "- **Keyboard shortcuts:** stale", "Other features", ""].join(newline);
       const after = updateShortcutDocumentation(before);
       expect(after).toBe(["# Features", shortcutDocumentation(), "Other features", ""].join(newline));
       expect(updateShortcutDocumentation(after)).toBe(after);
     }
-    expect(() => updateShortcutDocumentation("# Features\n")).toThrow("shortcut list is missing");
+    expect(() => updateShortcutDocumentation("# Features\n")).toThrow("the shortcut list is missing");
   });
 });

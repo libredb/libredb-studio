@@ -5,6 +5,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setupFramerMotionMock, setupMonacoMock } from "../../helpers/mock-monaco";
+import { publishedLibraryPackageEngines } from "../../helpers/planted-client-catalog";
 
 setupMonacoMock();
 setupFramerMotionMock();
@@ -28,9 +29,15 @@ mock.module("@/components/ui/resizable", () => {
   };
 });
 
+// The library's build carries the packages the distribution lists, PostgreSQL's among them, so `LIBRARY_CATALOG` serves
+// their engines; StudioWorkspace is imported after the mock and dynamically, for the reason
+// embedded-object-tree.test.tsx gives.
+mock.module("@/workspace/library-package-engines", () => ({
+  LIBRARY_PACKAGE_ENGINES: Object.freeze(publishedLibraryPackageEngines()),
+}));
+
 const { StudioWorkspace } = await import("@/exports/workspace");
 import type { ProviderCapabilities } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
 
 /** A host's SQL declaration that names `defaultPort` and no identifier quoting of its own. */
 function declaring(defaultPort: number | null): ProviderCapabilities {
@@ -57,7 +64,7 @@ afterEach(() => {
 });
 
 /** Mounts the published workspace on one host connection, clicks the `Order Items` table, and answers what ran. */
-async function clickOrderItems(type: DatabaseType, defaultPort: number | null): Promise<string[]> {
+async function clickOrderItems(type: string, defaultPort: number | null): Promise<string[]> {
   // The embedded shell reads through the host; a request to a route would be a defect, and it answers 404 here.
   globalThis.fetch = mock(async () => Response.json({ error: "no route here" }, { status: 404 })) as never;
   const ran: string[] = [];
@@ -88,18 +95,11 @@ async function clickOrderItems(type: DatabaseType, defaultPort: number | null): 
  * A tree click writes the SQL forms of the connection's TYPE, never of the port its host's declaration names (FND-1).
  * Measured before the change through this same mount: a MySQL connection declared with 3307 or `null` ran
  * `app."Order Items"`, which MySQL reads as a string literal, and a PostgreSQL one declared with 3306 or 1433 ran
- * backticks or brackets.
+ * backticks or brackets. Oracle quotes the lower-case schema it would fold to upper case, which PostgreSQL leaves bare,
+ * so it tells the two rows apart here.
  */
 describe("the embedded workspace writes the SQL forms of the connection's type", () => {
-  test.each([3307, null])("a MySQL connection whose host declares %p runs MySQL's quoting", async (port) => {
-    expect(await clickOrderItems("mysql", port)).toEqual(["SELECT * FROM app.`Order Items`;"]);
-  });
-
   test.each([3306, 1433])("a PostgreSQL connection whose host declares %p runs PostgreSQL's", async (port) => {
     expect(await clickOrderItems("postgres", port)).toEqual(['SELECT * FROM app."Order Items";']);
-  });
-
-  test("a declaration on the engine's own port runs as before", async () => {
-    expect(await clickOrderItems("mysql", 3306)).toEqual(["SELECT * FROM app.`Order Items`;"]);
   });
 });

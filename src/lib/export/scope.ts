@@ -35,11 +35,10 @@ export function describeExportScope(
    * own `pageOfferFor` decision, passed in rather than re-derived.
    *
    * It is the second half of the same narrowing as the `hasMore` conjunct below.
-   * `hasMore` answers "is there another page of this statement", and on Cassandra and
-   * Elasticsearch the answer is yes while no control exists to fetch it: their provider
-   * declares `supportsResultPagination: false`, and their 50-row table preview reports
-   * `hasMore: true` when the route's probe found a row past the bound
-   * (`pageOfProbe` in `src/lib/api/page-probe.ts`). Without this, the dialog told those users to load
+   * `hasMore` answers "is there another page of this statement", and on an engine whose
+   * provider declares `supportsResultPagination: false` the answer can be yes while no control
+   * exists to fetch it: its 50-row table preview reports `hasMore: true` when the route's probe found a row past the
+   * bound (`probePastPage` in `src/lib/api/page-probe.ts`). Without this, the dialog told those users to load
    * rows that nothing can load. Such a preview now reads as the rows shown, with the cut
    * shortfall.
    */

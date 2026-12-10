@@ -1,26 +1,35 @@
 /**
- * The provider module record and its check (docs/providers/CONTRACT.md, clauses C-1, C-3, C-4, C-67, C-71 and C-72).
+ * The provider module record and its check.
  *
- * A package's entry default-exports what `defineProvider` returns: `{ contract, manifest, impl }`. `checkProviderModule`
+ * A package's entry default-exports what `defineProvider` returns: `{ contract, manifest, impl }`, and `functions`, the
+ * package's function table, where it exports one. `checkProviderModule`
  * reads any value as such a record and answers every way it is not one, each a refusal naming its rule and a JSON
  * Pointer into the record. The loader runs it on the entry's default export, so a record another copy of the SDK built
  * is checked by the host's copy.
  *
  * The check reads only what the calls need: the two contracts, the manifest's `calls` segment, its console facets, its
- * object facets, its maintenance facets and its monitoring facets, each engine's facets, of each maintenance spec only
- * whether it previews, and the implementation's functions. An engine's maintenance operation is admitted only where the
- * manifest offers `maintenance.run`, a spec that previews only where it offers `maintenance.preview`, and an offered
- * monitoring panel only where it offers `monitoring.panel`, and an agent reading only where the call that serves it is
- * offered: a panel reading where it offers `monitoring.panel`, and health always, since the health call is mandatory.
- * Validating the manifest against the schema is the loader's, which holds the schema bytes; a
- * manifest is typed `unknown` here and read defensively, because a JSON import's type is wider than the manifest's and
- * a cast would hide a mismatch. Every key the check reads is read as an own data property, by its descriptor: a method
- * a class instance inherits is not read, and a getter is never called but refused, so the functions checked are the
- * functions the host calls. No refusal carries a value of the manifest or the implementation; a contract is named only
- * when it has the form `MAJOR.MINOR`.
+ * object facets, its maintenance facets, its monitoring facets, and its Test Connection and agent facets, segments a
+ * manifest may leave out, each of which then offers none, each engine's facets, of each maintenance spec only whether
+ * it previews, the implementation's functions, and each engine's id and the names its agent overlay, its statement
+ * language's request form, confirmation and recommendation card, its dialect row, its connection string's seed check,
+ * its SQL text's command redaction and its connection import state at the function table's slots
+ * (`FUNCTION_TABLE_SLOTS`), which the table holds both ways: every name stated is an own function of the engine's
+ * table, and the table holds no other name and no engine the manifest does not declare. An engine's maintenance
+ * operation is admitted only where the manifest offers `maintenance.run`, a spec that previews only where it offers
+ * `maintenance.preview`, and an offered monitoring panel only where it offers `monitoring.panel`, and an agent reading
+ * only where the call that serves it is offered: a panel reading where it offers `monitoring.panel`, and health always,
+ * since the health call is mandatory. Validating the manifest against the schema is the loader's, which holds the
+ * schema bytes; a manifest is typed `unknown` here and read defensively, because a JSON import's type is wider than the
+ * manifest's and a cast would hide a mismatch. Every key the check reads is read as an own data property, by its
+ * descriptor: a method a class instance inherits is not read, and a getter is never called but refused, so the
+ * functions checked are the functions the host calls. No refusal carries a value of the manifest or the implementation;
+ * a contract is named only when it has the form `MAJOR.MINOR`.
  */
+import { absentReading } from "../manifest/absent-readings";
+import { type FunctionTableSlot, type ProviderFunctions, readFunctionSlots } from "./functions";
 import { type Fields, fieldsOf, isPlainRecord, type OwnRead, readOwn, token, valueOf } from "./records";
 import {
+  AGENT_FACETS,
   AGENT_READING_PANELS,
   CONSOLE_FACETS,
   EXECUTE_REQUEST_FIELDS,
@@ -30,6 +39,7 @@ import {
   PROVIDER_CONTRACT,
   type ProviderImpl,
   type ProviderModule,
+  TEST_CONNECTION_FACETS,
 } from "./types";
 
 /** Every rule a definition refusal can name. */
@@ -44,6 +54,11 @@ export const DEFINITION_REFUSAL_RULES = Object.freeze([
   "facet-undeclared",
   "facet-unimplemented",
   "engine-facet-call-not-offered",
+  "functions-not-a-record",
+  "functions-engine-unknown",
+  "function-missing",
+  "function-undeclared",
+  "function-not-a-function",
 ] as const);
 
 export type DefinitionRefusalRule = (typeof DEFINITION_REFUSAL_RULES)[number];
@@ -54,8 +69,9 @@ export interface DefinitionRefusal {
   /** A JSON Pointer into the record; the empty string is the record itself. */
   readonly pointer: string;
   /**
-   * The key, for a record or implementation key the contract does not define, a record key that is missing, or an
-   * implementation segment that is not a record.
+   * The key, for a record or implementation key the contract does not define, a record key that is missing, an
+   * implementation segment that is not a record, an engine the function table names and the manifest does not declare,
+   * or a name the table exports and the manifest does not state.
    */
   readonly key?: string;
   /** The call or facet, by its contract name, such as `console.cancel` or `objects.tree`. */
@@ -76,6 +92,8 @@ export class ProviderDefinitionError extends Error {
 }
 
 const RECORD_KEYS: readonly string[] = Object.freeze(["contract", "manifest", "impl"]);
+/** The record's keys it may leave out: the function table, absent where the package exports none. */
+const OPTIONAL_RECORD_KEYS: readonly string[] = Object.freeze(["functions"]);
 const IMPL_KEYS: readonly string[] = Object.freeze([
   "open",
   "close",
@@ -84,6 +102,8 @@ const IMPL_KEYS: readonly string[] = Object.freeze([
   "objects",
   "maintenance",
   "monitoring",
+  "testConnection",
+  "agent",
 ]);
 /** The mandatory calls at the top level of the implementation, in the order they are read. */
 const MANDATORY_CALLS: readonly string[] = Object.freeze(["open", "close", "health"]);
@@ -142,14 +162,14 @@ function manifestRecord(
 }
 
 /**
- * The refusals of execute's `honours`: it must be a list of request fields, each listed once. A list longer than the
- * request fields cannot be one, so it is refused as `manifest-unreadable` by its length, before any item is read: a
- * sparse array's length bounds no loop over it.
+ * The refusals of execute's `honours`: it must be a list of request fields, each listed once, or left out, which reads
+ * as honouring none. A list longer than the request fields cannot be one, so it is refused as `manifest-unreadable` by
+ * its length, before any item is read: a sparse array's length bounds no loop over it.
  */
 function readHonours(execute: Fields, refusals: DefinitionRefusal[]): void {
   const pointer = "/manifest/calls/console/execute/honours";
   const read = own(execute, "honours", pointer, refusals);
-  if (read.kind === "accessor") return;
+  if (read.kind === "accessor" || read.kind === "absent") return;
   const honours = valueOf(read);
   if (!Array.isArray(honours) || honours.length > REQUEST_FIELDS.length) {
     refusals.push({ rule: "manifest-unreadable", pointer });
@@ -171,10 +191,10 @@ function readHonours(execute: Fields, refusals: DefinitionRefusal[]): void {
 type Offers = Partial<Record<string, boolean>>;
 
 /**
- * The facets the schema leaves optional, by contract name: each was added after M-8's amendment, so a manifest that
+ * The facets the schema leaves optional, by contract name: each was added to the schema later, so a manifest that
  * leaves one out does not offer it.
  */
-const OPTIONAL_FACETS: readonly string[] = Object.freeze(["objects.keyScan"]);
+const OPTIONAL_FACETS: readonly string[] = Object.freeze(["objects.keyScan", "objects.edit"]);
 
 /**
  * The offers of `facets` in `segment`, the manifest's `calls.<segment>`, each recorded under its contract name, with a
@@ -203,9 +223,29 @@ function readOffers(
 }
 
 /**
- * The manifest's console, object, maintenance and monitoring facet offers, by contract name, each `true` when offered,
- * `false` when not, and absent when it cannot be read, with a refusal for every key the check reads that is missing, of
- * the wrong type or an accessor.
+ * The offers of `facets` in the optional segment `name` of `calls`, the manifest's calls, as `readOffers` records them,
+ * each recorded as not offered where the segment is left out.
+ */
+function readOptionalSegment(
+  calls: Fields,
+  name: string,
+  facets: readonly string[],
+  offers: Offers,
+  refusals: DefinitionRefusal[],
+): void {
+  if (readOwn(calls, name).kind === "absent") {
+    for (const facet of facets) offers[`${name}.${facet}`] = false;
+    return;
+  }
+  const segment = manifestRecord(calls, name, `/manifest/calls/${name}`, refusals);
+  if (segment !== undefined) readOffers(segment, name, facets, offers, refusals);
+}
+
+/**
+ * The manifest's console, object, maintenance, monitoring, Test Connection and agent facet offers, by contract name,
+ * each `true` when offered, `false` when not, and absent when it cannot be read, with a refusal for every key the check
+ * reads that is missing, of the wrong type or an accessor. The Test Connection and the agent segments, added to
+ * the schema later, may be left out, which records their facets as not offered (`readOptionalSegment`).
  */
 function readCalls(manifest: Fields, refusals: DefinitionRefusal[]): Offers {
   const offers: Offers = {};
@@ -225,12 +265,22 @@ function readCalls(manifest: Fields, refusals: DefinitionRefusal[]): Offers {
   }
   const monitoringCalls = manifestRecord(calls, "monitoring", "/manifest/calls/monitoring", refusals);
   if (monitoringCalls !== undefined) readOffers(monitoringCalls, "monitoring", MONITORING_FACETS, offers, refusals);
+  readOptionalSegment(calls, "testConnection", TEST_CONNECTION_FACETS, offers, refusals);
+  readOptionalSegment(calls, "agent", AGENT_FACETS, offers, refusals);
   return offers;
 }
 
+/** Each facet list's member, whose absent reading a facet list left out is read as. */
+const FACET_LIST_MEMBERS = Object.freeze({
+  maintenance: "engines[].facets.maintenance",
+  maintenanceSpecs: "engines[].facets.maintenanceSpecs",
+  agentReadings: "engines[].facets.agentReadings",
+} as const satisfies Record<keyof typeof FACET_LISTS_MAX, string>);
+
 /**
- * The facet list `list` of an engine's `facets`, or undefined with a refusal at its pointer: `property-not-data` for
- * an accessor, `manifest-unreadable` for a value that is no list or is longer than the schema admits, refused by its
+ * The facet list `list` of an engine's `facets`, or undefined with a refusal at its pointer: its absent reading, the
+ * empty list, where the facets leave it out (`absentReading`), so it refuses nothing; `property-not-data` for an
+ * accessor, `manifest-unreadable` for a value that is no list or is longer than the schema admits, refused by its
  * length before any item is read, since a sparse array's length bounds no loop over it.
  */
 function facetList(
@@ -241,6 +291,7 @@ function facetList(
 ): readonly unknown[] | undefined {
   const read = own(facets, list, pointer, refusals);
   if (read.kind === "accessor") return undefined;
+  if (read.kind === "absent") return absentReading(FACET_LIST_MEMBERS[list]);
   const items = valueOf(read);
   if (Array.isArray(items) && items.length <= FACET_LISTS_MAX[list]) return items;
   refusals.push({ rule: "manifest-unreadable", pointer });
@@ -451,12 +502,108 @@ function readImpl(value: unknown, offers: Offers, refusals: DefinitionRefusal[])
   if (!monitoringSegment.unread) {
     readFacetImpls(monitoringSegment.fields, "monitoring", MONITORING_FACETS, offers, refusals);
   }
+  const testConnectionSegment = segmentOf(impl, "testConnection", TEST_CONNECTION_FACETS, refusals);
+  if (!testConnectionSegment.unread) {
+    readFacetImpls(testConnectionSegment.fields, "testConnection", TEST_CONNECTION_FACETS, offers, refusals);
+  }
+  const agentSegment = segmentOf(impl, "agent", AGENT_FACETS, refusals);
+  if (!agentSegment.unread) readFacetImpls(agentSegment.fields, "agent", AGENT_FACETS, offers, refusals);
+}
+
+/**
+ * Each engine's id and the names it states at the function table's slots, by engine index, with a
+ * refusal for every key read that is an accessor or of another type than the schema states there. An engine whose id
+ * is not text is read as stating nothing, refused at its id. A list the engines' read refused is read as no engine.
+ */
+function readStatedNames(
+  manifest: Fields,
+  refusals: DefinitionRefusal[],
+): readonly {
+  readonly id: string;
+  readonly at: string;
+  readonly names: readonly { slot: FunctionTableSlot; name: string }[];
+}[] {
+  const read = readOwn(manifest, "engines");
+  const engines = valueOf(read);
+  if (!Array.isArray(engines) || engines.length > ENGINES_MAX) return [];
+  const stated: { id: string; at: string; names: { slot: FunctionTableSlot; name: string }[] }[] = [];
+  for (let index = 0; index < engines.length; index += 1) {
+    const at = `/manifest/engines/${index}`;
+    const engine = fieldsOf(valueOf(readOwn(engines, String(index))));
+    if (engine === undefined) continue;
+    const id = own(engine, "id", `${at}/id`, refusals);
+    if (id.kind === "accessor") continue;
+    if (typeof valueOf(id) !== "string") {
+      refusals.push({ rule: "manifest-unreadable", pointer: `${at}/id` });
+      continue;
+    }
+    const slots = readFunctionSlots(engine);
+    for (const unread of slots.unread) {
+      refusals.push({
+        rule: unread.kind === "accessor" ? "property-not-data" : "manifest-unreadable",
+        pointer: `${at}${unread.pointer}`,
+      });
+    }
+    stated.push({ id: valueOf(id) as string, at, names: [...slots.names] });
+  }
+  return stated;
+}
+
+/**
+ * The refusals of the record's function table against the names the manifest states: the table, where present, and
+ * each engine's table in it, a plain record (`functions-not-a-record`); every key of the table an engine the manifest
+ * declares (`functions-engine-unknown`); every name an engine states an own function of its table, refused at the slot
+ * that states it where it is absent (`function-missing`) and at the table's key where it is no function
+ * (`function-not-a-function`); and every key of an engine's table a name it states (`function-undeclared`). An absent
+ * table, or an absent engine table, is a table of no name. Nothing under a table that is no record is read.
+ */
+function readFunctions(manifest: Fields, record: Fields, refusals: DefinitionRefusal[]): void {
+  const stated = readStatedNames(manifest, refusals);
+  const tableRead = own(record, "functions", "/functions", refusals);
+  if (tableRead.kind === "accessor") return;
+  const table = valueOf(tableRead);
+  if (table !== undefined && !isPlainRecord(table)) {
+    refusals.push({ rule: "functions-not-a-record", pointer: "/functions" });
+    return;
+  }
+  for (const key of Object.keys(table ?? {})) {
+    if (!stated.some((engine) => engine.id === key)) {
+      refusals.push({ rule: "functions-engine-unknown", pointer: `/functions/${token(key)}`, key });
+    }
+  }
+  for (const engine of stated) {
+    const at = `/functions/${token(engine.id)}`;
+    const engineRead = own(table, engine.id, at, refusals);
+    if (engineRead.kind === "accessor") continue;
+    const engineTable = valueOf(engineRead);
+    if (engineTable !== undefined && !isPlainRecord(engineTable)) {
+      refusals.push({ rule: "functions-not-a-record", pointer: at });
+      continue;
+    }
+    const names = engine.names.map((item) => item.name);
+    // Each name is read once, however many slots state it; an absent one is refused at every slot that states it.
+    for (const name of new Set(names)) {
+      const pointer = `${at}/${token(name)}`;
+      const exported = own(engineTable, name, pointer, refusals);
+      if (exported.kind === "absent") {
+        for (const item of engine.names) {
+          if (item.name === name) refusals.push({ rule: "function-missing", pointer: `${engine.at}${item.slot}` });
+        }
+      } else if (exported.kind === "data" && typeof exported.value !== "function") {
+        refusals.push({ rule: "function-not-a-function", pointer });
+      }
+    }
+    for (const key of Object.keys(engineTable ?? {})) {
+      if (!names.includes(key)) refusals.push({ rule: "function-undeclared", pointer: `${at}/${token(key)}`, key });
+    }
+  }
 }
 
 /**
  * Every way `value` is not a provider module record this SDK serves, in the order the record is read: its keys, the
- * two contracts, the manifest's calls, its engines' facets, and the implementation. A value that is not a plain record
- * with exactly its three keys, or one built against another contract, is refused without reading further.
+ * two contracts, the manifest's calls, its engines' facets, the implementation, and the function table. A value that is
+ * not a plain record of exactly its three keys and, optionally, `functions`, or one built against another contract, is
+ * refused without reading further.
  *
  * Every key the check reads is read by its own property descriptor, so a getter is never called: an accessor is
  * refused as `property-not-data`, and nothing under it is read or refused. The check never throws for a value that is
@@ -465,7 +612,7 @@ function readImpl(value: unknown, offers: Offers, refusals: DefinitionRefusal[])
 export function checkProviderModule(value: unknown): readonly DefinitionRefusal[] {
   if (!isPlainRecord(value)) return [{ rule: "module-not-a-record", pointer: "" }];
   const keyRefusals: DefinitionRefusal[] = [
-    ...Object.keys(value).filter((key) => !RECORD_KEYS.includes(key)),
+    ...Object.keys(value).filter((key) => !RECORD_KEYS.includes(key) && !OPTIONAL_RECORD_KEYS.includes(key)),
     ...RECORD_KEYS.filter((key) => !Object.hasOwn(value, key)),
   ].map((key) => ({ rule: "module-not-a-record", pointer: "", key }));
   if (keyRefusals.length > 0) return keyRefusals;
@@ -491,6 +638,7 @@ export function checkProviderModule(value: unknown): readonly DefinitionRefusal[
   readEngines(manifest, offers, refusals);
   const impl = own(value, "impl", "/impl", refusals);
   if (impl.kind === "data") readImpl(impl.value, offers, refusals);
+  readFunctions(manifest, value, refusals);
   return refusals;
 }
 
@@ -504,25 +652,39 @@ function deepFreeze<T>(value: T): T {
 }
 
 /**
- * The record a package's entry default-exports, for the manifest it was built with and its implementation.
+ * The record a package's entry default-exports, for the manifest it was built with, its implementation and, where the
+ * package exports functions its manifest names at the function table's slots, its function table, keyed by engine id
+ * and then by name; the record has `functions` exactly where `functions` is passed.
  *
  * The record is frozen. Its manifest is a deep-frozen `structuredClone` of the one passed, so freezing never touches
  * the package's own object, which an import may share; a manifest holding a value JSON cannot hold, such as a function,
- * makes the clone throw its `DataCloneError`. The implementation, its `console`, and its `objects`, `maintenance` and
- * `monitoring`, where it has them, are frozen in place, so the functions the check read are the ones the host calls.
+ * makes the clone throw its `DataCloneError`. The implementation, its `console`, and its `objects`, `maintenance`,
+ * `monitoring`, `testConnection` and `agent`, where it has them, are frozen in place, and so are the function table and
+ * each engine's table in it, so the functions the check read are the ones the host calls.
  *
  * @throws {ProviderDefinitionError} With every refusal `checkProviderModule` answers, before anything is cloned or
  * frozen.
  */
-export function defineProvider<Handle>(manifest: unknown, impl: ProviderImpl<Handle>): ProviderModule {
-  const refusals = checkProviderModule({ contract: PROVIDER_CONTRACT, manifest, impl });
+export function defineProvider<Handle>(
+  manifest: unknown,
+  impl: ProviderImpl<Handle>,
+  functions?: ProviderFunctions,
+): ProviderModule {
+  const table = functions === undefined ? {} : { functions };
+  const refusals = checkProviderModule({ contract: PROVIDER_CONTRACT, manifest, impl, ...table });
   if (refusals.length > 0) throw new ProviderDefinitionError(refusals);
   const copy = deepFreeze(structuredClone(manifest));
   Object.freeze(impl.console);
   if (impl.objects !== undefined) Object.freeze(impl.objects);
   if (impl.maintenance !== undefined) Object.freeze(impl.maintenance);
   if (impl.monitoring !== undefined) Object.freeze(impl.monitoring);
-  return Object.freeze({ contract: PROVIDER_CONTRACT, manifest: copy, impl: Object.freeze(impl) });
+  if (impl.testConnection !== undefined) Object.freeze(impl.testConnection);
+  if (impl.agent !== undefined) Object.freeze(impl.agent);
+  if (functions !== undefined) {
+    for (const engineTable of Object.values(functions)) Object.freeze(engineTable);
+    Object.freeze(functions);
+  }
+  return Object.freeze({ contract: PROVIDER_CONTRACT, manifest: copy, impl: Object.freeze(impl), ...table });
 }
 
 /**
@@ -536,8 +698,8 @@ export function definitionRefusalSentence(refusal: DefinitionRefusal): string {
   switch (refusal.rule) {
     case "module-not-a-record":
       return refusal.key === undefined
-        ? `The value at ${at} is not a provider module record, a plain object with exactly the keys contract, manifest and impl.`
-        : `The key ${key} is missing from the provider module record at ${at}, or is not one of its keys contract, manifest and impl.`;
+        ? `The value at ${at} is not a provider module record, a plain object with exactly the keys contract, manifest and impl, and functions where it has a function table.`
+        : `The key ${key} is missing from the provider module record at ${at}, or is not one of its keys contract, manifest, impl and functions.`;
     case "contract-not-served":
       return refusal.contract === undefined
         ? `The value at ${at} is not the provider contract this SDK serves.`
@@ -558,5 +720,15 @@ export function definitionRefusalSentence(refusal: DefinitionRefusal): string {
       return `The manifest offers the facet${name}, for which the implementation has no function of its own at ${at}.`;
     case "engine-facet-call-not-offered":
       return `The engine facet at ${at} is offered, and the manifest does not offer the call${name} that serves it.`;
+    case "functions-not-a-record":
+      return `The function table at ${at} is not a record keyed by name, an object that is not an array, so nothing under it was read.`;
+    case "functions-engine-unknown":
+      return `The function table has the key ${key} at ${at}, an engine the manifest does not declare.`;
+    case "function-missing":
+      return `The manifest names a function at ${at}, which the function table does not export as an own property.`;
+    case "function-undeclared":
+      return `The function table has the key ${key} at ${at}, a name the manifest states at none of the function table's slots.`;
+    case "function-not-a-function":
+      return `The function table's value at ${at}, a name the manifest states, is not a function.`;
   }
 }

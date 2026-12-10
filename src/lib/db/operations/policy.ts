@@ -321,7 +321,7 @@ export function evaluateOperation(params: PolicyEvaluationParams): PolicyDecisio
   // Stage 6 — budgets. This request counts as one statement: the input model
   // admits exactly one statement string, and the execution profiles enforce a
   // single statement: database-natively on the SQL engines, and in Studio's own
-  // reader on MongoDB and Kubernetes.
+  // reader on a document engine and a cluster API.
   if (usage.activeExecutions >= effectiveBudget.maxConcurrentExecutions) return deny("CONCURRENCY_BUDGET_EXCEEDED");
   if (usage.executedStatements + 1 > effectiveBudget.maxStatementsPerRun) return deny("STATEMENT_BUDGET_EXCEEDED");
   if (usage.totalElapsedMs >= effectiveBudget.maxTotalRunMs) return deny("TOTAL_RUN_BUDGET_EXCEEDED");

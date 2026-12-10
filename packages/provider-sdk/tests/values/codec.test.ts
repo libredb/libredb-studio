@@ -428,7 +428,7 @@ describe("refusals", () => {
       const atRoot = refusal(() => encodeValue(make()));
       expect(atRoot.path, name).toBe(name === "an array with a hole" ? "/1" : "");
       expect(atRoot.message, name).toContain(kind);
-      // An object member whose value is undefined is left out (V-9), so undefined is nested as an array element.
+      // An object member whose value is undefined is left out, so undefined is nested as an array element.
       const nested =
         name === "undefined" ? refusal(() => encodeValue([[make()]])) : refusal(() => encodeValue([{ "k/~": make() }]));
       const nestedPath = name === "undefined" ? "/0/0" : name === "an array with a hole" ? "/0/k~1~0/1" : "/0/k~1~0";
@@ -444,7 +444,7 @@ describe("refusals", () => {
     const wide = [-(BigInt(2) ** BigInt(63)) - BigInt(1), BigInt(2) ** BigInt(64)];
     const makers = [...outOfDomain.map(([, make]) => make), ...wide.map((bigint) => () => bigint)];
     for (const make of makers) {
-      // An object member whose value is undefined is left out (V-9), so undefined is nested as an array element only.
+      // An object member whose value is undefined is left out, so undefined is nested as an array element only.
       const wraps = [(value: unknown) => value, (value: unknown) => [[value]]];
       if (make() !== undefined) wraps.push((value: unknown) => [{ "k/~": value }]);
       for (const wrap of wraps) {

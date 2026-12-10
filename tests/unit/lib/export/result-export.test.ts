@@ -1,27 +1,80 @@
-import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { describe, test, expect } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import type { SqlWritingFacts } from "@libredb/provider-sdk/manifest";
+import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
+import { composeSqlWriting } from "@/lib/db/sql-writing";
 import {
   buildResultExport,
+  buildSqlExport,
   deriveTableName,
   FALLBACK_TABLE_NAME,
+  type ResultExportFile,
   type ResultExportFormat,
   type ResultExportSource,
   resultExportFileName,
   SQL_EXPORT_REFUSED_SENTENCE,
   SqlExportRefusedError,
 } from "@/lib/export/result-export";
+import { resolveColumns } from "@/lib/export/csv";
+import { sqlExportWrittenOnServer } from "@/lib/export/sql-export-chunks";
 import { UnwritableValue } from "@/lib/export/typed-literals";
-import type { DatabaseType } from "@/lib/types";
-import { generatorEngine, plantedEngineId } from "../../../helpers/generator-engine";
-import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
+import { writeEngineSql } from "@/lib/provider-host/server-sql-writing";
+import {
+  committedPackageEngineDeclaration,
+  servingCommittedPackagesWithFunctions,
+} from "../../../helpers/committed-package-catalog";
+import { plantedEngineId } from "../../../helpers/generator-engine";
+import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
+import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
+import { sqlWritingFacts, withSqlWritingFacts } from "../../../helpers/package-catalog";
 
 /** The bundled engine a case exports from, by its id, or undefined for no connection. */
-type Dialect = DatabaseType | undefined;
+type Dialect = string | undefined;
 
-/** The served engine of `dialect` in the browser's copy of the bundled catalog, or undefined for no connection. */
-const engineOf = (dialect: Dialect): ClientEngine | undefined =>
-  dialect === undefined ? undefined : generatorEngine(dialect);
+/**
+ * The browser's copy of the published catalog: the bundled engines and the provider packages Studio ships, so a case
+ * exports from a package engine (MySQL's) as the page does, through its catalog entry.
+ */
+const PUBLISHED = publishedClientCatalog();
+
+/** The served engine of `dialect` in the browser's copy of the published catalog, or undefined for no connection. */
+const engineOf = (dialect: Dialect): ClientEngine | undefined => {
+  if (dialect === undefined) return undefined;
+  const engine = PUBLISHED.engines.find((candidate) => candidate.id === dialect);
+  if (engine === undefined) throw new Error(`the published catalog serves no ${JSON.stringify(dialect)}`);
+  return engine;
+};
+
+/** The served records of the package engines whose package writes their typed cells, each with its function table. */
+const WRITTEN_ON_SERVER = await servingCommittedPackagesWithFunctions(
+  "provider-postgres",
+  "provider-duckdb",
+  "provider-cassandra",
+);
+
+/**
+ * The file a shell exports of `source` as `format`: `buildResultExport`'s, written in the browser, but for a SQL form of
+ * an engine whose package writes its typed cells (`sqlExportWrittenOnServer`), the text Studio's server writes of the
+ * whole result in one write (`writeEngineSql` over the engine's served record), as the shell asks for it.
+ */
+function exportFile(format: ResultExportFormat, source: ResultExportSource): ResultExportFile {
+  if (!sqlExportWrittenOnServer(format, source)) return buildResultExport(format, source);
+  const record = source.engine === undefined ? undefined : WRITTEN_ON_SERVER.engines.get(source.engine.id);
+  if (record === undefined) throw new Error(`no served record writes the SQL of ${source.engine?.id}`);
+  const answer = writeEngineSql(record, {
+    form: "export",
+    format: format as "sql-insert" | "sql-ddl",
+    fields: [...resolveColumns(source.rows, source.fields)],
+    rows: [...source.rows],
+    firstRow: 0,
+    tabName: source.tabName,
+    ...(source.query === undefined ? {} : { query: source.query }),
+    ...(source.columnTypes === undefined ? {} : { columnTypes: source.columnTypes as Record<string, string> }),
+  });
+  if (!("text" in answer)) throw new Error("Studio's server answered an export with no text.");
+  return { content: answer.text, mimeType: "text/sql", extension: "sql" };
+}
 
 /**
  * An export source: Ada's row of `users` on postgres's served engine, with `over` on top. A case names a bundled engine
@@ -70,13 +123,13 @@ describe("deriveTableName", () => {
 
 describe("buildResultExport — csv", () => {
   test.each([";", "\t"] as const)("passes the chosen CSV delimiter to the shared writer (%s)", (csvDelimiter) => {
-    const file = buildResultExport("csv", source({ csvDelimiter }));
+    const file = exportFile("csv", source({ csvDelimiter }));
     expect(file.content).toBe(`id${csvDelimiter}name\n1${csvDelimiter}Ada`);
     expect(file.extension).toBe("csv");
     expect(file.mimeType).toBe("text/csv;charset=utf-8");
   });
   test("writes an escaped CSV under the declared columns", () => {
-    const file = buildResultExport("csv", source({ rows: [{ id: 1, name: 'A,"B"' }] }));
+    const file = exportFile("csv", source({ rows: [{ id: 1, name: 'A,"B"' }] }));
 
     expect(file.content).toBe('id,name\n1,"A,""B"""');
     expect(file.mimeType).toBe("text/csv;charset=utf-8");
@@ -86,7 +139,7 @@ describe("buildResultExport — csv", () => {
 
 describe("buildResultExport — json", () => {
   test("writes the rows as indented JSON", () => {
-    const file = buildResultExport("json", source());
+    const file = exportFile("json", source());
 
     expect(JSON.parse(file.content)).toEqual([{ id: 1, name: "Ada" }]);
     expect(file.mimeType).toBe("application/json");
@@ -98,10 +151,10 @@ describe("buildResultExport — json", () => {
   // disagreed with itself (#1381). Measured 2026-10-03 on PostgreSQL 18.6 (`bytea`)
   // and on SQL Server (`varbinary`), whose cells both reach the browser in that form.
   test("writes a bytea or varbinary cell as the same text the CSV writes for it", () => {
-    for (const dialect of ["postgres", "mssql", "mysql", "sqlite", "oracle"] as const) {
+    for (const dialect of ["postgres", "mysql", "db2"] as const) {
       const rows = [{ id: 1, payload: { type: "Buffer", data: [0xde, 0xad, 0xbe, 0xef, 0x00, 0xff] } }];
-      const json = buildResultExport("json", source({ rows, fields: ["id", "payload"], dialect }));
-      const csv = buildResultExport("csv", source({ rows, fields: ["id", "payload"], dialect }));
+      const json = exportFile("json", source({ rows, fields: ["id", "payload"], dialect }));
+      const csv = exportFile("csv", source({ rows, fields: ["id", "payload"], dialect }));
 
       expect(JSON.parse(json.content)).toEqual([{ id: 1, payload: "\\xdeadbeef00ff" }]);
       expect(csv.content).toBe("id,payload\n1,\\xdeadbeef00ff");
@@ -111,7 +164,7 @@ describe("buildResultExport — json", () => {
   test("writes a live Uint8Array the same way", () => {
     const rows = [{ payload: Uint8Array.from([0x00, 0xff]) }];
 
-    expect(JSON.parse(buildResultExport("json", source({ rows, fields: ["payload"] })).content)).toEqual([
+    expect(JSON.parse(exportFile("json", source({ rows, fields: ["payload"] })).content)).toEqual([
       { payload: "\\x00ff" },
     ]);
   });
@@ -119,13 +172,13 @@ describe("buildResultExport — json", () => {
   test("leaves a document that merely looks Buffer-shaped as JSON", () => {
     const rows = [{ doc: { type: "Buffer", data: [1, "two"] } }];
 
-    expect(JSON.parse(buildResultExport("json", source({ rows, fields: ["doc"] })).content)).toEqual(rows);
+    expect(JSON.parse(exportFile("json", source({ rows, fields: ["doc"] })).content)).toEqual(rows);
   });
 });
 
 describe("buildResultExport — sql-insert", () => {
   test("quotes every column name, so an aliased column cannot break the statement", () => {
-    const file = buildResultExport("sql-insert", source({ rows: [{ "total count": 3 }], fields: ["total count"] }));
+    const file = exportFile("sql-insert", source({ rows: [{ "total count": 3 }], fields: ["total count"] }));
 
     expect(file.content).toBe('INSERT INTO users ("total count") VALUES (3);');
     expect(file.mimeType).toBe("text/sql");
@@ -133,31 +186,31 @@ describe("buildResultExport — sql-insert", () => {
   });
 
   test("spells identifiers the way the dialect does", () => {
-    const file = buildResultExport("sql-insert", source({ dialect: "mysql" }));
+    const file = exportFile("sql-insert", source({ dialect: "mysql" }));
 
     expect(file.content).toBe("INSERT INTO users (`id`, `name`) VALUES (1, 'Ada');");
   });
 
   test("quotes a value through the dialect's own literal grammar", () => {
-    const file = buildResultExport("sql-insert", source({ rows: [{ id: 1, name: "O'Hara\\" }] }));
+    const file = exportFile("sql-insert", source({ rows: [{ id: 1, name: "O'Hara\\" }] }));
 
     expect(file.content).toContain("'O''Hara\\'");
   });
 
   test("writes an absent value as NULL", () => {
-    const file = buildResultExport("sql-insert", source({ rows: [{ id: null, name: undefined }] }));
+    const file = exportFile("sql-insert", source({ rows: [{ id: null, name: undefined }] }));
 
     expect(file.content).toBe('INSERT INTO users ("id", "name") VALUES (NULL, NULL);');
   });
 
   test("writes a column the row does not carry as NULL instead of shifting the rest", () => {
-    const file = buildResultExport("sql-insert", source({ rows: [{ name: "Ada" }] }));
+    const file = exportFile("sql-insert", source({ rows: [{ name: "Ada" }] }));
 
     expect(file.content).toBe('INSERT INTO users ("id", "name") VALUES (NULL, \'Ada\');');
   });
 
   test("writes numbers, bigints and booleans unquoted", () => {
-    const file = buildResultExport(
+    const file = exportFile(
       "sql-insert",
       source({ rows: [{ a: 1.5, b: BigInt("9007199254740993"), c: true }], fields: ["a", "b", "c"] }),
     );
@@ -169,7 +222,7 @@ describe("buildResultExport — sql-insert", () => {
   // what PostgreSQL reads back into a float column, and it is the same text the cell
   // carries when it arrived over HTTP, where the server already wrote it as a word.
   test("writes a non-finite number as its quoted word, not as NULL", () => {
-    const file = buildResultExport(
+    const file = exportFile(
       "sql-insert",
       source({ rows: [{ a: NaN, b: Infinity, c: -Infinity }], fields: ["a", "b", "c"] }),
     );
@@ -178,18 +231,13 @@ describe("buildResultExport — sql-insert", () => {
   });
 
   // Each spelling was replayed into its engine: SQLite stores a quoted 'Infinity' as
-  // TEXT and has no NaN, Oracle reads its own constants into BINARY_DOUBLE.
+  // TEXT and has no NaN. Oracle's own constants left with its move into its provider package.
   test.each([
-    ["sqlite", "VALUES (NULL, 9e999, -9e999);"],
-    ["oracle", "VALUES (BINARY_DOUBLE_NAN, BINARY_DOUBLE_INFINITY, -BINARY_DOUBLE_INFINITY);"],
     ["duckdb", "VALUES ('NaN', 'Infinity', '-Infinity');"],
-    // Databend: the spellings M08b inserted on the pinned image, read back as NaN, inf and -inf.
-    ["databend", "VALUES ('NaN'::FLOAT, 'inf'::DOUBLE, '-inf'::FLOAT);"],
     ["mysql", "VALUES (NULL, NULL, NULL);"],
-    ["mssql", "VALUES (NULL, NULL, NULL);"],
     [undefined, "VALUES (NULL, NULL, NULL);"],
   ] as const)("writes a non-finite number the way %s reads it back", (dialect, expected) => {
-    const file = buildResultExport(
+    const file = exportFile(
       "sql-insert",
       source({ rows: [{ a: NaN, b: Infinity, c: -Infinity }], fields: ["a", "b", "c"], dialect }),
     );
@@ -197,72 +245,15 @@ describe("buildResultExport — sql-insert", () => {
     expect(file.content).toContain(expected);
   });
 
-  // Over HTTP the server sends the words as strings, which are floats only where the
-  // column was declared one; a text column may hold the word itself.
-  test("writes a non-finite word as a float only in a column declared as a float", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({
-        rows: [{ f: "Infinity", d: "-Infinity", r: "NaN", t: "Infinity" }],
-        fields: ["f", "d", "r", "t"],
-        dialect: "sqlite",
-        columnTypes: { f: "REAL", d: " double precision ", r: "FLOAT", t: "TEXT" },
-      }),
-    );
-
-    expect(file.content).toContain("VALUES (9e999, -9e999, NULL, 'Infinity');");
-  });
-
-  test("leaves a word in a column whose declared type is not a string as text", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({
-        rows: [{ f: "NaN" }],
-        fields: ["f"],
-        dialect: "sqlite",
-        columnTypes: { f: 7 } as unknown as Record<string, string>,
-      }),
-    );
-
-    expect(file.content).toContain("VALUES ('NaN');");
-  });
-
   test("writes a non-finite number as JSON and CSV words too", () => {
     const rows = [{ a: NaN, b: Infinity, c: -Infinity }];
     const fields = ["a", "b", "c"];
 
-    expect(JSON.parse(buildResultExport("json", source({ rows, fields })).content)).toEqual([
+    expect(JSON.parse(exportFile("json", source({ rows, fields })).content)).toEqual([
       { a: "NaN", b: "Infinity", c: "-Infinity" },
     ]);
     // A number is never text, so `-Infinity` passes the formula guard as the number it is.
-    expect(buildResultExport("csv", source({ rows, fields })).content).toBe("a,b,c\nNaN,Infinity,-Infinity");
-  });
-
-  test("writes a ClickHouse Float's NaN and infinities as its bare words, and plain in CSV (SF-045)", () => {
-    const rows = [
-      { id: 1, f: "Infinity", n: "-Infinity", g: "NaN" },
-      { id: 2, f: "-Infinity", n: null, g: 1.5 },
-    ];
-    const fields = ["id", "f", "n", "g"];
-    const columnTypes = { id: "Int32", f: "Float64", n: "Nullable(Float64)", g: "LowCardinality(Float32)" };
-    const insert = buildResultExport(
-      "sql-insert",
-      source({ rows, fields, columnTypes, dialect: "clickhouse", tabName: "t" }),
-    );
-    expect(insert.content).toBe(
-      [
-        `INSERT INTO t ("id", "f", "n", "g") VALUES (1, inf, -inf, nan);`,
-        `INSERT INTO t ("id", "f", "n", "g") VALUES (2, -inf, NULL, 1.5);`,
-      ].join("\n"),
-    );
-    // With no declared type, a number the host built itself still gets ClickHouse's spelling.
-    const undeclared = buildResultExport(
-      "sql-insert",
-      source({ rows: [{ f: Number.NEGATIVE_INFINITY }], fields: ["f"], dialect: "clickhouse", tabName: "t" }),
-    );
-    expect(undeclared.content).toBe(`INSERT INTO t ("f") VALUES (-inf);`);
-    const csv = buildResultExport("csv", source({ rows, fields, columnTypes, dialect: "clickhouse" }));
-    expect(csv.content).toBe("id,f,n,g\n1,Infinity,-Infinity,NaN\n2,-Infinity,,1.5");
+    expect(exportFile("csv", source({ rows, fields })).content).toBe("a,b,c\nNaN,Infinity,-Infinity");
   });
 
   test("writes a -Infinity that crossed JSON as text plain in a numeric column, guarded in a text one", () => {
@@ -271,13 +262,13 @@ describe("buildResultExport — sql-insert", () => {
     const columnTypes = { f: "FLOAT", n: "numeric", d: "NUMBER(38, 2)", t: "text" };
 
     for (const csvDelimiter of [",", ";", "\t"] as const) {
-      const file = buildResultExport("csv", source({ rows, fields, columnTypes, csvDelimiter }));
+      const file = exportFile("csv", source({ rows, fields, columnTypes, csvDelimiter }));
       expect(file.content.split("\n")[1]).toBe(
         ["-Infinity", "-Infinity", "-Infinity", `"'-Infinity"`, `"'-Infinity"`].join(csvDelimiter),
       );
     }
     // Only the word itself: a formula in a numeric column is still neutralised.
-    const formula = buildResultExport(
+    const formula = exportFile(
       "csv",
       source({ rows: [{ f: "-1+1" }], fields: ["f"], columnTypes: { f: "double precision" } }),
     );
@@ -285,7 +276,7 @@ describe("buildResultExport — sql-insert", () => {
   });
 
   test("writes a date as an ISO literal rather than as a locale string", () => {
-    const file = buildResultExport(
+    const file = exportFile(
       "sql-insert",
       source({ rows: [{ at: new Date("2026-08-17T06:31:49.000Z") }], fields: ["at"] }),
     );
@@ -294,13 +285,13 @@ describe("buildResultExport — sql-insert", () => {
   });
 
   test("writes a structured value as JSON rather than as [object Object]", () => {
-    const file = buildResultExport("sql-insert", source({ rows: [{ meta: { a: 1 } }], fields: ["meta"] }));
+    const file = exportFile("sql-insert", source({ rows: [{ meta: { a: 1 } }], fields: ["meta"] }));
 
     expect(file.content).toContain(`VALUES ('{"a":1}');`);
   });
 
   test("writes one statement per row", () => {
-    const file = buildResultExport(
+    const file = exportFile(
       "sql-insert",
       source({
         rows: [
@@ -317,13 +308,13 @@ describe("buildResultExport — sql-insert", () => {
   // got something they cannot tell apart from a failed one. A comment is valid SQL
   // everywhere and says which of the two happened.
   test("says so in a SQL comment when there are no rows to write", () => {
-    const file = buildResultExport("sql-insert", source({ rows: [] }));
+    const file = exportFile("sql-insert", source({ rows: [] }));
 
     expect(file.content).toBe("-- No rows to export.");
   });
 
   test("says so when the result declares no columns at all", () => {
-    const file = buildResultExport("sql-insert", source({ rows: [{}], fields: [] }));
+    const file = exportFile("sql-insert", source({ rows: [{}], fields: [] }));
 
     expect(file.content).toBe("-- No columns to export.");
   });
@@ -331,7 +322,7 @@ describe("buildResultExport — sql-insert", () => {
 
 describe("buildResultExport — sql-ddl", () => {
   test("types each column from the first row that actually carries a value", () => {
-    const file = buildResultExport(
+    const file = exportFile(
       "sql-ddl",
       source({
         rows: [
@@ -348,26 +339,26 @@ describe("buildResultExport — sql-ddl", () => {
   });
 
   test("falls back to TEXT for a column that is null in every row", () => {
-    const file = buildResultExport("sql-ddl", source({ rows: [{ note: null }], fields: ["note"] }));
+    const file = exportFile("sql-ddl", source({ rows: [{ note: null }], fields: ["note"] }));
 
     expect(file.content).toContain('"note" TEXT');
   });
 
   test("types a bigint as an integer column", () => {
-    const file = buildResultExport("sql-ddl", source({ rows: [{ n: BigInt(10) }], fields: ["n"] }));
+    const file = exportFile("sql-ddl", source({ rows: [{ n: BigInt(10) }], fields: ["n"] }));
 
     expect(file.content).toContain('"n" BIGINT');
   });
 
   test("quotes column names for the dialect", () => {
-    const file = buildResultExport("sql-ddl", source({ dialect: "mssql" }));
+    const file = exportFile("sql-ddl", source({ dialect: "mysql" }));
 
-    expect(file.content).toContain("[id] BIGINT");
-    expect(file.content).toContain("[name] NVARCHAR(MAX)");
+    expect(file.content).toContain("`id` BIGINT");
+    expect(file.content).toContain("`name` TEXT");
   });
 
   test("uses the fallback table name when the tab name cannot be one", () => {
-    const file = buildResultExport("sql-ddl", source({ tabName: "Query 3" }));
+    const file = exportFile("sql-ddl", source({ tabName: "Query 3" }));
 
     expect(file.content).toContain(`CREATE TABLE ${FALLBACK_TABLE_NAME} (`);
   });
@@ -375,7 +366,7 @@ describe("buildResultExport — sql-ddl", () => {
 
 describe("buildResultExport — columns", () => {
   test("falls back to the rows' own keys when the result declared no fields", () => {
-    const file = buildResultExport("csv", source({ fields: [], rows: [{ a: 1 }, { b: 2 }] }));
+    const file = exportFile("csv", source({ fields: [], rows: [{ a: 1 }, { b: 2 }] }));
 
     expect(file.content).toBe("a,b\n1,\n,2");
   });
@@ -389,20 +380,10 @@ describe("buildResultExport — a DDL type the engine can actually parse", () =>
   const row = { t: "x", i: 4, n: 1.5, b: true, at: new Date("2026-08-17T00:00:00.000Z") };
   const fields = ["t", "i", "n", "b", "at"];
 
-  test("spells every inferred type the way Oracle does", () => {
-    const file = buildResultExport("sql-ddl", source({ rows: [row], fields, dialect: "oracle" }));
-
-    expect(file.content).toContain('"t" VARCHAR2(4000)');
-    expect(file.content).toContain('"i" NUMBER(19)');
-    expect(file.content).toContain('"n" BINARY_DOUBLE');
-    expect(file.content).toContain('"b" NUMBER(1)');
-    expect(file.content).toContain('"at" TIMESTAMP');
-  });
-
   test("spells text the way Db2 takes it back, and keeps the standard spellings it accepts (#786)", () => {
     // Measured on Db2 12.1.0.0: TEXT is SQL0204N "TEXT" is an undefined name, while BIGINT,
     // DOUBLE PRECISION, BOOLEAN and TIMESTAMP are whole Db2 types.
-    const file = buildResultExport("sql-ddl", source({ rows: [row], fields, dialect: "db2" }));
+    const file = exportFile("sql-ddl", source({ rows: [row], fields, dialect: "db2" }));
 
     expect(file.content).toContain('"t" CLOB');
     expect(file.content).not.toContain("TEXT");
@@ -412,25 +393,15 @@ describe("buildResultExport — a DDL type the engine can actually parse", () =>
     expect(file.content).toContain('"at" TIMESTAMP');
   });
 
-  test("spells every inferred type the way SQL Server does", () => {
-    const file = buildResultExport("sql-ddl", source({ rows: [row], fields, dialect: "mssql" }));
-
-    expect(file.content).toContain("[t] NVARCHAR(MAX)");
-    expect(file.content).toContain("[i] BIGINT");
-    expect(file.content).toContain("[n] FLOAT");
-    expect(file.content).toContain("[b] BIT");
-    expect(file.content).toContain("[at] DATETIME2");
-  });
-
   test("spells the two MySQL disagrees about the way MySQL does", () => {
-    const file = buildResultExport("sql-ddl", source({ rows: [row], fields, dialect: "mysql" }));
+    const file = exportFile("sql-ddl", source({ rows: [row], fields, dialect: "mysql" }));
 
     expect(file.content).toContain("`n` DOUBLE");
     expect(file.content).toContain("`at` DATETIME");
   });
 
   test("keeps the standard spelling for the dialects that accept it", () => {
-    const file = buildResultExport("sql-ddl", source({ rows: [row], fields, dialect: "postgres" }));
+    const file = exportFile("sql-ddl", source({ rows: [row], fields, dialect: "postgres" }));
 
     expect(file.content).toContain('"t" TEXT');
     expect(file.content).toContain('"i" BIGINT');
@@ -439,7 +410,7 @@ describe("buildResultExport — a DDL type the engine can actually parse", () =>
   });
 
   test("uses the standard spelling when no dialect is connected", () => {
-    const file = buildResultExport("sql-ddl", source({ rows: [row], fields, dialect: undefined }));
+    const file = exportFile("sql-ddl", source({ rows: [row], fields, dialect: undefined }));
 
     expect(file.content).toContain('"i" BIGINT');
   });
@@ -450,7 +421,7 @@ describe("buildResultExport — the type the engine itself declared", () => {
   // which is the only source for a computed column, and it is spelled the way the
   // engine spells it. Inferring from a sample value is the fallback, not the rule.
   test("prefers the declared type over one inferred from a value", () => {
-    const file = buildResultExport(
+    const file = exportFile(
       "sql-ddl",
       source({ rows: [{ n: 1 }], fields: ["n"], columnTypes: { n: "Nullable(Int64)" } }),
     );
@@ -459,7 +430,7 @@ describe("buildResultExport — the type the engine itself declared", () => {
   });
 
   test("infers the type for a column the declaration does not cover", () => {
-    const file = buildResultExport(
+    const file = exportFile(
       "sql-ddl",
       source({ rows: [{ a: 1, b: "x" }], fields: ["a", "b"], columnTypes: { a: "DECIMAL(10, 2)" } }),
     );
@@ -469,7 +440,7 @@ describe("buildResultExport — the type the engine itself declared", () => {
   });
 
   test("does not read a declared type off the prototype chain", () => {
-    const file = buildResultExport("sql-ddl", source({ rows: [{ constructor: "x" }], fields: ["constructor"] }));
+    const file = exportFile("sql-ddl", source({ rows: [{ constructor: "x" }], fields: ["constructor"] }));
 
     expect(file.content).toContain('"constructor" TEXT');
   });
@@ -478,7 +449,7 @@ describe("buildResultExport — the type the engine itself declared", () => {
   // output, so it is data until it has been checked. Anything that could carry
   // statement text is refused and the inferred type stands in.
   test("refuses a declared type that could carry statement text", () => {
-    const file = buildResultExport(
+    const file = exportFile(
       "sql-ddl",
       source({ rows: [{ a: "x" }], fields: ["a"], columnTypes: { a: "TEXT); DROP TABLE secrets; --" } }),
     );
@@ -487,16 +458,13 @@ describe("buildResultExport — the type the engine itself declared", () => {
   });
 
   test("refuses a declared type holding a quote it does not close", () => {
-    const file = buildResultExport(
-      "sql-ddl",
-      source({ rows: [{ a: 1 }], fields: ["a"], columnTypes: { a: 'ENUM("a)' } }),
-    );
+    const file = exportFile("sql-ddl", source({ rows: [{ a: 1 }], fields: ["a"], columnTypes: { a: 'ENUM("a)' } }));
 
     expect(file.content).toContain('"a" BIGINT');
   });
 
   test("refuses an empty declared type", () => {
-    const file = buildResultExport("sql-ddl", source({ rows: [{ a: 1 }], fields: ["a"], columnTypes: { a: "" } }));
+    const file = exportFile("sql-ddl", source({ rows: [{ a: 1 }], fields: ["a"], columnTypes: { a: "" } }));
 
     expect(file.content).toContain('"a" BIGINT');
   });
@@ -505,7 +473,7 @@ describe("buildResultExport — the type the engine itself declared", () => {
   // needs (an `integer[]` literal does not replay into TEXT as an array).
   test("keeps an array type, a quoted type argument and a negative enum value", () => {
     const ddl = (type: string) =>
-      buildResultExport("sql-ddl", source({ rows: [{ a: null }], fields: ["a"], columnTypes: { a: type } })).content;
+      exportFile("sql-ddl", source({ rows: [{ a: null }], fields: ["a"], columnTypes: { a: type } })).content;
 
     expect(ddl("integer[]")).toContain('"a" integer[]');
     expect(ddl("timestamp with time zone[]")).toContain('"a" timestamp with time zone[]');
@@ -516,7 +484,7 @@ describe("buildResultExport — the type the engine itself declared", () => {
 
   test("still refuses a quoted argument that could close early or a comment", () => {
     const ddl = (type: string) =>
-      buildResultExport("sql-ddl", source({ rows: [{ a: 1 }], fields: ["a"], columnTypes: { a: type } })).content;
+      exportFile("sql-ddl", source({ rows: [{ a: 1 }], fields: ["a"], columnTypes: { a: type } })).content;
 
     for (const type of [
       "Enum8('a\\', 1)",
@@ -546,7 +514,7 @@ describe("buildResultExport — a column name that is also a prototype member", 
   // no own entry for resolved to an inherited member — and the native `Object`
   // function reached the file as a quoted literal.
   test("writes NULL for a prototype-named column the row does not carry", () => {
-    const file = buildResultExport(
+    const file = exportFile(
       "sql-insert",
       source({ rows: [{ constructor: "own" }, { id: 2 }], fields: ["constructor"] }),
     );
@@ -557,7 +525,7 @@ describe("buildResultExport — a column name that is also a prototype member", 
   });
 
   test("leaves a prototype-named column out of the CSV cell it does not own", () => {
-    const file = buildResultExport("csv", source({ rows: [{ id: 1 }], fields: ["id", "toString"] }));
+    const file = exportFile("csv", source({ rows: [{ id: 1 }], fields: ["id", "toString"] }));
 
     expect(file.content).toBe("id,toString\n1,");
   });
@@ -565,7 +533,7 @@ describe("buildResultExport — a column name that is also a prototype member", 
 
 describe("buildResultExport — a value JSON cannot serialize", () => {
   test("writes a bigint inside a structured value rather than throwing", () => {
-    const file = buildResultExport("sql-insert", source({ rows: [{ meta: { n: BigInt(10) } }], fields: ["meta"] }));
+    const file = exportFile("sql-insert", source({ rows: [{ meta: { n: BigInt(10) } }], fields: ["meta"] }));
 
     expect(file.content).toContain(`VALUES ('{"n":"10"}')`);
   });
@@ -573,7 +541,7 @@ describe("buildResultExport — a value JSON cannot serialize", () => {
   test("writes a self-referencing value rather than throwing", () => {
     const doc: Record<string, unknown> = { name: "root" };
     doc.self = doc;
-    const file = buildResultExport("json", source({ rows: [{ doc }], fields: ["doc"] }));
+    const file = exportFile("json", source({ rows: [{ doc }], fields: ["doc"] }));
 
     expect(file.content).toContain("[Circular]");
   });
@@ -608,58 +576,40 @@ describe("buildResultExport — a binary value in a statement", () => {
   const binaryRow = (payload: unknown) => ({ rows: [{ payload }], fields: ["payload"] });
 
   test("writes a Postgres bytea literal rather than the Buffer JSON shape", () => {
-    const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect: "postgres" }));
+    const file = exportFile("sql-insert", source({ ...binaryRow(wire), dialect: "postgres" }));
 
     expect(file.content).toBe(`INSERT INTO users ("payload") VALUES ('\\x0102deadbeef'::bytea);`);
   });
 
   test("writes the standard X'…' form for the dialects whose engines take it", () => {
-    // InfluxDB 3 measured on 3.12.0: `SELECT arrow_typeof(X'00ff')` answers `Binary`.
-    for (const dialect of ["mysql", "sqlite", "trino", "druid", "influxdb3"] as const) {
-      const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect }));
+    for (const dialect of ["mysql"] as const) {
+      const file = exportFile("sql-insert", source({ ...binaryRow(wire), dialect }));
 
       expect(file.content).toContain("VALUES (X'0102deadbeef');");
     }
   });
 
   test("writes the standard X'...' form for the dialects that write no SQL of their own", () => {
-    // No statement is ever built for these to read: MongoDB, Redis and the embedded store
-    // declare `queryLanguage: "json"` and Prometheus declares `"promql"` (#1085), so the
-    // export can claim only the portable form, as `values.ts` does for their literals. Neo4j writes
-    // Cypher, which has no INSERT and no byte literal, so the same holds for it, for Milvus and Qdrant, whose
-    // console requests are JSON, for InfluxQL, which has no INSERT and no byte literal either, and for Oxia, which
-    // has no statement language for a value, and for S3, whose console words name buckets and keys and never a value.
-    for (const dialect of [
-      "mongodb",
-      "redis",
-      "libredb",
-      "prometheus",
-      "etcd",
-      "neo4j",
-      "milvus",
-      "qdrant",
-      "influxdb",
-      "oxia",
-      "s3",
-    ] as const) {
-      const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect }));
+    // No statement is ever built for these to read: the embedded store declares `queryLanguage: "json"`, so the export
+    // can claim only the portable form, as `values.ts` does for its literals.
+    for (const dialect of ["libredb"] as const) {
+      const file = exportFile("sql-insert", source({ ...binaryRow(wire), dialect }));
 
       expect(file.content).toContain("VALUES (X'0102deadbeef');");
     }
   });
 
+  // No engine Studio bundles writes the 0x… form since Apache Cassandra's move into its provider package, so a planted
+  // package engine states it.
   test("writes the 0x… form for the dialects that reject X'…'", () => {
-    for (const dialect of ["mssql", "cassandra"] as const) {
-      const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect }));
+    const { engine } = plantedSqlEngine({
+      edit: (planted) => {
+        withSqlWritingFacts(planted).export.binaryLiteral = "binaryZeroX";
+      },
+    });
+    const file = exportFile("sql-insert", source({ ...binaryRow(wire), engine }));
 
-      expect(file.content).toContain("VALUES (0x0102deadbeef);");
-    }
-  });
-
-  test("writes Oracle's HEXTORAW, the only binary form it parses", () => {
-    const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect: "oracle" }));
-
-    expect(file.content).toContain("VALUES (HEXTORAW('0102deadbeef'));");
+    expect(file.content).toContain("VALUES (0x0102deadbeef);");
   });
 
   // The trap this row exists for: DuckDB is Postgres-shaped everywhere else in this
@@ -668,7 +618,7 @@ describe("buildResultExport — a binary value in a statement", () => {
   // answers the five characters `x0102`, so the standard spelling would write TEXT into
   // a BLOB column and the file would replay wrong rather than fail.
   test("writes DuckDB's unhex, because its X'…' is a string and not six bytes", () => {
-    const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect: "duckdb" }));
+    const file = exportFile("sql-insert", source({ ...binaryRow(wire), dialect: "duckdb" }));
 
     expect(file.content).toContain("VALUES (unhex('0102deadbeef'));");
     expect(file.content).not.toContain("X'");
@@ -679,68 +629,42 @@ describe("buildResultExport — a binary value in a statement", () => {
   // not compatible with the target, while `BX'0102deadbeef'` goes into `BLOB`, `VARBINARY` and
   // `VARCHAR FOR BIT DATA` alike and reads back as `HEX(...)` = `0102DEADBEEF`.
   test("writes Db2's BX'…', because its X'…' is a character string", () => {
-    const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect: "db2" }));
+    const file = exportFile("sql-insert", source({ ...binaryRow(wire), dialect: "db2" }));
 
     expect(file.content).toContain("VALUES (BX'0102deadbeef');");
   });
 
-  // Databend reads a quoted string into BINARY through `binary_input_format`, utf-8 by default, so `X'…'` is not the
-  // spelling it was measured with: M08b inserted `unhex('00ff10')` and read back the three bytes.
-  test("writes Databend's unhex", () => {
-    const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect: "databend" }));
-
-    expect(file.content).toContain("VALUES (unhex('0102deadbeef'));");
-  });
-
-  test("writes ClickHouse's unhex", () => {
-    const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect: "clickhouse" }));
-
-    expect(file.content).toContain("VALUES (unhex('0102deadbeef'));");
-  });
-
-  test("writes the hex as a string where the dialect has no binary type at all", () => {
-    const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect: "couchbase" }));
-
-    expect(file.content).toContain("VALUES ('\\\\x0102deadbeef');");
-  });
-
   test("uses the standard form when no dialect is connected", () => {
-    const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect: undefined }));
+    const file = exportFile("sql-insert", source({ ...binaryRow(wire), dialect: undefined }));
 
     expect(file.content).toContain("VALUES (X'0102deadbeef');");
   });
 
   // A zero-length value is where the spellings stop agreeing: `X''` and `0x` are both
-  // accepted empties (measured), `HEXTORAW('')` is Oracle's NULL, and `0x` alone is a
+  // accepted empties (measured), and `0x` alone is a
   // syntax error on MySQL — which is why MySQL is in the `X'…'` group and not the `0x…` one.
   test("writes an empty value in each dialect's own accepted empty form", () => {
     const empty = { type: "Buffer", data: [] };
 
-    expect(buildResultExport("sql-insert", source({ ...binaryRow(empty), dialect: "postgres" })).content).toContain(
+    expect(exportFile("sql-insert", source({ ...binaryRow(empty), dialect: "postgres" })).content).toContain(
       `VALUES ('\\x'::bytea);`,
     );
-    expect(buildResultExport("sql-insert", source({ ...binaryRow(empty), dialect: "mysql" })).content).toContain(
+    expect(exportFile("sql-insert", source({ ...binaryRow(empty), dialect: "mysql" })).content).toContain(
       "VALUES (X'');",
     );
-    expect(buildResultExport("sql-insert", source({ ...binaryRow(empty), dialect: "mssql" })).content).toContain(
-      "VALUES (0x);",
-    );
-    expect(buildResultExport("sql-insert", source({ ...binaryRow(empty), dialect: "oracle" })).content).toContain(
-      "VALUES (HEXTORAW(''));",
-    );
     // `BX''` inserts a zero-length value into all three Db2 byte types, measured (#786).
-    expect(buildResultExport("sql-insert", source({ ...binaryRow(empty), dialect: "db2" })).content).toContain(
+    expect(exportFile("sql-insert", source({ ...binaryRow(empty), dialect: "db2" })).content).toContain(
       "VALUES (BX'');",
     );
     // `unhex('')` really inserts the zero-length blob on DuckDB: measured, the row
     // reads back with `octet_length(payload)` 0 rather than NULL.
-    expect(buildResultExport("sql-insert", source({ ...binaryRow(empty), dialect: "duckdb" })).content).toContain(
+    expect(exportFile("sql-insert", source({ ...binaryRow(empty), dialect: "duckdb" })).content).toContain(
       "VALUES (unhex(''));",
     );
   });
 
   test("writes a NULL binary cell as NULL, not as an empty literal", () => {
-    const file = buildResultExport("sql-insert", source({ ...binaryRow(null), dialect: "postgres" }));
+    const file = exportFile("sql-insert", source({ ...binaryRow(null), dialect: "postgres" }));
 
     expect(file.content).toBe('INSERT INTO users ("payload") VALUES (NULL);');
   });
@@ -748,7 +672,7 @@ describe("buildResultExport — a binary value in a statement", () => {
   // The embeddable shell hands the live object the host passed in, so the bytes reach
   // this module as a `Uint8Array` rather than as the JSON a `Buffer` serialized to.
   test("writes the same literal for a live Uint8Array as for the wire shape", () => {
-    const file = buildResultExport(
+    const file = exportFile(
       "sql-insert",
       source({ ...binaryRow(Uint8Array.from([1, 2, 222, 173, 190, 239])), dialect: "postgres" }),
     );
@@ -759,7 +683,7 @@ describe("buildResultExport — a binary value in a statement", () => {
   // A user's own document may carry a `type` field. Turning it into bytes would lose
   // it as surely as the defect this closes, so it stays JSON.
   test("leaves a document that merely looks Buffer-shaped as JSON", () => {
-    const file = buildResultExport(
+    const file = exportFile(
       "sql-insert",
       source({ ...binaryRow({ type: "Buffer", data: [1, "two"] }), dialect: "postgres" }),
     );
@@ -777,22 +701,16 @@ describe("buildResultExport — a binary column in the DDL", () => {
     const spellings: [Dialect, string][] = [
       ["postgres", '"payload" BYTEA'],
       ["mysql", "`payload` BLOB"],
-      ["sqlite", '"payload" BLOB'],
-      ["oracle", '"payload" BLOB'],
-      ["mssql", "[payload] VARBINARY(MAX)"],
-      ["clickhouse", '"payload" String'],
-      ["trino", '"payload" VARBINARY'],
-      ["cassandra", '"payload" BLOB'],
       [undefined, '"payload" BLOB'],
     ];
 
     for (const [dialect, expected] of spellings) {
-      expect(buildResultExport("sql-ddl", source({ ...binaryRow, dialect })).content).toContain(expected);
+      expect(exportFile("sql-ddl", source({ ...binaryRow, dialect })).content).toContain(expected);
     }
   });
 
   test("still prefers the type the engine declared for the column", () => {
-    const file = buildResultExport(
+    const file = exportFile(
       "sql-ddl",
       source({ ...binaryRow, dialect: "postgres", columnTypes: { payload: "bytea" } }),
     );
@@ -811,7 +729,7 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
   // `varbinary` and precision 18 scale 0 for `decimal` — a silent narrowing, which is
   // worse than a refusal.
   const ddl = (columnTypes: Record<string, string>, dialect: Dialect) =>
-    buildResultExport("sql-ddl", source({ rows: [{ c: null }], fields: ["c"], dialect, columnTypes })).content;
+    exportFile("sql-ddl", source({ rows: [{ c: null }], fields: ["c"], dialect, columnTypes })).content;
 
   test("spells MySQL's bare character and byte types as its unbounded ones", () => {
     expect(ddl({ c: "varchar" }, "mysql")).toContain("`c` TEXT");
@@ -847,42 +765,8 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
   });
 
   test("keeps a bare bit on the dialects with no measured re-spelling", () => {
-    expect(ddl({ c: "bit" }, "mssql")).toContain("[c] bit");
+    expect(ddl({ c: "bit" }, "duckdb")).toContain('"c" bit');
     expect(ddl({ c: "datetime" }, undefined)).toContain('"c" TIMESTAMP');
-  });
-
-  test("spells Oracle's bare character and byte types as its unbounded ones", () => {
-    expect(ddl({ c: "VARCHAR2" }, "oracle")).toContain('"c" VARCHAR2(4000)');
-    expect(ddl({ c: "NVARCHAR2" }, "oracle")).toContain('"c" VARCHAR2(4000)');
-    expect(ddl({ c: "CHAR" }, "oracle")).toContain('"c" VARCHAR2(4000)');
-    expect(ddl({ c: "RAW" }, "oracle")).toContain('"c" BLOB');
-  });
-
-  test("keeps the Oracle types that already stand for their whole family", () => {
-    for (const bare of ["NUMBER", "BINARY_DOUBLE", "CLOB", "NCLOB", "BLOB", "TIMESTAMP"]) {
-      expect(ddl({ c: bare }, "oracle")).toContain(`"c" ${bare}`);
-    }
-  });
-
-  test("spells SQL Server's bare character and byte types as its (max) ones", () => {
-    expect(ddl({ c: "nvarchar" }, "mssql")).toContain("[c] NVARCHAR(MAX)");
-    expect(ddl({ c: "varchar" }, "mssql")).toContain("[c] NVARCHAR(MAX)");
-    expect(ddl({ c: "char" }, "mssql")).toContain("[c] NVARCHAR(MAX)");
-    expect(ddl({ c: "varbinary" }, "mssql")).toContain("[c] VARBINARY(MAX)");
-    expect(ddl({ c: "decimal" }, "mssql")).toContain("[c] FLOAT");
-  });
-
-  // `timestamp` in T-SQL is not a moment in time: measured, `CREATE TABLE t (c
-  // timestamp)` on SQL Server 2022 CU26 creates a `rowversion`, which no INSERT may
-  // name — so the pair this export writes parses and then fails on the INSERT.
-  test("does not let a foreign `timestamp` become SQL Server's rowversion", () => {
-    expect(ddl({ c: "timestamp" }, "mssql")).toContain("[c] DATETIME2");
-  });
-
-  test("keeps the SQL Server types that already stand for their whole family", () => {
-    for (const bare of ["text", "ntext", "image", "datetime2", "datetimeoffset", "uniqueidentifier"]) {
-      expect(ddl({ c: bare }, "mssql")).toContain(`[c] ${bare}`);
-    }
   });
 
   // Postgres is the one dialect of the four whose own bare spellings are unbounded
@@ -903,8 +787,7 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
   test("leaves a declared type that already carries its parameters untouched", () => {
     expect(ddl({ c: "DECIMAL(10, 2)" }, "mysql")).toContain("`c` DECIMAL(10, 2)");
     expect(ddl({ c: "varchar(40)" }, "mysql")).toContain("`c` varchar(40)");
-    expect(ddl({ c: "VARCHAR2(4000)" }, "oracle")).toContain('"c" VARCHAR2(4000)');
-    expect(ddl({ c: "Nullable(Int64)" }, "clickhouse")).toContain('"c" Nullable(Int64)');
+    expect(ddl({ c: "VARCHAR2(4000)" }, "postgres")).toContain('"c" VARCHAR2(4000)');
   });
 
   test("matches the name whatever its case and spacing", () => {
@@ -917,7 +800,7 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
   // exporting hands this module one engine's declarations under another's dialect.
   test("re-spells a declared type the target dialect cannot parse at all", () => {
     const oracleResult = { rows: [{ s: null, d: null, n: null }], fields: ["s", "d", "n"] };
-    const file = buildResultExport(
+    const file = exportFile(
       "sql-ddl",
       source({ ...oracleResult, dialect: "postgres", columnTypes: { s: "VARCHAR2", d: "BINARY_DOUBLE", n: "NUMBER" } }),
     );
@@ -934,27 +817,32 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
       columnTypes: { amount: "numeric", at: "timestamp without time zone", title: "character varying" },
     };
 
-    expect(buildResultExport("sql-ddl", source({ ...pg, dialect: "postgres" })).content).toBe(
+    expect(exportFile("sql-ddl", source({ ...pg, dialect: "postgres" })).content).toBe(
       'CREATE TABLE users (\n  "amount" numeric,\n  "at" timestamp without time zone,\n  "title" character varying\n);',
     );
-    expect(buildResultExport("sql-ddl", source({ ...pg, dialect: "mysql" })).content).toBe(
+    expect(exportFile("sql-ddl", source({ ...pg, dialect: "mysql" })).content).toBe(
       "CREATE TABLE users (\n  `amount` DOUBLE,\n  `at` DATETIME,\n  `title` TEXT\n);",
-    );
-    expect(buildResultExport("sql-ddl", source({ ...pg, dialect: "mssql" })).content).toBe(
-      "CREATE TABLE users (\n  [amount] FLOAT,\n  [at] DATETIME2,\n  [title] NVARCHAR(MAX)\n);",
-    );
-    expect(buildResultExport("sql-ddl", source({ ...pg, dialect: "oracle" })).content).toBe(
-      'CREATE TABLE users (\n  "amount" BINARY_DOUBLE,\n  "at" TIMESTAMP,\n  "title" VARCHAR2(4000)\n);',
     );
   });
 
-  // `varchar` is one of the names SQLite and ClickHouse were measured to store
-  // unbounded (the measured rows below), so it goes through for those two; with no target
-  // dialect at all there is no engine standing behind any spelling, so the portable
-  // one is written instead.
+  // A planted engine stating that it stands behind `varchar` keeps it; a planted engine stating no bare name, and no
+  // target dialect at all, have no engine standing behind any spelling, so the portable one is written instead.
   test("keeps a bare type only where the target engine stands behind it", () => {
-    expect(ddl({ c: "varchar" }, "sqlite")).toContain('"c" varchar');
-    expect(ddl({ c: "varchar" }, "clickhouse")).toContain('"c" varchar');
+    const standing = plantedSqlEngine({
+      edit: (engine) => {
+        withSqlWritingFacts(engine).export.standsAlone = ["varchar"];
+      },
+    }).engine;
+    const plantedDdl = (engine: ClientEngine | undefined) =>
+      exportFile("sql-ddl", {
+        rows: [{ c: null }],
+        fields: ["c"],
+        tabName: "t",
+        engine,
+        columnTypes: { c: "varchar" },
+      }).content;
+    expect(plantedDdl(standing)).toContain('"c" varchar');
+    expect(plantedDdl(plantedSqlEngine().engine)).toContain('"c" TEXT');
     expect(ddl({ c: "varchar" }, undefined)).toContain('"c" TEXT');
   });
 
@@ -971,88 +859,13 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
 // the ACTIVE connection's type beside the tab's own result, so querying Oracle and
 // switching to a ClickHouse connection before exporting wrote `VARCHAR2` and
 // `BINARY_DOUBLE` into a file that replays nowhere, and with no connection at all it
-// wrote them too (measured 2026-08-24, one Oracle result under each target). The four
+// wrote them too (measured 2026-08-24, one Oracle result under each target). The
 // rows below are the remaining dialects an engine could be measured on, one `CREATE
 // TABLE probe (c <name>)` per candidate name read back out of that engine's own
 // catalog — the same method the first four rows used.
 describe("buildResultExport — the bare names the remaining reachable dialects stand behind", () => {
   const ddl = (columnTypes: Record<string, string>, dialect: Dialect) =>
-    buildResultExport("sql-ddl", source({ rows: [{ c: null }], fields: ["c"], dialect, columnTypes })).content;
-
-  // Measured through `bun:sqlite`: every candidate name parses except `set` (`near
-  // "set": syntax error`) and every one is stored verbatim in `pragma_table_info`, so
-  // a declared type survives a SQLite target as it was spelled.
-  test("keeps the names SQLite stores verbatim", () => {
-    for (const bare of ["varchar", "VARCHAR2", "CLOB", "longtext", "bytea", "NUMBER", "datetime2", "RAW"]) {
-      expect(ddl({ c: bare }, "sqlite")).toContain(`"c" ${bare}`);
-    }
-  });
-
-  // The three that do narrow, and they narrow silently — which is the SQL Server
-  // lesson. `enum`, `uniqueidentifier` and `rowid` match none of SQLite's affinity
-  // keywords, so the column gets NUMERIC affinity: measured, `INSERT INTO p (c)
-  // VALUES ('007')` into each of the three reads back as the INTEGER 7, where the
-  // same insert into a `varchar2` column reads back as the TEXT `007`.
-  test("re-spells the three SQLite names that convert a text value to a number", () => {
-    expect(ddl({ c: "enum" }, "sqlite")).toContain('"c" TEXT');
-    expect(ddl({ c: "uniqueidentifier" }, "sqlite")).toContain('"c" TEXT');
-    expect(ddl({ c: "rowid" }, "sqlite")).toContain('"c" TEXT');
-    // `set` is not in SQLite's grammar as a type name at all.
-    expect(ddl({ c: "set" }, "sqlite")).toContain('"c" TEXT');
-  });
-
-  // Measured on ClickHouse 26.7.1, read back out of `system.columns`: every character
-  // and byte alias it knows resolves to `String`, which is unbounded — and its alias
-  // set is wider than the defect report assumed, `VARCHAR2` and `CLOB` included, so those two
-  // columns of an Oracle result were never the defect there. `BINARY_DOUBLE` was.
-  test("keeps ClickHouse's own character and byte aliases", () => {
-    for (const bare of ["varchar", "VARCHAR2", "clob", "longtext", "blob", "bytea", "varbinary", "timestamp", "year"]) {
-      expect(ddl({ c: bare }, "clickhouse")).toContain(`"c" ${bare}`);
-    }
-  });
-
-  test("re-spells what ClickHouse does not know or would narrow", () => {
-    // `Unknown data type family: nvarchar2` / `: number` / `: binary_double`, each
-    // suggesting a name ClickHouse does have (`['NVARCHAR','VARCHAR2']`).
-    expect(ddl({ c: "NVARCHAR2" }, "clickhouse")).toContain('"c" TEXT');
-    expect(ddl({ c: "uniqueidentifier" }, "clickhouse")).toContain('"c" TEXT');
-    expect(ddl({ c: "BINARY_DOUBLE" }, "clickhouse")).toContain('"c" DOUBLE PRECISION');
-    expect(ddl({ c: "NUMBER" }, "clickhouse")).toContain('"c" DOUBLE PRECISION');
-    // Narrowings rather than refusals: `decimal` is stored as `Decimal(10, 0)`, which
-    // rounds every decimal the column existed for, and MySQL's `set` — a character
-    // type — is stored as `UInt64`, because ClickHouse's `SET` is something else
-    // entirely.
-    expect(ddl({ c: "decimal" }, "clickhouse")).toContain('"c" DOUBLE PRECISION');
-    expect(ddl({ c: "numeric" }, "clickhouse")).toContain('"c" DOUBLE PRECISION');
-    expect(ddl({ c: "set" }, "clickhouse")).toContain('"c" TEXT');
-  });
-
-  // The trap: Trino's own `varchar` is legal AND unbounded, so widening the
-  // rule to re-spell from the family whenever the target is unmeasured would have
-  // turned it into a `TEXT` Trino answers `Unknown type 'text'` to.
-  test("never turns Trino's own unbounded varchar into a TEXT it does not have", () => {
-    expect(ddl({ c: "varchar" }, "trino")).toContain('"c" varchar');
-    expect(ddl({ c: "varchar" }, "trino")).not.toContain("TEXT");
-  });
-
-  test("keeps the other Trino names measured to store unnarrowed", () => {
-    for (const bare of ["varbinary", "timestamp", "timestamp with time zone"]) {
-      expect(ddl({ c: bare }, "trino")).toContain(`"c" ${bare}`);
-    }
-  });
-
-  // Measured on Trino 476 through the memory connector: `text`, `clob`, `blob` and
-  // `varchar2` are all `Unknown type`, `char` is stored as `char(1)` and `decimal` as
-  // `decimal(38,0)` — the two narrowings. `VARCHAR`, not `TEXT`, is the spelling Trino
-  // takes for a text column (`stored=varchar`).
-  test("spells a name Trino does not have as Trino's own", () => {
-    expect(ddl({ c: "text" }, "trino")).toContain('"c" VARCHAR');
-    expect(ddl({ c: "VARCHAR2" }, "trino")).toContain('"c" VARCHAR');
-    expect(ddl({ c: "char" }, "trino")).toContain('"c" VARCHAR');
-    expect(ddl({ c: "CLOB" }, "trino")).toContain('"c" VARCHAR');
-    expect(ddl({ c: "blob" }, "trino")).toContain('"c" VARBINARY');
-    expect(ddl({ c: "decimal" }, "trino")).toContain('"c" DOUBLE PRECISION');
-  });
+    exportFile("sql-ddl", source({ rows: [{ c: null }], fields: ["c"], dialect, columnTypes })).content;
 
   // Measured on DuckDB v1.5.5, read back out of `duckdb_columns().data_type`. The
   // seven character spellings all resolve to an unbounded `VARCHAR`, the four byte ones
@@ -1078,38 +891,7 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
     expect(ddl({ c: "decimal" }, "duckdb")).toContain('"c" DOUBLE PRECISION');
   });
 
-  // Measured on Cassandra 5.0.9, read back out of `system_schema.columns`: exactly
-  // five of the candidate names are in CQL's grammar, and all five are unbounded —
-  // `varchar` is an alias stored as `text`, and `decimal` is arbitrary-precision.
-  test("keeps the five bare names Cassandra has", () => {
-    for (const bare of ["text", "varchar", "blob", "decimal", "timestamp"]) {
-      expect(ddl({ c: bare }, "cassandra")).toContain(`"c" ${bare}`);
-    }
-  });
-
-  // `DOUBLE PRECISION` is a SyntaxException in CQL (`no viable alternative at input
-  // 'PRECISION'`), so the standard spelling is the one thing a numeric column must NOT
-  // get here; `double` is the whole name.
-  test("spells a foreign name as CQL, whose numeric type is DOUBLE with no PRECISION", () => {
-    expect(ddl({ c: "VARCHAR2" }, "cassandra")).toContain('"c" TEXT');
-    expect(ddl({ c: "BINARY_DOUBLE" }, "cassandra")).toContain('"c" DOUBLE');
-    expect(ddl({ c: "BINARY_DOUBLE" }, "cassandra")).not.toContain("PRECISION");
-    expect(ddl({ c: "numeric" }, "cassandra")).toContain('"c" DOUBLE');
-    expect(ddl({ c: "datetime" }, "cassandra")).toContain('"c" TIMESTAMP');
-    expect(ddl({ c: "bytea" }, "cassandra")).toContain('"c" BLOB');
-  });
-
-  // A value-shaped guess reaches the same two tables, so the two rows above fix it in
-  // the same place: a Cassandra target used to get `DOUBLE PRECISION` for a decimal
-  // value and a Trino target `TEXT` for a string, neither of which parses.
-  test("spells an inferred column the same way", () => {
-    const row = (value: unknown) => ({ rows: [{ c: value }], fields: ["c"] });
-
-    expect(buildResultExport("sql-ddl", source({ ...row(4.99), dialect: "cassandra" })).content).toContain(
-      '"c" DOUBLE',
-    );
-    expect(buildResultExport("sql-ddl", source({ ...row("Ada"), dialect: "trino" })).content).toContain('"c" VARCHAR');
-  });
+  // Apache Cassandra and Trino, whose type tables the value-shaped guess reached too, moved into their provider packages.
 
   // No target dialect means the file is not addressed to any engine, so an Oracle-only
   // spelling is definitionally wrong in it: the portable standard names are written
@@ -1123,360 +905,34 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
     expect(ddl({ c: "year" }, undefined)).toContain('"c" BIGINT');
   });
 
-  // The fifteen dialects no row could be measured for: Druid takes no INSERT without the
-  // MSQ extension, the two search endpoints and Couchbase parse no CREATE TABLE (a SQL++ collection
-  // takes no columns), InfluxDB 3 parses SQL but its 3.12 planner refuses DDL and DML, and MongoDB, Redis,
-  // etcd and the embedded store declare `queryLanguage: "json"`, `prometheus` declares `"promql"`,
-  // `neo4j` declares `"cypher"`, `influxdb` declares `"influxql"`, and `milvus`, `qdrant` and `oxia` each
-  // declare `"json"` with a dialect of their own, so no SQL statement is ever built for those ten to read.
+  // The one dialect no row could be measured for: the embedded store declares `queryLanguage: "json"`, so no SQL
+  // statement is ever built for it to read.
   // A file for one of those is a file meant to run somewhere else, so it gets the same
   // portable spelling as no dialect at all rather than a guessed row.
   test("writes portable standard SQL for the dialects that parse no CREATE TABLE", () => {
     // The identifier quoting differs per dialect and is not what this is about, so the
     // assertion is on the type name alone.
-    for (const dialect of [
-      "druid",
-      "elasticsearch",
-      "opensearch",
-      "mongodb",
-      "redis",
-      "libredb",
-      "couchbase",
-      "prometheus",
-      "etcd",
-      "neo4j",
-      "milvus",
-      "qdrant",
-      "influxdb",
-      "influxdb3",
-      "oxia",
-      "s3",
-    ] as const) {
+    for (const dialect of ["libredb"] as const) {
       expect(ddl({ c: "VARCHAR2" }, dialect)).toContain(" TEXT\n");
       expect(ddl({ c: "BINARY_DOUBLE" }, dialect)).toContain(" DOUBLE PRECISION\n");
     }
   });
 });
 
-describe("buildResultExport — Cassandra DDL needs a PRIMARY KEY to run at all", () => {
-  // Measured on Cassandra 5.0.9: `CREATE TABLE probe.nopk (a text, b bigint)` is
-  // `InvalidRequest ... No PRIMARY KEY specifed for table 'probe.nopk' (exactly one
-  // required)`. A column list alone is not valid CQL, so the export must pick a key -
-  // the first column, since a result set does not know the real one - and say so
-  // loudly rather than hand back a statement that fails to parse.
-
-  test("appends a PRIMARY KEY on the first column and a warning comment above the statement", () => {
-    const file = buildResultExport(
-      "sql-ddl",
-      source({ rows: [{ id: 1, name: "Ada" }], fields: ["id", "name"], dialect: "cassandra" }),
-    );
-
-    expect(file.content).toBe(
-      "-- CQL requires exactly one PRIMARY KEY per table, and a result set carries no key of\n" +
-        "-- its own. This export chose the first column as a placeholder: confirm it is unique\n" +
-        "-- per row before running this statement.\n" +
-        'CREATE TABLE users (\n  "id" BIGINT,\n  "name" TEXT,\n  PRIMARY KEY ("id")\n);',
-    );
-  });
-
-  test("quotes the key column the same way the column list itself is quoted", () => {
-    const file = buildResultExport(
-      "sql-ddl",
-      source({ rows: [{ 'weird"col': 1, other: 2 }], fields: ['weird"col', "other"], dialect: "cassandra" }),
-    );
-
-    expect(file.content).toContain('PRIMARY KEY ("weird""col")');
-    expect(file.content).toContain('"weird""col" BIGINT');
-  });
-
-  test("does not add a PRIMARY KEY line for any other dialect", () => {
-    const file = buildResultExport("sql-ddl", source({ dialect: "postgres" }));
+describe("buildResultExport - a CREATE TABLE key only where the engine states one", () => {
+  // No engine Studio bundles states a key the result cannot supply since Apache Cassandra's move into its provider
+  // package, so the export writes none.
+  test("does not add a PRIMARY KEY line for an engine that states no key", () => {
+    const file = exportFile("sql-ddl", source({ dialect: "postgres" }));
 
     expect(file.content).not.toContain("PRIMARY KEY");
     expect(file.content).not.toContain("-- CQL requires");
   });
-
-  test("a zero-column Cassandra result still gets the plain no-columns comment, not the key note", () => {
-    const file = buildResultExport("sql-ddl", source({ rows: [], fields: [], dialect: "cassandra" }));
-
-    expect(file.content).toBe("-- No columns to export.");
-  });
-
-  test("the warning comment is closed by a trailing newline, never left open at EOF", () => {
-    const file = buildResultExport("sql-ddl", source({ dialect: "cassandra" }));
-    const lines = file.content.split("\n");
-    const lastCommentLineIndex = lines.findIndex((line) => line.startsWith("CREATE TABLE")) - 1;
-
-    // A CQL line comment runs to the next newline; one left open at EOF with no
-    // newline after it would swallow whatever followed. Every `--` line here is
-    // followed by a real newline, including the one right before the statement.
-    for (let i = 0; i <= lastCommentLineIndex; i++) {
-      expect(lines[i].startsWith("--")).toBe(true);
-    }
-    expect(file.content.endsWith(";")).toBe(true);
-  });
 });
 
-// ---------------------------------------------------------------------------
-// Oracle date/timestamp literals (D23)
-// ---------------------------------------------------------------------------
-
-describe("buildResultExport - Oracle date and timestamp literals", () => {
-  // CI runs at UTC, where a local-field literal and an ISO one are the same string and
-  // the assertions below would pass against either (a developer machine sets no TZ
-  // either way). Held at a real offset for this block so they cannot.
-  const runnerZone = process.env.TZ;
-  beforeAll(() => {
-    process.env.TZ = "Asia/Tokyo";
-  });
-  afterAll(() => {
-    if (runnerZone === undefined) delete process.env.TZ;
-    else process.env.TZ = runnerZone;
-  });
-
-  // `oracledb` builds the `Date` for a naive DATE/TIMESTAMP by reading the stored wall
-  // clock in the Node process's zone, so the literal that replays it is the one that
-  // spells those same LOCAL fields back. Under the +09:00 held above this instant is
-  // 2026-08-24 10:11:12.345 locally and 01:11:12.345 in ISO, so the two spellings cannot
-  // be confused for each other.
-  const naive = new Date("2026-08-24T01:11:12.345Z");
-  const instant = new Date("2026-08-24T17:11:12.345Z");
-
-  const oracle = (columnTypes?: Record<string, string>, value: unknown = naive) =>
-    buildResultExport("sql-insert", source({ rows: [{ at: value }], fields: ["at"], dialect: "oracle", columnTypes }))
-      .content;
-
-  test("writes a TIMESTAMP column as TO_TIMESTAMP of its local fields, milliseconds kept", () => {
-    expect(oracle({ at: "TIMESTAMP" })).toContain(
-      `VALUES (TO_TIMESTAMP('2026-08-24 10:11:12.345', 'YYYY-MM-DD HH24:MI:SS.FF3'));`,
-    );
-  });
-
-  test("writes a DATE column as TO_DATE, which is the type that carries no fraction", () => {
-    expect(oracle({ at: "DATE" })).toContain(`VALUES (TO_DATE('2026-08-24 10:11:12', 'YYYY-MM-DD HH24:MI:SS'));`);
-  });
-
-  test("writes a zoned column as the UTC instant through FROM_TZ, not as a fabricated offset", () => {
-    const expected = `VALUES (FROM_TZ(TO_TIMESTAMP('2026-08-24 17:11:12.345', 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC'));`;
-    expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, instant)).toContain(expected);
-    expect(oracle({ at: "timestamp with local time zone" }, instant)).toContain(expected);
-  });
-
-  test("falls back to the timestamp form when the result declared no type for the column", () => {
-    expect(oracle(undefined)).toContain(
-      `VALUES (TO_TIMESTAMP('2026-08-24 10:11:12.345', 'YYYY-MM-DD HH24:MI:SS.FF3'));`,
-    );
-    expect(oracle({ other: "DATE" })).toContain(
-      `VALUES (TO_TIMESTAMP('2026-08-24 10:11:12.345', 'YYYY-MM-DD HH24:MI:SS.FF3'));`,
-    );
-  });
-
-  test("pads every field, so a single-digit month and a sub-100 millisecond still parse", () => {
-    expect(oracle({ at: "TIMESTAMP" }, new Date("2026-01-01T18:04:05.006Z"))).toContain(
-      `VALUES (TO_TIMESTAMP('2026-01-02 03:04:05.006', 'YYYY-MM-DD HH24:MI:SS.FF3'));`,
-    );
-  });
-
-  test("reads no declared type off the prototype for a column named after one", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({ rows: [{ constructor: naive }], fields: ["constructor"], dialect: "oracle", columnTypes: {} }),
-    );
-
-    expect(file.content).toContain(`VALUES (TO_TIMESTAMP('2026-08-24 10:11:12.345', 'YYYY-MM-DD HH24:MI:SS.FF3'));`);
-  });
-
-  test("leaves every other dialect on the ISO literal", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({ rows: [{ at: instant }], fields: ["at"], dialect: "postgres", columnTypes: { at: "DATE" } }),
-    );
-    expect(file.content).toContain(`VALUES ('2026-08-24T17:11:12.345Z');`);
-  });
-
-  // The provider reads a DATE and a TIMESTAMP as the engine's wall clock (#1131), and that
-  // text is what reaches the export, over HTTP and in-process alike. Quoted as it is, it is
-  // read through the session's NLS_DATE_FORMAT (`DD-MON-RR` by default) and refused, so a
-  // column DECLARED one of the two gets the conversion function that parses that text.
-  // No getter is read on this path, which is why the +09:00 held above moves nothing.
-  describe("the provider's DATE and TIMESTAMP text (#1131)", () => {
-    test("writes a DATE's text as TO_DATE of that same text", () => {
-      expect(oracle({ at: "DATE" }, "2026-09-01 00:00:00")).toContain(
-        `VALUES (TO_DATE('2026-09-01 00:00:00', 'YYYY-MM-DD HH24:MI:SS'));`,
-      );
-    });
-
-    test("writes a TIMESTAMP's text as TO_TIMESTAMP, with FF only when there is a fraction", () => {
-      expect(oracle({ at: "TIMESTAMP" }, "2026-09-01 10:30:00")).toContain(
-        `VALUES (TO_TIMESTAMP('2026-09-01 10:30:00', 'YYYY-MM-DD HH24:MI:SS'));`,
-      );
-      expect(oracle({ at: "TIMESTAMP" }, "2026-09-01 10:30:00.345")).toContain(
-        `VALUES (TO_TIMESTAMP('2026-09-01 10:30:00.345', 'YYYY-MM-DD HH24:MI:SS.FF'));`,
-      );
-    });
-
-    // `ALL_TAB_COLUMNS.DATA_TYPE` spells a timestamp column with its precision; a host
-    // declaring from the catalog would hand that spelling over.
-    test("still reads a TIMESTAMP declared with its precision as one", () => {
-      expect(oracle({ at: "timestamp(6)" }, "2026-09-01 10:30:00.5")).toContain(
-        `VALUES (TO_TIMESTAMP('2026-09-01 10:30:00.5', 'YYYY-MM-DD HH24:MI:SS.FF'));`,
-      );
-    });
-
-    test("writes a BC year through the signed year mask", () => {
-      expect(oracle({ at: "DATE" }, "-0044-03-15 00:00:00")).toContain(
-        `VALUES (TO_DATE('-0044-03-15 00:00:00', 'SYYYY-MM-DD HH24:MI:SS'));`,
-      );
-    });
-
-    // The declaration is what makes the text a date. A VARCHAR2 holding the same
-    // characters is text, and converting it would store the NLS rendering of a
-    // timestamp in its place; a zoned column never receives this text from the provider.
-    test("leaves the same text quoted in a column not declared DATE or TIMESTAMP", () => {
-      const text = "2026-09-01 10:30:00";
-      expect(oracle({ at: "VARCHAR2" }, text)).toContain(`VALUES ('2026-09-01 10:30:00');`);
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, text)).toContain(`VALUES ('2026-09-01 10:30:00');`);
-      expect(oracle(undefined, text)).toContain(`VALUES ('2026-09-01 10:30:00');`);
-    });
-
-    test("leaves text that is not the provider's form quoted", () => {
-      expect(oracle({ at: "DATE" }, "01-SEP-26")).toContain(`VALUES ('01-SEP-26');`);
-      // A DATE has no fraction, so a fraction is not a DATE's text.
-      expect(oracle({ at: "DATE" }, "2026-09-01 10:30:00.5")).toContain(`VALUES ('2026-09-01 10:30:00.5');`);
-    });
-
-    // The text goes into TO_DATE / TO_TIMESTAMP unquoted, so the match has to cover the
-    // whole cell: a valid wall clock with anything before or after it is ordinary text.
-    test("leaves a wall clock with text before or after it quoted and escaped", () => {
-      expect(oracle({ at: "DATE" }, "2026-09-01 10:30:00'); DROP TABLE x; --")).toContain(
-        `VALUES ('2026-09-01 10:30:00''); DROP TABLE x; --');`,
-      );
-      expect(oracle({ at: "TIMESTAMP" }, "x'); DROP TABLE x; -- 2026-09-01 10:30:00")).toContain(
-        `VALUES ('x''); DROP TABLE x; -- 2026-09-01 10:30:00');`,
-      );
-    });
-  });
-
-  // A zoned column still reaches the export as the driver's `Date` in-process, but over
-  // HTTP the row has been through JSON, so the same cell arrives as the text
-  // `Date#toISOString` wrote. Quoted, Oracle refuses it on replay with ORA-01843 (#1224).
-  describe("a BC year (#1498)", () => {
-    // The sign goes before the zeros and the mask takes it as SYYYY, as the provider's own text does.
-    const bcZoned = (iso: string) => new Date(iso);
-
-    test("writes a zoned BC instant with its sign and SYYYY", () => {
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, bcZoned("-000044-03-15T10:30:00.000Z"))).toContain(
-        `VALUES (FROM_TZ(TO_TIMESTAMP('-0044-03-15 10:30:00.000', 'SYYYY-MM-DD HH24:MI:SS.FF3'), 'UTC'));`,
-      );
-      expect(oracle({ at: "TIMESTAMP WITH LOCAL TIME ZONE" }, bcZoned("-000001-12-31T23:00:00.000Z"))).toContain(
-        `VALUES (FROM_TZ(TO_TIMESTAMP('-0001-12-31 23:00:00.000', 'SYYYY-MM-DD HH24:MI:SS.FF3'), 'UTC'));`,
-      );
-    });
-
-    test("writes a naive BC Date from its local fields, as TO_TIMESTAMP and as TO_DATE", () => {
-      const local = new Date(2026, 2, 15, 10, 30, 0, 5);
-      local.setFullYear(-44);
-      expect(oracle({ at: "TIMESTAMP" }, local)).toContain(
-        `VALUES (TO_TIMESTAMP('-0044-03-15 10:30:00.005', 'SYYYY-MM-DD HH24:MI:SS.FF3'));`,
-      );
-      expect(oracle({ at: "DATE" }, local)).toContain(
-        `VALUES (TO_DATE('-0044-03-15 10:30:00', 'SYYYY-MM-DD HH24:MI:SS'));`,
-      );
-      expect(oracle(undefined, local)).toContain(`'SYYYY-MM-DD HH24:MI:SS.FF3'`);
-    });
-
-    test("a four-digit year keeps YYYY and no sign, and a year before 1000 is only padded", () => {
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, bcZoned("0099-01-02T03:04:05.006Z"))).toContain(
-        `VALUES (FROM_TZ(TO_TIMESTAMP('0099-01-02 03:04:05.006', 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC'));`,
-      );
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, bcZoned("9999-12-31T23:59:59.999Z"))).toContain(
-        `'9999-12-31 23:59:59.999', 'YYYY-MM-DD HH24:MI:SS.FF3'`,
-      );
-    });
-  });
-  describe("a zoned timestamp's ISO text, as it arrives over HTTP (#1224)", () => {
-    const fromTz = `VALUES (FROM_TZ(TO_TIMESTAMP('2026-08-24 17:11:12.345', 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC'));`;
-
-    test("writes the text as the same FROM_TZ literal the Date of that instant gets", () => {
-      for (const declared of [
-        "TIMESTAMP WITH TIME ZONE",
-        "TIMESTAMP WITH LOCAL TIME ZONE",
-        "timestamp(6) with time zone",
-        "TIMESTAMP(9) WITH LOCAL TIME ZONE",
-      ]) {
-        const overHttp = oracle({ at: declared }, instant.toISOString());
-        expect(overHttp).toContain(fromTz);
-        expect(overHttp).toBe(oracle({ at: declared }, instant));
-      }
-    });
-
-    test("pads the fields of an early year the way the Date path does", () => {
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, "0099-01-02T03:04:05.006Z")).toContain(
-        `VALUES (FROM_TZ(TO_TIMESTAMP('0099-01-02 03:04:05.006', 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC'));`,
-      );
-    });
-
-    // The declaration is what makes the text an instant, as it is for #1131's text.
-    test("leaves the same text quoted in a column not declared a zoned timestamp", () => {
-      const text = instant.toISOString();
-      for (const columnTypes of [{ at: "TIMESTAMP" }, { at: "TIMESTAMP(6)" }, { at: "DATE" }, { at: "VARCHAR2" }]) {
-        expect(oracle(columnTypes, text)).toContain(`VALUES ('2026-08-24T17:11:12.345Z');`);
-      }
-      expect(oracle(undefined, text)).toContain(`VALUES ('2026-08-24T17:11:12.345Z');`);
-      // Ending in `TIME ZONE`, or in the whole zoned name, is not being a zoned timestamp: the
-      // Date path's fallback reads both as zoned, but only the declared type takes this path.
-      expect(oracle({ at: "VARCHAR2 TIME ZONE" }, text)).toContain(`VALUES ('2026-08-24T17:11:12.345Z');`);
-      expect(oracle({ at: "VARCHAR2 TIMESTAMP WITH TIME ZONE" }, text)).toContain(
-        `VALUES ('2026-08-24T17:11:12.345Z');`,
-      );
-    });
-
-    // Only the exact form `Date#toISOString` writes is an instant the driver handed over.
-    test("leaves zoned text that is not exactly the ISO form quoted", () => {
-      for (const text of [
-        "2026-08-24T17:11:12.345+00:00",
-        "2026-08-24T17:11:12Z",
-        "2026-08-24T17:11:12.345678Z",
-        "2026-08-24 17:11:12.345Z",
-        "2026-08-24T17:11:12.345z",
-        "2026-08-24 10:11:12.345 -07:00",
-      ]) {
-        expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, text)).toContain(`VALUES ('${text}');`);
-      }
-    });
-
-    // The form fits, but no `Date` writes it: there is no 30 February, and `24:00` is the
-    // next day's `00:00` to `toISOString`.
-    test("leaves text in the ISO form that is not a real instant quoted", () => {
-      for (const text of ["2026-02-30T00:00:00.000Z", "2026-09-01T24:00:00.000Z", "2026-13-01T00:00:00.000Z"]) {
-        expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, text)).toContain(`VALUES ('${text}');`);
-      }
-    });
-
-    // `toISOString` writes a year outside 0000-9999 with a sign and six digits. Oracle has
-    // no year after 9999, and a BC instant does not replay through the Date path either,
-    // so both stay quoted rather than taking a literal the Date path does not write.
-    test("leaves a six-digit signed year quoted", () => {
-      for (const text of ["-000044-03-15T10:30:00.000Z", "+012026-09-01T07:30:00.000Z"]) {
-        expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, text)).toContain(`VALUES ('${text}');`);
-      }
-    });
-
-    // The literal is built from the parsed instant, and the match has to cover the whole
-    // cell: a valid ISO instant with anything before or after it is ordinary text.
-    test("leaves an ISO instant with text before or after it quoted and escaped", () => {
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, "2026-08-24T17:11:12.345Z'); DROP TABLE x; --")).toContain(
-        `VALUES ('2026-08-24T17:11:12.345Z''); DROP TABLE x; --');`,
-      );
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, "x'); DROP TABLE x; -- 2026-08-24T17:11:12.345Z")).toContain(
-        `VALUES ('x''); DROP TABLE x; -- 2026-08-24T17:11:12.345Z');`,
-      );
-      expect(oracle({ at: "TIMESTAMP WITH TIME ZONE" }, "2026-08-24T17:11:12.345Z\n")).toContain(
-        `VALUES ('2026-08-24T17:11:12.345Z\n');`,
-      );
-    });
-  });
-});
+// Oracle's date and timestamp literals (D23: TO_DATE, TO_TIMESTAMP and FROM_TZ) are its provider package's own typed
+// literal, which Studio's server calls (packages/provider-oracle/tests/unit/typed-literals.test.ts holds each form); no
+// engine Studio bundles states column writers.
 
 describe("buildResultExport: a cell whose literal depends on its declared type (#1386)", () => {
   // Each row below is the shape the value has after the trip through JSON that every
@@ -1484,68 +940,14 @@ describe("buildResultExport: a cell whose literal depends on its declared type (
   // `columnTypes`. The literal is the one replayed into the engine's own copy of the table
   // on 2026-10-04.
   const insert = (dialect: Dialect, row: Record<string, unknown>, columnTypes: Record<string, string>) =>
-    buildResultExport("sql-insert", source({ rows: [row], fields: Object.keys(row), dialect, columnTypes })).content;
+    exportFile("sql-insert", source({ rows: [row], fields: Object.keys(row), dialect, columnTypes })).content;
 
-  test("writes a Postgres array as an array literal, not as JSON", () => {
-    expect(insert("postgres", { a: [1, 2, 3] }, { a: "integer[]" })).toContain(`VALUES ('{"1","2","3"}');`);
-    expect(insert("postgres", { a: [] }, { a: "integer[]" })).toContain(`VALUES ('{}');`);
-    expect(
-      insert(
-        "postgres",
-        {
-          a: [
-            [1, 2],
-            [3, null],
-          ],
-        },
-        { a: "integer[]" },
-      ),
-    ).toContain(`VALUES ('{{"1","2"},{"3",NULL}}');`);
-  });
-
-  test("escapes a Postgres text element that holds a quote, a comma, a brace or the word NULL", () => {
-    const content = insert(
-      "postgres",
-      { a: ["q'x", "a,b", "{b}", "NULL", null, 'say "hi"', "back\\slash"] },
-      { a: "text[]" },
-    );
-
-    expect(content).toContain(`VALUES ('{"q''x","a,b","{b}","NULL",NULL,"say \\"hi\\"","back\\\\slash"}');`);
-  });
-
-  test("writes each element of a json or jsonb array as one document, arrays included", () => {
-    expect(insert("postgres", { a: [{ a: 1 }, [1, 2]] }, { a: "jsonb[]" })).toContain(
-      `VALUES ('{"{\\"a\\":1}","[1,2]"}');`,
-    );
-  });
+  // PostgreSQL's typed literals (arrays, intervals, geometric types) are its provider package's own writer, which
+  // Studio's server calls (packages/provider-postgres/tests/unit/typed-literals.test.ts holds each form).
 
   test("leaves an array in a jsonb column as the JSON document it is", () => {
     expect(insert("postgres", { a: [1, 2] }, { a: "jsonb" })).toContain(`VALUES ('[1,2]');`);
     expect(insert("postgres", { a: [1, 2] }, {})).toContain(`VALUES ('[1,2]');`);
-  });
-
-  test("writes a Postgres interval as interval text", () => {
-    expect(insert("postgres", { a: { days: 1, hours: 2 } }, { a: "interval" })).toContain(`VALUES ('1 days 2 hours');`);
-    expect(
-      insert("postgres", { a: { years: -1, months: -2, days: 3, seconds: -1, milliseconds: -500 } }, { a: "interval" }),
-    ).toContain(`VALUES ('-1 years -2 months 3 days -1 seconds -500 milliseconds');`);
-    expect(insert("postgres", { a: {} }, { a: "interval" })).toContain(`VALUES ('0 seconds');`);
-  });
-
-  test("writes a Postgres point and circle in their input syntax", () => {
-    expect(insert("postgres", { a: { x: 1, y: 2 } }, { a: "point" })).toContain(`VALUES ('(1,2)');`);
-    expect(insert("postgres", { a: { x: 1, y: 2, radius: 3 } }, { a: "circle" })).toContain(`VALUES ('<(1,2),3>');`);
-  });
-
-  test("writes the elements of an interval, point or bytea array in their own text forms", () => {
-    expect(insert("postgres", { a: [{ days: 1 }, {}] }, { a: "interval[]" })).toContain(
-      `VALUES ('{"1 days","0 seconds"}');`,
-    );
-    expect(insert("postgres", { a: [{ x: 1, y: 2 }] }, { a: "point[]" })).toContain(`VALUES ('{"(1,2)"}');`);
-    expect(insert("postgres", { a: [{ type: "Buffer", data: [1, 255] }] }, { a: "bytea[]" })).toContain(
-      `VALUES ('{"\\\\x01ff"}');`,
-    );
-    expect(insert("postgres", { a: [true, false] }, { a: "boolean[]" })).toContain(`VALUES ('{"true","false"}');`);
   });
 
   // The MySQL date writer is left out until the provider reads the server's own date text
@@ -1556,122 +958,25 @@ describe("buildResultExport: a cell whose literal depends on its declared type (
     );
   });
 
-  test("writes a SQL Server BIT as 1 and 0, since T-SQL has no true or false", () => {
-    expect(insert("mssql", { a: true, b: false }, { a: "bit", b: "bit" })).toContain("VALUES (1, 0);");
-  });
-
-  // Measured on SQL Server 2022 CU27: under a dmy language (british, Deutsch, Français)
-  // `'2026-10-04 12:34:56.123'` replays into a DATETIME as April 10th, and the `T` form as
-  // October 4th under every language (#1452). DATETIME2 reads either form the same.
-  test("writes a SQL Server DATETIME and SMALLDATETIME in the form every DATEFORMAT reads the same", () => {
-    expect(
-      insert(
-        "mssql",
-        { dt: "2026-10-04 12:34:56.123", sdt: "2026-10-04 12:35:00", dt2: "2026-10-04 12:34:56.123" },
-        { dt: "datetime", sdt: "smalldatetime", dt2: "datetime2" },
-      ),
-    ).toContain("VALUES (N'2026-10-04T12:34:56.123', N'2026-10-04T12:35:00', N'2026-10-04 12:34:56.123');");
-  });
-
   test("still writes true and false where the dialect reads them", () => {
     expect(insert("postgres", { a: true }, { a: "boolean" })).toContain("VALUES (true);");
   });
 
-  test("writes a ClickHouse Array, Map and Tuple as ClickHouse literals", () => {
-    expect(insert("clickhouse", { a: [1, 2, 3] }, { a: "Array(Int32)" })).toContain("VALUES ([1, 2, 3]);");
-    expect(insert("clickhouse", { a: { k: 1, "it's": 2 } }, { a: "Map(String, Int32)" })).toContain(
-      "VALUES (map('k', 1, 'it''s', 2));",
-    );
-    expect(insert("clickhouse", { a: {} }, { a: "Map(String, Int32)" })).toContain("VALUES (map());");
-    expect(insert("clickhouse", { a: [1, "x"] }, { a: "Tuple(Int32, String)" })).toContain("VALUES (tuple(1, 'x'));");
-    expect(insert("clickhouse", { a: { b: ["p"], a: 7 } }, { a: "Tuple(a Int32, b Array(String))" })).toContain(
-      "VALUES (tuple(7, ['p']));",
-    );
-    expect(insert("clickhouse", { a: [[1, null], []] }, { a: "Array(Array(Nullable(Int32)))" })).toContain(
-      "VALUES ([[1, NULL], []]);",
-    );
-  });
-
-  test("writes a quoted 64-bit integer inside a ClickHouse container bare", () => {
-    expect(insert("clickhouse", { a: ["18446744073709551615"] }, { a: "Array(UInt64)" })).toContain(
-      "VALUES ([18446744073709551615]);",
-    );
-    expect(insert("clickhouse", { a: { "1": "2.5" } }, { a: "Map(UInt8, Decimal(9, 2))" })).toContain(
-      "VALUES (map(1, 2.5));",
-    );
-  });
-
-  test("leaves a dialect with no typed form, and a scalar ClickHouse column, to the generic writer", () => {
-    expect(insert("sqlite", { a: [1, 2] }, { a: "integer[]" })).toContain(`VALUES ('[1,2]');`);
-    expect(insert("clickhouse", { a: "18446744073709551615" }, { a: "UInt64" })).toContain(
-      "VALUES ('18446744073709551615');",
-    );
+  test("leaves a dialect with no typed form to the generic writer", () => {
+    expect(insert("mysql", { a: [1, 2] }, { a: "integer[]" })).toContain(`VALUES ('[1,2]');`);
   });
 });
 
-describe("buildResultExport: Trino, DuckDB and Cassandra literals (#1386)", () => {
+describe("buildResultExport: DuckDB literals (#1386)", () => {
   // Each value is the shape the provider hands over after the trip through JSON, and each
   // literal replayed into the engine's own copy of the table on 2026-10-04.
   const insert = (dialect: Dialect, row: Record<string, unknown>, columnTypes: Record<string, string>) =>
-    buildResultExport("sql-insert", source({ rows: [row], fields: Object.keys(row), dialect, columnTypes })).content;
+    exportFile("sql-insert", source({ rows: [row], fields: Object.keys(row), dialect, columnTypes })).content;
 
-  test("writes each Trino type by its own literal, since INSERT coerces no varchar into it", () => {
-    const content = insert(
-      "trino",
-      {
-        b: "9007199254740993",
-        dec: "1.5",
-        r: 0.1,
-        d: "2024-02-29",
-        t: "13:14:15.123",
-        ts: "2024-12-31 23:59:59.999",
-        tz: "2024-12-31 23:59:59.999 Europe/Istanbul",
-        j: '{"s":"it\'s"}',
-        u: "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
-        ip: "10.0.0.1",
-        vb: "AQL/",
-        v: "x",
-      },
-      {
-        b: "bigint",
-        dec: "decimal(20, 4)",
-        r: "real",
-        d: "date",
-        t: "time",
-        ts: "timestamp(3)",
-        tz: "timestamp with time zone",
-        j: "json",
-        u: "uuid",
-        ip: "ipaddress",
-        vb: "varbinary",
-        v: "varchar",
-      },
-    );
-
-    expect(content).toContain(
-      "VALUES (9007199254740993, DECIMAL '1.5', REAL '0.1', DATE '2024-02-29', TIME '13:14:15.123', " +
-        "TIMESTAMP '2024-12-31 23:59:59.999', TIMESTAMP '2024-12-31 23:59:59.999 Europe/Istanbul', " +
-        `JSON '{"s":"it''s"}', UUID 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', IPADDRESS '10.0.0.1', X'0102ff', 'x');`,
-    );
-  });
-
-  test("writes a Trino array, map and row, nested and empty", () => {
-    expect(insert("trino", { a: [[1, null], []] }, { a: "array(array(integer))" })).toContain(
-      "VALUES (ARRAY[ARRAY[1, NULL], ARRAY[]]);",
-    );
-    expect(
-      insert("trino", { a: { p: [1.5, ["q"]] } }, { a: "map(varchar, row(x double, y array(varchar)))" }),
-    ).toContain("VALUES (MAP(ARRAY['p'], ARRAY[ROW(1.5, ARRAY['q'])]));");
-    expect(insert("trino", { a: {} }, { a: "map(varchar, integer)" })).toContain("VALUES (MAP());");
-    expect(insert("trino", { a: { k: { s: 1 } } }, { a: "map(varchar, json)" })).toContain(
-      `VALUES (MAP(ARRAY['k'], ARRAY[JSON '{"s":1}']));`,
-    );
-  });
-
-  test("writes a DuckDB INTERVAL, MAP, STRUCT and list as DuckDB literals", () => {
-    expect(insert("duckdb", { a: { months: 14, days: 3, micros: "14706000001" } }, { a: "INTERVAL" })).toContain(
-      "VALUES (INTERVAL '14 months 3 days 14706000001 microseconds');",
-    );
+  // An INTERVAL cell is written `INTERVAL '... months ... days ... microseconds'` by DuckDB's provider package's own
+  // typed literal, which Studio's server asks before the composite forms
+  // (packages/provider-duckdb/tests/unit/typed-literals.test.ts).
+  test("writes a DuckDB MAP, STRUCT and list as DuckDB literals", () => {
     expect(
       insert(
         "duckdb",
@@ -1698,74 +1003,8 @@ describe("buildResultExport: Trino, DuckDB and Cassandra literals (#1386)", () =
     );
   });
 
-  test("writes CQL collections, tuples, UDTs, wide numbers, uuids and durations unquoted", () => {
-    const content = insert(
-      "cassandra",
-      {
-        li: [1, 2],
-        st: ["a", "it's"],
-        mp: { "1": ["x"] },
-        tup: [7, "x"],
-        addr: { street: "Main", zip: 1 },
-        b: "9007199254740993",
-        vi: "-1",
-        u: "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
-        du: "1mo2d3h",
-        nl: [[1], []],
-      },
-      {
-        li: "list<int>",
-        st: "set<varchar>",
-        mp: "map<int, frozen<set<varchar>>>",
-        tup: "tuple<int, varchar>",
-        addr: "address",
-        b: "bigint",
-        vi: "varint",
-        u: "uuid",
-        du: "duration",
-        nl: "list<list<int>>",
-      },
-    );
-
-    expect(content).toContain(
-      `VALUES ([1, 2], {'a', 'it''s'}, {1: {'x'}}, (7, 'x'), {"street": 'Main', "zip": 1}, 9007199254740993, -1, ` +
-        "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11, 1mo2d3h, [[1], []]);",
-    );
-  });
-
-  test("freezes a collection nested in a CQL collection in the DDL", () => {
-    const ddl = buildResultExport(
-      "sql-ddl",
-      source({
-        rows: [{ a: null, b: null, c: null, d: null }],
-        fields: ["a", "b", "c", "d"],
-        dialect: "cassandra",
-        columnTypes: {
-          a: "list<list<int>>",
-          b: "map<int, set<varchar>>",
-          c: "list<address>",
-          d: "list<frozen<list<int>>>",
-        },
-      }),
-    ).content;
-
-    expect(ddl).toContain('"a" list<frozen<list<int>>>');
-    expect(ddl).toContain('"b" map<int, frozen<set<varchar>>>');
-    expect(ddl).toContain('"c" list<frozen<address>>');
-    expect(ddl).toContain('"d" list<frozen<list<int>>>');
-  });
-
-  test("still completes a bare CQL name the frozen rewrite leaves alone", () => {
-    const ddl = buildResultExport(
-      "sql-ddl",
-      source({ rows: [{ a: null }], fields: ["a"], dialect: "cassandra", columnTypes: { a: "character varying" } }),
-    ).content;
-
-    expect(ddl).toContain('"a" TEXT');
-  });
-
   test("keeps a DuckDB STRUCT, fixed array and nested list type in the DDL", () => {
-    const ddl = buildResultExport(
+    const ddl = exportFile(
       "sql-ddl",
       source({
         rows: [{ a: null, b: null, c: null }],
@@ -1782,46 +1021,57 @@ describe("buildResultExport: Trino, DuckDB and Cassandra literals (#1386)", () =
 });
 
 describe("buildResultExport: a row with a cell the dialect has no literal for (#1386)", () => {
+  // No legacy writer refuses a cell of its own since Apache Cassandra's move into its provider package, so a cell that
+  // raises the refusal itself, read here by the DuckDB writer, stands for one (backlog PP393).
+  const refusing = (what: string): number[] => {
+    const cell = [7];
+    Object.defineProperty(cell, 0, {
+      get() {
+        throw new UnwritableValue(what);
+      },
+    });
+    return cell;
+  };
+
   test("skips that row with a comment naming the column, and writes the others", () => {
-    const content = buildResultExport(
+    const content = exportFile(
       "sql-insert",
       source({
-        rows: [{ t: [7, "x"] }, { t: [7] }, { t: [8, "y"] }],
+        rows: [{ t: [7] }, { t: refusing("a list that is not a list") }, { t: [8] }],
         fields: ["t"],
-        dialect: "cassandra",
-        columnTypes: { t: "tuple<int, varchar>" },
+        dialect: "duckdb",
+        columnTypes: { t: "INTEGER[]" },
       }),
     ).content;
 
     expect(content).toBe(
       [
-        `INSERT INTO users ("t") VALUES ((7, 'x'));`,
-        `-- Row 2 skipped: column "t" holds a tuple that does not have its declared length, which cassandra has no literal for.`,
-        `INSERT INTO users ("t") VALUES ((8, 'y'));`,
+        `INSERT INTO users ("t") VALUES ([7]);`,
+        `-- Row 2 skipped: column "t" holds a list that is not a list, which duckdb has no literal for.`,
+        `INSERT INTO users ("t") VALUES ([8]);`,
       ].join("\n"),
     );
   });
 
   test("cannot let a column name end the comment", () => {
-    const content = buildResultExport(
+    const content = exportFile(
       "sql-insert",
       source({
-        rows: [{ "a\nDROP TABLE x; --\u2028": "not a list" }],
+        rows: [{ "a\nDROP TABLE x; --\u2028": refusing("a value") }],
         fields: ["a\nDROP TABLE x; --\u2028"],
-        dialect: "trino",
-        columnTypes: { "a\nDROP TABLE x; --\u2028": "array(integer)" },
+        dialect: "duckdb",
+        columnTypes: { "a\nDROP TABLE x; --\u2028": "INTEGER[]" },
       }),
     ).content;
 
     expect(content.split("\n")).toHaveLength(1);
     expect(content).toBe(
-      '-- Row 1 skipped: column "a\\nDROP TABLE x; --?" holds an array that is not a list, which trino has no literal for.',
+      '-- Row 1 skipped: column "a\\nDROP TABLE x; --?" holds a value, which duckdb has no literal for.',
     );
   });
 
-  // The comment cleans what a refusal names on its own, whatever writer raised it. No writer but Databend's names
-  // engine text today, and that one cleans the type first, so a cell that raises the refusal itself, read here by the
-  // Trino writer, stands for the next writer that does.
+  // The comment cleans what a refusal names on its own, whatever writer raised it. No bundled writer names engine text
+  // today, so a cell that raises the refusal itself, read here by the DuckDB writer, stands for the next writer that does.
   test("cannot let what any writer's refusal names end the comment", () => {
     const cell = [7];
     Object.defineProperty(cell, 0, {
@@ -1829,40 +1079,42 @@ describe("buildResultExport: a row with a cell the dialect has no literal for (#
         throw new UnwritableValue("an element\nSELECT 2 AS injected; -- ");
       },
     });
-    const content = buildResultExport(
+    const content = exportFile(
       "sql-insert",
-      source({ rows: [{ a: cell }], fields: ["a"], dialect: "trino", columnTypes: { a: "array(integer)" } }),
+      source({ rows: [{ a: cell }], fields: ["a"], dialect: "duckdb", columnTypes: { a: "INTEGER[]" } }),
     ).content;
 
     expect(content.split("\n")).toHaveLength(1);
     expect(content).toBe(
-      '-- Row 1 skipped: column "a" holds an element?SELECT 2 AS injected; --?, which trino has no literal for.',
+      '-- Row 1 skipped: column "a" holds an element?SELECT 2 AS injected; --?, which duckdb has no literal for.',
     );
   });
 
-  // A Databend type is the server's own text, kept verbatim in `columnTypes`, so a hostile or impersonated endpoint
-  // chooses it, and the comment names a type that has no literal by that text.
-  const plantedType = (end: string) =>
-    buildResultExport(
+  // A writer that names a declared type names the server's own text, kept verbatim in `columnTypes`, so a hostile or
+  // impersonated endpoint chooses it; a cell that raises the refusal itself, read by the DuckDB writer, plants that text.
+  const plantedType = (end: string) => {
+    const cell = [7];
+    Object.defineProperty(cell, 0, {
+      get() {
+        throw new UnwritableValue(`a value of type Mystery${end}SELECT 2 AS injected;${end}--`);
+      },
+    });
+    return exportFile(
       "sql-insert",
-      source({
-        rows: [{ c: "x" }],
-        fields: ["c"],
-        dialect: "databend",
-        columnTypes: { c: `Mystery${end}SELECT 2 AS injected;${end}--` },
-      }),
+      source({ rows: [{ c: cell }], fields: ["c"], dialect: "duckdb", columnTypes: { c: "INTEGER[]" } }),
     ).content;
+  };
 
   test("cannot let a declared type end the comment", () => {
     const content = plantedType("\n");
 
     expect(content.split("\n")).toHaveLength(1);
     expect(content).toBe(
-      '-- Row 1 skipped: column "c" holds a value of type Mystery?SELECT 2 AS injected;?--, which databend has no literal for.',
+      '-- Row 1 skipped: column "c" holds a value of type Mystery?SELECT 2 AS injected;?--, which duckdb has no literal for.',
     );
   });
 
-  // Databend's own lexer ends a `--` comment at a form feed too (`--[^\n\f]*`), and other replaying clients at the rest.
+  // One engine's lexer ends a `--` comment at a form feed too (`--[^\n\f]*`), and other replaying clients at the rest.
   test.each<[string, string]>([
     ["a carriage return", "\r"],
     ["a carriage return and a line feed", "\r\n"],
@@ -1881,7 +1133,7 @@ describe("buildResultExport: a row with a cell the dialect has no literal for (#
 
 describe("buildResultExport: the table the producing query read (#1386)", () => {
   test("names the one table a SELECT reads, ahead of the tab's title", () => {
-    const content = buildResultExport(
+    const content = exportFile(
       "sql-insert",
       source({ tabName: "Query 1", query: "SELECT * FROM public.orders WHERE id > 1" }),
     ).content;
@@ -1891,7 +1143,7 @@ describe("buildResultExport: the table the producing query read (#1386)", () => 
 
   test("falls back to the tab's title for a join, a quoted name or no query", () => {
     const name = (query: string | undefined) =>
-      buildResultExport("sql-insert", source({ tabName: "users", query })).content.split(" (")[0];
+      exportFile("sql-insert", source({ tabName: "users", query })).content.split(" (")[0];
 
     expect(name("SELECT * FROM a JOIN b ON a.id = b.id")).toBe("INSERT INTO users");
     expect(name('SELECT * FROM "Order Items"')).toBe("INSERT INTO users");
@@ -1929,14 +1181,14 @@ describe("resultExportFileName", () => {
 
 describe("buildResultExport — markdown and html", () => {
   test("writes a Markdown table with the shared mime type and extension", () => {
-    const file = buildResultExport("markdown", source());
+    const file = exportFile("markdown", source());
     expect(file.content).toBe("| id | name |\n| --- | --- |\n| 1 | Ada |");
     expect(file.mimeType).toBe("text/markdown;charset=utf-8");
     expect(file.extension).toBe("md");
   });
 
   test("writes an HTML table with the shared mime type and extension", () => {
-    const file = buildResultExport("html", source());
+    const file = exportFile("html", source());
     expect(file.content).toContain("<tr><th>id</th><th>name</th></tr>");
     expect(file.content).toContain("<tr><td>1</td><td>Ada</td></tr>");
     expect(file.mimeType).toBe("text/html;charset=utf-8");
@@ -1944,317 +1196,15 @@ describe("buildResultExport — markdown and html", () => {
   });
 
   test("ignores the dialect for the two text formats, which name no engine", () => {
-    const markdown = buildResultExport("markdown", source({ dialect: "oracle" }));
-    const html = buildResultExport("html", source({ dialect: "mssql" }));
+    const markdown = exportFile("markdown", source({ dialect: "db2" }));
+    const html = exportFile("html", source({ dialect: "mysql" }));
     expect(markdown.content).toBe("| id | name |\n| --- | --- |\n| 1 | Ada |");
     expect(html.content).toContain("<tr><td>1</td><td>Ada</td></tr>");
   });
 
   test("returns text content, never a binary blob", () => {
-    expect(typeof buildResultExport("markdown", source()).content).toBe("string");
-    expect(typeof buildResultExport("html", source()).content).toBe("string");
-  });
-});
-
-// The four rulings design 7.2 asks of Databend (X01), each from the spellings M08a created and M08c read back on the
-// pinned image. The quote character is the identifier module's, so it is stripped before comparing.
-describe("buildResultExport: Databend's type rulings (X01)", () => {
-  const ddl = (columnTypes: Record<string, string> | undefined, rows: Record<string, unknown>[] = [{ c: null }]) =>
-    buildResultExport(
-      "sql-ddl",
-      source({ rows, fields: Object.keys(rows[0]), dialect: "databend", columnTypes }),
-    ).content.replace(/[`"]/g, "");
-
-  test("DIALECT_TYPES: an inferred column is spelled VARCHAR, DOUBLE and BINARY, the names M08a created", () => {
-    const content = ddl(undefined, [
-      { t: "x", n: 1.5, b: new Uint8Array([1]), i: 7, f: true, d: new Date("2026-10-07T00:00:00Z") },
-    ]);
-    expect(content).toContain("t VARCHAR");
-    expect(content).toContain("n DOUBLE,");
-    expect(content).toContain("b BINARY");
-    expect(content).toContain("i BIGINT");
-    expect(content).toContain("f BOOLEAN");
-    expect(content).toContain("d TIMESTAMP");
-  });
-
-  test("STANDS_ALONE: VARCHAR, TIMESTAMP and BINARY are kept, and a name Databend was not measured with is re-spelled", () => {
-    expect(ddl({ c: "varchar" })).toContain("c varchar");
-    expect(ddl({ c: "Timestamp" })).toContain("c Timestamp");
-    expect(ddl({ c: "Binary" })).toContain("c Binary");
-    expect(ddl({ c: "text" })).toContain("c VARCHAR");
-    expect(ddl({ c: "bytea" })).toContain("c BINARY");
-    expect(ddl({ c: "decimal" })).toContain("c DOUBLE");
-  });
-
-  test("DIALECT_BARE_SPELLING: no row, so a bare datetime is TIMESTAMP and never MySQL's datetime(6)", () => {
-    // Databend's Timestamp keeps microseconds without a precision, so no bare name it reports narrows the value.
-    expect(ddl({ c: "datetime" })).toContain("c TIMESTAMP");
-    expect(ddl({ c: "String" })).toContain("c String");
-  });
-
-  test("DECLARED_TYPE_REWRITE: no row, so a declared composite is written as Databend spelled it", () => {
-    expect(ddl({ c: "Nullable(Array(Int32 NULL))" })).toContain("c Nullable(Array(Int32 NULL))");
-    expect(ddl({ c: "Map(String, Int32)" })).toContain("c Map(String, Int32)");
-  });
-
-  test("a declared Binary cell replays as bytes, and a Binary cell that is not hex skips its row with the #1386 comment", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({
-        rows: [{ b: "616263" }, { b: "<bitmap binary>" }],
-        fields: ["b"],
-        dialect: "databend",
-        columnTypes: { b: "Nullable(Binary)" },
-      }),
-    );
-    expect(file.content).toContain("VALUES (unhex('616263'));");
-    expect(file.content).toContain('-- Row 2 skipped: column "b" holds a Binary that is not hex');
-  });
-
-  test("a declared Bitmap row is skipped with the #1386 comment", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({ rows: [{ b: "<bitmap binary>" }], fields: ["b"], dialect: "databend", columnTypes: { b: "Bitmap" } }),
-    );
-    expect(file.content).toContain('-- Row 1 skipped: column "b" holds a value of type Bitmap');
-  });
-});
-
-/**
- * Snowflake's INSERT is `INSERT ... SELECT`, since `INSERT ... VALUES` refuses `PARSE_JSON`, and its temporal cells go
- * through `TO_DATE`, `TO_TIME` and `TO_TIMESTAMP_*` with an explicit mask, so no account input format moves them.
- * Every form here is provisional until a replay on an account confirms it.
- */
-describe("buildResultExport: Snowflake's rows and types", () => {
-  const columnTypes = {
-    v: "VARIANT",
-    o: "OBJECT",
-    a: "ARRAY",
-    vec: "VECTOR(FLOAT, 2)",
-    d: "DATE",
-    tm: "TIME(9)",
-    ntz: "TIMESTAMP_NTZ(3)",
-    tz: "TIMESTAMP_TZ(9)",
-    b: "BINARY",
-    n: "NUMBER(10,2)",
-  };
-  const row = {
-    v: '{"a":1}',
-    o: '{"k":"v"}',
-    a: "[1,2]",
-    vec: "[1.5,2]",
-    d: "2026-10-12",
-    tm: "13:45:30.123456789",
-    ntz: "2026-10-12 13:45:30.123",
-    tz: "2026-10-12 13:45:30.123456789+01:00",
-    b: Buffer.from([0x01, 0xab]),
-    n: "12.50",
-  };
-
-  test("writes INSERT ... SELECT with PARSE_JSON, the VECTOR cast and masked temporal casts, byte for byte", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({ rows: [row], fields: Object.keys(row), tabName: "t", dialect: "snowflake", columnTypes }),
-    );
-    expect(file.content).toBe(
-      'INSERT INTO t ("v", "o", "a", "vec", "d", "tm", "ntz", "tz", "b", "n") SELECT ' +
-        "PARSE_JSON('{\"a\":1}'), PARSE_JSON('{\"k\":\"v\"}'), PARSE_JSON('[1,2]'), " +
-        "PARSE_JSON('[1.5,2]')::VECTOR(FLOAT, 2), TO_DATE('2026-10-12', 'YYYY-MM-DD'), " +
-        "TO_TIME('13:45:30.123456789', 'HH24:MI:SS.FF9'), " +
-        "TO_TIMESTAMP_NTZ('2026-10-12 13:45:30.123', 'YYYY-MM-DD HH24:MI:SS.FF3'), " +
-        "TO_TIMESTAMP_TZ('2026-10-12 13:45:30.123456789+01:00', 'YYYY-MM-DD HH24:MI:SS.FF9TZH:TZM'), " +
-        "X'01ab', 12.50;",
-    );
-  });
-
-  test("a year outside 1 to 9999 is written, never skipped (SF-008)", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({
-        rows: [{ d: "-0002-06-01" }, { d: "10000-01-01" }],
-        fields: ["d"],
-        tabName: "t",
-        dialect: "snowflake",
-        columnTypes: { d: "DATE" },
-      }),
-    );
-    expect(file.content).toBe(
-      `INSERT INTO t ("d") SELECT DATEADD(DAY, -146097, TO_DATE('0398-06-01', 'YYYY-MM-DD'));\n` +
-        `INSERT INTO t ("d") SELECT TO_DATE('10000-01-01', 'YYYY-MM-DD');`,
-    );
-  });
-
-  test("a VECTOR column, as the SQL API reports it, is cast to the dimension its value spells", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({
-        rows: [{ vec: "[1.500000,2.000000,-3.000000]" }],
-        fields: ["vec"],
-        tabName: "t",
-        dialect: "snowflake",
-        columnTypes: { vec: "VECTOR" },
-      }),
-    );
-    expect(file.content).toBe(
-      `INSERT INTO t ("vec") SELECT PARSE_JSON('[1.500000,2.000000,-3.000000]')::VECTOR(FLOAT, 3);`,
-    );
-  });
-
-  test("NaN and the infinities in a FLOAT column are Snowflake's own literals, never NULL", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({
-        rows: [{ f: "Infinity" }, { f: "-Infinity" }, { f: "NaN" }, { f: Number.NEGATIVE_INFINITY }],
-        fields: ["f"],
-        tabName: "t",
-        dialect: "snowflake",
-        columnTypes: { f: "FLOAT" },
-      }),
-    );
-    expect(file.content).toBe(
-      [
-        `INSERT INTO t ("f") SELECT 'inf'::FLOAT;`,
-        `INSERT INTO t ("f") SELECT '-inf'::FLOAT;`,
-        `INSERT INTO t ("f") SELECT 'NaN'::FLOAT;`,
-        `INSERT INTO t ("f") SELECT '-inf'::FLOAT;`,
-      ].join("\n"),
-    );
-  });
-
-  test("a row with no typed cell is still INSERT ... SELECT", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({ rows: [{ id: 1, name: "it's" }], fields: ["id", "name"], tabName: "t", dialect: "snowflake" }),
-    );
-    expect(file.content).toBe(`INSERT INTO t ("id", "name") SELECT 1, 'it''s';`);
-  });
-
-  test("a temporal cell not in the decoder's form skips its row with the #1386 comment", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({ rows: [{ d: "12/10/2026" }], fields: ["d"], dialect: "snowflake", columnTypes: { d: "DATE" } }),
-    );
-    expect(file.content).toContain('-- Row 1 skipped: column "d" holds a DATE that is not in the form');
-  });
-
-  test("the DDL declares a VECTOR by its first value, and GEOGRAPHY, GEOMETRY and VARCHAR as reported (SF-033)", () => {
-    const ddl = buildResultExport(
-      "sql-ddl",
-      source({
-        rows: [
-          { vf: null, vi: "[1,2,3]", g: "POINT(1 2)", gm: "POINT(1 2)", c: "ab" },
-          { vf: "[1.5,2,3]", vi: "[4,5,6]", g: null, gm: null, c: null },
-        ],
-        fields: ["vf", "vi", "g", "gm", "c"],
-        tabName: "t",
-        dialect: "snowflake",
-        columnTypes: { vf: "VECTOR", vi: "vector", g: "GEOGRAPHY", gm: "GEOMETRY", c: "VARCHAR(5)" },
-      }),
-    ).content;
-    expect(ddl).toBe(
-      'CREATE TABLE t (\n  "vf" VECTOR(FLOAT, 3),\n  "vi" VECTOR(INT, 3),\n  "g" GEOGRAPHY,\n  "gm" GEOMETRY,\n  "c" VARCHAR(5)\n);',
-    );
-    const insert = buildResultExport(
-      "sql-insert",
-      source({
-        rows: [{ g: "POINT(1 2)" }],
-        fields: ["g"],
-        tabName: "t",
-        dialect: "snowflake",
-        columnTypes: { g: "GEOGRAPHY" },
-      }),
-    ).content;
-    // Snowflake casts the quoted text to GEOGRAPHY on insert (replayed 2026-10-14), so the cell stays text.
-    expect(insert).toBe(`INSERT INTO t ("g") SELECT 'POINT(1 2)';`);
-  });
-
-  test("a VECTOR column with no readable value is declared ARRAY, which holds its NULLs", () => {
-    const declare = (rows: Record<string, unknown>[]) =>
-      buildResultExport(
-        "sql-ddl",
-        source({ rows, fields: ["v"], tabName: "t", dialect: "snowflake", columnTypes: { v: "VECTOR" } }),
-      ).content;
-    expect(declare([{ v: null }])).toContain('"v" ARRAY');
-    expect(declare([{ v: "not a vector" }])).toContain('"v" ARRAY');
-    expect(declare([{ v: [1, 2.5] }])).toContain('"v" VECTOR(FLOAT, 2)');
-    // Only Snowflake reads its VECTOR this way; another dialect keeps the declared spelling.
-    expect(
-      buildResultExport(
-        "sql-ddl",
-        source({ rows: [{ v: null }], fields: ["v"], tabName: "t", dialect: "duckdb", columnTypes: { v: "VECTOR" } }),
-      ).content,
-    ).toContain('"v" VECTOR');
-  });
-
-  test("the DDL offers FLOAT for a float column and BINARY, never BLOB, for bytes", () => {
-    const ddl = buildResultExport(
-      "sql-ddl",
-      source({ rows: [{ f: 1.5, b: new Uint8Array([1]) }], fields: ["f", "b"], dialect: "snowflake" }),
-    ).content;
-    expect(ddl).toContain('"f" FLOAT');
-    expect(ddl).toContain('"b" BINARY');
-    expect(ddl).not.toContain("BLOB");
-    const declared = buildResultExport(
-      "sql-ddl",
-      source({ rows: [{ b: null }], fields: ["b"], dialect: "snowflake", columnTypes: { b: "BINARY" } }),
-    ).content;
-    expect(declared).toContain('"b" BINARY');
-  });
-});
-
-describe("buildResultExport: Apache Spark", () => {
-  test("DIALECT_TYPES: an inferred column is spelled STRING, DOUBLE and BINARY, which Spark has", () => {
-    const content = buildResultExport(
-      "sql-ddl",
-      source({ rows: [{ t: "x", n: 1.5, b: new Uint8Array([1]) }], fields: ["t", "n", "b"], dialect: "spark" }),
-    ).content;
-    expect(content).toContain("`t` STRING");
-    expect(content).toContain("`n` DOUBLE");
-    expect(content).toContain("`b` BINARY");
-    expect(content).not.toContain("TEXT");
-    expect(content).not.toContain("BLOB");
-    expect(content).not.toContain("DOUBLE PRECISION");
-  });
-
-  test("an INSERT writes Spark's typed literals, its escapes, X'..' bytes and the non-finite casts", () => {
-    const row = {
-      d: "2026-10-12",
-      s: "it's \\",
-      b: Buffer.from([0x01, 0xab]),
-      f: Number.NaN,
-      g: Number.POSITIVE_INFINITY,
-    };
-    const content = buildResultExport(
-      "sql-insert",
-      source({
-        rows: [row],
-        fields: Object.keys(row),
-        tabName: "t",
-        dialect: "spark",
-        columnTypes: { d: "date", s: "string", b: "binary", f: "double", g: "double" },
-      }),
-    ).content;
-    expect(content).toContain("DATE '2026-10-12'");
-    expect(content).toContain("'it\\'s \\\\'");
-    expect(content).toContain("X'01ab'");
-    expect(content).toContain("CAST('NaN' AS DOUBLE)");
-    expect(content).toContain("CAST('Infinity' AS DOUBLE)");
-  });
-
-  test("a geospatial cell is refused as unwritable, not written in a form Spark refuses", () => {
-    const row = { id: 1, g: "SRID=4326;POINT (1 2)" };
-    const content = buildResultExport(
-      "sql-insert",
-      source({
-        rows: [row],
-        fields: ["id", "g"],
-        tabName: "t",
-        dialect: "spark",
-        columnTypes: { id: "int", g: "geometry(4326)" },
-      }),
-    ).content;
-    expect(content).not.toContain("POINT (1 2)'");
-    expect(content).toContain('-- Row 1 skipped: column "g" holds a geometry(4326) value');
+    expect(typeof exportFile("markdown", source()).content).toBe("string");
+    expect(typeof exportFile("html", source()).content).toBe("string");
   });
 });
 
@@ -2265,7 +1215,8 @@ describe("buildResultExport: an engine's SQL writing from its catalog entry (#26
     const edits = none
       ? {
           [id]: (engine: object) => {
-            (engine as Record<string, unknown>).sqlWriting = null;
+            delete (engine as Record<string, unknown>).sqlWriting;
+            delete (engine as Record<string, unknown>).migrationDdl;
           },
         }
       : {};
@@ -2275,7 +1226,7 @@ describe("buildResultExport: an engine's SQL writing from its catalog entry (#26
   };
   const row = { rows: [{ id: 1, name: "it's" }], fields: ["id", "name"] };
   const content = (format: ResultExportFormat, over: Partial<ResultExportSource> & { dialect?: Dialect }) =>
-    buildResultExport(format, source({ ...row, ...over })).content;
+    exportFile(format, source({ ...row, ...over })).content;
 
   test("a provider package engine's results export writes every format from its entry's SQL writing", () => {
     const engine = plantedEngine();
@@ -2285,19 +1236,71 @@ describe("buildResultExport: an engine's SQL writing from its catalog entry (#26
     expect(content("sql-insert", { engine })).toBe(`INSERT INTO users ("id", "name") VALUES (1, 'it''s');`);
     expect(content("sql-ddl", { engine })).toBe(`CREATE TABLE users (\n  "id" BIGINT,\n  "name" TEXT\n);`);
     const cells = { rows: [{ b: Uint8Array.from([0xde, 0xad]), f: Number.NaN }], fields: ["b", "f"], engine };
-    expect(buildResultExport("sql-insert", source(cells)).content).toBe(
+    expect(exportFile("sql-insert", source(cells)).content).toBe(
       `INSERT INTO users ("b", "f") VALUES (X'dead', NULL);`,
     );
   });
 
-  test("a package engine's SQL export names its table from the tab, never from a grammar Studio does not hold", () => {
-    const engine = plantedEngine();
+  /** A planted package engine whose export writes NaN and the infinities as literals marked at run time. */
+  const nonFiniteEngine = () => {
+    const id = plantedEngineId();
+    const mark = randomUUID().replaceAll("-", "").slice(0, 12);
+    const literals = { NaN: `nan_${mark}`, Infinity: `inf_${mark}`, "-Infinity": `ninf_${mark}` };
+    const edit = (engine: object) => {
+      withSqlWritingFacts(engine).export.nonFinite = literals;
+    };
+    const engine = plantedClientCatalog([id], [], { [id]: edit }).client.engines.find(
+      (candidate) => candidate.id === id,
+    );
+    if (engine === undefined) throw new Error(`the planted catalog serves no ${id}`);
+    return { engine, literals };
+  };
+
+  // Over HTTP the server sends the words as strings, which are floats only where the
+  // column was declared one; a text column may hold the word itself.
+  test("writes a non-finite word as a float only in a column declared as a float", () => {
+    const { engine, literals } = nonFiniteEngine();
+    const file = exportFile(
+      "sql-insert",
+      source({
+        rows: [{ f: "Infinity", d: "-Infinity", r: "NaN", t: "Infinity" }],
+        fields: ["f", "d", "r", "t"],
+        engine,
+        columnTypes: { f: "REAL", d: " double precision ", r: "FLOAT", t: "TEXT" },
+      }),
+    );
+
+    expect(file.content).toContain(
+      `VALUES (${literals.Infinity}, ${literals["-Infinity"]}, ${literals.NaN}, 'Infinity');`,
+    );
+  });
+
+  test("leaves a word in a column whose declared type is not a string as text", () => {
+    const { engine } = nonFiniteEngine();
+    const file = exportFile(
+      "sql-insert",
+      source({
+        rows: [{ f: "NaN" }],
+        fields: ["f"],
+        engine,
+        columnTypes: { f: 7 } as unknown as Record<string, string>,
+      }),
+    );
+
+    expect(file.content).toContain("VALUES ('NaN');");
+  });
+
+  test("a package engine's SQL export names its table from its statement where its entry serves its grammar, and from the tab where it serves none", () => {
+    const reviewed = plantedSqlEngine().engine;
+    const unreviewed = plantedSqlEngine({ reviewed: false }).engine;
+    expect([reviewed.sqlText === null, unreviewed.sqlText]).toEqual([false, null]);
     const query = "SELECT id FROM orders";
     const table = (over: Partial<ResultExportSource> & { dialect?: Dialect }) =>
-      buildResultExport("sql-insert", source({ ...row, query, ...over })).content.split(" (")[0];
+      exportFile("sql-insert", source({ ...row, query, ...over })).content.split(" (")[0];
     expect(table({ tabName: "audit", dialect: "postgres" })).toBe("INSERT INTO orders");
-    expect(table({ tabName: "audit", engine })).toBe("INSERT INTO audit");
-    expect(table({ tabName: "Query 1", engine })).toBe(`INSERT INTO ${FALLBACK_TABLE_NAME}`);
+    expect(table({ tabName: "audit", engine: reviewed })).toBe("INSERT INTO orders");
+    expect(table({ tabName: "audit", engine: unreviewed })).toBe("INSERT INTO audit");
+    expect(table({ tabName: "Query 1", engine: unreviewed })).toBe(`INSERT INTO ${FALLBACK_TABLE_NAME}`);
     expect(table({ tabName: "audit", dialect: undefined })).toBe("INSERT INTO orders");
   });
 
@@ -2316,7 +1319,7 @@ describe("buildResultExport: an engine's SQL writing from its catalog entry (#26
       for (const over of [{ rows: [{ id: 1, name: marker }] }, { rows: [], fields: [] }]) {
         let raised: unknown;
         try {
-          buildResultExport(format, source({ ...row, ...over, engine }));
+          exportFile(format, source({ ...row, ...over, engine }));
         } catch (error) {
           raised = error;
         }
@@ -2328,5 +1331,90 @@ describe("buildResultExport: an engine's SQL writing from its catalog entry (#26
         ]);
       }
     }
+  });
+});
+
+describe("a CREATE TABLE export's key", () => {
+  test("Apache Cassandra's CREATE TABLE export keys its first column as a placeholder, under the note saying so", () => {
+    // The golden's ddl lines at a3e79b594 (tests/unit/db/sql-writing/golden/cassandra.txt): CQL refuses a CREATE TABLE
+    // with no PRIMARY KEY, so the legacy writer keyed the first column and said why above the statement.
+    const file = exportFile(
+      "sql-ddl",
+      source({ dialect: "cassandra", rows: [{ id: 1, name: "Ada" }], columnTypes: { id: "int", name: "text" } }),
+    );
+    expect(file.content).toBe(
+      "-- CQL requires exactly one PRIMARY KEY per table, and a result set carries no key of\n" +
+        "-- its own. This export chose the first column as a placeholder: confirm it is unique\n" +
+        "-- per row before running this statement.\n" +
+        'CREATE TABLE users (\n  "id" int,\n  "name" text,\n  PRIMARY KEY ("id")\n);',
+    );
+  });
+});
+
+describe("buildSqlExport: an export fact an engine states, and its none", () => {
+  /** The SQL writing facts `directory`'s package declares for `id`, in the form its manifest states them. */
+  const declared = (directory: string, id: string) =>
+    committedPackageEngineDeclaration(directory, id).sqlWriting as unknown as SqlWritingFacts;
+  /** The text `format` exports of `rows` under `columnTypes`, written by the row composed from `entry`. */
+  const exported = (
+    format: "sql-insert" | "sql-ddl",
+    entry: SqlWritingEntry,
+    rows: readonly Record<string, unknown>[],
+    columnTypes: Record<string, string>,
+    own: Parameters<typeof composeSqlWriting>[2] = {},
+  ) =>
+    buildSqlExport(
+      format,
+      { rows, fields: Object.keys(columnTypes), tabName: "t", engine: undefined, columnTypes },
+      composeSqlWriting("probe", entry, own),
+    ).content;
+
+  test("a declared type the engine states stands alone is declared as it is, and one where it states none is re-spelled from its family", () => {
+    // Both readings of `export.standsAlone` on MySQL's writing: stated, a bare text and year name declare themselves;
+    // at its none, an empty list, Studio re-spells each from its family, which the engine accepts as another type.
+    const mysql = declared("provider-mysql", "mysql");
+    const rows = [{ t: "x", y: 2026 }];
+    const columnTypes = { t: "mediumtext", y: "year" };
+    expect(exported("sql-ddl", mysql, rows, columnTypes)).toBe("CREATE TABLE t (\n  `t` mediumtext,\n  `y` year\n);");
+    expect(exported("sql-ddl", { ...mysql, export: { ...mysql.export, standsAlone: [] } }, rows, columnTypes)).toBe(
+      "CREATE TABLE t (\n  `t` TEXT,\n  `y` BIGINT\n);",
+    );
+  });
+
+  test("a bare type name the engine states a spelling for is declared in that spelling, and one where it states none is declared bare", () => {
+    // Both readings of `export.bareSpelling` on MySQL's writing: stated, a bare `datetime` and `bit` are declared at the
+    // width the driver hands back; at its none, an empty list, `datetime` is re-spelled from its family and `bit` kept,
+    // each a bare name the engine narrows below the value its driver hands back.
+    const mysql = declared("provider-mysql", "mysql");
+    const rows = [{ d: "2026-12-07 10:00:00.123456", b: 1 }];
+    const columnTypes = { d: "datetime", b: "bit" };
+    expect(exported("sql-ddl", mysql, rows, columnTypes)).toBe(
+      "CREATE TABLE t (\n  `d` datetime(6),\n  `b` bit(64)\n);",
+    );
+    expect(exported("sql-ddl", { ...mysql, export: { ...mysql.export, bareSpelling: [] } }, rows, columnTypes)).toBe(
+      "CREATE TABLE t (\n  `d` DATETIME,\n  `b` bit\n);",
+    );
+  });
+
+  test("a cell the engine's typed literal writes is written by it, and one where it states none is written by the generic writer", () => {
+    // Both readings of `export.typedLiteral` on the record LibreDB stated before it took Studio's standard SQL writing
+    // by name (the SQL writing facts fixture), the function the package names handed as Studio's server hands it:
+    // named, the cell of its declared type is written as the engine reads that type; at its none, null, the generic
+    // writer quotes it as text.
+    const libredb = sqlWritingFacts();
+    const marker = randomUUID();
+    const rows = [{ tag: marker }];
+    const columnTypes = { tag: "TAG" };
+    const acmeTyped = (value: unknown, type: string | undefined) => (type === "TAG" ? `TAG '${String(value)}'` : null);
+    expect(
+      exported(
+        "sql-insert",
+        { ...libredb, export: { ...libredb.export, typedLiteral: "acmeTyped" } },
+        rows,
+        columnTypes,
+        { typedLiteral: acmeTyped } as Parameters<typeof composeSqlWriting>[2],
+      ),
+    ).toBe(`INSERT INTO t ("tag") VALUES (TAG '${marker}');`);
+    expect(exported("sql-insert", libredb, rows, columnTypes)).toBe(`INSERT INTO t ("tag") VALUES ('${marker}');`);
   });
 });

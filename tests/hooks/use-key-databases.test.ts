@@ -19,16 +19,19 @@ import type { DatabaseConnection } from "@/lib/types";
  * which answer is allowed to land.
  */
 
+/** A type no engine owns: KeyBrowser, use-key-scan and use-key-databases never read the connection's type. */
+const KEY_STORE_TYPE: string = "acmekeys";
+
 const CONNECTION: DatabaseConnection = {
-  id: "redis-1",
-  name: "Local Redis",
-  type: "redis",
+  id: "keys-1",
+  name: "Local key store",
+  type: KEY_STORE_TYPE,
   host: "127.0.0.1",
   port: 6380,
   createdAt: new Date(0),
 };
 
-const OTHER: DatabaseConnection = { ...CONNECTION, id: "redis-2" };
+const OTHER: DatabaseConnection = { ...CONNECTION, id: "keys-2" };
 
 /** The engine's own word for the level, which is what the panel labels the choice with. */
 const LEVEL: ContainerLevelSpec = { id: "schema", label: "Database", labelPlural: "Databases" };

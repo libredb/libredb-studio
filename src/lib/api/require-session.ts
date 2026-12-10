@@ -34,7 +34,7 @@ const AI_DISABLED_MESSAGE = "AI assistance is switched off on this server";
 export async function guardRoute(opts: {
   /** "POST /api/ai/explain" - recorded verbatim in the audit trail. */
   route: string;
-  bucket: "ai" | "query";
+  bucket: "ai" | "query" | "import" | "paste";
   request: Request;
 }): Promise<GuardResult> {
   const ip = clientAddress(opts.request);

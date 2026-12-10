@@ -1,8 +1,8 @@
 /**
  * Studio's review of each policy, MCP, connection and agent mode claim is read only by Studio's grant reader,
- * `src/lib/db/claim-grants.ts` (docs/providers/CONTRACT.md, clauses M-54, M-82 and M-83): every gate reads the grant,
- * the more restrictive of the engine's request and the review, so a gate that read the review again would read a claim
- * no grant covers once a loader admits a package's declaration.
+ * `src/lib/db/claim-grants.ts`: every gate reads the grant, the more restrictive of the engine's request and the
+ * review, so a gate that read the review again would read a claim no grant covers once a loader admits a package's
+ * declaration.
  *
  * Studio's review of each policy, MCP and connection claim and of the statement language claim, and the two host review
  * records, is the grant register, `@libredb/grant-register`, and no longer a record of core: no module but the grant
@@ -94,7 +94,7 @@ const REGISTER_FORM_READERS: Readonly<
   "src/lib/provider-host/providers-lock-format.ts": {
     subpaths: [`${GRANT_REGISTER_PACKAGE}/parse`, `${GRANT_REGISTER_PACKAGE}/register.schema.json`],
     reason:
-      "reads a lock entry's grant by the register's row schema and reader, which hold no row (clause M-84: an operator package's grant is its lock entry's)",
+      "reads a lock entry's grant by the register's row schema and reader, which hold no row (an operator package's grant is its lock entry's)",
   },
 };
 
@@ -119,7 +119,7 @@ const AGENT_READINGS = "agentReadings";
 const AGENT_READINGS_READERS: Readonly<Record<string, string>> = {
   [GRANT_READER]: "the grant reader, which grants each engine's request against its legacy row in the grant register",
   "src/lib/db/engine-catalog/projection.ts":
-    "the claim projection, which reads each declaration's request and never Studio's row, a CLAIM_READERS entry of tests/unit/db/engine-declaration-readers.test.ts",
+    "the claim projection, which reads each declaration's request and never Studio's row",
   "src/lib/agent/agent-manifest.ts":
     "reads an agent engine's grant, `grants.agentReadings`, an engine record's or a catalog entry's, which the grant reader answers",
   "src/lib/catalog/client-catalog-of.ts":
@@ -378,9 +378,9 @@ describe("the claim record readers", () => {
         MOVED_TO_REGISTER.filter((name) => exportsName(file, name)).map((name) => `${file.path} exports ${name}`),
       ),
     ).toEqual([]);
-    // Vacuity: the parse reads the grant reader's named imports, the generated claim requests among them, and each
+    // Vacuity: the parse reads the grant reader's named imports, the body connection fields among them, and each
     // module's exported names, the grant reader's own register among them.
-    expect(imported).toContain("BUNDLED_CLAIM_REQUESTS");
+    expect(imported).toContain("BODY_CONNECTION_FIELDS");
     const grantReaderModule = modules.find((file) => file.path === GRANT_READER);
     if (grantReaderModule === undefined) throw new Error(`${GRANT_READER} is not among the modules read`);
     expect(exportsName(grantReaderModule, "STUDIO_GRANT_REGISTER")).toBe(true);
@@ -396,17 +396,14 @@ describe("the claim record readers", () => {
     const files = [...sourceFiles("src"), ...sourceFiles("vscode-extension/src")];
 
     expect(agentReadingsReaders(files)).toEqual([]);
-    // Vacuity: each listed reader reads the member, and the generated claim requests module declares it.
+    // Vacuity: each listed reader reads the member. The generated claim requests module declared it too until LibreDB,
+    // the last engine with a declaration, moved into its provider package (#3182): it declares no engine's request
+    // since, and goes with the legacy machinery in M18a (backlog PP398).
     for (const reader of Object.keys(AGENT_READINGS_READERS)) {
       const file = files.find((candidate) => candidate.path === reader);
       if (file === undefined) throw new Error(`${reader} is not in the source read`);
       expect(memberReads(file, AGENT_READINGS)).toEqual([`${reader} reads ${AGENT_READINGS}`]);
     }
-    expect(
-      files
-        .find((file) => file.path === "src/lib/db/engine-catalog/claims.generated.ts")
-        ?.text.includes(AGENT_READINGS),
-    ).toBe(true);
 
     const planted = (text: string) => agentReadingsReaders([{ path: "src/lib/agent/a.ts", text }]);
     const read = [`src/lib/agent/a.ts reads ${AGENT_READINGS}`];
@@ -458,15 +455,13 @@ describe("the claim record readers", () => {
         expect(memberReads(file, member)).toEqual([`${reader} reads ${member}`]);
       }
     }
-    // Vacuity: the two overlays that request the claim are in the source read.
+    // No overlay of the source read requests the claim since Elasticsearch's and OpenSearch's, the two that did, moved
+    // into their provider package, whose manifest states the request as data; each listed reader is held above.
     expect(
       files
         .filter((file) => file.path.endsWith(".ts") && file.text.includes(`${COMMAND_SHAPED}: true`))
         .map((file) => file.path),
-    ).toEqual([
-      "src/lib/agent/languages/sql/engines/elasticsearch.ts",
-      "src/lib/agent/languages/sql/engines/opensearch.ts",
-    ]);
+    ).toEqual([]);
 
     for (const [member, readers] of scans) {
       const planted = (text: string) =>

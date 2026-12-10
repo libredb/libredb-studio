@@ -96,12 +96,7 @@ class LibredbStudio < Formula
       if [ -z "${STORAGE_SQLITE_PATH:-}" ]; then
         export STORAGE_SQLITE_PATH="#{var}/libredb-studio/libredb-storage.db"
       fi
-      # The built-in samples' assets ship in the payload (libexec/seed-assets);
-      # the server reads them from SEED_ASSETS_DIR.
-      if [ -z "${SEED_ASSETS_DIR:-}" ]; then
-        export SEED_ASSETS_DIR="#{libexec}/seed-assets"
-      fi
-      # Studio's bundled providers directory ships in the payload too
+      # Studio's bundled providers directory ships in the payload
       # (libexec/providers); a value from the environment was refused above.
       export LIBREDB_BUNDLED_PROVIDERS_DIR="#{libexec}/providers"
       # Studio's shutdown handler ends the server on SIGTERM and SIGINT
@@ -110,6 +105,15 @@ class LibredbStudio < Formula
       # leaves the exit to Next.js's handler.
       if [ -z "${NEXT_MANUAL_SIG_HANDLE+set}" ]; then
         export NEXT_MANUAL_SIG_HANDLE=true
+      fi
+      # On Linux, where Homebrew runs on glibc, fix glibc's mmap threshold at
+      # its own initial 128 KiB (mallopt(3), M_MMAP_THRESHOLD): it switches
+      # off the dynamic raise under which large blocks freed during start-up
+      # stay resident, so the server's idle memory is lower and steadier.
+      # macOS has no glibc, so nothing is set there. Presence, not emptiness:
+      # an operator's value, the empty one included, is kept as given.
+      if [ "$(uname -s)" = "Linux" ] && [ -z "${GLIBC_TUNABLES+set}" ]; then
+        export GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072
       fi
       exec "#{Formula["node@24"].opt_bin}/node" "#{libexec}/server.js" "$@"
     SCRIPT

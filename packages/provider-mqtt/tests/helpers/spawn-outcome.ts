@@ -73,10 +73,10 @@ export function howItFailed(run: SpawnFailure): string {
   const signal = run.signalCode ?? run.signal;
   if (signal) return `was killed by ${signal}`;
   // node:child_process reports neither a status nor a signal when the child could not be started
-  // or hit its `timeout`, and puts the reason in `error` instead. `tests/integration/db/
-  // the test "core CRUD, schema, maintenance, and error mapping work under Node" in sqlite-provider.test.ts` records the same thing: a status of null read on its own USED TO
+  // or hit its `timeout`, and puts the reason in `error` instead. SQLite's legacy suite recorded
+  // the same thing in its test "core CRUD, schema, maintenance, and error mapping work under Node": a status of null read on its own USED TO
   // raise a message that names nothing, and under a concurrent runner a timeout is the likely
-  // failure. (That file's wording is past tense because this change gave its message a cause.)
+  // failure.
   if (run.error) return `could not run (${run.error.message})`;
   // Whichever field the caller's spawn HAS, not whichever is non-null: `exitCode ?? status` turned
   // a bun result of `{ exitCode: null }` into "exit undefined", which the test below caught.

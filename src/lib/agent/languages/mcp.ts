@@ -8,9 +8,8 @@
  * every statement tool from this registry and names no language; neither this module nor any facet imports from
  * `src/lib/mcp/`, since the MCP module depends on the language packs and never the reverse.
  *
- * The record holds every module language (`AgentModuleLanguageId`), as the server packs in `server.ts` do, so a module
- * language that joins agent mode does not compile until it declares its facet: a tool, or null while it has none. Then
- * it holds each language the installed server catalog grants a served engine as data (`servedLanguageData` in
+ * The record holds every module language (`AgentModuleLanguageId`), as the server packs in `server.ts` do: SQL's facet.
+ * Then it holds each language the installed server catalog grants a served engine as data (`servedLanguageData` in
  * src/lib/db/operations/served-language-data.ts, branded by `composeDeclaredLanguages` in `declared-registry.ts`): its facet
  * composed from its data's MCP part by `declared-mcp.ts`, or null where that part is null. The record is composed after
  * boot, on its first read, once per installed catalog (`agentLanguageMcpFacets`), and nothing declared is composed when
@@ -23,22 +22,8 @@ import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import type { AgentModuleLanguageId, AgentStatementLanguageId } from "../agent-manifest";
 import type { DeclaredAgentLanguage } from "./declared-client";
 import { composeDeclaredLanguages } from "./declared-registry";
-import { CYPHER_MCP_FACET } from "./cypher/mcp";
 import { declaredMcpFacets } from "./declared-mcp";
-import { ETCDCTL_MCP_FACET } from "./etcdctl/mcp";
-import { KUBECTL_MCP_FACET } from "./kubectl/mcp";
-import { LIBREDBKV_MCP_FACET } from "./libredbkv/mcp";
-import { MILVUSRPC_MCP_FACET } from "./milvusrpc/mcp";
-import { MONGO_MCP_FACET } from "./mongo/mcp";
-import { MTCONNECTREAD_MCP_FACET } from "./mtconnectread/mcp";
-import { OPCUAREAD_MCP_FACET } from "./opcuaread/mcp";
-import { QDRANTAPI_MCP_FACET } from "./qdrantapi/mcp";
-import { RABBITREAD_MCP_FACET } from "./rabbitread/mcp";
-import { REDISCLI_MCP_FACET } from "./rediscli/mcp";
-import { S3API_MCP_FACET } from "./s3api/mcp";
-import { SNMPGET_MCP_FACET } from "./snmpget/mcp";
 import { SQL_MCP_FACET } from "./sql/mcp";
-import { WEAVIATEAPI_MCP_FACET } from "./weaviateapi/mcp";
 
 /** What the MCP module hands a facet's description: the served engines' names and the shared result limits. */
 export interface AgentLanguageMcpServed {
@@ -88,7 +73,7 @@ interface AgentLanguageMcpFacetBase {
    * True where the warnings the provider gives on this language's answers are ones an answer must carry (a read's window
    * and why it cannot be complete), so they reach the client as the answer's `notes`: on a module language's engines
    * each is Studio's own sentence, naming no stored value; on a provider package's engine each is the package's words
-   * through core's scrub only where its register row grants them (C-112), and otherwise Studio's one sentence naming
+   * through core's scrub only where its register row grants them, and otherwise Studio's one sentence naming
    * their count. Absent, a warning stays off the answer, and the description says what it would.
    */
   readonly answersWarnings?: true;
@@ -111,42 +96,16 @@ export type AgentLanguageMcpFacet = AgentLanguageMcpFacetBase &
     | { readonly paging: "none"; readonly fence: "language-admission"; readonly words: AgentLanguageMcpWords }
   );
 
-/** Each module language's MCP facet, or null where the language has no MCP tool. */
+/** Each module language's MCP facet, or null where the language has no MCP tool: SQL's. */
 const MODULE_MCP_FACETS = Object.freeze({
   sql: SQL_MCP_FACET,
-  kubectl: KUBECTL_MCP_FACET,
-  mongo: MONGO_MCP_FACET,
-  libredbkv: LIBREDBKV_MCP_FACET,
-  // No MCP statement tool yet: MCP read stays closed on InfluxDB until a change of its own declares one and opens it.
-  influxql: null,
-  weaviateapi: WEAVIATEAPI_MCP_FACET,
-  qdrantapi: QDRANTAPI_MCP_FACET,
-  cypher: CYPHER_MCP_FACET,
-  milvusrpc: MILVUSRPC_MCP_FACET,
-  rediscli: REDISCLI_MCP_FACET,
-  etcdctl: ETCDCTL_MCP_FACET,
-  // No MCP statement tool yet: MCP read stays closed on Oxia until a change of its own declares one and opens it.
-  oxiacli: null,
-  rabbitread: RABBITREAD_MCP_FACET,
-  s3api: S3API_MCP_FACET,
-  // No MCP statement tool yet: MCP read stays closed on Firestore until a change of its own declares one and opens it.
-  fsquery: null,
-  snmpget: SNMPGET_MCP_FACET,
-  // No MCP statement tool yet: MCP read stays closed on NETCONF until a change of its own declares one and opens it.
-  netconfrpc: null,
-  // No MCP statement tool yet: MCP read stays closed on Modbus until a change of its own declares one and opens it.
-  modbusread: null,
-  // No MCP statement tool yet: MCP read stays closed on Prometheus until a change of its own declares one and opens it.
-  promql: null,
-  opcuaread: OPCUAREAD_MCP_FACET,
-  mtconnectread: MTCONNECTREAD_MCP_FACET,
 } satisfies Record<AgentModuleLanguageId, AgentLanguageMcpFacet | null>);
 
 /**
  * The MCP statement tools the module languages hold, in the facet registry's order: the list `agentLanguageMcpFacets`
  * hands `declaredMcpFacets`, and the list boot's caller (src/instrumentation.ts) hands the server catalog's set rules
- * (`admitProvidersAtBoot`), so a package granted a language stating one of them is refused at boot (C-106 `mcp-tool`)
- * before any facet is composed. Frozen.
+ * (`admitProvidersAtBoot`), so a package granted a language stating one of them is refused at boot by the
+ * catalog's set rule `mcp-tool` before any facet is composed. Frozen.
  */
 export const MODULE_MCP_TOOLS: readonly string[] = Object.freeze(
   Object.values(MODULE_MCP_FACETS).flatMap((facet) => (facet === null ? [] : [facet.tool])),
@@ -182,9 +141,9 @@ const SERVED_MCP_FACETS = new WeakMap<
  * Each statement language's MCP facet, or null where the language has no MCP tool: the module languages' facets, then
  * each language the installed catalog serves as data, its facet composed from its data, or null where its data states
  * no MCP statement tool; composed once per installed catalog. Boot refuses a package granted a language whose tool a
- * module language, a bundled declared language or another granted language holds (C-106 `mcp-tool`), so a declared
- * tool a module language's tool holds, or one two declared languages state, fails here by name only for a catalog
- * composed past the boot or a bundled declaration (`declaredMcpFacets`).
+ * module language or another granted language holds (the set rule `mcp-tool`), so a declared tool a module
+ * language's tool holds, or one two declared languages state, fails here by name only for a catalog composed past the
+ * boot (`declaredMcpFacets`).
  *
  * @throws {AgentLanguageCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {AgentLanguageCatalogBootUnfinishedError} After a boot that ended by an error before it installed the

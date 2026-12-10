@@ -193,7 +193,9 @@ describe("resealStoreAtBoot", () => {
     try {
       db.prepare("INSERT INTO user_storage VALUES ('bob', 'connections', '{not json', 't')").run();
       db.prepare("INSERT INTO user_storage VALUES ('carol', 'connections', ?, 't')").run(
-        JSON.stringify([{ id: "c9", password: `v2:${randomUUID()}:${randomUUID()}`, apiKeyId: 7 }]),
+        JSON.stringify([
+          { id: "c9", password: `v2:${randomUUID()}:${randomUUID()}`, privateKeyPassphrase: Number.parseInt("7", 10) },
+        ]),
       );
     } finally {
       db.close();
@@ -209,7 +211,7 @@ describe("resealStoreAtBoot", () => {
     );
     expect(warned.filter((line) => line.includes(UNOPENED_ADVICE))).toEqual([]);
     expect(warned).toContain(
-      "STORAGE_ENCRYPTION_RESEAL: left 1 value(s) as they were, because they are not text or sit beside a value sealed as v2: carol c9 apiKeyId (not-text).",
+      "STORAGE_ENCRYPTION_RESEAL: left 1 value(s) as they were, because they are not text, sit beside a value sealed as v2, or belong to a connection whose engine this server does not serve: carol c9 privateKeyPassphrase (not-text).",
     );
     expect(warned).toContain(
       "STORAGE_ENCRYPTION_RESEAL: left 1 row(s) or element(s) unread, because they are not connections or nest too deep to bind: bob connections.",
@@ -232,6 +234,86 @@ describe("resealStoreAtBoot", () => {
     expect(banner).toContain("STORAGE_ENCRYPTION_RESEAL=leave-unopened");
     expect(markerOf()).toBeUndefined();
     expect(userStorageRows()).toEqual(before);
+  });
+
+  /**
+   * Writes bob's connection list as one record of an engine no catalog serves here, holding a field core does not
+   * classify (a number, so it is no value the refusal names) and a version 1 password.
+   */
+  function unservedEngineRow(overrides: Record<string, unknown> = {}): void {
+    const db = new Database(path);
+    try {
+      const record = {
+        id: "u1",
+        name: "u1",
+        type: "acmeunserved",
+        host: "u1.internal",
+        password: sealVersionOne(randomUUID()),
+        plannedPort: 7001,
+        ...overrides,
+      };
+      db.prepare("INSERT OR REPLACE INTO user_storage VALUES ('bob', 'connections', ?, 't')").run(
+        JSON.stringify([record]),
+      );
+    } finally {
+      db.close();
+    }
+  }
+
+  test("refuses the boot naming the connections of an engine this server does not serve, and leaves the stored credentials and the envelope row as they were, with no backup", async () => {
+    previousVersionStore();
+    unservedEngineRow();
+    const before = userStorageRows();
+    process.env.STORAGE_ENCRYPTION_RESEAL = "true";
+
+    const { result, exits, banner } = await run();
+
+    expect(result).toBe(false);
+    expect(exits).toEqual([1]);
+    expect(banner).toContain("the credential re-seal did not complete");
+    expect(banner).toContain(
+      "1 connection(s) of an engine this server does not serve hold values the re-seal cannot seal as version 2: bob u1 (acmeunserved): password (version 1).",
+    );
+    expect(banner).toContain("does not retire version 1 over them");
+    expect(banner).toContain("remove STORAGE_ENCRYPTION_RESEAL");
+    expect(markerOf()).toBeUndefined();
+    expect(userStorageRows()).toEqual(before);
+    expect(readdirSync(dir).filter((name) => name.startsWith("store.db.pre-reseal-"))).toEqual([]);
+  });
+
+  test("with leave-unopened the boot is refused the same way", async () => {
+    previousVersionStore();
+    unservedEngineRow();
+    const before = userStorageRows();
+    process.env.STORAGE_ENCRYPTION_RESEAL = "leave-unopened";
+
+    const { result, exits, banner } = await run();
+
+    expect(result).toBe(false);
+    expect(exits).toEqual([1]);
+    expect(banner).toContain("bob u1 (acmeunserved): password (version 1)");
+    expect(banner).toContain("STORAGE_ENCRYPTION_RESEAL=leave-unopened does not retire version 1 over them");
+    expect(markerOf()).toBeUndefined();
+    expect(userStorageRows()).toEqual(before);
+    expect(readdirSync(dir).filter((name) => name.startsWith("store.db.pre-reseal-"))).toEqual([]);
+  });
+
+  test("a stored id, type or field name cannot add a line to the banner", async () => {
+    previousVersionStore();
+    unservedEngineRow({ plannedRoute: `route-${randomUUID()}` });
+    process.env.STORAGE_ENCRYPTION_RESEAL = "true";
+    const plain = await run();
+    await closeStorageProvider();
+    const forged = (what: string) => `\nFORGED ${what} line\u001b[31m`;
+    unservedEngineRow({ id: `u1${forged("id")}`, type: `acme${forged("type")}`, [`planned${forged("field")}`]: "x" });
+
+    const { result, banner } = await run();
+
+    expect([plain.result, result]).toEqual([false, false]);
+    expect(banner).toContain("FORGED id line");
+    expect(banner.split("\n")).toHaveLength(plain.banner.split("\n").length);
+    expect(banner.split("\n").filter((line) => line.startsWith("FORGED"))).toEqual([]);
+    expect(banner).not.toContain("\u001b");
   });
 
   test("with leave-unopened, re-seals, retires version 1 and names the version 1 values it left", async () => {

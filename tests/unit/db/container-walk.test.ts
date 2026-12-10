@@ -12,7 +12,7 @@ import {
   sessionDefaultContainer,
 } from "@/lib/db/container-walk";
 import type { Container, ContainerLevels } from "@/lib/db/types";
-import { declaredObjectModel } from "@/lib/provider-host/legacy-object-model";
+import { declaredObjectModel } from "../../helpers/declared-object-model";
 import { createMockProvider } from "../../helpers/mock-provider";
 
 const container = (name: string, isSessionDefault?: boolean): Container => ({

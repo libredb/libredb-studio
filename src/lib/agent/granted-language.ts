@@ -14,8 +14,8 @@ import { grantedAgentStatementLanguage } from "./languages/client";
 import { servedClientPacks } from "./languages/server";
 
 /**
- * The agent's statement language for engine `id`: the `statementLanguage` grant of its engine record, a legacy
- * engine's or a provider package's, read as the agent's language against the server's registry, or null where the
+ * The agent's statement language for engine `id`: the `statementLanguage` grant of its engine record, a provider
+ * package's, read as the agent's language against the server's registry, or null where the
  * record grants it none. A package engine granted its own declared language under its data's digest has it, since the
  * installed catalog composes that language.
  *

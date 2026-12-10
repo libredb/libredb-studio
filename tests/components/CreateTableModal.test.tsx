@@ -8,42 +8,83 @@ import { act, cleanup, fireEvent, render, within } from "@testing-library/react"
 import { CreateTableModal, type CreateTableNames } from "@/components/CreateTableModal";
 import { quoteObjectPath, quoteTypedName } from "@/lib/query-generators";
 import type { CreateTableSpec, ProviderCapabilities } from "@/lib/db/types";
-import { POSTGRES_CREATE_TABLE } from "@/lib/db/providers/sql/postgres-create-table";
-import { MYSQL_CREATE_TABLE } from "@/lib/db/providers/sql/mysql-create-table";
-import { MSSQL_CREATE_TABLE } from "@/lib/db/providers/sql/mssql-create-table";
-import { ORACLE_CREATE_TABLE } from "@/lib/db/providers/sql/oracle-create-table";
-import { SQLITE_CREATE_TABLE } from "@/lib/db/providers/sql/sqlite-create-table";
-import { DUCKDB_CREATE_TABLE } from "@/lib/db/providers/sql/duckdb/create-table";
-import { TRINO_CREATE_TABLE } from "@/lib/db/providers/sql/trino/create-table";
+import { committedPackageEngine } from "../helpers/committed-package-catalog";
 import { generatorEngine } from "../helpers/generator-engine";
-
-/** The eight engines whose providers declare a `createTable` grammar, the only ones that reach this form. */
-type Engine = "postgres" | "mysql" | "mssql" | "oracle" | "sqlite" | "libsql" | "duckdb" | "trino";
+import { withWritingForms } from "../helpers/package-catalog";
+import { publishedEngine } from "../helpers/planted-client-catalog";
+import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 
 /**
- * The fields of each engine's capabilities that the form reads: its create-table grammar, how it
- * quotes, and the identifier limit PostgreSQL truncates at. The values are the providers' own
- * declarations, and the grammars are the very constants each provider returns.
+ * The engines whose providers declare a `createTable` grammar of their own, the only grammars that reach this form. An
+ * engine that declares another engine's grammar is held to that declaration in its own suite.
+ */
+type Engine = "postgres" | "limited" | "duckdb" | "plain";
+
+/**
+ * PostgreSQL's capabilities as provider-meta answers its package's served record: its create-table grammar is the form
+ * its package declares, and its identifier byte bound the 63 bytes PostgreSQL truncates a name at, which its form
+ * states. The `limited` engine of these tests is these capabilities, named apart so a test about the bound says so.
+ */
+const POSTGRES_CAPABILITIES = publishedEngine("postgres").capabilities;
+const POSTGRES_CREATE_TABLE = POSTGRES_CAPABILITIES.createTable as CreateTableSpec;
+
+/**
+ * The form's grammar with no column constraints: a column is a name, a type and an optional NOT NULL, with no generated
+ * key and no PRIMARY KEY to attach one to, as a SQL engine without those clauses declares it (Trino's package states
+ * this grammar). The `plain` engine of these tests is this grammar on DuckDB's quoting.
+ */
+
+/**
+ * DuckDB as its provider package serves it (packages/provider-duckdb): the browser's entry of its engine, which quotes
+ * its names, and the capabilities provider-meta answers, whose `createTable` is the grammar its manifest states.
+ */
+const DUCKDB = committedPackageEngine("provider-duckdb", "duckdb");
+const PLAIN_CREATE_TABLE: CreateTableSpec = {
+  columnConstraints: false,
+  keyType: "INTEGER",
+  types: [
+    "VARCHAR(255)",
+    "VARCHAR",
+    "INTEGER",
+    "BIGINT",
+    "BOOLEAN",
+    "TIMESTAMP",
+    "DATE",
+    "JSON",
+    "UUID",
+    "DECIMAL(10,2)",
+  ],
+};
+
+/**
+ * Each engine's capabilities the form reads: its create-table grammar, how it quotes, and, for `limited`, the
+ * identifier limit PostgreSQL truncates at. PostgreSQL's are its served record's, DuckDB's grammar is the one its
+ * package manifest states, with no identifier limit.
  */
 const CAPS = {
-  postgres: { queryLanguage: "sql", defaultPort: 5432, maxIdentifierBytes: 63, createTable: POSTGRES_CREATE_TABLE },
-  mysql: { queryLanguage: "sql", defaultPort: 3306, createTable: MYSQL_CREATE_TABLE },
-  mssql: { queryLanguage: "sql", defaultPort: 1433, createTable: MSSQL_CREATE_TABLE },
-  oracle: { queryLanguage: "sql", defaultPort: 1521, createTable: ORACLE_CREATE_TABLE },
-  sqlite: { queryLanguage: "sql", defaultPort: null, createTable: SQLITE_CREATE_TABLE },
-  libsql: { queryLanguage: "sql", defaultPort: 8080, createTable: SQLITE_CREATE_TABLE },
-  duckdb: { queryLanguage: "sql", defaultPort: null, identifierQuoting: "double", createTable: DUCKDB_CREATE_TABLE },
-  trino: { queryLanguage: "sql", defaultPort: 8080, identifierQuoting: "double", createTable: TRINO_CREATE_TABLE },
+  postgres: POSTGRES_CAPABILITIES,
+  limited: POSTGRES_CAPABILITIES,
+  duckdb: {
+    queryLanguage: "sql",
+    defaultPort: null,
+    identifierQuoting: "double",
+    createTable: DUCKDB.capabilities.createTable,
+  },
+  plain: { queryLanguage: "sql", defaultPort: null, identifierQuoting: "double", createTable: PLAIN_CREATE_TABLE },
 } as unknown as Record<Engine, ProviderCapabilities>;
 
-/**
- * The name quoting the shell binds for one engine's connection: its served engine and the capabilities the form is
- * handed, as `StudioOverlays` binds the active connection's.
- */
+/** The served engine whose quoting each engine of these tests binds. */
+const GENERATOR_ENGINE: Record<Engine, string> = {
+  postgres: "postgres",
+  limited: "postgres",
+  duckdb: "duckdb",
+  plain: "duckdb",
+};
+
 function namesOf(engine: Engine, capabilities: ProviderCapabilities): CreateTableNames {
   return {
-    typed: (name) => quoteTypedName(name, generatorEngine(engine), capabilities),
-    container: (path) => quoteObjectPath(path, generatorEngine(engine), capabilities),
+    typed: (name) => quoteTypedName(name, generatorEngine(GENERATOR_ENGINE[engine]), capabilities),
+    container: (path) => quoteObjectPath(path, generatorEngine(GENERATOR_ENGINE[engine]), capabilities),
   };
 }
 
@@ -166,6 +207,57 @@ describe("CreateTableModal", () => {
     return { baseElement, sql: (baseElement.querySelector("pre") as HTMLElement).textContent || "" };
   }
 
+  test("a package engine's Create Table form writes the grammar its declaration states, under its declared SQL writing", () => {
+    // Under the engine's served entry, which states the planted SQL writing; the form reads its grammar from the
+    // capabilities provider-meta answers.
+    const planted = plantedSqlEngine({
+      edit: (engine) => {
+        withPlantedSqlWriting(engine);
+        withWritingForms()(engine);
+      },
+    });
+    const { capabilities } = planted;
+    const names: CreateTableNames = {
+      typed: (name) => quoteTypedName(name, planted.engine, capabilities),
+      container: (path) => quoteObjectPath(path, planted.engine, capabilities),
+    };
+    const { baseElement } = render(
+      <CreateTableModal
+        isOpen
+        capabilities={capabilities}
+        names={names}
+        onClose={mock(() => {})}
+        onTableCreated={mock(() => {})}
+      />,
+    );
+    act(() => {
+      fireEvent.change(baseElement.querySelector("#tableName") as HTMLInputElement, {
+        target: { value: "Acme Orders" },
+      });
+      fireEvent.change(baseElement.querySelector('input[placeholder="column_name"]') as HTMLInputElement, {
+        target: { value: "Order Id" },
+      });
+    });
+    // The declared auto-increment clause on the key, each name quoted as the engine's served entry quotes it.
+    const table = names.typed("Acme Orders");
+    const key = names.typed("Order Id");
+    expect(table).not.toBe("Acme Orders");
+    expect((baseElement.querySelector("pre") as HTMLElement).textContent).toBe(
+      `CREATE TABLE ${table} (\n  ${key} ACME_SERIAL PRIMARY KEY\n);`,
+    );
+    // An added column starts on the first declared type.
+    act(() => {
+      fireEvent.click(within(baseElement).getByText("Add Column"));
+    });
+    const inputs = baseElement.querySelectorAll('input[placeholder="column_name"]');
+    act(() => {
+      fireEvent.change(inputs[inputs.length - 1] as HTMLInputElement, { target: { value: "Label Text" } });
+    });
+    expect((baseElement.querySelector("pre") as HTMLElement).textContent).toContain(
+      `${names.typed("Label Text")} ACME_INT`,
+    );
+  });
+
   test("table name input keeps case and special characters as typed", () => {
     const { baseElement } = render(<Modal isOpen onClose={mock(() => {})} onTableCreated={mock(() => {})} />);
 
@@ -180,12 +272,7 @@ describe("CreateTableModal", () => {
     expect(tableNameInput.value).toBe("My Table-Name!123");
   });
 
-  for (const [dbType, table, column] of [
-    ["postgres", '"Ürün Tablo"', '"başlık"'],
-    ["mysql", "`Ürün Tablo`", "`başlık`"],
-    ["mssql", "[Ürün Tablo]", "[başlık]"],
-    ["oracle", '"Ürün Tablo"', '"başlık"'],
-  ] as Array<[Engine, string, string]>) {
+  for (const [dbType, table, column] of [["postgres", '"Ürün Tablo"', '"başlık"']] as Array<[Engine, string, string]>) {
     test(`${dbType}: a name outside the bare ASCII subset is quoted exactly, in the preview and the submitted SQL`, () => {
       const onTableCreated = mock((_sql: string) => {});
       const { baseElement, sql } = typeNames(dbType, "Ürün Tablo", "başlık", onTableCreated);
@@ -200,10 +287,7 @@ describe("CreateTableModal", () => {
 
   for (const [dbType, name, quoted] of [
     ["postgres", 'A"B', '"A""B"'],
-    ["mysql", "A`B", "`A``B`"],
-    ["mssql", "A]B", "[A]]B]"],
-    ["sqlite", 'A"B', '"A""B"'],
-    ["trino", 'A"B', '"A""B"'],
+    ["plain", 'A"B', '"A""B"'],
   ] as Array<[Engine, string, string]>) {
     test(`${dbType}: a quote character inside a typed name is escaped`, () => {
       const { sql } = typeNames(dbType, name, name);
@@ -219,11 +303,19 @@ describe("CreateTableModal", () => {
     expect(typeNames("postgres", "select", "id").sql).toContain("CREATE TABLE select (");
   });
 
+  test("PostgreSQL's served Create Table form refuses a name past the 63 bytes PostgreSQL would truncate it to", () => {
+    // The bound is the one the PostgreSQL package's Create Table form states, as provider-meta answers it.
+    expect(POSTGRES_CAPABILITIES.maxIdentifierBytes).toBe(63);
+    const { baseElement, sql } = typeNames("postgres", "ü".repeat(32), "id");
+    expect(baseElement.querySelector("#tableName-error")?.textContent).toBe("Table name must be at most 63 bytes");
+    expect(sql).toBe("-- Correct the names to see SQL");
+  });
+
   test("a name past the engine's identifier limit is refused under its field, not shortened by the engine", () => {
     // 64 UTF-8 bytes in 32 characters: PostgreSQL would keep the first 63 and say so only in a NOTICE.
     const long = "ü".repeat(32);
     const onTableCreated = mock((_sql: string) => {});
-    const { baseElement, sql } = typeNames("postgres", long, "id", onTableCreated);
+    const { baseElement, sql } = typeNames("limited", long, "id", onTableCreated);
     expect((baseElement.querySelector("#tableName") as HTMLInputElement).value).toBe(long);
     expect(baseElement.querySelector("#tableName-error")?.textContent).toBe("Table name must be at most 63 bytes");
     expect(baseElement.querySelector("#tableName")?.getAttribute("aria-invalid")).toBe("true");
@@ -237,7 +329,7 @@ describe("CreateTableModal", () => {
 
   test("a column name past the limit is refused under that column", () => {
     const onTableCreated = mock((_sql: string) => {});
-    const { baseElement } = typeNames("postgres", "orders", "ü".repeat(32), onTableCreated);
+    const { baseElement } = typeNames("limited", "orders", "ü".repeat(32), onTableCreated);
     expect(baseElement.querySelector("#columnName-error-0")?.textContent).toBe("Column name must be at most 63 bytes");
     expect(baseElement.querySelector("#tableName-error")).toBeNull();
     act(() => {
@@ -249,10 +341,10 @@ describe("CreateTableModal", () => {
 
   test("a name at the limit, or on an engine that declares none, is accepted", () => {
     // 63 bytes exactly.
-    expect(typeNames("postgres", `${"ü".repeat(31)}a`, "id").sql).toContain(`CREATE TABLE "${"ü".repeat(31)}a" (`);
+    expect(typeNames("limited", `${"ü".repeat(31)}a`, "id").sql).toContain(`CREATE TABLE "${"ü".repeat(31)}a" (`);
     cleanup();
-    // MySQL declares no client-side limit: what it refuses, it refuses with an error of its own.
-    expect(typeNames("mysql", "ü".repeat(40), "id").sql).toContain(`CREATE TABLE \`${"ü".repeat(40)}\` (`);
+    // DuckDB's capabilities here declare no client-side limit: what it refuses, it refuses with an error of its own.
+    expect(typeNames("duckdb", "ü".repeat(40), "id").sql).toContain(`CREATE TABLE "${"ü".repeat(40)}" (`);
   });
 
   // ── 5. SQL preview with column definitions ─────────────────────────────────
@@ -625,23 +717,16 @@ describe("CreateTableModal", () => {
   }
 
   /**
-   * The eight engines that declare a `createTable` grammar and therefore reach this form,
+   * The engines with a `createTable` grammar of their own, which therefore reach this form,
    * with the default `id` column each one has to produce. Before #648 every row of this
-   * table read `id SERIAL PRIMARY KEY`, which parses on two of the eight.
+   * table read `id SERIAL PRIMARY KEY`, which parsed on two of the eight engines then in it.
    */
   const AUTO_INCREMENT_BY_ENGINE: ReadonlyArray<[Engine, string]> = [
     ["postgres", "id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY"],
-    ["mysql", "id INT AUTO_INCREMENT PRIMARY KEY"],
-    ["mssql", "id INT IDENTITY(1,1) PRIMARY KEY"],
-    ["oracle", "id NUMBER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY"],
-    // AUTOINCREMENT has to follow PRIMARY KEY and the type has to be exactly INTEGER;
-    // both were measured on SQLite 3.53.4, where the other orderings are syntax errors.
-    ["sqlite", "id INTEGER PRIMARY KEY AUTOINCREMENT"],
-    ["libsql", "id INTEGER PRIMARY KEY AUTOINCREMENT"],
     ["duckdb", "id INTEGER PRIMARY KEY DEFAULT nextval('widgets_id_seq')"],
-    // Trino's column grammar is a name, a type and an optional NOT NULL — no generated
+    // The plain grammar's column is a name, a type and an optional NOT NULL: no generated
     // value, and no PRIMARY KEY to attach one to.
-    ["trino", "id INTEGER NOT NULL"],
+    ["plain", "id INTEGER NOT NULL"],
   ];
 
   for (const [dbType, expected] of AUTO_INCREMENT_BY_ENGINE) {
@@ -662,12 +747,12 @@ describe("CreateTableModal", () => {
     expect(sql.indexOf("CREATE TABLE widgets")).toBeGreaterThan(0);
   });
 
-  test("trino hides the options its grammar has no place for", () => {
+  test("the plain grammar hides the options it has no place for", () => {
     const { baseElement } = render(
-      <Modal isOpen engine="trino" onClose={mock(() => {})} onTableCreated={mock(() => {})} />,
+      <Modal isOpen engine="plain" onClose={mock(() => {})} onTableCreated={mock(() => {})} />,
     );
     expect(baseElement.textContent).not.toContain("Auto-Increment");
-    // PK and Unq go with it: Trino takes a name, a type and NOT NULL, so those two
+    // PK and Unq go with it: the grammar takes a name, a type and NOT NULL, so those two
     // checkboxes would compile to nothing the engine parses. Null stays.
     expect(baseElement.textContent).not.toContain("PK");
     expect(baseElement.textContent).not.toContain("Unq");
@@ -699,62 +784,19 @@ describe("CreateTableModal", () => {
     // name JSONB does not exist", while `JSON` is accepted.
     expect(typeOptionsFor("postgres")).toContain("JSONB");
     cleanup();
-    for (const dbType of ["mysql", "duckdb", "trino"] as Engine[]) {
+    for (const dbType of ["duckdb", "plain"] as Engine[]) {
       const options = typeOptionsFor(dbType);
       expect(options).not.toContain("JSONB");
       expect(options).toContain("JSON");
       cleanup();
     }
-    // The three with no JSON type of their own: SQL Server 2022 stores JSON in
-    // NVARCHAR(MAX), Oracle before 21c in CLOB, and SQLite in TEXT.
-    for (const [dbType, textType] of [
-      ["mssql", "NVARCHAR(MAX)"],
-      ["oracle", "CLOB"],
-      ["sqlite", "TEXT"],
-      ["libsql", "TEXT"],
-    ] as Array<[Engine, string]>) {
-      const options = typeOptionsFor(dbType);
-      expect(options).not.toContain("JSONB");
-      expect(options).toContain(textType);
-      cleanup();
-    }
   });
 
   test("the type list drops the spellings each engine does not have", () => {
-    // TIMESTAMP on SQL Server is a deprecated synonym for ROWVERSION and holds no date,
-    // so a form offering it for "a moment in time" is offering the wrong column.
-    const mssql = typeOptionsFor("mssql");
-    expect(mssql).toContain("DATETIME2");
-    expect(mssql).not.toContain("TIMESTAMP");
-    expect(mssql).toContain("BIT");
-    expect(mssql).not.toContain("BOOLEAN");
-    cleanup();
-    const oracle = typeOptionsFor("oracle");
-    expect(oracle).toContain("VARCHAR2(255)");
-    expect(oracle).not.toContain("BIGINT");
-    cleanup();
-    // SQLite has type affinities rather than types: it accepts any word, which is why the
-    // old list looked fine there and silently mis-filed every column.
-    expect(typeOptionsFor("sqlite")).toEqual(["TEXT", "INTEGER", "REAL", "BLOB", "NUMERIC"]);
-  });
-
-  test("an added column starts on a type the engine has", () => {
-    const { baseElement } = render(
-      <Modal isOpen engine="sqlite" onClose={mock(() => {})} onTableCreated={mock(() => {})} />,
-    );
-    const body = within(baseElement);
-    act(() => {
-      fireEvent.change(baseElement.querySelector("#tableName") as HTMLInputElement, {
-        target: { value: "notes" },
-      });
-      fireEvent.click(body.getByText("Add Column"));
-    });
-    const colInputs = baseElement.querySelectorAll('input[placeholder="column_name"]');
-    act(() => {
-      fireEvent.change(colInputs[1], { target: { value: "body" } });
-    });
-    // SQLite's list starts at TEXT; "VARCHAR(255)" is not one of its affinity spellings.
-    expect(baseElement.querySelector("pre")?.textContent).toContain("body TEXT");
+    // The plain grammar spells unbounded text VARCHAR and has no TEXT, which DuckDB's own list carries.
+    const plain = typeOptionsFor("plain");
+    expect(plain).toContain("VARCHAR");
+    expect(plain).not.toContain("TEXT");
   });
 
   /** Capabilities that quote like PostgreSQL's and declare no create-table grammar, as Db2's and Cassandra's do. */
@@ -811,7 +853,7 @@ describe("CreateTableModal", () => {
 
   test("switching engine under a chosen auto-increment column does not leak the sentinel", () => {
     // The modal stays mounted across a connection switch, so a column picked on
-    // PostgreSQL can be rendered for Trino, which has no auto-increment clause to use.
+    // PostgreSQL can be rendered for the plain grammar, which has no auto-increment clause to use.
     const { baseElement, rerender } = render(
       <Modal isOpen engine="postgres" onClose={mock(() => {})} onTableCreated={mock(() => {})} />,
     );
@@ -820,7 +862,7 @@ describe("CreateTableModal", () => {
         target: { value: "widgets" },
       });
     });
-    rerender(<Modal isOpen engine="trino" onClose={mock(() => {})} onTableCreated={mock(() => {})} />);
+    rerender(<Modal isOpen engine="plain" onClose={mock(() => {})} onTableCreated={mock(() => {})} />);
     const sql = baseElement.querySelector("pre")?.textContent || "";
     expect(sql).toContain("id INTEGER NOT NULL");
     expect(sql).not.toContain("__auto_increment__");
@@ -842,8 +884,8 @@ describe("CreateTableModal", () => {
   }
 
   test("the engine's default column survives arriving after the first render", () => {
-    const { baseElement } = mountThenConnect("trino");
-    // Trino lists no Auto-Increment entry, so a column left on the sentinel renders a
+    const { baseElement } = mountThenConnect("plain");
+    // The plain grammar lists no Auto-Increment entry, so a column left on the sentinel renders a
     // dropdown with nothing selected — the trigger reads "" instead of a type name.
     expect(baseElement.querySelectorAll('[role="combobox"]')[0].textContent).toBe("INTEGER");
     act(() => {
@@ -857,7 +899,7 @@ describe("CreateTableModal", () => {
   test("a create on one engine does not fix the form's columns to it", () => {
     const props = { isOpen: true as const, onClose: mock(() => {}), onTableCreated: mock(() => {}) };
     const { baseElement, rerender } = render(<Modal {...props} />);
-    rerender(<Modal {...props} engine="trino" />);
+    rerender(<Modal {...props} engine="plain" />);
     act(() => {
       fireEvent.change(baseElement.querySelector("#tableName") as HTMLInputElement, {
         target: { value: "widgets" },
@@ -867,20 +909,22 @@ describe("CreateTableModal", () => {
       fireEvent.click(within(baseElement).getByText("CREATE TABLE"));
     });
 
-    // Switching to SQLite has to bring SQLite's default key back. Carrying Trino's plain
+    // Switching to DuckDB has to bring DuckDB's default key back. Carrying the plain grammar's
     // `id INTEGER NOT NULL` over is the silently-broken key this PR set out to close,
     // arriving through the reset instead of through the dialect table.
-    rerender(<Modal {...props} engine="sqlite" />);
+    rerender(<Modal {...props} engine="duckdb" />);
     act(() => {
       fireEvent.change(baseElement.querySelector("#tableName") as HTMLInputElement, {
         target: { value: "notes" },
       });
     });
-    expect(baseElement.querySelector("pre")?.textContent).toContain("id INTEGER PRIMARY KEY AUTOINCREMENT");
+    expect(baseElement.querySelector("pre")?.textContent).toContain(
+      "id INTEGER PRIMARY KEY DEFAULT nextval('notes_id_seq')",
+    );
   });
 
   test("a type chosen on one engine does not survive into the next", () => {
-    // JSONB is a PostgreSQL spelling; SQLite takes it silently on NUMERIC affinity.
+    // JSONB is a PostgreSQL spelling; DuckDB has no such type.
     const props = { isOpen: true as const, onClose: mock(() => {}), onTableCreated: mock(() => {}) };
     const { baseElement, rerender } = render(<Modal {...props} engine="postgres" />);
     const body = within(baseElement);
@@ -905,7 +949,7 @@ describe("CreateTableModal", () => {
     });
     expect(baseElement.querySelector("pre")?.textContent).toContain("payload JSONB");
 
-    rerender(<Modal {...props} engine="sqlite" />);
+    rerender(<Modal {...props} engine="duckdb" />);
     act(() => {
       fireEvent.change(baseElement.querySelector("#tableName") as HTMLInputElement, {
         target: { value: "notes" },
@@ -913,7 +957,7 @@ describe("CreateTableModal", () => {
     });
     const sql = baseElement.querySelector("pre")?.textContent || "";
     expect(sql).not.toContain("JSONB");
-    expect(sql).toContain("id INTEGER PRIMARY KEY AUTOINCREMENT");
+    expect(sql).toContain("id INTEGER PRIMARY KEY DEFAULT nextval('notes_id_seq')");
   });
 
   // ── 18. Unchecking PK on an auto-increment column ──────────────────────────
@@ -946,14 +990,8 @@ describe("CreateTableModal", () => {
   });
 
   test("the fallback type is a name the engine's own dropdown lists", () => {
-    // MySQL and SQL Server list INT, not the INTEGER both also accept: a state value the
-    // list does not carry leaves the Select trigger blank.
-    for (const [dbType, expected] of [
-      ["mysql", "INT"],
-      ["mssql", "INT"],
-      ["oracle", "INTEGER"],
-      ["duckdb", "INTEGER"],
-    ] as Array<[Engine, string]>) {
+    // A state value the list does not carry leaves the Select trigger blank.
+    for (const [dbType, expected] of [["duckdb", "INTEGER"]] as Array<[Engine, string]>) {
       const { baseElement } = render(
         <Modal isOpen engine={dbType} onClose={mock(() => {})} onTableCreated={mock(() => {})} />,
       );
@@ -995,30 +1033,28 @@ describe("CreateTableModal", () => {
     return result;
   }
 
-  const MYSQL_CAPS = CAPS.mysql;
   const PG_CAPS = CAPS.postgres;
 
   test("a table asked for in a container is created in it, and the header says where (#1391)", () => {
     // Measured on MySQL 26.7.0: Create Table under `e2e_other` used to create `e2e.ct_other`.
-    const { sql, text } = previewIn("mysql", ["e2e_other"], MYSQL_CAPS);
+    const { sql, text } = previewIn("duckdb", ["e2e_other"], CAPS.duckdb);
     expect(sql).toContain("CREATE TABLE e2e_other.ct_other (");
     expect(text).toContain("In e2e_other");
     expect(text).not.toContain("Define schema structure");
   });
 
   test("each segment is quoted in the connection's own dialect (#1391)", () => {
-    expect(previewIn("mysql", ["e2e-other"], MYSQL_CAPS).sql).toContain("CREATE TABLE `e2e-other`.ct_other (");
     expect(previewIn("postgres", ["Sales"], PG_CAPS).sql).toContain('CREATE TABLE "Sales".ct_other (');
   });
 
   test("the typed name is written as the flat button writes it, inside the quoted container (#1391, #1435)", () => {
-    // Oracle folds an unquoted name to upper case, so force-quoting the typed `orders` would create a
-    // lowercase table that a later `SELECT * FROM orders` cannot find (ORA-00942).
-    expect(previewIn("oracle", ["APP"], CAPS.oracle, "orders").sql).toContain("CREATE TABLE APP.orders (");
+    // An engine that folds an unquoted name (PostgreSQL to lower case) would not find a force-quoted `orders` under the
+    // name a later bare `SELECT * FROM orders` reads, so a regular name stays bare.
+    expect(previewIn("postgres", ["app"], PG_CAPS, "orders").sql).toContain("CREATE TABLE app.orders (");
     // A mixed-case PostgreSQL schema keeps its case through quoting; the table name stays as typed.
     expect(previewIn("postgres", ["MySchema"], PG_CAPS, "orders").sql).toContain('CREATE TABLE "MySchema".orders (');
     // A name outside the bare subset is quoted exactly, in the container as on the flat button.
-    expect(previewIn("oracle", ["APP"], CAPS.oracle, "Ürün").sql).toContain('CREATE TABLE APP."Ürün" (');
+    expect(previewIn("postgres", ["app"], PG_CAPS, "Ürün").sql).toContain('CREATE TABLE app."Ürün" (');
   });
 
   test("DuckDB's sequence is created beside the table it numbers (#1391)", () => {
@@ -1040,29 +1076,18 @@ describe("CreateTableModal", () => {
     );
   });
 
-  test("DuckDB runs the generated statements for a typed name with an apostrophe and non-ASCII letters (#1435)", async () => {
+  test("the generated statements for a typed name with an apostrophe and non-ASCII letters are the ones DuckDB runs (#1435)", () => {
     const { sql } = typeNames("duckdb", "Ürün's Tablo", "başlık");
-    const [createSequence, createTable, ...rest] = sql.split(";\n");
-    expect(rest).toEqual([]);
-
-    const { DuckDBInstance } = await import("@duckdb/node-api");
-    const instance = await DuckDBInstance.create(":memory:");
-    const connection = await instance.connect();
-    try {
-      // The sequence first: the table's default reads it.
-      await connection.run(createSequence);
-      await connection.run(createTable);
-      await connection.run(`INSERT INTO "Ürün's Tablo" DEFAULT VALUES`);
-      const rows = await connection.runAndReadAll(`SELECT "başlık" AS value FROM "Ürün's Tablo"`);
-      expect(rows.getRowObjectsJson()).toEqual([{ value: 1 }]);
-    } finally {
-      connection.disconnectSync();
-      instance.closeSync();
-    }
+    // DuckDB runs these statements: packages/provider-duckdb/tests/integration/create-table-names.test.ts sends this very
+    // text, so the text the form writes is pinned here and run there.
+    expect(sql.split(";\n")).toEqual([
+      `CREATE SEQUENCE IF NOT EXISTS "Ürün's Tablo_başlık_seq"`,
+      `CREATE TABLE "Ürün's Tablo" (\n  "başlık" INTEGER PRIMARY KEY DEFAULT nextval('"Ürün''s Tablo_başlık_seq"')\n);`,
+    ]);
   });
 
   test("no container keeps the bare name (#1391)", () => {
-    const bare = previewIn("mysql", [], MYSQL_CAPS);
+    const bare = previewIn("duckdb", [], CAPS.duckdb);
     expect(bare.sql).toContain("CREATE TABLE ct_other (");
     expect(bare.text).toContain("Define schema structure");
   });
@@ -1071,7 +1096,7 @@ describe("CreateTableModal", () => {
     const consoleError = console.error;
     console.error = () => {};
     try {
-      expect(() => previewIn("mysql", ["e2e_other"], undefined)).toThrow(
+      expect(() => previewIn("duckdb", ["e2e_other"], undefined)).toThrow(
         "CreateTableModal: opened without the connection's capabilities",
       );
     } finally {
@@ -1083,7 +1108,7 @@ describe("CreateTableModal", () => {
     const { baseElement } = render(
       <Modal
         isOpen={false}
-        engine="mysql"
+        engine="duckdb"
         capabilities={undefined}
         onClose={mock(() => {})}
         onTableCreated={mock(() => {})}
@@ -1100,7 +1125,7 @@ describe("CreateTableModal", () => {
         render(
           <CreateTableModal
             isOpen
-            capabilities={CAPS.mysql}
+            capabilities={CAPS.duckdb}
             onClose={mock(() => {})}
             onTableCreated={mock(() => {})}
           />,
@@ -1115,7 +1140,7 @@ describe("CreateTableModal", () => {
     const { baseElement } = render(
       <CreateTableModal
         isOpen={false}
-        capabilities={CAPS.mysql}
+        capabilities={CAPS.duckdb}
         onClose={mock(() => {})}
         onTableCreated={mock(() => {})}
       />,

@@ -1,21 +1,35 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
 import { openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * Gate 5 for issue #424 Phase 0.
  *
- * The compatibility registry is only useful if the hint reaches the browser, and
- * the unit tests cannot show that: they mock the registry and render the component
- * in isolation, so they would still pass if the hint were never mounted in the
- * connection dialog. This spec asserts the real registry, rendered inside the real
- * dialog, in a real browser.
+ * The compatibility hint is only useful if it reaches the browser, and the unit
+ * tests cannot show that: they render the component in isolation, so they would
+ * still pass if the hint were never mounted in the connection dialog. This spec
+ * asserts the served catalog, rendered inside the real dialog, in a real browser.
  *
- * It also guards the negative case. Several of PostgreSQL's verified relatives have
- * reduced support, and one of them (CockroachDB) must never be presented as though
- * it worked fully - that is the exact overclaim the issue forbids. The count is left
- * out on purpose: it moved from three to four the moment Apache Cloudberry landed as
- * partial, and a number in a comment nobody greps ages silently.
+ * MySQL and PostgreSQL are served from their provider packages, so their relatives
+ * are the `compatibility` rows each manifest declares, rendered with "(tested on
+ * <version>)" and the relative's notes as a list. The notes list is now the overclaim guard of #424: a relative with
+ * reduced support (StarRocks, CockroachDB, Materialize, RisingWave) must never be
+ * presented as though it worked fully, so the spec asserts that each one's notes
+ * list is visible with the limitation sentence its manifest states. The words are
+ * literals copied from the manifests (packages/provider-mysql/libredb-provider.json
+ * and packages/provider-postgres/libredb-provider.json), since a spec may not
+ * import a package, and a manifest edit that drops one fails here.
  */
+/**
+ * A reduced-support relative of a package engine: its name with the version its manifest tested, and its notes list
+ * visible with the limitation sentence the manifest states.
+ */
+async function expectLimitation(hint: Locator, product: string, tested: string, sentence: string): Promise<void> {
+  await expect(hint).toContainText(`${product} (tested on ${tested})`);
+  const notes = hint.getByTestId(`wire-compat-notes-${product}`);
+  await expect(notes).toBeVisible();
+  await expect(notes).toContainText(sentence);
+}
+
 test.describe("Wire compatibility hint", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/login");
@@ -35,58 +49,55 @@ test.describe("Wire compatibility hint", () => {
 
     const hint = dialog.getByTestId("wire-compat-hint");
     await expect(hint).toBeVisible();
-    await expect(hint).toContainText("MariaDB");
     // The version is what makes the claim dated rather than open-ended.
-    await expect(hint).toContainText("12.3.2-MariaDB");
-    // Apache Doris is the twentieth relative (#424, probed 2026-08-26) and it arrives here
-    // from the registry with no per-engine code. It became `full` on 2026-09-06, when the
-    // overview, health and Explain panels were re-measured in a browser and all three
-    // rendered (#573, #574), so it renders no tier suffix at all now - like MariaDB, the
-    // name alone is the whole claim, and asserting the absence catches a silent re-tier.
-    await expect(hint).toContainText("Apache Doris");
-    await expect(hint.getByTestId("wire-compat-tier-Apache Doris")).toHaveCount(0);
-    // StarRocks is still `partial` (its health and session panels have no
-    // information_schema.PROCESSLIST, which is the engine's own), so the negative case is
-    // still guarded here: a `partial` name beside a full one would read as parity unless
-    // the hint says otherwise.
-    await expect(hint).toContainText("StarRocks");
-    await expect(hint.getByTestId("wire-compat-tier-StarRocks")).toContainText("partial support");
-    // Databend is no longer a MySQL-wire relative: it ships as its own `databend` type-id over the HTTP query API,
+    await expect(hint).toContainText("MariaDB (tested on 12.3.2-MariaDB-ubu2404)");
+    await expect(hint).toContainText("Apache Doris (tested on 4.1.3-rc02-7126cf65d96)");
+    // StarRocks has reduced support, so its notes list must say what is missing beside its name:
+    // a bare name beside a fully working one would read as parity.
+    await expectLimitation(
+      hint,
+      "StarRocks",
+      "3.3.22-753696f",
+      "The health request and the active-session panel are unavailable: StarRocks has no information_schema.PROCESSLIST.",
+    );
+    // Databend is no MySQL-wire relative: it ships as its own `databend` type-id over the HTTP query API,
     // so the MySQL hint must not name it as a relative too.
     await expect(hint).not.toContainText("Databend");
   });
 
-  test("PostgreSQL marks its reduced-support relatives instead of listing bare names", async ({ page }) => {
+  test("PostgreSQL lists what its reduced-support relatives are missing instead of bare names", async ({ page }) => {
     const dialog = page.locator('[role="dialog"]');
     await dialog.getByText("PostgreSQL", { exact: true }).click();
 
     const hint = dialog.getByTestId("wire-compat-hint");
     await expect(hint).toBeVisible();
-    await expect(hint).toContainText("CockroachDB");
-    await expect(hint.getByTestId("wire-compat-tier-CockroachDB")).toContainText("partial support");
-    // Materialize moved from query-only to partial (#578): its object browser now recovers
-    // real table/column data through a schema-query fallback chain, though it has no foreign
-    // keys to show. RisingWave followed for an unrelated reason: its listing was refused for
-    // reading `pg_class.reltuples`, a column it does not have, and dropping that column gives
-    // it tables and materialized views, whose columns read since #1075. Both are `partial`
-    // rather than `full` because each still leaves parts of the browser or the dashboard
-    // blank, so the suffix is what stops either name reading as parity with PostgreSQL.
-    await expect(hint.getByTestId("wire-compat-tier-Materialize")).toContainText("partial support");
-    await expect(hint.getByTestId("wire-compat-tier-RisingWave")).toContainText("partial support");
+    await expectLimitation(
+      hint,
+      "CockroachDB",
+      "26.2.6",
+      "The overview loads with connections, size and uptime marked unavailable rather than failing: pg_postmaster_start_time(), pg_size_pretty() and pg_tablespace_location() do not exist there.",
+    );
+    await expectLimitation(
+      hint,
+      "Materialize",
+      "26.40.0",
+      "Foreign keys and primary keys are empty because Materialize has neither: CREATE TABLE refuses both, and pg_constraint holds no row for a user table.",
+    );
+    await expectLimitation(
+      hint,
+      "RisingWave",
+      "3.0.4",
+      "Row counts and sizes are blank rather than zero: neither pg_class.reltuples nor pg_total_relation_size() exists, and an unmeasured number is shown as absent rather than as 0.",
+    );
     // QuestDB must NOT appear here (#424, probed 2026-08-26 and refused a row): it speaks the
     // PostgreSQL wire protocol and a statement answers through the provider, but the editor
     // cannot run anything - `SELECT pg_backend_pid()` precedes every run with a queryId and
     // QuestDB has no such function. This hint is a claim a user acts on, so the absence is
-    // asserted rather than left to whoever next reads the registry.
+    // asserted rather than left to whoever next reads the manifest.
     await expect(hint).not.toContainText("QuestDB");
-    // ParadeDB and OrioleDB are both `full` (#424, probed 2026-08-27), so neither renders a
-    // tier suffix - asserting the absence keeps this honest about which claim is made, and
-    // catches a future entry that quietly downgrades one of them.
-    await expect(hint).toContainText("ParadeDB");
-    await expect(hint).toContainText("OrioleDB");
-    await expect(hint.getByTestId("wire-compat-tier-ParadeDB")).toHaveCount(0);
-    await expect(hint.getByTestId("wire-compat-tier-OrioleDB")).toHaveCount(0);
-    await expect(hint.getByTestId("wire-compat-caveat-notice")).toBeVisible();
+    // ParadeDB and OrioleDB both answered every surface (#424, probed 2026-08-27).
+    await expect(hint).toContainText("ParadeDB (tested on 0.25.4)");
+    await expect(hint).toContainText("OrioleDB (tested on beta16)");
   });
 
   test("Redis names Garnet beside the three relatives it already had", async ({ page }) => {
@@ -96,10 +107,7 @@ test.describe("Wire compatibility hint", () => {
     const hint = dialog.getByTestId("wire-compat-hint");
     await expect(hint).toBeVisible();
     await expect(hint).toContainText("Garnet");
-    // All four Redis relatives are `full`, so no tier suffix is rendered for any of them -
-    // asserting the absence is what keeps this test honest about which claim is being made.
     await expect(hint).toContainText("Valkey");
-    await expect(hint.getByTestId("wire-compat-tier-Garnet")).toHaveCount(0);
   });
 
   test("SQLite shows no hint at all: it has no wire protocol to be compatible with", async ({ page }) => {

@@ -33,17 +33,9 @@ describe("driver error classification", () => {
     expect(answered).toEqual([...GOLDEN]);
   });
 
-  test("reads the drivers' rows in one fixed order, each frozen", () => {
-    expect(DRIVER_ERROR_CLASSIFIERS.map((row) => row.driver)).toEqual([
-      "mysql2",
-      "mssql",
-      "oracledb",
-      "db2",
-      "mongodb",
-      "sqlite",
-      "pg",
-    ]);
-    for (const row of DRIVER_ERROR_CLASSIFIERS) expect(Object.isFrozen(row)).toBe(true);
+  test("holds no driver's row, and is frozen", () => {
+    // Every driver's classification is its provider package's since PostgreSQL's moved into its package (#3177).
+    expect(DRIVER_ERROR_CLASSIFIERS).toEqual([]);
     expect(Object.isFrozen(DRIVER_ERROR_CLASSIFIERS)).toBe(true);
   });
 

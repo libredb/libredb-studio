@@ -106,12 +106,10 @@ export function PoolTab({ connection, catalog }: PoolTabProps) {
 
   // Absence and zero are different inputs. `/api/db/pool-stats` answers a literal
   // `{total: 0, idle: 0, active: 0, waiting: 0, message: "Pool statistics not available
-  // for this provider"}` for every provider without `getPoolStats` - only postgres,
-  // oracle and mssql have one, so Cassandra, MySQL, SQLite, ClickHouse, Druid, Trino,
-  // Mongo, Redis and Couchbase all land there - and `stats === null` is the state of the
+  // for this provider"}` for every provider without `getPoolStats`, which is most of them - and `stats === null` is the state of the
   // very first paint, before any request has been made. In both cases nothing was
   // inspected, so `message` (present in exactly the unmeasured case) is what separates
-  // them from a real reading: postgres before its pool opens returns an all-zero body
+  // them from a real reading: a provider whose pool has not opened yet returns an all-zero body
   // with no message, and that IS a measurement - 0 connections, truthfully - which keeps
   // the arithmetic and the labels below unchanged.
   const measured = stats !== null && stats.message === undefined ? stats : null;

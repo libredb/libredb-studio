@@ -1,13 +1,8 @@
 /**
  * Every relative link in the tracked Markdown resolves to a tracked file or directory, so a change that moves or
- * deletes a file, an engine's provider doc moved into its package among them, retargets the links to it in the same
- * pull request.
+ * deletes a file retargets the links to it in the same pull request.
  *
- * What is read: every tracked file whose path ends in `.md`, as `git ls-files` lists it, except the exempt set.
- * The exempt set is the frozen per-engine provider docs and nothing else: the `.doc` of `providerTriad` for each type
- * of `SHIPPED_DATABASE_TYPES`, each required to be in the legacy layout. Those docs stay as they are until their
- * engine moves into its package (tests/unit/provider-doc-freeze.test.ts), so this check names their paths and never
- * reads their text; a moved engine's doc, rewritten in its package, is checked from its move on.
+ * What is read: every tracked file whose path ends in `.md`, as `git ls-files` lists it.
  *
  * The reading rules, per line (lines split on `\r?\n`, so a CRLF checkout reads the same links):
  * - a link is an inline link or image `[text](target ...)` or `![alt](target ...)`, an angle-bracket target
@@ -28,12 +23,14 @@
  * GitHub reads it), and is live when it names a tracked file or a directory that holds one. Resolution is against the
  * tracked list, never the disk, so a wrong-case name fails on macOS and Windows as on Linux, and an untracked local
  * file never passes. A path that leaves the root is dead.
+ *
+ * A link to this repository's main branch, `https://github.com/libredb/libredb-studio/blob/main/<path>` or
+ * `.../tree/main/<path>`, is read by the same link reader and names a path in the same tree: it loses its anchor and
+ * query, is percent-decoded and resolves against the root. A bare URL that is not a link target is not read.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { providerTriad } from "../helpers/provider-layout";
 import { trackedFiles } from "../helpers/repo-text-scope";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
@@ -101,6 +98,14 @@ function relativePath(file: string, link: Link): string | null {
   }
 }
 
+/** The repository path the relative `target` in `file` names, normalized; it starts with `..` when it leaves the root. */
+function resolvedPath(file: string, target: string): string {
+  const resolved = target.startsWith("/")
+    ? path.posix.normalize(target.replace(/^\/+/, "") || ".")
+    : path.posix.normalize(path.posix.join(path.posix.dirname(file), target));
+  return resolved.replace(/\/$/, "") || ".";
+}
+
 /** Whether `target` in `file` names a tracked file, or a directory holding one, of `tracked`. */
 function resolvesIn(tracked: readonly string[]): (file: string, target: string) => boolean {
   const files = new Set(tracked);
@@ -110,13 +115,38 @@ function resolvesIn(tracked: readonly string[]): (file: string, target: string) 
     for (let end = 1; end < parts.length; end++) directories.add(parts.slice(0, end).join("/"));
   }
   return (file, target) => {
-    const resolved = target.startsWith("/")
-      ? path.posix.normalize(target.replace(/^\/+/, "") || ".")
-      : path.posix.normalize(path.posix.join(path.posix.dirname(file), target));
-    const inside = resolved.replace(/\/$/, "") || ".";
+    const inside = resolvedPath(file, target);
     if (inside === ".." || inside.startsWith("../")) return false;
     return files.has(inside) || directories.has(inside);
   };
+}
+
+const MAIN_BRANCH = /^https:\/\/github\.com\/libredb\/libredb-studio\/(?:blob|tree)\/main\/([^#?]*)/;
+
+/** The repository path a link to this repository's main branch names, decoded; null for any other target. */
+function mainBranchPath(file: string, link: Link): string | null {
+  const match = MAIN_BRANCH.exec(link.target);
+  if (match === null) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    throw new Error(`${file}: line ${link.line} ${link.target} holds a malformed percent escape`);
+  }
+}
+
+/** Each link of `files` to this repository's main branch that names no tracked path, as `<file>: line <n> <target>`. */
+function deadMainBranchLinks(
+  files: readonly string[],
+  tracked: readonly string[],
+  read: (file: string) => string,
+): string[] {
+  const resolves = resolvesIn(tracked);
+  return files.flatMap((file) =>
+    readLinks(file, read(file)).flatMap((link) => {
+      const target = mainBranchPath(file, link);
+      return target === null || resolves(file, `/${target}`) ? [] : [`${file}: line ${link.line} ${link.target}`];
+    }),
+  );
 }
 
 /** Each dead relative link of `files` as `<file>: line <n> <target>`. */
@@ -130,37 +160,25 @@ function deadLinks(files: readonly string[], tracked: readonly string[], read: (
   );
 }
 
-/** The frozen per-engine provider docs, repository-relative: each legacy engine's doc path, never read. */
-function frozenProviderDocs(): Set<string> {
-  return new Set(
-    SHIPPED_DATABASE_TYPES.map((type) => {
-      const { layout } = providerTriad(ROOT, type);
-      if (layout !== "legacy")
-        throw new Error(`${type} is a shipped type-id in the ${layout} layout; its doc is not frozen`);
-      // Built as `providerTriad(...).doc`, the form tests/unit/provider-doc-freeze.test.ts reads, so its reviewed list
-      // names this file.
-      return path.relative(ROOT, providerTriad(ROOT, type).doc).replaceAll("\\", "/");
-    }),
-  );
-}
-
 describe("relative links in the tracked Markdown", () => {
-  test("every relative link in the tracked Markdown resolves to a tracked file, outside the frozen per-engine docs", () => {
+  test("every relative link in the tracked Markdown resolves to a tracked file", () => {
     const tracked = trackedFiles(ROOT);
-    const trackedSet = new Set(tracked);
-    const frozen = frozenProviderDocs();
-    expect(frozen.size).toBeGreaterThan(0);
-    for (const doc of frozen) {
-      expect(trackedSet.has(doc), `${doc} is not tracked`).toBe(true);
-      expect(doc.startsWith("docs/providers/"), `${doc} is not under docs/providers/`).toBe(true);
-    }
-    const markdown = tracked.filter((file) => file.endsWith(".md") && !frozen.has(file));
+    const markdown = tracked.filter((file) => file.endsWith(".md"));
     const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
-    expect(readLinks("CLAUDE.md", read("CLAUDE.md")).map((link) => link.target)).toContain("docs/TOOLCHAIN.md");
+    expect(readLinks("CLAUDE.md", read("CLAUDE.md")).map((link) => link.target)).toContain("docs/DISTRIBUTION.md");
 
+    expect(deadLinks(markdown, tracked, read), "dead relative links: fix or remove each link").toEqual([]);
+  });
+});
+
+describe("absolute links in the tracked Markdown", () => {
+  test("every link to this repository's main branch in the tracked Markdown names a tracked file", () => {
+    const tracked = trackedFiles(ROOT);
+    const markdown = tracked.filter((file) => file.endsWith(".md"));
+    const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
     expect(
-      deadLinks(markdown, tracked, read),
-      "dead relative links: point a link to a moved engine's doc at packages/provider-<id>/docs/<id>.md, or fix or remove the link",
+      deadMainBranchLinks(markdown, tracked, read),
+      "links to this repository's main branch that name no tracked file: fix or remove each link",
     ).toEqual([]);
   });
 });
@@ -231,6 +249,27 @@ describe("the link reader finds each link form and nothing else", () => {
   test("a malformed percent escape is refused by file and line", () => {
     const [link] = readLinks("docs/x.md", "\n[x](a%zz.md)");
     expect(() => relativePath("docs/x.md", link)).toThrow("docs/x.md: line 2 a%zz.md holds a malformed percent escape");
+  });
+});
+
+describe("a link to this repository's main branch", () => {
+  test("names the path after main, without its anchor or query and decoded; any other URL names none", () => {
+    const at = (target: string) => mainBranchPath("x.md", { line: 1, target });
+    expect(at("https://github.com/libredb/libredb-studio/blob/main/docs/A%20B.md#part")).toBe("docs/A B.md");
+    expect(at("https://github.com/libredb/libredb-studio/tree/main/deploy/koyeb?x=1")).toBe("deploy/koyeb");
+    expect(at("https://github.com/libredb/libredb-studio/blob/0.9.28/docs/A.md")).toBeNull();
+    expect(at("https://github.com/libredb/other/blob/main/docs/A.md")).toBeNull();
+    expect(at("docs/A.md")).toBeNull();
+  });
+
+  test("names each one that names no tracked file or directory by file, line and target", () => {
+    const base = "https://github.com/libredb/libredb-studio";
+    const texts: Record<string, string> = {
+      "deploy/a.md": `[ok](${base}/blob/main/docs/b.md)\n[dir](${base}/tree/main/docs)\n[gone](${base}/tree/main/docs/gone)`,
+    };
+    expect(deadMainBranchLinks(["deploy/a.md"], ["deploy/a.md", "docs/b.md"], (file) => texts[file])).toEqual([
+      `deploy/a.md: line 3 ${base}/tree/main/docs/gone`,
+    ]);
   });
 });
 

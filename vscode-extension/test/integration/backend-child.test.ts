@@ -5,9 +5,10 @@ import { type AddressInfo, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { type CancellationToken, CancellationTokenSource, ErrorCodes, ResponseError } from "vscode-jsonrpc/node";
-import { connectBudgetFor } from "@/lib/db/connect-budget";
-import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
+import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
 import type { Container, DatabaseObject, KindCount, ObjectDetail } from "@/lib/db/types";
+import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import {
   type BackendErrorData,
   type CancelResult,
@@ -25,6 +26,7 @@ import { STABLE_RUNTIME } from "../vscode-floor";
 import { type EngineService, psql, type RunningEngine, START_DEADLINE_MS, startEngine, stopEngine } from "./containers";
 import { ENGINES, type EngineFixture, engineFixture } from "./engines";
 import { type BackendRuntime, backendRuntime, forkBackend } from "./runtime";
+import { admitShippedPackages } from "./served-catalog";
 import { shippedEnabledEngines } from "./shipped-engines";
 
 const EXTENSION_ROOT = join(__dirname, "..", "..");
@@ -140,6 +142,7 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
 
   before(async function () {
     this.timeout(900_000);
+    await admitShippedPackages();
     runtime = await backendRuntime();
     console.log(`runtime ${runtime.name}: ${runtime.execPath}`);
     const runId = `${process.pid}-${Date.now()}`;
@@ -187,10 +190,10 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
     }
   });
 
-  it("answers initialize with protocol version 3, the enabled providers and the runtime it runs on", async () => {
+  it("answers initialize with protocol version 5, the enabled providers and the runtime it runs on", async () => {
     const answer = await freshChild().initialize();
     console.log(`initialize answered ${JSON.stringify(answer)}`);
-    assert.equal(answer.protocolVersion, 3);
+    assert.equal(answer.protocolVersion, 5);
     assert.deepEqual(answer.enabledProviders, shippedEnabledEngines());
     if (runtime.name === "node") {
       assert.equal(answer.runtime.electron, null);
@@ -211,7 +214,7 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
     assert.equal(mismatch.code, 500);
     assert.equal(
       mismatch.message,
-      "The LibreDB backend speaks protocol version 3, but the extension sent version 2. Reinstall the LibreDB extension.",
+      "The LibreDB backend speaks protocol version 5, but the extension sent version 2. Reinstall the LibreDB extension.",
     );
     assert.deepEqual(mismatch.data, { code: "PROTOCOL_MISMATCH" });
   });
@@ -228,16 +231,19 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
       assert.equal(tested.success, true);
       assert.equal(typeof (tested as { latency?: unknown }).latency, "number", JSON.stringify(tested));
 
-      // stdout stays a log beside the JSON-RPC stream: connection/test wrote this line once already.
-      const created = `[DB] Creating ${connection.type} provider for "${connection.name}"`;
-      const seen = occurrences(child.stdout(), created);
+      // stdout stays a log beside the JSON-RPC stream: the child's boot wrote its admission line for the engine's
+      // package.
+      const source = servedEngineRecord(connection.type).source;
+      const engineIds = source.package.manifest.engines.map((engine) => engine.id).join(",");
+      const fields = `package=${source.name} ${source.version}, engines=${engineIds}, directory=bundled}`;
+      const admitted = `${fields} A provider package was admitted`;
       const { description } = await child.connection.sendRequest<OpenResult>(
         METHODS.openConnection,
         params(connection),
       );
       assert.equal(typeof description.capabilities.supportsQueryCancel, "boolean");
       assert.ok(typeof description.labels === "object" && description.labels !== null);
-      await stdoutHolds(child, created, seen + 1);
+      await stdoutHolds(child, admitted, 1);
 
       const containers = await child.connection.sendRequest<Container[]>(METHODS.listContainers, { connectionId: id });
       assert.ok(Array.isArray(containers));
@@ -271,11 +277,13 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
         JSON.stringify(detail.columns),
       );
 
-      // A provider that limits a statement from outside answers the bound; MongoDB's command is its own bound
-      // (docs/providers/mongodb.md section 3.4), so the case reads the description, never the type.
+      // The host cuts every engine's page at its limit, whatever the engine's statement does with the bound, so the
+      // first page of four rows is two rows. Only an engine that can apply an offset answers that more rows remain;
+      // MongoDB cannot, so it answers none rather than offer a page that re-reads the first: the case reads the
+      // description, never the type.
       const page = await runQuery(child, id, fixture.selectFour, { limit: 2 });
-      const four = [{ n: 1 }, { n: 2 }, { n: 3 }, { n: 4 }];
-      assert.deepEqual(page.rows, description.capabilities.supportsExternalQueryLimiting ? four.slice(0, 2) : four);
+      assert.deepEqual(page.rows, [{ n: 1 }, { n: 2 }]);
+      assert.equal(page.pagination.hasMore, description.capabilities.supportsResultPagination === true);
 
       // MongoDB declares no cancelQuery: the case reads the description, never the type.
       const cancel = child.connection.sendRequest<CancelResult>(METHODS.cancelQuery, {
@@ -338,8 +346,8 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
     assert.equal(held.code, 400);
     assert.equal(held.data?.code, "QUERY_ERROR");
     assert.equal(held.data?.kind, "query");
-    assert.equal(held.message, withheldErrorMessage("QueryError"));
-    // Asserted by inclusion and never printed: the message names only the field.
+    assert.equal(held.message, PROVIDER_TEXT_WITHHELD);
+    // Asserted by inclusion and never printed: the message is Studio's withheld sentence, which names no class.
     assert.equal(JSON.stringify({ message: held.message, data: held.data }).includes(password), false, "the answer");
 
     const clean = await errorOf(runQuery(sharedChild(), connectionId, "select 'abc'::int"));
@@ -411,14 +419,13 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
     assert.equal(await psql(engineOf("postgres"), "select to_regclass('public.it_after_begin') is not null"), "t");
   });
 
-  it("refuses the held-back engines before their provider module or driver loads", async () => {
+  it("refuses the held-back engines before their package opens or their driver loads", async () => {
     const session = freshChild();
     await session.initialize();
     const createdAt = new Date(0).toISOString();
     const outside: WireConnection[] = [
       { id: "gate-duckdb", name: "it gate duckdb", type: "duckdb", host: "127.0.0.1", port: 1, createdAt },
       { id: "gate-db2", name: "it gate db2", type: "db2", host: "127.0.0.1", port: 1, createdAt },
-      { id: "gate-oracle", name: "it gate oracle", type: "oracle", host: "127.0.0.1", port: 1, createdAt },
     ];
     for (const connection of outside) {
       const refused = await errorOf(session.connection.sendRequest(METHODS.testConnection, params(connection)));
@@ -427,9 +434,9 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
         refused.message,
         `The ${connection.type} provider is not available in this distribution of LibreDB Studio.`,
       );
-      assert.deepEqual(refused.data, { code: "CONFIG_ERROR", kind: "config", outcome: "unknown" });
+      // not-sent is the proof that nothing opened: the refusal comes before any dial or package call.
+      assert.deepEqual(refused.data, { code: "CONFIG_ERROR", kind: "config", outcome: "not-sent" });
     }
-    assert.doesNotMatch(session.stdout(), /\[DB\] Creating (duckdb|db2|oracle) provider/);
     assert.doesNotMatch(session.stderr(), /Cannot find module/);
   });
 
@@ -446,7 +453,7 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
         const started = Date.now();
         const connection = fixture.connection({ ...engineOf(fixture.service), port }, `silent-${fixture.service}`);
         const error = await errorOf(child.connection.sendRequest(METHODS.testConnection, params(connection)));
-        return { service: fixture.service, took: Date.now() - started, error };
+        return { service: fixture.service, type: connection.type, took: Date.now() - started, error };
       });
       const selectStarted = Date.now();
       await runQuery(child, mainId(engineFixture("postgres")), "select 1");
@@ -458,13 +465,14 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
         );
       }
       console.log(`select 1 on the open PostgreSQL connection meanwhile: ${selectTook} ms`);
-      for (const { service, took, error } of answers) {
+      for (const { service, type, took, error } of answers) {
         assert.equal(error.code, 503, `${service}: ${error.message}`);
         assert.equal(error.data?.code, "CONNECTION_ERROR", service);
         assert.equal(error.data?.retryable, true, service);
         // Each engine ends its own connect against the silent listener, PostgreSQL and SQL Server at their pools' 60 s
-        // acquire bound and MySQL and MongoDB at 10 s, inside the connect budget the host waits for Test connection.
-        assert.ok(took < connectBudgetFor(service), `${service} answered after ${took} ms`);
+        // acquire bound and MySQL and MongoDB at 10 s, inside the connect budget the child waits for Test connection:
+        // the one its package's served record states, read here from the same admitted record.
+        assert.ok(took < packageConnectBudget(servedEngineRecord(type)), `${service} answered after ${took} ms`);
       }
       assert.ok(selectTook < 2000, `select 1 took ${selectTook} ms`);
     } finally {

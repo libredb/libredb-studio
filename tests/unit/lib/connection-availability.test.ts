@@ -7,42 +7,45 @@ import {
   unavailableSavedQueryNotice,
 } from "@/lib/connection-availability";
 import type { DatabaseConnection } from "@/lib/types";
-import { bundledClientCatalog } from "../../helpers/engine-catalog";
-import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import {
+  PLANTED_REFUSAL_CODE,
+  publishedClientCatalog,
+  publishedPlantedClientCatalog,
+} from "../../helpers/planted-client-catalog";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 
-/** The bundled catalog, the one GET /api/engines answers with nothing installed. */
-const BUNDLED = bundledClientCatalog();
+/** The published catalog, the one GET /api/engines answers for the distribution's packages. */
+const PUBLISHED = publishedClientCatalog();
 
 const SENTENCE = 'No provider for the connection type "acmefoo" is installed in this LibreDB Studio.';
 
-const postgres: DatabaseConnection = {
+const orders: DatabaseConnection = {
   id: "pg",
   name: "Orders",
-  type: "postgres",
+  type: "libredb",
   host: "localhost",
   port: 5432,
   createdAt: new Date("2026-11-21T10:00:00.000Z"),
 };
-const mysql: DatabaseConnection = { ...postgres, id: "my", name: "Billing", type: "mysql" };
-const unknown = { ...postgres, id: "u", name: "Acme", type: "acmefoo" } as unknown as DatabaseConnection;
-const absent = { ...postgres, id: "n", name: "Untyped", type: undefined } as unknown as DatabaseConnection;
+const db2: DatabaseConnection = { ...orders, id: "my", name: "Billing", type: "libredb" };
+const unknown = { ...orders, id: "u", name: "Acme", type: "acmefoo" } as unknown as DatabaseConnection;
+const absent = { ...orders, id: "n", name: "Untyped", type: undefined } as unknown as DatabaseConnection;
 const malformed = {
-  ...postgres,
+  ...orders,
   id: "m",
   name: "Malformed",
-  type: { id: "postgres" },
+  type: { id: "libredb" },
 } as unknown as DatabaseConnection;
 
-/** The bundled engines, a served package engine and an engine only refused packages name. */
-const PLANTED = plantedClientCatalog(["acmeavail"], ["acmegone"]).client;
-const served = { ...postgres, id: "s", name: "Acme Served", type: "acmeavail" } as unknown as DatabaseConnection;
-const gone = { ...postgres, id: "g", name: "Acme Gone", type: "acmegone" } as unknown as DatabaseConnection;
+/** The published engines, a served planted package engine and an engine only refused packages name. */
+const PLANTED = publishedPlantedClientCatalog(["acmeavail"], ["acmegone"]).client;
+const served = { ...orders, id: "s", name: "Acme Served", type: "acmeavail" } as unknown as DatabaseConnection;
+const gone = { ...orders, id: "g", name: "Acme Gone", type: "acmegone" } as unknown as DatabaseConnection;
 const GONE_SENTENCE = unavailableTypeSentence("acmegone", [PLANTED_REFUSAL_CODE]);
 
 describe("defaultConnection (FND-1)", () => {
   test("answers the saved connection while it is listed and a provider can open it", () => {
-    expect(defaultConnection(BUNDLED, [postgres, mysql], "my")).toBe(mysql);
+    expect(defaultConnection(PUBLISHED, [orders, db2], "my")).toBe(db2);
   });
 
   test.each([
@@ -50,40 +53,40 @@ describe("defaultConnection (FND-1)", () => {
     ["names no type", absent],
     ["has a type that is not text", malformed],
   ])("answers the first available connection when the saved one %s", (_label, saved) => {
-    expect(defaultConnection(BUNDLED, [saved, mysql, postgres], saved.id)).toBe(mysql);
+    expect(defaultConnection(PUBLISHED, [saved, db2, orders], saved.id)).toBe(db2);
   });
 
   test("answers the first available connection when the saved one is not listed, or there is no saved id", () => {
-    expect(defaultConnection(BUNDLED, [unknown, postgres, mysql], "gone")).toBe(postgres);
-    expect(defaultConnection(BUNDLED, [unknown, postgres, mysql], null)).toBe(postgres);
+    expect(defaultConnection(PUBLISHED, [unknown, orders, db2], "gone")).toBe(orders);
+    expect(defaultConnection(PUBLISHED, [unknown, orders, db2], null)).toBe(orders);
   });
 
   test("answers null for an empty list and for a list with no available connection", () => {
-    expect(defaultConnection(BUNDLED, [], null)).toBeNull();
-    expect(defaultConnection(BUNDLED, [], "pg")).toBeNull();
-    expect(defaultConnection(BUNDLED, [unknown, absent, malformed], "u")).toBeNull();
+    expect(defaultConnection(PUBLISHED, [], null)).toBeNull();
+    expect(defaultConnection(PUBLISHED, [], "pg")).toBeNull();
+    expect(defaultConnection(PUBLISHED, [unknown, absent, malformed], "u")).toBeNull();
   });
 
   test("reading the served catalog: a package engine's connection is available, an unavailable engine's is not", () => {
-    expect(defaultConnection(PLANTED, [gone, served, postgres], "s")).toBe(served);
-    expect(defaultConnection(PLANTED, [gone, served, postgres], "g")).toBe(served);
+    expect(defaultConnection(PLANTED, [gone, served, orders], "s")).toBe(served);
+    expect(defaultConnection(PLANTED, [gone, served, orders], "g")).toBe(served);
     expect(defaultConnection(PLANTED, [gone], "g")).toBeNull();
-    expect(defaultConnection(BUNDLED, [served, postgres], "s")).toBe(postgres);
+    expect(defaultConnection(PUBLISHED, [served, orders], "s")).toBe(orders);
   });
 });
 
 describe("shownConnection (FND-1)", () => {
   test("answers the shown connection while it is listed, whatever its type", () => {
-    const shownNowUnknown = { ...postgres, type: "acmefoo" } as unknown as DatabaseConnection;
-    expect(shownConnection(BUNDLED, [mysql, shownNowUnknown], "pg", "my")).toBe(shownNowUnknown);
-    expect(shownConnection(BUNDLED, [mysql, postgres], "pg", "my")).toBe(postgres);
+    const shownNowUnknown = { ...orders, type: "acmefoo" } as unknown as DatabaseConnection;
+    expect(shownConnection(PUBLISHED, [db2, shownNowUnknown], "pg", "my")).toBe(shownNowUnknown);
+    expect(shownConnection(PUBLISHED, [db2, orders], "pg", "my")).toBe(orders);
   });
 
   test("answers defaultConnection when nothing is shown yet or the shown connection left the list", () => {
-    expect(shownConnection(BUNDLED, [unknown, postgres, mysql], null, "my")).toBe(mysql);
-    expect(shownConnection(BUNDLED, [unknown, postgres, mysql], "gone", "my")).toBe(mysql);
-    expect(shownConnection(BUNDLED, [unknown, postgres], "gone", null)).toBe(postgres);
-    expect(shownConnection(BUNDLED, [unknown], "gone", null)).toBeNull();
+    expect(shownConnection(PUBLISHED, [unknown, orders, db2], null, "my")).toBe(db2);
+    expect(shownConnection(PUBLISHED, [unknown, orders, db2], "gone", "my")).toBe(db2);
+    expect(shownConnection(PUBLISHED, [unknown, orders], "gone", null)).toBe(orders);
+    expect(shownConnection(PUBLISHED, [unknown], "gone", null)).toBeNull();
   });
 
   test("reading the served catalog: a package engine's connection is available, an unavailable engine's is not", () => {
@@ -95,16 +98,16 @@ describe("shownConnection (FND-1)", () => {
 
 describe("savedConnectionNotice (FND-1)", () => {
   test("names a listed saved connection whose type names no provider", () => {
-    expect(savedConnectionNotice(BUNDLED, [postgres, unknown], "u")).toEqual({
+    expect(savedConnectionNotice(PUBLISHED, [orders, unknown], "u")).toEqual({
       title: "Connection unavailable",
       description: `Acme: ${SENTENCE}`,
     });
   });
 
   test("answers null for an available saved connection, one that is not listed, and no saved id", () => {
-    expect(savedConnectionNotice(BUNDLED, [postgres, unknown], "pg")).toBeNull();
-    expect(savedConnectionNotice(BUNDLED, [postgres, unknown], "gone")).toBeNull();
-    expect(savedConnectionNotice(BUNDLED, [postgres, unknown], null)).toBeNull();
+    expect(savedConnectionNotice(PUBLISHED, [orders, unknown], "pg")).toBeNull();
+    expect(savedConnectionNotice(PUBLISHED, [orders, unknown], "gone")).toBeNull();
+    expect(savedConnectionNotice(PUBLISHED, [orders, unknown], null)).toBeNull();
   });
 
   test("reading the served catalog: a package engine's connection is available, an unavailable engine's is not", () => {

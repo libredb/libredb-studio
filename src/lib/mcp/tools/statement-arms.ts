@@ -17,7 +17,6 @@ import {
   serverCatalogBooting,
   serverCatalogBootUnfinished,
 } from "@/lib/db/server-catalog";
-import type { DatabaseType } from "@/lib/types";
 import type { McpReach } from "../context";
 import { checkReadOnlyStatement } from "../guards/execution-fence";
 import { MCP_UNTRUSTED_NOTICE } from "../output";
@@ -37,24 +36,24 @@ import { mcpStatementEngines } from "./served-engines";
  * The MCP statement tools, one arm per statement language, built from the languages' MCP facets.
  *
  * The record holds every statement language because the facet registry (`agentLanguageMcpFacets` in
- * `src/lib/agent/languages/mcp.ts`) does, so a module language that joins agent mode does not compile until it decides
- * its MCP arm: a tool, or null while none exists; a language declared as data has the arm of the facet composed from
- * its data, or the null arm where its data states no MCP statement tool. This module names no language: the tool, its
- * words and its input field come from the language's own facet, and an arm's engines come from the one served-engine
- * resolver (`served-engines.ts`), and its argument and the noun its refusals name come from the client facet the server
- * reads for the language (`serverLanguageClientPack`), so registration, the handler's gate, the description and
- * `list_connections`' `read_tool` all read one list.
+ * `src/lib/agent/languages/mcp.ts`) does, so a module language has its MCP arm: a tool from its own `mcp.ts`, or null
+ * where it has none, as the generated MCP facets index lists it; a language declared as data has the arm of the facet
+ * composed from its data, or the null arm where its data states no MCP statement tool. This module names no language:
+ * the tool, its words and its input field come from the language's own facet, and an arm's engines come from the one
+ * served-engine resolver (`served-engines.ts`), and its argument and the noun its refusals name come from the client
+ * facet the server reads for the language (`serverLanguageClientPack`), so registration, the handler's gate, the
+ * description and `list_connections`' `read_tool` all read one list.
  *
  * The arms are read through one accessor, `mcpStatementSurface`, after boot: it composes them, with the statement tools'
  * names and input schemas, from the served records (`servedEngines`), once per installed catalog, keyed by its Map, so a
- * process with no installed catalog composes the bundled set and a set composed before the catalog's install is never
+ * process with no installed catalog composes over no engine and a set composed before the catalog's install is never
  * served after it. Nothing is composed when this module loads. The composition holds zod schemas and closures, not
  * plain data, so it is not shared through a global the way the catalog's frozen data is: each module instance of the
  * process composes its own from the one installed catalog. A read while boot has begun and not yet installed the
  * catalog (`serverCatalogBooting`) is refused as `McpCompositionOrderError`, a defect of Studio's own composition order,
  * since the server serves no request before the install; a read after a boot that ended by an error before its install
  * (`serverCatalogBootUnfinished`) is refused as `McpCatalogBootUnfinishedError`, which names that boot, so no statement
- * tool is served from the bundled set. The arms' languages are the facets the installed catalog composes
+ * tool is served without the catalog. The arms' languages are the facets the installed catalog composes
  * (`agentLanguageMcpFacets`), read inside the same composition, so they are the served records' languages too.
  *
  * An arm whose facet pages with offset keeps `checkReadOnlyStatement` as its fence and the shared refusal texts, so a
@@ -80,7 +79,7 @@ export interface McpStatementArm {
   readonly inputSchema: z.ZodObject;
   /**
    * Offset paging, one row past max_rows from the offset, applied by the read-only statement session through the
-   * provider's own paging (clause C-85), or none: every row, the statement sent as written.
+   * provider's own paging, or none: every row, the statement sent as written.
    */
   readonly paging: "offset" | "none";
   /**
@@ -112,13 +111,13 @@ export interface McpStatementArm {
   /** The argument as the one statement text every later step reads, or null when it carries no statement. */
   canonicalize(raw: unknown): string | null;
   /** The defence-in-depth fence's refusal of `statement` on `type`, in this server's words, or null when admitted. */
-  fence(statement: string, type: DatabaseType): string | null;
+  fence(statement: string, type: string): string | null;
   /** The budget refusals in this language's and `type`'s words; a refusal left out answers with the shared SQL text. */
-  tooLarge(statement: string, type: DatabaseType): TooLargeTexts;
+  tooLarge(statement: string, type: string): TooLargeTexts;
   /** The answer when even the first row does not fit the result cap. */
   readonly rowOverCap: string;
   /** The hint when more rows exist than the result holds and no next offset can be named. */
-  moreRows(statement: string, type: DatabaseType, cut: MoreRowsCut): string;
+  moreRows(statement: string, type: string, cut: MoreRowsCut): string;
 }
 
 /** Where a result that holds fewer rows than exist was cut: the rows asked for, the rows returned, and which cap cut. */
@@ -165,13 +164,13 @@ function statementInputSchema(facet: AgentLanguageMcpFacet, argument: AgentState
 /** How an arm under MCP's own read-only statement fence reads, fences and answers: the shared texts. */
 const READ_ONLY_STATEMENT_READER = {
   canonicalize: (raw: unknown) => (typeof raw === "string" ? raw : null),
-  fence(statement: string, type: DatabaseType) {
+  fence(statement: string, type: string) {
     const violation = checkReadOnlyStatement(statement);
     return violation === null ? null : fenceRefusalText(violation, type);
   },
-  tooLarge: (_statement: string, type: DatabaseType) => tooLargeTextsOf(type),
+  tooLarge: (_statement: string, type: string) => tooLargeTextsOf(type),
   rowOverCap: ROW_OVER_CAP_TEXT,
-  moreRows: (_statement: string, type: DatabaseType) => moreRowsThanPageableHint(type),
+  moreRows: (_statement: string, type: string) => moreRowsThanPageableHint(type),
 } satisfies Pick<McpStatementArm, "canonicalize" | "fence" | "tooLarge" | "rowOverCap" | "moreRows">;
 
 /** How an arm fenced by its language's own admission reads, fences and answers: the agent's reader, in its words. */
@@ -197,7 +196,7 @@ function languageAdmissionReader(
     rowOverCap: own.rowOverCap,
     // A byte cut is not answered with the row-cap advice: a statement already limited to max_rows would be told to set
     // that limit again and be cut again, so it names the rows that fitted and how to read past them.
-    moreRows(statement: string, _type: DatabaseType, { maxRows, shown, cut }: MoreRowsCut) {
+    moreRows(statement: string, _type: string, { maxRows, shown, cut }: MoreRowsCut) {
       return cut === "result_bytes"
         ? `More rows exist than the 32 KiB result limit holds, and ${shown} of them fitted; this tool does not page with offset. ${own.fewerFields} to fit more rows, and to ${own.readPast(shown, cut, statement)}`
         : `More rows exist than this result holds, and this tool does not page with offset. ${server.rowCapAdvice(statement, String(maxRows))} To ${own.readPast(shown, cut, statement)}`;
@@ -254,7 +253,7 @@ export interface McpStatementSurface {
 
 /**
  * A read of MCP's statement tools while boot has begun and not yet installed the server's engine catalog: a defect of
- * Studio's own composition order, never an answer composed from the bundled set.
+ * Studio's own composition order, never an answer composed without the catalog.
  */
 export class McpCompositionOrderError extends Error {
   constructor() {
@@ -267,7 +266,7 @@ export class McpCompositionOrderError extends Error {
 
 /**
  * A read of MCP's statement tools after the server's engine catalog's boot ended by an error before it installed the
- * catalog: the boot's failure, never an answer composed from the bundled set.
+ * catalog: the boot's failure, never an answer composed without the catalog.
  */
 export class McpCatalogBootUnfinishedError extends Error {
   constructor() {
@@ -302,8 +301,8 @@ function composeStatementSurface(served: ReadonlyMap<string, EngineRecord>): Mcp
 const COMPOSED = new WeakMap<ReadonlyMap<string, EngineRecord>, McpStatementSurface>();
 
 /**
- * MCP's statement tools as the served records compose them: the installed catalog's, or the bundled set with nothing
- * installed, composed once per catalog.
+ * MCP's statement tools as the served records compose them: the installed catalog's, or a composition over no engine
+ * with nothing installed, composed once per catalog.
  *
  * @throws {McpCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {McpCatalogBootUnfinishedError} After a boot that ended by an error before it installed the server's engine
@@ -372,7 +371,7 @@ export function listedStatementArms(
  * @throws {McpCatalogBootUnfinishedError} After a boot that ended by an error before it installed the server's engine
  *   catalog.
  */
-function servingArmFor(type: DatabaseType): McpStatementArm | null {
+function servingArmFor(type: string): McpStatementArm | null {
   const { arms } = mcpStatementSurface();
   const language = grantedAgentLanguage(type);
   const arm = language === null ? null : arms[language];
@@ -388,7 +387,7 @@ function servingArmFor(type: DatabaseType): McpStatementArm | null {
  * @throws {McpCatalogBootUnfinishedError} After a boot that ended by an error before it installed the server's engine
  *   catalog.
  */
-export function mcpStatementToolFor(type: DatabaseType): McpStatementTool | null {
+export function mcpStatementToolFor(type: string): McpStatementTool | null {
   return servingArmFor(type)?.tool ?? null;
 }
 
@@ -404,7 +403,7 @@ export function mcpStatementToolFor(type: DatabaseType): McpStatementTool | null
  * @throws {McpCatalogBootUnfinishedError} After a boot that ended by an error before it installed the server's engine
  *   catalog.
  */
-export function mcpWithholdsDatabase(type: DatabaseType): boolean {
+export function mcpWithholdsDatabase(type: string): boolean {
   const { arms } = mcpStatementSurface();
   const language = grantedAgentLanguage(type);
   return language === null || arms[language]?.withholdsDatabase === true;
@@ -420,7 +419,7 @@ export function mcpWithholdsDatabase(type: DatabaseType): boolean {
  * @throws {McpCatalogBootUnfinishedError} After a boot that ended by an error before it installed the server's engine
  *   catalog.
  */
-export function mcpTablelessReadTool(type: DatabaseType): McpStatementTool | null {
+export function mcpTablelessReadTool(type: string): McpStatementTool | null {
   const arm = servingArmFor(type);
   return arm?.holdsNoTables === true ? arm.tool : null;
 }

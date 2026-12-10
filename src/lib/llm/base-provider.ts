@@ -18,8 +18,8 @@ export abstract class BaseLLMProvider implements LLMProvider {
   /**
    * The retry settings every stream of this provider goes through, or none for the defaults.
    *
-   * A SEAM, the way `KubernetesSeams` is one (`platform/kubernetes/client.ts`, whose own
-   * docblock says "a test hands in a recording one"): the backoff is real waiting, and a unit test
+   * A SEAM, the way a provider package's client takes its clock and its sleep as seams (a test
+   * hands in a recording one): the backoff is real waiting, and a unit test
    * that asserts how an error is MAPPED should not spend it. MEASURED on main: the four provider
    * test files spend 12,2 to 18,3 s each, and ~20 of their cases take 3.004 ms apiece - 1.000 +
    * 2.000 ms of `sleep`, not work, because `withRetry` retries a retryable failure twice before it

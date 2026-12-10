@@ -23,10 +23,11 @@ export const ApiErrorCode = {
    */
   PROVIDER_UNAVAILABLE: "PROVIDER_UNAVAILABLE",
   /**
-   * The connection's type is an engine an admitted provider package serves, and the caller needs a legacy provider for
-   * it (501, `PackageEngineUnsupportedError`): the provider factory's legacy entry points, its open of a session among
-   * them. Every request of this Studio serves such an engine or refuses it by its record's offer
-   * (docs/providers/CONTRACT.md, clause C-107), so no request answers it. No setting is at fault and no retry succeeds.
+   * The connection's type is an engine an admitted provider package serves, and the caller asked a member of the
+   * published library's session-backed provider the package's declaration does not back (501,
+   * `PackageEngineUnsupportedError`).
+   * Every request of this Studio serves such an engine or refuses it by its record's offer,
+   * so no request answers it. No setting is at fault and no retry succeeds.
    */
   PACKAGE_ENGINE_UNSUPPORTED: "PACKAGE_ENGINE_UNSUPPORTED",
   /**
@@ -39,7 +40,7 @@ export const ApiErrorCode = {
   AUTH_ERROR: "AUTH_ERROR",
   /**
    * A database accepted the credential and refused the statement for a privilege that credential lacks (403), such as
-   * PostgreSQL's `permission denied for table orders`. Distinct from AUTH_ERROR, which is a database refusing the
+   * a server's `permission denied for table orders`. Distinct from AUTH_ERROR, which is a database refusing the
    * credential itself: answering a missing grant with that code told the user to re-enter a password that was right.
    */
   PERMISSION_DENIED: "PERMISSION_DENIED",
@@ -84,6 +85,21 @@ export const ApiErrorCode = {
    * nothing ran. Distinct from CONFIRMATION_REQUIRED: asking again with `"confirmation": "ask"` issues a new token.
    */
   CONFIRMATION_INVALID: "CONFIRMATION_INVALID",
+
+  /**
+   * The statement language's confirmation reader, read on the server, refuses the statement (400,
+   * `src/lib/api/run-confirmation.ts`): the sentence is the reader's. Nothing was built, opened, sent or recorded, in
+   * every mode and whatever confirmation the request carried, so sending the same statement again is refused again.
+   */
+  STATEMENT_REFUSED: "STATEMENT_REFUSED",
+
+  /**
+   * The engine does not explain the statement an explain request named (400, src/app/api/db/query/route.ts): it leads
+   * with neither SELECT nor WITH where the plan is a statement Studio builds, or the engine's plan builder declines it.
+   * Nothing was sent. The body's `reason` is the builder's sentence, or null where it has none and `error` says only
+   * that a SELECT is explained; the editor shows it as a declined Explain rather than as a failed run.
+   */
+  PLAN_DECLINED: "PLAN_DECLINED",
 
   // LLM errors
   LLM_SAFETY: "LLM_SAFETY",

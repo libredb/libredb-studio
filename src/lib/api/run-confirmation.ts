@@ -7,13 +7,19 @@
  * catalog's record of the connection's engine. It classifies the submitted statement with `confirmationVerdict`, the one
  * verdict function the web editor's dialog and `POST /api/db/statement/analyze` read too, over the reading of the
  * engine's record (`readingOfRecord`), for every engine alike and never by the connection's type: the record's
- * statement language row (`EngineRecord.statementLanguageRow`, Studio's code row of a legacy engine or the row compiled
+ * statement language row (`EngineRecord.statementLanguageRow`, the row compiled
  * from the statement language data a package's declaration states, none where the statements are SQL), its statement
  * grammar (`EngineRecord.statementGrammar`, none where the declaration states no SQL text), the claims that loosen the
  * gate the record grants (`EngineRecord.grants`) and how it reads the explain claim (`EngineRecord.explainReading`),
- * every statement asked where no register row reviewed that grammar, as none can where the record holds none
- * (docs/providers/CONTRACT.md, clauses S-3, S-8 and C-38). It then decides what the request gets, by the request's
- * `confirmation` field and the mode (`LIBREDB_RUN_CONFIRMATION`):
+ * every statement asked where no register row reviewed that grammar, as none can where the record holds none.
+ *
+ * A row read on the server only (`refusesOnServer`, a row whose reader is its package's own) refuses first, in every
+ * mode: once the field's shape is read, a statement its reader refuses is answered 400 with the reader's sentence and
+ * `STATEMENT_REFUSED`, before the mode, the explain exemption and any token are read, so nothing is sent on any path.
+ * The browser cannot read that refusal, since the reader runs on the server only.
+ *
+ * It then decides what the request gets, by the request's `confirmation` field and the mode
+ * (`LIBREDB_RUN_CONFIRMATION`):
  *
  * | Mode | `confirmation` | Verdict run | Verdict confirm | Verdict refuse |
  * |---|---|---|---|---|
@@ -29,8 +35,12 @@
  * mode spares no request there: leaving the field out is a client skip, so it is answered as `"ask"` is. The typed
  * value is compared exactly, before the token is verified, so a typed refusal never spends a token; the token binds
  * the expected value through its verdict digest. A verified token that does not confirm the request is refused with
- * the sentence that says why. An explain request is not classified: the route
- * builds the EXPLAIN only for a statement its strategy accepts and never runs the caller's statement (#201).
+ * the sentence that says why. An explain request whose statement the route builds (`explain` `"built"`) is not
+ * classified: the route builds the EXPLAIN only for a statement the engine's plan statement function accepts and never runs the caller's
+ * statement (#201). A plan asked by request (`explain` `"by-request"`) sends the caller's statement itself, trusting the
+ * engine's execute to plan it without running it, so it is classified, and in every mode and with any field it runs
+ * only where the verdict is `run`: a statement the verdict confirms or refuses is answered 400 with
+ * `PLAN_BY_REQUEST_REFUSAL`, no token is minted and nothing is sent.
  *
  * A reader that throws is the gate asking: the verdict is `confirm` with `classificationFailed`, asking for the
  * connection's name on a production connection (refused where it has none), and one error line names the route, the
@@ -58,6 +68,13 @@ import {
 import { logger } from "@/lib/logger";
 import { readingOfRecord } from "@/lib/sql/dangerous-query";
 import type { TypedConfirmation } from "@/lib/editor/statement-analysis";
+
+/**
+ * The refusal of a plan asked by request (`RunGateRequest.explain` `"by-request"`) of a statement the gate would confirm
+ * or refuse: the engine is sent the statement itself, so no confirmation stands in for the run gate's own verdict.
+ */
+export const PLAN_BY_REQUEST_REFUSAL =
+  "This engine plans a statement Studio sends it, so Studio asks it for a plan only of a statement its run gate runs without asking for a confirmation, and this statement is not one: nothing was sent.";
 
 /** The refusal of a `confirmation` field of any other shape, before anything is classified. */
 export const CONFIRMATION_FIELD_MESSAGE = 'confirmation must be "ask" or { "token": string, "typed"?: string }';
@@ -117,8 +134,13 @@ export interface RunGateRequest {
   readonly params: readonly unknown[] | undefined;
   /** The request body's `confirmation` field, as sent. */
   readonly confirmation: unknown;
-  /** Whether the request asks for a plan rather than a run. */
-  readonly explain: boolean;
+  /**
+   * Whether the request asks for a plan rather than a run, and how: `false` for a run; `"built"` for a plan whose
+   * statement the route builds from the submitted one with the engine's plan statement function, never running it, which is not
+   * classified; `"by-request"` for a plan asked by sending the submitted statement itself with the execute request field
+   * `plan`, which runs only where the verdict is `run`.
+   */
+  readonly explain: false | "built" | "by-request";
 }
 
 /**
@@ -183,14 +205,32 @@ export async function gateRun(request: RunGateRequest, clock: () => number = Dat
   return gate({ ...request, verdict }, clock);
 }
 
-/** The gate: what `request` gets, by its field, the mode and its verdict. */
+/**
+ * The refusal of `request`'s statement by its engine's row where the row is read on the server only
+ * (`refusesOnServer`, a row whose reader is its package's): the reader's sentence, or undefined to go on. Read before
+ * the mode and the explain exemption, so no mode, field or token sends a statement the reader refuses.
+ */
+function serverRefusal(request: GateRequest): string | undefined {
+  const row = request.engine.statementLanguageRow;
+  return row?.refusesOnServer === true ? row.refuse?.(request.sql) : undefined;
+}
+
+/** The gate: what `request` gets, by its field, its engine's server refusal, the mode and its verdict. */
 async function gate(request: GateRequest, clock: () => number): Promise<RunGateDecision> {
   const field = readConfirmationField(request.confirmation);
   if (field === null) return { kind: "answer", status: 400, body: { error: CONFIRMATION_FIELD_MESSAGE } };
+  const refusal = serverRefusal(request);
+  if (refusal !== undefined) {
+    return { kind: "answer", status: 400, body: { error: refusal, code: ApiErrorCode.STATEMENT_REFUSED } };
+  }
   const mode = runConfirmationMode();
-  if (request.explain) return { kind: "run", unconfirmed: false };
+  if (request.explain === "built") return { kind: "run", unconfirmed: false };
 
   const verdict = classify(request);
+  if (request.explain === "by-request") {
+    if (verdict.decision === "run") return { kind: "run", unconfirmed: false };
+    return { kind: "answer", status: 400, body: { error: PLAN_BY_REQUEST_REFUSAL } };
+  }
   // Advisory mode spares a caller that sent no field, except on a production connection, where nothing skips the ask.
   const spared = mode === "advisory" && field.kind === "absent" && request.connection.environment !== "production";
 
@@ -202,6 +242,7 @@ async function gate(request: GateRequest, clock: () => number): Promise<RunGateD
   const binding: RunConfirmationBinding = {
     issuer: request.issuer,
     connection: request.connection,
+    fingerprintFields: request.engine.connection.fingerprintFields,
     catalog: request.catalog,
     route: request.route,
     statement: request.sql,

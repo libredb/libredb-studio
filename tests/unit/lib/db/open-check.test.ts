@@ -4,16 +4,13 @@
  * by their offers and grants, each refusal with the sentence, the class and the `provider` its source answered before
  * the check was one, and not-sent.
  *
- * Records are read by data: the legacy record is a record of `LEGACY_ENGINES` that enforces no read-only mode and
- * takes an SSH tunnel, and the package record is composed in memory (tests/helpers/package-catalog.ts). A crafted
+ * Records are read by data: the legacy record is LibreDB's package record crafted to offer a legacy provider and take an
+ * SSH tunnel, and the package record is composed in memory (tests/helpers/package-catalog.ts). A crafted
  * record is a frozen spread with one member changed, so the answer can only be the record's. Every fabricated secret is
  * generated at run time.
  */
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import ts from "typescript";
 import { forgetEgressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
@@ -31,36 +28,77 @@ import {
   forgetServerCatalog,
   installServerCatalog,
 } from "@/lib/db/server-catalog";
-import { STUDIO_GRANT_REGISTER, UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
+import {
+  STUDIO_GRANT_REGISTER,
+  UNGRANTED_HOST_PATH_SENTENCE,
+  UNGRANTED_SSH_TUNNEL_SENTENCE,
+  UNGRANTED_STATE_DIRECTORY_SENTENCE,
+} from "@/lib/db/claim-grants";
+import { composeFormEntry } from "@/lib/db/connection-compose";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import * as typeId from "@/lib/db/type-id";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import { TUNNEL_FAR_END } from "@/lib/types";
-import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "../../../helpers/package-catalog";
+import { parseGrantRegister } from "@libredb/grant-register";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  packageRow,
+  hostPathGrants,
+  PLANTED_HOST_PATH_FIELDS,
+  withHostEndpoint,
+  withHostPathFields,
+  withStateDirectory,
+} from "../../../helpers/package-catalog";
+import {
+  DECLARED_FIELD_GRANTS,
+  DECLARING_ENGINE,
+  PHRASE_REQUIRED,
+  withPlantedDeclaredFields,
+} from "../../../helpers/planted-declared-fields";
+import { publishedPackagesAdmitted } from "../../../helpers/planted-client-catalog";
+import { committedPackageEngine, servingCommittedPackagesBeside } from "../../../helpers/committed-package-catalog";
 
-const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
+/** LibreDB's record, served from its provider package: the shipped engine the cases read as it is. */
+const LIBREDB = committedPackageEngine("provider-libredb", "libredb").record;
 
-/** A legacy record that enforces no read-only mode and takes an SSH tunnel, chosen by its data. */
-const LEGACY = [...LEGACY_ENGINES.values()].find(
-  (engine) =>
-    !engine.grants.readOnlyEnforced &&
-    engine.grants.sshTunnel === null &&
-    engine.grants.deniedFileAccessRefusal === null &&
-    engine.grants.ungrantedRefusals === null,
-) as EngineRecord;
+/**
+ * A legacy record that enforces no read-only mode, takes an SSH tunnel and admits host files, as every legacy record
+ * did: LibreDB's package record, crafted to offer a legacy provider, a tunnel and host files, since no legacy engine is
+ * left once LibreDB moved into its provider package (#3182). The open check reads the record's grants and offers, so the crafted ones are what it answers from; its
+ * legacy branch goes with the legacy adapter (PP398).
+ */
+const LEGACY = Object.freeze({
+  ...LIBREDB,
+  grants: Object.freeze({ ...LIBREDB.grants, sshTunnel: null }),
+  offers: Object.freeze({ ...LIBREDB.offers, sshTunnel: true, hostFiles: true }),
+}) as EngineRecord;
 
-/** Another legacy engine's id, for a `LIBREDB_ENABLED_PROVIDERS` that leaves `LEGACY` out. */
-const OTHER_LEGACY_ID = [...LEGACY_ENGINES.keys()].find((id) => id !== LEGACY.id) as string;
-
-/** The catalog serving the package record below, composed in memory. */
-const PACKAGE_CATALOG = composeServerCatalog(
+/** The catalog serving the package record below, composed in memory, beside LibreDB's committed package. */
+const PACKAGE_CATALOG = servingCommittedPackagesBeside(
   [admittedFor("acme-open-check", admittedManifest("acmeopencheck"))],
   [],
-  STUDIO_GRANT_REGISTER,
+  "provider-libredb",
 );
 
 /** A package record, composed in memory: it offers no legacy provider, tunnel or host file. */
 const PACKAGE = PACKAGE_CATALOG.engines.get("acmeopencheck") as EngineRecord;
+
+/**
+ * The id of the other record of the two below, for a `LIBREDB_ENABLED_PROVIDERS` that leaves `engine` out: the package
+ * record's id or LibreDB's, each read with `PACKAGE_CATALOG` installed, which serves both.
+ */
+const otherId = (engine: EngineRecord): string => (engine.id === LEGACY.id ? PACKAGE.id : LEGACY.id);
+
+/** Runs `read` with `PACKAGE_CATALOG` installed, so a list naming either record's id names a served engine. */
+function withPackageServed<T>(read: () => T): T {
+  installServerCatalog(PACKAGE_CATALOG);
+  try {
+    return read();
+  } finally {
+    forgetServerCatalog();
+  }
+}
 
 /** The two records every row runs against. */
 const SOURCES: readonly (readonly ["legacy" | "package", EngineRecord])[] = [
@@ -131,12 +169,15 @@ function openRefusal(
   return answerOf(thrownBy(() => assertOpenable(engine, connection, execution, purpose)));
 }
 
-/** The answer a refusal of `engine` with `message` gives: the legacy record's type as its provider, none for a package. */
+/**
+ * The answer a refusal of an open of `engine` with `message` gives, naming no provider: every record is a package's, and
+ * the legacy record's type it named went with the legacy machinery in M18a (#3204).
+ */
 function refusal(engine: EngineRecord, message: string): ReturnType<typeof answerOf> {
   return {
     kind: "DatabaseConfigError",
     message,
-    provider: engine.offers.legacyProvider ? engine.id : undefined,
+    provider: undefined,
     outcome: "not-sent",
   };
 }
@@ -154,6 +195,10 @@ const NOT_OPENED =
   "This connection's SSH tunnel is on and no tunnel was opened for it, so no provider was built and nothing was sent: build the provider inside withOneShotTunnel, or get it from getOrCreateProvider, which open the tunnel first.";
 const TUNNEL_TEXT = "The connection's sshTunnel.host and sshTunnel.username must be text; nothing was sent.";
 
+/** The refusal of `field`, a host path field set on a record that offers no host file (step 9). */
+const ungrantedHostFile = (field: string) =>
+  `No grant of this LibreDB Studio admits a host file for this provider package's engine, so it does not hand on ${field}.`;
+
 afterEach(() => {
   delete process.env.LIBREDB_ENABLED_PROVIDERS;
   delete process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
@@ -165,22 +210,13 @@ describe("the one ordered open check", () => {
     for (const [source, engine] of SOURCES) {
       const id = engine.id;
       // 1. A set LIBREDB_ENABLED_PROVIDERS that leaves the record's id out; one that names it passes this check.
-      process.env.LIBREDB_ENABLED_PROVIDERS = OTHER_LEGACY_ID;
-      expect(openRefusal(engine, connectionOf(engine))).toEqual(
+      process.env.LIBREDB_ENABLED_PROVIDERS = otherId(engine);
+      expect(withPackageServed(() => openRefusal(engine, connectionOf(engine)))).toEqual(
         refusal(engine, `The ${id} provider is not available in this distribution of LibreDB Studio.`),
       );
-      // The list names any engine the installed catalog serves, so the package record's id passes once it is served.
+      // The list names any engine the installed catalog serves, so either record's id passes once it is served.
       process.env.LIBREDB_ENABLED_PROVIDERS = id;
-      if (source === "legacy") {
-        expect(() => assertOpenable(engine, connectionOf(engine), {}, "connect")).not.toThrow();
-      } else {
-        installServerCatalog(PACKAGE_CATALOG);
-        try {
-          expect(() => assertOpenable(engine, connectionOf(engine), {}, "connect")).not.toThrow();
-        } finally {
-          forgetServerCatalog();
-        }
-      }
+      withPackageServed(() => expect(() => assertOpenable(engine, connectionOf(engine), {}, "connect")).not.toThrow());
       delete process.env.LIBREDB_ENABLED_PROVIDERS;
 
       // 2. A read-only mode that is not a boolean, and one the record does not enforce; a record that enforces it passes.
@@ -190,9 +226,7 @@ describe("the one ordered open check", () => {
       expect(openRefusal(engine, connectionOf(engine, { readOnly: true }))).toEqual(
         refusal(
           engine,
-          source === "legacy"
-            ? `readOnly: true is refused for ${id}: its provider does not enforce a read-only mode, so the connection would open able to write. Remove readOnly from the connection, or connect with a database role that cannot write.`
-            : `readOnly: true is refused for ${id}: its provider package's engine does not enforce a read-only mode in this LibreDB Studio, so the connection would open able to write. Remove readOnly from the connection, or connect with a database role that cannot write.`,
+          `readOnly: true is refused for ${id}: its provider package's engine does not enforce a read-only mode in this LibreDB Studio, so the connection would open able to write. Remove readOnly from the connection, or connect with a database role that cannot write.`,
         ),
       );
       expect(() =>
@@ -221,7 +255,7 @@ describe("the one ordered open check", () => {
       expect(openRefusal(engine, connectionOf(engine), { owner: "o" })).toEqual(
         refusal(
           engine,
-          `ownerPoolMax must be a whole number from 1 when an owner is given: it is the most connections the owner's ${source === "legacy" ? "provider" : "session"} may open.`,
+          `ownerPoolMax must be a whole number from 1 when an owner is given: it is the most connections the owner's session may open.`,
         ),
       );
 
@@ -239,17 +273,13 @@ describe("the one ordered open check", () => {
       ).not.toThrow();
 
       // 9. A host path field the grants name, set, is refused only for a record that offers no host file.
-      const hostFiles = granted(engine, { hostPathFields: Object.freeze(["clientCertificatePath"]) });
-      const withPath = connectionOf(engine, { clientCertificatePath: "/etc/client.pem" });
+      const [hostPath] = PLANTED_HOST_PATH_FIELDS;
+      const hostFiles = granted(engine, { hostPathFields: Object.freeze([hostPath]) });
+      const withPath = connectionOf(engine, { [hostPath]: "/etc/client.pem" });
       if (source === "legacy") {
         expect(() => assertOpenable(hostFiles, withPath, {}, "connect")).not.toThrow();
       } else {
-        expect(openRefusal(hostFiles, withPath)).toEqual(
-          refusal(
-            engine,
-            "This LibreDB Studio admits no host file for an engine of a provider package, so it does not hand on clientCertificatePath.",
-          ),
-        );
+        expect(openRefusal(hostFiles, withPath)).toEqual(refusal(engine, ungrantedHostFile(hostPath)));
       }
 
       // 10. The process's egress decision: an invalid setting is refused, as the decision refuses it.
@@ -390,44 +420,48 @@ describe("the one ordered open check", () => {
     );
   });
 
-  test("a check never reads typeIdRow", () => {
-    const spy = spyOn(typeId, "typeIdRow");
-    try {
-      for (const engine of LEGACY_ENGINES.values()) {
-        // Every field the engine's rules declare required holds a value, so the required secret check passes.
-        const required = Object.fromEntries(
-          engine.fieldRules.connectionFields
-            .filter((field) => engine.fieldRules.fieldRules?.[field]?.required !== undefined)
-            .map((field) => [field, randomUUID()]),
-        );
-        expect(() => assertOpenable(engine, connectionOf(engine, required), {}, "connect")).not.toThrow();
-        const tunnelled = connectionOf(engine, {
-          ...required,
-          host: "db.internal",
-          port: 5432,
-          sshTunnel: tunnelOn(),
-          [TUNNEL_FAR_END]: { remoteHost: "db.internal", remotePort: 5432 },
-        });
-        // An engine whose grant refuses a tunnel is refused with the grant's sentence; every other one passes.
-        const grant = engine.grants.sshTunnel;
-        if (grant === null) expect(() => assertOpenable(engine, tunnelled, {}, "connect")).not.toThrow();
-        else expect(() => assertOpenable(engine, tunnelled, {}, "connect")).toThrow(grant);
-      }
-      expect(() => assertOpenable(PACKAGE, connectionOf(PACKAGE), {}, "connect")).not.toThrow();
-      expect(spy).not.toHaveBeenCalled();
-    } finally {
-      spy.mockRestore();
-    }
+  test("the open check refuses a blank required declared secret of a package engine with its declared sentence", () => {
+    const pkg = admittedFor("acme-open-declared", admittedManifest(DECLARING_ENGINE, withPlantedDeclaredFields));
+    const catalog = composeServerCatalog(
+      [pkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, DECLARING_ENGINE, DECLARED_FIELD_GRANTS)]),
+    );
+    const DECLARING = catalog.engines.get(DECLARING_ENGINE) as EngineRecord;
+    const open = (fields: Record<string, unknown>) =>
+      connectionOf(DECLARING, { host: "db.internal", port: 5432, ...fields });
 
-    // The module imports no type id reader and no legacy adapter module, and reads no record's source.
-    const file = path.join(ROOT, "src/lib/db/open-check.ts");
-    const text = readFileSync(file, "utf8");
-    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
-    const specifiers = source.statements
-      .filter(ts.isImportDeclaration)
-      .map((statement) => (statement.moduleSpecifier as ts.StringLiteral).text);
-    expect(specifiers.filter((specifier) => /type-id|legacy-adapter/.test(specifier))).toEqual([]);
-    expect(text).not.toMatch(/\.source\b/);
+    expect(openRefusal(DECLARING, open({ tenantPhrase: "   " }))).toEqual(refusal(DECLARING, PHRASE_REQUIRED));
+    expect(openRefusal(DECLARING, open({}))).toEqual(refusal(DECLARING, PHRASE_REQUIRED));
+    expect(() => assertOpenable(DECLARING, open({ tenantPhrase: randomUUID() }), {}, "connect")).not.toThrow();
+    // A read of declarations never connects, so it is not refused for a blank secret.
+    expect(() => assertOpenable(DECLARING, open({}), {}, "declarations")).not.toThrow();
+  });
+
+  test("a package that states a state directory and is not one Studio's distribution ships is refused at the claims step", () => {
+    const stated = admittedManifest(
+      "acmeopenstated",
+      undefined,
+      [],
+      withStateDirectory("acme-state", "ACME_STATE_ROOT"),
+    );
+    const recordOf = (bundled: boolean) =>
+      composeServerCatalog(
+        [admittedFor("acme-open-stated", stated, { bundled })],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ).engines.get("acmeopenstated") as EngineRecord;
+    const operator = recordOf(false);
+
+    expect(openRefusal(operator, connectionOf(operator))).toEqual(
+      refusal(operator, UNGRANTED_STATE_DIRECTORY_SENTENCE),
+    );
+    // Step 3 answers before step 4, so a connection that is not plain data is refused with the claim's sentence.
+    expect(openRefusal(operator, new NotPlain() as unknown as EngineConnection)).toEqual(
+      refusal(operator, UNGRANTED_STATE_DIRECTORY_SENTENCE),
+    );
+    const shipped = recordOf(true);
+    expect(() => assertOpenable(shipped, connectionOf(shipped), {}, "connect")).not.toThrow();
   });
 
   test("the checks run in one order: a connection two checks refuse answers the earlier one", () => {
@@ -443,14 +477,12 @@ describe("the one ordered open check", () => {
       );
     }
     // A host path field, then a refused field, for a record that offers no host file.
-    const both = crafted(granted(PACKAGE, { hostPathFields: Object.freeze(["clientCertificatePath"]) }), {
+    const [hostPath] = PLANTED_HOST_PATH_FIELDS;
+    const both = crafted(granted(PACKAGE, { hostPathFields: Object.freeze([hostPath]) }), {
       connection: Object.freeze({ ...PACKAGE.connection, refused: Object.freeze({ database: "No database." }) }),
     });
-    expect(openRefusal(both, connectionOf(PACKAGE, { clientCertificatePath: "/etc/c.pem", database: "d" }))).toEqual(
-      refusal(
-        PACKAGE,
-        "This LibreDB Studio admits no host file for an engine of a provider package, so it does not hand on clientCertificatePath.",
-      ),
+    expect(openRefusal(both, connectionOf(PACKAGE, { [hostPath]: "/etc/c.pem", database: "d" }))).toEqual(
+      refusal(PACKAGE, ungrantedHostFile(hostPath)),
     );
     // A refused field, then a required secret.
     const refusedAndSecret = crafted(LEGACY, {
@@ -485,9 +517,9 @@ describe("the one ordered open check", () => {
   });
 
   test("the steps the factory runs ahead of its key mark nothing, and assertOpenable marks every refusal not-sent", () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = OTHER_LEGACY_ID;
+    process.env.LIBREDB_ENABLED_PROVIDERS = otherId(LEGACY);
     const steps: unknown[] = [
-      thrownBy(() => assertProviderEnabled(LEGACY)),
+      withPackageServed(() => thrownBy(() => assertProviderEnabled(LEGACY))),
       thrownBy(() => assertReadOnlyHonoured(LEGACY, connectionOf(LEGACY, { readOnly: "yes" }))),
       thrownBy(() => assertClaimsGranted(granted(LEGACY, { ungrantedRefusals: "Refused." }))),
       thrownBy(() => assertOwnerPoolHonoured(LEGACY, { owner: "o" })),
@@ -501,9 +533,13 @@ describe("the one ordered open check", () => {
 });
 
 describe("a connection that sets a field its engine refuses is refused, to connect, with the sentence its record states (FND-2 slice 6c)", () => {
-  const RABBITMQ = LEGACY_ENGINES.get("rabbitmq") as EngineRecord;
-  const POSTGRES = LEGACY_ENGINES.get("postgres") as EngineRecord;
-  const refused: Readonly<Record<string, string>> = RABBITMQ.connection.refused;
+  /** The package record with a crafted refused row of three fields, each sentence generated at run time. */
+  const refused: Readonly<Record<string, string>> = Object.freeze({
+    database: `No database here (${randomUUID()}).`,
+    namespaces: `No namespaces here (${randomUUID()}).`,
+    tlsServerName: `No TLS server name here (${randomUUID()}).`,
+  });
+  const REFUSING = crafted(PACKAGE, { connection: Object.freeze({ ...PACKAGE.connection, refused }) });
 
   /** The sentence the open check refuses `fields` of `engine` with, to connect, or undefined when it opens. */
   function refusedWith(engine: EngineRecord, fields: Record<string, unknown>): string | undefined {
@@ -516,29 +552,61 @@ describe("a connection that sets a field its engine refuses is refused, to conne
   }
 
   test("the first set field in the row's order answers its sentence", () => {
-    expect(refusedWith(RABBITMQ, { tlsServerName: "a", database: "b" })).toBe(refused.database);
-    expect(refusedWith(RABBITMQ, { tlsServerName: "a", namespaces: "b" })).toBe(refused.namespaces);
-    expect(refusedWith(RABBITMQ, { tlsServerName: "a" })).toBe(refused.tlsServerName);
+    expect(refusedWith(REFUSING, { tlsServerName: "a", database: "b" })).toBe(refused.database);
+    expect(refusedWith(REFUSING, { tlsServerName: "a", namespaces: "b" })).toBe(refused.namespaces);
+    expect(refusedWith(REFUSING, { tlsServerName: "a" })).toBe(refused.tlsServerName);
   });
 
   test("undefined, null and empty text are not set", () => {
     for (const value of [undefined, null, ""]) {
-      expect(refusedWith(RABBITMQ, { database: value, namespaces: value, tlsServerName: value })).toBeUndefined();
+      expect(refusedWith(REFUSING, { database: value, namespaces: value, tlsServerName: value })).toBeUndefined();
     }
-    expect(refusedWith(RABBITMQ, {})).toBeUndefined();
+    expect(refusedWith(REFUSING, {})).toBeUndefined();
   });
 
   test("whitespace, zero, false and an object are set", () => {
-    for (const value of [" ", 0, false, {}]) expect(refusedWith(RABBITMQ, { database: value })).toBe(refused.database);
+    for (const value of [" ", 0, false, {}]) expect(refusedWith(REFUSING, { database: value })).toBe(refused.database);
   });
 
   test("an engine whose row is empty answers undefined, whatever the connection holds", () => {
-    expect(Object.keys(POSTGRES.connection.refused)).toEqual([]);
-    expect(refusedWith(POSTGRES, { user: "u", database: "d", apiKeyId: "k" })).toBeUndefined();
+    expect(Object.keys(LIBREDB.connection.refused)).toEqual([]);
+    expect(refusedWith(LIBREDB, { user: "u", database: "d", apiKeyId: "k" })).toBeUndefined();
+  });
+
+  test("a package engine whose declaration leaves its refused fields out refuses no field by name", () => {
+    // The member left out, the declaration's only spelling of an engine that refuses no field (#3252).
+    const leftOut = composeServerCatalog(
+      [
+        admittedFor(
+          "acme-norefused",
+          admittedManifest("acmenorefused", (engine) => {
+            delete (engine.connection as { refused?: unknown }).refused;
+          }),
+        ),
+      ],
+      [],
+      STUDIO_GRANT_REGISTER,
+    ).engines.get("acmenorefused") as EngineRecord;
+
+    expect(leftOut.connection.refused).toEqual({});
+    expect(refusedWith(leftOut, { database: "d", apiKeyId: "k", namespaces: "n" })).toBeUndefined();
+  });
+
+  test("OpenSearch refuses each half of the API key pair Elasticsearch declares for itself, with its package's sentence (#3309)", () => {
+    const opensearch = committedPackageEngine("provider-elasticsearch", "opensearch").record;
+    const elasticsearch = committedPackageEngine("provider-elasticsearch", "elasticsearch").record;
+    const address = { host: "search.internal", port: 9200 };
+    for (const half of ["apiKeyId", "apiKeySecret"]) {
+      const sentence = opensearch.connection.refused[half];
+      expect(sentence).toStartWith("OpenSearch does not accept API key authentication.");
+      expect(refusedWith(opensearch, { ...address, [half]: randomUUID() })).toBe(sentence);
+      // The engine that declares the pair takes it.
+      expect(refusedWith(elasticsearch, { ...address, [half]: randomUUID() })).toBeUndefined();
+    }
   });
 });
 
-describe("a package's host and port (clause C-109)", () => {
+describe("a package's host and port", () => {
   const INVALID_HOST = "Invalid host: expected a hostname, an IPv4 address or an IPv6 address";
   const INVALID_PORT = "Invalid port: expected an integer from 1 to 65535";
 
@@ -573,5 +641,212 @@ describe("a package's host and port (clause C-109)", () => {
     expect(openRefusal(secret, connectionOf(PACKAGE, { ...malformed, password: "" }))).toEqual(
       refusal(PACKAGE, "Enter the password. Nothing was sent."),
     );
+  });
+
+  test("a package record's host holding a user name or password is refused with the userinfo sentence, not sent, and never repeated", () => {
+    const USERINFO =
+      "Invalid host: a user name or password belongs in the connection's user and password fields, not in the host";
+    const marker = randomUUID();
+    for (const host of [
+      `neo4j:${marker}@db.local`,
+      `${marker}@db.local`,
+      `bolt://neo4j:${marker}@db.local:7687`,
+      `${marker}@`,
+      `a b:${marker}@db.local`,
+    ]) {
+      const answer = openRefusal(PACKAGE, connectionOf(PACKAGE, { host }));
+      expect({ host, answer }).toEqual({ host, answer: unnamed(USERINFO) });
+      expect(answer.message).not.toContain(marker);
+      expect(
+        answerOf(thrownBy(() => assertOpenableBeforeTunnel(PACKAGE, connectionOf(PACKAGE, { host }), {}))),
+      ).toEqual(unnamed(USERINFO));
+    }
+    // The narrower rule does not swallow the form rule: another invalid character still answers its sentence.
+    for (const host of [`db-${marker}.local/x`, `db ${marker}.local`, `db-${marker}.local:5432`]) {
+      const answer = openRefusal(PACKAGE, connectionOf(PACKAGE, { host }));
+      expect({ host, answer }).toEqual({ host, answer: unnamed(INVALID_HOST) });
+    }
+    // A legacy record's provider checks its own host.
+    expect(() =>
+      assertOpenable(LEGACY, connectionOf(LEGACY, { host: `neo4j:${marker}@db.local` }), {}, "connect"),
+    ).not.toThrow();
+  });
+});
+
+describe("a package's host stated as an endpoint URL", () => {
+  const INVALID_HOST = "Invalid host: expected a hostname, an IPv4 address or an IPv6 address";
+  const INVALID_PORT = "Invalid port: expected an integer from 1 to 65535";
+  const NOT_AN_ENDPOINT =
+    "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes";
+  const ENDPOINT = composeServerCatalog(
+    [admittedFor("acme-endpoint", admittedManifest("acmeendpoint", withHostEndpoint()))],
+    [],
+    STUDIO_GRANT_REGISTER,
+  ).engines.get("acmeendpoint") as EngineRecord;
+
+  test("a planted package record whose host is an endpoint URL opens with one, and a bad host, a bad port and an unnamed scheme are refused by sentence, naming no provider, not-sent", () => {
+    for (const host of [
+      "acme.tcp://plc.example.net:4840/milo",
+      "acme.tcp://plc.example.net",
+      "ACME.TCP://[::1]:4841/",
+      undefined,
+      null,
+    ]) {
+      expect(() => assertOpenable(ENDPOINT, connectionOf(ENDPOINT, { host }), {}, "connect")).not.toThrow();
+      expect(() => assertOpenableBeforeTunnel(ENDPOINT, connectionOf(ENDPOINT, { host }), {})).not.toThrow();
+    }
+
+    const marker = randomUUID();
+    const cases: [host: unknown, sentence: string][] = [
+      ["acme.tcp://127.1:4840/milo", INVALID_HOST],
+      [`acme.tcp://a..${marker}:4840/milo`, INVALID_HOST],
+      ["acme.tcp:///milo", INVALID_HOST],
+      ["acme.tcp://plc.example.net:0/milo", INVALID_PORT],
+      ["acme.tcp://plc.example.net:65536/milo", INVALID_PORT],
+      [`opc.tcp://plc-${marker}.example.net:4840/milo`, NOT_AN_ENDPOINT],
+      [`plc-${marker}.example.net`, NOT_AN_ENDPOINT],
+      [`acme.tcp://u:${marker}@plc.example.net:4840/`, NOT_AN_ENDPOINT],
+      [`acme.tcp://plc.example.net:4840/milo?token=${marker}`, NOT_AN_ENDPOINT],
+      [5432, NOT_AN_ENDPOINT],
+    ];
+    for (const [host, sentence] of cases) {
+      const answer = openRefusal(ENDPOINT, connectionOf(ENDPOINT, { host }));
+      expect({ host, answer }).toEqual({ host, answer: unnamed(sentence) });
+      expect(answer.message).not.toContain(marker);
+    }
+
+    // It runs to connect only, and after every other check: a blank required secret answers first.
+    const bare = { host: "plc.example.net" };
+    expect(() => assertOpenable(ENDPOINT, connectionOf(ENDPOINT, bare), {}, "declarations")).not.toThrow();
+    const secret = crafted(ENDPOINT, {
+      fieldRules: Object.freeze({
+        connectionFields: ["password"],
+        fieldRules: { password: { required: "Enter the password. Nothing was sent." } },
+      }),
+    });
+    expect(openRefusal(secret, connectionOf(ENDPOINT, { ...bare, password: "" }))).toEqual(
+      refusal(ENDPOINT, "Enter the password. Nothing was sent."),
+    );
+    // A record that states no host endpoint still holds its host to the bare host rule.
+    expect(openRefusal(PACKAGE, connectionOf(PACKAGE, { host: "acme.tcp://plc.example.net:4840/milo" }))).toEqual(
+      unnamed(INVALID_HOST),
+    );
+  });
+});
+
+/**
+ * The published packages' records, composed from their committed manifests as boot admits the distribution's list
+ * (bundled, so a package that states a state directory passes the claims step), each opened with the host its
+ * connection form shows as the example: an example is what a reader types first, so a record core refuses it for could
+ * never open. Which engines have one is read from each manifest's `connection.dialog.placeholders`, never named here.
+ */
+describe("the published packages' records", () => {
+  test("a published package record opens through the open check with the host its connection form shows as the example, with a tunnel on and without one", () => {
+    const { admitted, rows } = publishedPackagesAdmitted({ bundled: true });
+    const catalog = composeServerCatalog(admitted, [], STUDIO_GRANT_REGISTER.withPackageRows(rows));
+    const opened: string[] = [];
+    for (const { manifest } of admitted) {
+      for (const declared of manifest.engines) {
+        const placeholders =
+          declared.connection.dialog?.placeholders ?? absentReading("engines[].connection.dialog.placeholders");
+        const example = placeholders.find(({ field }) => field === "host")?.text;
+        if (example === undefined) continue;
+        const engine = catalog.engines.get(declared.id) as EngineRecord;
+        const defaultPort = composeFormEntry(engine.client.connection.form).defaults.port;
+        const port = engine.connection.fields.includes("port") && defaultPort !== null ? { port: defaultPort } : {};
+        // Every other field the engine's rules declare required holds a value, so the required secret check passes.
+        const required = Object.fromEntries(
+          (declared.connection.fieldRules ?? [])
+            .filter(({ field, required }) => required !== undefined && field !== "host" && field !== "port")
+            .map(({ field }) => [field, randomUUID()]),
+        );
+        const fields = { ...required, host: example, ...port };
+        expect(() => assertOpenable(engine, connectionOf(engine, fields), {}, "connect")).not.toThrow();
+        if (engine.offers.sshTunnel) {
+          const on = connectionOf(engine, { ...fields, sshTunnel: tunnelOn() });
+          expect(() => assertOpenableBeforeTunnel(engine, on, {})).not.toThrow();
+        }
+        opened.push(declared.id);
+      }
+    }
+    // Not vacuous: at least one published engine shows an example host.
+    expect(opened.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a package engine's host path fields", () => {
+  const granted = admittedFor("acme-hostfiles", admittedManifest("acmehostgranted", withHostPathFields()));
+  const noRow = admittedFor("acme-hostfiles-norow", admittedManifest("acmehostnorow", withHostPathFields()));
+  const partial = admittedFor("acme-hostfiles-partial", admittedManifest("acmehostpartial", withHostPathFields()));
+  const sealed = admittedFor("acme-hostfiles-sealed", admittedManifest("acmehostsealed", withHostPathFields()));
+  const catalog = composeServerCatalog(
+    [granted, noRow, partial, sealed],
+    [],
+    parseGrantRegister(
+      [
+        packageRow(granted, "acmehostgranted", hostPathGrants()),
+        // A row that grants both fields their class and names one of the two as a host path field.
+        packageRow(partial, "acmehostpartial", {
+          ...hostPathGrants(),
+          hostPathFields: [PLANTED_HOST_PATH_FIELDS[0]],
+        }),
+        // A row that names both, granting each no class other than secret: the path would be stored sealed.
+        packageRow(sealed, "acmehostsealed", { hostPathFields: [...PLANTED_HOST_PATH_FIELDS] }),
+      ],
+      [],
+    ),
+  );
+  const record = (id: string) => catalog.engines.get(id) as EngineRecord;
+
+  test("a package engine's granted host path field is admitted as a legacy engine's, and refused without the grant", () => {
+    for (const field of PLANTED_HOST_PATH_FIELDS) {
+      // Granted: the check refuses nothing here, since the open admits each file by name after it.
+      const GRANTED = record("acmehostgranted");
+      const withPath = connectionOf(GRANTED, { [field]: "/etc/acme/client.pem" });
+      expect(() => assertOpenable(GRANTED, withPath, {}, "connect")).not.toThrow();
+      expect(() => assertOpenableBeforeTunnel(GRANTED, withPath, {})).not.toThrow();
+
+      // No row, or a row that names one field of two: refused at step 9, naming no provider, not-sent.
+      for (const id of ["acmehostnorow", "acmehostpartial"]) {
+        const engine = record(id);
+        expect(openRefusal(engine, connectionOf(engine, { [field]: "/etc/acme/client.pem" }))).toEqual(
+          refusal(engine, ungrantedHostFile(field)),
+        );
+        expect(
+          answerOf(thrownBy(() => assertOpenableBeforeTunnel(engine, connectionOf(engine, { [field]: "x" }), {}))),
+        ).toEqual(refusal(engine, ungrantedHostFile(field)));
+        // Unset, the field is no host file to refuse.
+        for (const unset of [undefined, null, ""]) {
+          expect(() => assertOpenable(engine, connectionOf(engine, { [field]: unset }), {}, "connect")).not.toThrow();
+        }
+      }
+    }
+    // Before a refused field or a required secret, as the one order puts step 9.
+    const ungranted = crafted(record("acmehostnorow"), {
+      connection: Object.freeze({
+        ...record("acmehostnorow").connection,
+        refused: Object.freeze({ database: "No database." }),
+      }),
+    });
+    const [, keyPath] = PLANTED_HOST_PATH_FIELDS;
+    expect(openRefusal(ungranted, connectionOf(ungranted, { [keyPath]: "/etc/acme/k.pem", database: "d" }))).toEqual(
+      refusal(ungranted, ungrantedHostFile(keyPath)),
+    );
+  });
+
+  test("a host path grant on a field its record does not store readable refuses every open at the claims step, before any file is read", () => {
+    const engine = record("acmehostsealed");
+    // A connection that sets no path is refused too, so no connection of the engine opens.
+    expect(openRefusal(engine, connectionOf(engine))).toEqual(refusal(engine, UNGRANTED_HOST_PATH_SENTENCE));
+    for (const field of PLANTED_HOST_PATH_FIELDS) {
+      expect(openRefusal(engine, connectionOf(engine, { [field]: "/etc/acme/client.pem" }))).toEqual(
+        refusal(engine, UNGRANTED_HOST_PATH_SENTENCE),
+      );
+    }
+    // Step 3 answers before step 4, so a connection that is not plain data is refused with the claim's sentence.
+    expect(openRefusal(engine, new NotPlain() as unknown as EngineConnection)).toEqual(
+      refusal(engine, UNGRANTED_HOST_PATH_SENTENCE),
+    );
+    expect(engine.offers.hostFiles).toBe(true);
   });
 });

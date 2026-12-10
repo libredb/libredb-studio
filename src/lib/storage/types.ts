@@ -138,6 +138,25 @@ export interface ServerStorageProvider extends PasskeyStore {
 }
 
 /**
+ * A store the credential decorator wraps (./encrypting-provider.ts), which writes every connection list through
+ * `mergeOverStoredConnections`, so the list it seals is checked against the list as stored in the same store operation
+ * (`encryptConnections` in ./connection-secrets.ts). Both shipped providers are one.
+ */
+export interface SealableStorageProvider extends ServerStorageProvider {
+  /**
+   * Write `data`'s collections for `userId`, as mergeData does, together with the connection list `connections`
+   * returns, in one transaction holding the store's write lock on the user's `connections` row: `connections` is called
+   * inside it, before anything is written, with that row's `data` text as stored, or null when there is none. A throw
+   * from it writes nothing and is rethrown.
+   */
+  mergeOverStoredConnections(
+    userId: string,
+    data: Omit<Partial<StorageData>, "connections">,
+    connections: (stored: string | null) => DatabaseConnection[],
+  ): Promise<void>;
+}
+
+/**
  * Whether the store still opens version 1 envelopes and unsealed values (`v1-accepted`), or has
  * been re-sealed and refuses them by name (`v1-retired`).
  */
@@ -223,8 +242,9 @@ export class AccountWriteConflict extends Error {
 
 /**
  * A connections list a write refused, because one of its connections cannot be sealed for its place: a secret that is
- * not text, or a connection that has no binding. The message names the list index and never a value; the API answers it
- * as a 400, since the request, not the server, is at fault. Nothing was written.
+ * not text, a connection that has no binding, a sealed value the store does not hold at that connection and field, or a
+ * record of an engine the server does not serve with a value it cannot keep as given. The message names the list index
+ * and never a value; the API answers it as a 400, since the request, not the server, is at fault. Nothing was written.
  */
 export class ConnectionWriteRefused extends Error {
   constructor(message: string) {

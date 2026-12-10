@@ -1,13 +1,13 @@
 /**
  * The object tree's routes and the other object routes on an engine an admitted provider package serves, through the
  * real `resolveServedConnection`, the provider factory's real metadata cache, the real host core and the real tree
- * facade (docs/providers/CONTRACT.md, clauses C-66, C-107, C-111 and C-112): each tree route answers the package's tree
- * on the record's metadata session, opened once per key through the package; a level or a kind its object model does not
- * state is refused before the package is called; a code-only package's sentences in a tree answer reach the client as
- * Studio's sentence and a granted one's through core's scrub; an open failure answers not-sent, and a malformed tree
- * answer the package's defect; the target a tree route is handed keeps every function its session offers, the source
- * read among them; a session that offers no tree is refused by its offer, and the edit plan, the edit apply and the key
- * scan by the record's offer before any open, none of them as the route-level 501.
+ * facade: each tree route answers the package's tree on the record's metadata session, opened once per key through the
+ * package; a level or a kind its object model does not state is refused before the package is called; a code-only
+ * package's sentences in a tree answer reach the client as Studio's sentence and a granted one's through core's scrub;
+ * an open failure answers not-sent, and a malformed tree answer the package's defect; the target a tree route is handed
+ * keeps every function its session offers, the source read among them; a session that offers no tree is refused by its
+ * offer, and the edit plan, the edit apply and the key scan by the record's offer before any open, none of them as the
+ * route-level 501.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. Only `@/lib/auth` is mocked.
@@ -17,12 +17,19 @@
 // oxlint-disable no-await-in-loop -- each post runs after the one before, on one rate limiter cleared per post.
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { type CallRefusal, callRefusalSentence, type TreeRequest } from "@libredb/provider-sdk/calls";
+import {
+  type CallRefusal,
+  callRefusalSentence,
+  DEFAULT_CONNECT_BUDGET_MS,
+  type OpenContext,
+  type TreeRequest,
+} from "@libredb/provider-sdk/calls";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { handleObjectRequest } from "@/lib/api/object-route";
 import { objectTree } from "@/lib/api/object-tree";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { QUERY_TIMEOUT_REFUSAL } from "@/lib/db/statement-timeout";
 import { PACKAGE_SENTENCE_WITHHELD, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -66,32 +73,21 @@ const TREE_MODEL: ObjectModel = {
       role: "relation",
       label: "Item",
       labelPlural: "Items",
-      hasSource: false,
-      sourceLanguage: null,
       hasColumns: true,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
-      group: null,
     },
   ],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 };
 
 /** `TREE_MODEL` with its one kind stating source, for a package that offers the source read too. */
 const SOURCE_MODEL: ObjectModel = {
   ...TREE_MODEL,
-  objectKinds: TREE_MODEL.objectKinds.map((kind) => ({ ...kind, hasSource: true, sourceLanguage: "sql" })),
+  objectKinds: TREE_MODEL.objectKinds.map((kind) => ({ ...kind, sourceLanguage: "sql" })),
 };
 
 /**
@@ -155,7 +151,7 @@ function answerOf(request: TreeRequest): unknown {
 /** Hooks for `engine`'s package that open a fresh handle, close, and answer each tree request with `tree`. */
 function hooksFor(
   engine: string,
-  options: { open?: () => Promise<unknown>; tree?: (request: TreeRequest) => Promise<unknown> } = {},
+  options: { open?: (...args: unknown[]) => Promise<unknown>; tree?: (request: TreeRequest) => Promise<unknown> } = {},
 ): Seen {
   const seen: Seen = { calls: [] };
   const push =
@@ -177,9 +173,16 @@ function hooksFor(
 /** The names of the calls `seen` recorded. */
 const names = (seen: Seen) => seen.calls.map(({ name }) => name);
 
-/** A connection of `engine` with its own id and a generated secret. */
-function connectionOf(engine: string): Record<string, unknown> {
-  return { id: `conn-${randomUUID()}`, name: "Tree", type: engine, host: "tree.local", password: randomUUID() };
+/** A connection of `engine` with its own id, a generated secret and `fields`. */
+function connectionOf(engine: string, fields: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: `conn-${randomUUID()}`,
+    name: "Tree",
+    type: engine,
+    host: "tree.local",
+    password: randomUUID(),
+    ...fields,
+  };
 }
 
 /** The status and body `route` answers for `body`. */
@@ -375,6 +378,43 @@ describe("the object tree's routes on a provider package's engine", () => {
     } finally {
       error.mockRestore();
     }
+  });
+
+  test("a package engine's open is handed the connection's statement timeout", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      await factory.clearProviderCache();
+      // The package's connect waited the handed bound and got nothing, so it answers in its own words naming it.
+      const seen = hooksFor(WORDS, {
+        open: (ctx) => Promise.reject(new Error(`no answer within ${(ctx as OpenContext).statementTimeoutMs} ms`)),
+      });
+      const start = Date.now();
+      const opened = await post("objects/containers", { connection: connectionOf(WORDS, { queryTimeout: 5_000 }) });
+      const handed = seen.calls.filter(({ name }) => name === "open").map(({ args }) => args[0] as OpenContext);
+      expect(handed.map((ctx) => ctx.statementTimeoutMs)).toEqual([5_000]);
+      // Studio still waits the engine's connect budget.
+      expect(handed[0]?.deadline ?? 0).toBeGreaterThanOrEqual(start + DEFAULT_CONNECT_BUDGET_MS - 1_000);
+      expect([opened.status, opened.body]).toEqual([
+        503,
+        expect.objectContaining({ code: "CONNECTION_ERROR", outcome: "not-sent", error: "no answer within 5000 ms" }),
+      ]);
+    } finally {
+      error.mockRestore();
+      hooksFor(WORDS);
+    }
+  });
+
+  test("a tree route refuses a package connection whose query timeout is no whole number of milliseconds, 400 not-sent, before the open", async () => {
+    await factory.clearProviderCache();
+    const seen = hooksFor(TREE);
+    for (const malformed of [0, "5000"]) {
+      const refused = await post("objects/containers", { connection: connectionOf(TREE, { queryTimeout: malformed }) });
+      expect([refused.status, refused.body]).toEqual([
+        400,
+        expect.objectContaining({ error: QUERY_TIMEOUT_REFUSAL, outcome: "not-sent" }),
+      ]);
+    }
+    expect(names(seen)).toEqual([]);
   });
 
   test("a Studio error after a package engine's open is answered and logged as Studio's own, never as the package's", async () => {

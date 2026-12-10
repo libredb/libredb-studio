@@ -1,7 +1,35 @@
 import type { ColumnSchema, IndexSchema, ForeignKeySchema } from "@/lib/types";
-import type { StoredObject } from "@/lib/db/detailed-object";
+import { displayedColumnType, type StoredObject } from "@/lib/db/detailed-object";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import type { SchemaDiff, TableDiff, ColumnDiff, IndexDiff, ForeignKeyDiff } from "./types";
+
+/**
+ * The types of a column both readings hold, as the diff carries them: `changed` says whether the type changed, and
+ * `source` and `target` are the two types a migration compares and writes.
+ *
+ * A provider that records the base name and the declaration apart answers `type: "character varying"` beside
+ * `declaredType: "character varying(50)"`, and a migration written from the base name alone drops every length and
+ * precision. So where both readings carry a declaration, the declarations are the types, and `character varying(30)`
+ * to `character varying(50)` is a change.
+ *
+ * A snapshot taken before the provider read declarations holds the base name alone and cannot say its modifier:
+ * compared with today's declaration it would report every column with a modifier as changed. Such a pair is compared
+ * by base name, as it always was. Where the base names are spelled alike the pair carries one type on both sides, the
+ * target's as it is shown, so a column modified for another reason gets no type statement; where they differ, each
+ * side carries its own, the target's with its modifier.
+ */
+function comparedTypes(
+  source: ColumnSchema,
+  target: ColumnSchema,
+): { changed: boolean; source: string; target: string } {
+  const written = displayedColumnType(target);
+  if (source.declaredType !== undefined && target.declaredType !== undefined) {
+    const changed = source.declaredType.toLowerCase() !== target.declaredType.toLowerCase();
+    return { changed, source: source.declaredType, target: written };
+  }
+  const changed = source.type.toLowerCase() !== target.type.toLowerCase();
+  return { changed, source: source.type === target.type ? written : displayedColumnType(source), target: written };
+}
 
 function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly ColumnSchema[]): ColumnDiff[] {
   const diffs: ColumnDiff[] = [];
@@ -14,12 +42,12 @@ function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly C
       diffs.push({
         action: "added",
         columnName: name,
-        targetType: col.type,
+        targetType: displayedColumnType(col),
         targetNullable: col.nullable,
         targetDefault: col.defaultValue,
         targetDefaultSql: col.defaultExpression,
         targetIsPrimary: col.isPrimary,
-        changes: [`Added column "${name}" (${col.type})`],
+        changes: [`Added column "${name}" (${displayedColumnType(col)})`],
       });
     }
   }
@@ -30,11 +58,11 @@ function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly C
       diffs.push({
         action: "removed",
         columnName: name,
-        sourceType: col.type,
+        sourceType: displayedColumnType(col),
         sourceNullable: col.nullable,
         sourceDefault: col.defaultValue,
         sourceIsPrimary: col.isPrimary,
-        changes: [`Removed column "${name}" (${col.type})`],
+        changes: [`Removed column "${name}" (${displayedColumnType(col)})`],
       });
     }
   }
@@ -46,26 +74,27 @@ function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly C
 
     const changes: string[] = [];
 
-    if (sourceCol.type.toLowerCase() !== targetCol.type.toLowerCase()) {
-      changes.push(`Type changed: ${sourceCol.type} → ${targetCol.type}`);
+    const types = comparedTypes(sourceCol, targetCol);
+    if (types.changed) {
+      changes.push(`Type changed: ${types.source} → ${types.target}`);
     }
     if (sourceCol.nullable !== targetCol.nullable) {
       changes.push(`Nullable changed: ${sourceCol.nullable} → ${targetCol.nullable}`);
     }
     // Compare the SQL TEXT where the provider gave one, which is the quantity the migration
     // generator emits, and fall back to the value where it did not. Presence, not truthiness:
-    // MariaDB reports `DEFAULT ''` as the value "" with the expression "''", and a column
+    // a decoding provider reports `DEFAULT ''` as the value "" with the expression "''", and a column
     // with no default at all as neither field, so a `||` fallback collapses the two onto the
     // same string and reports no change for a real difference, in both directions. Reading
     // the text first also makes a snapshot taken before the decoding, which stored the
     // catalog text in `defaultValue`, compare EQUAL to the same unchanged table read today.
     // One stale case it does NOT settle, measured and accepted rather than repaired: a
-    // pre-decoding MariaDB snapshot stored the four-character keyword `NULL` for a column
+    // pre-decoding snapshot of such an engine stored the four-character keyword `NULL` for a column
     // with NO default, and today that column carries neither field, so such a snapshot
     // reports one "Default changed: NULL -> none" per no-default column and one MODIFY that
     // changes nothing. Reading the keyword as absence here would put back the very ambiguity
     // #795 removed, since `NULL` is also a value a column can really default to.
-    // A second one, same verdict (#1031): a MySQL snapshot taken before SchemaDiff read the
+    // A second one, same verdict (#1031): a snapshot of another engine taken before SchemaDiff read the
     // DDL holds only the catalog's value, and today's reading carries the SQL text too, so it
     // reports "Default changed: abc -> 'abc'" for every default the server spells with quotes
     // or as an expression (string, date, enum, binary, expression). A bare number is the same
@@ -84,8 +113,8 @@ function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly C
       diffs.push({
         action: "modified",
         columnName: name,
-        sourceType: sourceCol.type,
-        targetType: targetCol.type,
+        sourceType: types.source,
+        targetType: types.target,
         sourceNullable: sourceCol.nullable,
         targetNullable: targetCol.nullable,
         sourceDefault: sourceCol.defaultValue,
@@ -328,12 +357,12 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
         columns: table.columns.map((c) => ({
           action: "added" as const,
           columnName: c.name,
-          targetType: c.type,
+          targetType: displayedColumnType(c),
           targetNullable: c.nullable,
           targetDefault: c.defaultValue,
           targetDefaultSql: c.defaultExpression,
           targetIsPrimary: c.isPrimary,
-          changes: [`Added column "${c.name}" (${c.type})`],
+          changes: [`Added column "${c.name}" (${displayedColumnType(c)})`],
         })),
         indexes: (Array.isArray(table.indexes) ? table.indexes : []).map((idx) => ({
           action: "added" as const,
@@ -364,7 +393,7 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
         columns: table.columns.map((c) => ({
           action: "removed" as const,
           columnName: c.name,
-          sourceType: c.type,
+          sourceType: displayedColumnType(c),
           sourceNullable: c.nullable,
           sourceDefault: c.defaultValue,
           sourceIsPrimary: c.isPrimary,

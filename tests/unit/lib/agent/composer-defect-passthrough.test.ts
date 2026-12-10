@@ -1,10 +1,12 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import * as COMPOSED_SQL from "@/lib/agent/composed-sql";
 import type { AgentToolContext } from "@/lib/agent/tools";
-import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { ProviderCapabilities } from "@/lib/db/types";
+import type { DatabaseConnection } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
-import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { REFUSED_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 
 /**
  * A composer defect leaves as itself, never as a refusal.
@@ -58,9 +60,13 @@ const capabilities: ProviderCapabilities = {
 
 const frozenClock = () => 1_000;
 
-function contextFor(type: DatabaseType): { context: AgentToolContext; queryReadOnly: ReturnType<typeof mock> } {
+// LibreDB, the connection type of the cases, is served by its provider package (#3182), so the file installs the catalog
+// serving it: the statistics reader reads the served engine's dialect.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-libredb")));
+afterAll(forgetServerCatalog);
+
+function contextFor(type: string): { context: AgentToolContext; queryReadOnly: ReturnType<typeof mock> } {
   const queryReadOnly = mock(async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 }));
-  const provider = { queryReadOnly } as unknown as DatabaseProvider;
   const connection: DatabaseConnection = { id: "conn-1", name: "Orders", type, createdAt: new Date(0) };
   return {
     queryReadOnly,
@@ -82,8 +88,7 @@ function contextFor(type: DatabaseType): { context: AgentToolContext; queryReadO
         frozenClock,
       ),
       repairs: new AgentRepairLedger(),
-      sessions: LEGACY_RUN_SESSIONS,
-      acquireProvider: mock(async () => provider),
+      sessions: REFUSED_RUN_SESSIONS,
       clock: frozenClock,
     },
   };
@@ -91,14 +96,14 @@ function contextFor(type: DatabaseType): { context: AgentToolContext; queryReadO
 
 describe("a composer defect leaves as itself, not as a refusal", () => {
   test("inspect_schema rethrows a foreign error from the catalog composer", async () => {
-    const { context, queryReadOnly } = contextFor("postgres");
+    const { context, queryReadOnly } = contextFor("libredb");
 
     await expect(inspectSchemaTool(context, { kind: "columns" })).rejects.toBe(DEFECT);
     expect(queryReadOnly).not.toHaveBeenCalled();
   });
 
   test("readSchemaStatistics rethrows a foreign error from the availability probe composer", async () => {
-    const { context, queryReadOnly } = contextFor("sqlite");
+    const { context, queryReadOnly } = contextFor("libredb");
 
     await expect(readSchemaStatistics(context)).rejects.toBe(DEFECT);
     expect(queryReadOnly).not.toHaveBeenCalled();

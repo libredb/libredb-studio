@@ -26,7 +26,7 @@ export function appendResultPage(shown: ShownResult, page: QueryResult): QueryRe
     // THE SHAPE COMES FROM THE ROWS ON SCREEN, NOT FROM THE PAGE THAT ARRIVED.
     //
     // A page of the same statement cannot legitimately name different columns,
-    // and an empty page often names none at all: SQLite answers `... LIMIT 50
+    // and an empty page often names none at all: an embedded engine answers `... LIMIT 50
     // OFFSET 100` on a hundred-row table with `rows: 0, fields: []`. Spreading
     // that over the tab left the grid holding its hundred rows under zero
     // columns - the strip read "100 rows / 0 columns" and the table rendered

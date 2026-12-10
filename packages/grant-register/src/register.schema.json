@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:libredb:grant-register:0.1",
   "title": "GrantRegister",
-  "description": "LibreDB's reviewed rows that grant an engine's claims (docs/providers/CONTRACT.md, clauses M-54 and M-84): a list of rows, each keyed by the engine and either a package's name, version and digest or the legacy key of an engine Studio still serves through its legacy adapter.",
+  "description": "LibreDB's reviewed rows that grant an engine's claims: a list of rows, each keyed by the engine and either a package's name, version and digest or the legacy key of an engine Studio still serves through its legacy adapter.",
   "type": "array",
   "items": {
     "$ref": "#/$defs/row"
@@ -62,7 +62,7 @@
           "maxLength": 64
         },
         "digest": {
-          "description": "The digest the providers lock admits for the package (docs/providers/CONTRACT.md, clause C-93), over its files as the host walks them, not over its tarball, one digest per package version on every platform: sha256: and 64 lower-case hex characters.",
+          "description": "The digest the providers lock admits for the package, over its files as the host walks them, not over its tarball, one digest per package version on every platform: sha256: and 64 lower-case hex characters.",
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$",
           "maxLength": 71
@@ -145,10 +145,11 @@
           "type": "boolean"
         },
         "hostPathFields": {
-          "description": "The connection fields that name a file on Studio's own host which the provider reads.",
+          "description": "The connection fields that name a file on Studio's own host which the provider reads, each by the name the engine declares it under for itself with no dialog, which connectionFieldClasses grants a class other than secret.",
           "type": "array",
           "items": {
-            "enum": ["clientCertificatePath", "clientPrivateKeyPath"]
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]{0,63}$"
           },
           "uniqueItems": true
         },
@@ -212,7 +213,7 @@
           "enum": ["scrubbed", "code-only"]
         },
         "redaction": {
-          "description": "How the query event log's redacted capture keeps a statement of the engine, granted only for the grammar grammarSha256 names: none keeps nothing of its text, sql keeps it with its literals replaced and the closed names in its name quote, and command has Studio's command reader of the engine answer the text kept, which only a legacy row may grant.",
+          "description": "How the query event log's redacted capture keeps a statement of the engine, granted only for the grammar grammarSha256 names: none keeps nothing of its text, sql keeps it with its literals replaced and the closed names in its name quote, and command has the engine's command reader answer the text kept: Studio's own for a legacy row, and for a package row the function the package's table exports by the name its sqlText.redaction.reader states.",
           "enum": [
             { "kind": "none" },
             { "kind": "sql", "nameQuote": "\"" },
@@ -247,9 +248,20 @@
           "pattern": "^[0-9a-f]{64}$"
         },
         "languageSha256": {
-          "description": "The SHA-256, in lower-case hex, of the canonical text of the statement language data LibreDB reviewed the engine with, in the form grammarSha256 states, or null where the row reviewed the engine as stating none. For an engine that states such data, the statement language, decidesAlone and readsSqlText false are granted only where this is the digest of the data it states.",
+          "description": "The SHA-256, in lower-case hex, of the canonical text of the statement language data LibreDB reviewed the engine with, in the form grammarSha256 states, or, for an engine that also states a console as data (editor.language.consoleData), of the object whose members are statementLanguageData and consoleData, so the route classes a console-route reader reads are reviewed with the language; null where the row reviewed the engine as stating none. For an engine that states such data, the statement language, decidesAlone and readsSqlText false are granted only where this is the digest of the data it states.",
           "type": ["string", "null"],
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "connectionFieldClasses": {
+          "description": "The storage class granted to each connection field the engine declares for itself that is looser than secret, each field at most once: public, a readable value outside the identity binding, or identity, a readable value bound into every sealed value of its record. A declared field this list does not name, or names with another class than its declaration, is stored as secret.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/connectionFieldClass"
+          }
+        },
+        "metadataEndpoint": {
+          "description": "Whether the engine's provider package is handed a metadata egress service for the one cloud metadata server its manifest declares (runtime.metadataEndpoint), granted only where the manifest declares one as well; the host hands it only on an open of an operator-seeded connection whose operator set the declared opt-in variable to exactly true. False, the restrictive value, hands none.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -280,8 +292,25 @@
         "confirmExemptForms",
         "decidesAlone",
         "grammarSha256",
-        "languageSha256"
+        "languageSha256",
+        "connectionFieldClasses",
+        "metadataEndpoint"
       ],
+      "additionalProperties": false
+    },
+    "connectionFieldClass": {
+      "description": "One declared connection field and the class granted to it: field, the field's name in the form of the SDK manifest's declaredFieldName; class, public or identity.",
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]{0,63}$"
+        },
+        "class": {
+          "enum": ["public", "identity"]
+        }
+      },
+      "required": ["field", "class"],
       "additionalProperties": false
     },
     "reasons": {
@@ -315,7 +344,9 @@
         "confirmExemptForms": { "$ref": "#/$defs/text" },
         "decidesAlone": { "$ref": "#/$defs/text" },
         "grammarSha256": { "$ref": "#/$defs/text" },
-        "languageSha256": { "$ref": "#/$defs/text" }
+        "languageSha256": { "$ref": "#/$defs/text" },
+        "connectionFieldClasses": { "$ref": "#/$defs/text" },
+        "metadataEndpoint": { "$ref": "#/$defs/text" }
       },
       "additionalProperties": false
     }

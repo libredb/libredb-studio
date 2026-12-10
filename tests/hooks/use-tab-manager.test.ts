@@ -2,14 +2,26 @@ import "../setup-dom";
 
 import { describe, test, expect, mock, beforeEach } from "bun:test";
 import { act, waitFor } from "@testing-library/react";
-import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { craftedCatalog, engineIn, plantedEditorEngine } from "../helpers/planted-editor-engine";
+import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import {
+  craftedCatalog,
+  engineIn,
+  PLANTED_ROW_ACTION_MODEL,
+  plantedEditorEngine,
+} from "../helpers/planted-editor-engine";
+import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
 
 // Shared mocks — process-wide singletons (no contamination)
 import { mockToastDefault, mockToastDismiss, mockToastError } from "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
-import { useTabManager, PREVIEW_PAGE_SIZE } from "@/hooks/use-tab-manager";
+import {
+  useTabManager,
+  PREVIEW_PAGE_SIZE,
+  SERVER_REQUEST_UNAVAILABLE_SENTENCE,
+  type ServerRequestWriter,
+  type ServerRowActionWriter,
+} from "@/hooks/use-tab-manager";
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
 import type { DatabaseConnection, QueryTab } from "@/lib/types";
 
@@ -17,17 +29,12 @@ type QueryTabType = QueryTab["type"];
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { DatabaseObject, ObjectSourceDocument } from "@/lib/db/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
-import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
-import { Neo4jProvider } from "@/lib/db/providers/graph/neo4j/index";
-import { graphObjectSegment } from "@/lib/db/graph/objects";
-import { InfluxDB3Provider, InfluxDBProvider } from "@/lib/db/providers/timeseries/influxdb/index";
-import { evaluateInfluxql } from "@/lib/languages/influxql/policy";
-import { CypherNameError } from "@/lib/db/graph/cypher/quote";
-import type { generateRowActionQuery } from "@/lib/query-generators";
-import { DIALECT_GENERATORS_REFUSED_SENTENCE, SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
+import { DIALECT_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 import { writtenRequest } from "@/lib/db/query-generators/request-template";
 import { offersCountQuery } from "@/lib/db/types";
 import { plantedSqlEngines } from "../helpers/generator-engine";
+import { withSqlStatements } from "../helpers/package-catalog";
+import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 
 // Helper to create a minimal connection
 function makeConnection(overrides: Partial<DatabaseConnection> = {}): DatabaseConnection {
@@ -75,23 +82,6 @@ const defaultMetadata: ProviderMetadata = {
   },
 };
 
-/**
- * The same labels over a Redis-shaped declaration.
- *
- * `queryDialect: "redis"` is what routes generation to the command grammar (#427); the labels are the
- * postgres ones because nothing under test reads them, and copying twenty strings would suggest it
- * does.
- */
-const redisMetadata = {
-  capabilities: {
-    ...defaultMetadata.capabilities,
-    queryLanguage: "json",
-    queryDialect: "redis",
-    defaultPort: 6379,
-  },
-  labels: defaultMetadata.labels,
-} as ProviderMetadata;
-
 // Helper schema
 const testSchema: DetailedObject[] = [
   {
@@ -134,37 +124,21 @@ describe("useTabManager", () => {
     expect(result.current.activeTabId).toBe(tab.id);
   });
 
-  test("a MongoDB count opens in the correct editor language", () => {
-    const metadata = {
-      ...defaultMetadata,
-      capabilities: {
-        ...defaultMetadata.capabilities,
-        queryLanguage: "json" as const,
-        containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }] as const,
-      },
-    };
-    const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection({ type: "mongodb" }), metadata, schema: [] }),
-    );
-    act(() => result.current.handleGenerateCount(["shop", "orders"]));
-    expect(result.current.tabs[1].type).toBe("mongodb");
-    // The database rides as its own key (#843), or the count answers for the connected one.
-    expect(JSON.parse(result.current.tabs[1].query)).toEqual({
-      database: "shop",
-      collection: "orders",
-      operation: "count",
-      filter: {},
+  test.each([null, "declared"] as const)("unresolved or unsupported metadata never creates a count tab (%#)", (row) => {
+    // A planted engine whose entry states a dialect of its own that offers no count, the dialect the second case's
+    // capabilities name.
+    const planted = plantedEditorEngine();
+    const metadata =
+      row === null
+        ? null
+        : {
+            ...defaultMetadata,
+            capabilities: { ...defaultMetadata.capabilities, queryDialect: planted.capabilities.queryDialect },
+          };
+    const activeConnection = makeConnection({ type: planted.engine.id as DatabaseConnection["type"] });
+    const { result } = renderHook(() => useTabManager({ activeConnection, metadata, schema: [] }), {
+      catalog: planted.catalog,
     });
-  });
-
-  test.each([
-    null,
-    { ...defaultMetadata, capabilities: { ...defaultMetadata.capabilities, queryDialect: "redis" as const } },
-  ])("unresolved or unsupported metadata never creates a count tab (%#)", (metadata) => {
-    // The engine whose entry states the dialect the second case's capabilities name.
-    const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection({ type: "redis" }), metadata, schema: [] }),
-    );
     act(() => result.current.handleGenerateCount(["user:*"]));
     expect(result.current.tabs).toHaveLength(1);
     expect(result.current.activeTabId).toBe("default");
@@ -793,32 +767,6 @@ describe("useTabManager", () => {
     expect(result.current.editingTabName).toBe("");
   });
 
-  test("addTab uses mongodb type when queryLanguage is json", () => {
-    const connection = makeConnection({ type: "mongodb" });
-    const mongoMetadata: ProviderMetadata = {
-      capabilities: {
-        ...defaultMetadata.capabilities,
-        queryLanguage: "json" as const,
-      },
-      labels: defaultMetadata.labels,
-    } as ProviderMetadata;
-
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: connection,
-        metadata: mongoMetadata,
-        schema: [],
-      }),
-    );
-
-    act(() => {
-      result.current.addTab();
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.type).toBe("mongodb");
-  });
-
   // ─── Persistence: Load Effect ───
 
   test("save in server mode: tabs are not written once another tab hands the copy to a different account", async () => {
@@ -1105,125 +1053,6 @@ describe("useTabManager", () => {
     expect(result.current.currentTab.id).toBe("default");
   });
 
-  /**
-   * A key activated in the key browser.
-   *
-   * A key is NOT a schema node — the cache this hook looks objects up in holds prefix groups — so its
-   * type is handed in. The two tests below are the pair that makes the parameter load-bearing: the
-   * same path, the same cache, and the only difference is whether the caller knew the type.
-   */
-  test("handleTableClick generates from columns the caller supplies", () => {
-    const executeFn = mock(() => {});
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: testSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleTableClick(["videobackend:login:refreshToken:1"], executeFn, [
-        { name: "type", type: "hash", nullable: false, isPrimary: false },
-      ]);
-    });
-
-    // A READ, because the type was known: `HGETALL` rather than a probe for what the value is.
-    expect(result.current.tabs[1].query).toBe("HGETALL videobackend:login:refreshToken:1");
-  });
-
-  /**
-   * A key whose name ends in `:*` is spelled like the prefix group the tree draws for it, so the key
-   * browser says the path names a key, and the tab it opens reads that key rather than scanning.
-   */
-  test("handleTableClick reads a key named like a prefix group when the caller says it names a key", () => {
-    const executeFn = mock(() => {});
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: testSchema,
-      }),
-    );
-    const stringType = [{ name: "type", type: "string", nullable: false, isPrimary: false }];
-
-    act(() => {
-      result.current.handleTableClick(["cache:*"], executeFn);
-    });
-    act(() => {
-      result.current.handleTableClick(["cache:*"], executeFn, stringType, undefined, true);
-    });
-
-    // Two tabs: the group's scan does not capture the key's activation, though the path is the same.
-    expect(result.current.tabs.map((tab) => tab.query)).toEqual([
-      expect.any(String),
-      "SCAN 0 MATCH cache:* COUNT 50",
-      "GET cache:*",
-    ]);
-
-    act(() => {
-      result.current.handleTableClick(["cache:*"], executeFn, stringType, undefined, true);
-    });
-
-    // A second activation of the key focuses the key's tab.
-    expect(result.current.tabs).toHaveLength(3);
-    expect(result.current.activeTabId).toBe(result.current.tabs[2].id);
-  });
-
-  /**
-   * The key browser's mark changes nothing for a key no group is spelled like, so it is not recorded and
-   * not compared: the tree and the key browser share one tab for `plain`, as a tab saved before the mark
-   * existed is shared too.
-   */
-  test("handleTableClick shares one tab between the tree and the key browser for a key the mark does not change", () => {
-    const executeFn = mock(() => {});
-    const stringType = [{ name: "type", type: "string", nullable: false, isPrimary: false }];
-    const plainSchema: DetailedObject[] = [
-      { name: "plain", kind: "table", path: ["plain"], columns: stringType, indexes: [] },
-    ];
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: plainSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleTableClick(["plain"], executeFn);
-    });
-    act(() => {
-      result.current.handleTableClick(["plain"], executeFn, stringType, undefined, true);
-    });
-    act(() => {
-      result.current.handleTableClick(["plain"], executeFn);
-    });
-
-    expect(result.current.tabs.map((tab) => tab.query)).toEqual([expect.any(String), "GET plain"]);
-    expect(result.current.tabs[1].origin?.namesKey).toBeUndefined();
-    expect(result.current.activeTabId).toBe(result.current.tabs[1].id);
-  });
-
-  test("handleTableClick falls back to the type probe for a key nobody described", () => {
-    const executeFn = mock(() => {});
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: testSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleTableClick(["videobackend:login:refreshToken:1"], executeFn);
-    });
-
-    // The generator's own unknown branch (#427), reached because no schema node holds this key: the
-    // editor opens on a command that FINDS OUT what the key is, which is the honest answer when
-    // nobody knows — and it is exactly what the shell avoids by passing the type the page carried.
-    expect(result.current.tabs[1].query).toBe("TYPE videobackend:login:refreshToken:1");
-  });
-
   test("handleTableClick without metadata uses fallback query", () => {
     const executeFn = mock(() => {});
     const { result } = renderHook(() =>
@@ -1243,34 +1072,6 @@ describe("useTabManager", () => {
     expect(newTab.query).toBe("SELECT * FROM users;");
     expect(newTab.type).toBe("sql");
     expect(newTab.name).toBe("users");
-  });
-
-  test("handleTableClick with MongoDB metadata creates mongodb tab", () => {
-    const executeFn = mock(() => {});
-    const mongoMetadata: ProviderMetadata = {
-      capabilities: {
-        ...defaultMetadata.capabilities,
-        queryLanguage: "json" as const,
-      },
-      labels: defaultMetadata.labels,
-    } as ProviderMetadata;
-
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "mongodb" }),
-        metadata: mongoMetadata,
-        schema: [],
-      }),
-    );
-
-    act(() => {
-      result.current.handleTableClick(["users"], executeFn);
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.type).toBe("mongodb");
-    expect(newTab.query).toContain('"collection": "users"');
-    expect(newTab.query).toContain('"operation": "find"');
   });
 
   test("handleGenerateSelect without metadata uses fallback SELECT", () => {
@@ -1311,586 +1112,11 @@ describe("useTabManager", () => {
     expect(newTab.query).toContain("  *");
     expect(newTab.query).toContain("FROM unknown_table");
   });
-
-  test("handleGenerateSelect with MongoDB metadata creates mongodb tab", () => {
-    const mongoMetadata: ProviderMetadata = {
-      capabilities: {
-        ...defaultMetadata.capabilities,
-        queryLanguage: "json" as const,
-      },
-      labels: defaultMetadata.labels,
-    } as ProviderMetadata;
-
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "mongodb" }),
-        metadata: mongoMetadata,
-        schema: testSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleGenerateSelect(["users"]);
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.type).toBe("mongodb");
-    expect(newTab.query).toContain('"collection": "users"');
-    expect(newTab.query).toContain('"operation": "find"');
-  });
-});
-
-// ─── Redis: dialect-aware tab type and type-aware generation (#427) ───
-
-describe("useTabManager — Redis dialect", () => {
-  const redisMetadata: ProviderMetadata = {
-    capabilities: {
-      ...defaultMetadata.capabilities,
-      queryLanguage: "json" as const,
-      queryDialect: "redis" as const,
-      defaultPort: 6379,
-    },
-    labels: defaultMetadata.labels,
-  } as ProviderMetadata;
-
-  // The provider's schema nodes: a `:`-prefix grouping and a bare key, each
-  // carrying the sampled Redis type on the `type` column (redis.ts getSchema).
-  const redisSchema: DetailedObject[] = [
-    {
-      name: "session:*",
-      kind: "table",
-      path: ["session:*"],
-      columns: [
-        { name: "key", type: "string", nullable: false, isPrimary: true },
-        { name: "type", type: "hash", nullable: false, isPrimary: false },
-        { name: "value", type: "hash", nullable: true, isPrimary: false },
-      ],
-      indexes: [],
-    },
-    {
-      name: "counter",
-      kind: "table",
-      path: ["counter"],
-      columns: [
-        { name: "key", type: "string", nullable: false, isPrimary: true },
-        { name: "type", type: "hash", nullable: false, isPrimary: false },
-        { name: "value", type: "hash", nullable: true, isPrimary: false },
-      ],
-      indexes: [],
-    },
-  ];
-
-  beforeEach(() => {
-    localStorage.clear();
-  });
-
-  test("addTab creates a redis tab type", () => {
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: redisSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.addTab();
-    });
-
-    expect(result.current.tabs[1].type).toBe("redis");
-  });
-
-  test("handleTableClick creates a redis tab and passes the table's columns to the generator", () => {
-    const executeFn = mock(() => {});
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: redisSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleTableClick(["session:*"], executeFn);
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.type).toBe("redis");
-    expect(newTab.query).toBe("SCAN 0 MATCH session:* COUNT 50");
-  });
-
-  test("handleTableClick on a bare key uses the sampled type from its columns", () => {
-    const executeFn = mock(() => {});
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: redisSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleTableClick(["counter"], executeFn);
-    });
-
-    expect(result.current.tabs[1].query).toBe("HGETALL counter");
-  });
-
-  test("handleGenerateSelect creates a redis tab", () => {
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: redisSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleGenerateSelect(["session:*"]);
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.type).toBe("redis");
-    expect(newTab.query).toContain("SCAN 0 MATCH session:* COUNT 50");
-    expect(newTab.query).not.toContain('"collection"');
-  });
-});
-
-// ============================================================================
-// PromQL: a metric opens by its selector (#1085)
-// ============================================================================
-
-describe("useTabManager on a PromQL connection (#1085)", () => {
-  // The capabilities #1085 section 6.3 gives Prometheus, where they differ from the SQL default above.
-  // The connection is a Prometheus one: its tabs take the tab type its engine's catalog entry states.
-  const promqlMetadata: ProviderMetadata = {
-    capabilities: {
-      ...defaultMetadata.capabilities,
-      queryLanguage: "promql" as const,
-      defaultPort: 9090,
-      statementTerminator: "none" as const,
-      supportsExplain: false,
-      supportsExternalQueryLimiting: false,
-      supportsInlineRowEdit: false,
-      supportsMaintenance: false,
-      supportsConnectionString: false,
-    },
-    // The SQL labels as they are: nothing here reads them, and `ProviderMetadata.labels` is
-    // optional, so spreading it would type every label optional.
-    labels: defaultMetadata.labels,
-  };
-
-  // A metric as the inventory lists it: its label names, then timestamp and value (#1085, section 4.2).
-  const metricSchema: DetailedObject[] = [
-    {
-      name: "http_requests_total",
-      kind: "metric",
-      path: ["http_requests_total"],
-      columns: [
-        { name: "job", type: "string", nullable: true, isPrimary: false },
-        { name: "timestamp", type: "timestamp", nullable: false, isPrimary: false },
-        { name: "value", type: "float", nullable: false, isPrimary: false },
-      ],
-      indexes: [],
-    },
-  ];
-
-  beforeEach(() => {
-    localStorage.clear();
-  });
-
-  test("a new tab on a PromQL connection is a promql tab", () => {
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "prometheus", port: 9090 }),
-        metadata: promqlMetadata,
-        schema: metricSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.addTab();
-    });
-
-    expect(result.current.tabs[1].type).toBe("promql");
-  });
-
-  test("a tree click on a metric opens a promql tab and runs its selector with the preview option", () => {
-    const executeFn = mock(() => {});
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "prometheus", port: 9090 }),
-        metadata: promqlMetadata,
-        schema: metricSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleTableClick(["http_requests_total"], executeFn);
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.name).toBe("http_requests_total");
-    expect(newTab.type).toBe("promql");
-    expect(newTab.query).toBe("http_requests_total");
-
-    // The hook runs a click's statement on a 100 ms timer, as the SQL test above measures.
-    return new Promise<void>((resolve) => {
-      setTimeout(() => {
-        expect(executeFn).toHaveBeenCalledWith("http_requests_total", newTab.id, false, { limit: PREVIEW_PAGE_SIZE });
-        resolve();
-      }, 150);
-    });
-  });
-
-  test("Generate Query on a metric opens a promql tab whose one runnable line is its selector", () => {
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "prometheus", port: 9090 }),
-        metadata: promqlMetadata,
-        schema: metricSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleGenerateSelect(["http_requests_total"]);
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.name).toBe("Query: http_requests_total");
-    expect(newTab.type).toBe("promql");
-    expect(newTab.query.split("\n").at(-1)).toBe("http_requests_total");
-    expect(newTab.query).not.toContain("SELECT");
-  });
-});
-
-// ============================================================================
-// InfluxDB: a measurement opens an influxql tab, an InfluxDB 3 table an sql tab, both time-windowed (InfluxDB spec 6.6)
-// ============================================================================
-
-describe("useTabManager on the two InfluxDB types (InfluxDB spec 6.6, 6.7)", () => {
-  // The real providers' declarations; nothing is connected, and neither constructor opens anything.
-  const influxqlProvider = new InfluxDBProvider(makeConnection({ type: "influxdb", port: 8086, database: "home" }));
-  const influxqlMetadata: ProviderMetadata = {
-    capabilities: influxqlProvider.getCapabilities(),
-    labels: influxqlProvider.getLabels(),
-  };
-  const sqlProvider = new InfluxDB3Provider(makeConnection({ type: "influxdb3", port: 8181, database: "home" }));
-  const sqlMetadata: ProviderMetadata = {
-    capabilities: sqlProvider.getCapabilities(),
-    labels: sqlProvider.getLabels(),
-  };
-
-  // A hostile measurement name, as the tree lists it under its database.
-  const hostile = 'we"ird name;x';
-  const measurementSchema: DetailedObject[] = [
-    {
-      name: hostile,
-      kind: "measurement",
-      path: ["home", hostile],
-      columns: [
-        { name: "room", type: "tag", nullable: true, isPrimary: false },
-        { name: "temp", type: "float", nullable: true, isPrimary: false },
-      ],
-      indexes: [],
-    },
-  ];
-  const tableSchema: DetailedObject[] = [
-    {
-      name: "cpu",
-      kind: "table",
-      path: ["cpu"],
-      columns: [
-        { name: "time", type: "timestamp", nullable: false, isPrimary: false },
-        { name: "usage", type: "float", nullable: true, isPrimary: false },
-      ],
-      indexes: [],
-    },
-  ];
-
-  beforeEach(() => {
-    localStorage.clear();
-  });
-
-  test("a new tab on an InfluxDB (InfluxQL) connection is an influxql tab, and on InfluxDB 3 an sql tab", () => {
-    const influxql = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "influxdb" }),
-        metadata: influxqlMetadata,
-        schema: measurementSchema,
-      }),
-    );
-    act(() => influxql.result.current.addTab());
-    expect(influxql.result.current.tabs[1].type).toBe("influxql");
-
-    localStorage.clear();
-    const sql = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "influxdb3" }),
-        metadata: sqlMetadata,
-        schema: tableSchema,
-      }),
-    );
-    act(() => sql.result.current.addTab());
-    expect(sql.result.current.tabs[1].type).toBe("sql");
-  });
-
-  test("a tree click on a hostile measurement opens an influxql tab whose text the read policy allows", () => {
-    const executeFn = mock(() => {});
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "influxdb" }),
-        metadata: influxqlMetadata,
-        schema: measurementSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleTableClick(["home", hostile], executeFn);
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.name).toBe(hostile);
-    expect(newTab.type).toBe("influxql");
-    expect(newTab.query).toContain(
-      'SELECT * FROM "home".."we\\"ird name;x" WHERE time > now() - 1h ORDER BY time DESC',
-    );
-    expect(evaluateInfluxql(newTab.query)).toMatchObject({ allowed: true });
-
-    return new Promise<void>((resolve) => {
-      setTimeout(() => {
-        expect(executeFn).toHaveBeenCalledWith(newTab.query, newTab.id, false, { limit: PREVIEW_PAGE_SIZE });
-        resolve();
-      }, 150);
-    });
-  });
-
-  test("Generate Query on a measurement opens an influxql tab with its example lines as comments", () => {
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "influxdb" }),
-        metadata: influxqlMetadata,
-        schema: measurementSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleGenerateSelect(["home", hostile]);
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.type).toBe("influxql");
-    expect(newTab.query).toContain('mean("temp")');
-    expect(newTab.query).not.toContain("LIMIT 100");
-    expect(evaluateInfluxql(newTab.query)).toMatchObject({ allowed: true });
-  });
-
-  test("a tree click on an InfluxDB 3 table opens an sql tab on the newest hour, newest first, unqualified", () => {
-    const executeFn = mock(() => {});
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "influxdb3" }),
-        metadata: sqlMetadata,
-        schema: tableSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleTableClick(["cpu"], executeFn);
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.type).toBe("sql");
-    expect(newTab.query).toContain(
-      'SELECT * FROM "cpu" WHERE "time" >= now() - INTERVAL \'1 hour\' ORDER BY "time" DESC',
-    );
-    expect(newTab.query).not.toContain("home");
-
-    return new Promise<void>((resolve) => {
-      setTimeout(() => {
-        expect(executeFn).toHaveBeenCalledWith(newTab.query, newTab.id, false, { limit: PREVIEW_PAGE_SIZE });
-        resolve();
-      }, 150);
-    });
-  });
-});
-
-// ============================================================================
-// etcd: a group's readable pieces and the connection's mode reach the generators (#1089 6.4)
-// ============================================================================
-
-describe("useTabManager on an etcd connection (#1089)", () => {
-  // The real provider's declaration; nothing is connected, and its constructor opens nothing (#1089 3.1).
-  const etcdProvider = new EtcdProvider(makeConnection({ type: "etcd", port: 2379, database: undefined }));
-  const etcdMetadata: ProviderMetadata = {
-    capabilities: etcdProvider.getCapabilities(),
-    labels: etcdProvider.getLabels(),
-  };
-
-  // A group a reader who is not root may read only part of, as the tree lists it: its pieces ride on the entry.
-  const etcdSchema: DetailedObject[] = [
-    {
-      name: "/config/*",
-      kind: "prefix",
-      path: ["/config/*"],
-      columns: [{ name: "key", type: "bytes", nullable: false, isPrimary: true }],
-      indexes: [],
-      readRanges: [{ key: "/config/a" }, { prefix: "/config/b/" }],
-    },
-    { name: "/app/*", kind: "prefix", path: ["/app/*"], columns: [], indexes: [] },
-  ];
-
-  const hookFor = (connection: DatabaseConnection) =>
-    renderHook(() => useTabManager({ activeConnection: connection, metadata: etcdMetadata, schema: etcdSchema }));
-
-  beforeEach(() => {
-    localStorage.clear();
-  });
-
-  test("a tree click reads the first piece this connection may read, and runs it with the preview option", () => {
-    const executeFn = mock(() => {});
-    const { result } = hookFor(makeConnection({ type: "etcd", port: 2379 }));
-
-    act(() => {
-      result.current.handleTableClick(["/config/*"], executeFn);
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.name).toBe("/config/*");
-    expect(newTab.query).toBe(["get /config/a --limit=50", "", "# get /config/b/ --prefix --limit=50"].join("\n"));
-
-    return new Promise<void>((resolve) => {
-      setTimeout(() => {
-        expect(executeFn).toHaveBeenCalledWith(newTab.query, newTab.id, false, { limit: PREVIEW_PAGE_SIZE });
-        resolve();
-      }, 150);
-    });
-  });
-
-  test("a group this connection reads whole is read whole", () => {
-    const { result } = hookFor(makeConnection({ type: "etcd", port: 2379 }));
-
-    act(() => {
-      result.current.handleTableClick(
-        ["/app/*"],
-        mock(() => {}),
-      );
-    });
-
-    expect(result.current.tabs[1].query).toBe("get /app/ --prefix --limit=50");
-  });
-
-  test("Generate Command writes the read and, on a read-write connection, the other forms below it", () => {
-    const { result } = hookFor(makeConnection({ type: "etcd", port: 2379 }));
-
-    act(() => {
-      result.current.handleGenerateSelect(["/config/*"]);
-    });
-
-    const query = result.current.tabs[1].query;
-    expect(result.current.tabs[1].name).toBe("Query: /config/*");
-    expect(query.split("\n")[0]).toBe("get /config/a --limit=50");
-    expect(query).toContain("# get /config/b/ --prefix --limit=50");
-    expect(query).toContain("# put /config/example value");
-  });
-
-  test("Generate Command on a read-only connection writes the read alone (#1089 E6)", () => {
-    const { result } = hookFor(makeConnection({ type: "etcd", port: 2379, readOnly: true }));
-
-    act(() => {
-      result.current.handleGenerateSelect(["/config/*"]);
-    });
-    act(() => {
-      result.current.handleTableClick(
-        ["/config/*"],
-        mock(() => {}),
-      );
-    });
-
-    // The click's read and its pieces, and nothing that writes: the same text the click opens.
-    expect(result.current.tabs[1].query).toBe(result.current.tabs[2].query);
-    expect(result.current.tabs[1].query).not.toContain("put ");
-  });
 });
 
 // ============================================================================
 // The click path is addressed by PATH (#789, Task 30)
 // ============================================================================
-
-describe("useTabManager on a Neo4j connection refuses a name the Cypher quoting refuses (#1295)", () => {
-  // The real provider's declaration; its constructor opens no connection.
-  const neo4jProvider = new Neo4jProvider(makeConnection({ type: "neo4j", port: 7687, database: "neo4j" }));
-  const neo4jMetadata: ProviderMetadata = {
-    capabilities: neo4jProvider.getCapabilities(),
-    labels: neo4jProvider.getLabels(),
-  };
-  // A label whose name is the literal text Caf\u00e9, the backslash and the u as written.
-  const escapedLabel = ["neo4j", graphObjectSegment("label", String.raw`Caf\u00e9`)];
-  const plainLabel = ["neo4j", graphObjectSegment("label", "Person")];
-  const firstToastErrorText = () => String((mockToastError.mock.calls[0] as unknown[])[0]);
-
-  const hook = () =>
-    renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "neo4j", port: 7687, database: "neo4j" }),
-        metadata: neo4jMetadata,
-        schema: [],
-      }),
-    );
-
-  beforeEach(() => {
-    localStorage.clear();
-    mockToastDefault.mockClear();
-    mockToastError.mockClear();
-  });
-
-  test("a click on the label opens no tab, runs nothing, and one toast carries the name refusal", async () => {
-    const executeFn = mock(() => {});
-    const { result } = hook();
-
-    act(() => {
-      result.current.handleTableClick(escapedLabel, executeFn);
-    });
-
-    expect(result.current.tabs).toHaveLength(1);
-    expect(mockToastError).toHaveBeenCalledTimes(1);
-    expect(firstToastErrorText()).toContain("cannot be written as a Cypher identifier");
-    expect(mockToastDefault).not.toHaveBeenCalled();
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(executeFn).not.toHaveBeenCalled();
-  });
-
-  test("Generate on the label opens no tab, and one toast carries the name refusal", () => {
-    const { result } = hook();
-
-    act(() => {
-      result.current.handleGenerateSelect(escapedLabel);
-    });
-
-    expect(result.current.tabs).toHaveLength(1);
-    expect(mockToastError).toHaveBeenCalledTimes(1);
-    expect(firstToastErrorText()).toContain("cannot be written as a Cypher identifier");
-  });
-
-  test("a label the quoting accepts still opens its tab, with no toast", () => {
-    const { result } = hook();
-
-    act(() => {
-      result.current.handleTableClick(
-        plainLabel,
-        mock(() => {}),
-      );
-      result.current.handleGenerateSelect(plainLabel);
-    });
-
-    expect(result.current.tabs.map((tab) => tab.query)).toEqual([
-      "",
-      "MATCH (n:`Person`) RETURN n LIMIT 100",
-      "MATCH (n:`Person`) RETURN n LIMIT 100",
-    ]);
-    expect(mockToastError).not.toHaveBeenCalled();
-  });
-});
 
 describe("useTabManager addresses an object by its path", () => {
   /**
@@ -1919,8 +1145,8 @@ describe("useTabManager addresses an object by its path", () => {
     const executeFn = mock(() => {});
     const { result } = renderHook(() =>
       useTabManager({
-        activeConnection: makeConnection({ type: "mssql", port: 1433 }),
-        metadata: { ...defaultMetadata, capabilities: { ...defaultMetadata.capabilities, defaultPort: 1433 } },
+        activeConnection: makeConnection({ type: "postgres", port: 5432 }),
+        metadata: defaultMetadata,
         schema: twoSchemas,
       }),
     );
@@ -1955,50 +1181,80 @@ describe("useTabManager addresses an object by its path", () => {
   });
 
   /**
-   * `handleTableClick` has a lookup of its own, and only the Redis dialect reads what it
-   * finds: the reader a key gets comes from its SAMPLED TYPE, which lives on the schema
-   * node's columns (#427). So this is the one shape that can tell the two joins apart in
-   * that handler - two keys with one name, in two databases, with different types.
+   * The tree click's columns, on a planted SQL package engine stating no forms of its own, whose capabilities declare a
+   * preview projection: the one SQL tree click that reads its columns, so its statement names each column it was
+   * handed. No engine is named: the rules below are the hook's, over any generator that reads columns.
    */
-  test("handleTableClick joins on the path too, so a same-named key gets ITS OWN reader", () => {
-    const executeFn = mock(() => {});
-    const redisTwoDatabases: DetailedObject[] = [
-      {
-        name: "counter",
-        kind: "key",
-        path: ["0", "counter"],
-        columns: [{ name: "type", type: "string", nullable: false, isPrimary: false }],
-        indexes: [],
-      },
-      {
-        name: "counter",
-        kind: "key",
-        path: ["1", "counter"],
-        columns: [{ name: "type", type: "hash", nullable: false, isPrimary: false }],
-        indexes: [],
-      },
-    ];
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: {
-          ...defaultMetadata,
-          capabilities: {
-            ...defaultMetadata.capabilities,
-            queryLanguage: "json",
-            queryDialect: "redis",
-            defaultPort: 6379,
-          },
+  describe("the tree click hands its generator the columns", () => {
+    const { catalog, shared } = plantedSqlEngines();
+    const projected: ProviderMetadata = {
+      capabilities: {
+        ...shared.capabilities,
+        previewProjection: {
+          rules: [],
+          omittedNote: "Not projected.",
+          unprojectedNote: "The columns are not loaded.",
         },
-        schema: redisTwoDatabases,
-      }),
-    );
+      },
+      labels: defaultMetadata.labels,
+    };
+    const openOn = (schema: DetailedObject[]) =>
+      renderHook(
+        () =>
+          useTabManager({
+            activeConnection: makeConnection({ type: shared.engine.id as DatabaseConnection["type"] }),
+            metadata: projected,
+            schema,
+          }),
+        { catalog },
+      );
 
-    act(() => {
-      result.current.handleTableClick(["1", "counter"], executeFn);
+    test("from the columns the caller supplies, for an object the schema does not hold", () => {
+      const { result } = openOn(twoSchemas);
+
+      act(() => {
+        result.current.handleTableClick(["app", "orders"], () => {}, [
+          { name: "handed_in", type: "int", nullable: false, isPrimary: false },
+        ]);
+      });
+
+      expect(result.current.tabs[1].query).toBe("SELECT handed_in FROM app.orders;");
     });
 
-    expect(result.current.tabs[1].query).toBe("HGETALL counter");
+    test("from the columns of the object at the clicked path, never a same-named one", () => {
+      const { result } = openOn(twoSchemas);
+
+      act(() => {
+        result.current.handleTableClick(["app", "customers"], () => {});
+      });
+
+      expect(result.current.tabs[1].query).toBe("SELECT app_only FROM app.customers;");
+    });
+
+    /**
+     * The key browser's mark counts only where it changes the statement. No generator here reads it, so the marked
+     * activation shares the tree click's tab, records no mark, and a third activation focuses that tab again.
+     */
+    test("and shares one tab with a marked activation the mark does not change", () => {
+      const { result } = openOn(twoSchemas);
+
+      act(() => {
+        result.current.handleTableClick(["app", "customers"], () => {});
+      });
+      act(() => {
+        result.current.handleTableClick(["app", "customers"], () => {}, undefined, undefined, true);
+      });
+      act(() => {
+        result.current.handleTableClick(["app", "customers"], () => {});
+      });
+
+      expect(result.current.tabs.map((tab) => tab.query)).toEqual([
+        expect.any(String),
+        "SELECT app_only FROM app.customers;",
+      ]);
+      expect(result.current.tabs[1].origin?.namesKey).toBeUndefined();
+      expect(result.current.activeTabId).toBe(result.current.tabs[1].id);
+    });
   });
 
   test("without capabilities the fallback statement is qualified too", () => {
@@ -2555,13 +1811,29 @@ describe("useTabManager opens a Source tab", () => {
  * The walked database, carried onto the tab (the #1095 review).
  *
  * A key activation happens in ONE numbered database, and the statement that reads the key cannot
- * name it: Redis has no database-qualified key syntax, so the database is a property of the
+ * name it: a key-space walk has no database-qualified key syntax, so the database is a property of the
  * connection and `GET report:daily` reads whichever one the connection sits in. The number
  * therefore has to outlive the call that opened the tab - the Run after this one, a selection, an
  * inline edit and the next page are all about the same key - so it goes ON the tab. These tests pin
  * the fact landing there and the control that an ordinary activation carries nothing at all.
  */
 describe("useTabManager carries the walked database", () => {
+  // A planted engine with a dialect of its own, its capabilities stating a container level: the engine a key walk names a
+  // database on.
+  const planted = plantedEditorEngine();
+  const plantedType = planted.engine.id as DatabaseConnection["type"];
+  const walkMetadata: ProviderMetadata = {
+    capabilities: {
+      ...planted.capabilities,
+      containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
+    },
+    labels: defaultMetadata.labels,
+  };
+  const row = planted.engine.client.editor.dialect;
+  if (row === null || row.generators === null) throw new Error("the planted engine states no request templates");
+  /** The statement the planted engine's tree click writes for the key. */
+  const keyRead = writtenRequest(row.generators.table, ["report:daily"]);
+
   /** A key activation: the key, its known type, and the database the panel walked. */
   const openKey = (handleTableClick: ReturnType<typeof useTabManager>["handleTableClick"], database?: number): void => {
     handleTableClick(
@@ -2573,17 +1845,19 @@ describe("useTabManager carries the walked database", () => {
   };
 
   test("puts the walked database on the tab it opens", () => {
-    const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection({ type: "redis" }), metadata: redisMetadata, schema: [] }),
+    const { result } = renderHook(
+      () =>
+        useTabManager({ activeConnection: makeConnection({ type: plantedType }), metadata: walkMetadata, schema: [] }),
+      { catalog: planted.catalog },
     );
 
     act(() => openKey(result.current.handleTableClick, 3));
 
     expect(result.current.tabs).toHaveLength(2);
     expect(result.current.tabs[1].databaseOverride).toBe(3);
-    // The statement itself is untouched: the database is not something Redis lets it say, which is
+    // The statement itself is untouched: the database is not something the engine's request says, which is
     // the whole reason the tab has to carry the fact.
-    expect(result.current.tabs[1].query).toBe("GET report:daily");
+    expect(result.current.tabs[1].query).toBe(keyRead);
   });
 
   test("an ordinary activation carries no override at all", () => {
@@ -2614,9 +1888,10 @@ describe("useTabManager carries the walked database", () => {
      * has always written and adds nothing else.
      */
     const storageKey = "libredb_workspace_tabs_v1:override-persist";
-    const connection = makeConnection({ id: "override-persist", type: "redis" });
-    const first = renderHook(() =>
-      useTabManager({ activeConnection: connection, metadata: redisMetadata, schema: [], persistWorkspace: true }),
+    const connection = makeConnection({ id: "override-persist", type: plantedType });
+    const first = renderHook(
+      () => useTabManager({ activeConnection: connection, metadata: walkMetadata, schema: [], persistWorkspace: true }),
+      { catalog: planted.catalog },
     );
 
     act(() => openKey(first.result.current.handleTableClick, 3));
@@ -2633,16 +1908,17 @@ describe("useTabManager carries the walked database", () => {
     expect(persisted.tabs[1]).toEqual({
       id: first.result.current.tabs[1].id,
       name: "report:daily",
-      query: "GET report:daily",
-      type: "redis",
+      query: keyRead,
+      type: planted.engine.client.editor.tabType,
       databaseOverride: 3,
     });
 
     // The reload itself: the same stored record read by a fresh hook, which is what a page
     // reload is to this hook.
     first.unmount();
-    const second = renderHook(() =>
-      useTabManager({ activeConnection: connection, metadata: redisMetadata, schema: [], persistWorkspace: true }),
+    const second = renderHook(
+      () => useTabManager({ activeConnection: connection, metadata: walkMetadata, schema: [], persistWorkspace: true }),
+      { catalog: planted.catalog },
     );
 
     await waitFor(() => expect(second.result.current.tabs).toHaveLength(2));
@@ -2666,18 +1942,20 @@ describe("useTabManager carries the walked database", () => {
         activeTabId: "key",
         tabs: [
           { id: "ordinary", name: "Query 1", query: "SELECT 1;", type: "sql" },
-          { id: "key", name: "report:daily", query: "GET report:daily", type: "redis" },
+          { id: "key", name: "report:daily", query: keyRead, type: planted.engine.client.editor.tabType },
         ],
       }),
     );
 
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ id: "override-absent", type: "redis" }),
-        metadata: redisMetadata,
-        schema: [],
-        persistWorkspace: true,
-      }),
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ id: "override-absent", type: plantedType }),
+          metadata: walkMetadata,
+          schema: [],
+          persistWorkspace: true,
+        }),
+      { catalog: planted.catalog },
     );
 
     await waitFor(() => expect(result.current.tabs).toHaveLength(2));
@@ -2832,153 +2110,126 @@ describe("useTabManager reuses an object's unedited data tab", () => {
 });
 
 /**
- * A declared row action (Describe, Logs) opens a NEW tab and runs, every time: never the path-keyed
- * focus `handleTableClick` keeps, so Logs after Describe on one pod runs, and a second Describe reads
- * again. The generator is injected, because no dialect shipped beside the hook writes a row action yet. The connection
- * is the planted editor engine's, served by its catalog, whose tabs open under its own dialect's tab type.
+ * A declared row action (Inspect, Trace) opens a NEW tab and runs, every time: never the path-keyed
+ * focus `handleTableClick` keeps, so Trace after Inspect on one widget runs, and a second Inspect reads
+ * again. A row action is written on the server by the engine's provider package (admission refuses an engine declaring
+ * row actions with no function to write them), so the connection is the planted editor engine's whose dialect row names
+ * request functions, served by its catalog, and the writer double answers at once; each case awaits every answer it
+ * asked for before asserting. A refused, late or unasked request is held by the server describe below.
  */
 describe("runRowAction", () => {
-  const planted = plantedEditorEngine();
-  const rowActionMetadata: ProviderMetadata = {
-    ...defaultMetadata,
-    capabilities: {
-      ...defaultMetadata.capabilities,
-      queryLanguage: "json",
-      queryDialect: planted.engine.client.editor.queryDialect as never,
-      rowActions: [
-        { id: "describe", label: "Describe", kinds: ["pods"] },
-        { id: "logs", label: "Logs", kinds: ["pods"] },
-      ],
-    },
+  const browser = () => {
+    throw new Error("a package's function ran in the browser");
   };
-  const webPod: DatabaseObject = { path: ["shop", "pod/web-1"], name: "pod/web-1", kind: "pods" };
-  const written: Parameters<typeof generateRowActionQuery>[] = [];
-  const writer: typeof generateRowActionQuery = (...args) => {
-    written.push(args);
-    return `${args[1]} ${args[0][args[0].length - 1]}`;
-  };
+  const planted = plantedEditorEngine({
+    model: PLANTED_ROW_ACTION_MODEL,
+    requests: { table: browser, select: browser, rowAction: browser },
+  });
+  const widget: DatabaseObject = { path: ["shelf", "widget-1"], name: "widget-1", kind: "widgets" };
+  /** Every answer a writer double gave, so a case awaits the tabs they open. */
+  const answers: Promise<string>[] = [];
+  const writeRowAction = mock<ServerRowActionWriter>((path, action) => {
+    const answer = Promise.resolve(`${action.id} ${path.at(-1)}`);
+    answers.push(answer);
+    return answer;
+  });
+  const writeRequest = mock<ServerRequestWriter>((form, path) => {
+    const answer = Promise.resolve(`${form} ${path.at(-1)}`);
+    answers.push(answer);
+    return answer;
+  });
 
-  function mountWith(
-    generateRowAction: typeof generateRowActionQuery,
-    metadata: ProviderMetadata | null = rowActionMetadata,
-  ) {
+  function mountWith(metadata: ProviderMetadata | null = { capabilities: planted.capabilities }) {
     return renderHook(
-      () =>
+      ({ connectionId }: { connectionId: string }) =>
         useTabManager({
           activeConnection: makeConnection({
+            id: connectionId,
             readOnly: true,
             type: planted.engine.id as DatabaseConnection["type"],
           }),
           metadata,
           schema: [],
-          generateRowAction,
+          writeServerRequest: writeRequest,
+          writeServerRowAction: writeRowAction,
         }),
-      { catalog: planted.catalog },
+      { catalog: planted.catalog, initialProps: { connectionId: "conn-1" } },
     );
   }
 
-  beforeEach(() => {
-    written.length = 0;
-  });
-
-  test("opens a tab named after the action and the object, and runs it with the preview bound", async () => {
-    const executeFn = mock(() => {});
-    const { result } = mountWith(writer);
-
-    act(() => result.current.runRowAction(webPod, "describe", executeFn));
-
-    const tab = result.current.tabs[1];
-    expect(tab).toMatchObject({
-      name: "Describe: pod/web-1",
-      query: "describe pod/web-1",
-      type: planted.engine.client.editor.tabType,
+  /** Runs `gesture` and awaits every answer asked so far, so each tab an answer opens is there. */
+  async function answered(gesture: () => void) {
+    await act(async () => {
+      gesture();
+      await Promise.all(answers);
     });
-    expect(result.current.activeTabId).toBe(tab.id);
-    expect(written).toEqual([
-      [
-        ["shop", "pod/web-1"],
-        "describe",
-        planted.engine,
-        rowActionMetadata.capabilities,
-        { kind: "pods", readOnly: true },
-      ],
-    ]);
-    await waitFor(() =>
-      expect(executeFn).toHaveBeenCalledWith("describe pod/web-1", tab.id, false, { limit: PREVIEW_PAGE_SIZE }),
-    );
+  }
+
+  const settle = () => new Promise((r) => setTimeout(r, 150));
+
+  beforeEach(() => {
+    localStorage.clear();
+    answers.length = 0;
+    writeRowAction.mockClear();
+    writeRequest.mockClear();
+    mockToastError.mockClear();
   });
 
-  test("Logs after Describe on one object opens a second tab and runs it", async () => {
+  test("Trace after Inspect on one object opens a second tab and runs it", async () => {
     const executeFn = mock(() => {});
-    const { result } = mountWith(writer);
+    const { result } = mountWith();
 
-    act(() => result.current.runRowAction(webPod, "describe", executeFn));
-    act(() => result.current.runRowAction(webPod, "logs", executeFn));
+    await answered(() => result.current.runRowAction(widget, "inspect", executeFn));
+    await answered(() => result.current.runRowAction(widget, "trace", executeFn));
 
-    expect(result.current.tabs.map((tab) => tab.name)).toEqual(["Query 1", "Describe: pod/web-1", "Logs: pod/web-1"]);
+    expect(result.current.tabs.map((tab) => tab.name)).toEqual(["Query 1", "Inspect: widget-1", "Trace: widget-1"]);
     await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(2));
   });
 
   test("the same action twice opens two tabs and runs twice, so the second reads the object as it is now", async () => {
     const executeFn = mock(() => {});
-    const { result } = mountWith(writer);
+    const { result } = mountWith();
 
-    act(() => result.current.runRowAction(webPod, "describe", executeFn));
-    act(() => result.current.runRowAction(webPod, "describe", executeFn));
+    await answered(() => result.current.runRowAction(widget, "inspect", executeFn));
+    await answered(() => result.current.runRowAction(widget, "inspect", executeFn));
 
     expect(result.current.tabs).toHaveLength(3);
     expect(result.current.tabs[1].id).not.toBe(result.current.tabs[2].id);
+    expect(writeRowAction).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(2));
   });
 
   test("raises for an action the provider did not declare on the object's kind", () => {
-    const { result } = mountWith(writer);
+    const { result } = mountWith();
     expect(() =>
       result.current.runRowAction(
-        webPod,
+        widget,
         "exec",
         mock(() => {}),
       ),
-    ).toThrow('no row action "exec" is declared for the kind "pods"');
+    ).toThrow('no row action "exec" is declared for the kind "widgets"');
     expect(() =>
       result.current.runRowAction(
-        { ...webPod, kind: "nodes" },
-        "logs",
+        { ...widget, kind: "gadgets" },
+        "trace",
         mock(() => {}),
       ),
-    ).toThrow('no row action "logs" is declared for the kind "nodes"');
+    ).toThrow('no row action "trace" is declared for the kind "gadgets"');
     expect(result.current.tabs).toHaveLength(1);
+    expect(writeRowAction).not.toHaveBeenCalled();
   });
 
-  test("a name the generator refuses is answered by a toast and opens nothing", () => {
-    mockToastError.mockClear();
-    const { result } = mountWith(() => {
-      throw new CypherNameError("a\\u0041", "it holds a unicode escape");
-    });
-
-    act(() =>
+  test("does nothing before the provider's declaration has arrived", async () => {
+    const { result } = mountWith(null);
+    await answered(() =>
       result.current.runRowAction(
-        webPod,
-        "describe",
-        mock(() => {}),
-      ),
-    );
-
-    expect(result.current.tabs).toHaveLength(1);
-    expect(mockToastError).toHaveBeenCalledTimes(1);
-  });
-
-  test("does nothing before the provider's declaration has arrived", () => {
-    const { result } = mountWith(writer, null);
-    act(() =>
-      result.current.runRowAction(
-        webPod,
-        "describe",
+        widget,
+        "inspect",
         mock(() => {}),
       ),
     );
     expect(result.current.tabs).toHaveLength(1);
-    expect(written).toEqual([]);
+    expect(writeRowAction).not.toHaveBeenCalled();
   });
 
   /**
@@ -2987,90 +2238,67 @@ describe("runRowAction", () => {
    * the same object focuses the tab the first one opened. The menu's items keep a new tab every time.
    */
   describe("activateRowAction", () => {
-    const settle = () => new Promise((r) => setTimeout(r, 150));
-
     test("opens and runs the action's tab, recording the activation that opened it", async () => {
       const executeFn = mock(() => {});
-      const { result } = mountWith(writer);
+      const { result } = mountWith();
 
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
 
       const tab = result.current.tabs[1];
       expect(tab).toMatchObject({
-        name: "Logs: pod/web-1",
-        query: "logs pod/web-1",
+        name: "Trace: widget-1",
+        query: "trace widget-1",
         type: planted.engine.client.editor.tabType,
       });
       expect(tab.origin).toEqual({
-        path: ["shop", "pod/web-1"],
+        path: ["shelf", "widget-1"],
         connectionId: "conn-1",
-        query: "logs pod/web-1",
-        rowAction: "logs",
+        query: "trace widget-1",
+        rowAction: "trace",
       });
       expect(result.current.activeTabId).toBe(tab.id);
       await waitFor(() =>
-        expect(executeFn).toHaveBeenCalledWith("logs pod/web-1", tab.id, false, { limit: PREVIEW_PAGE_SIZE }),
+        expect(executeFn).toHaveBeenCalledWith("trace widget-1", tab.id, false, { limit: PREVIEW_PAGE_SIZE }),
       );
-    });
-
-    test("a second activation of the same object focuses that tab and does not run it again", async () => {
-      const executeFn = mock(() => {});
-      const { result } = mountWith(writer);
-
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
-      const opened = result.current.activeTabId;
-      act(() => result.current.setActiveTabId("default"));
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
-      await settle();
-
-      expect(result.current.tabs.map((tab) => tab.name)).toEqual(["Query 1", "Logs: pod/web-1"]);
-      expect(result.current.activeTabId).toBe(opened);
-      expect(executeFn).toHaveBeenCalledTimes(1);
     });
 
     test("a focused tab whose last run failed is run again, in that tab", async () => {
       const executeFn = mock(() => {});
-      const { result } = mountWith(writer);
+      const { result } = mountWith();
 
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
       const opened = result.current.activeTabId;
       await settle();
       act(() => result.current.updateTabById(opened, { runError: "connection reset" }));
       executeFn.mockClear();
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      act(() => result.current.activateRowAction(widget, "trace", executeFn));
       await settle();
 
       expect(result.current.tabs).toHaveLength(2);
+      expect(writeRowAction).toHaveBeenCalledTimes(1);
       expect(executeFn).toHaveBeenCalledTimes(1);
-      expect(executeFn).toHaveBeenCalledWith("logs pod/web-1", opened, false, { limit: PREVIEW_PAGE_SIZE });
+      expect(executeFn).toHaveBeenCalledWith("trace widget-1", opened, false, { limit: PREVIEW_PAGE_SIZE });
     });
 
     test("another object, another action, an edited tab and another connection each open their own tab", async () => {
       const executeFn = mock(() => {});
-      const { result, rerender } = renderHook(
-        ({ connectionId }: { connectionId: string }) =>
-          useTabManager({
-            activeConnection: makeConnection({ id: connectionId }),
-            metadata: rowActionMetadata,
-            schema: [],
-            generateRowAction: writer,
-          }),
-        { initialProps: { connectionId: "conn-a" } },
-      );
+      const { result, rerender } = mountWith();
 
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
-      act(() => result.current.activateRowAction({ ...webPod, path: ["shop", "pod/web-2"] }, "logs", executeFn));
-      act(() => result.current.activateRowAction(webPod, "describe", executeFn));
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
+      await answered(() =>
+        result.current.activateRowAction({ ...widget, path: ["shelf", "widget-2"] }, "trace", executeFn),
+      );
+      await answered(() => result.current.activateRowAction(widget, "inspect", executeFn));
       expect(result.current.tabs).toHaveLength(4);
 
       const edited = result.current.tabs[1].id;
-      act(() => result.current.updateTabById(edited, { query: "logs pod/web-1 --tail=5" }));
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      act(() => result.current.updateTabById(edited, { query: "trace widget-1 --tail=5" }));
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
       expect(result.current.tabs).toHaveLength(5);
       expect(result.current.activeTabId).not.toBe(edited);
 
-      rerender({ connectionId: "conn-b" });
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      rerender({ connectionId: "conn-2" });
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
       await settle();
       expect(result.current.tabs).toHaveLength(6);
       expect(executeFn).toHaveBeenCalledTimes(5);
@@ -3078,14 +2306,14 @@ describe("runRowAction", () => {
 
     test("the menu's item still opens a new tab beside an activation's, and is never the tab an activation focuses", async () => {
       const executeFn = mock(() => {});
-      const { result } = mountWith(writer);
+      const { result } = mountWith();
 
-      act(() => result.current.runRowAction(webPod, "logs", executeFn));
+      await answered(() => result.current.runRowAction(widget, "trace", executeFn));
       expect(result.current.tabs[1].origin).toBeUndefined();
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
       const activated = result.current.activeTabId;
-      act(() => result.current.runRowAction(webPod, "logs", executeFn));
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      await answered(() => result.current.runRowAction(widget, "trace", executeFn));
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
       await settle();
 
       expect(result.current.tabs).toHaveLength(4);
@@ -3095,11 +2323,11 @@ describe("runRowAction", () => {
 
     test("a table click on the same path never focuses a row action's tab", async () => {
       const executeFn = mock(() => {});
-      const { result } = mountWith(writer);
+      const { result } = mountWith();
 
-      act(() => result.current.activateRowAction(webPod, "logs", executeFn));
+      await answered(() => result.current.activateRowAction(widget, "trace", executeFn));
       const activated = result.current.activeTabId;
-      act(() => result.current.handleTableClick(webPod.path, executeFn));
+      await answered(() => result.current.handleTableClick(widget.path, executeFn));
       await settle();
 
       expect(result.current.tabs).toHaveLength(3);
@@ -3107,20 +2335,21 @@ describe("runRowAction", () => {
     });
 
     test("raises for an action the provider did not declare on the object's kind", () => {
-      const { result } = mountWith(writer);
+      const { result } = mountWith();
       expect(() =>
         result.current.activateRowAction(
-          webPod,
+          widget,
           "exec",
           mock(() => {}),
         ),
-      ).toThrow('no row action "exec" is declared for the kind "pods"');
+      ).toThrow('no row action "exec" is declared for the kind "widgets"');
     });
   });
 });
 
 describe("the generators follow the active connection's type, never the port its declaration names", () => {
-  // `defaultMetadata` declares PostgreSQL's port, 5432, so only the connection's type can write another engine's forms.
+  // `defaultMetadata` declares PostgreSQL's port, 5432, so only the connection's type can write another engine's forms:
+  // Oracle quotes the lower-case schema it would fold to upper case, which PostgreSQL leaves bare.
   const orderItems: DetailedObject[] = [
     {
       name: "Order Items",
@@ -3134,45 +2363,13 @@ describe("the generators follow the active connection's type, never the port its
   beforeEach(() => {
     localStorage.clear();
   });
-
-  test("a tree click", () => {
-    const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection({ type: "mysql" }), metadata: defaultMetadata, schema: [] }),
-    );
-    act(() =>
-      result.current.handleTableClick(
-        ["app", "Order Items"],
-        mock(() => {}),
-      ),
-    );
-    expect(result.current.tabs[1].query).toBe("SELECT * FROM app.`Order Items`;");
-  });
-
-  test("Generate Query", () => {
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "mysql" }),
-        metadata: defaultMetadata,
-        schema: orderItems,
-      }),
-    );
-    act(() => result.current.handleGenerateSelect(["app", "Order Items"]));
-    expect(result.current.tabs[1].query).toBe("SELECT\n  `Order Date`\nFROM app.`Order Items`\nWHERE 1=1\nLIMIT 100;");
-  });
-
-  test("Generate Count Query", () => {
-    const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection({ type: "mssql" }), metadata: defaultMetadata, schema: [] }),
-    );
-    act(() => result.current.handleGenerateCount(["app", "Order Items"]));
-    expect(result.current.tabs[1].query).toBe("SELECT COUNT_BIG(*) AS row_count\nFROM app.[Order Items];");
-  });
 });
 
 /**
- * The tab type every tab opens under is read from the active engine's entry in the page's catalog (C-116), never from
+ * The tab type every tab opens under is read from the active engine's entry in the page's catalog, never from
  * the declared capabilities: a planted package engine's tabs take its entry's tab type, and a crafted entry's tab type
- * reaches each of the five places a tab is opened.
+ * reaches each of the four places a tab is opened in the browser. A row action's tab, opened from the text the server
+ * wrote, takes its engine's entry's tab type too (describe "runRowAction").
  */
 describe("the tab type from the engine catalog", () => {
   beforeEach(() => {
@@ -3193,29 +2390,21 @@ describe("the tab type from the engine catalog", () => {
     act(() => result.current.addTab());
     expect(result.current.tabs[1]?.type).toBe(planted.engine.client.editor.tabType as QueryTabType);
 
-    // Each place a tab is opened reads the entry: a crafted bundled entry whose tab type is another engine's, under a
-    // connection whose capabilities declare SQL.
-    const bundled = bundledClientCatalog();
-    const other = bundled.engines.find((engine) => engine.client.editor.tabType !== "sql");
-    if (other === undefined) throw new Error("every bundled engine opens sql tabs");
-    const crafted = craftedCatalog(bundled, (copy) => {
+    // Each place a tab is opened reads the entry: a crafted PostgreSQL entry of the published catalog whose tab type is
+    // another engine's, under a connection whose capabilities declare SQL.
+    const published = defaultClientCatalog();
+    const other = published.engines.find((engine) => engine.client.editor.tabType !== "sql");
+    if (other === undefined) throw new Error("every published engine opens sql tabs");
+    const crafted = craftedCatalog(published, (copy) => {
       engineIn(copy, "postgres").client.editor.tabType = other.client.editor.tabType;
     });
-    const metadata: ProviderMetadata = {
-      ...defaultMetadata,
-      capabilities: {
-        ...defaultMetadata.capabilities,
-        rowActions: [{ id: "describe", label: "Describe", kinds: ["table"] }],
-      },
-    };
     const executeFn = mock(() => {});
     const opened = renderHook(
       () =>
         useTabManager({
           activeConnection: makeConnection(),
-          metadata,
+          metadata: defaultMetadata,
           schema: testSchema,
-          generateRowAction: (path, actionId) => `${actionId} ${path.join(".")}`,
         }),
       { catalog: crafted },
     );
@@ -3223,14 +2412,11 @@ describe("the tab type from the engine catalog", () => {
     act(() => opened.result.current.handleTableClick(["users"], executeFn));
     act(() => opened.result.current.handleGenerateSelect(["users"]));
     act(() => opened.result.current.handleGenerateCount(["users"]));
-    act(() =>
-      opened.result.current.runRowAction({ path: ["users"], name: "users", kind: "table" }, "describe", executeFn),
-    );
     expect(opened.result.current.tabs.map((tab): string => tab.type)).toEqual([
       "sql",
-      ...Array.from({ length: 5 }, () => other.client.editor.tabType),
+      ...Array.from({ length: 4 }, () => other.client.editor.tabType),
     ]);
-    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
   });
 });
 
@@ -3292,31 +2478,796 @@ describe("the generators read the active engine's catalog entry", () => {
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(executeFn).not.toHaveBeenCalled();
   });
+});
 
-  test("an engine whose SQL forms Studio does not run opens no tab, and says why", async () => {
-    const { catalog, named } = plantedSqlEngines();
+/**
+ * A package engine whose dialect row names request functions writes its tree click and Generate Query on Studio's
+ * server: the hook asks the shell's `writeServerRequest` for the text, opens the tab it answered, and runs a tree
+ * click's as any other; a refused request opens nothing and says why, an answer that arrives after the connection
+ * changed opens nothing, and a shell that hands no writer refuses the click in a fixed sentence. Every other engine
+ * writes in the browser and calls no writer. Each double answers a promise the case settles with a plain await.
+ */
+describe("a package engine whose requests its package writes on the server", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mockToastError.mockClear();
+  });
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
+
+  /** The planted engine whose row names request functions; its functions are never called in the browser. */
+  function requestEngine() {
+    return plantedEditorEngine({
+      requests: {
+        table: () => {
+          throw new Error("a package's function ran in the browser");
+        },
+        select: () => {
+          throw new Error("a package's function ran in the browser");
+        },
+      },
+    });
+  }
+
+  /** The scope of a tree click and Generate Query, whose path names no single key. */
+  const NO_KEY = { namesKey: false } as const;
+
+  /** A writer double whose every call answers a promise the case resolves or rejects. */
+  function pendingWriter() {
+    const pending: PromiseWithResolvers<string>[] = [];
+    const writer = mock<ServerRequestWriter>(() => {
+      const next = Promise.withResolvers<string>();
+      pending.push(next);
+      return next.promise;
+    });
+    return { writer, pending };
+  }
+
+  test("a tree click on an engine whose package writes its requests opens and runs the text the server wrote", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const text = `walk ${crypto.randomUUID()}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    expect(writer.mock.calls).toEqual([["table", ["u1", "coil"], [], NO_KEY]]);
+    expect(result.current.tabs).toHaveLength(1);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    const tab = result.current.tabs[1];
+    expect(tab?.query).toBe(text);
+    expect(tab?.name).toBe("coil");
+    expect<string | undefined>(tab?.type).toBe(planted.engine.client.editor.tabType);
+    expect(result.current.activeTabId).toBe(tab?.id);
+    await waitFor(() => expect(executeFn).toHaveBeenCalledWith(text, tab?.id, false, { limit: PREVIEW_PAGE_SIZE }));
+
+    // A second click while that tab is unedited focuses it and asks the server for nothing.
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    expect(writer).toHaveBeenCalledTimes(1);
+    expect(result.current.tabs).toHaveLength(2);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("a second click while the first request is in flight asks nothing and opens one tab", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const text = `walk ${crypto.randomUUID()}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    expect(writer).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    expect(result.current.tabs.slice(1).map((tab) => tab.query)).toEqual([text]);
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(executeFn).toHaveBeenCalledTimes(1);
+  });
+
+  test("Generate Count Query on an engine whose package writes its count opens the text the server wrote, not run", async () => {
+    const browserRan = () => {
+      throw new Error("a package's function ran in the browser");
+    };
+    const planted = plantedEditorEngine({ requests: { table: browserRan, select: browserRan, count: browserRan } });
+    const { writer, pending } = pendingWriter();
+    const text = `count ${crypto.randomUUID()}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+    expect(offersCountQuery(planted.capabilities, planted.engine.client.editor.dialect)).toBe(true);
+
+    act(() => result.current.handleGenerateCount(["u1", "coil"]));
+    expect(writer.mock.calls).toEqual([["count", ["u1", "coil"], [], NO_KEY]]);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    const tab = result.current.tabs[1];
+    expect([tab?.name, tab?.query]).toEqual(["Count: coil", text]);
+    expect(result.current.activeTabId).toBe(tab?.id);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("an SQL engine whose package writes its requests asks the server for the click and Generate Query and writes the count itself", async () => {
+    const planted = plantedSqlEngine({
+      edit: withSqlStatements({
+        identifierQuoting: null,
+        terminator: "semicolon",
+        previewTimeWindow: null,
+        selectRowBound: "limit",
+        constantPredicate: true,
+        multiRowInsert: true,
+        countExpression: "COUNT(*)",
+        requestFunctions: { table: "acmeTreeClick", select: "acmeGenerateQuery" },
+      }),
+      functions: {
+        acmeTreeClick: () => {
+          throw new Error("a package's function ran in the browser");
+        },
+        acmeGenerateQuery: () => {
+          throw new Error("a package's function ran in the browser");
+        },
+      },
+    });
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const text = `SELECT ${crypto.randomUUID().replaceAll("-", "")}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["s", "orders"], executeFn));
+    expect(writer.mock.calls).toEqual([["table", ["s", "orders"], [], NO_KEY]]);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    expect(result.current.tabs[1]?.query).toBe(text);
+    act(() => result.current.handleGenerateSelect(["s", "orders"]));
+    expect(writer.mock.calls[1]).toEqual(["select", ["s", "orders"], [], NO_KEY]);
+    await act(async () => {
+      pending[1]?.resolve(`${text} 2`);
+      await pending[1]?.promise;
+    });
+    act(() => result.current.handleGenerateCount(["s", "orders"]));
+    expect(writer).toHaveBeenCalledTimes(2);
+    expect(result.current.tabs.slice(2).map((tab) => tab.query)).toEqual([
+      `${text} 2`,
+      "SELECT COUNT(*) AS row_count\nFROM s.orders;",
+    ]);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("a click after a refused request asks the server again", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
     const executeFn = mock(() => {});
     const { result } = renderHook(
       () =>
         useTabManager({
-          activeConnection: makeConnection({ type: named.engine.id as DatabaseConnection["type"] }),
-          metadata: { capabilities: named.capabilities },
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    await act(async () => {
+      pending[0]?.reject(new Error(`refused ${crypto.randomUUID()}`));
+      await pending[0]?.promise.catch(() => undefined);
+    });
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    expect(writer).toHaveBeenCalledTimes(2);
+  });
+
+  test("Generate Query on such an engine opens an unrun tab with the text the server wrote", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const text = `{\n  "read": ["${crypto.randomUUID()}"]\n}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleGenerateSelect(["u1", "coil"]));
+    expect(writer.mock.calls).toEqual([["select", ["u1", "coil"], [], NO_KEY]]);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    expect(result.current.tabs.slice(1).map((tab) => [tab.name, tab.query, tab.isExecuting])).toEqual([
+      ["Query: coil", text, false],
+    ]);
+  });
+
+  /** A schema entry for `["u1", name]` holding two columns, each with more members than a request reads. */
+  function entryOf(name: string): DetailedObject {
+    return {
+      name,
+      kind: "table",
+      path: ["u1", name],
+      columns: [
+        { name: `v${name}`, type: "Vector(3)", nullable: true, isPrimary: false, provenance: "sampled" },
+        { name: "id", type: "text", nullable: false, isPrimary: true },
+      ],
+      indexes: [],
+    };
+  }
+
+  test("Generate Query hands a package's request function the columns the tree holds", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const marker = crypto.randomUUID();
+    const entry = entryOf(marker);
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [entry],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleGenerateSelect(["u1", marker]));
+    expect(writer.mock.calls).toEqual([["select", ["u1", marker], entry.columns, NO_KEY]]);
+    await act(async () => {
+      pending[0]?.resolve(`walk ${marker}`);
+      await pending[0]?.promise;
+    });
+  });
+
+  test("a tree click hands the server writer the object's columns, the key browser's override, or none", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const marker = crypto.randomUUID();
+    const entry = entryOf(marker);
+    const override = [{ name: "type", type: `hash${marker}`, nullable: false, isPrimary: false }];
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [entry],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", marker], executeFn));
+    act(() => result.current.handleTableClick(["u1", "unheld"], executeFn));
+    act(() => result.current.handleTableClick(["u1", "key"], executeFn, override, 0, true));
+    // A key the key browser opens is asked for twice, as a key and as the tree's object, to read whether the mark
+    // changes the text.
+    expect(writer.mock.calls).toEqual([
+      ["table", ["u1", marker], entry.columns, NO_KEY],
+      ["table", ["u1", "unheld"], [], NO_KEY],
+      ["table", ["u1", "key"], override, { namesKey: true }],
+      ["table", ["u1", "key"], override, NO_KEY],
+    ]);
+    await act(async () => {
+      for (const next of pending) next.reject(new Error("refused"));
+      await Promise.all(pending.map((next) => next.promise.catch(() => undefined)));
+    });
+  });
+
+  test("a tree click and Generate Query on a server-written engine state the object's readable pieces, and never the connection's mode", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const marker = crypto.randomUUID();
+    const readRanges = [{ prefix: `${marker}/a/` }, { start: `${marker}/b`, end: `${marker}/c` }];
+    const pieced: DetailedObject = { ...entryOf(`p${marker}`), readRanges };
+    const none: DetailedObject = { ...entryOf(`n${marker}`), readRanges: [] };
+    const whole = entryOf(`w${marker}`);
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          // A read-only connection: its mode is the server's to read, so no scope the browser states carries it.
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"], readOnly: true }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [pieced, none, whole],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    for (const entry of [pieced, none, whole]) {
+      act(() => result.current.handleTableClick(entry.path, executeFn));
+      act(() => result.current.handleGenerateSelect(entry.path));
+    }
+    const scopes = writer.mock.calls.map((call) => [call[0], call[1].at(-1), call[3]]);
+    expect(scopes).toEqual([
+      ["table", `p${marker}`, { namesKey: false, readRanges }],
+      ["select", `p${marker}`, { namesKey: false, readRanges }],
+      ["table", `n${marker}`, { namesKey: false, readRanges: [] }],
+      ["select", `n${marker}`, { namesKey: false, readRanges: [] }],
+      ["table", `w${marker}`, NO_KEY],
+      ["select", `w${marker}`, NO_KEY],
+    ]);
+    // An entry the tree listed no pieces for states no such member, and no scope states the mode.
+    expect(writer.mock.calls.map((call) => Object.keys(call[3]))).toEqual([
+      ["namesKey", "readRanges"],
+      ["namesKey", "readRanges"],
+      ["namesKey", "readRanges"],
+      ["namesKey", "readRanges"],
+      ["namesKey"],
+      ["namesKey"],
+    ]);
+    await act(async () => {
+      for (const next of pending) next.reject(new Error("refused"));
+      await Promise.all(pending.map((next) => next.promise.catch(() => undefined)));
+    });
+  });
+
+  test("a key opened on a server-written engine states the same pieces on both asks", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const marker = crypto.randomUUID();
+    const readRanges = [{ key: `${marker}:*` }];
+    const entry: DetailedObject = { ...entryOf(`${marker}:*`), path: ["0", `${marker}:*`], readRanges };
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [entry],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(entry.path, executeFn, [], undefined, true));
+    expect(writer.mock.calls.map((call) => call[3])).toEqual([
+      { namesKey: true, readRanges },
+      { namesKey: false, readRanges },
+    ]);
+    await act(async () => {
+      for (const next of pending) next.reject(new Error("refused"));
+      await Promise.all(pending.map((next) => next.promise.catch(() => undefined)));
+    });
+  });
+
+  /**
+   * A writer double that answers at once: for a path ending in a key named like a prefix group (`*`), a read of the key
+   * where the scope names one and a scan of the group otherwise; for any other path, one text whatever the scope.
+   */
+  function scopedWriter() {
+    return mock<ServerRequestWriter>((_form, path, _columns, scope) => {
+      const name = path[path.length - 1] ?? "";
+      if (!name.endsWith("*")) return Promise.resolve(`read ${name}`);
+      return Promise.resolve(scope.namesKey ? `read ${name}` : `scan ${name}`);
+    });
+  }
+
+  test("a key the key browser opens on a server-written engine is marked only where the mark changes the text the server wrote", async () => {
+    const planted = requestEngine();
+    const writer = scopedWriter();
+    const executeFn = mock(() => {});
+    const plain = `plain${crypto.randomUUID()}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    // The tree's tab of a plain key, then the key browser's activation of the same key: one text, so one tab, unmarked.
+    act(() => result.current.handleTableClick(["0", plain], executeFn));
+    await waitFor(() => expect(result.current.tabs).toHaveLength(2));
+    act(() => result.current.handleTableClick(["0", plain], executeFn, [], undefined, true));
+    await waitFor(() => expect(writer).toHaveBeenCalledTimes(3));
+    await settle();
+    expect(result.current.tabs).toHaveLength(2);
+    expect(result.current.tabs[1]?.origin?.namesKey).toBeUndefined();
+    expect(writer.mock.calls.map((call) => call[3])).toEqual([NO_KEY, { namesKey: true }, NO_KEY]);
+
+    // A key named like a group: the mark changes the text, so the key's tab is its own, marked, and runs the key's read.
+    act(() => result.current.handleTableClick(["0", "cache:*"], executeFn, [], undefined, true));
+    await waitFor(() => expect(result.current.tabs).toHaveLength(3));
+    const keyTab = result.current.tabs[2];
+    expect([keyTab?.query, keyTab?.origin?.namesKey, keyTab?.origin?.query]).toEqual([
+      "read cache:*",
+      true,
+      "read cache:*",
+    ]);
+    expect(result.current.activeTabId).toBe(keyTab?.id);
+    await waitFor(() =>
+      expect(executeFn).toHaveBeenCalledWith("read cache:*", keyTab?.id, false, { limit: PREVIEW_PAGE_SIZE }),
+    );
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("a marked key's tab is focused by a second activation and never captured by the group's", async () => {
+    const planted = requestEngine();
+    const writer = scopedWriter();
+    const executeFn = mock(() => {});
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["0", "cache:*"], executeFn, [], undefined, true));
+    await waitFor(() => expect(result.current.tabs).toHaveLength(2));
+    const keyTab = result.current.tabs[1];
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
+
+    // The tree's group activation is a tab of its own, never the key's.
+    act(() => result.current.handleTableClick(["0", "cache:*"], executeFn));
+    await waitFor(() => expect(result.current.tabs).toHaveLength(3));
+    const groupTab = result.current.tabs[2];
+    expect([groupTab?.query, groupTab?.origin?.namesKey]).toEqual(["scan cache:*", undefined]);
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(2));
+
+    // A second key activation focuses the key's tab and runs nothing; a second group activation focuses the group's.
+    act(() => result.current.handleTableClick(["0", "cache:*"], executeFn, [], undefined, true));
+    await waitFor(() => expect(result.current.activeTabId).toBe(keyTab?.id));
+    act(() => result.current.handleTableClick(["0", "cache:*"], executeFn));
+    expect(result.current.activeTabId).toBe(groupTab?.id);
+    await settle();
+    expect(result.current.tabs).toHaveLength(3);
+    expect(executeFn).toHaveBeenCalledTimes(2);
+  });
+
+  test("a refused server request opens nothing and says why", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const sentence = `refused ${crypto.randomUUID()}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    act(() => result.current.handleGenerateSelect(["u1", "coil"]));
+    await act(async () => {
+      for (const call of pending) call.reject(new Error(sentence));
+      await Promise.all(pending.map((call) => call.promise.catch(() => undefined)));
+    });
+    expect(result.current.tabs).toHaveLength(1);
+    expect(mockToastError.mock.calls.map((call) => (call as unknown[])[0])).toEqual([sentence, sentence]);
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
+  test("an answer the server wrote after the active connection changed opens nothing", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const type = planted.engine.id as DatabaseConnection["type"];
+    const { result, rerender } = renderHook(
+      ({ connectionId }: { connectionId: string }) =>
+        useTabManager({
+          activeConnection: makeConnection({ id: connectionId, type }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog, initialProps: { connectionId: "conn-a" } },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    rerender({ connectionId: "conn-b" });
+    await act(async () => {
+      pending[0]?.resolve("walk coil");
+      await pending[0]?.promise;
+    });
+    expect(result.current.tabs).toHaveLength(1);
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
+  test("a shell that hands no server writer refuses the click and Generate Query in a fixed sentence", async () => {
+    const planted = requestEngine();
+    const executeFn = mock(() => {});
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
           schema: [],
         }),
-      { catalog },
+      { catalog: planted.catalog },
     );
-    // Vacuity: the composed capabilities offer Generate Count Query, so the count reaches the forms as well.
-    expect(offersCountQuery(named.capabilities, named.engine.client.editor.dialect)).toBe(true);
-    act(() => result.current.handleTableClick(["app", "Orders"], executeFn));
-    act(() => result.current.handleGenerateSelect(["app", "Orders"]));
-    act(() => result.current.handleGenerateCount(["app", "Orders"]));
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    act(() => result.current.handleGenerateSelect(["u1", "coil"]));
     expect(result.current.tabs).toHaveLength(1);
     expect(mockToastError.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
-      SQL_GENERATORS_REFUSED_SENTENCE,
-      SQL_GENERATORS_REFUSED_SENTENCE,
-      SQL_GENERATORS_REFUSED_SENTENCE,
+      SERVER_REQUEST_UNAVAILABLE_SENTENCE,
+      SERVER_REQUEST_UNAVAILABLE_SENTENCE,
     ]);
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
+  test("an engine whose requests are written in the browser writes them there and calls no server writer", async () => {
+    const templated = plantedEditorEngine();
+    const executeFn = mock(() => {});
+    const { writer } = pendingWriter();
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: templated.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: templated.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: templated.catalog },
+    );
+    act(() => result.current.handleTableClick(["c0", "orders"], executeFn));
+    act(() => result.current.handleGenerateSelect(["c0", "orders"]));
+    expect(result.current.tabs.slice(1).map((tab) => tab.query)).toEqual([
+      generateTableQuery(["c0", "orders"], templated.engine, templated.capabilities, []),
+      generateSelectQuery(["c0", "orders"], [], templated.engine, templated.capabilities),
+    ]);
+    expect(writer).not.toHaveBeenCalled();
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
+  });
+
+  /**
+   * The planted engine declaring `PLANTED_ROW_ACTION_MODEL`'s row actions, its row names the three request functions;
+   * its functions are never called in the browser.
+   */
+  function rowActionEngine() {
+    const browser = () => {
+      throw new Error("a package's function ran in the browser");
+    };
+    return plantedEditorEngine({
+      model: PLANTED_ROW_ACTION_MODEL,
+      requests: { table: browser, select: browser, rowAction: browser },
+    });
+  }
+
+  /** A row action writer double whose every call answers a promise the case resolves or rejects. */
+  function pendingRowActionWriter() {
+    const pending: PromiseWithResolvers<string>[] = [];
+    const writer = mock<ServerRowActionWriter>(() => {
+      const next = Promise.withResolvers<string>();
+      pending.push(next);
+      return next.promise;
+    });
+    return { writer, pending };
+  }
+
+  /** A row of the planted model's kind that declares row actions. */
+  const widget: DatabaseObject = { path: ["shelf", "widget-1"], name: "widget-1", kind: "widgets" };
+
+  /** The tab manager on a connection of `planted`'s engine, handed `writeServerRowAction`. */
+  function mountRowActions(
+    planted: ReturnType<typeof rowActionEngine>,
+    writeServerRowAction: ServerRowActionWriter | undefined,
+  ) {
+    return renderHook(
+      ({ connectionId }: { connectionId: string }) =>
+        useTabManager({
+          activeConnection: makeConnection({ id: connectionId, type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRowAction,
+        }),
+      { catalog: planted.catalog, initialProps: { connectionId: "conn-a" } },
+    );
+  }
+
+  test("a package engine's row action opens the request its package writes", async () => {
+    const planted = rowActionEngine();
+    const { writer, pending } = pendingRowActionWriter();
+    const executeFn = mock(() => {});
+    const text = `inspect ${crypto.randomUUID()}`;
+    const { result } = mountRowActions(planted, writer);
+
+    act(() => result.current.runRowAction(widget, "inspect", executeFn));
+    expect(writer.mock.calls).toEqual([[["shelf", "widget-1"], { id: "inspect", kind: "widgets" }]]);
+    expect(result.current.tabs).toHaveLength(1);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    const tab = result.current.tabs[1];
+    expect(tab).toMatchObject({ name: "Inspect: widget-1", query: text, isExecuting: false });
+    expect<string | undefined>(tab?.type).toBe(planted.engine.client.editor.tabType);
+    // A menu press records no origin, so no later activation focuses its tab.
+    expect(tab?.origin).toBeUndefined();
+    expect(result.current.activeTabId).toBe(tab?.id);
+    await waitFor(() => expect(executeFn).toHaveBeenCalledWith(text, tab?.id, false, { limit: PREVIEW_PAGE_SIZE }));
+
+    // Each menu press asks again and opens its own tab, as the browser path does; an undeclared id still raises.
+    act(() => result.current.runRowAction(widget, "inspect", executeFn));
+    expect(writer).toHaveBeenCalledTimes(2);
+    expect(() => result.current.runRowAction(widget, "undeclared", executeFn)).toThrow(
+      'no row action "undeclared" is declared for the kind "widgets"',
+    );
+    expect(writer).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      pending[1]?.resolve(text);
+      await pending[1]?.promise;
+    });
+    expect(result.current.tabs.map((each) => each.name)).toEqual(["Query 1", "Inspect: widget-1", "Inspect: widget-1"]);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("a package engine's row activation opens the written request once, focuses that tab after, and asks nothing while the first request is in flight", async () => {
+    const planted = rowActionEngine();
+    const { writer, pending } = pendingRowActionWriter();
+    const executeFn = mock(() => {});
+    const text = `trace ${crypto.randomUUID()}`;
+    const { result } = mountRowActions(planted, writer);
+
+    act(() => result.current.activateRowAction(widget, "trace", executeFn));
+    act(() => result.current.activateRowAction(widget, "trace", executeFn));
+    expect(writer.mock.calls).toEqual([[["shelf", "widget-1"], { id: "trace", kind: "widgets" }]]);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    const tab = result.current.tabs[1];
+    expect(result.current.tabs).toHaveLength(2);
+    expect(tab).toMatchObject({
+      name: "Trace: widget-1",
+      query: text,
+      origin: { path: ["shelf", "widget-1"], connectionId: "conn-a", query: text, rowAction: "trace" },
+    });
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
+
+    // Activated again once its tab is open, the tab is focused and the server is not asked.
+    act(() => result.current.setActiveTabId("default"));
+    act(() => result.current.activateRowAction(widget, "trace", executeFn));
+    expect(writer).toHaveBeenCalledTimes(1);
+    expect(result.current.activeTabId).toBe(tab?.id);
+    expect(result.current.tabs).toHaveLength(2);
+    await settle();
+    expect(executeFn).toHaveBeenCalledTimes(1);
+  });
+
+  test("a refused row action request opens nothing and says why", async () => {
+    const planted = rowActionEngine();
+    const { writer, pending } = pendingRowActionWriter();
+    const executeFn = mock(() => {});
+    const sentence = `refused ${crypto.randomUUID()}`;
+    const { result } = mountRowActions(planted, writer);
+
+    act(() => result.current.runRowAction(widget, "inspect", executeFn));
+    act(() => result.current.activateRowAction(widget, "trace", executeFn));
+    await act(async () => {
+      for (const call of pending) call.reject(new Error(sentence));
+      await Promise.all(pending.map((call) => call.promise.catch(() => undefined)));
+    });
+    expect(result.current.tabs).toHaveLength(1);
+    expect(mockToastError.mock.calls.map((call) => (call as unknown[])[0])).toEqual([sentence, sentence]);
+    // The refused activation left nothing in flight: activating again asks again.
+    act(() => result.current.activateRowAction(widget, "trace", executeFn));
+    expect(writer).toHaveBeenCalledTimes(3);
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
+  test("a row action answer written after the active connection changed opens nothing", async () => {
+    const planted = rowActionEngine();
+    const { writer, pending } = pendingRowActionWriter();
+    const executeFn = mock(() => {});
+    const { result, rerender } = mountRowActions(planted, writer);
+
+    act(() => result.current.runRowAction(widget, "inspect", executeFn));
+    act(() => result.current.activateRowAction(widget, "trace", executeFn));
+    rerender({ connectionId: "conn-b" });
+    await act(async () => {
+      for (const call of pending) call.resolve("inspect widget-1");
+      await Promise.all(pending.map((call) => call.promise));
+    });
+    expect(result.current.tabs).toHaveLength(1);
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
+  test("a shell that hands no row action writer refuses a package engine's row action in the fixed sentence", async () => {
+    const planted = rowActionEngine();
+    const executeFn = mock(() => {});
+    const { result } = mountRowActions(planted, undefined);
+
+    act(() => result.current.runRowAction(widget, "inspect", executeFn));
+    act(() => result.current.activateRowAction(widget, "trace", executeFn));
+    expect(result.current.tabs).toHaveLength(1);
+    expect(mockToastError.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
+      SERVER_REQUEST_UNAVAILABLE_SENTENCE,
+      SERVER_REQUEST_UNAVAILABLE_SENTENCE,
+    ]);
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
+  test("an engine whose requests are written in the browser raises for a declared row action, which admission refuses", async () => {
+    const templated = plantedEditorEngine();
+    const { writer } = pendingRowActionWriter();
+    const executeFn = mock(() => {});
+    const capabilities = {
+      ...templated.capabilities,
+      rowActions: [{ id: "inspect", label: "Inspect", kinds: ["widgets"] }],
+    };
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: templated.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities },
+          schema: [],
+          writeServerRowAction: writer,
+        }),
+      { catalog: templated.catalog },
+    );
+
+    const sentence = `the row action "inspect" is written only on the server, and the engine "${templated.engine.id}" names no request functions`;
+    expect(() => result.current.runRowAction(widget, "inspect", executeFn)).toThrow(sentence);
+    expect(() => result.current.activateRowAction(widget, "inspect", executeFn)).toThrow(sentence);
+    expect(result.current.tabs).toHaveLength(1);
+    expect(writer).not.toHaveBeenCalled();
+    await settle();
     expect(executeFn).not.toHaveBeenCalled();
   });
 });

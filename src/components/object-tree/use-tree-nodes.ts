@@ -22,6 +22,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildConnectionPayload, connectionResolutionKey } from "@/hooks/use-connection-payload";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { declaredFieldNames } from "@/lib/catalog/client-catalog";
 import { appFetch } from "@/lib/config/base-path";
 import {
   applicableKinds,
@@ -235,8 +237,8 @@ function rootRead(depth: 0 | 1 | 2): RootRead {
  *
  * `row.expanded !== undefined` is in the object arm and is load-bearing. Two of the five callers
  * filter on `expanded` (`pending` and `refresh`) and three do not (`isBusy`, `failureFor`,
- * `toggle`), so without the test a PostgreSQL `function` row, a SQLite `trigger` row and an
- * Oracle `package` row would each resolve a `details:<id>` slot no read can ever fill. It reads
+ * `toggle`), so without the test a `function` row, a `trigger` row and a `package` row would
+ * each resolve a `details:<id>` slot no read can ever fill. It reads
  * the fact the walk already computed rather than recomputing it, so this function stays free of
  * the spec.
  */
@@ -366,21 +368,19 @@ function mergeContainers(
  *
  * This is the second half of what a connection reads on first paint: the container list,
  * then the kind counts of the one container the session is already in. The fact comes
- * from the ENGINE through `Container.isSessionDefault`, so nothing here knows that Oracle
- * means the connecting user and MySQL means `DATABASE()`, and an engine that publishes no
+ * from the ENGINE through `Container.isSessionDefault`, so nothing here knows that one engine
+ * means the connecting user and another its current database, and an engine that publishes no
  * such container simply opens nothing, which is a real case rather than a hypothetical
- * one: measured on SQL Server 2022, `listContainers(["libredb_objects_two"])` marks none
- * of `db_owner`, `dbo`, `guest` or `warehouse`, because the session is in a different
+ * one: measured on one shipped engine, `listContainers(["libredb_objects_two"])` marks none
+ * of the schemas it lists, because the session is in a different
  * database and the flag is about the connected one (#789).
  *
- * PostgreSQL is NOT that case, and an earlier version of this comment said it was.
- * Measured in the browser on PostgreSQL 18.4: `CONTAINERS_SQL` marks
- * `n.nspname = current_schema()`, so a default `search_path` opens `public` on first
- * paint while `app` stays closed. The reading the comment was reaching for still holds
- * and is the reason nothing here branches on the type id: `current_schema()` is
- * PostgreSQL's answer to "which container is the session in", the same question Oracle
- * answers with the connecting user and MySQL with `DATABASE()`, and this consumer only
- * ever reads the flag.
+ * An engine with schemas is NOT necessarily that case, and an earlier version of this comment
+ * said one was. Measured in the browser on one: its container listing marks the session's
+ * current schema, so a default search path opens `public` on first paint while `app` stays
+ * closed. The reading the comment was reaching for still holds and is the reason nothing here
+ * branches on the type id: each engine answers "which container is the session in" its own
+ * way, and this consumer only ever reads the flag.
  *
  * `expanded` is keyed by row id, so the id comes from `containerRowId` in `flatten.ts`
  * rather than from a second copy of that rule here.
@@ -615,7 +615,8 @@ export function useTreeNodes(
   // An edit keeps the id, so the key also carries every field that decides which database a read
   // reaches and as whom: a new principal sees other databases and objects (#1443), and emptying
   // the database turns a saved connection into a server-level one (#1530). A rename does not.
-  const connectionId = `${connection.id}\u0000${connectionResolutionKey(connection)}`;
+  const engineCatalog = useEngineCatalog();
+  const connectionId = `${connection.id}\u0000${connectionResolutionKey(connection, declaredFieldNames(engineCatalog, connection.type))}`;
   const [stored, setStored] = useState<TreeCache>(() => emptyCache(connectionId));
   const connectionRef = useRef(connectionId);
   const inFlight = useRef(new Set<string>());

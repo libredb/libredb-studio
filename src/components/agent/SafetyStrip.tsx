@@ -5,7 +5,6 @@ import { Info } from "lucide-react";
 import { type AgentPostureTone, agentPosture } from "@/lib/agent/posture";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import type { AgentRunMode } from "@/lib/agent/types";
-import type { DatabaseType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /**
@@ -46,8 +45,8 @@ export interface SafetyStripProps {
   /** The mode the rail currently shows, which is the axis this strip reads. */
   readonly mode: AgentRunMode;
   /** The engine the run's connection speaks, or null when none is resolved. */
-  readonly engine: DatabaseType | null;
-  /** `getDBConfig(engine).label` — the product's own name for that engine. */
+  readonly engine: string | null;
+  /** The engine's declared display name, the product's own name for it. */
   readonly engineLabel: string;
   /** Whether the editor hand-over is consented for the run this strip describes. */
   readonly handover: boolean;

@@ -16,8 +16,6 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { isDatabaseType } from "@/lib/db/type-id";
 import { artifactDigest, walkArtifact } from "@/lib/provider-host/provider-artifact";
 import {
   type PackageRefusal,
@@ -524,23 +522,9 @@ describe("a package's identity", () => {
 });
 
 describe("an engine id has one server", () => {
-  test("an entry serving an engine id the bundled catalog serves is refused as PROVIDER_ID_COLLISION", () => {
-    const providers = freshProviders();
-    const bundled = SHIPPED_DATABASE_TYPES.map((id, index) => entry(`acme-bundled-${index}`, [id]));
-    const mixed = entry("acme-mixed", ["acmemixeda", SHIPPED_DATABASE_TYPES[0] as string, "acmemixedb"]);
-    writeLock(providers, [...bundled, mixed]);
-
-    const read = readPackages(providers);
-    expect(read.length).toBe(SHIPPED_DATABASE_TYPES.length + 1);
-    for (const pkg of read) {
-      expect([pkg.name, pkg.verified ? "verified" : `${pkg.refusal.code} ${pkg.refusal.rule}`]).toEqual([
-        pkg.name,
-        "PROVIDER_ID_COLLISION bundled-engine",
-      ]);
-    }
-    expect(SHIPPED_DATABASE_TYPES.length).toBeGreaterThan(0);
-    for (const id of ["acmemixeda", "acmemixedb"]) expect(isDatabaseType(id)).toBe(false);
-  });
+  // "an entry serving an engine id the bundled catalog serves is refused as PROVIDER_ID_COLLISION" read the bundled engine
+  // ids: none is left since LibreDB, the last bundled engine, moved into its provider package (#3182); a collision with a
+  // package of the bundled providers directory is held below (backlog PP398).
 
   test("two entries serving one engine id are both refused as PROVIDER_ID_COLLISION, each naming the other, before any of their files is read", () => {
     const providers = freshProviders();
@@ -601,7 +585,8 @@ describe("an engine id a package of the bundled providers directory serves has t
       entry("acme-taker", ["acmetakerown", "acmekept"]),
       entry("acme-taker-two", ["acmekept"]),
       entry("acme-takes-both", ["acmediffers", "acmekept"]),
-      entry("acme-takes-studio", [SHIPPED_DATABASE_TYPES[0] as string, "acmekept"]),
+      // An entry taking a bundled engine id stood here until LibreDB, the last bundled engine, moved into its provider
+      // package (#3182).
       lockEntryOf(providers, free),
     ]);
     const read = readProvidersLock(providers, bundledRead.packages);
@@ -624,7 +609,6 @@ describe("an engine id a package of the bundled providers directory serves has t
           { name: "acme-bundled-kept", version: "1.0.0" },
         ],
       ],
-      "acme-takes-studio": ["PROVIDER_ID_COLLISION", "bundled-engine", undefined],
     });
     const taker = read.packages.find((pkg) => pkg.name === "acme-taker");
     expect(taker?.verified === false && taker.refusal.sentence).toBe(
@@ -968,11 +952,6 @@ describe("the lock's format", () => {
         { rule: "out-of-range", pointer: `${at}/0/grants/sshTunnel` },
       ],
       [
-        "a command redaction",
-        withMembers({ redaction: { kind: "command", reader: "redactionReader" } }),
-        { rule: "package-command-redaction", pointer: `${at}/0/grants/redaction` },
-      ],
-      [
         "a statement language other than SQL with no language digest",
         withMembers({ statementLanguage: "acmelanguage" }),
         { rule: "package-language-unreviewed", pointer: `${at}/0/grants/languageSha256` },
@@ -995,8 +974,10 @@ describe("the lock's format", () => {
     expect(short.read === false && short.refusal.sentence).toBe(
       `PROVIDER_LOCK_INVALID: ${path.join(providers, LOCK_FILE_NAME)}: out-of-range at ${at}/0/grants/sshTunnel: the value is outside the length its form allows`,
     );
-    // Vacuity: the valid grant is read.
+    // Vacuity: the valid grant is read, and so is one granting a command redaction, as a package row's is.
     lockOf(providers, withGrants([valid]));
+    expect(readProvidersLock(providers, []).read).toBe(true);
+    lockOf(providers, withMembers({ redaction: { kind: "command", reader: "redactionReader" } }));
     expect(readProvidersLock(providers, []).read).toBe(true);
   });
 
@@ -1347,12 +1328,13 @@ describe("what a refusal carries", () => {
     writeLock(providers, [
       lockEntryOf(providers, ok),
       entry("acme-closed-missing", ["acmeclosedmissing"]),
-      entry("acme-closed-bundled", [SHIPPED_DATABASE_TYPES[0] as string]),
       entry("acme-closed-shared-a", ["acmeclosedshared"]),
       entry("acme-closed-shared-b", ["acmeclosedshared"]),
     ]);
     const refusals: PackageRefusal[] = readPackages(providers).flatMap((pkg) => (pkg.verified ? [] : [pkg.refusal]));
-    expect(refusals.length).toBe(4);
+    // An entry serving a bundled engine id was a fifth refusal until LibreDB, the last bundled engine, moved into its
+    // provider package (#3182).
+    expect(refusals.length).toBe(3);
     for (const refusal of refusals) {
       expect(PROVIDER_REFUSAL_CODES).toContain(refusal.code);
       expect(PROVIDER_REFUSAL_RULES[refusal.code] as readonly string[]).toContain(refusal.rule);
@@ -1370,15 +1352,15 @@ describe("what a refusal carries", () => {
     const providers = freshProviders();
     writeLock(providers, [
       entry("acme-engines-missing", ["acmeenginesb", "acmeenginesa"]),
-      entry("acme-engines-bundled", [SHIPPED_DATABASE_TYPES[0] as string, "acmeenginesc"]),
       entry("acme-engines-shared-a", ["acmeenginesshared"]),
       entry("acme-engines-shared-b", ["acmeenginesshared"]),
     ]);
+    // An entry serving a bundled engine id stood beside these until LibreDB, the last bundled engine, moved into its
+    // provider package (#3182).
     const engines = Object.fromEntries(
       readPackages(providers).map((pkg) => [pkg.name, pkg.verified ? "verified" : pkg.engines]),
     );
     expect(engines).toEqual({
-      "acme-engines-bundled": [SHIPPED_DATABASE_TYPES[0], "acmeenginesc"].sort(),
       "acme-engines-missing": ["acmeenginesa", "acmeenginesb"],
       "acme-engines-shared-a": ["acmeenginesshared"],
       "acme-engines-shared-b": ["acmeenginesshared"],

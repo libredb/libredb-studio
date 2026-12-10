@@ -6,10 +6,12 @@
  * Studio must hold read at run time from Studio's own tables, so no engine id, driver or dialect name of Studio's is
  * written here:
  * - `acmecapsplain`: the SDK's minimal declaration, SQL with no dialect, no explain format and no object model;
- * - `acmecapsdialect`: the first query dialect Studio's bundled catalog states, its row, tab editor and editor language
- *   copied from Studio's catalog so the composition admits it, and the first explain format Studio holds;
- * - `acmecapsmodelled`: an object model stating two container levels, kinds with source, a group, a row action, a walk
- *   scope and a masked kind;
+ * - `acmecapsdialect`: a query dialect of its own (`plantedDialect`), written in the JSON editor language Studio holds
+ *   of its own with Studio's facts for it, so the composition admits it, and an explain format of its own
+ *   (`PLANTED_DIALECT_PLAN_FORMAT`);
+ * - `acmecapsmodelled`: an object model stating two container levels, kinds with source, a group, row actions, a walk
+ *   scope and a masked kind, and a query dialect of its own whose row names the request functions that write the row
+ *   actions' requests, functions its package exports and no case calls;
  * - `acmecapstree`: an object model of one container level and one writable relation kind with columns, the one the
  *   component tests render;
  * - `acmecapsbare`: an object model stating no container level and no object kind, every member at its absence;
@@ -17,7 +19,8 @@
  * - `acmecapsnosql`: no SQL text, SQL writing or migration DDL;
  * - `acmecapscancel`, `acmecapstx` and `acmecapsconsole`: the minimal declaration, its session offering console cancel,
  *   console transactions, or both;
- * - `acmecapsnotree`: the object model `acmecapstree` declares, its session offering object source and no object tree.
+ * - `acmecapsnotree`: the object model `acmecapstree` declares, its session offering object source and no object tree;
+ * - `acmecapsmaint`: the maintenance `PLANTED_MAINTENANCE` states, its session offering the maintenance run.
  *
  * The session of `acmecapsmodelled`, `acmecapstree` and `acmecapsbare` offers the object tree and object source; every
  * other engine's session offers the calls the SDK's minimal manifest declares, no tree, no source, no cancel and no
@@ -29,21 +32,16 @@
 import { parseGrantRegister } from "@libredb/grant-register";
 import type { ObjectModel, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
-import {
-  BUNDLED_DIALECT_EDITORS,
-  BUNDLED_EDITOR_LANGUAGES,
-  BUNDLED_QUERY_DIALECTS,
-} from "@/lib/db/engine-catalog/query-editor.generated";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { declaredSessionModel, type EngineRecord, type ServerCatalog, servedPackage } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import {
   admittedFor,
   admittedManifest,
   type EditableEngine,
   packageRow,
+  plantedPlanFormat,
   rawManifest,
   VALIDATOR,
 } from "./package-catalog";
@@ -61,6 +59,36 @@ export const PLANTED_CAPABILITY_ENGINES = Object.freeze({
   transaction: "acmecapstx",
   console: "acmecapsconsole",
   noTree: "acmecapsnotree",
+  maintained: "acmecapsmaint",
+});
+
+/**
+ * The maintenance `acmecapsmaint` declares: an operation outside Studio's six, placed on a row and over the whole
+ * database with its card's words, and the session termination, which its spec places nowhere.
+ */
+export const PLANTED_MAINTENANCE = Object.freeze({
+  maintenance: Object.freeze(["compact", "kill"] as const),
+  maintenanceSpecs: Object.freeze([
+    Object.freeze({
+      operation: "compact",
+      label: "Compact Acme shelf",
+      perEntity: true,
+      global: true,
+      title: "Compact every Acme shelf",
+      description: "Rewrites each shelf without its gaps.",
+      confirmation: null,
+      preview: false,
+      kinds: null,
+    }),
+    // Placed nowhere, with no card of its own: each member it has none of is left out.
+    Object.freeze({
+      operation: "kill",
+      label: "End Acme session",
+      confirmation: null,
+      preview: false,
+      kinds: null,
+    }),
+  ]),
 });
 
 /** The masking exemption `acmecapsmasked` requests and its register row grants. */
@@ -69,42 +97,30 @@ export const PLANTED_MASKING_EXEMPTION = Object.freeze({
   reason: "An opaque id no rule needs to mask.",
 });
 
-/** One object kind of a planted model, every member at the value its absence reads as but those `members` name. */
+/** One object kind of a planted model, stating the members a kind must and those `members` name. */
 function kindOf(id: string, role: string, members: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id,
     role,
     label: `Acme ${id}`,
     labelPlural: `Acme ${id}s`,
-    hasSource: false,
-    sourceLanguage: null,
-    hasColumns: false,
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
-    group: null,
     ...members,
   };
 }
 
-/** An object model, every member at the value its absence reads as but those `members` name. */
+/** An object model, every required member at the value its absence reads as but those `members` name. */
 function modelOf(members: Record<string, unknown>): ObjectModel {
   return {
     containerLevels: [],
     containerPathShapes: "exact",
     containerNameSpelling: null,
     objectKinds: [],
-    rowActions: [],
     containersNameKinds: false,
-    tablesNeedContainer: false,
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
-    maskedNameKinds: [],
     ...members,
   } as ObjectModel;
 }
@@ -121,13 +137,12 @@ export const PLANTED_RICH_MODEL: ObjectModel = modelOf({
     kindOf("item", "relation", { hasColumns: true, acceptsRowWrites: true, childKinds: ["mark"] }),
     kindOf("mark", "attached", { attachedTo: "item", countIsListing: true }),
     kindOf("recipe", "routine", {
-      hasSource: true,
       sourceLanguage: "sql",
       acceptsSourceEdits: true,
       machineNames: "withheld",
       group: { id: "code", label: "Acme code" },
     }),
-    kindOf("note", "config", { hasSource: true, sourceLanguage: "json", enumeratedBy: "key-browser" }),
+    kindOf("note", "config", { sourceLanguage: "json", enumeratedBy: "key-browser" }),
   ],
   rowActions: [
     { id: "peek", label: "Peek", kinds: ["item"], activates: false },
@@ -154,31 +169,35 @@ export const PLANTED_TREE_MODEL: ObjectModel = modelOf({
 /** The model `acmecapsbare` declares: no container level and no object kind, every member at its absence. */
 export const PLANTED_BARE_MODEL: ObjectModel = modelOf({});
 
-/** The name and row of the first query dialect Studio's bundled catalog states, read at run time. */
-export function heldDialect() {
-  const name = Object.keys(BUNDLED_QUERY_DIALECTS)[0] as keyof typeof BUNDLED_QUERY_DIALECTS;
-  return { name, row: BUNDLED_QUERY_DIALECTS[name] };
+/**
+ * The query dialect `acmecapsdialect` states as its own: its name, which no engine and no row of Studio's catalog
+ * holds, and its row, offering code generation and the SQL export formats and nothing else. Studio's bundled catalog
+ * states no query dialect since the last legacy engine that stated one moved into its provider package, so a planted
+ * engine's dialect is read against the other packages stating it, never against a row of Studio's.
+ */
+export function plantedDialect() {
+  return {
+    name: "acmecapsjsonrows",
+    row: {
+      offersCodeGeneration: true,
+    },
+  } as const;
 }
 
-/**
- * `engine` stating the first query dialect Studio's bundled catalog states, with Studio's row, tab editor and editor
- * language for it.
- */
-function withHeldDialect(engine: EditableEngine): void {
-  const { name, row } = heldDialect();
-  const { monacoId } = BUNDLED_DIALECT_EDITORS[name];
-  const language = BUNDLED_EDITOR_LANGUAGES[monacoId as keyof typeof BUNDLED_EDITOR_LANGUAGES];
-  engine.editor.dialect = {
-    name,
-    offersColumnProfiling: row.offersColumnProfiling,
-    offersCodeGeneration: row.offersCodeGeneration,
-    offersCountQuery: row.offersCountQuery,
-    offersSqlExport: row.offersSqlExport,
-    historyMask: row.historyMask,
-    generators: row.generators,
+/** The explain format the planted dialect engine states, its own, generated at run time. */
+export const PLANTED_DIALECT_PLAN_FORMAT = plantedPlanFormat();
+
+/** `engine` stating `plantedDialect()` in the JSON editor language, with the facts Studio holds for that language. */
+function withPlantedDialect(engine: EditableEngine): void {
+  const { name, row } = plantedDialect();
+  const language = HELD_EDITOR_LANGUAGES.json;
+  engine.editor.dialect = { name, ...row };
+  engine.editor.language = {
+    queryLanguage: "json",
+    monacoId: "json",
+    accent: language.accent,
   };
-  engine.editor.language = { queryLanguage: "json", monacoId, accent: language.accent, console: language.console };
-  engine.editor.explainFormat = STUDIO_HELD_NAMES.explainFormats[0];
+  engine.editor.explainFormat = PLANTED_DIALECT_PLAN_FORMAT;
 }
 
 /** `engine` declaring `model`, a copy of it. */
@@ -186,24 +205,35 @@ const declaring = (model: ObjectModel) => (engine: EditableEngine) => {
   (engine as Record<string, unknown>).objects = structuredClone(model);
 };
 
-/** The console and objects calls a planted session declares, each member the minimal manifest's but those named. */
+/**
+ * The console, objects and maintenance calls a planted session declares, each member the minimal manifest's but those
+ * named.
+ */
 interface PlantedCalls {
   readonly console?: Readonly<Record<string, string>>;
   readonly objects?: Readonly<Record<string, string>>;
+  readonly maintenance?: Readonly<Record<string, string>>;
 }
 
 /**
- * The minimal manifest for engine `id`, declaring `model` where one is given, its package's console and objects calls
- * changed by `calls`, admitted by the host's validator.
+ * The minimal manifest for engine `id`, declaring `model` where one is given and its engine changed by `edit`, its
+ * package's console, objects and maintenance calls changed by `calls`, admitted by the host's validator.
  *
  * @throws {Error} Naming the first refusal, for a manifest the validator refuses.
  */
-function callsManifest(id: string, calls: PlantedCalls, model?: ObjectModel): ProviderManifest {
+function callsManifest(
+  id: string,
+  calls: PlantedCalls,
+  model?: ObjectModel,
+  edit: (engine: EditableEngine) => void = () => undefined,
+): ProviderManifest {
   const raw = rawManifest(id);
   if (model !== undefined) declaring(model)(raw.engines[0] as EditableEngine);
+  edit(raw.engines[0] as EditableEngine);
   const declared = raw.calls as Record<string, Record<string, unknown>>;
   declared.console = { ...declared.console, ...calls.console };
   declared.objects = { ...declared.objects, ...calls.objects };
+  declared.maintenance = { ...declared.maintenance, ...calls.maintenance };
   const verdict = VALIDATOR.validate(raw);
   if (!verdict.admitted) {
     throw new Error(`the fixture manifest of ${id} is refused: ${JSON.stringify(verdict.refusals.slice(0, 3))}`);
@@ -211,12 +241,44 @@ function callsManifest(id: string, calls: PlantedCalls, model?: ObjectModel): Pr
   return verdict.manifest;
 }
 
+/** The names `acmecapsmodelled`'s dialect row states for its request functions, the row action's among them. */
+const ROW_ACTION_REQUEST_FUNCTIONS = Object.freeze({
+  table: "treeClickRequest",
+  select: "generateQueryRequest",
+  rowAction: "rowActionRequest",
+});
+
+/**
+ * `engine` stating a query dialect of its own, `acmecapsrows`, that offers nothing and states no request templates,
+ * whose row names `ROW_ACTION_REQUEST_FUNCTIONS`: an engine whose model declares row actions names the function that
+ * writes their requests.
+ */
+function withRowActionDialect(engine: EditableEngine): void {
+  engine.editor.dialect = {
+    name: "acmecapsrows",
+    withholdsSqlExport: true,
+    requestFunctions: { ...ROW_ACTION_REQUEST_FUNCTIONS },
+  };
+}
+
+/** The function table of `acmecapsmodelled`'s package: the three request functions, each throwing if a case calls it. */
+function rowActionFunctions(id: string) {
+  const uncalled = () => {
+    throw new Error("no case of the capability tests calls a request function");
+  };
+  return {
+    [id]: Object.fromEntries(Object.values(ROW_ACTION_REQUEST_FUNCTIONS).map((name) => [name, uncalled])),
+  };
+}
+
 /**
  * The minimal manifest for engine `id` declaring `model`, its package offering the object tree and object source calls
- * the model's kinds with source need, admitted by the host's validator.
+ * the model's kinds with source need, admitted by the host's validator; a model that declares row actions is stated
+ * beside the dialect row that names their function (`withRowActionDialect`).
  */
 function modelledManifest(id: string, model: ObjectModel): ProviderManifest {
-  return callsManifest(id, { objects: { tree: "offered", source: "offered" } }, model);
+  const edit = (model.rowActions ?? []).length > 0 ? withRowActionDialect : undefined;
+  return callsManifest(id, { objects: { tree: "offered", source: "offered" } }, model, edit);
 }
 
 /** The catalog of the planted engines beside the legacy records, `acmecapsmasked` granted its exemption by its row. */
@@ -230,8 +292,10 @@ export function plantedCapabilitiesCatalog(): ServerCatalog {
   );
   const admitted = [
     admittedFor("acme-caps-plain", admittedManifest(ids.plain)),
-    admittedFor("acme-caps-dialect", admittedManifest(ids.dialect, withHeldDialect)),
-    admittedFor("acme-caps-modelled", modelledManifest(ids.modelled, PLANTED_RICH_MODEL)),
+    admittedFor("acme-caps-dialect", admittedManifest(ids.dialect, withPlantedDialect)),
+    admittedFor("acme-caps-modelled", modelledManifest(ids.modelled, PLANTED_RICH_MODEL), {
+      functions: rowActionFunctions(ids.modelled),
+    }),
     admittedFor("acme-caps-tree", modelledManifest(ids.tree, PLANTED_TREE_MODEL)),
     admittedFor("acme-caps-bare", modelledManifest(ids.bare, PLANTED_BARE_MODEL)),
     masked,
@@ -239,9 +303,9 @@ export function plantedCapabilitiesCatalog(): ServerCatalog {
       "acme-caps-nosql",
       admittedManifest(ids.nosql, (engine) => {
         const members = engine as Record<string, unknown>;
-        members.sqlText = null;
-        members.sqlWriting = null;
-        members.migrationDdl = null;
+        delete members.sqlText;
+        delete members.sqlWriting;
+        delete members.migrationDdl;
       }),
     ),
     admittedFor("acme-caps-cancel", callsManifest(ids.cancel, { console: { cancel: "offered" } })),
@@ -254,10 +318,16 @@ export function plantedCapabilitiesCatalog(): ServerCatalog {
       "acme-caps-notree",
       callsManifest(ids.noTree, { objects: { tree: "not-offered", source: "offered" } }, PLANTED_TREE_MODEL),
     ),
+    admittedFor(
+      "acme-caps-maint",
+      callsManifest(ids.maintained, { maintenance: { run: "offered" } }, undefined, (engine) => {
+        engine.facets = { ...engine.facets, ...structuredClone(PLANTED_MAINTENANCE) };
+      }),
+    ),
   ];
   const register = parseGrantRegister(
     [packageRow(masked, ids.masked, { maskingExemptColumns: { ...PLANTED_MASKING_EXEMPTION } })],
-    LEGACY_ENGINE_IDS,
+    [],
   );
   return composeServerCatalog(admitted, [], register);
 }
@@ -275,6 +345,6 @@ export function plantedRecord(catalog: ServerCatalog, id: string): EngineRecord 
  */
 export function packageEngineCapabilities(id: string = PLANTED_CAPABILITY_ENGINES.tree): ProviderCapabilities {
   const record = plantedRecord(plantedCapabilitiesCatalog(), id);
-  const composed = recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session.calls);
+  const composed = recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session);
   return JSON.parse(JSON.stringify(composed)) as ProviderCapabilities;
 }

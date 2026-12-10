@@ -1,8 +1,8 @@
 import { describe, test, expect } from "bun:test";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { DEFAULT_SQL_GRAMMAR, type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { readStatementEnd } from "@/lib/sql/statement-end";
-import type { DatabaseType } from "@/lib/types";
+import { committedPackageGrammar } from "../../helpers/committed-package-catalog";
+import { plantedSqlGrammar } from "../../helpers/planted-sql-grammar";
 
 /**
  * `[statement, trailing]` - the split this reader exists to produce.
@@ -144,7 +144,7 @@ describe("readStatementEnd", () => {
       expect(split(sql)[0]).toBe(statement);
     });
 
-    // `#` is MySQL's comment marker and ordinary code in three other dialects
+    // `#` is a comment marker in one grammar and ordinary code in three other dialects
     // this project supports, and nothing in the text tells them apart. Cutting
     // there would emit `SELECT * FROM LIMIT 500 #tmp`; reporting the SHORTER
     // reading would hide a bound written after the `#`, and a caller that cannot
@@ -158,7 +158,7 @@ describe("readStatementEnd", () => {
       ],
       ["an Oracle identifier carrying a hash", "SELECT * FROM EMP WHERE ID# = 1", "SELECT * FROM EMP WHERE ID# = 1"],
       ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t", "SELECT flags # 5 AS x FROM t"],
-      ["a MySQL trailing hash comment", "SELECT 1 # note", "SELECT 1 # note"],
+      ["a trailing hash comment", "SELECT 1 # note", "SELECT 1 # note"],
       ["a hash comment before a terminator", "SELECT 1 # note\n;", "SELECT 1 # note"],
     ])("refuses a cut but reports the whole statement for %s", (_label, sql, statement) => {
       expect(readStatementEnd(sql).rewritable).toBe(false);
@@ -173,27 +173,31 @@ describe("readStatementEnd", () => {
     // ends, which is why each is asserted whole rather than by its flag.
 
     test("a comment grammar cuts before the trailing hash comment", () => {
-      const mysql = resolveSqlGrammar("mysql");
+      const hashComment = plantedSqlGrammar((facts) => {
+        facts.hash = "comment";
+      });
 
-      expect(readStatementEnd("SELECT 1 # note", mysql)).toEqual({ end: 8, rewritable: true });
-      expect(split("SELECT 1 # note", mysql)).toEqual(["SELECT 1", " # note"]);
-      expect(split("SELECT 1 # note\n;", mysql)).toEqual(["SELECT 1", " # note\n;"]);
+      expect(readStatementEnd("SELECT 1 # note", hashComment)).toEqual({ end: 8, rewritable: true });
+      expect(split("SELECT 1 # note", hashComment)).toEqual(["SELECT 1", " # note"]);
+      expect(split("SELECT 1 # note\n;", hashComment)).toEqual(["SELECT 1", " # note\n;"]);
     });
 
-    test.each<[string, string, DatabaseType]>([
-      ["a T-SQL temp table", "SELECT * FROM #tmp", "mssql"],
-      ["an Oracle identifier carrying a hash", "SELECT * FROM EMP WHERE ID# = 1", "oracle"],
-      ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t", "postgres"],
-      ["a SQLite bind variable", "SELECT * FROM t WHERE id = #id", "sqlite"],
-    ])("a code grammar keeps %s as the statement's own text and allows the cut", (_label, sql, type) => {
-      expect(readStatementEnd(sql, resolveSqlGrammar(type))).toEqual({ end: sql.length, rewritable: true });
+    // PostgreSQL's and DuckDB's code grammars, as their provider packages' catalog entries compose them (#3177).
+    const POSTGRES = committedPackageGrammar("provider-postgres", "postgres");
+    const DUCKDB = committedPackageGrammar("provider-duckdb", "duckdb");
+
+    test.each<[string, string, SqlGrammar]>([
+      ["a table name opening with a hash", "SELECT * FROM #tmp", DUCKDB],
+      ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t", POSTGRES],
+    ])("a code grammar keeps %s as the statement's own text and allows the cut", (_label, sql, grammar) => {
+      expect(readStatementEnd(sql, grammar)).toEqual({ end: sql.length, rewritable: true });
     });
 
     test("a code grammar still splits off the trivia that dialect does have", () => {
-      const mssql = resolveSqlGrammar("mssql");
+      const postgres = POSTGRES;
 
-      expect(split("SELECT * FROM #tmp -- daily", mssql)).toEqual(["SELECT * FROM #tmp", " -- daily"]);
-      expect(split("SELECT * FROM #t FETCH NEXT 10 ROWS ONLY;", mssql)).toEqual([
+      expect(split("SELECT * FROM #tmp -- daily", postgres)).toEqual(["SELECT * FROM #tmp", " -- daily"]);
+      expect(split("SELECT * FROM #t FETCH NEXT 10 ROWS ONLY;", postgres)).toEqual([
         "SELECT * FROM #t FETCH NEXT 10 ROWS ONLY",
         ";",
       ]);
@@ -211,29 +215,34 @@ describe("readStatementEnd", () => {
     // Only a row where the run is the LAST token decides that: with code after the
     // run the end reaches the input's length under either reading, so the first
     // three rows below say nothing about it. Reported by review on this task.
-    test.each<[string, string, DatabaseType]>([
-      ["an array literal", "SELECT [1,2] AS a", "clickhouse"],
-      ["a map subscript whose key carries a close bracket", "SELECT m['a]b'] AS v", "clickhouse"],
-      ["a bracket-quoted name", "SELECT [a--b] FROM t", "mssql"],
-      ["an array literal that ENDS the statement", "SELECT [1,2]", "clickhouse"],
-      ["a nested array that ends the statement", "SELECT [[1,2],[3,4]]", "clickhouse"],
-      ["a subscript that ends the statement", "SELECT m['a]b']", "clickhouse"],
-      ["a bracket-quoted name that ends the statement", "SELECT [a--b]", "mssql"],
-    ])("keeps %s inside the statement and allows the cut", (_label, sql, type) => {
-      expect(readStatementEnd(sql, resolveSqlGrammar(type))).toEqual({ end: sql.length, rewritable: true });
+    // The subscript rows read a planted grammar that states the subscript reading.
+    const SUBSCRIPT = plantedSqlGrammar((facts) => {
+      facts.bracket = "subscript";
+    });
+    // The quoted-name rows read a planted grammar that states that reading, as Db2's package does.
+    const QUOTED_NAME = plantedSqlGrammar((facts) => {
+      facts.bracket = "quoted-identifier";
+    });
+
+    test.each<[string, string, SqlGrammar]>([
+      ["an array literal", "SELECT [1,2] AS a", SUBSCRIPT],
+      ["a map subscript whose key carries a close bracket", "SELECT m['a]b'] AS v", SUBSCRIPT],
+      ["a bracket-quoted name", "SELECT [a--b] FROM t", QUOTED_NAME],
+      ["an array literal that ENDS the statement", "SELECT [1,2]", SUBSCRIPT],
+      ["a nested array that ends the statement", "SELECT [[1,2],[3,4]]", SUBSCRIPT],
+      ["a subscript that ends the statement", "SELECT m['a]b']", SUBSCRIPT],
+      ["a bracket-quoted name that ends the statement", "SELECT [a--b]", QUOTED_NAME],
+    ])("keeps %s inside the statement and allows the cut", (_label, sql, grammar) => {
+      expect(readStatementEnd(sql, grammar)).toEqual({ end: sql.length, rewritable: true });
     });
 
     test("splits the trailing trivia off after a bracketed run, not before it", () => {
-      const clickhouse = resolveSqlGrammar("clickhouse");
-
-      expect(split("SELECT [1,2] AS a -- daily", clickhouse)).toEqual(["SELECT [1,2] AS a", " -- daily"]);
-      expect(split("SELECT [[1,2],[3,4]] AS a;", clickhouse)).toEqual(["SELECT [[1,2],[3,4]] AS a", ";"]);
+      expect(split("SELECT [1,2] AS a -- daily", SUBSCRIPT)).toEqual(["SELECT [1,2] AS a", " -- daily"]);
+      expect(split("SELECT [[1,2],[3,4]] AS a;", SUBSCRIPT)).toEqual(["SELECT [[1,2],[3,4]] AS a", ";"]);
     });
 
     test("refuses the cut where a subscript never closes", () => {
-      const clickhouse = resolveSqlGrammar("clickhouse");
-
-      expect(readStatementEnd("SELECT [1,2 AS a", clickhouse).rewritable).toBe(false);
+      expect(readStatementEnd("SELECT [1,2 AS a", SUBSCRIPT).rewritable).toBe(false);
     });
 
     // A dialect without the tagged dollar form (`dollarTags: false`) reads the `$` that would open one as code, so a
@@ -245,42 +254,44 @@ describe("readStatementEnd", () => {
       expect(readStatementEnd("SELECT $t$x FROM t").rewritable).toBe(false);
     });
 
-    // Spark's raw string and its hint are read whole, so the cut lands after them; without the two facts both texts
-    // hold a literal that never closes and no cut is allowed.
+    // A raw string and a hint are read whole where the dialect declares them, so the cut lands after them; without the
+    // two facts both texts hold a literal that never closes and no cut is allowed.
     test("a raw string and a hint holding `*/` in a string allow the cut only where the dialect declares them", () => {
-      const spark = resolveSqlGrammar("spark");
       const withoutFacts: SqlGrammar = {
         ...DEFAULT_SQL_GRAMMAR,
         blockComment: "nesting",
         backslashAlwaysEscapes: true,
       };
+      const withFacts: SqlGrammar = { ...withoutFacts, rawStrings: true, hintsAreCode: true };
       const raw = "SELECT r'C:\\' AS a -- note";
       const hint = "SELECT /*+ REPARTITION(3, '*/') */ a FROM t -- note";
 
-      expect(split(raw, spark)).toEqual(["SELECT r'C:\\' AS a", " -- note"]);
-      expect(split(hint, spark)).toEqual(["SELECT /*+ REPARTITION(3, '*/') */ a FROM t", " -- note"]);
+      expect(split(raw, withFacts)).toEqual(["SELECT r'C:\\' AS a", " -- note"]);
+      expect(split(hint, withFacts)).toEqual(["SELECT /*+ REPARTITION(3, '*/') */ a FROM t", " -- note"]);
       expect(readStatementEnd(raw, withoutFacts).rewritable).toBe(false);
       expect(readStatementEnd(hint, withoutFacts).rewritable).toBe(false);
     });
 
-    // Spark continues a `--` comment past a line feed a backslash stands right before, so the cut lands before the
-    // comment and the WHERE on its second line is comment text; with CR LF endings the comment ends at the line break.
+    // A dialect that continues a `--` comment past a line feed a backslash stands right before cuts before the comment,
+    // and the WHERE on its second line is comment text; with CR LF endings the comment ends at the line break.
     test("a `--` comment a backslash continues takes the next line with it only where the dialect declares the fact", () => {
-      const spark = resolveSqlGrammar("spark");
+      const continues: SqlGrammar = { ...DEFAULT_SQL_GRAMMAR, lineCommentBackslashContinues: true };
       const lf = "SELECT * FROM t -- note \\\nWHERE x = 1";
       const crlf = "SELECT * FROM t -- note \\\r\nWHERE x = 1";
 
-      expect(split(lf, spark)).toEqual(["SELECT * FROM t", " -- note \\\nWHERE x = 1"]);
+      expect(split(lf, continues)).toEqual(["SELECT * FROM t", " -- note \\\nWHERE x = 1"]);
       expect(split(lf, DEFAULT_SQL_GRAMMAR)).toEqual([lf, ""]);
-      expect(split(crlf, spark)).toEqual([crlf, ""]);
+      expect(split(crlf, continues)).toEqual([crlf, ""]);
     });
 
-    // Spark ends a `--` comment at a lone carriage return and the default runs it on to the line feed, but servers on
-    // one connection type disagree about it, so no reading may cut the text: either one misplaces the bound on the other.
+    // A dialect may end a `--` comment at a lone carriage return where the default runs it on to the line feed, but
+    // servers on one connection type disagree about it, so no reading may cut the text: either one misplaces the bound
+    // on the other.
     test("a lone carriage return in a `--` comment leaves the end uncut under every dialect", () => {
       const cr = "SELECT * FROM t -- note\rWHERE x = 1";
 
-      for (const grammar of [resolveSqlGrammar("spark"), DEFAULT_SQL_GRAMMAR]) {
+      const endsAtCr: SqlGrammar = { ...DEFAULT_SQL_GRAMMAR, lineCommentEndsAtCarriageReturn: true };
+      for (const grammar of [endsAtCr, DEFAULT_SQL_GRAMMAR]) {
         expect(readStatementEnd(cr, grammar)).toEqual({ end: cr.length, rewritable: false });
       }
     });

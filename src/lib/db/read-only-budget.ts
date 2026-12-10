@@ -6,22 +6,22 @@
  * another trusting it. The check is fail-closed: the whole call is refused
  * unless every field is a positive integer in range.
  *
- * The upper bound matters doubly on PostgreSQL, where the timeout is
- * interpolated into `SET LOCAL statement_timeout = N` (SET takes no bind
+ * The upper bound matters doubly on an engine whose package interpolates the
+ * timeout into a `SET LOCAL` statement (SET takes no bind
  * parameters), so nothing that is not a positive integer may reach it.
  */
 
-import type { DatabaseType, ReadOnlyStatementBudget } from "./types";
+import type { ReadOnlyStatementBudget } from "./types";
 import { QueryError } from "./errors";
 
-/** PostgreSQL's statement_timeout is a 32-bit millisecond setting; the same
+/** One engine's statement timeout is a 32-bit millisecond setting; the same
  * ceiling is applied everywhere: a timeout beyond ~24 days is not a budget.
  * It is also the largest delay `setTimeout` accepts (a larger one fires after
- * 1 ms) and the largest `maxTimeMS` MongoDB takes, so a provider that arms its
+ * 1 ms) and the largest server-side time limit a document engine takes, so a provider that arms its
  * own timer past the budget clamps it here. */
 export const MAX_STATEMENT_TIMEOUT_MS = 2_147_483_647;
 
-export function assertReadOnlyBudget(budget: ReadOnlyStatementBudget, provider: DatabaseType | undefined): void {
+export function assertReadOnlyBudget(budget: ReadOnlyStatementBudget, provider: string | undefined): void {
   const fields: Array<[name: string, value: unknown, max: number]> = [
     ["statementTimeoutMs", budget?.statementTimeoutMs, MAX_STATEMENT_TIMEOUT_MS],
     ["maxResultRows", budget?.maxResultRows, Number.MAX_SAFE_INTEGER],
@@ -40,7 +40,7 @@ export const ROW_BUDGET_PREFIX = "Read-only execution exceeded the row budget";
 /** The opening of the byte refusal, the row prefix's twin. */
 export const BYTE_BUDGET_PREFIX = "Read-only execution exceeded the byte budget";
 
-/** The opening of the time refusal SQLite and DuckDB raise when a statement outruns its budget. */
+/** The opening of the time refusal Studio and LibreDB raise when a statement outruns its budget. */
 export const TIME_BUDGET_PREFIX = "Read-only execution exceeded the time budget";
 
 /**
@@ -71,7 +71,7 @@ export function measureResultBytes(rows: unknown[]): number {
 
 /**
  * One row's share of the byte budget: the JSON size `measureResultBytes` would count
- * for that row, taken per row because the MySQL profile reads its results as a
+ * for that row, taken per row because one engine's profile reads its results as a
  * stream and refuses on the row that crosses the budget rather than on a completed
  * result. BigInt values count as their decimal text, the same exception
  * `measureResultBytes` makes.

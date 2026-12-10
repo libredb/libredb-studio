@@ -1,5 +1,5 @@
 /**
- * The result pump cannot be pulled forever (docs/providers/CONTRACT.md, clause C-15), proven where a failure is bounded.
+ * The result pump cannot be pulled forever, proven where a failure is bounded.
  *
  * A pump without its guards would pull a source that never progresses forever, or hold the rows of a source that
  * never ends until the heap is gone. So neither case runs in this process: each runs in a Node child, as production
@@ -8,7 +8,7 @@
  * regression fails within seconds and never hangs the runner.
  *
  * The child runs a bundle that Bun.build({ target: "node" }) makes of the SDK's calls entry around the text of
- * `runCase`, as tests/unit/db/databend/wire-heap.test.ts runs its cases. The child is the node on PATH, so CI's legs
+ * `runCase`, as packages/provider-databend/tests/unit/wire-heap.test.ts runs its cases. The child is the node on PATH, so CI's legs
  * run it on every platform. It covers nothing in this process, by design: every pump line it reaches, results.test.ts
  * reaches in process too.
  */

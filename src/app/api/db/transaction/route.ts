@@ -8,7 +8,7 @@ import { ApiErrorCode } from "@/lib/api/error-codes";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { requestCatalog } from "@/lib/db/catalog-scope";
-import { type EngineConnection, type EngineRecord, legacyProviderType } from "@/lib/db/server-catalog";
+import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { assertEditorFieldsOffered, cachedEditorConsoleTarget, editorTarget } from "@/lib/api/editor-provider";
 import type { ConsoleTarget } from "@/lib/api/session-target";
 import { editorExecutionContext } from "@/lib/api/execution-context";
@@ -99,13 +99,13 @@ interface ScriptStatement {
  * that fails (#1390).
  *
  * The editor sends a selection to this route whole whenever BEGIN or SANDBOX is on, and a driver
- * that runs one statement per call answers a syntax error at the second: measured on MySQL 26.7.0,
+ * that runs one statement per call answers a syntax error at the second: measured on one shipped engine,
  * two UPDATE lines failed "near 'UPDATE ...' at line 2". The answer has the shape
  * `/api/db/multi-query` gives a script, which the editor already reports (the executed count, the
  * statement that failed, the last successful statement's result), plus `inTransaction`.
  *
  * Each statement runs through the host core's console execute sent with `transaction`, under its own deadline and the
- * request's signal (`openTransactionScript`, src/lib/api/editor-script.ts; docs/providers/CONTRACT.md, clause C-84),
+ * request's signal (`openTransactionScript`, src/lib/api/editor-script.ts),
  * which sends its text as this route always sent it: only the last statement is bounded, and only when it is a single
  * statement and not a batch. A failure is part of the answer, not a thrown error: the statements before it ran inside
  * the transaction and their work is still there to commit or roll back. A statement that ends the transaction ends the
@@ -185,10 +185,10 @@ const CREDENTIAL_CHANGED_OUTCOME_UNKNOWN =
  *
  * A session that is no longer cached was closed when it was removed, which ended its transaction, so it holds none, and
  * so does one whose session does not offer `console.transaction` (`transactionOffered`). Otherwise the state is read
- * and the rollback sent through the provider host on its console target (`cachedEditorConsoleTarget`), a legacy
- * provider's bridged session or a provider package's own, within Studio's own allowance,
+ * and the rollback sent through the provider host on its console target (`cachedEditorConsoleTarget`), a provider
+ * package's session, within Studio's own allowance,
  * `CREDENTIAL_CHANGE_ROLLBACK_MS` (`rollBackAfterCredentialChange`): a transaction its session already ended
- * (PostgresProvider and MySQLProvider roll back after their own TX_TIMEOUT_MS) is not sent a second rollback, which the
+ * (a server that ends a session ends its transaction too) is not sent a second rollback, which the
  * provider would refuse with "No active transaction". A rollback that fails, or that the host stopped waiting for at
  * the allowance, is logged and answered as unconfirmed rather than waited for: the transaction runs on a credential its
  * owner no longer resolves, so their requests no longer reach it, and what is left of it ends with its session.
@@ -283,7 +283,7 @@ function eventError(scrub: ProviderTextScrub, error: unknown): { errorCode?: str
 
 /**
  * Records a statement, COMMIT or ROLLBACK of the owner's that did not answer, and settles the record by the session
- * state it left (src/lib/api/transaction-ownership.ts; docs/providers/CONTRACT.md, clause C-58). One the host refused
+ * state it left (src/lib/api/transaction-ownership.ts). One the host refused
  * before the call left everything as it was: an `open` event, the record untouched. One the host stopped waiting for
  * left an unknown state: an `open` event, the record kept and marked unresolved until that call settles
  * (`awaitStoppedCall`). One the provider failed is settled by
@@ -325,7 +325,7 @@ function recordEndFound(released: TransactionOwner | undefined): void {
 
 /**
  * How a failed COMMIT that left no transaction ended (Q3): rolled back only when the COMMIT cannot have reached the
- * server (`not-sent`, E-5), and otherwise unknown, since the server may have committed it before the failure.
+ * server (`not-sent`), and otherwise unknown, since the server may have committed it before the failure.
  */
 function failedCommitEnd(error: unknown): TransactionEnd {
   return errorOutcome(error) === "not-sent" ? "rolled-back" : "unknown";
@@ -351,8 +351,8 @@ interface ScriptCall {
 
 /**
  * Runs a script of several statements inside the owner's transaction (`runScriptInTransaction`), settles the record by
- * the state it left and records its one `open` event, and answers it (docs/providers/CONTRACT.md, clauses C-58 and
- * C-84). After a statement Studio stopped waiting for, the state is unknown and nothing is read: the record is marked
+ * the state it left and records its one `open` event, and answers it.
+ * After a statement Studio stopped waiting for, the state is unknown and nothing is read: the record is marked
  * unresolved and the script's call counts as stopped until that statement settles (`settleFailure`), the event carries
  * the stop's code, and the answer `inTransaction: null`. Otherwise the state after the script is read once through the
  * host, and the statements ran, so a read that fails answers `unknown`, logged, as after a failure: the record stays,
@@ -413,10 +413,10 @@ export async function POST(req: NextRequest) {
 
     // An engine of an admitted provider package is served too: its connection resolves with every guard of every route,
     // with the server catalog's record of its engine, whose offers and statement grammar decide each step below that
-    // differs between engines (docs/providers/CONTRACT.md, clause C-107). Every failure of the session's calls is
-    // answered once through the request's record (`packageAnswers`, clause C-112), so the route writes no second line.
+    // differs between engines. Every failure of the session's calls is
+    // answered once through the request's record (`packageAnswers`), so the route writes no second line.
     const { connection, engine } = await resolveServedConnection(body, guard.session);
-    const connectionScrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
+    const connectionScrub = connectionTextScrub(connection, undefined, "any");
     scrub = connectionScrub;
     const answering = packageAnswers(engine, connectionScrub, ROUTE);
     answers = answering;
@@ -457,7 +457,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: optionError }, { status: 400 });
       }
       // The connection's statement timeout, which each statement's deadline is computed from, held to the query route's
-      // rule before anything is gated or opened (docs/providers/CONTRACT.md, clause C-84).
+      // rule before anything is gated or opened.
       const timeoutError = queryTimeoutError(connection.queryTimeout);
       if (timeoutError !== null) {
         return NextResponse.json({ error: timeoutError }, { status: 400 });
@@ -468,6 +468,7 @@ export async function POST(req: NextRequest) {
     // for every action and an unbounded page for a query's statement; neither an explain nor a key-space `database` is
     // a field of it.
     assertEditorFieldsOffered(engine, {
+      connection,
       body,
       explain: false,
       database: undefined,
@@ -539,8 +540,8 @@ export async function POST(req: NextRequest) {
       );
     }
     // THE OPEN, the query route's: the editor's session of the connection's record in the factory's editor cache
-    // (`editorTarget`), a legacy provider in the request's catalog or a provider package's session, as its console
-    // target. It is waited for within the connect budget the engine's record states (`packageConnectBudget`) and while
+    // (`editorTarget`), a provider package's session, or the session of the request's catalog on a connection that
+    // serves catalog sessions, as its console target. It is waited for within the connect budget the engine's record states (`packageConnectBudget`) and while
     // the request stays (`openWithinBudget`): a wait that ends answers 504 or 499, not-sent, and the open goes on for
     // the next request. A failure of the open is the package's open's.
     const target = await openWithinBudget(req.signal, packageConnectBudget(engine), (wait) =>
@@ -550,7 +551,7 @@ export async function POST(req: NextRequest) {
     });
 
     // A session that does not offer `console.transaction` is answered the route's one refusal for every engine, before
-    // any call: a legacy provider's bridged session offers it exactly where the provider holds a transaction session.
+    // any call.
     if (!transactionOffered(target)) {
       return NextResponse.json(
         { error: "Transaction control is not supported for this database type" },
@@ -572,7 +573,7 @@ export async function POST(req: NextRequest) {
     // drives it, so the caller's right to act on it is decided here, before any action runs. See
     // src/lib/api/transaction-ownership.ts for what was measured. Every call on the session below, this state read
     // included, runs through the provider host under a deadline the host owns and the request's signal
-    // (src/lib/api/editor-transaction.ts; docs/providers/CONTRACT.md, clause C-59), on the session's console target.
+    // (src/lib/api/editor-transaction.ts), on the session's console target.
     const caller: TransactionCaller = { signal: req.signal, route: ROUTE };
     // The record as it was before the read: a read that answers after another request of the owner's claimed, changed or
     // ended it is not about it, so it neither releases nor settles it (`resolveTransaction`).
@@ -584,11 +585,11 @@ export async function POST(req: NextRequest) {
     const readChanged = recordChangedSince(owned, readMark);
     let owner = transactionOwner(owned);
     if (owner !== null) {
-      // A session that holds no transaction ended it without a call of Studio's - PostgresProvider and MySQLProvider
-      // auto-roll back after TX_TIMEOUT_MS - so the record names a transaction that no longer exists. Dropping it here
+      // A session that holds no transaction ended it without a call of Studio's - a session the server ended ends its
+      // transaction - so the record names a transaction that no longer exists. Dropping it here
       // is what stops that record from refusing the next user; under governance its end is recorded once, whichever
       // path sees it first. A state the host could not tell keeps the record: an unknown state is never read as
-      // closed (docs/providers/CONTRACT.md, clause C-58), and while a call of the owner's is in flight or a stopped one
+      // closed, and while a call of the owner's is in flight or a stopped one
       // still runs no read releases it, whatever state it finds.
       owner = resolveTransaction(owned, owner, sessionState, readMark);
     }
@@ -619,7 +620,7 @@ export async function POST(req: NextRequest) {
     // session's state is known: on a connection that runs one call at a time a call sent now would queue behind it,
     // and it may end the transaction first, so a COMMIT or ROLLBACK would answer an end Studio cannot name and a
     // statement could run outside the transaction. Every action that sends a statement is refused by name before it is
-    // sent; the state read above is still answered (docs/providers/CONTRACT.md, clause C-58).
+    // sent; the state read above is still answered.
     if (owner !== null && stoppedCallRunning(owner) && STATEMENT_ACTIONS.has(action)) {
       return NextResponse.json(
         {
@@ -641,7 +642,7 @@ export async function POST(req: NextRequest) {
     // outside a transaction with NO_ACTIVE_TRANSACTION anyway, so this is refused with that same sentence, before the
     // provider runs anything, and the editor reads it as the end of its transaction as it does the provider's.
     if (subject !== undefined && owner === null && IN_TRANSACTION_ACTIONS.has(action)) {
-      throw new QueryError(NO_ACTIVE_TRANSACTION, legacyProviderType(engine));
+      throw new QueryError(NO_ACTIVE_TRANSACTION);
     }
 
     // A call that changes the session is counted on the record before it is sent, and its mark taken after its own
@@ -679,7 +680,7 @@ export async function POST(req: NextRequest) {
         if (opened.kind === "unanswered") {
           // Studio stopped waiting for a BEGIN that may have opened a transaction only its caller can own: it is
           // claimed for the caller, its state unknown, when no record holds the key and the session held no
-          // transaction before it (docs/providers/CONTRACT.md, clause C-59).
+          // transaction before it.
           if (owner === null && sessionState !== "in-transaction") {
             claim();
             settleTransaction(owned, "unknown", markTransaction(owned));
@@ -689,7 +690,7 @@ export async function POST(req: NextRequest) {
         }
         // A server that accepted BEGIN and opened nothing holds no transaction to claim.
         if (opened.sessionState === "not-in-transaction") {
-          throw new QueryError(NO_TRANSACTION_OPENED, legacyProviderType(engine));
+          throw new QueryError(NO_TRANSACTION_OPENED);
         }
         claim();
         settleTransaction(owned, opened.sessionState, markTransaction(owned));
@@ -775,7 +776,7 @@ export async function POST(req: NextRequest) {
         // a statement with a trailing `-- note` stays one statement on the path below. Never with
         // bound values: they belong to one statement's placeholders. One statement is sent as the
         // splitter read it, as `/api/db/multi-query` sends it: without the comment-only fragment
-        // after it and without a script separator line (Oracle's `/`), which the engine refuses.
+        // after it and without a script separator line (a lone `/`), which the engine refuses.
         // The splitter reads the grammar the engine's record states; a record that states no SQL text states none, and
         // its text is sent as one statement.
         let statementSql: string = sql;
@@ -784,7 +785,7 @@ export async function POST(req: NextRequest) {
           const units = splitExecutionUnits(sql, grammar).filter((unit) => countCodeStatements(unit.sql, grammar) > 0);
           if (units.length > 1) {
             // Each statement runs through the provider host, and the state after them is read through it too
-            // (`answerScriptInTransaction`; docs/providers/CONTRACT.md, clause C-84).
+            // (`answerScriptInTransaction`).
             return await answerScriptInTransaction({
               target,
               units,
@@ -827,8 +828,8 @@ export async function POST(req: NextRequest) {
         recordStatement("success", { rowCount: eventRowCount(ran.body.rowCount) });
 
         // The provider ends its session when the SERVER says the statement ended the
-        // transaction: a typed COMMIT or ROLLBACK, or a statement the engine commits implicitly (MySQL
-        // DDL). Reported rather than hidden, because the caller is about to ask for a
+        // transaction: a typed COMMIT or ROLLBACK, or a statement the engine commits implicitly (DDL
+        // on an engine that commits it). Reported rather than hidden, because the caller is about to ask for a
         // ROLLBACK that would answer success and undo nothing (SANDBOX said "Changes
         // auto-rolled back" over a committed CREATE TABLE). The record goes with it.
         recordEndFound(settleTransaction(owned, ran.sessionState, ownCall.mark));
@@ -864,7 +865,7 @@ export async function POST(req: NextRequest) {
         // `inTransaction` is null while the session state is unknown, which is neither, and the next read resolves it.
         // While a call of the owner's is in flight or a stopped one still runs it is null whatever the read found: the
         // provider may report the transaction open or closed only because that call has not answered or settled. So it
-        // is when the record changed while the read ran, which is then not about it (docs/providers/CONTRACT.md, C-58).
+        // is when the record changed while the read ran, which is then not about it.
         const stateKnown = !readChanged && (owner === null || !callsRunning(owner));
         return NextResponse.json({
           inTransaction: inTransactionAnswer(stateKnown ? sessionState : "unknown"),

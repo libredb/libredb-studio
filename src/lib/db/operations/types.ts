@@ -8,9 +8,9 @@
  * Classes 2-6 deliberately have NO registrable representation, not even a
  * disabled slot: `RegistrableOperationDescriptor` structurally cannot express
  * them, and the registry refuses them at runtime for callers that bypass the
- * types. The engine's own read-only enforcement (PostgreSQL's read-only
- * transaction, SQLite's query_only) is the boundary where an engine has one;
- * Kubernetes, which has none, is bounded by Studio's request allowlist on the
+ * types. The engine's own read-only enforcement (a read-only transaction,
+ * an embedded engine's read-only pragma) is the boundary where an engine has one;
+ * a cluster API, which has none, is bounded by Studio's request allowlist on the
  * final request and RBAC. Nothing in this model trusts a parser.
  */
 

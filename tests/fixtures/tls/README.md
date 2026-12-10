@@ -1,7 +1,7 @@
-# Throwaway TLS material for the Prometheus request tests
+# Throwaway TLS material for the TLS tests
 
-Everything in this directory is test material, made for `tests/unit/db/prometheus/request.test.ts` and for nothing else.
-No key here protects anything, and no certificate here is trusted outside that test file.
+Everything in this directory is test material, made for the TLS tests of the providers, the transports and the cluster fakes that read it, and for nothing else.
+No key here protects anything, and no certificate here is trusted outside those test files.
 Never reuse any of it.
 
 | File | What it is |

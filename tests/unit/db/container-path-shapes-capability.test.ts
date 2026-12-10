@@ -2,43 +2,13 @@ import { describe, test, expect } from "bun:test";
 import * as fs from "fs";
 import * as path from "path";
 import ts from "typescript";
-import { createDatabaseProvider } from "@/lib/db/factory";
-import { censusConnection } from "../../helpers/census-connection";
-import { censusOf } from "../../helpers/engine-census";
 import { platformTimeoutMs } from "../../helpers/platform-timeout";
-import { typeIdsOfProviderFile } from "../../helpers/provider-directory-map";
-import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 /**
- * `containerPathShapes` as every shipped type-id declares it (#1147).
- *
- * The expectation is transcribed from the issue's table and never derived from the build: each legacy engine's
- * `containerPathShapes` in its census module (tests/helpers/engine-census/).
- * The eighteen providers that call `assertContainerPathShape` declare a value explicitly; the
- * six that call no kernel check and declare no container level (elasticsearch, opensearch,
- * prometheus, etcd, qdrant, influxdb3) leave it absent, which the kernel reads as `exact`: the same `[]`-only set
- * their own `container.length !== 0` checks accept. neo4j leaves it absent too: its one level is the
- * database, and `GraphBaseProvider` refuses any container but `[database]` with a check of its own,
- * which is the `exact` reading the kernel gives the absent field.
- *
- * It reads the field DIRECTLY on purpose. A census of the declaration must tell absent from
- * `exact`, and `acceptedContainerShapes()` collapses the two, which is its job and not this
- * file's. Every legacy engine has exactly one census module (tests/unit/engine-census-modules.test.ts), so a new
- * bundled engine without one fails by name rather than being an engine this census silently skips.
- *
- * Nothing here connects: `createDatabaseProvider` builds each provider from
- * `CENSUS_CONNECTION`'s unconnected configurations, which is what `POST /api/db/provider-meta`
- * does before it serialises `getCapabilities()`.
+ * `containerPathShapes`, read in one place (#1147). The census of each shipped type-id's declared value against its
+ * provider's calls of `assertContainerPathShape` read the legacy providers and their census modules, which went with
+ * the last legacy engine in M18a (#3204); a package's container path shapes are its object model declaration's.
  */
-const TYPES = [...legacyEngineIds()];
-
-describe("containerPathShapes (#1147)", () => {
-  test.each(TYPES)("%s declares the container path shapes the issue's table names", async (type) => {
-    const capabilities = (await createDatabaseProvider(censusConnection(type))).getCapabilities();
-    const declared = Object.hasOwn(capabilities, "containerPathShapes") ? capabilities.containerPathShapes : "absent";
-    expect(declared).toBe(censusOf(type).containerPathShapes);
-  });
-});
 
 // Anchored to this file rather than to `process.cwd()`, because a runner that launched this
 // file from anywhere but the repository root would otherwise read nothing.
@@ -65,65 +35,6 @@ function sourceFiles(dir: string): string[] {
   }
   return found;
 }
-
-/**
- * The type-id a provider file serves: its basename, or its directory's name when the provider is
- * split across modules (`trino/objects.ts` is trino), or, in a directory that serves two type-ids,
- * the one its declared table names (`timeseries/influxdb/influxql-objects.ts` is influxdb, InfluxDB
- * spec F1). A shared file of such a directory serves both, so it maps to the two names joined, which
- * no type-id is, and a caller there is reported as unmappable rather than credited to either.
- */
-function providerTypeId(file: string): string {
-  const mapped = typeIdsOfProviderFile(file);
-  if (mapped !== null) return mapped.join(",");
-  const base = path.basename(file, ".ts");
-  return base === "objects" || base === "index" ? path.basename(path.dirname(file)) : base;
-}
-
-/**
- * Each file whose mapped name is no type-id this census knows, paired with that name.
- *
- * A caller in a third layout (`sql/helpers.ts`, `trino/statements.ts`) maps to a name no engine
- * has, and without this the only failure is a set mismatch that names neither the file nor why.
- */
-function unknownTypeIds(files: readonly string[]): Array<[string, string]> {
-  return files
-    .map((file): [string, string] => [repoRelative(file), providerTypeId(file)])
-    .filter(([, name]) => !(TYPES as readonly string[]).includes(name));
-}
-
-describe("the declaration follows the check (#1147)", () => {
-  test("a caller in a layout the census cannot map is named with the name it mapped to", () => {
-    const providers = path.join(SRC, "lib/db/providers");
-    expect(
-      unknownTypeIds([
-        path.join(providers, "sql/trino/objects.ts"),
-        path.join(providers, "sql/mssql.ts"),
-        path.join(providers, "sql/helpers.ts"),
-        path.join(providers, "sql/trino/statements.ts"),
-        path.join(providers, "timeseries/influxdb/influxql-objects.ts"),
-        path.join(providers, "timeseries/influxdb/client.ts"),
-      ]),
-    ).toEqual([
-      ["src/lib/db/providers/sql/helpers.ts", "helpers"],
-      ["src/lib/db/providers/sql/trino/statements.ts", "statements"],
-      ["src/lib/db/providers/timeseries/influxdb/client.ts", "influxdb,influxdb3"],
-    ]);
-  });
-
-  test("the type-ids that declare a value are exactly the engines whose providers call assertContainerPathShape", () => {
-    // Read from the code on both sides: a new caller that declares nothing, or a declaration
-    // left behind by a provider that stopped calling the check, fails here.
-    const callerFiles = sourceFiles(path.join(SRC, "lib/db/providers")).filter((file) =>
-      fs.readFileSync(file, "utf8").includes("assertContainerPathShape("),
-    );
-    expect(unknownTypeIds(callerFiles)).toEqual([]);
-    const callers = callerFiles.map(providerTypeId).sort();
-    const declaring = TYPES.filter((type) => censusOf(type).containerPathShapes !== "absent").sort();
-    expect(callers.length).toBeGreaterThan(0);
-    expect(callers).toEqual(declaring);
-  });
-});
 
 /**
  * How many times this source READS the field, in any spelling.
@@ -239,11 +150,6 @@ describe("the declaration has one reader (#1147)", () => {
         // read for the copy.
         ["src/lib/db/client-capabilities.ts", 1],
         ["src/lib/db/object-kinds.ts", 1],
-        // The legacy bridge's projection (`declaredObjectModel`) copies a provider's field into the declaration's form,
-        // absent written as `exact`, the reading `acceptedContainerShapes()` gives, and decides nothing on it: one read
-        // for the copy, and the field's name in each of its two member lists, which the object model census holds equal
-        // to the SDK's schema.
-        ["src/lib/provider-host/legacy-object-model.ts", 3],
       ]);
     },
     platformTimeoutMs(40_000),

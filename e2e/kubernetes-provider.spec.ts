@@ -1,13 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
-import { forbiddenSentence } from "../src/lib/db/providers/platform/kubernetes/errors";
-import { KUBERNETES_SAMPLE_MARKERS as M } from "../tests/helpers/kubernetes-markers";
-import { type GridFact, READER_STATEMENT_FACTS, READER_STATEMENTS } from "../tests/live/kubernetes-evidence-plan";
+import { KUBERNETES_SAMPLE_MARKERS as M } from "./helpers/kubernetes-markers";
+import { type GridFact, READER_STATEMENT_FACTS, READER_STATEMENTS } from "./helpers/kubernetes-reader-statements";
 import { type KubernetesStub, STUB_TOKENS, startKubernetesStub } from "./helpers/kubernetes-stub";
 import { openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
- * The Kubernetes provider in a browser, against a stub API server that replays the v1.35.5 captures of
- * tests/fixtures/kubernetes/ over https on a loopback port (e2e/helpers/kubernetes-stub.ts): import a kubeconfig, browse
+ * The Kubernetes provider in a browser, against a stub API server that replays the package's v1.35.5 captures over
+ * https on a loopback port (e2e/helpers/kubernetes-stub.ts): import a kubeconfig, browse
  * the tree, open a YAML view, run Describe and Logs from a pod's row menu and Logs from a click on its row, run every
  * console command once, see a locked kind, and see a Secret with no value. It runs on the second server, as every spec
  * that connects does, and signs in as the admin for the reason e2e/neo4j-provider.spec.ts gives. The tokens are the
@@ -16,7 +15,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * The console runs every statement the reader's capture holds, each checked against the fact of the sample data its grid
- * must show (`READER_STATEMENT_FACTS`, the same facts the capture harness and the integration test check), inside the
+ * must show (`READER_STATEMENT_FACTS`, the same facts the package's integration test checks), inside the
  * results grid of the run and only once that grid has changed, so the editor, the history and an earlier grid never
  * answer for it.
  */
@@ -306,7 +305,9 @@ test.describe("Kubernetes against a replayed API server", () => {
     await connectAs(page, "viewer");
     await open(page, "shop", "Config");
     await expect(row(page, "Secrets").getByTestId("tree-row-unavailable")).toHaveText(
-      forbiddenSentence({ verb: "list", resource: "secrets", group: "", namespace: "shop" }),
+      // The package's 403 sentence (`forbiddenSentence` in packages/provider-kubernetes/src/errors.ts), written as the
+      // person reads it, since e2e reaches no package by path.
+      "This connection's identity may not list secrets in the namespace shop (403 Forbidden).",
       { timeout: 20_000 },
     );
   });

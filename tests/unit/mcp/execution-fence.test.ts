@@ -13,7 +13,6 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import * as queryEventBuild from "@/lib/query-events/build";
 import * as querySink from "@/lib/query-events/sink";
 import type { ManagedConnection } from "@/lib/seed";
-import type { DatabaseType } from "@/lib/types";
 import { mcpPackageLanguageRow, withMcpPackageLanguage } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
@@ -71,7 +70,8 @@ describe("MCP Execution Fence", () => {
 // A provider package's engine whose register row reviews no grammar, though its manifest states SQL text: MCP's
 // statement tools never read its statement under a grammar. A declared statement is admitted by its declared form,
 // never by the SQL fence, and a package granted `sql` is served by no MCP statement tool, since run_read_query serves
-// only an engine whose record offers execution profiles; MCP records no query event, so none keeps its statement text.
+// a package's engine only where Studio writes its pages, which it does only under a grammar a register row reviewed;
+// MCP records no query event, so none keeps its statement text.
 describe("a provider package's engine whose row reviews no grammar", () => {
   test("a package engine whose row reviews no grammar reaches neither the fence nor a query event while no arm serves it", async () => {
     installHostCore(createHostCore(), "test");
@@ -84,7 +84,7 @@ describe("a provider package's engine whose row reviews no grammar", () => {
       });
       const served = mcpStatementArm("run_read_query");
       const canonicalize = mock((input: unknown) => served.canonicalize(input));
-      const fence = mock((statement: string, type: DatabaseType) => served.fence(statement, type));
+      const fence = mock((statement: string, type: string) => served.fence(statement, type));
       const arm = { ...served, canonicalize, fence } as McpStatementArm;
       const connection = {
         id: "seed:acme",
@@ -105,8 +105,9 @@ describe("a provider package's engine whose row reviews no grammar", () => {
         context,
         signal: new AbortController().signal,
       });
-      // Refused by the served-engine gate, by name, since run_read_query serves only an engine whose record offers
-      // execution profiles: what keeps the fence and the query event unreached.
+      // Refused by the served-engine gate, by name, since run_read_query serves a package's engine only where Studio
+      // writes its pages, which it does only under a grammar a register row reviewed: what keeps the fence and the
+      // query event unreached.
       expect(result.isError).toBe(true);
       expect(result.content).toEqual([
         {

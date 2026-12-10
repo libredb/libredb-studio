@@ -9,26 +9,27 @@
 # 0 and 2.
 #
 # WHAT THIS VARIANT GIVES UP, stated here rather than discovered at runtime:
-# Oracle **Thick** mode, and only that. Thick needs Oracle Instant Client, which
-# has no musl build, so the path an operator can open on the Debian image is
-# unreachable here whatever this file ships. That left node-oracledb's five
-# platform addons (~3 MB) as binaries no process in this image could ever load -
-# the opposite of what a security-motivated variant is for - so the explicit
-# COPY of the package is gone.
-#
-# Thin mode is NOT given up, and that is measured rather than hoped for: the
-# driver is pure JavaScript in Thin mode, and Next's output file tracing pulls
-# that JavaScript (index.js, lib/, package.json - 1.3 MB, zero .node files) into
-# `.next/standalone`, which the runner unpacks. Verified in this image:
-# `oracledb.thin === true`, and an attempted `initOracleClient()` fails with the
-# driver's own NJS-045, whose text already tells the operator to use Thin mode.
-# So Oracle 12.1+ works on the -alpine tag; an 11.2 server needs the Debian tag.
-# See docs/providers/oracle.md 4.4.
+# the native addons a bundled provider package declares for glibc alone, since
+# the bundled step keeps this image's musl files; such a package serves what it
+# reaches without its addon and states the rest itself.
 #
 # Two files rather than one `ARG VARIANT`: Dependabot's docker ecosystem cannot
 # follow an ARG-interpolated FROM tag, so an interpolated base would silently
 # stop receiving CVE bumps - which is the one thing this variant exists for.
 # ==============================================================================
+
+# Every workspace package's package.json, and nothing else of the package, for
+# the deps stage's install: this stage copies packages/ and keeps the
+# package.json of each directory right under it, the root package.json's
+# workspaces glob, in a tree of its own, since a wildcard COPY flattens
+# directories; so no line here names a package. The install layer stays cached
+# while those files are the same bytes, since a COPY --from is keyed by the
+# checksum of the files it copies. Its base is the deps stage's, so one image
+# bump moves both.
+FROM oven/bun:1.4.4-alpine AS workspace-manifests
+WORKDIR /usr/src/workspace
+COPY packages ./packages
+RUN mkdir manifests && for manifest in packages/*/package.json; do mkdir -p "manifests/$(dirname "$manifest")" && cp "$manifest" "manifests/$manifest"; done
 
 # Bun for fast dependency installation, Node.js for build.
 # Bun's JIT compiler segfaults under QEMU emulation (ARM64 cross-build), so we
@@ -38,19 +39,15 @@ WORKDIR /usr/src/app
 RUN apk add --no-cache python3 make g++
 # patches/ holds the driver patches package.json's patchedDependencies names; bun install applies
 # them and refuses to run without them (docs/TOOLCHAIN.md, "Patched dependencies").
-# bunfig.toml carries the hoisted linker, and each workspace package's package.json gets its own
-# COPY line before the install; without either the install still exits 0, in another layout or
-# without the package (packages/README.md, "Docker").
+# bunfig.toml carries the hoisted linker, and every workspace package's package.json comes from the
+# workspace-manifests stage before the install; without either the install still exits 0, in another
+# layout or without the package (packages/README.md, "Docker").
 # The provider loader is a file: dependency, copied whole: without its directory the frozen install fails, and with only
 # its package.json the install exits 0 with no code (docs/TOOLCHAIN.md, "The provider loader").
 COPY src/lib/provider-loader/ ./src/lib/provider-loader/
 COPY package.json bun.lock bunfig.toml ./
 COPY patches ./patches
-COPY packages/grant-register/package.json ./packages/grant-register/
-COPY packages/provider-sdk/package.json ./packages/provider-sdk/
-COPY packages/provider-kafka/package.json ./packages/provider-kafka/
-COPY packages/provider-mqtt/package.json ./packages/provider-mqtt/
-COPY packages/provider-sparkplug/package.json ./packages/provider-sparkplug/
+COPY --from=workspace-manifests /usr/src/workspace/manifests/packages ./packages
 RUN bun install --frozen-lockfile
 
 # Studio's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers
@@ -60,11 +57,18 @@ RUN bun install --frozen-lockfile
 # its own built on deps, and the builder below stays Node only. It writes into
 # an existing empty directory outside the source tree, as the step requires
 # (scripts/bundled-providers.ts); the runner copies that directory to
-# /app/providers. A packed package is JavaScript with no native addon (the pack
-# step refuses one), so the result does not depend on the build platform.
+# /app/providers. A packed package is JavaScript, but for the native files its
+# manifest declares under runtime.native, an addon per platform and the shared
+# libraries an addon links from beside it: the step keeps only the musl files
+# for the build arch (--native-target) and requires every one the manifests
+# declare for that target, so the directory is this image's platform's and holds
+# each native file it ships.
 FROM deps AS bundled-providers
 COPY . .
-RUN mkdir /usr/src/bundled-providers && bun scripts/bundled-providers.ts --out /usr/src/bundled-providers
+RUN set -eux; \
+    ARCH="$(bun -e 'console.log(process.arch)')"; \
+    mkdir /usr/src/bundled-providers; \
+    bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-${ARCH}-musl"
 
 # Build with Node.js to avoid Bun/QEMU segfaults on ARM64.
 #
@@ -76,15 +80,13 @@ RUN mkdir /usr/src/bundled-providers && bun scripts/bundled-providers.ts --out /
 # process.platform/arch and detects musl via process.report), so neither the ABI
 # nor the libc of the installing stage constrains the stage that requires it.
 #
-# @duckdb/node-api is NOT forgiving and the reasoning above does not transfer.
-# Its binaries live in separate per-libc, per-platform packages
-# (@duckdb/node-bindings-<platform>-<arch>[-musl]) and NEITHER declares a libc
-# field, so bun installs BOTH the glibc and the musl package whatever the stage
-# runs on - which is why the published Debian image carries 144 MB of bindings
-# to use 70 MB of them. The choice is made at RUNTIME by @duckdb/node-bindings
-# through detect-libc. Keeping every stage on musl is what makes the prune below
-# safe: the package this image keeps is the package this image loads.
-FROM node:26.13.1-alpine3.23 AS builder
+# sharp is NOT forgiving: its libvips packages declare no libc field, so bun
+# installs BOTH the glibc and the musl one whatever the stage runs on. Keeping
+# every stage on musl is what makes the prune below safe: the package this image
+# keeps is the package this image loads. A provider package's native files no
+# longer take part: they ship inside the package, whose musl files the
+# bundled-providers stage keeps by its manifest.
+FROM node:26.14.0-alpine3.23 AS builder
 WORKDIR /usr/src/app
 # bash for scripts/lib/prune-standalone-payload.sh below: it is the deny-list the
 # release artifacts share, and it is a bash script (arrays), not a POSIX one.
@@ -120,10 +122,10 @@ RUN node scripts/build-lock-module.mjs
 # The second half is `prune-standalone-payload.sh`, invoked rather than
 # reimplemented: it is the deny-list the release tarballs, .deb/.rpm, snap and
 # the npx cache already share (issue #124), so a new root file leaves every
-# artifact family through one edit. Next's output file tracing walks the
-# repository root, so without it `.next/standalone` carries `src/`, `scripts/`,
-# the lockfile, the tooling configs and this file, and the runner unpacks all of
-# it onto /app. Shipping application source in a production image is a security
+# artifact family through one edit. Next's output file tracing copies in the
+# project files whose path matches a file read of the server, so without it
+# `.next/standalone` carries `src/`, `packages/`, `bin/` and other entries the
+# prune names, and the runner unpacks all of it onto /app. Shipping application source in a production image is a security
 # property before it is a size one.
 #
 # TWO TREES, and the second one is the one that is easy to miss. `next build`
@@ -132,27 +134,24 @@ RUN node scripts/build-lock-module.mjs
 # same directory the explicit COPYs below land in. A prune of the top-level
 # `node_modules` alone therefore removes nothing from the image: the traced copy
 # is written first and whatever the pruned copy no longer contains simply
-# survives. Measured on the first build of this file: a glibc `duckdb.node`, a
-# glibc `libvips-cpp.so` and three unusable better-sqlite3 prebuilds reached the
-# musl image that way, ~24 MB of binaries that could never be loaded.
+# survives. Measured on the first build of this file: a driver's glibc addon
+# (that driver has since moved into its provider package), a glibc
+# `libvips-cpp.so` and three unusable better-sqlite3 prebuilds reached the musl
+# image that way, ~24 MB of binaries that could never be loaded.
 #
 # WHY IT HAS TO BE HERE rather than in the runner: a `rm` after a COPY deletes
 # the files in a later layer while leaving every byte of them in the layer the
 # COPY created, so the image would keep its size and gain a layer.
 #
-# GLOBS, NEVER A LITERAL PACKAGE NAME. The deps stage installs the bindings
-# package for the BUILD arch, so `node-bindings-linux-x64` is only half the truth
-# and naming it would break the ARM64 leg - the same trap the arch-agnostic COPY
-# of the whole @duckdb scope avoids below
-# (tests/unit/packaging-duckdb-native.test.ts asserts that literal is absent).
+# GLOBS, NEVER A LITERAL PACKAGE NAME. The deps stage installs the native
+# packages for the BUILD arch, so a linux-x64 package name is only half the truth
+# and naming it would break the ARM64 leg
+# (tests/unit/packaging-image-variants.test.ts asserts no per-arch package is
+# named).
 #
 # WHAT EACH PATTERN REMOVES, and why the survivor is the right one:
-#   @duckdb    - neither bindings package declares a libc field, so bun installs
-#                the glibc AND the musl one whatever the stage runs on. Only the
-#                musl one is loadable here; @duckdb/node-bindings picks it at
-#                runtime through detect-libc.
-#   @img       - sharp (Next's image optimizer) ships the same way, and libvips
-#                is the single biggest dead file: ~17 MB of glibc .so. The
+#   @img       - sharp (Next's image optimizer) declares no libc field, and
+#                libvips is the single biggest dead file: ~17 MB of glibc .so. The
 #                pattern `*-linux-*` does NOT match `*-linuxmusl-*`, because
 #                "linux-" is not a prefix of "linuxmusl-".
 #   deps/src   - better-sqlite3 13 is N-API and loads a prebuild, so the SQLite
@@ -166,11 +165,6 @@ RUN node scripts/build-lock-module.mjs
 #                keyed on $(node -p process.arch) rather than on the libc alone:
 #                each leg of the manifest is built for its own arch, so keeping
 #                the other one is 2.3 MB no process in THIS image can open.
-#   db2-node   - one package with all eight prebuilt addons at its root (#786),
-#                traced into .next/standalone by its static require literals and
-#                copied by no explicit COPY, so only that tree is pruned, to the
-#                musl addon for $ARCH. The x64 one NEEDS libgcc_s.so.1, which the
-#                load probe proves this base provides; builder and runner share it.
 #
 # The asserts are the point of the step, not decoration: an over-eager glob that
 # deleted the payload the image actually loads would otherwise surface as a
@@ -178,21 +172,15 @@ RUN node scripts/build-lock-module.mjs
 RUN set -eux; \
     ARCH="$(node -p 'process.arch')"; \
     for root in node_modules .next/standalone/node_modules; do \
-      [ -d "$root/@duckdb" ] && find "$root/@duckdb" -maxdepth 1 -type d -name 'node-bindings-*' ! -name '*-musl' -exec rm -rf {} + ; \
       [ -d "$root/@img" ] && find "$root/@img" -maxdepth 1 -type d -name '*-linux-*' -exec rm -rf {} + ; \
       [ -d "$root/better-sqlite3/prebuilds" ] && find "$root/better-sqlite3/prebuilds" -maxdepth 1 -type f -name '*.node' ! -name "linuxmusl-${ARCH}.node" -delete ; \
       rm -rf "$root/better-sqlite3/deps" "$root/better-sqlite3/src" "$root/better-sqlite3/binding.gyp"; \
       true; \
     done; \
-    find .next/standalone/node_modules/db2-node -maxdepth 1 -type f -name 'db2-node.*.node' ! -name "db2-node.linux-${ARCH}-musl.node" -delete; \
     rm -rf public/screenshots .next/standalone/public/screenshots; \
     bash scripts/lib/prune-standalone-payload.sh .next/standalone; \
-    test -f "node_modules/@duckdb/node-bindings-linux-${ARCH}-musl/libduckdb.so"; \
     test -d "node_modules/@img/sharp-libvips-linuxmusl-${ARCH}"; \
     test -f "node_modules/better-sqlite3/prebuilds/linuxmusl-${ARCH}.node"; \
-    test -f ".next/standalone/node_modules/db2-node/db2-node.linux-${ARCH}-musl.node"; \
-    test "$(find .next/standalone/node_modules/db2-node -name '*.node' | wc -l)" -eq 1; \
-    node -e "require('/usr/src/app/.next/standalone/node_modules/db2-node')"; \
     test -f .next/standalone/server.js; \
     test ! -e .next/standalone/src; \
     test ! -e .next/standalone/packages; \
@@ -203,7 +191,7 @@ RUN set -eux; \
 # Production image.
 # alpine3.23: musl must match the stage where the native payload was selected
 # (see builder).
-FROM node:26.13.1-alpine3.23 AS runner
+FROM node:26.14.0-alpine3.23 AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
@@ -280,47 +268,29 @@ COPY --chown=nextjs:nodejs --from=builder /usr/src/app/.next/static ./.next/stat
 # Keep in sync with scripts/build-standalone-payload.sh.
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/node_modules/better-sqlite3 ./node_modules/better-sqlite3
 
-# Copy the embedded LibreDB database package. The libredb provider lazy-imports
-# it (await import('@libredb/libredb')) so it stays out of client bundles, but
-# that also means Next.js output-file-tracing does not include it in the
-# standalone server bundle — copy it explicitly so the provider works at runtime.
-COPY --chown=nextjs:nodejs --from=builder /usr/src/app/node_modules/@libredb/libredb ./node_modules/@libredb/libredb
-
-# Copy the DuckDB driver. Same tracing blind spot as @libredb/libredb (the
-# provider lazy-imports it), but a different shape: the driver is FOUR packages,
-# not one. @duckdb/node-api -> @duckdb/node-bindings -> a per-platform
-# @duckdb/node-bindings-<platform>-<arch> holding duckdb.node next to the
-# ~70 MB libduckdb.so it links against (NEEDED libduckdb.so, RUNPATH $ORIGIN,
-# so the two must stay in the same directory). Copying the whole @duckdb scope
-# in one line is also what keeps the ARM64 cross-build working: the deps stage
-# installs only the optional package matching the build arch, so naming a
-# platform package here would break that leg. detect-libc is what
-# @duckdb/node-bindings requires to choose between a glibc and a musl package;
-# it is required inside a try/catch that silently falls back to glibc, so its
-# absence would never announce itself - ship it rather than rely on tracing.
-# On THIS variant the fallback would be a loud failure rather than a silent one,
-# since the builder stage pruned the glibc package away; detect-libc is shipped
-# for the same reason either way.
-# Keep in sync with scripts/build-standalone-payload.sh.
-COPY --chown=nextjs:nodejs --from=builder /usr/src/app/node_modules/@duckdb ./node_modules/@duckdb
-COPY --chown=nextjs:nodejs --from=builder /usr/src/app/node_modules/detect-libc ./node_modules/detect-libc
-
-# Notices for the Rust crates compiled into db2-node's addons, which its npm
-# tarball does not carry (keep scripts/build-standalone-payload.sh in sync).
+# The notices of code a provider package's native addon links, which the
+# addon's npm tarball does not carry (keep scripts/build-standalone-payload.sh
+# in sync).
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.txt
+# LICENSE and README.md, the MIT notice that travels with every copy, used to
+# arrive inside .next/standalone through file tracing and no longer do, so they
+# are copied by name (keep scripts/build-standalone-payload.sh in sync).
+COPY --chown=nextjs:nodejs --from=builder /usr/src/app/LICENSE /usr/src/app/README.md ./
 
-# The built-in samples' committed assets (src/lib/seed/samples.ts). Output file
-# tracing never sees them, so they are copied explicitly (keep
-# scripts/build-standalone-payload.sh in sync), and SEED_ASSETS_DIR names them
-# for the server, so finding them does not depend on the working directory.
-COPY --chown=nextjs:nodejs --from=builder /usr/src/app/seed-assets ./seed-assets
-ENV SEED_ASSETS_DIR=/app/seed-assets
 # Studio's bundled providers directory, packed and locked in the bundled-providers
 # stage above; LIBREDB_BUNDLED_PROVIDERS_DIR names it for the server, and the Helm
 # chart and the OpenShift operator inherit this ENV (docs/DISTRIBUTION.md,
 # "Bundled providers directory").
 COPY --chown=nextjs:nodejs --from=bundled-providers /usr/src/bundled-providers ./providers
 ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers
+
+# Every addon the bundled-providers stage kept for this platform loads under
+# this runtime, with the libraries it links from beside it: the load probe
+# (scripts/lib/probe-native-addons.mjs) reads the packages' manifests and loads
+# each one, so an addon that needs a library this runtime lacks fails the build
+# by name. The probe is bind mounted from the builder for this step alone, so
+# the image gains no file.
+RUN --mount=type=bind,from=builder,source=/usr/src/app/scripts/lib/probe-native-addons.mjs,target=/tmp/probe-native-addons.mjs node /tmp/probe-native-addons.mjs /app/providers
 
 # Group 0 with the owner's bits on the two paths the app writes at run time, so
 # an arbitrary UID whose only group is 0 can write them, which is how

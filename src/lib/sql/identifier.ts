@@ -1,5 +1,4 @@
 import { sqlWritingFor } from "@/lib/db/sql-writing";
-import type { DatabaseType } from "@/lib/types";
 
 /**
  * Quote an identifier for a dialect, escaping the closing quote character.
@@ -11,18 +10,16 @@ import type { DatabaseType } from "@/lib/types";
  * how every one of these dialects spells a literal quote inside an identifier.
  *
  * Quoting also decides CASE semantics: an unquoted name is folded by the engine
- * (upper on Oracle, lower on PostgreSQL) while a quoted one is exact. Only quote a
+ * (upper on some engines, lower on others) while a quoted one is exact. Only quote a
  * name you have exactly as the engine reports it — a result field name is such a
  * name; a table name guessed from a tab title is not.
  *
- * Which quote character a dialect uses, and how it escapes it, is declared in the engine's
- * declaration and measured in its provider document; `SQL_WRITING` in
- * `src/lib/db/sql-writing/index.ts` is the total record of the rows composed from those
- * declarations. An undefined
- * dialect gets the SQL standard double quote: a generator with no connection to name one
- * can claim only the standard.
+ * Which quote character an engine uses, and how it escapes it, is stated in the SQL writing
+ * its catalog entry serves, read with `sqlWritingOf`. Here an undefined dialect gets the SQL
+ * standard double quote, since a generator with no connection to name one can claim only the
+ * standard, and a defined one is refused by name (`sqlWritingFor`).
  */
-export function quoteIdentifier(name: string, dialect: DatabaseType | undefined): string {
+export function quoteIdentifier(name: string, dialect: string | undefined): string {
   return sqlWritingFor(dialect).quoteIdentifier(name);
 }
 

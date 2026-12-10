@@ -11,14 +11,17 @@
  * (src/workspace/library-catalog.ts): Studio's pages read the server's catalog.
  *
  * And no client module composes a statement language declared as data (issue #2678): none reaches a language's agent,
- * MCP or request-form data, that is the statement language data (src/lib/db/engine-catalog/
- * statement-language.generated.ts) or a composer of a declared language's facets or registries (src/lib/agent/
+ * MCP or request-form data, that is a composer of a declared language's facets or registries (src/lib/agent/
  * languages/declared-client.ts, declared-registry.ts, declared-server.ts, declared-mcp.ts, and
  * packages/provider-sdk/src/manifest/declared-request-form.ts), but
  * through the crossings `PENDING_LANGUAGE_CROSSINGS` lists, each with the change that removes it; the list is closed and
  * only shrinks, as the grant crossings' is. A declared language's words reach the browser composed by the server in
  * its engine's catalog entry. The statement language row module (src/lib/db/statement-language-row.ts) is allowed: it
  * compiles a confirmation part the catalog entry serves, and holds no language's agent, MCP or request-form data.
+ *
+ * And no client module reaches the server's plan seam (src/lib/plan/server-plan.ts) or Studio's row drawing
+ * (src/lib/plan/row-drawing.ts): the server builds a plan statement, declines one with its sentence and draws the plan,
+ * and the browser draws the plan it is handed.
  *
  * And every component the package's components entry (src/exports/components.ts) exports that reaches the page's
  * engine catalog (src/hooks/use-client-catalog.ts) is exported from src/workspace/library-components.tsx, the one
@@ -62,6 +65,18 @@ const ENGINE_CATALOG_HOOK = "src/hooks/use-client-catalog.ts";
 const COMPONENTS_ENTRY = "src/exports/components.ts";
 /** The one module that wraps each published component that reads the engine catalog in the library's catalog. */
 const LIBRARY_COMPONENTS = "src/workspace/library-components.tsx";
+/** The provider SDK's package directory: the one workspace package named provider- that a browser module may reach. */
+const SDK = "packages/provider-sdk/";
+/** Studio's one Monaco binding of a completion table an engine states as data. */
+const DECLARED_COMPLETIONS = "src/lib/editor/declared-completions.ts";
+/** The editor's pre-screen before it asks for a built plan: whether a text leads with SELECT or WITH. */
+const SELECT_PREFIX_SCREEN = "src/lib/sql/select-prefix.ts";
+/** The server's plan seam, which asks an engine's declared plan functions to build, decline and draw a plan. */
+const SERVER_PLAN_SEAM = "src/lib/plan/server-plan.ts";
+/** Studio's row drawing, what the server's plan seam draws for an engine whose package names no renderer. */
+const ROW_DRAWING = "src/lib/plan/row-drawing.ts";
+/** Studio's one entry into a provider package's function table, which calls package code on the server. */
+const PACKAGE_FUNCTIONS = "src/lib/provider-host/package-functions.ts";
 
 /** A client module that still imports the grant reader: why, which change removes it, and what alone imports it. */
 interface PendingCrossing {
@@ -71,18 +86,14 @@ interface PendingCrossing {
   readonly onlyImporter?: string;
 }
 
-/** The closed list of client modules that import the grant reader, each with the change that removes it. */
-const PENDING_GRANT_CROSSINGS: Readonly<Record<string, PendingCrossing>> = {
-  "src/lib/provider-host/legacy-adapter/records.ts": {
-    reason: "the published library's catalog is composed from the legacy records when its bundle loads",
-    removedBy: "M6, which composes the library's catalog when the library is built",
-    onlyImporter: LIBRARY_CATALOG,
-  },
-};
+/**
+ * The closed list of client modules that import the grant reader, each with the change that removes it: empty since the
+ * legacy records, the last, were deleted.
+ */
+const PENDING_GRANT_CROSSINGS: Readonly<Record<string, PendingCrossing>> = {};
 
 /** A language's agent, MCP or request-form data, and the composers of a declared language's facets from it. */
 const LANGUAGE_DATA_MODULES: readonly string[] = [
-  "src/lib/db/engine-catalog/statement-language.generated.ts",
   "src/lib/agent/languages/declared-client.ts",
   "src/lib/agent/languages/declared-registry.ts",
   "src/lib/agent/languages/declared-server.ts",
@@ -90,15 +101,11 @@ const LANGUAGE_DATA_MODULES: readonly string[] = [
   "packages/provider-sdk/src/manifest/declared-request-form.ts",
 ];
 
-/** The closed list of client modules that import a module of `LANGUAGE_DATA_MODULES`, each with the change removing it. */
-const PENDING_LANGUAGE_CROSSINGS: Readonly<Record<string, PendingCrossing>> = {
-  "src/lib/provider-host/legacy-adapter/records.ts": {
-    reason: "the published library's catalog is composed from the legacy records, which compile each row from the data",
-    removedBy:
-      "M6, which composes the library's catalog when the library is built, or item 9, which deletes the data module",
-    onlyImporter: LIBRARY_CATALOG,
-  },
-};
+/**
+ * The closed list of client modules that import a module of `LANGUAGE_DATA_MODULES`, each with the change removing it:
+ * empty since the legacy records, the last, were deleted.
+ */
+const PENDING_LANGUAGE_CROSSINGS: Readonly<Record<string, PendingCrossing>> = {};
 
 /** A source tree as the walk reads it: each repository-relative path, with forward slashes, and its text. */
 type Tree = ReadonlyMap<string, string>;
@@ -371,7 +378,7 @@ describe("the browser's import graph", () => {
     const entries = clientEntries(tree);
     expect(entries.length).toBeGreaterThan(100);
     const reached = walk(tree, workspace, entries);
-    expect(reached.parent.has("packages/grant-register/src/index.ts")).toBe(true);
+    expect([...reached.parent.keys()].some((file) => file.startsWith("packages/provider-sdk/"))).toBe(true);
     expect(importersOf(reached, (file) => file === GRANT_READER)).toEqual(Object.keys(PENDING_GRANT_CROSSINGS).sort());
   }, 60_000);
 
@@ -386,11 +393,8 @@ describe("the browser's import graph", () => {
     const workspace = repositoryWorkspace();
     const entries = clientEntries(tree);
     expect(languageCrossings(tree, workspace, entries, LANGUAGE_DATA_MODULES, PENDING_LANGUAGE_CROSSINGS)).toEqual([]);
-    // Vacuity: every target is a tracked module, and the walk reaches the listed crossing and through it the data.
+    // Vacuity: every target is a tracked module.
     for (const target of LANGUAGE_DATA_MODULES) expect([target, tree.has(target)]).toEqual([target, true]);
-    const reached = walk(tree, workspace, entries);
-    for (const listed of Object.keys(PENDING_LANGUAGE_CROSSINGS)) expect(reached.parent.has(listed)).toBe(true);
-    expect(reached.parent.has("src/lib/db/engine-catalog/statement-language.generated.ts")).toBe(true);
     // With the library's entries set apart, the app's pages reach none of the targets: they compose no declared
     // language. The statement language row module is allowed, and the app reaches it.
     const app = walk(
@@ -400,6 +404,52 @@ describe("the browser's import graph", () => {
     );
     expect(LANGUAGE_DATA_MODULES.filter((target) => app.parent.has(target))).toEqual([]);
     expect(app.parent.has("src/lib/db/statement-language-row.ts")).toBe(true);
+  }, 60_000);
+
+  test("no client module imports a provider package", () => {
+    const tree = repositoryTree();
+    const workspace = repositoryWorkspace();
+    const reached = walk(tree, workspace, clientEntries(tree));
+    const isProviderPackage = (file: string) => file.startsWith("packages/provider-") && !file.startsWith(SDK);
+    expect(
+      importersOf(reached, isProviderPackage).map((importer) => `${importer}, reached by ${pathTo(reached, importer)}`),
+    ).toEqual([]);
+    // The binding of a completion table stated as data is reached, and reaches only the SDK's entries.
+    expect(reached.parent.has(DECLARED_COMPLETIONS)).toBe(true);
+    expect(
+      [...(reached.edges.get(DECLARED_COMPLETIONS) ?? [])].filter(
+        (file) => !file.startsWith("src/") && !file.startsWith(SDK),
+      ),
+    ).toEqual([]);
+    expect(reached.edges.get(DECLARED_COMPLETIONS)?.has(`${SDK}src/completion/index.ts`)).toBe(true);
+  }, 60_000);
+
+  // The server builds a plan statement, declines one with its sentence and draws the plan from the rows, so the browser
+  // asks and draws what it is handed: no client module carries a format's builder or reader, nor Studio's row drawing.
+  test("no client module reaches the server's plan seam or Studio's row drawing", () => {
+    const tree = repositoryTree();
+    const reached = walk(tree, repositoryWorkspace(), clientEntries(tree));
+    const isPlanReader = (file: string) => file === SERVER_PLAN_SEAM || file === ROW_DRAWING;
+    expect(
+      importersOf(reached, isPlanReader).map((importer) => `${importer}, reached by ${pathTo(reached, importer)}`),
+    ).toEqual([]);
+    // Vacuity: the seam and the row drawing are tracked, and the editor reaches its pre-screen.
+    for (const file of [SERVER_PLAN_SEAM, ROW_DRAWING]) expect([file, tree.has(file)]).toEqual([file, true]);
+    expect(reached.parent.has(SELECT_PREFIX_SCREEN)).toBe(true);
+  }, 60_000);
+
+  // A package's function runs on Studio's server only: a plan's statement function, its renderer and its summary are
+  // called there, and the browser receives the statement's outcome and the drawn plan.
+  test("no client module reaches Studio's entry into a package's function table", () => {
+    const tree = repositoryTree();
+    const reached = walk(tree, repositoryWorkspace(), clientEntries(tree));
+    expect(
+      importersOf(reached, (file) => file === PACKAGE_FUNCTIONS).map(
+        (importer) => `${importer}, reached by ${pathTo(reached, importer)}`,
+      ),
+    ).toEqual([]);
+    // Vacuity: the entry is a tracked module.
+    expect(tree.has(PACKAGE_FUNCTIONS)).toBe(true);
   }, 60_000);
 
   test("every component the components entry exports that reads the engine catalog serves the library's catalog", () => {

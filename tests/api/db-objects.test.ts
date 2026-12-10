@@ -4,9 +4,6 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { createMockRequest, parseResponseJSON } from "../helpers/mock-next";
 import { createMockProvider } from "../helpers/mock-provider";
-import { rabbitmqConnection } from "../helpers/rabbitmq-connection";
-import { answerBroker, createManagementStub, manualDeadlines, segment } from "../helpers/rabbitmq-management-stub";
-import { RabbitMQProvider } from "@/lib/db/providers/stream/rabbitmq/index";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import {
   INVENTORY_LIMIT,
@@ -14,7 +11,7 @@ import {
   ObjectRouteError,
   handleObjectRequest,
   readObjectRouteBody,
-  type ObjectRequestContext,
+  type TreeRequestContext,
 } from "@/lib/api/object-route";
 import { SOURCE_CHARACTER_LIMIT, SOURCE_PART_LIMIT, sourceBoundTruncationReason } from "@libredb/provider-sdk/calls";
 import { isSourcePartStatement } from "@/lib/db/object-kinds";
@@ -41,32 +38,148 @@ import type {
   ObjectSourcePart,
   ProviderCapabilities,
 } from "@/lib/db/types";
-import {
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  TimeoutError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-} from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
+import { ConnectionError, PoolExhaustedError, TimeoutError } from "@/lib/db/errors";
 import type { CallContext } from "@libredb/provider-sdk/calls";
 import { EXECUTE_SLACK_MS } from "@/lib/api/editor-query";
 import { waitedSeconds } from "@/lib/db/errors";
-import { DEFAULT_QUERY_TIMEOUT } from "@/lib/db/types";
+import { DEFAULT_QUERY_TIMEOUT, keyScanShape } from "@/lib/db/types";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { editorExecutionContext } from "@/lib/api/execution-context";
 import type { UserPayload } from "@/lib/auth";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import { providerSourceTarget, type SessionTarget, type TreeTarget } from "@/lib/api/session-target";
+import type { SessionTarget, TreeTarget } from "@/lib/api/session-target";
 import type { ObjectsSession } from "@/lib/provider-host/core/objects";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
-import { ALLOWS_PRIVATE_HOSTS } from "../helpers/egress-decisions";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { parseGrantRegister } from "@libredb/grant-register";
+import type { EditAnswer, EditRequest, ProviderImpl } from "@libredb/provider-sdk/calls";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "../helpers/package-catalog";
+import { declaredObjectKind } from "../helpers/declared-object-model";
+import { MockProviderSlot } from "../helpers/mock-provider-session";
+
+/*
+ * The engine the cases name, `postgres`, is a planted provider package engine of that id whose object model is the one
+ * the case's provider double states (`activeProvider`'s container levels, path shapes and kinds), planted before each
+ * request resolves (`installModelOf`), and whose session is the double the factory's open answers, opened through the
+ * real host core (`MockProviderSlot`). The cases read a legacy double through the legacy bridge before LibreDB, the
+ * last legacy engine, moved into its provider package (#3182); a case whose subject was the bridge's own mechanics
+ * left with it, with a sentence naming backlog PP398.
+ */
+const slot = new MockProviderSlot(createMockProvider());
+
+/** The declaration key of the catalog installed last, so a request of the same model installs nothing. */
+let installedModel: string | undefined;
+
+/** A kind of the planted model: `spec`'s members, a relation having columns unless `spec` says otherwise. */
+const plantedKind = (spec: ObjectKindSpec) => declaredObjectKind({ hasColumns: spec.role === "relation", ...spec });
+
+/** The text every part holds now, as the planted object edit reads it (`plantedEdit`). */
+const CURRENT_PART_TEXT = "SELECT 1";
+
+/**
+ * The planted engine's object edit, which the double states none of (`mockProviderImpl` serves no `objects.edit`): a
+ * plan replaces the part with the reader's text, read over `CURRENT_PART_TEXT`, its revision compared and with no
+ * consequence; the part's current text is `CURRENT_PART_TEXT`; an apply answers applied.
+ */
+const plantedEdit = async (_handle: unknown, request: EditRequest): Promise<EditAnswer> => {
+  const revision = {
+    check: "compared",
+    token: `rev-${randomUUID()}`,
+    basis: "the part's digest",
+    scope: "server",
+  } as const;
+  if (request.action === "current") return { current: { text: CURRENT_PART_TEXT, language: "sql" } };
+  if (request.action === "apply") return { outcome: "applied", revision };
+  return {
+    built: true,
+    strategy: "replace-in-place-command",
+    unit: {
+      medium: "command",
+      name: "REPLACE",
+      arguments: [...request.path],
+      payload: {
+        text: request.text,
+        language: "sql",
+        segments: [{ from: "user", start: 0, end: request.text.length }],
+      },
+      payloadLabel: "definition",
+    },
+    session: [],
+    revision,
+    consequences: [],
+    preimage: { text: CURRENT_PART_TEXT, language: "sql" },
+  };
+};
+
+/**
+ * Installs the catalog that plants `postgres` with the object model `provider` states (its container levels, path
+ * shapes, kinds, whether its containers name the kinds they hold, and its key scan, in the declared shape with
+ * `keyScanShape`'s defaults), its object tree offered, its source read offered where the double states one or a kind
+ * holds source, and its object edit offered (`plantedEdit`) where a kind accepts source edits, as the legacy bridge
+ * stated the edit from the same model, served by the slot's implementation; the engine's register row grants a caller
+ * whose file access is denied its connections and the package its own words through core's scrub, as the legacy record
+ * that stood in here held them.
+ */
+function installModelOf(provider: DatabaseProvider): void {
+  const capabilities = provider.getCapabilities();
+  const model = {
+    containerLevels: capabilities.containerLevels ?? [],
+    containerPathShapes: capabilities.containerPathShapes ?? "exact",
+    objectKinds: capabilities.objectKinds ?? [],
+    containersNameKinds: capabilities.containersNameKinds === true,
+    keyScan: capabilities.keyScan,
+    // A kind that holds source needs the source read offered; the double answers it, or fails naming itself.
+    source: provider.readObjectSource !== undefined || (capabilities.objectKinds ?? []).some((kind) => kind.hasSource),
+    edit: (capabilities.objectKinds ?? []).some((kind) => kind.acceptsSourceEdits === true),
+  };
+  const key = JSON.stringify(model);
+  if (key === installedModel) return;
+  const manifest = admittedManifest(
+    "postgres",
+    (engine: EditableEngine) => {
+      (engine as Record<string, unknown>).objects = {
+        containerLevels: model.containerLevels.map(({ id, label, labelPlural }) => ({ id, label, labelPlural })),
+        containerPathShapes: model.containerPathShapes,
+        containerNameSpelling: null,
+        objectKinds: model.objectKinds.map(plantedKind),
+        containersNameKinds: model.containersNameKinds,
+        tablesAreDerivedGroupings: false,
+        agentWalkScope: null,
+        schemaDiffScope: null,
+        ...(model.keyScan === undefined
+          ? {}
+          : {
+              keyScan: {
+                defaultCount: model.keyScan.defaultCount,
+                maxCount: model.keyScan.maxCount,
+                ...keyScanShape(model.keyScan),
+                count: "hint",
+              },
+            }),
+      };
+    },
+    [],
+    (raw) => {
+      const objects = (raw.calls as Record<string, Record<string, unknown>>).objects as Record<string, unknown>;
+      objects.tree = "offered";
+      objects.source = model.source ? "offered" : "not-offered";
+      objects.keyScan = model.keyScan === undefined ? "not-offered" : "offered";
+      objects.edit = model.edit ? "offered" : "not-offered";
+    },
+  );
+  const impl = model.edit ? { ...slot.impl, objects: { ...slot.impl.objects, edit: plantedEdit } } : slot.impl;
+  const pkg = admittedFor("acme-objects", manifest, { impl: impl as ProviderImpl<unknown> });
+  const row = packageRow(pkg, "postgres", {
+    deniedFileAccessRefusal: null,
+    readsFileAccessPosture: false,
+    opensLocalFile: false,
+    ownWords: "scrubbed",
+  });
+  forgetServerCatalog();
+  installServerCatalog(composeServerCatalog([pkg], [], parseGrantRegister([row], [])));
+  installedModel = key;
+}
+afterAll(forgetServerCatalog);
 
 // NOTE: the mocks below are inline rather than in a shared helper, and the request is built by
 // `createMockRequest` with the session supplied by a mocked `@/lib/auth`. That is the ONE pattern
@@ -77,7 +190,7 @@ import { ALLOWS_PRIVATE_HOSTS } from "../helpers/egress-decisions";
 
 let activeProvider: DatabaseProvider = createMockProvider();
 const mockGetOrCreateProvider = mock(async () => activeProvider);
-/** The tree routes' resolution (docs/providers/CONTRACT.md, clause C-66): the file's provider unless a test says otherwise. */
+/** The tree routes' resolution: the file's provider unless a test says otherwise. */
 const answerActiveProvider = async () => activeProvider;
 const mockGetOrCreateMetadataProvider = mock(answerActiveProvider);
 
@@ -118,6 +231,7 @@ const mockResolveConnection = mock(async (body: Record<string, unknown>): Promis
  */
 const mockResolveServedConnection = mock(async (body: Record<string, unknown>) => {
   const connection = (await mockResolveConnection(body)) as { type?: unknown };
+  if (connection.type === "postgres") installModelOf(activeProvider);
   return { connection, engine: servedEngineRecord(connection.type) };
 });
 
@@ -135,52 +249,29 @@ mock.module("@/lib/seed/resolve-connection", () => ({
  * namespace.
  */
 const realFactory = { ...(await import("@/lib/db/factory")) };
+/** A session of `engine` over `provider`, opened for `connection` through the real factory's one open function. */
+async function sessionOver(provider: DatabaseProvider, connection: unknown, engine: unknown) {
+  const { packageEntryOf } = await import("../helpers/mock-provider-session");
+  return packageEntryOf(slot, provider, connection as never, engine as never);
+}
 mock.module("@/lib/db/factory", () => ({
   ...realFactory,
-  getOrCreateMetadataSession: async (connection: unknown, engine: unknown, execution: unknown) => ({
-    opened: {
-      form: "provider",
-      provider: await (mockGetOrCreateMetadataProvider as (...args: unknown[]) => Promise<DatabaseProvider>)(
+  getOrCreateMetadataSession: async (connection: unknown, engine: unknown, execution: unknown) =>
+    sessionOver(
+      await (mockGetOrCreateMetadataProvider as (...args: unknown[]) => Promise<DatabaseProvider>)(
         connection,
         {},
         execution,
       ),
-    },
-    engine,
-  }),
-  getOrCreateEditorSession: async (connection: unknown, engine: unknown, execution: unknown) => ({
-    opened: {
-      form: "provider",
-      provider: await (mockGetOrCreateProvider as (...args: unknown[]) => Promise<DatabaseProvider>)(
-        connection,
-        {},
-        execution,
-      ),
-    },
-    engine,
-  }),
-}));
-
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: mockGetOrCreateProvider,
-  createDatabaseProvider: mock(),
-  removeProvider: mock(),
-  clearProviderCache: mock(),
-  getProviderCacheStats: mock(),
-  QueryError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-  BaseDatabaseProvider: class {},
+      connection,
+      engine,
+    ),
+  getOrCreateEditorSession: async (connection: unknown, engine: unknown, execution: unknown) =>
+    sessionOver(
+      await (mockGetOrCreateProvider as (...args: unknown[]) => Promise<DatabaseProvider>)(connection, {}, execution),
+      connection,
+      engine,
+    ),
 }));
 
 // The tree routes read the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
@@ -196,6 +287,7 @@ const inventoryRoute = await import("@/app/api/db/objects/inventory/route");
 const sourceRoute = await import("@/app/api/db/objects/source/route");
 const editPlanRoute = await import("@/app/api/db/objects/edit-plan/route");
 const editApplyRoute = await import("@/app/api/db/objects/edit-apply/route");
+const requestRoute = await import("@/app/api/db/objects/request/route");
 
 /**
  * The NINE handlers KEYED BY THE DIRECTORY each one lives in, so the census can be checked
@@ -221,6 +313,7 @@ const objectRoutes: Record<string, { POST: (req: never) => Promise<Response> }> 
   source: sourceRoute,
   "edit-plan": editPlanRoute,
   "edit-apply": editApplyRoute,
+  request: requestRoute,
 };
 
 const OBJECT_ROUTE_DIR = path.resolve(import.meta.dir, "../..", "src/app/api/db/objects");
@@ -230,6 +323,11 @@ const OBJECT_ROUTE_DIR = path.resolve(import.meta.dir, "../..", "src/app/api/db/
 // ============================================================================
 
 const connection = { id: "test-1", name: "Test DB", type: "postgres", host: "localhost", database: "testdb" };
+/**
+ * The connection of the cases of a session over a provider double: the planted engine's, as every case's is. It named
+ * the legacy stand-in's engine for the legacy bridge's sessions before LibreDB moved into its provider package (#3182).
+ */
+const legacyRecordConnection = connection;
 
 const SCHEMA_LEVEL: ContainerLevelSpec = { id: "schema", label: "Schema", labelPlural: "Schemas" };
 const CATALOG_LEVEL: ContainerLevelSpec = { id: "catalog", label: "Catalog", labelPlural: "Catalogs" };
@@ -268,6 +366,14 @@ function objectProvider(shape: ProviderShape = {}): DatabaseProvider {
   if (shape.describeObject) provider.describeObject = shape.describeObject;
   if (shape.describeObjects) provider.describeObjects = shape.describeObjects;
   if (shape.readObjectSource) provider.readObjectSource = shape.readObjectSource;
+  return provider;
+}
+
+/** A provider that declares a key-space walk beside the default model, for a case that needs the key scan offered. */
+function keyScanningProvider(): DatabaseProvider {
+  const provider = objectProvider();
+  const capabilities = { ...provider.getCapabilities(), keyScan: { defaultCount: 500, maxCount: 1000 } };
+  provider.getCapabilities = () => capabilities;
   return provider;
 }
 
@@ -595,7 +701,7 @@ describe("POST /api/db/objects/counts", () => {
 
     expect(response.status).toBe(400);
     expect(await parseResponseJSON<Record<string, string>>(response)).toEqual({
-      error: 'postgres accepts "container" as [schema], received ["app","nested"]',
+      error: `postgres accepts "container" as [schema], received ["app","nested"]`,
       outcome: "not-sent",
     });
     expect(countObjects).toHaveBeenCalledTimes(0);
@@ -686,7 +792,7 @@ describe("POST /api/db/objects/counts", () => {
   test("on a prefixes engine an outer-level container reaches the provider", async () => {
     const countObjects = mock(async () => ({}));
     activeProvider = objectProvider({
-      type: "trino",
+      type: "postgres",
       containerLevels: [CATALOG_LEVEL, SCHEMA_LEVEL],
       containerPathShapes: "prefixes",
       countObjects,
@@ -714,7 +820,7 @@ describe("POST /api/db/objects/counts", () => {
   test("on a prefixes engine the empty and the too-long container are refused naming every shape", async () => {
     const countObjects = mock(async () => ({}));
     activeProvider = objectProvider({
-      type: "trino",
+      type: "postgres",
       containerLevels: [CATALOG_LEVEL, SCHEMA_LEVEL],
       containerPathShapes: "prefixes",
       countObjects,
@@ -728,7 +834,7 @@ describe("POST /api/db/objects/counts", () => {
     );
     expect(empty.status).toBe(400);
     expect(await parseResponseJSON<Record<string, string>>(empty)).toEqual({
-      error: 'trino accepts "container" as [catalog] or [catalog, schema], received []',
+      error: 'postgres accepts "container" as [catalog] or [catalog, schema], received []',
       outcome: "not-sent",
     });
 
@@ -740,7 +846,7 @@ describe("POST /api/db/objects/counts", () => {
     );
     expect(long.status).toBe(400);
     expect(await parseResponseJSON<Record<string, string>>(long)).toEqual({
-      error: 'trino accepts "container" as [catalog] or [catalog, schema], received ["memory","app","x"]',
+      error: 'postgres accepts "container" as [catalog] or [catalog, schema], received ["memory","app","x"]',
       outcome: "not-sent",
     });
     expect(countObjects).toHaveBeenCalledTimes(0);
@@ -748,7 +854,8 @@ describe("POST /api/db/objects/counts", () => {
 
   test("an engine with no container level accepts only the empty container", async () => {
     const countObjects = mock(async () => ({}));
-    activeProvider = objectProvider({ type: "sqlite", containerLevels: [], countObjects });
+    // The planted engine under a double that declares no container level.
+    activeProvider = objectProvider({ type: "postgres", containerLevels: [], countObjects });
 
     const named = await countsRoute.POST(
       createMockRequest("/api/db/objects/counts", {
@@ -758,7 +865,7 @@ describe("POST /api/db/objects/counts", () => {
     );
     expect(named.status).toBe(400);
     expect(await parseResponseJSON<Record<string, string>>(named)).toEqual({
-      error: 'sqlite accepts "container" as empty, received ["main"]',
+      error: 'postgres accepts "container" as empty, received ["main"]',
       outcome: "not-sent",
     });
     expect(countObjects).toHaveBeenCalledTimes(0);
@@ -911,7 +1018,7 @@ describe("POST /api/db/objects/list", () => {
   test("on a prefixes engine an outer-level container reaches the provider", async () => {
     const listObjects = mock(async () => []);
     activeProvider = objectProvider({
-      type: "trino",
+      type: "postgres",
       containerLevels: [CATALOG_LEVEL, SCHEMA_LEVEL],
       containerPathShapes: "prefixes",
       listObjects,
@@ -1020,9 +1127,9 @@ describe("POST /api/db/objects/describe", () => {
     // `hasColumns` declaration and never on the answer, so a caller that asks anyway must get an
     // answer it can render as "none" instead of the engine's-fault path. Two providers reach this
     // shape without touching the wire at all - oracle returns it for any kind whose role is not
-    // `relation` (`OracleProvider.describeObject` in `src/lib/db/providers/sql/oracle/index.ts`) and
-    // mysql for any kind its own `hasColumns` predicate rejects (`MySQLProvider.describeObject`
-    // in `src/lib/db/providers/sql/mysql.ts`).
+    // `relation` (`OracleSession.describeObject` in `packages/provider-oracle/src/session.ts`) and
+    // mysql for any kind its own `hasColumns` predicate rejects (`MysqlSession.describeObject`
+    // in packages/provider-mysql/src/session.ts).
     const describeObject = mock(async () => emptyDetail(["app", "order_total(integer)"]));
     const functionKind: ObjectKindSpec = {
       id: "function",
@@ -1052,9 +1159,9 @@ describe("POST /api/db/objects/describe", () => {
   // An object dropped between the listing and the expand has TWO answers in the shipped fleet, and
   // the pair below is pinned so a later reader cannot assume either one is THE behaviour.
   // PostgreSQL checks for a zero-row catalog answer and raises `No detail row for ...`
-  // (`describeObject` in `src/lib/db/providers/sql/postgres.ts`); oracle, mysql and couchbase have no such check
+  // (its session's describe, packages/provider-postgres/src/session.ts); oracle, mysql and couchbase have no such check
   // and answer three empty arrays, couchbase because a rejected INFER is deliberately not an error
-  // (`inferColumns` in `src/lib/db/providers/document/couchbase/introspect.ts`). Both cases are driven
+  // (`inferColumns` in `packages/provider-couchbase/src/introspect.ts`). Both cases are driven
   // through DOUBLES over one missing path and are never asserted as a count of engines.
   const DROPPED_PATH = ["app", "orders_dropped"];
 
@@ -1903,7 +2010,7 @@ describe("POST /api/db/objects/inventory", () => {
   test("on a prefixes engine outer-level named containers reach the provider", async () => {
     const listObjects = mock(async () => []);
     activeProvider = objectProvider({
-      type: "trino",
+      type: "postgres",
       containerLevels: [CATALOG_LEVEL, SCHEMA_LEVEL],
       containerPathShapes: "prefixes",
       objectKinds: [TABLE_KIND],
@@ -2142,8 +2249,7 @@ describe("a kind the Keys panel enumerates, on the inventory and search routes",
     hasSource: true,
     sourceLanguage: "json",
   };
-  const REFUSAL =
-    'redis enumerates the kind "key" in the Keys panel alone, so no inventory or search lists it; browse it in the Keys panel';
+  const REFUSAL = `postgres enumerates the kind "key" in the Keys panel alone, so no inventory or search lists it; browse it in the Keys panel`;
 
   /**
    * No container level, a prefix kind and a key kind, and a `listObjects` that THROWS for the key kind,
@@ -2152,11 +2258,11 @@ describe("a kind the Keys panel enumerates, on the inventory and search routes",
    */
   function keyValueProvider() {
     const listObjects = mock(async (_container: readonly string[], kind: string) => {
-      if (kind === "key") throw new QueryError('the kind "key" is listed by the Keys panel', "redis");
+      if (kind === "key") throw new QueryError('the kind "key" is listed by the Keys panel', "postgres");
       return [object(["/app/*"], "prefix")];
     });
     activeProvider = objectProvider({
-      type: "redis",
+      type: "postgres",
       containerLevels: [],
       objectKinds: [PREFIX_KIND, KEY_KIND],
       listObjects,
@@ -2234,7 +2340,7 @@ describe("a kind the Keys panel enumerates, on the inventory and search routes",
 
     expect(response.status).toBe(400);
     expect(await parseResponseJSON<Record<string, unknown>>(response)).toEqual({
-      error: 'redis declares no object kind "value"',
+      error: `postgres declares no object kind "value"`,
       outcome: "not-sent",
     });
     expect(listObjects).toHaveBeenCalledTimes(0);
@@ -2244,73 +2350,6 @@ describe("a kind the Keys panel enumerates, on the inventory and search routes",
 // ============================================================================
 // source
 // ============================================================================
-
-// ============================================================================
-// RabbitMQ over a recorded management API: the routes' own GET order (#1656, R-S14)
-// ============================================================================
-
-// The one case of this file that builds a real provider: the provider-management test drives the shared walk the
-// two routes run, and this pins the order the route handlers themselves issue, so a change inside either route that
-// reorders or adds a listing fails here. It adds no mock.module() of its own: the mocked getOrCreateProvider hands
-// the routes a real provider built on the recording management API.
-describe("the inventory and search routes over RabbitMQ's management API", () => {
-  const STREAMS = (vhost: string) =>
-    `GET /api/queues/${segment(vhost)}?columns=name,type,state&disable_stats=true&page=1&page_size=500&sort=type&sort_reverse=true`;
-  const QUEUES = (vhost: string) =>
-    `GET /api/queues/${segment(vhost)}?columns=name,type,state,messages,messages_ready,messages_unacknowledged&disable_stats=true&enable_queue_totals=true&page=1&page_size=500&sort=name`;
-  const EXCHANGES = (vhost: string) =>
-    `GET /api/exchanges/${segment(vhost)}?columns=name,type,durable,auto_delete,internal&page=1&page_size=500&sort=name`;
-
-  async function rabbitmq() {
-    const stub = createManagementStub();
-    answerBroker(stub, {
-      vhosts: {
-        "/": { streams: ["st-orders"], queues: [["orders", "classic"]], exchanges: ["ex-topic"] },
-        billing: { streams: ["st-audit"], queues: [["ledger", "quorum"]] },
-      },
-    });
-    const provider = new RabbitMQProvider(
-      rabbitmqConnection(),
-      { queryTimeout: 60_000 },
-      { egress: ALLOWS_PRIVATE_HOSTS },
-      { managementTransport: stub.factory, deadlineSignal: manualDeadlines().factory },
-    );
-    await provider.connect();
-    const mark = stub.requests.length;
-    return { provider, since: () => stub.keys().slice(mark) };
-  }
-
-  test("the connection select's inventory: the virtual hosts, then one Streams page per virtual host", async () => {
-    const { provider, since } = await rabbitmq();
-    activeProvider = provider;
-    const response = await inventoryRoute.POST(
-      createMockRequest("/api/db/objects/inventory", {
-        method: "POST",
-        body: { connection, kinds: ["stream"], includeColumns: true },
-      }) as never,
-    );
-    expect(response.status).toBe(200);
-    expect(since()).toEqual(["GET /api/vhosts", STREAMS("/"), STREAMS("billing")]);
-  });
-
-  test("the tree search: the virtual hosts, then the three pages per virtual host", async () => {
-    const { provider, since } = await rabbitmq();
-    activeProvider = provider;
-    const response = await searchRoute.POST(
-      createMockRequest("/api/db/objects/search", { method: "POST", body: { connection, term: "orders" } }) as never,
-    );
-    expect(response.status).toBe(200);
-    expect(since()).toEqual([
-      "GET /api/vhosts",
-      STREAMS("/"),
-      QUEUES("/"),
-      EXCHANGES("/"),
-      STREAMS("billing"),
-      QUEUES("billing"),
-      EXCHANGES("billing"),
-    ]);
-  });
-});
 
 describe("POST /api/db/objects/source", () => {
   const FUNCTION_KIND: ObjectKindSpec = {
@@ -2350,7 +2389,7 @@ describe("POST /api/db/objects/source", () => {
         if (kind !== "function") {
           throw new QueryError(`the engine has no readable ${kind} at ${path.join(".")}`, "postgres");
         }
-        // The request's own path and kind, as the host core holds a source answer to (clause C-115).
+        // The request's own path and kind, as the host core holds a source answer to.
         return { ...document, path: [...path], kind };
       }),
     });
@@ -2376,7 +2415,9 @@ describe("POST /api/db/objects/source", () => {
     expect(body).toEqual(documentWithOnePart());
     // The route names its own bound rather than leaving `limit` absent, which is what makes a
     // provider that honours the argument bound the same way the route would have bounded it.
-    expect(read).toHaveBeenCalledWith(["app", "order_total(integer)"], "function", SOURCE_CHARACTER_LIMIT);
+    // A package's source request names the object and its kind; the bound Studio holds the document to is the route's,
+    // where the legacy bridge handed it to the provider's read as a third argument (backlog PP398).
+    expect(read).toHaveBeenCalledWith(["app", "order_total(integer)"], "function");
   });
 
   test("calls the reader with the provider as its receiver, so a method reading `this` still works", async () => {
@@ -2401,7 +2442,7 @@ describe("POST /api/db/objects/source", () => {
 
     expect(response.status).toBe(200);
     const [part] = (await parseResponseJSON<ObjectSourceDocument>(response)).parts;
-    expect(part.label).toBe("postgres");
+    expect(part.label).toBe(activeProvider.type);
   });
 
   test("refuses a kind that declares no source, naming the engine and the kind", async () => {
@@ -2423,21 +2464,8 @@ describe("POST /api/db/objects/source", () => {
     );
   });
 
-  test("refuses a provider that declares hasSource and implements no method, with the same sentence", async () => {
-    activeProvider = objectProvider({ objectKinds: [TABLE_KIND, FUNCTION_KIND] });
-
-    const response = await sourceRoute.POST(
-      createMockRequest("/api/db/objects/source", {
-        method: "POST",
-        body: { connection, path: ["app", "f"], kind: "function" },
-      }) as never,
-    );
-
-    expect(response.status).toBe(400);
-    expect((await parseResponseJSON<{ error: string }>(response)).error).toBe(
-      'postgres declares no readable source for kind "function"',
-    );
-  });
+  // A provider that declared a kind with source and implemented no source read was a legacy provider's own state
+  // (backlog PP398): a package's record offers the source read only where its package offers `objects.source`.
 
   test("refuses a kind the engine does not declare at all", async () => {
     activeProvider = sourceProviderReading(documentWithOnePart());
@@ -2620,7 +2648,7 @@ describe("POST /api/db/objects/source", () => {
   });
 
   test("a source answer the core refuses, an over-long refused sentence, is answered as Studio's host defect, 500", async () => {
-    // The host core reads every source answer once with the SDK's `checkSourceAnswer` (clause C-115), which refuses a
+    // The host core reads every source answer once with the SDK's `checkSourceAnswer`, which refuses a
     // sentence past the character bound, since no mark can state its cut; for a legacy provider that refusal is a
     // defect of Studio's own bridge, so the route answers the generic 500. The SDK's answers.test.ts holds every other
     // shape the check refuses: a hybrid part, a document of no part or of more parts than the bound.
@@ -2843,21 +2871,19 @@ describe("the body read the handler actually performs", () => {
     const request = post({});
     let sawRequest: unknown;
     let sawBody: unknown;
-    const response = await handleObjectRequest(
-      request,
-      probeRoute,
-      async (_provider, body) => {
-        sawBody = body;
-        return { ok: true };
+    // The record offers the key scan, so the request reaches the session run.
+    activeProvider = keyScanningProvider();
+    const sawRun = async (_target: unknown, body: Record<string, unknown>) => {
+      sawBody = body;
+      return { ok: true };
+    };
+    const response = await handleObjectRequest(request, probeRoute, sawRun as never, {
+      request: "keyScan",
+      readBody: async (req) => {
+        sawRequest = req;
+        return { connectionId: "seed-1", marker: "read-by-the-substitute" };
       },
-      {
-        request: "keyScan",
-        readBody: async (req) => {
-          sawRequest = req;
-          return { connectionId: "seed-1", marker: "read-by-the-substitute" };
-        },
-      },
-    );
+    });
 
     expect(response.status).toBe(200);
     expect(await parseResponseJSON<Record<string, unknown>>(response)).toEqual({ ok: true });
@@ -2913,14 +2939,14 @@ describe("the body read the handler actually performs", () => {
   test("a refusal carrying a code renders the code on a REAL response", async () => {
     // The `code` arm was unit-tested through `objectRouteErrorBody` and had never been driven through
     // an HTTP response. The edit routes are its live producer; this is the shape they will answer.
-    const response = await handleObjectRequest(
-      post({ connectionId: "seed-1" }),
-      probeRoute,
-      async () => {
-        throw new ObjectRouteError("that plan is not one this server will run", 400, ApiErrorCode.EDIT_PLAN_INVALID);
-      },
-      { request: "keyScan" },
-    );
+    // The record offers the key scan, so the refusal is the run's, as in the case above.
+    activeProvider = keyScanningProvider();
+    const refusing = async () => {
+      throw new ObjectRouteError("that plan is not one this server will run", 400, ApiErrorCode.EDIT_PLAN_INVALID);
+    };
+    const response = await handleObjectRequest(post({ connectionId: "seed-1" }), probeRoute, refusing, {
+      request: "keyScan",
+    });
 
     expect(response.status).toBe(400);
     expect(await parseResponseJSON<Record<string, unknown>>(response)).toEqual({
@@ -3223,13 +3249,18 @@ describe("the connection's scrub on the object routes", () => {
  * the wrong caller or the wrong route on a write against a live engine, and no other test in this
  * phase would go red for it (#789).
  */
+// The context is read on the engine-resolving form of the handler (`{ resolves: "engine" }`), the form every package
+// record's route reads: the legacy provider form (`{ request: "keyScan" }` with no session run), which handed a legacy
+// provider and a context without the record, left with LibreDB's move into its provider package (#3182; backlog
+// PP398), so the context also carries the record.
 describe("the context the handler hands run", () => {
+  const connection = legacyRecordConnection;
   const probeRoute = "api/db/objects/probe";
   const post = (body: unknown) =>
     createMockRequest(`/${probeRoute}`, { method: "POST", body }) as never as Parameters<typeof handleObjectRequest>[0];
 
   test("it carries the RESOLVED connection, the guard's session, the route and that connection's scrub, and nothing else", async () => {
-    let seen: ObjectRequestContext | undefined;
+    let seen: TreeRequestContext | undefined;
     // The body names a connectionId and NO connection, so an object taken from the BODY cannot be
     // what the context carries: only the resolution answers the seeded record, and only that record
     // holds the password, so a scrub built from the body would hold no form of it.
@@ -3239,35 +3270,40 @@ describe("the context the handler hands run", () => {
     const response = await handleObjectRequest(
       post({ connectionId: "seed-1" }),
       probeRoute,
-      async (_p, _b, ctx) => {
+      async (_engine, _b, ctx) => {
         seen = ctx;
         return { ok: true };
       },
-      { request: "keyScan" },
+      { resolves: "engine" },
     );
 
     expect(response.status).toBe(200);
-    expect(seen?.connection).toEqual(resolved as never);
+    // The resolved connection's fields, its engine named by the record the context carries.
+    const { type, ...fields } = resolved;
+    expect({ ...seen?.connection, type: seen?.engine.id }).toEqual({ ...fields, type } as never);
     expect(seen?.session).toEqual({ role: "admin", username: "admin" });
     expect(seen?.route).toBe(probeRoute);
-    expect(seen?.scrub).toEqual(providerTextScrub(resolved as never, "any"));
+    // The scrub of the connection the context carries, the resolved one's fields.
+    expect(seen?.scrub).toEqual(providerTextScrub(fields as never, "any"));
     expect(seen?.scrub.forms).toContain(password);
-    expect(Object.keys(seen ?? {}).sort()).toEqual(["connection", "route", "scrub", "session", "words"]);
+    expect(seen?.engine).toBe(servedEngineRecord(type));
+    expect(Object.keys(seen ?? {}).sort()).toEqual(["connection", "engine", "route", "scrub", "session", "words"]);
   });
 
   test("an INLINE connection reaches the context as the resolution answered it", async () => {
-    let seen: ObjectRequestContext | undefined;
+    let seen: TreeRequestContext | undefined;
     await handleObjectRequest(
       post({ connection }),
       probeRoute,
-      async (_p, _b, ctx) => {
+      async (_engine, _b, ctx) => {
         seen = ctx;
         return { ok: true };
       },
-      { request: "keyScan" },
+      { resolves: "engine" },
     );
 
     expect(seen?.connection).toEqual(connection as never);
+    expect(seen?.engine.id as string | undefined).toBe(connection.type);
   });
 
   test("the session is the one the guard answered, not a second read of it", async () => {
@@ -3278,15 +3314,15 @@ describe("the context the handler hands run", () => {
       role: string;
       username: string;
     });
-    let seen: ObjectRequestContext | undefined;
+    let seen: TreeRequestContext | undefined;
     await handleObjectRequest(
       post({ connectionId: "seed-1" }),
       probeRoute,
-      async (_p, _b, ctx) => {
+      async (_engine, _b, ctx) => {
         seen = ctx;
         return { ok: true };
       },
-      { request: "keyScan" },
+      { resolves: "engine" },
     );
 
     expect(seen?.session).toEqual({ role: "user", username: "auditor" });
@@ -3298,31 +3334,10 @@ describe("the context the handler hands run", () => {
 // ============================================================================
 
 /** A server-level connection's root is every database, so a walk must name one database's containers. */
-describe("a server-level connection's walks", () => {
-  function serverLevel() {
-    const listContainers = mock(async () => [{ path: ["shop"], name: "shop", level: 0 }]);
-    activeProvider = objectProvider({
-      containerLevels: [CATALOG_LEVEL, SCHEMA_LEVEL],
-      catalogSessions: true,
-      objectKinds: [TABLE_KIND],
-      listContainers,
-      listObjects: mock(async (container: readonly string[]) => [object([...container, "orders"], "table")]),
-    });
-    return listContainers;
-  }
-  const post = (route: typeof inventoryRoute, path: string, body: Record<string, unknown>) =>
-    route.POST(createMockRequest(path, { method: "POST", body: { connection, ...body } }) as never);
-
-  test("an inventory of one database's containers reads them, and an unscoped walk or search is refused", async () => {
-    const listContainers = serverLevel();
-    const inventory = await post(inventoryRoute, "/api/db/objects/inventory", { containers: [["shop", "public"]] });
-    const body = await parseResponseJSON<{ objects: DatabaseObject[] }>(inventory);
-    expect(body.objects.map((found) => found.path)).toEqual([["shop", "public", "orders"]]);
-    expect((await post(inventoryRoute, "/api/db/objects/inventory", {})).status).toBe(400);
-    expect((await post(searchRoute, "/api/db/objects/search", { term: "orders" })).status).toBe(400);
-    expect(listContainers).not.toHaveBeenCalled();
-  });
-});
+// A server-level connection's walks, read through catalog sessions (`catalogSessions` and `forCatalog`), were a legacy
+// provider's declaration, which LibreDB's legacy provider stood in for before its move into its provider package
+// (#3182). The host now routes a provider package's server-level connection to its catalogs' sessions, and refuses a
+// walk over every container of one by name: tests/api/db/objects/server-level-catalogs.test.ts holds it.
 
 // ============================================================================
 // What the tree routes answer today (the host core keeps it)
@@ -3852,14 +3867,50 @@ describe("the tree routes on the host core", () => {
 });
 
 // ============================================================================
-// The tree routes on the metadata session (docs/providers/CONTRACT.md, clause C-66)
+// The tree routes on the metadata session
 // ============================================================================
 
 describe("the tree routes on the metadata session", () => {
+  const connection = legacyRecordConnection;
   /** The session the mocked guard answers, which every route derives its execution context from. */
   const ADMIN = { role: "admin", username: "admin" } as unknown as UserPayload;
 
-  /** Each object route, the body it reads, and the session its provider resolves on. */
+  /** A function kind whose source is read and may be edited, so the source and edit routes reach their open. */
+  const EDITABLE_FUNCTION_KIND: ObjectKindSpec = {
+    id: "function",
+    role: "routine",
+    label: "Function",
+    labelPlural: "Functions",
+    hasSource: true,
+    sourceLanguage: "sql",
+    acceptsSourceEdits: true,
+  };
+  /** The file's default model with that kind beside it, its source read answering one part. */
+  const editableProvider = () =>
+    objectProvider({
+      objectKinds: [TABLE_KIND, VIEW_KIND, EDITABLE_FUNCTION_KIND],
+      readObjectSource: mock(async (path: readonly string[], kind: string) => ({
+        path: [...path],
+        kind,
+        parts: [
+          {
+            id: "body",
+            label: "Body",
+            text: CURRENT_PART_TEXT,
+            language: "sql",
+            form: "complete",
+            origin: "stored",
+          },
+        ] as [ObjectSourcePart],
+      })),
+    });
+
+  /**
+   * Each object route, the body it reads, and the session its provider resolves on. The source and edit routes name
+   * the editable function: a package's record refuses a kind with no source, and an edit its package does not offer,
+   * before any open. The apply route's body is completed with the plan the plan route answered before it, which the
+   * apply route holds sealed before it opens anything.
+   */
   const ROUTES: readonly [string, { POST: (req: never) => Promise<Response> }, Record<string, unknown>, string][] = [
     ["containers", containersRoute, {}, "metadata"],
     ["counts", countsRoute, { container: ["app"] }, "metadata"],
@@ -3867,9 +3918,11 @@ describe("the tree routes on the metadata session", () => {
     ["describe", describeRoute, { path: ["app", "orders"], kind: "table" }, "metadata"],
     ["search", searchRoute, { term: "orders" }, "metadata"],
     ["inventory", inventoryRoute, {}, "metadata"],
-    ["source", sourceRoute, { path: ["app", "orders"], kind: "table" }, "editor"],
-    ["edit-plan", editPlanRoute, { path: ["app", "orders"], kind: "table" }, "editor"],
-    ["edit-apply", editApplyRoute, { path: ["app", "orders"], kind: "table" }, "editor"],
+    ["source", sourceRoute, { path: ["app", "f"], kind: "function" }, "editor"],
+    ["edit-plan", editPlanRoute, { path: ["app", "f"], kind: "function", partId: "body", text: "SELECT 2" }, "editor"],
+    ["edit-apply", editApplyRoute, {}, "editor"],
+    // The request route reads the engine's record alone and opens neither session.
+    ["request", requestRoute, { form: "table", path: ["app", "orders"] }, "none"],
   ];
 
   const post = (name: string, route: { POST: (req: never) => Promise<Response> }, body: Record<string, unknown>) =>
@@ -3877,15 +3930,28 @@ describe("the tree routes on the metadata session", () => {
       createMockRequest(`/api/db/objects/${name}`, { method: "POST", body: { connection, ...body } }) as never,
     );
 
-  test("each tree route reads on the connection's metadata session, and the source and edit routes on the editor's", async () => {
+  test("each tree route reads on the connection's metadata session, the source and edit routes on the editor's, and the request route on neither", async () => {
     // Every route on the file's census, so a tenth route is placed here too.
     expect(ROUTES.map(([name]) => name).sort()).toEqual(Object.keys(objectRoutes).sort());
+    activeProvider = editableProvider();
     const context = editorExecutionContext(ADMIN, connection as never);
+    let sealed: Record<string, unknown> = {};
     for (const [name, route, body, session] of ROUTES) {
       mockGetOrCreateProvider.mockClear();
       mockGetOrCreateMetadataProvider.mockClear();
       // oxlint-disable-next-line no-await-in-loop -- one request at a time, so each resolution count is its own route's.
-      const response = await post(name, route, body);
+      const response = await post(name, route, name === "edit-apply" ? { ...body, ...sealed } : body);
+      if (name === "edit-plan") {
+        // oxlint-disable-next-line no-await-in-loop -- the plan's answer, read before the apply that sends it back.
+        const planned = await parseResponseJSON<{ built: boolean; plan: unknown; planToken: string }>(response);
+        expect([name, response.status, planned.built]).toEqual([name, 200, true]);
+        sealed = { plan: planned.plan, planToken: planned.planToken };
+      }
+      if (session === "none") {
+        const opened = mockGetOrCreateProvider.mock.calls.length + mockGetOrCreateMetadataProvider.mock.calls.length;
+        expect([name, opened]).toEqual([name, 0]);
+        continue;
+      }
       const resolved = session === "metadata" ? mockGetOrCreateMetadataProvider : mockGetOrCreateProvider;
       const other = session === "metadata" ? mockGetOrCreateProvider : mockGetOrCreateMetadataProvider;
       expect([name, resolved.mock.calls as unknown[][]]).toEqual([name, [[connection, {}, context]]]);
@@ -3947,14 +4013,22 @@ describe("the tree routes on the metadata session", () => {
       createMockRequest(`/${probeRoute}`, { method: "POST", body: { connection } }) as never as Parameters<
         typeof handleObjectRequest
       >[0];
-    const answered = async (provider: DatabaseProvider) => ({ editor: provider === activeProvider });
-    // A source read's target is the bridged session of the editor's provider: it offers the source read exactly where
-    // that provider defines readObjectSource.
+    // The editor's provider reads source and walks keys, so the record offers the source read and the key scan.
+    const editor = keyScanningProvider();
+    editor.readObjectSource = mock(async () => {
+      throw new Error("the probe reads no source");
+    });
+    activeProvider = editor;
+    // A source read's and a key walk's target is the package session of the editor's provider: it offers the source
+    // read exactly where its record does, and its handle is that provider.
     const answeredSource = async (target: SessionTarget<ObjectsSession>) => ({
       editor: true,
       source: target.session.calls.objects.source,
     });
-    // A tree read's target is the bridged session of the metadata session's provider: its model is that provider's.
+    const answered = async (target: SessionTarget<ObjectsSession>) => ({
+      editor: target.session.calls.objects.keyScan === "offered",
+    });
+    // A tree read's target is the package session of the metadata session's provider: its model is that provider's.
     const answeredTree = async (tree: TreeTarget) => ({ editor: false, tree: tree.session.calls.objects.tree });
     const metadata = objectProvider();
     mockGetOrCreateMetadataProvider.mockImplementation(async () => metadata);
@@ -3975,17 +4049,13 @@ describe("the tree routes on the metadata session", () => {
     await counted("the object source", () =>
       handleObjectRequest(request(), probeRoute, answeredSource, { reads: "source" }),
     );
+    // A package's key walk is read on the editor's session.
     await counted("a request the record offers", () =>
       handleObjectRequest(request(), probeRoute, answered, { request: "keyScan" }),
     );
     await counted("the object tree", () => handleObjectRequest(request(), probeRoute, answeredTree, { reads: "tree" }));
     expect(seen).toEqual([
-      [
-        "the object source",
-        { editor: true, source: providerSourceTarget(activeProvider).session.calls.objects.source },
-        1,
-        0,
-      ],
+      ["the object source", { editor: true, source: "offered" }, 1, 0],
       ["a request the record offers", { editor: true }, 1, 0],
       ["the object tree", { editor: false, tree: "offered" }, 0, 1],
     ]);

@@ -1,14 +1,14 @@
 /**
  * The cancel, transaction, multi-query and disconnect routes on an engine an admitted provider package serves, through
- * the real `resolveServedConnection`, the provider factory's real caches, the real host core and the real facades
- * (docs/providers/CONTRACT.md, clauses C-30, C-107, C-111 and C-112): a query's run on the package's editor session is
- * cancelled through the package's `console.cancel`, sent the run id the execute was sent with the session's handle
- * first; a session that does not offer the cancel answers the route's one refusal for every engine, calling nothing; a
- * package's open failure, its cancel's failure and a malformed cancel answer answer the one answer, logged once; and a
- * disconnect closes every cache entry the record's key names, and no other; a script of the multi-query route runs
- * each unit on the package's session and ends its scope through the package's `console.endScope`; an engine whose
- * execute serves only the read-only statement session is refused every transaction action and script before any open;
- * under governance each user's cancel and disconnect reach only that user's own session.
+ * the real `resolveServedConnection`, the provider factory's real caches, the real host core and the real facades:
+ * a query's run on the package's editor session is cancelled through the package's `console.cancel`, sent the run id
+ * the execute was sent with the session's handle first; a session that does not offer the cancel answers the route's
+ * one refusal for every engine, calling nothing; a package's open failure, its cancel's failure and a malformed cancel
+ * answer answer the one answer, logged once; and a disconnect closes every cache entry the record's key names, and no
+ * other; a script of the multi-query route runs each unit on the package's session and ends its scope through the
+ * package's `console.endScope`; an engine whose execute serves only the read-only statement session is refused every
+ * transaction action and script before any open; under governance each user's cancel and disconnect reach only that
+ * user's own session.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. Only `@/lib/auth` is mocked.
@@ -20,7 +20,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { CallContext } from "@libredb/provider-sdk/calls";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import { composeObjectModel, type ObjectModel } from "@libredb/provider-sdk/manifest";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
@@ -101,26 +101,15 @@ const DECLARED_MODEL: ObjectModel = {
       role: "relation",
       label: "Item",
       labelPlural: "Items",
-      hasSource: false,
-      sourceLanguage: null,
       hasColumns: true,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
-      group: null,
     },
   ],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 };
 
 beforeAll(async () => {
@@ -139,9 +128,9 @@ beforeAll(async () => {
         edit: (engine) => {
           withStatementLanguageData(engine);
           const members = engine as Record<string, unknown>;
-          members.sqlText = null;
-          members.sqlWriting = null;
-          members.migrationDdl = null;
+          delete members.sqlText;
+          delete members.sqlWriting;
+          delete members.migrationDdl;
         },
       },
       {
@@ -150,9 +139,9 @@ beforeAll(async () => {
         edit: (engine) => {
           withStatementLanguageData(engine);
           const members = engine as Record<string, unknown>;
-          members.sqlText = null;
-          members.sqlWriting = null;
-          members.migrationDdl = null;
+          delete members.sqlText;
+          delete members.sqlWriting;
+          delete members.migrationDdl;
         },
       },
       {
@@ -176,9 +165,9 @@ beforeAll(async () => {
             confirmation: { ...ACME_LANGUAGE_DATA.confirmation, maxTextBytes: null },
           });
           const members = engine as Record<string, unknown>;
-          members.sqlText = null;
-          members.sqlWriting = null;
-          members.migrationDdl = null;
+          delete members.sqlText;
+          delete members.sqlWriting;
+          delete members.migrationDdl;
         },
       },
       {
@@ -196,9 +185,9 @@ beforeAll(async () => {
         edit: (engine) => {
           withStatementLanguageData(engine);
           const members = engine as Record<string, unknown>;
-          members.sqlText = null;
-          members.sqlWriting = null;
-          members.migrationDdl = null;
+          delete members.sqlText;
+          delete members.sqlWriting;
+          delete members.migrationDdl;
         },
       },
       {
@@ -311,6 +300,16 @@ function hooksFor(
 
 /** The names of the calls `seen` recorded. */
 const names = (seen: Seen) => seen.calls.map(({ name }) => name);
+
+/** The answer to `catalog` on a connection of `engine` that serves no catalog session: 400, Studio's own, not-sent. */
+const catalogRefused = (engine: string, catalog: string) => ({
+  status: 400,
+  body: expect.objectContaining({
+    error: `This ${engine} connection runs every request in its own database and cannot run one in "${catalog}"`,
+    code: "CONFIG_ERROR",
+    outcome: "not-sent",
+  }),
+});
 
 /** The refusal of an editor statement on an engine whose execute serves only the read-only statement session. */
 const EDITOR_STATEMENT_REFUSAL =
@@ -704,12 +703,11 @@ describe("the transaction route on a provider package's engine", () => {
       body: expect.objectContaining({ error: sentence, code: "FACET_NOT_OFFERED", outcome: "not-sent" }),
     });
 
+    // A catalog on a connection that serves no catalog session: Studio's own refusal, not-sent, before any open.
     for (const action of ["begin", "status", "commit", "rollback", "query"]) {
       expect([action, await post("transaction", { connection, action, sql: "SELECT 1", catalog: "other" })]).toEqual([
         action,
-        notOffered(
-          "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
-        ),
+        catalogRefused(REST, "other"),
       ]);
     }
     expect(
@@ -918,9 +916,7 @@ describe("the multi-query route on a provider package's engine", () => {
     const noSqlText = notOffered(
       "This connection's engine states no SQL text, so Studio has no script to split into statements and ran nothing.",
     );
-    const noCatalog = notOffered(
-      "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
-    );
+    const noCatalog = catalogRefused(REST, "other");
 
     // An engine stating no SQL text is refused by that, whether or not its record also states a console text bound.
     expect(await post("multi-query", { connection: connectionOf(NOTEXT), sql: "a; b" })).toEqual(noSqlText);
@@ -934,7 +930,7 @@ describe("the multi-query route on a provider package's engine", () => {
     // An engine stating SQL text and a console text bound is refused a field its record does not offer by name, and
     // answers a script the route's one-statement refusal, the answer a legacy engine with a bound gives.
     expect(await post("multi-query", { connection: connectionOf(BOUNDED_SQL), sql: "a; b", catalog: "other" })).toEqual(
-      noCatalog,
+      catalogRefused(BOUNDED_SQL, "other"),
     );
     expect(await post("multi-query", { connection: connectionOf(BOUNDED_SQL), sql: "a; b" })).toEqual({
       status: 400,
@@ -1121,28 +1117,28 @@ describe("the record readers on a provider package's engine", () => {
   });
   const NO_PROFILE =
     "This connection's engine offers no column profile in this LibreDB Studio, so Studio opened nothing.";
-  const NO_DECLARATIONS =
-    "Statement analysis reads the engine's statement terminator and editor language from a provider Studio builds without connecting, which this connection's engine does not offer in this LibreDB Studio, so Studio analysed nothing.";
   const NO_SQL_TEXT =
     "This connection's engine states no SQL text, so Studio has no statement to analyse and analysed nothing.";
   const ANALYSIS = { text: "SELECT 1", selection: { start: 0, end: 0 }, cursor: 0 };
 
-  test("the profile route and the statement analysis refuse a package engine by the record's offer, by name", async () => {
+  test("the profile route refuses a package engine by the record's offer, and the statement analysis an engine that states no SQL text, by name", async () => {
     const seen = hooksFor(REST);
     const nosql = hooksFor(NOSQL);
+    const readOnly = hooksFor(READ_ONLY_SQL);
     const connection = connectionOf(REST);
 
-    expect(await post("profile", { connection, tablePath: ["s1", "thing"], columns: ["key"] })).toEqual(
-      notOffered(NO_PROFILE),
-    );
+    // An engine whose execute serves no editor session is offered no column profile.
+    expect(
+      await post("profile", { connection: connectionOf(READ_ONLY_SQL), tablePath: ["s1", "thing"], columns: ["key"] }),
+    ).toEqual(notOffered(NO_PROFILE));
     // A malformed field is still the caller's, answered first.
     expect(await post("profile", { connection, tablePath: "s1.thing" })).toEqual({
       status: 400,
       body: { error: "tablePath is required: the object address, one segment per element" },
     });
 
-    // An engine that states SQL text is refused by the declarations it cannot offer, one that states none by that.
-    expect(await post("statement/analyze", { connection, ...ANALYSIS })).toEqual(notOffered(NO_DECLARATIONS));
+    // An engine that states no SQL text is refused by that; one that states it is answered from its record
+    // (tests/api/db/statement-analyze-package-engine.test.ts).
     expect(await post("statement/analyze", { connection: connectionOf(NOSQL), ...ANALYSIS })).toEqual(
       notOffered(NO_SQL_TEXT),
     );
@@ -1153,7 +1149,7 @@ describe("the record readers on a provider package's engine", () => {
     });
 
     // Nothing opened, and no route answered 501.
-    expect([names(seen), names(nosql)]).toEqual([[], []]);
+    expect([names(seen), names(nosql), names(readOnly)]).toEqual([[], [], []]);
   });
 
   test("provider-meta answers a package engine from its record", async () => {
@@ -1173,14 +1169,15 @@ describe("the record readers on a provider package's engine", () => {
       supportsConnectionString: false,
       defaultPort: null,
       schemaRefreshPattern: "(?!)",
-      supportsColumnProfiling: false,
       supportsSqlFormat: false,
     };
     expect(await post("provider-meta", { connection: connectionOf(MODELLED) })).toEqual({
       status: 200,
       body: {
         engine: { id: MODELLED, displayName: expect.any(String) },
-        objectModel: DECLARED_MODEL,
+        // The declared session's model, composed at the absent readings of the members the declaration leaves out.
+        objectModel: composeObjectModel(DECLARED_MODEL),
+        runControls: "declared",
         capabilities: {
           ...notOffered,
           // Its session offers the object tree and neither cancel nor transactions.
@@ -1196,6 +1193,7 @@ describe("the record readers on a provider package's engine", () => {
       body: {
         engine: { id: REST, displayName: expect.any(String) },
         objectModel: null,
+        runControls: "declared",
         // Its session offers cancel and transactions, and no object tree.
         capabilities: {
           ...notOffered,
@@ -1207,6 +1205,74 @@ describe("the record readers on a provider package's engine", () => {
     });
     // The record's body is read without opening a session or keeping a cache entry.
     expect([names(seen), names(plain), factory.getProviderCacheStats().size]).toEqual([[], [], before]);
+  });
+
+  test("a package session that withdrew cancel and stated the blocking claim is answered as such once it is open, and before any open the declared calls answer", async () => {
+    const lines = loggedLines();
+    /** Hooks whose open answers `refine` beside a fresh handle. */
+    const opening = (refine?: Record<string, unknown>) =>
+      hooksFor(REST, {
+        open: () => Promise.resolve({ handle: { session: randomUUID() }, ...(refine === undefined ? {} : { refine }) }),
+      });
+    const withdrawn = { calls: { console: { cancel: "not-offered" } } };
+    /** The run controls provider-meta answers for `connection`: its source and the two members, present or absent. */
+    const controls = async (connection: Record<string, unknown>) => {
+      const { status, body } = await post("provider-meta", { connection });
+      const { runControls, capabilities } = body as {
+        runControls: unknown;
+        capabilities: Record<string, unknown>;
+      };
+      return [status, runControls, capabilities.supportsQueryCancel, capabilities.blocksServerWhileRunning];
+    };
+
+    try {
+      // Before any open the declared calls answer: the record offers cancel and states no blocking claim.
+      const blocking = connectionOf(REST);
+      const seen = opening({ ...withdrawn, runsStatements: "on-host-thread" });
+      expect(await controls(blocking)).toEqual([200, "declared", true, undefined]);
+      expect(names(seen)).toEqual([]);
+
+      // Once a query opened the editor's session, its own answer: no cancel, and the claim; nothing more is opened.
+      expect((await post("query", { connection: blocking, sql: "SELECT 1" })).status).toBe(200);
+      const cached = factory.getProviderCacheStats().size;
+      expect(await controls(blocking)).toEqual([200, "session", false, true]);
+      expect(names(seen)).toEqual(["open", "execute"]);
+      expect(factory.getProviderCacheStats().size).toBe(cached);
+
+      // The cancel route answers the withdrawn session its one refusal, calling nothing.
+      expect(await post("cancel", { connection: blocking, queryId: randomUUID() })).toEqual({
+        status: 400,
+        body: { error: "Query cancellation is not supported for this database type", cancelled: false },
+      });
+      expect(names(seen)).toEqual(["open", "execute"]);
+
+      // A session whose open states neither keeps the declared offer; one that withdraws cancel alone states no claim.
+      for (const [refine, cancel] of [
+        [undefined, true],
+        [withdrawn, false],
+      ] as const) {
+        const connection = connectionOf(REST);
+        opening(refine);
+        expect((await post("query", { connection, sql: "SELECT 1" })).status).toBe(200);
+        expect(await controls(connection)).toEqual([200, "session", cancel, undefined]);
+      }
+
+      // A disconnect closes the session, and the declared calls answer again.
+      expect((await post("disconnect", { connection: blocking })).status).toBe(200);
+      expect(await controls(blocking)).toEqual([200, "declared", true, undefined]);
+
+      // A claim outside the form is the open's defect: nothing is sent or cached, and its value is in no answer.
+      const planted = `planted-${randomUUID()}`;
+      const defective = connectionOf(REST);
+      opening({ runsStatements: planted });
+      const refused = await post("query", { connection: defective, sql: "SELECT 1" });
+      const body = refused.body as Record<string, unknown>;
+      expect([refused.status, body.code, body.outcome]).toEqual([503, "CONNECTION_ERROR", "not-sent"]);
+      expect(await controls(defective)).toEqual([200, "declared", true, undefined]);
+      expect(JSON.stringify([refused.body, lines()])).not.toContain(planted);
+    } finally {
+      hooksFor(REST);
+    }
   });
 
   test("provider-meta refuses a package engine's connection that core's open check refuses, by name, before anything is answered", async () => {

@@ -3,14 +3,21 @@ import "../../helpers/mock-sonner";
 import "../../helpers/mock-navigation";
 
 import React from "react";
+import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, waitFor, act, type RenderResult } from "@testing-library/react";
 import {
-  bundledClientCatalog,
+  defaultClientCatalog,
   renderHookWithEngineCatalog as renderHook,
   renderWithEngineCatalog as render,
 } from "../../helpers/engine-catalog";
 import { withGrants } from "../../helpers/planted-client-catalog";
+import { CLOSED_ENGINE, closedClientCatalog } from "../../helpers/closed-agent-engine";
+
+/** The closed engine's display name, as the catalog the rail reads serves it. */
+const CLOSED_NAME = closedClientCatalog().engines.find((engine) => engine.id === CLOSED_ENGINE)?.client
+  .displayName as string;
+import { plantedSqlOverlay } from "../../helpers/planted-sql-overlay";
 import { AgentRail } from "@/components/agent/AgentRail";
 import { useConnectionManager } from "@/hooks/use-connection-manager";
 import {
@@ -21,22 +28,19 @@ import {
 } from "@/hooks/use-connection-payload";
 import { applyStatementName } from "@/components/agent/rail-parts";
 import { useAgentRun } from "@/components/agent/use-agent-run";
-import type { AgentModuleLanguageId } from "@/lib/agent/agent-manifest";
-import * as clientPacks from "@/lib/agent/languages/client";
-import { fillAgentText } from "@/lib/agent/languages/declared-client";
+import { fillAgentText } from "@/lib/agent/languages/declared-words";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { forgetServerCatalog, installServerCatalog, servedEngines } from "@/lib/db/server-catalog";
 import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
-import { expectNoBundledRows } from "../../helpers/bundled-rows";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { agentPosture, autoExecuteTerms } from "@/lib/agent/posture";
 import type { AgentRunWorkflowType, AgentThreadContext } from "@/lib/agent/types";
-import { getDBConfig } from "@/lib/db-ui-config";
 import type { DatabaseConnection } from "@/lib/types";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
 import { WORKSPACE_OWNER_KEY } from "@/lib/storage/local-storage";
+import { enginesNamedIn } from "../../helpers/published-engines";
 
 /**
  * The standalone agent rail (#329 T10a): the gated surface, its two modes and the
@@ -55,6 +59,34 @@ import { WORKSPACE_OWNER_KEY } from "@/lib/storage/local-storage";
  *  - **The timeline survives a stream that does not arrive in whole lines**, which is
  *    the normal case for NDJSON over a real connection.
  */
+
+/**
+ * A planted provider package SQL engine whose row grants the SQL language and agent execution, and whose editor
+ * declares a consent deadline, its chip and sentence generated at run time; with the browser's copy of a catalog
+ * serving it beside the published catalog's engines, its entry read from the catalog route's own body. The server
+ * catalog is installed only while that body is read.
+ */
+function deadlineEngine() {
+  const deadline = { chip: `chip-${randomUUID()}`, sentence: `sentence-${randomUUID()}` };
+  const planted = plantedSqlOverlay({
+    edit: (engine) => {
+      engine.editor = { ...engine.editor, consentDeadline: deadline };
+    },
+  });
+  installServerCatalog(planted.catalog);
+  try {
+    const served = JSON.parse(servedClientCatalog().text) as ClientCatalog;
+    const entry = served.engines.find(({ id }) => id === planted.record.id);
+    if (entry === undefined) throw new Error(`the served catalog holds no entry of ${planted.record.id}`);
+    // The planted entry beside the published catalog's engines, so a PostgreSQL connection, served by its package and
+    // stating no deadline, is one the catalog serves.
+    const published = defaultClientCatalog();
+    const catalog: ClientCatalog = { engines: [...published.engines, entry], unavailable: published.unavailable };
+    return { record: planted.record, catalog, deadline };
+  } finally {
+    forgetServerCatalog();
+  }
+}
 
 const encoder = new TextEncoder();
 
@@ -207,10 +239,10 @@ const DEFAULT_PROPS = {
  * builds the same fixture the same way, which is what keeps the two suites from drifting.
  */
 const ENGINE_POSTURE_BODY = agentPosture({
-  catalog: bundledClientCatalog(),
+  catalog: closedClientCatalog(),
   mode: "agent",
-  engine: "spark",
-  engineLabel: getDBConfig("spark").label,
+  engine: CLOSED_ENGINE,
+  engineLabel: CLOSED_NAME,
   handover: false,
 }).body;
 
@@ -1783,14 +1815,14 @@ describe("AgentRail", () => {
   });
 
   test("a run refused for the connection's own user turns the strip to that refusal, on that connection only", async () => {
-    // Measured 2026-10-17 on an admin MongoDB seed: before Start the strip said "Reads only, enforced by the server",
+    // Measured 2026-10-17 on an admin seed: before Start the strip said "Reads only, enforced by the server",
     // and Start then refused the run. After a refusal of the connection itself, its strip says so.
     const refusedLine = `${JSON.stringify({
       kind: "event",
       event: { kind: "run-finished", atMs: 1_002, status: "failed", reason: "agent-principal-refused" },
     })}\n`;
     mockAgentFetch([OPENED_LINE, refusedLine], { runId: "arun_1", status: "queued", mode: "agent" });
-    const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="mongodb" />);
+    const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" />);
     fireEvent.click(view.getByTestId("agent-mode-agent"));
     expect(view.getByTestId("agent-safety-headline").textContent).toBe("Reads only");
 
@@ -1807,8 +1839,42 @@ describe("AgentRail", () => {
     );
 
     // Another connection has not been refused, so its strip says what its engine does.
-    view.rerender(<AgentRail {...DEFAULT_PROPS} connectionId={{ id: "seed:other" }} connectionType="mongodb" />);
+    view.rerender(<AgentRail {...DEFAULT_PROPS} connectionId={{ id: "seed:other" }} connectionType="postgres" />);
     expect(view.getByTestId("agent-safety-headline").textContent).toBe("Reads only");
+  });
+
+  test("the failure line and the safety strip state the heading and never the package's words", async () => {
+    const words = `Run, as an administrator, the revoke this check names ${randomUUID()}.`;
+    const heading =
+      "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it.";
+    const refusedLine = `${JSON.stringify({
+      kind: "event",
+      event: {
+        kind: "run-finished",
+        atMs: 1_002,
+        status: "failed",
+        reason: "agent-principal-refused",
+        packageSentence: words,
+      },
+    })}\n`;
+    mockAgentFetch([OPENED_LINE, refusedLine], { runId: "arun_1", status: "queued", mode: "agent" });
+    const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" />);
+    fireEvent.click(view.getByTestId("agent-mode-agent"));
+
+    fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "how many orders" } });
+    await act(async () => {
+      fireEvent.click(view.getByTestId("agent-start"));
+    });
+    expect((await view.findByTestId("agent-run-status")).textContent).toBe("failed");
+
+    expect(view.getByTestId("agent-failure-reason").textContent).toBe(heading);
+    expect(view.getByTestId("agent-safety-headline").textContent).toBe("Refused on this connection");
+    const claim = view.getByTestId("agent-safety-claim").textContent ?? "";
+    expect(claim).toContain(heading);
+    expect(claim).not.toContain("Connect with a credential that holds only read privileges.");
+    expect(claim).not.toContain(words);
+    // The words are on the page once each where they are quoted: the answer card and the timeline entry.
+    expect(view.getByTestId("agent-answer-failure-package").querySelector("pre")?.textContent).toBe(words);
   });
 
   /**
@@ -2551,7 +2617,7 @@ describe("AgentRail", () => {
       */
       expect(getByTestId("agent-budget-unknown").textContent).toBe(
         "Every ceiling here is per workflow, and Automatic decides the workflow from your objective when the run " +
-          "opens — so the figures are stated once the run has one, and by the run's own record.",
+          "opens, so the figures are stated once the run has one, and by the run's own record.",
       );
 
       fireEvent.change(getByTestId("agent-objective"), { target: { value: "why is checkout slow" } });
@@ -2581,16 +2647,13 @@ describe("AgentRail", () => {
     });
 
     /**
-     * An on-disk SQLite statement runs in a killable child process, so the timeout
-     * preempts it. A meter that said "refused once it returns" would understate what
-     * the path now performs.
+     * The meter's caveats are shown on every run on every engine, so they name none: what a long read costs on one
+     * engine is that engine's consent deadline sentence, which its catalog entry states and the consent step shows.
      */
-    test("the meter says plainly that a SQLite statement is killed at its timeout", () => {
+    test("the meter's caveats name no engine", () => {
       const { getByTestId } = render(<AgentRail {...DEFAULT_PROPS} />);
 
-      const caveats = getByTestId("agent-budget-caveats").textContent ?? "";
-      expect(caveats).toContain("SQLite");
-      expect(caveats).toContain("killed mid-flight");
+      expect(enginesNamedIn(getByTestId("agent-budget-caveats").textContent ?? "")).toEqual([]);
     });
 
     /**
@@ -2923,10 +2986,11 @@ describe("AgentRail", () => {
     });
 
     /*
-      A resources recommendation changes a workload's manifest, which nothing here writes and no editor holds, so its
-      entry quotes the change and offers no hand-off, even to a host that takes statements.
+      A card no installed package declares, here one of a word an earlier Studio's own card recorded, is said in
+      Studio's sentence naming the word: the browser holds no card to read it by, so it quotes nothing and offers no
+      hand-off, even to a host that takes statements.
     */
-    test("a resources recommendation quotes the change and offers nothing to apply", async () => {
+    test("a recommendation under a card no installed package declares says so and offers nothing to apply", async () => {
       mockAgentFetch([
         OPENED_LINE,
         STARTED_LINE,
@@ -2948,17 +3012,17 @@ describe("AgentRail", () => {
         })}\n`,
       ]);
       const onApplyStatement = mock(() => {});
-      const { findAllByText, findByText, queryAllByTestId } = await runWith({ onApplyStatement });
+      const { findAllByText, queryAllByTestId } = await runWith({ onApplyStatement });
 
       // The headline is said twice while the run is open: by the entry, and by the answer card naming the newest step.
-      expect((await findAllByText("Resources recommended")).length).toBeGreaterThan(0);
+      expect((await findAllByText("Change recommended")).length).toBeGreaterThan(0);
       expect(
         (
-          await findByText(
-            "Deployment/web, container web: requests cpu 500m, memory 256Mi to cpu 150m, memory 128Mi; limits unset to unset",
+          await findAllByText(
+            "A change was recommended under the card resources, which its provider package no longer declares. The run made no change.",
           )
-        ).tagName,
-      ).toBe("PRE");
+        ).length,
+      ).toBeGreaterThan(0);
       expect(queryAllByTestId("agent-apply-statement")).toHaveLength(0);
       expect(onApplyStatement).not.toHaveBeenCalled();
     });
@@ -3862,12 +3926,15 @@ describe("AgentRail", () => {
      * alone. A test that still rendered the default rail would be asserting the
      * defect this scoping removes.
      */
-    function analyze(props: Record<string, unknown> = {}) {
+    function analyze(props: Record<string, unknown> = {}, catalog?: ClientCatalog) {
       // A runner by default, because the consent step is offered only to a host that
       // has one: what the checkbox promises is a run in the user's editor, and a host
       // with no way to run one cannot keep that promise. Tests about a host without a
       // runner pass `onRunStatement: undefined` explicitly.
-      const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} {...props} />);
+      const view = render(
+        <AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} {...props} />,
+        catalog === undefined ? {} : { catalog },
+      );
       // Both axes, because the rail opens in PLANNING mode on Automatic and the consent
       // step belongs to neither. Naming the workflow here rather than letting the
       // classifier reach it keeps these tests about the hand-over: an explicit choice
@@ -4007,9 +4074,9 @@ describe("AgentRail", () => {
     });
 
     /** Reaches the consent step, where the terms are now stated. */
-    async function consentOf(props: Record<string, unknown>) {
+    async function consentOf(props: Record<string, unknown>, catalog?: ClientCatalog) {
       mockAgentFetch([OPENED_LINE, STARTED_LINE]);
-      const view = analyze(props);
+      const view = analyze(props, catalog);
       fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "sales by region" } });
       await act(async () => {
         fireEvent.click(view.getByTestId("agent-start"));
@@ -4017,15 +4084,14 @@ describe("AgentRail", () => {
       return view;
     }
 
-    test("a SQLite connection is told what a long read there costs; another engine is not", async () => {
-      const sqlite = await consentOf({ connectionType: "sqlite" });
-      expect(sqlite.getByTestId("agent-auto-execute-sqlite").textContent).toBe(
-        "On SQLite a read that runs past its timeout is now killed mid-flight; the in-memory database is the exception and still blocks this application until the read finishes.",
-      );
+    test("a connection whose engine's entry states a consent deadline is told what a long read there costs; another engine is not", async () => {
+      const planted = deadlineEngine();
+      const told = await consentOf({ connectionType: planted.record.id }, planted.catalog);
+      expect(told.getByTestId("agent-auto-execute-deadline").textContent).toBe(planted.deadline.sentence);
       cleanup();
 
-      const postgres = await consentOf({ connectionType: "postgres" });
-      expect(postgres.queryByTestId("agent-auto-execute-sqlite")).toBeNull();
+      const postgres = await consentOf({ connectionType: "postgres" }, planted.catalog);
+      expect(postgres.queryByTestId("agent-auto-execute-deadline")).toBeNull();
     });
 
     test("the setting is sent at start, and off is sent as off", async () => {
@@ -4133,41 +4199,13 @@ describe("AgentRail", () => {
     describe("the hand-over follows the connection's statement language", () => {
       test("an engine with no statement language reaches no consent step", async () => {
         const fetchMock = mockAgentFetch([OPENED_LINE, STARTED_LINE]);
-        const view = analyze({ connectionType: "spark" });
+        const view = analyze({ connectionType: CLOSED_ENGINE }, closedClientCatalog());
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "sales by region" } });
         await act(async () => {
           fireEvent.click(view.getByTestId("agent-start"));
         });
 
         expect(view.queryByTestId("agent-consent")).toBeNull();
-        expect(startBodyOf(fetchMock).autoExecute).toBe(false);
-      });
-
-      test("a Kubernetes data-analysis run reaches no consent step: its variant cannot auto-execute", async () => {
-        const fetchMock = mockAgentFetch([OPENED_LINE, STARTED_LINE]);
-        const view = analyze({ connectionType: "kubernetes" });
-        fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "pods by status" } });
-        await act(async () => {
-          fireEvent.click(view.getByTestId("agent-start"));
-        });
-
-        expect(view.queryByTestId("agent-consent")).toBeNull();
-        expect(view.queryByTestId("agent-auto-execute")).toBeNull();
-        expect(startBodyOf(fetchMock).autoExecute).toBe(false);
-      });
-
-      // No plan of a MongoDB answer can be weighed, so a tick could only ever be declined: the setting is not offered,
-      // as on a cluster, and the run opens with it off.
-      test("a MongoDB data-analysis run reaches no consent step: its variant cannot auto-execute", async () => {
-        const fetchMock = mockAgentFetch([OPENED_LINE, STARTED_LINE]);
-        const view = analyze({ connectionType: "mongodb" });
-        fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "orders by status" } });
-        await act(async () => {
-          fireEvent.click(view.getByTestId("agent-start"));
-        });
-
-        expect(view.queryByTestId("agent-consent")).toBeNull();
-        expect(view.queryByTestId("agent-auto-execute")).toBeNull();
         expect(startBodyOf(fetchMock).autoExecute).toBe(false);
       });
 
@@ -4182,7 +4220,14 @@ describe("AgentRail", () => {
         expect(view.getByTestId("agent-consent")).toBeTruthy();
       });
 
-      test.each([undefined, null, "postgres", "sqlite"])(
+      test("a package SQL engine's connection is stated the terms of SQL, the language the rail resolved for it", async () => {
+        const planted = deadlineEngine();
+        const view = await consentOf({ connectionType: planted.record.id }, planted.catalog);
+
+        expect(view.getByTestId("agent-auto-execute-terms").textContent).toBe(autoExecuteTerms("data-analysis", "sql"));
+      });
+
+      test.each([undefined, null, "postgres"])(
         "a connection type of %p is stated the terms of SQL, the language the rail resolved for it",
         async (connectionType) => {
           const view = await consentOf({ connectionType });
@@ -4193,46 +4238,12 @@ describe("AgentRail", () => {
         },
       );
 
-      /*
-        SQL is the only language whose variants offer the hand-over today, so a real manifest can only show the step
-        stating SQL's terms. This one test substitutes a kubectl client facet whose data-analysis variant may
-        auto-execute, to show the step states the terms of whichever language the rail resolved rather than SQL's by
-        assumption. The rail reads a module language's facet through `languageClientPack`, so that is what is
-        substituted. Restored in `finally`: `mock.module` reaches every importer in this process.
-      */
-      test("the step states the terms of the language the rail resolved, not SQL's by assumption", async () => {
-        const real = { ...clientPacks };
-        const kubectl = real.languageClientPack("kubectl");
-        const handingOver = {
-          ...kubectl,
-          variants: {
-            ...kubectl.variants,
-            "data-analysis": { ...kubectl.variants["data-analysis"]!, canAutoExecute: true },
-          },
-        };
-        try {
-          mock.module("@/lib/agent/languages/client", () => ({
-            ...real,
-            languageClientPack: (language: AgentModuleLanguageId) =>
-              language === "kubectl" ? handingOver : real.languageClientPack(language),
-          }));
-          // Control: the substitute is what the rail's modules now read.
-          const substituted = await import("@/lib/agent/languages/client");
-          expect(substituted.languageClientPack("kubectl").variants["data-analysis"]?.canAutoExecute).toBe(true);
-          const view = await consentOf({ connectionType: "kubernetes" });
-
-          expect(view.getByTestId("agent-auto-execute-terms").textContent).toBe(
-            autoExecuteTerms("data-analysis", "kubectl"),
-          );
-        } finally {
-          mock.module("@/lib/agent/languages/client", () => real);
-        }
-      });
+      // The step stating the terms of another module language the rail resolved had LibreDB's libredbkv as its
+      // subject: SQL is the one module language since that language became its provider package's data (#3182).
 
       test("a planted package engine granted its own declared language draws the words the server composed for it", async () => {
         try {
           // The engine has no row in any table of bundled rows: the rail draws it from its record alone.
-          expectNoBundledRows(AGENT_PACKAGE_LANGUAGE);
           installServerCatalog(agentPackageLanguageCatalog({ honours: ["readOnly"] }));
           // The route's own body: the server composed the engine's rail words from the language it granted.
           const catalog = JSON.parse(servedClientCatalog().text) as ClientCatalog;
@@ -5025,6 +5036,97 @@ describe("AgentRail", () => {
       expect(queryByTestId("agent-plan-statement")).toBeTruthy();
     });
 
+    /*
+      #3379. A draft the engine's request check read is summarised on its transcript entry in the card's own line, and
+      the check's sentence, which the card shows under its guard line, is printed once: the entry's quoted copy is
+      withheld while the card is showing the plan, as its detail already is.
+    */
+    test("a draft a request check refuses is marked on its entry and its sentence is printed once", async () => {
+      const sentence = `Refused by the editor's reader ${randomUUID()}.`;
+      const { findByTestId, getByTestId } = await planRun(
+        [
+          OPENED_LINE,
+          STARTED_LINE,
+          draftedLine({
+            sql: "scan orders",
+            readOnly: false,
+            guardApplicable: false,
+            identifiers: { kind: "not-applicable" },
+            requestCheck: { rules: "editor", verdict: "refused", sentence },
+          }),
+          FINISHED_LINE,
+        ],
+        { onApplyStatement: mock((_sql: string) => {}) },
+      );
+
+      const card = await findByTestId("agent-plan-statement");
+      expect(card.getAttribute("data-request-check")).toBe("refused");
+      expect(card.className).toContain("border-warning/50");
+      const summary = await findByTestId("agent-plan-statement-summary");
+      expect(
+        (summary.textContent ?? "").startsWith(
+          "The check this engine's editor runs before it sends a statement refuses this draft. Nothing was executed.",
+        ),
+      ).toBe(true);
+      expect(summary.className).toContain("text-warning-bright");
+      // The sentence is on the card, once, and the transcript's entry does not print it again.
+      expect(getByTestId("agent-answer-request-refusal").textContent).toContain(sentence);
+      const quotedBlocks = Array.from(document.querySelectorAll("pre")).filter((pre) => pre.textContent === sentence);
+      expect(quotedBlocks).toHaveLength(1);
+      expect(getByTestId("agent-answer-request-refusal").contains(quotedBlocks[0] ?? null)).toBe(true);
+      expect((document.body.textContent ?? "").split(sentence).length - 1).toBe(1);
+    });
+
+    test("a draft a request check did not refuse is not drawn as a warning", async () => {
+      const { findByTestId } = await planRun(
+        [
+          OPENED_LINE,
+          STARTED_LINE,
+          draftedLine({
+            sql: "get orders",
+            readOnly: false,
+            guardApplicable: false,
+            identifiers: { kind: "not-applicable" },
+            requestCheck: { rules: "agent", verdict: "accepted" },
+          }),
+          FINISHED_LINE,
+        ],
+        { onApplyStatement: mock((_sql: string) => {}) },
+      );
+
+      const card = await findByTestId("agent-plan-statement");
+      expect(card.getAttribute("data-request-check")).toBe("accepted");
+      expect(card.className).not.toContain("border-warning/50");
+      expect(card.className).toContain("border-hairline-strong");
+      const summary = await findByTestId("agent-plan-statement-summary");
+      expect(
+        (summary.textContent ?? "").startsWith(
+          "This engine's request rules read this draft and did not refuse it. Nothing was executed.",
+        ),
+      ).toBe(true);
+      expect(summary.className).toContain("text-fg-muted");
+      expect(summary.className).not.toContain("text-warning-bright");
+    });
+
+    test("a draft no request check read carries no request verdict on its entry", async () => {
+      const { findByTestId } = await planRun(
+        [
+          OPENED_LINE,
+          STARTED_LINE,
+          draftedLine({
+            sql: "GET /orders",
+            readOnly: false,
+            guardApplicable: false,
+            identifiers: { kind: "not-applicable" },
+          }),
+          FINISHED_LINE,
+        ],
+        { onApplyStatement: mock((_sql: string) => {}) },
+      );
+
+      expect((await findByTestId("agent-plan-statement")).hasAttribute("data-request-check")).toBe(false);
+    });
+
     test("a refusal renders as its own card, and the marker never reaches the user", async () => {
       const { findByTestId, queryByTestId } = await planRun([
         OPENED_LINE,
@@ -5073,8 +5175,7 @@ describe("AgentRail", () => {
     });
   });
   /**
-   * Inferred workflow selection
-   * (`docs/superpowers/specs/2026-08-16-agent-workflow-inference-design.md`).
+   * Inferred workflow selection.
    *
    * The axis and all five workflows are unchanged. What these tests pin is who decides
    * and when:
@@ -5364,16 +5465,20 @@ describe("AgentRail", () => {
 
       test("the consent copy names that connection, and keeps naming it when the shell moves", async () => {
         // The copy promises the statement runs "on the connection the run was opened
-        // on", and the SQLite line is true of one engine only. Both have to describe the
+        // on", and the deadline line is true of one engine only. Both have to describe the
         // run that will actually open, not the rail's surroundings when Open is pressed.
         mockClassifiedFetch(classified("data-analysis"));
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="sqlite" onRunStatement={() => {}} />);
+        const planted = deadlineEngine();
+        const view = render(
+          <AgentRail {...DEFAULT_PROPS} connectionType={planted.record.id as never} onRunStatement={() => {}} />,
+          { catalog: planted.catalog },
+        );
         fireEvent.click(view.getByTestId("agent-mode-agent"));
 
         await startWith(view);
 
         expect(view.getByTestId("agent-consent-workflow").textContent).toContain("on Sales");
-        expect(view.getByTestId("agent-auto-execute-sqlite")).toBeTruthy();
+        expect(view.getByTestId("agent-auto-execute-deadline")).toBeTruthy();
 
         view.rerender(
           <AgentRail
@@ -5387,7 +5492,7 @@ describe("AgentRail", () => {
 
         expect(view.getByTestId("agent-consent-workflow").textContent).toContain("on Sales");
         expect(view.getByTestId("agent-consent-workflow").textContent).not.toContain("Analytics");
-        expect(view.getByTestId("agent-auto-execute-sqlite")).toBeTruthy();
+        expect(view.getByTestId("agent-auto-execute-deadline")).toBeTruthy();
       });
 
       test("a start held by the classification opens on the connection it was asked on too", async () => {
@@ -6017,11 +6122,13 @@ describe("AgentRail", () => {
       });
 
       test("agent mode on an engine it cannot execute on says so, and plan mode is offered", () => {
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType={CLOSED_ENGINE} />, {
+          catalog: closedClientCatalog(),
+        });
         fireEvent.click(view.getByTestId("agent-mode-agent"));
 
         expect(view.getByTestId("agent-safety-strip").getAttribute("data-tone")).toBe("blocked");
-        expect(view.getByTestId("agent-safety-headline").textContent).toContain("Apache Spark");
+        expect(view.getByTestId("agent-safety-headline").textContent).toContain(CLOSED_NAME);
         expect(view.getByTestId("agent-safety-qualifier").textContent).toContain("plan mode drafts here");
       });
 
@@ -6279,29 +6386,31 @@ describe("AgentRail", () => {
 
     describe("the engine notice", () => {
       test("the agent rail names the engine by its catalog entry's display name", () => {
-        // A copy of the bundled catalog whose Apache Spark entry carries a display name marked at run time: the rail
-        // names the engine by what the page's catalog serves, never by a table of Studio's.
+        // A copy of the catalog whose closed engine's entry carries a display name marked at run time: the rail names
+        // the engine by what the page's catalog serves, never by a table of Studio's.
         const marker = `Acme engine ${crypto.randomUUID()}`;
-        const bundled = bundledClientCatalog();
+        const closed = closedClientCatalog();
         const catalog = {
-          ...bundled,
-          engines: bundled.engines.map((engine) =>
-            engine.id === "spark" ? { ...engine, client: { ...engine.client, displayName: marker } } : engine,
+          ...closed,
+          engines: closed.engines.map((engine) =>
+            engine.id === CLOSED_ENGINE ? { ...engine, client: { ...engine.client, displayName: marker } } : engine,
           ),
         };
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />, { catalog });
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType={CLOSED_ENGINE} />, { catalog });
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         const notice = view.getByTestId("agent-engine-unsupported-notice").textContent ?? "";
         expect(notice).toContain(marker);
-        expect(notice).not.toContain(getDBConfig("spark").label);
+        expect(notice).not.toContain(CLOSED_NAME);
       });
 
       test("agent mode on an engine with no read-only statement path is told, before Start", () => {
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType={CLOSED_ENGINE} />, {
+          catalog: closedClientCatalog(),
+        });
         fireEvent.click(view.getByTestId("agent-mode-agent"));
 
         const notice = view.getByTestId("agent-engine-unsupported-notice").textContent ?? "";
-        expect(notice).toContain("Apache Spark");
+        expect(notice).toContain(CLOSED_NAME);
         expect(notice).toContain("no read-only statement path");
         // The two things that ARE open here, because a dead end is not what this is:
         // the operations workflow sends no statement at all, and plan mode drafts.
@@ -6320,7 +6429,7 @@ describe("AgentRail", () => {
         expect(granted.queryByTestId("agent-engine-unsupported-notice")).toBeNull();
         cleanup();
 
-        const catalog = withGrants(bundledClientCatalog(), "postgres", { statementLanguage: null });
+        const catalog = withGrants(defaultClientCatalog(), "postgres", { statementLanguage: null });
         const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" />, { catalog });
         fireEvent.click(view.getByTestId("agent-mode-agent"));
 
@@ -6330,7 +6439,9 @@ describe("AgentRail", () => {
       });
 
       test("it does not gate Start, because the refusal is the server's and one workflow is unaffected", () => {
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType={CLOSED_ENGINE} />, {
+          catalog: closedClientCatalog(),
+        });
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "what is blocked right now" } });
 
@@ -6341,7 +6452,9 @@ describe("AgentRail", () => {
       test("its way out selects plan mode and starts nothing", () => {
         const fetchMock = mock(async () => jsonResponse({}, 202));
         globalThis.fetch = fetchMock as unknown as typeof fetch;
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType={CLOSED_ENGINE} />, {
+          catalog: closedClientCatalog(),
+        });
         fireEvent.click(view.getByTestId("agent-mode-agent"));
 
         fireEvent.click(view.getByTestId("agent-engine-unsupported-plan"));
@@ -6352,7 +6465,7 @@ describe("AgentRail", () => {
       });
 
       test("an engine agent mode CAN execute on is not warned about, and neither is an unresolved one", () => {
-        const executable = render(<AgentRail {...DEFAULT_PROPS} connectionType="sqlite" />);
+        const executable = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" />);
         fireEvent.click(executable.getByTestId("agent-mode-agent"));
         expect(executable.queryByTestId("agent-engine-unsupported-notice")).toBeNull();
         cleanup();
@@ -6376,7 +6489,9 @@ describe("AgentRail", () => {
       */
       test("its facts are the selection's, even while another run is describing the strip", async () => {
         mockAgentFetch([OPENED_LINE, STARTED_LINE]);
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType={CLOSED_ENGINE} />, {
+          catalog: closedClientCatalog(),
+        });
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "what is slow" } });
         await act(async () => {
           fireEvent.click(view.getByTestId("agent-start"));
@@ -6387,13 +6502,15 @@ describe("AgentRail", () => {
 
         const notice = view.getByTestId("agent-engine-unsupported-notice").textContent ?? "";
         expect(notice).toContain("no read-only statement path");
-        expect(view.getByTestId("agent-engine-unsupported-reason").textContent).toContain("On Apache Spark");
+        expect(view.getByTestId("agent-engine-unsupported-reason").textContent).toContain(`On ${CLOSED_NAME}`);
         // The open plan run is still what the strip describes.
         expect(view.getByTestId("agent-safety-strip").getAttribute("data-tone")).toBe("safe");
       });
 
       test("plan mode is warned about nothing, on any engine", () => {
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType={CLOSED_ENGINE} />, {
+          catalog: closedClientCatalog(),
+        });
 
         expect(view.queryByTestId("agent-engine-unsupported-notice")).toBeNull();
       });
@@ -6430,7 +6547,9 @@ describe("AgentRail", () => {
 
       async function refusedStart(startBody: unknown): Promise<RenderResult> {
         globalThis.fetch = mock(async () => jsonResponse(startBody, 400)) as unknown as typeof fetch;
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />);
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType={CLOSED_ENGINE} />, {
+          catalog: closedClientCatalog(),
+        });
         fireEvent.click(view.getByTestId("agent-mode-agent"));
         fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "why is checkout slow" } });
         await act(async () => {
@@ -6521,7 +6640,7 @@ describe("AgentRail", () => {
             400,
           ),
         ) as unknown as typeof fetch;
-        const hook = renderHook(() => useAgentRun());
+        const hook = renderHook(() => useAgentRun({ engines: [], unavailable: [] }));
 
         await act(async () => {
           await hook.result.current.start({
@@ -7113,6 +7232,49 @@ describe("AgentRail", () => {
         expect((await view.findByTestId("agent-answer-chip-inventory")).textContent).toBe("3 datasources read");
         expect(view.getByTestId("agent-answer-chip-fingerprint").textContent).toBe("ctx_drui");
       });
+
+      test("a plan run whose capture left a part unread shows which part above the answer, outside Run setup", async () => {
+        // #3377: the part the run was not given is said before the answer's own entry, not folded with the run's setup.
+        const reason = "Redis refused the read: the 'function|list' command is not granted (NOPERM).";
+        const captured = `${JSON.stringify({
+          kind: "event",
+          event: {
+            kind: "context-captured",
+            atMs: 1_002,
+            fingerprint: "ctx_partial0",
+            tableCount: 1,
+            snapshot: {
+              connectionId: "seed:sample",
+              fingerprint: "ctx_partial0",
+              capturedAtMs: 1_001,
+              objects: [{ name: "film", kind: "table", columns: [] }],
+              kinds: [
+                { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },
+                { id: "function", role: "routine", label: "Function Library", labelPlural: "Function Libraries" },
+              ],
+              unreadParts: [{ read: "list", container: "0", containerLabel: "Database", kind: "function", reason }],
+            },
+          },
+        })}\n`;
+        const view = await liveRun({}, [OPENED_LINE, STARTED_LINE, captured, draftedLine(READ), FINISHED_LINE]);
+
+        const statement = await view.findByTestId("agent-plan-statement");
+        const items = view.getAllByTestId("agent-timeline-item");
+        const partial = items.find((item) => item.textContent?.includes("Schema captured in part"));
+        if (partial === undefined) throw new Error("no substantive entry says the schema was captured in part");
+        expect(partial.textContent).toContain(
+          'Not given to this run, because the server could not read it: the Function Libraries of the Database "0".',
+        );
+        expect(partial.textContent).toContain(reason);
+        // Before the answer's own entry, in document order.
+        const answerEntry = statement.closest('[data-testid="agent-timeline-item"]');
+        if (answerEntry === null) throw new Error("the drafted statement is in no timeline entry");
+        expect(items.indexOf(partial)).toBeLessThan(items.indexOf(answerEntry as HTMLElement));
+        // And not folded: the run's setup holds the opening and the start only.
+        const chrome = view.getByTestId("agent-timeline-chrome");
+        expect(chrome.textContent).toContain("Run setup · 2 entries");
+        expect(chrome.textContent).not.toContain("Schema captured");
+      });
     });
   });
 });
@@ -7171,7 +7333,7 @@ describe("a seed configuration the server could not read (B37)", () => {
     });
     const seeds = hook.result.current.servedSeeds;
     hook.unmount();
-    const resolved = resolveAgentRunConnectionId(LOCAL_COPY, seeds);
+    const resolved = resolveAgentRunConnectionId(LOCAL_COPY, seeds, []);
     const view = render(<AgentRail connectionId={resolved} connectionName={LOCAL_COPY.name} />);
     return { view, seeds, resolved };
   };

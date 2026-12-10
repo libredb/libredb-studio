@@ -211,10 +211,10 @@ describe("GOVERNANCE_MAX_STALENESS_MS", () => {
 });
 
 describe("GOVERNANCE_ALLOWED_ENGINES", () => {
-  test("defaults to the six engines a governance install supports", () => {
-    expect(governanceAllowedEngines()).toEqual(["postgres", "mysql", "mssql", "oracle", "mongodb", "redis"]);
+  test("defaults to no engine: a governance install admits only the engines it names", () => {
+    expect(governanceAllowedEngines()).toEqual([]);
     process.env.GOVERNANCE_ALLOWED_ENGINES = "  ";
-    expect(governanceAllowedEngines()).toEqual(["postgres", "mysql", "mssql", "oracle", "mongodb", "redis"]);
+    expect(governanceAllowedEngines()).toEqual([]);
   });
 
   test("a comma list is trimmed, drops empty entries and keeps each engine once, in order", () => {
@@ -233,7 +233,7 @@ describe("GOVERNANCE_ALLOWED_ENGINES", () => {
 
   test("an entry is accepted exactly when it has the shape the contract's engine CHECK admits", () => {
     const engineShape = contractPattern("connections_v1", "engine");
-    for (const entry of ["postgres", "db2", "influxdb3", "Postgres", "my-sql", "sql_server", "2db", "a".repeat(33)]) {
+    for (const entry of ["postgres", "db2", "acme3", "Postgres", "my-sql", "sql_server", "2db", "a".repeat(33)]) {
       process.env.GOVERNANCE_ALLOWED_ENGINES = `mysql,${entry}`;
       if (engineShape.test(entry)) {
         expect(governanceAllowedEngines(), entry).toEqual(["mysql", entry]);

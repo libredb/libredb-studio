@@ -346,7 +346,7 @@ export function useMonitoringData(
         // A 200 says the statement reached the engine, not that the engine did the work:
         // `MaintenanceResult.success` is the engine's own verdict, and reading only the
         // status code turned every refusal into a green tick. Measured through the real
-        // MySQL provider on 2026-08-25, OPTIMIZE on a table that is not there answers 200
+        // provider of one shipped engine on 2026-08-25, OPTIMIZE on a table that is not there answers 200
         // with `{success:false, message:"OPTIMIZE failed: ... doesn't exist"}` - and
         // `OperationsTab` writes this boolean straight into its operation log, so the
         // whole surface recorded a completed operation. A provider that reports no verdict
@@ -356,7 +356,7 @@ export function useMonitoringData(
           toast.error(refusal);
           setReportState({ selection: selectionSeq, report: null });
           // Refreshed anyway: a refused operation can still have moved part of the state
-          // it was asked about (Oracle rebuilds index by index), so the panels must not
+          // it was asked about (an engine may rebuild index by index), so the panels must not
           // keep showing what was true before the attempt.
           await fetchData();
           return { success: false, error: refusal };

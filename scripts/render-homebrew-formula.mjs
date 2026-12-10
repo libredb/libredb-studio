@@ -8,6 +8,10 @@
  * platform digest is missing or a placeholder would survive rendering - a
  * half-rendered formula must never reach the tap.
  *
+ * Releases only: scripts/release-track.mjs decides the track, and a release
+ * candidate or any shape the release chain does not publish is refused, as
+ * the release workflow skips this channel for a candidate.
+ *
  * Usage: node scripts/render-homebrew-formula.mjs <template> <sums> <version> <output>
  *
  * Pure rendering logic is exported and unit tested in
@@ -17,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { artifactName, parseSha256Sums } from "../bin/lib/launcher-utils.mjs";
+import { releaseTrack } from "./release-track.mjs";
 
 /**
  * Template placeholder per release target. The targets must mirror the build
@@ -30,7 +35,7 @@ const PLACEHOLDER_BY_TARGET = {
   "linux-arm64": "SHA256_LINUX_ARM64",
 };
 
-/** Same semver shape the release workflow guard enforces (no v prefix). */
+/** A semver with no v prefix; releaseTrack then admits only a release (x.y.z). */
 const VERSION_PATTERN = /^[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9A-Za-z][0-9A-Za-z.-]*)?$/;
 
 /**
@@ -44,6 +49,11 @@ const VERSION_PATTERN = /^[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9A-Za-z][0-9A-Za-z.-]*
 export function renderHomebrewFormula(template, sumsText, version) {
   if (!VERSION_PATTERN.test(version)) {
     throw new Error(`Version '${version}' is not a valid semver (no v prefix)`);
+  }
+  if (releaseTrack(version).prerelease) {
+    throw new Error(
+      `Version '${version}' is a release candidate: the Homebrew tap gets releases only, since every brew upgrade would move to it`,
+    );
   }
 
   const sums = parseSha256Sums(sumsText);

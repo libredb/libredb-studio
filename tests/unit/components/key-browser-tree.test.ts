@@ -541,11 +541,11 @@ describe("the ARIA pair every row carries", () => {
 });
 
 /**
- * The tree in a declared shape (spec 3.4, 4.6): etcd's `/`, its prefix pattern, and the root row a
+ * The tree in a declared shape (spec 3.4, 4.6): a prefix walk's `/`, its prefix pattern, and the root row a
  * leading separator makes. Every helper above ran with no shape, which is Redis's, and answers as it
  * always did; everything below hands the shape a production caller reads from `keyScanShape`.
  */
-const ETCD = keyScanShape({
+const PREFIX_WALK = keyScanShape({
   defaultCount: 500,
   maxCount: 1000,
   separator: "/",
@@ -555,7 +555,7 @@ const ETCD = keyScanShape({
 });
 
 /**
- * Review Focus 1: keys whose bytes or shape strain the path model. Each is a key etcd can hold, and
+ * Review Focus 1: keys whose bytes or shape strain the path model. Each is a key a byte-ordered store can hold, and
  * each must come back from the tree as exactly the string it went in as: an empty segment, a trailing
  * separator (the directory marker, which is also the start of its folder's range), the separator
  * alone, a space, both quotes, a newline, `#`, `$`, a leading `-` in a segment and in the key, and a
@@ -583,28 +583,28 @@ function everyNode(root: KeyTreeNode): KeyTreeNode[] {
 
 describe("the tree in a declared shape", () => {
   test("splits on the declared separator, and a leading one is an empty first segment", () => {
-    expect(splitKey("/apisix/routes/1", ETCD)).toEqual(["", "apisix", "routes", "1"]);
-    expect(splitKey("/", ETCD)).toEqual(["", ""]);
-    expect(splitKey("/a//b", ETCD)).toEqual(["", "a", "", "b"]);
-    expect(splitKey("/app/", ETCD)).toEqual(["", "app", ""]);
+    expect(splitKey("/apisix/routes/1", PREFIX_WALK)).toEqual(["", "apisix", "routes", "1"]);
+    expect(splitKey("/", PREFIX_WALK)).toEqual(["", ""]);
+    expect(splitKey("/a//b", PREFIX_WALK)).toEqual(["", "a", "", "b"]);
+    expect(splitKey("/app/", PREFIX_WALK)).toEqual(["", "app", ""]);
     // No leading separator, no empty segment: such a key stands beside the root row, not under it.
-    expect(splitKey("k3s/x", ETCD)).toEqual(["k3s", "x"]);
+    expect(splitKey("k3s/x", PREFIX_WALK)).toEqual(["k3s", "x"]);
     // Under this shape a colon is data.
-    expect(splitKey("/a:b/c", ETCD)).toEqual(["", "a:b", "c"]);
+    expect(splitKey("/a:b/c", PREFIX_WALK)).toEqual(["", "a:b", "c"]);
   });
 
   test("joins every path back to the key it came from", () => {
     // `keyName` is the inverse of `splitKey`, which is what lets every surface address a key by the
     // name the tree gives it (Review Focus 1).
-    for (const key of STRAINING_KEYS) expect(keyName(splitKey(key, ETCD), ETCD)).toBe(key);
-    expect(keyName([""], ETCD)).toBe("");
-    expect(keyName(["", "apisix"], ETCD)).toBe("/apisix");
+    for (const key of STRAINING_KEYS) expect(keyName(splitKey(key, PREFIX_WALK), PREFIX_WALK)).toBe(key);
+    expect(keyName([""], PREFIX_WALK)).toBe("");
+    expect(keyName(["", "apisix"], PREFIX_WALK)).toBe("/apisix");
     // With no shape handed, Redis's `:`, and its leading colon is kept the same way.
     expect(keyName(["", "foo"])).toBe(":foo");
   });
 
   test("draws a key that starts with the separator under the root row, beside one that does not", () => {
-    const root = buildKeyTree(["/apisix/routes/1", "/feature-flag", "k3s/x", "plain"], ETCD);
+    const root = buildKeyTree(["/apisix/routes/1", "/feature-flag", "k3s/x", "plain"], PREFIX_WALK);
 
     // The root row is the node of the empty first segment; `k3s` and `plain` have no leading `/` and
     // stand beside it (spec 4.6: five of the layouts R09 read have none).
@@ -618,15 +618,15 @@ describe("the tree in a declared shape", () => {
   });
 
   test("names every node of a straining key space by its stored string, and never with an empty name", () => {
-    const root = buildKeyTree(STRAINING_KEYS, ETCD);
+    const root = buildKeyTree(STRAINING_KEYS, PREFIX_WALK);
     const keys = everyNode(root)
       .filter((node) => node.isKey)
-      .map((node) => keyName(node.path, ETCD));
+      .map((node) => keyName(node.path, PREFIX_WALK));
 
     // Every key the tree holds is one that went in, and every one that went in is held.
     expect(keys.sort()).toEqual([...STRAINING_KEYS].sort());
     for (const node of everyNode(root)) {
-      const names = keyRowNames(node, node.children.length > 0, ETCD);
+      const names = keyRowNames(node, node.children.length > 0, PREFIX_WALK);
       expect(names.label).not.toBe("");
       expect(names.title).not.toBe("");
       expect(names.toggle).not.toBe("");
@@ -635,25 +635,25 @@ describe("the tree in a declared shape", () => {
   });
 
   test("gives the root row, a folder, a key and a directory marker their names", () => {
-    const root = buildKeyTree(["/apisix/routes/1", "/app/", "/app/cfg"], ETCD);
+    const root = buildKeyTree(["/apisix/routes/1", "/app/", "/app/cfg"], PREFIX_WALK);
 
     // The root row: a folder whose full name is empty, so its twisty names the separator instead.
-    expect(keyRowNames(at(root, ""), true, ETCD)).toEqual({
+    expect(keyRowNames(at(root, ""), true, PREFIX_WALK)).toEqual({
       label: "/*",
       title: "/*",
       toggle: "/",
     });
-    expect(keyRowNames(at(root, "", "apisix"), true, ETCD)).toEqual({
+    expect(keyRowNames(at(root, "", "apisix"), true, PREFIX_WALK)).toEqual({
       label: "apisix/*",
       title: "/apisix/*",
       toggle: "/apisix",
     });
     // A key says its FULL name, and `/app/`, the directory marker, is a key under the folder `app/*`.
-    expect(keyRowNames(at(root, "", "apisix", "routes", "1"), false, ETCD)).toMatchObject({
+    expect(keyRowNames(at(root, "", "apisix", "routes", "1"), false, PREFIX_WALK)).toMatchObject({
       label: "/apisix/routes/1",
       title: "/apisix/routes/1",
     });
-    expect(keyRowNames(at(root, "", "app", ""), false, ETCD)).toMatchObject({
+    expect(keyRowNames(at(root, "", "app", ""), false, PREFIX_WALK)).toMatchObject({
       label: "/app/",
       title: "/app/",
     });
@@ -662,9 +662,9 @@ describe("the tree in a declared shape", () => {
   test("says both names of a row that is a key and a prefix, in the declared separator", () => {
     // `/app` is a key, and `/app/cfg` makes it a folder too. The label is the key's full name, and the
     // title says the prefix beside it with the declared folder mark, `/*`, never Redis's `:*`.
-    const root = buildKeyTree(["/app", "/app/cfg"], ETCD);
+    const root = buildKeyTree(["/app", "/app/cfg"], PREFIX_WALK);
 
-    expect(keyRowNames(at(root, "", "app"), true, ETCD)).toEqual({
+    expect(keyRowNames(at(root, "", "app"), true, PREFIX_WALK)).toEqual({
       label: "/app",
       title: "/app is a key of this database and a prefix: /app/*",
       toggle: "/app",
@@ -693,24 +693,24 @@ describe("the tree in a declared shape", () => {
   });
 
   test("holds a key to its prefix segment by segment under the declared separator", () => {
-    expect(isUnderPrefix("/apisix/routes/1", ["", "apisix"], ETCD)).toBe(true);
-    expect(isUnderPrefix("/apisixx/y", ["", "apisix"], ETCD)).toBe(false);
+    expect(isUnderPrefix("/apisix/routes/1", ["", "apisix"], PREFIX_WALK)).toBe(true);
+    expect(isUnderPrefix("/apisixx/y", ["", "apisix"], PREFIX_WALK)).toBe(false);
     // The directory marker is under its folder, and the folder's own name is not.
-    expect(isUnderPrefix("/app/", ["", "app"], ETCD)).toBe(true);
-    expect(isUnderPrefix("/app", ["", "app"], ETCD)).toBe(false);
+    expect(isUnderPrefix("/app/", ["", "app"], PREFIX_WALK)).toBe(true);
+    expect(isUnderPrefix("/app", ["", "app"], PREFIX_WALK)).toBe(false);
     // Everything that starts with the separator is under the root row, and nothing else is.
-    expect(isUnderPrefix("/", [""], ETCD)).toBe(true);
-    expect(isUnderPrefix("k3s/x", [""], ETCD)).toBe(false);
+    expect(isUnderPrefix("/", [""], PREFIX_WALK)).toBe(true);
+    expect(isUnderPrefix("k3s/x", [""], PREFIX_WALK)).toBe(false);
   });
 
-  test("builds a prefix etcd can walk, unescaped and with no star", () => {
-    expect(prefixPattern("/apisix/routes/*", ETCD)).toBe("/apisix/routes/");
-    expect(prefixPattern(keyName(["", "apisix"], ETCD), ETCD)).toBe("/apisix/");
-    expect(prefixPattern(keyName([""], ETCD), ETCD)).toBe("/");
+  test("builds a prefix a prefix walk can walk, unescaped and with no star", () => {
+    expect(prefixPattern("/apisix/routes/*", PREFIX_WALK)).toBe("/apisix/routes/");
+    expect(prefixPattern(keyName(["", "apisix"], PREFIX_WALK), PREFIX_WALK)).toBe("/apisix/");
+    expect(prefixPattern(keyName([""], PREFIX_WALK), PREFIX_WALK)).toBe("/");
     // A glob metacharacter, a space, both quotes, a `$` and a `-` are bytes of the prefix.
-    expect(prefixPattern("/a[b] *?$'\"-/*", ETCD)).toBe("/a[b] *?$'\"-/");
+    expect(prefixPattern("/a[b] *?$'\"-/*", PREFIX_WALK)).toBe("/a[b] *?$'\"-/");
     // A path whose last segment is empty is the prefix of the keys under that empty segment.
-    expect(prefixPattern(keyName(["", "a", ""], ETCD), ETCD)).toBe("/a//");
+    expect(prefixPattern(keyName(["", "a", ""], PREFIX_WALK), PREFIX_WALK)).toBe("/a//");
   });
 
   test("keeps the glob pattern when no shape is handed", () => {
@@ -723,18 +723,18 @@ describe("the tree in a declared shape", () => {
     // The name `/a/*` is two things: the advertised form of the folder `["", "a"]`, which is how
     // `prefixPattern` reads it, and the bare name of the folder `["", "a", "*"]`. A caller that holds
     // the path has nothing to read out of a name, and asks for that folder's own range.
-    expect(prefixPattern(keyName(["", "a", "*"], ETCD), ETCD)).toBe("/a/");
-    expect(pathPattern(["", "a", "*"], ETCD)).toBe("/a/*/");
-    expect(pathPattern(["", "a", "*", "*"], ETCD)).toBe("/a/*/*/");
-    expect(pathPattern(["", "*"], ETCD)).toBe("/*/");
+    expect(prefixPattern(keyName(["", "a", "*"], PREFIX_WALK), PREFIX_WALK)).toBe("/a/");
+    expect(pathPattern(["", "a", "*"], PREFIX_WALK)).toBe("/a/*/");
+    expect(pathPattern(["", "a", "*", "*"], PREFIX_WALK)).toBe("/a/*/*/");
+    expect(pathPattern(["", "*"], PREFIX_WALK)).toBe("/*/");
     // Every other path gives the bare prefix and the separator (spec 4.6): a folder, the root row, a
     // path whose last segment is empty, and one with no leading separator.
-    expect(pathPattern(["", "apisix"], ETCD)).toBe("/apisix/");
-    expect(pathPattern([""], ETCD)).toBe("/");
-    expect(pathPattern(["", "a", ""], ETCD)).toBe("/a//");
-    expect(pathPattern(["k3s"], ETCD)).toBe("k3s/");
+    expect(pathPattern(["", "apisix"], PREFIX_WALK)).toBe("/apisix/");
+    expect(pathPattern([""], PREFIX_WALK)).toBe("/");
+    expect(pathPattern(["", "a", ""], PREFIX_WALK)).toBe("/a//");
+    expect(pathPattern(["k3s"], PREFIX_WALK)).toBe("k3s/");
     // Unescaped: a glob metacharacter is a byte of the prefix.
-    expect(pathPattern(["", "a[b]?"], ETCD)).toBe("/a[b]?/");
+    expect(pathPattern(["", "a[b]?"], PREFIX_WALK)).toBe("/a[b]?/");
   });
 
   test("keeps Redis's Load more pattern for a path when no shape is handed", () => {
@@ -749,14 +749,14 @@ describe("the tree in a declared shape", () => {
   });
 
   test("sends the typed prefix, dropping only the star of a trailing separator and star", () => {
-    expect(sentPattern("/apisix/routes/*", ETCD)).toBe("/apisix/routes/");
-    expect(sentPattern("/app/", ETCD)).toBe("/app/");
-    expect(sentPattern("/app", ETCD)).toBe("/app");
-    expect(sentPattern("/*", ETCD)).toBe("/");
+    expect(sentPattern("/apisix/routes/*", PREFIX_WALK)).toBe("/apisix/routes/");
+    expect(sentPattern("/app/", PREFIX_WALK)).toBe("/app/");
+    expect(sentPattern("/app", PREFIX_WALK)).toBe("/app");
+    expect(sentPattern("/*", PREFIX_WALK)).toBe("/");
     // A star anywhere else is data, and nothing is trimmed: a prefix is bytes.
-    expect(sentPattern("/a*b/", ETCD)).toBe("/a*b/");
-    expect(sentPattern("*", ETCD)).toBe("*");
-    expect(sentPattern(" a/*", ETCD)).toBe(" a/");
+    expect(sentPattern("/a*b/", PREFIX_WALK)).toBe("/a*b/");
+    expect(sentPattern("*", PREFIX_WALK)).toBe("*");
+    expect(sentPattern(" a/*", PREFIX_WALK)).toBe(" a/");
     // With no shape handed the text is the reader's own glob, untouched.
     expect(sentPattern("app:*")).toBe("app:*");
     expect(sentPattern(" app:* ")).toBe(" app:* ");
@@ -768,8 +768,8 @@ describe("the tree in a declared shape", () => {
    * leading separator: `/a/b` was matched as `a/b`, so a typed full key found nothing.
    */
   test("finds a full key that starts with the separator", () => {
-    const root = buildKeyTree(["/apisix/routes/1", "/apisix/plugins", "/feature-flag", "k3s/x"], ETCD);
-    const filtered = filterKeyTree(root, "/apisix/routes/1", ETCD);
+    const root = buildKeyTree(["/apisix/routes/1", "/apisix/plugins", "/feature-flag", "k3s/x"], PREFIX_WALK);
+    const filtered = filterKeyTree(root, "/apisix/routes/1", PREFIX_WALK);
 
     expect(segments(filtered)).toEqual([""]);
     expect(segments(at(filtered, "", "apisix"))).toEqual(["routes"]);
@@ -777,11 +777,11 @@ describe("the tree in a declared shape", () => {
   });
 
   test("finds a prefix that starts with the separator, and its whole branch", () => {
-    const root = buildKeyTree(["/apisix/routes/1", "/apisix/plugins", "/feature-flag", "k3s/x"], ETCD);
+    const root = buildKeyTree(["/apisix/routes/1", "/apisix/plugins", "/feature-flag", "k3s/x"], PREFIX_WALK);
 
     // `/apisix/` names the branch, and `/apisix/*`, the folder's advertised name, means the same.
     for (const term of ["/apisix/", "/apisix/*"]) {
-      const filtered = filterKeyTree(root, term, ETCD);
+      const filtered = filterKeyTree(root, term, PREFIX_WALK);
       expect(segments(filtered)).toEqual([""]);
       expect(segments(at(filtered, ""))).toEqual(["apisix"]);
       expect(segments(at(filtered, "", "apisix")).sort()).toEqual(["plugins", "routes"]);
@@ -789,7 +789,11 @@ describe("the tree in a declared shape", () => {
   });
 
   test("finds a key with no leading separator beside the root row", () => {
-    const filtered = filterKeyTree(buildKeyTree(["/apisix/routes/1", "k3s/x", "k3s/y"], ETCD), "k3s/x", ETCD);
+    const filtered = filterKeyTree(
+      buildKeyTree(["/apisix/routes/1", "k3s/x", "k3s/y"], PREFIX_WALK),
+      "k3s/x",
+      PREFIX_WALK,
+    );
 
     expect(segments(filtered)).toEqual(["k3s"]);
     expect(segments(at(filtered, "k3s"))).toEqual(["x"]);
@@ -804,12 +808,12 @@ describe("the tree in a declared shape", () => {
   });
 
   test("finds every straining key by its own full name", () => {
-    const root = buildKeyTree(STRAINING_KEYS, ETCD);
+    const root = buildKeyTree(STRAINING_KEYS, PREFIX_WALK);
 
     for (const key of STRAINING_KEYS) {
-      const found = everyNode(filterKeyTree(root, key, ETCD))
+      const found = everyNode(filterKeyTree(root, key, PREFIX_WALK))
         .filter((node) => node.isKey)
-        .map((node) => keyName(node.path, ETCD));
+        .map((node) => keyName(node.path, PREFIX_WALK));
       expect({ key, found: found.includes(key) }).toEqual({ key, found: true });
     }
   });
@@ -867,14 +871,14 @@ const LEVELS = keyScanShape({
 describe("server folders in the tree", () => {
   test("a tree built with no folders is today's tree, and no node carries the flag", () => {
     const keys = ["/apisix/routes/1", "/app/", "/app/cfg", "k3s/x", "plain"];
-    const today = buildKeyTree(keys, ETCD);
-    const redis = buildKeyTree(["app:env", "app:cache:ttl"]);
+    const today = buildKeyTree(keys, PREFIX_WALK);
+    const unshaped = buildKeyTree(["app:env", "app:cache:ttl"]);
 
-    expect(buildKeyTree(keys, ETCD, [])).toEqual(today);
+    expect(buildKeyTree(keys, PREFIX_WALK, [])).toEqual(today);
     expect("serverFolder" in today).toBe(false);
     expect(everyNode(today).some((node) => "serverFolder" in node)).toBe(false);
-    expect("serverFolder" in redis).toBe(false);
-    expect(everyNode(redis).some((node) => "serverFolder" in node)).toBe(false);
+    expect("serverFolder" in unshaped).toBe(false);
+    expect(everyNode(unshaped).some((node) => "serverFolder" in node)).toBe(false);
   });
 
   test("a folder with nothing listed under it is a folder, drawn before the leaves, with no keys counted", () => {
@@ -1109,17 +1113,17 @@ describe("server folders in the tree", () => {
   });
 
   test("names every row exactly as today when levels is not asked for", () => {
-    const root = buildKeyTree(["/apisix/routes/1", "/app/", "/app/cfg", "/app", "k3s/x", "plain", "/"], ETCD);
+    const root = buildKeyTree(["/apisix/routes/1", "/app/", "/app/cfg", "/app", "k3s/x", "plain", "/"], PREFIX_WALK);
     for (const node of everyNode(root)) {
       const folder = node.children.length > 0;
-      expect(keyRowNames(node, folder, ETCD, false)).toEqual(keyRowNames(node, folder, ETCD));
+      expect(keyRowNames(node, folder, PREFIX_WALK, false)).toEqual(keyRowNames(node, folder, PREFIX_WALK));
     }
-    const redis = buildKeyTree(["app", "app:env", ":foo"]);
-    for (const node of everyNode(redis)) {
+    const unshaped = buildKeyTree(["app", "app:env", ":foo"]);
+    for (const node of everyNode(unshaped)) {
       const folder = node.children.length > 0;
       expect(keyRowNames(node, folder, undefined, false)).toEqual(keyRowNames(node, folder));
     }
-    expect(keyRowNames(at(root, "", "app"), true, ETCD)).toEqual({
+    expect(keyRowNames(at(root, "", "app"), true, PREFIX_WALK)).toEqual({
       label: "/app",
       title: "/app is a key of this database and a prefix: /app/*",
       toggle: "/app",

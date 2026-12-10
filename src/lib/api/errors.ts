@@ -91,11 +91,14 @@ export function createErrorResponse(
   }
 
   // --- Storage: a connections list a write refused ---
-  // The client sent a connection that cannot be sealed for its place (a secret that is not text, or a record with no
-  // binding). The message names the list index and the field path, never a value, and nothing was written.
+  // The client sent a connection that cannot be sealed for its place (a secret that is not text, a record with no
+  // binding, or a sealed value the store does not hold at that connection and field). The message names the list index
+  // and the field path, never a value, and nothing was written. The log line carries it too: no client renders the
+  // refusal of a background save, so the operator reads it here.
   if (error instanceof ConnectionWriteRefused) {
-    if (logs) logger.warn("Connection write refused", { route });
-    return NextResponse.json({ error: answered(error.message), statusCode: 400 }, { status: 400 });
+    const message = answered(error.message);
+    if (logs) logger.warn("Connection write refused", { route, message });
+    return NextResponse.json({ error: message, statusCode: 400 }, { status: 400 });
   }
 
   // --- DB: every DatabaseError class, answered by the Next-free error body ---

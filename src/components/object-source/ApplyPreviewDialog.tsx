@@ -111,10 +111,10 @@ function previewedStep(plan: ObjectEditPlan): ObjectEditStep {
 
 /**
  * The command arm's one line, in the order the apply sends it: the verb, the tokens before the
- * payload, the payload by its label and length, and the tokens after it (etcd spec 3.4, 4.5).
+ * payload, the payload by its label and length, and the tokens after it (spec 3.4, 4.5).
  *
  * An absent `payloadLabel` reads "library code" and an absent or empty `trailing` adds nothing,
- * not even a space, so a unit that sets neither, which Redis's is, draws the line it always has.
+ * not even a space, so a unit that sets neither, as the first command engine's does, draws the line it always has.
  */
 function commandSummary(unit: Extract<ObjectEditUnit, { readonly medium: "command" }>): string {
   const summary = `${unit.name} ${unit.arguments.join(" ")} <${unit.payloadLabel ?? "library code"}, ${counted(unit.payload.text.length)} characters>`;
@@ -209,15 +209,15 @@ function applyFrame(state: ApplyPreviewState): {
   if (outcome.outcome === "refused") {
     /*
      * WHO refused, which the title may not get wrong. A `guard` refusal is THIS DESIGN'S
-     * precondition failing and no engine spoke: MEASURED in `postgres.ts`, an apply on a pooled
+     * precondition failing and no engine spoke: MEASURED in one shipped engine's session module, an apply on a pooled
      * client somebody else left inside a transaction is refused before any bytes leave, carrying
-     * no SQLSTATE because there was nothing to carry one, and it is a day-one PostgreSQL path
-     * (D78). "The engine refused this change" over it sends the reader to the database to look for
+     * no SQLSTATE because there was nothing to carry one, and it is a day-one path of that
+     * engine (D78). "The engine refused this change" over it sends the reader to the database to look for
      * an error that is not there. `auditReadingFor` makes the same separation for the same reason.
      *
      * Every other class at apply time is a verdict an engine reached, `unsupported` included: its
-     * only day-one producer is Trino's coordinator answering NOT_SUPPORTED, errorCode 13, through
-     * `TRINO_APPLY_VERDICT`, so the connector half of that class's documented sentence has no
+     * only day-one producer is one engine's coordinator answering a not-supported fault through
+     * that engine's apply verdict table, so the connector half of that class's documented sentence has no
      * producer that would make this title false.
      */
     return {
@@ -395,7 +395,7 @@ export function ApplyPreviewDialog(props: ApplyPreviewDialogProps): React.JSX.El
    * The shaded ranges come from the SEGMENTS and never from a search of the sent text.
    *
    * A search would shade a reader's own line that happened to match the provider's literal, and
-   * that is not hypothetical: a Trino apply splices ` OR REPLACE` after the first token, and a
+   * that is not hypothetical: one engine's apply splices ` OR REPLACE` after the first token, and a
    * reader whose own comment mentions `OR REPLACE` above it would have the comment shaded and the
    * real splice left plain, which inverts the one thing this shading says.
    *
@@ -822,7 +822,7 @@ function OutcomeRegion({
   } else if (outcome.outcome === "conflict") {
     // The ONLY conflict this state can carry: `ApplyPreviewFailure` excludes `object-changed`, so
     // this arm is narrowed to `engine-refused-concurrent` by the type and not by a check whose
-    // other branch nothing builds. MEASURED on PostgreSQL 18.4: a well-formed, UP-TO-DATE apply
+    // other branch nothing builds. MEASURED on one shipped engine: a well-formed, UP-TO-DATE apply
     // refused purely on timing after blocking for 2.8 seconds, so a "this changed" screen would
     // show two identical texts.
     lines.push(
@@ -850,8 +850,8 @@ function OutcomeRegion({
     );
   } else if (outcome.outcome === "interrupted") {
     /*
-     * No retry on this arm at any status, and that is the point of the arm: MEASURED, a PostgreSQL
-     * DDL timeout answers HTTP 499 and a Trino one answers 504 with `retryable: true`, and a client
+     * No retry on this arm at any status, and that is the point of the arm: MEASURED, one shipped
+     * engine's DDL timeout answers HTTP 499 and another's answers 504 with `retryable: true`, and a client
      * that retries an apply whose disposition is unknown applies twice.
      *
      * The two `committed` values get DIFFERENT first lines, and X20 is why. `rolled-back` may be
@@ -866,9 +866,8 @@ function OutcomeRegion({
      * turns EVERY rejection of `applier.apply` except `EDIT_PLAN_INVALID` into this arm, and
      * `source-applier.postJson` rejects on every non-ok status carrying the route's own sentence,
      * so a proxy's 502 arrives here WITH the answer it produced, printed on the very next line.
-     * Trino is the second such member: `TRINO_APPLY_VERDICT` maps `timeout` and `cancelled` to
-     * `interrupted` from the coordinator's own `EXCEEDED_TIME_LIMIT` and `ADMINISTRATIVELY_KILLED`
-     * fault names. Pointing the other way, "the apply was sent" is equally unmeasured: an
+     * One engine's apply verdict table is the second such member: it maps `timeout` and `cancelled`
+     * to `interrupted` from its coordinator's own time-limit and killed fault names. Pointing the other way, "the apply was sent" is equally unmeasured: an
      * `appFetch` rejection on a dead network reaches this arm too, and `applyFrame` above already
      * tells the same reader "Whether it reached the server is unknown." So the one thing true of
      * every member is that LibreDB holds no answer that settles whether the change landed.

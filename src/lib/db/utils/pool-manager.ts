@@ -3,7 +3,7 @@
  * Abstract pool management utilities for database providers
  */
 
-import { type PoolConfig, DEFAULT_POOL_CONFIG, type DatabaseType } from "../types";
+import { type PoolConfig, DEFAULT_POOL_CONFIG } from "../types";
 import { TimeoutError } from "../errors";
 
 // ============================================================================
@@ -51,7 +51,7 @@ export function validatePoolConfig(config: PoolConfig): void {
 export async function withTimeout<T>(
   promise: Promise<T>,
   timeout: number,
-  provider: DatabaseType,
+  provider: string,
   operation: string,
 ): Promise<T> {
   let timeoutId: NodeJS.Timeout;
@@ -78,7 +78,7 @@ export async function withTimeout<T>(
 export function createCancellableQuery<T>(
   queryFn: (signal?: AbortSignal) => Promise<T>,
   timeout: number,
-  provider: DatabaseType,
+  provider: string,
 ): { promise: Promise<T>; cancel: () => void } {
   const controller = new AbortController();
   let timeoutId: NodeJS.Timeout;
@@ -116,7 +116,7 @@ export async function checkConnectionHealth<T>(
   releaseFn: (conn: T) => void,
   pingFn: (conn: T) => Promise<void>,
   timeout: number,
-  provider: DatabaseType,
+  provider: string,
 ): Promise<boolean> {
   try {
     const conn = await withTimeout(acquireFn(), timeout, provider, "Connection acquire");
@@ -157,7 +157,7 @@ export async function withRetry<T>(
   fn: () => Promise<T>,
   options: RetryOptions = {},
   isRetryable: (error: unknown) => boolean = () => true,
-  provider?: DatabaseType,
+  provider?: string,
 ): Promise<T> {
   const opts = { ...DEFAULT_RETRY_OPTIONS, ...options };
   let lastError: Error | undefined;

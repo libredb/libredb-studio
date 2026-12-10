@@ -18,7 +18,7 @@ import { describeExportScope } from "@/lib/export/scope";
 import { pageOfferFor } from "@/components/results-grid/page-offer";
 import type { ResultExportFormat } from "@/lib/export/result-export";
 
-import { resolveExplainPlan } from "@/lib/explain";
+import { readPlan } from "@/lib/plan/read-plan";
 import { hasGraphValues } from "@/lib/db/graph/result-graph";
 import { cn } from "@/lib/utils";
 import {
@@ -51,7 +51,8 @@ import { offersSqlExport } from "@/lib/db/types";
 import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
-import { heldSqlText } from "@/lib/sql/held-grammar";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
+import { sqlWritingOf } from "@/lib/db/sql-writing";
 
 /**
  * Every form a result can leave this panel in, in the order the menu offers them.
@@ -141,8 +142,8 @@ const GraphView = React.lazy(
 
 /**
  * The grammar the grid reads its result's statement under: the no-connection grammar with no connection open, and
- * otherwise Studio's grammar row for the connection's served engine, none for a provider package's engine, whose grid
- * then claims no row order (`ResultsGridView`).
+ * otherwise the grammar of the row the connection's served engine's catalog entry composes (`sqlTextOf`), none where
+ * the entry serves no SQL text, whose grid then claims no row order (`ResultsGridView`).
  *
  * @throws `servedEngine`'s refusal, for a connection whose type the catalog does not serve.
  */
@@ -151,7 +152,7 @@ function resultGrammarOf(
   connection: DatabaseConnection | null,
 ): ResultsGridViewProps["resultGrammar"] {
   if (connection === null) return NO_CONNECTION_SQL_GRAMMAR.grammar;
-  return heldSqlText(servedEngine(catalog, connection.type).id)?.grammar ?? null;
+  return sqlTextOf(servedEngine(catalog, connection.type))?.grammar ?? null;
 }
 
 // The saved-chart dashboard. Its module is split at the import above, along with the
@@ -327,7 +328,8 @@ export const BottomPanel = React.memo(function BottomPanel({
   // Every connection a shell makes active is one its catalog serves.
   const dialect =
     activeConnection === null ? null : servedEngine(engineCatalog, activeConnection.type).client.editor.dialect;
-  const explainInput = useMemo(() => resolveExplainPlan(explainPlan), [explainPlan]);
+  // The tab stores the plan the query route drew as it arrived; a value that is no plan is drawn as none.
+  const explainInput = useMemo(() => readPlan(explainPlan), [explainPlan]);
   /*
     The Graph tab is offered by the result's shape, not by the engine: only a result
     that holds a node, a relationship or a path at any depth has anything to draw.
@@ -353,10 +355,7 @@ export const BottomPanel = React.memo(function BottomPanel({
     rows on screen into a file named after the run.
   */
   const hydratedResult = agentArtifact?.surface === "results" ? agentArtifact.result : null;
-  const hydratedPlan = useMemo(
-    () => (agentArtifact?.surface === "explain" ? resolveExplainPlan(agentArtifact.explainPlan) : null),
-    [agentArtifact],
-  );
+  const hydratedPlan = agentArtifact?.surface === "explain" ? agentArtifact.explainPlan : null;
   /*
     The run's own rows, drawn as the run said to draw them. `DataCharts` validates the
     specification against the result it was actually given and falls back to its own
@@ -659,7 +658,12 @@ export const BottomPanel = React.memo(function BottomPanel({
                   onLoadQuery(q);
                   onSetMode("results");
                 }}
-                databaseType={activeConnection?.type}
+                // The active engine's SQL writing from its catalog entry, null where it states none.
+                sqlWriting={
+                  activeConnection === null
+                    ? undefined
+                    : sqlWritingOf(servedEngine(engineCatalog, activeConnection.type))
+                }
                 // Only where the engine says it reads SQL: on a JSON engine the generated statement
                 // replaces the reader's own request with something that cannot run.
                 offersGeneratedSql={
@@ -809,8 +813,8 @@ export const BottomPanel = React.memo(function BottomPanel({
                   which is the only thing a reader has when a query is refused, was effectively
                   unreadable. `--studio-danger` is the foreground red the rest of the product uses
                   for the same job (#ff6467 in dark, 6.85:1 here; #9f0712 in light). Measured in a
-                  browser on an OPC UA refusal, which is the engine whose request shape is stated
-                  nowhere else.
+                  browser on a refusal from an engine whose request shape is stated nowhere
+                  else.
                 */}
                 <TriangleAlert aria-hidden="true" strokeWidth={1.5} className="mb-2 h-8 w-8 text-danger opacity-50" />
                 <p className="text-xs font-medium text-danger">The query failed.</p>

@@ -2,9 +2,9 @@
  * Boot-time governance preflight (docs/GOVERNANCE.md#boot-checks).
  *
  * Governance mode makes the identity provider the only way to sign in and the governance source the only catalog of
- * connections. An environment that also sets a password, a launch secret, a seed file, a sample, custom connections,
- * the server's own Google identity, MCP or the agent contradicts it, and so does a governance setting that is missing
- * or invalid. Each would surface later, as a way around the grants or as a governance source that never loads while
+ * connections. An environment that also sets a password, a launch secret, a seed file, a sample (any variable of the
+ * switch form `<ENGINE>_EMBEDDED_SAMPLE`, src/lib/seed/sample-names.ts, set to anything but false), custom connections,
+ * MCP or the agent contradicts it, and so does a governance setting that is missing or invalid. Each would surface later, as a way around the grants or as a governance source that never loads while
  * the health check stays green. So with governance on, this check refuses to start instead, naming every variable to
  * fix in one banner and never quoting a secret.
  *
@@ -16,10 +16,17 @@
  * the file and the reason, and never with key material.
  *
  * Runs only on standalone boot, right after `verifyAuthEnvAtBoot()` in `src/instrumentation.ts`, and checks nothing
- * while governance is off, so a Studio without GOVERNANCE_SOURCE starts exactly as before.
+ * while governance is off, so a Studio without GOVERNANCE_SOURCE starts exactly as before. It runs before any provider
+ * package is admitted, so it reads `GOVERNANCE_ALLOWED_ENGINES` for its form only and names no provider's variable.
+ *
+ * What the environment says about the admitted provider packages is checked by `verifyGovernanceCatalogAtBoot`, which
+ * `src/instrumentation.ts` runs right after boot admission installed the server's engine catalog: an allowed engine
+ * the catalog does not know, and a served package's metadata endpoint opt-in that would hand its sessions the server's
+ * own identity in place of the credential a grant selects.
  */
 import { authProviderSetting, authProviderValue } from "@/lib/config/auth-provider";
-import { typeIdRefusal } from "@/lib/db/type-id";
+import { servedEngines, unavailableEngines } from "@/lib/db/server-catalog";
+import { unknownTypeSentence } from "@/lib/db/type-id";
 import {
   governanceAllowedEngines,
   governanceEnabled,
@@ -31,6 +38,7 @@ import {
 } from "@/lib/governance/config";
 import { governanceInstanceId } from "@/lib/governance/instance";
 import { governanceKeyring } from "@/lib/governance/keyring";
+import { SAMPLE_SWITCH_VARIABLE_FORM } from "@/lib/seed/sample-names";
 
 /** The spellings that switch custom connections off, as `src/lib/config/custom-connections.ts` reads them. */
 const CUSTOM_CONNECTIONS_OFF = new Set(["false", "0", "off", "no"]);
@@ -58,17 +66,6 @@ function refusalOf(read: () => unknown): string | null {
   } catch (error) {
     return (error as Error).message;
   }
-}
-
-/**
- * An allowed engine that names no provider this Studio has is a typo or another Studio's engine, and every row of the
- * engine it meant would be skipped: the banner names each in the sentence `typeIdRefusal` gives it, the one every
- * Studio surface refuses such a type with.
- */
-function unknownEnginesProblem(): string | null {
-  const sentences = governanceAllowedEngines().flatMap((engine) => typeIdRefusal(engine)?.sentence ?? []);
-  if (sentences.length === 0) return null;
-  return `GOVERNANCE_ALLOWED_ENGINES must name connection type ids such as postgres: ${sentences.join(" ")}`;
 }
 
 /** Every reason this environment contradicts governance mode, each starting with the variable to fix. */
@@ -116,10 +113,13 @@ function governanceEnvProblems(): string[] {
       `ALLOW_CUSTOM_CONNECTIONS is ${shown(process.env.ALLOW_CUSTOM_CONNECTIONS)}: governance mode serves only the connections of the governance source, so set it to false or unset it`,
     );
   }
-  for (const [name, value] of [
-    ["LIBREDB_EMBEDDED_SAMPLE", process.env.LIBREDB_EMBEDDED_SAMPLE],
-    ["SQLITE_EMBEDDED_SAMPLE", process.env.SQLITE_EMBEDDED_SAMPLE],
-  ] as const) {
+  // Every sample's switch, by the name form the sample naming rule yields (src/lib/seed/sample-names.ts): this check
+  // runs before any provider package is admitted, so it cannot ask which samples are served.
+  const sampleSwitches = Object.keys(process.env)
+    .filter((name) => SAMPLE_SWITCH_VARIABLE_FORM.test(name))
+    .sort((left, right) => Number(left > right) - Number(left < right));
+  for (const name of sampleSwitches) {
+    const value = process.env[name];
     if (isSet(value) && value !== "false") {
       problems.push(
         `${name} is ${shown(value)}: governance mode offers no sample connection, so set it to false or unset it`,
@@ -136,17 +136,6 @@ function governanceEnvProblems(): string[] {
       problems.push(`${name} is set: governance mode reads connections from the governance source only, so unset it`);
     }
   }
-  for (const [name, value] of [
-    ["BIGQUERY_SERVER_CREDENTIALS", process.env.BIGQUERY_SERVER_CREDENTIALS],
-    ["FIRESTORE_SERVER_CREDENTIALS", process.env.FIRESTORE_SERVER_CREDENTIALS],
-  ] as const) {
-    if (value === "true") {
-      problems.push(
-        `${name} is "true": the server's own Google identity would stand in for the credential a grant selects, so unset it`,
-      );
-    }
-  }
-
   // MCP and the agent do not run under governance in this version.
   for (const [name, value, feature] of [
     ["LIBREDB_MCP_ENABLED", process.env.LIBREDB_MCP_ENABLED, "MCP"],
@@ -172,12 +161,33 @@ function governanceEnvProblems(): string[] {
     refusalOf(governanceRefreshMs),
     // Reports an invalid GOVERNANCE_REFRESH_MS as well, which the set below keeps once.
     refusalOf(governanceMaxStalenessMs),
-    refusalOf(governanceAllowedEngines) ?? unknownEnginesProblem(),
+    // Its form only: the engines it names are read against the installed catalog after admission.
+    refusalOf(governanceAllowedEngines),
     // Loads the keyring the server opens sealed credentials with, and keeps it for the life of the process.
     refusalOf(governanceKeyring),
   );
 
   return [...new Set(problems.filter((problem): problem is string => problem !== null))];
+}
+
+/**
+ * Prints the banner refusing a governance boot with `headline` and `problems`, each starting with the variable to fix,
+ * and calls `process.exit(1)`.
+ */
+function refuseGovernanceBoot(headline: string, problems: readonly string[]): void {
+  console.error(
+    [
+      "",
+      "============================================================",
+      ` LibreDB Studio cannot start: ${headline}`,
+      " GOVERNANCE_SOURCE switches governance on, and these variables have to change:",
+      ...problems.map((problem) => `   - ${problem}`),
+      " docs/GOVERNANCE.md lists every check under Studio configuration.",
+      "============================================================",
+      "",
+    ].join("\n"),
+  );
+  process.exit(1);
 }
 
 /**
@@ -191,19 +201,67 @@ export function verifyGovernanceEnvAtBoot(): boolean {
   if (!governanceEnabled()) return true;
   const problems = governanceEnvProblems();
   if (problems.length === 0) return true;
+  refuseGovernanceBoot("the environment contradicts governance mode", problems);
+  return false;
+}
 
-  console.error(
-    [
-      "",
-      "============================================================",
-      " LibreDB Studio cannot start: the environment contradicts governance mode",
-      " GOVERNANCE_SOURCE switches governance on, and these variables have to change:",
-      ...problems.map((problem) => `   - ${problem}`),
-      " docs/GOVERNANCE.md lists every check under Studio configuration.",
-      "============================================================",
-      "",
-    ].join("\n"),
+/**
+ * An allowed engine the installed catalog neither serves nor knows as unavailable is a typo or another Studio's
+ * engine, and every row of the engine it meant would be skipped: the problem names each in the sentence
+ * `unknownTypeSentence` gives it, the one every Studio surface refuses such a type with. An engine only a refused
+ * package names passes, as `LIBREDB_ENABLED_PROVIDERS` keeps such an id: its rows are skipped as PROVIDER_UNKNOWN
+ * while the package stays refused, and the server's log names the package and why.
+ */
+function unknownEnginesProblem(): string | null {
+  const served = servedEngines();
+  const unavailable = unavailableEngines();
+  const sentences = governanceAllowedEngines()
+    .filter((engine) => !served.has(engine) && !unavailable.has(engine))
+    .map((engine) => unknownTypeSentence(engine));
+  if (sentences.length === 0) return null;
+  return `GOVERNANCE_ALLOWED_ENGINES must name engines of the installed provider packages: ${sentences.join(" ")}`;
+}
+
+/**
+ * Each served package's metadata endpoint opt-in (`runtime.metadataEndpoint.optInEnv` of its manifest) that reads
+ * exactly `true`, the one value that opts in (`metadataEgressOf` in src/lib/provider-host/open-context.ts), in name
+ * order, with the packages that declare it. A governed record is server-written, so with the opt-in on, an open of a
+ * governed row would be handed the metadata egress, and the server's own identity would stand in for the credential
+ * the grant selects.
+ */
+function metadataOptInProblems(): string[] {
+  const packagesByOptIn = new Map<string, Set<string>>();
+  for (const engine of servedEngines().values()) {
+    const optIn = engine.source.package?.manifest.runtime.metadataEndpoint?.optInEnv;
+    if (optIn === undefined || process.env[optIn] !== "true") continue;
+    const packages = packagesByOptIn.get(optIn) ?? new Set<string>();
+    packages.add(engine.source.name);
+    packagesByOptIn.set(optIn, packages);
+  }
+  return [...packagesByOptIn.keys()]
+    .sort((left, right) => Number(left > right) - Number(left < right))
+    .map(
+      (optIn) =>
+        `${optIn} is "true": the provider package ${[...(packagesByOptIn.get(optIn) ?? [])].sort((left, right) => Number(left > right) - Number(left < right)).join(", ")} would hand its sessions the server's own identity from its metadata endpoint in place of the credential a grant selects, so unset it`,
+    );
+}
+
+/**
+ * Check the environment against the provider packages boot admission admitted, once the server's engine catalog is
+ * installed: run by `src/instrumentation.ts` right after `admitProvidersAtBoot` and before the credential re-seal and
+ * the governance snapshot. It reads `GOVERNANCE_ALLOWED_ENGINES`, whose form `verifyGovernanceEnvAtBoot` checked, and
+ * each served package's metadata endpoint opt-in.
+ *
+ * Returns `true` when boot may continue, which it always may with governance off. Otherwise it prints one banner that
+ * names every variable to fix and calls `process.exit(1)`; it also returns `false`, so the caller stops its remaining
+ * boot work where `process.exit` is stubbed (tests).
+ */
+export function verifyGovernanceCatalogAtBoot(): boolean {
+  if (!governanceEnabled()) return true;
+  const problems = [unknownEnginesProblem(), ...metadataOptInProblems()].filter(
+    (problem): problem is string => problem !== null,
   );
-  process.exit(1);
+  if (problems.length === 0) return true;
+  refuseGovernanceBoot("the environment contradicts governance mode for the provider packages it admitted", problems);
   return false;
 }

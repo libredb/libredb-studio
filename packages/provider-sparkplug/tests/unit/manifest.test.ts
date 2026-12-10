@@ -6,8 +6,10 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { checkMetadataOnlyColumns, checkMetadataOnlyRows } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import {
   compileManifestValidator,
+  composeObjectModel,
   type ProviderManifest,
   type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
@@ -52,10 +54,11 @@ describe("the manifest", () => {
       { id: "catalog", label: "Group", labelPlural: "Groups" },
       { id: "schema", label: "Edge node", labelPlural: "Edge nodes" },
     ]);
-    expect(objects.rowActions).toEqual([]);
+    expect(objects.rowActions).toBeUndefined();
     // The legacy order, node first, so the editor's tree is unchanged.
     expect(objects.objectKinds.map((kind) => kind.id)).toEqual([SPARKPLUG_KINDS.node, SPARKPLUG_KINDS.device]);
-    for (const kind of objects.objectKinds) {
+    // Each kind as a session reads it, every member it leaves out at its absent reading (#3252).
+    for (const kind of composeObjectModel(objects).objectKinds) {
       expect(kind).toMatchObject({
         role: "relation",
         hasColumns: true,
@@ -69,10 +72,24 @@ describe("the manifest", () => {
     expect(objects.keyScan).toBeUndefined();
   });
 
+  test("the manifest states an agent walk scope of none, since every read-only session answers no container and no object", () => {
+    const objects = engine.objects;
+    if (objects === undefined) throw new Error("The manifest states no object model.");
+    expect(objects.agentWalkScope).toEqual({ mode: "none" });
+    expect(objects.schemaDiffScope).toBeNull();
+    // The tree lists both kinds, so there is an inventory to withhold.
+    expect(objects.objectKinds.map((kind) => kind.enumeratedBy)).toEqual([null, null]);
+  });
+
+  test("the manifest states that the engine declares no foreign keys, so an agent run whose inventory reads none says so", () => {
+    // Sparkplug B has no foreign key construct: the legacy provider stated declaresForeignKeys false.
+    expect(engine.objects?.declaresForeignKeys).toBe(false);
+  });
+
   test("the editor write path's proof names an export of the package's own module", () => {
     const editor = engine.safeguards.writePaths.editor;
     expect(editor.reach).toBe("absent");
-    if (!("proof" in editor) || editor.proof === null) throw new Error("the editor's write path states no proof");
+    if (!("proof" in editor) || editor.proof === undefined) throw new Error("the editor's write path states no proof");
     const proof = editor.proof;
     expect(proof).toEqual({ module: "src/encoder.ts", symbol: "PACKET" });
     const text = readFileSync(path.join(PACKAGE, proof.module), "utf8");
@@ -95,7 +112,7 @@ describe("the manifest", () => {
       .filter(([, offer]) => offer === "offered")
       .map(([panel]) => panel);
     expect(panels).toEqual(["overview"]);
-    expect(engine.facets.maintenance).toEqual([]);
+    expect(engine.facets).not.toHaveProperty("maintenance");
   });
 
   test("the compatibility names Sparkplug B 3.0.0, tested on the broker images the recorded runs pinned, and so declares no relative", () => {
@@ -138,7 +155,7 @@ describe("sparkplugread's declared data", () => {
     const agent = data.agent;
     if (agent === null) throw new Error("The manifest's sparkplugread states no agent part.");
     const mcp = agent.mcp;
-    if (mcp === null || mcp.leastTimeout === undefined || mcp.leastTimeout === null) {
+    if (mcp === undefined || mcp.leastTimeout === undefined || mcp.leastTimeout === null) {
       throw new Error("The manifest's sparkplugread states no MCP tool with a least timeout.");
     }
     const windowMs = DEFAULT_WINDOW_SECONDS * 1000;
@@ -157,6 +174,7 @@ describe("sparkplugread's declared data", () => {
     expect(written(agent.request.refusals.tooLong.sentence)).toContain(
       `longer than ${agent.request.maxCharacters} characters`,
     );
+    if (agent.request.kind !== "json-object") throw new Error("Sparkplug B's request form is not a JSON object form");
     for (const read of agent.request.reads) {
       for (const check of read.checks) {
         expect(check.rule).toMatchObject({ maxLength: SPARKPLUG_AGENT_MAX_ID_CHARACTERS });
@@ -181,8 +199,15 @@ describe("sparkplugread's declared data", () => {
     expect(written(ungrounded ?? "")).toContain("not one edge node name.");
   });
 
+  test("its statement language sentence is the legacy one, json", () => {
+    // `SPARKPLUG_LABELS.statementLanguage` at b588b3b17 (src/lib/db/providers/industrial/sparkplug/labels.ts): said by
+    // agent mode only, since the language's plan is prose.
+    expect(languageData().agent?.text.writtenIn).toBe("json");
+    expect(languageData().agent?.text.investigation.planDeliverable).toBe("prose");
+  });
+
   test("the grants state sparkplugread as the statement language, with the review of the boundary its digest reviewed", () => {
-    const stated = engine.grants;
+    const stated = engine.grants === undefined ? undefined : composeEngineGrant(engine.grants);
     if (stated === undefined) throw new Error("The manifest's engine states no grants.");
     expect(stated.grants.statementLanguage).toBe(languageData().name);
     // The review note is the read boundary the Sparkplug agent execution review verified, which the data's one
@@ -266,3 +291,9 @@ function recordedRows(node: unknown): Record<string, unknown>[][] {
   const own = row !== null && typeof row === "object" && !Array.isArray(row) ? [[row as Record<string, unknown>]] : [];
   return [...own, ...Object.values(record).flatMap(recordedRows)];
 }
+
+describe("the SQL writing", () => {
+  test("the engine takes Studio's standard SQL writing by name instead of restating its record", () => {
+    expect(manifest.engines.find((declared) => declared.id === "sparkplug")?.sqlWriting).toBe("standard");
+  });
+});

@@ -8,7 +8,7 @@
 import type { AgentVariantRequirement, AgentWorkflowVariant } from "./agent-manifest";
 import type { AgentToolName } from "./tools";
 
-/** The read-class four every SQL statement workflow starts from, and every MongoDB one offers whole. */
+/** The read-class four every SQL statement workflow starts from. */
 export const READ_CLASS_TOOLS: readonly AgentToolName[] = Object.freeze<AgentToolName[]>([
   "inspect_schema",
   "run_read_query",
@@ -26,7 +26,7 @@ export const READ_CLASS_TOOLS: readonly AgentToolName[] = Object.freeze<AgentToo
  * engine restriction this workflow exists to escape: the run would open on an engine with no read-only statement
  * path, be offered a tool, call it, and be answered by an acquisition that refuses the engine. `inspect_schema` was
  * checked rather than assumed: it is answered under that profile too (a composed catalog statement through
- * `provider.queryReadOnly` on a SQL engine, the provider's own inventory on MongoDB), so it is left out.
+ * `provider.queryReadOnly` on a SQL engine), so it is left out.
  *
  * `recommend_change` is here and `compare_plans` is not: a comparison names two `inspect_plan` artifacts this run
  * cannot produce, so offering it would be offering a tool that can only ever refuse.

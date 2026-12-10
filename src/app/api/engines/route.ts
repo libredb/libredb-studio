@@ -11,14 +11,15 @@ export const dynamic = "force-dynamic";
  * GET /api/engines - the server's engine catalog as a signed-in browser reads it (`servedClientCatalog` in
  * src/lib/catalog/served-client-catalog.ts, its shape `ClientCatalog` in src/lib/catalog/client-catalog.ts).
  *
- * The body holds every engine the server serves, legacy or package alike and in the catalog's order, each with its id,
+ * The body holds every engine the server serves, in the catalog's order, each with its id,
  * its client facts as its record holds them (declared data: display name, location, connection form and tables,
- * connection string, editor facts, SQL generator forms, SQL writing, its statement language's confirmation part, monitoring panels,
- * its object model) and the grants the browser reads, each Studio's grant from the record, and the agent rail's words
- * of an engine granted a statement language declared as data, composed by the server; then every id only refused
- * packages name, with the codes they were refused with. It never holds a package's name, version, digest or code, a
- * register row, a claim request, a grammar or SQL text, a language's MCP or request-form text, or any agent text of a
- * language but those words.
+ * connection string, editor facts, SQL writing, migration DDL, its statement language's confirmation part, monitoring panels,
+ * its object model) and the grants the browser reads, each Studio's grant from the record, its declared SQL text but
+ * its redaction where a register row reviewed the grammar it declares, and the agent rail's words of an engine granted
+ * a statement language declared as data, composed by the server; then every id only refused packages name, with the
+ * codes they were refused with. It never holds a package's name, version, digest or code, a register row, a claim
+ * request, a redaction, a grammar or SQL text no register row reviews, a language's MCP or request-form text, or any
+ * agent text of a language but those words.
  *
  * The body is the same for every session and every request of the process, since boot composes the catalog once, so a
  * browser's private cache shared by two accounts holds nothing a sign-in does not show either. It is the catalog's
@@ -33,7 +34,7 @@ export const dynamic = "force-dynamic";
  * public paths.
  *
  * A read while boot composes the catalog, or after a boot that did not finish, is refused by name and answered as a
- * server error through `createErrorResponse`, never with the bundled set.
+ * server error through `createErrorResponse`, never with an answer composed without the catalog.
  */
 export async function GET(request: NextRequest) {
   const session = await getSession();

@@ -18,9 +18,9 @@ import {
   paletteColor,
   type ResultGraph,
 } from "@/lib/db/graph/result-graph";
-import type { GraphNodeJson, GraphPathJson, GraphRelationshipJson } from "@/lib/db/graph/values";
+import type { GraphNodeJson, GraphPathJson, GraphRelationshipJson } from "@libredb/provider-sdk/values";
 import { capNotice, droppedNotice, MAX_GRAPH_NODES } from "@/components/results-graph/graph-canvas";
-import { GRAPH_TAG } from "@/lib/db/graph/values";
+import { GRAPH_TAG } from "@libredb/provider-sdk/values";
 
 function node(id: string, labels: string[] = ["Person"], properties: Record<string, unknown> = {}): GraphNodeJson {
   return { "~graph": "node", elementId: id, labels, properties };

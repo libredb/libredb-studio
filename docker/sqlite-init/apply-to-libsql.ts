@@ -10,7 +10,7 @@
  *   bun docker/sqlite-init/apply-to-libsql.ts http://127.0.0.1:18080 <token>
  *
  * It prints `sqlite_schema` as `type|name|tbl_name|sql` afterwards, which is what the capture
- * in `tests/integration/db/libsql-provider.test.ts` is taken from. Statements run ONE PER
+ * in libSQL's integration test is taken from. Statements run ONE PER
  * REQUEST rather than as one batch, because a batch stops at the first failure and a fixture
  * that half-applied is worse than one that did not: each statement's own outcome is printed.
  */
@@ -32,7 +32,7 @@ async function send(base: string, token: string | undefined, sql: string): Promi
     body: JSON.stringify({ requests: [{ type: "execute", stmt: { sql } }, { type: "close" }] }),
   });
   // A FAILED STATEMENT IS AN HTTP 200 with the failure inside `results[]`, so `response.ok`
-  // is never the verdict here (docs/providers/libsql.md section 3). A non-200 is a transport
+  // is never the verdict here (libSQL's provider doc, section 3). A non-200 is a transport
   // or an auth failure and is the one case worth raising on.
   if (!response.ok) throw new Error(`${base} answered HTTP ${response.status}: ${await response.text()}`);
   const body = (await response.json()) as { results: HranaOutcome[] };

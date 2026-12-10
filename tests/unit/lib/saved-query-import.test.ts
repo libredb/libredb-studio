@@ -8,18 +8,25 @@ import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { parseSavedQueries, type RefusedSavedQuery } from "@/lib/saved-query-import";
 import type { SavedQuery } from "@/lib/types";
-import { bundledClientCatalog } from "../../helpers/engine-catalog";
-import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import {
+  PLANTED_REFUSAL_CODE,
+  plantedClientCatalog,
+  publishedClientCatalog,
+} from "../../helpers/planted-client-catalog";
 
-/** The browser's copy of the bundled catalog, the one GET /api/engines answers with no package installed. */
-const BUNDLED = bundledClientCatalog();
+/**
+ * The browser's copy of the published catalog, the one GET /api/engines answers with the distribution's packages
+ * installed: LibreDB's among them. The bundled catalog stood here until LibreDB, the last bundled engine, moved into its
+ * provider package (#3182), and serves no engine since.
+ */
+const BUNDLED = publishedClientCatalog();
 
 const query: SavedQuery = {
   id: "saved-1",
   name: "Team report",
   query: "SELECT '你好';\n-- report",
   description: "A saved report",
-  connectionType: "postgres",
+  connectionType: "libredb",
   tags: ["monthly", "shared"],
   createdAt: new Date("2025-04-03T01:02:03Z"),
   updatedAt: new Date("2026-04-03T01:02:03Z"),
@@ -92,8 +99,8 @@ describe("parseSavedQueries", () => {
   test("accepts missing optional fields and strips unrecognized fields", () => {
     const { description: _description, tags: _tags, ...minimal } = query;
     expect(
-      parseSavedQueries(BUNDLED, JSON.stringify([{ ...minimal, connectionType: "mysql", extra: "ignored" }])).queries,
-    ).toEqual([{ ...minimal, connectionType: "mysql" }]);
+      parseSavedQueries(BUNDLED, JSON.stringify([{ ...minimal, connectionType: "libredb", extra: "ignored" }])).queries,
+    ).toEqual([{ ...minimal, connectionType: "libredb" }]);
   });
 });
 
@@ -156,8 +163,8 @@ describe("parseSavedQueries and an entry whose type names no provider (FND-1)", 
     ["empty", "", "absent" as const, ABSENT_TYPE_SENTENCE],
     ["null", null, "absent" as const, ABSENT_TYPE_SENTENCE],
     ["a number", 5, "malformed" as const, MALFORMED_TYPE_SENTENCE],
-    ["a list", ["postgres"], "malformed" as const, MALFORMED_TYPE_SENTENCE],
-    ["an object", { id: "postgres" }, "malformed" as const, MALFORMED_TYPE_SENTENCE],
+    ["a list", ["libredb"], "malformed" as const, MALFORMED_TYPE_SENTENCE],
+    ["an object", { id: "libredb" }, "malformed" as const, MALFORMED_TYPE_SENTENCE],
   ])(
     "imports the rest and refuses by itself an entry whose connection type is %s",
     (_label, connectionType, reason, sentence) => {
@@ -192,9 +199,11 @@ describe("parseSavedQueries and the served engine catalog", () => {
     const served = { ...query, id: "served", name: `Served ${randomUUID()}`, connectionType: "acmeview" };
     const gone = { ...query, id: "gone", name: "Gone report", connectionType: "acmeviewgone" };
 
-    const backup = parseSavedQueries(planted.client, JSON.stringify([query, served, gone]));
+    // The planted catalog serves the planted engines alone: LibreDB's entry stood beside them while it was bundled, until
+    // its move into its provider package (#3182).
+    const backup = parseSavedQueries(planted.client, JSON.stringify([served, gone]));
 
-    expect(backup.queries).toEqual([query, served as unknown as SavedQuery]);
+    expect(backup.queries).toEqual([served as unknown as SavedQuery]);
     expect(backup.refused).toHaveLength(1);
     const [entry] = backup.refused;
     expect(entry.name).toBe("Gone report");
@@ -210,7 +219,8 @@ describe("parseSavedQueries and the served engine catalog", () => {
       expect(entry.error.message).not.toContain(refused.version);
     }
 
-    // The same backup against the bundled catalog: neither engine is served, so both are unknown.
+    // The backup with LibreDB's entry against the published catalog: neither planted engine is served, so both are
+    // unknown.
     const bundled = parseSavedQueries(BUNDLED, JSON.stringify([query, served, gone]));
     expect(bundled.queries).toEqual([query]);
     expect(bundled.refused.map((refused) => refused.error.message)).toEqual([

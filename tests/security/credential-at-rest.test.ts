@@ -3,15 +3,21 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { resolveBootstrapPath } from "@/lib/auth-bootstrap";
 import { getDataDir } from "@/lib/data-dir";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { withCredentialEncryption } from "@/lib/storage/encrypting-provider";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import type {
   CredentialEnvelopeState,
-  ServerStorageProvider,
+  SealableStorageProvider,
   StorageCollection,
   StorageData,
 } from "@/lib/storage/types";
 import type { DatabaseConnection } from "@/lib/types";
+import {
+  SINGLE_ENGINE_TYPES,
+  servingSingleEnginePackages,
+  singleEngineConnection,
+} from "../helpers/single-engine-fields";
 
 /**
  * Threat: someone who obtains the server store - a stolen SQLite file, a PostgreSQL dump, a leaked
@@ -21,9 +27,10 @@ import type { DatabaseConnection } from "@/lib/types";
  * function was called: an implementation that encrypts and then also writes a plaintext copy under
  * a different key would pass a call-shape test and fail this one.
  *
- * No mock.module here on purpose. `bun run test` runs tests/security as ONE process and
+ * No mock.module here on purpose. `bun run test` runs each test file in its own process
+ * (tests/run-tests.ts), but a bare `bun test tests/security` runs the directory as ONE process, and
  * route-auth.test.ts imports every API route (hence every driver), so mocking pg or better-sqlite3
- * in this file would poison it. Provider faithfulness is pinned instead in
+ * in this file would poison it there. Provider faithfulness is pinned instead in
  * tests/unit/lib/storage/providers/*.test.ts.
  */
 
@@ -65,9 +72,10 @@ function connectionWithEverySecret(): DatabaseConnection {
 /**
  * Stands in for a real provider at exactly the point one receives its argument. Both shipped
  * providers do `JSON.stringify(data)` into a bound parameter and nothing else
- * (`SQLiteStorageProvider.setCollection` in src/lib/storage/providers/sqlite.ts, `PostgresStorageProvider.setCollection` in postgres.ts), which is what `persisted()` models.
+ * (`SQLiteStorageProvider.setCollection` and `mergeOverStoredConnections` in src/lib/storage/providers/sqlite.ts, the same
+ * in postgres.ts), which is what `persisted()` models.
  */
-class CaptureProvider implements ServerStorageProvider {
+class CaptureProvider implements SealableStorageProvider {
   readonly rows = new Map<string, unknown>();
 
   async initialize(): Promise<void> {}
@@ -93,6 +101,17 @@ class CaptureProvider implements ServerStorageProvider {
   }
   async mergeData(_userId: string, data: Partial<StorageData>): Promise<void> {
     for (const [key, value] of Object.entries(data)) this.rows.set(key, value);
+  }
+  async mergeOverStoredConnections(
+    userId: string,
+    data: Omit<Partial<StorageData>, "connections">,
+    connections: (stored: string | null) => DatabaseConnection[],
+  ): Promise<void> {
+    const stored = this.rows.get("connections");
+    await this.mergeData(userId, {
+      ...data,
+      connections: connections(stored === undefined ? null : JSON.stringify(stored)),
+    });
   }
 
   async listAccounts() {
@@ -166,10 +185,17 @@ afterEach(() => {
   resetStorageEncryptionKey();
 });
 
+/** The decorator over `inner`, initialized, as the storage factory hands it out: a connection write reads its state. */
+async function initialized(inner: CaptureProvider) {
+  const provider = withCredentialEncryption(inner);
+  await provider.initialize();
+  return provider;
+}
+
 describe("no plaintext credential reaches the server store", () => {
   test("through a single-collection write, the path the sync hook uses on every change", async () => {
     const inner = new CaptureProvider();
-    await withCredentialEncryption(inner).setCollection("u@example.org", "connections", [connectionWithEverySecret()]);
+    await (await initialized(inner)).setCollection("u@example.org", "connections", [connectionWithEverySecret()]);
 
     for (const canary of CANARIES) {
       expect({ canary, inTheStore: inner.persisted().includes(canary) }).toEqual({ canary, inTheStore: false });
@@ -178,7 +204,7 @@ describe("no plaintext credential reaches the server store", () => {
 
   test("through the migration write, the path that carries a whole localStorage dump at once", async () => {
     const inner = new CaptureProvider();
-    await withCredentialEncryption(inner).mergeData("u@example.org", {
+    await (await initialized(inner)).mergeData("u@example.org", {
       connections: [connectionWithEverySecret()],
       history: [],
     });
@@ -235,7 +261,7 @@ describe("no plaintext credential reaches the server store", () => {
 describe("a key the store cannot be opened with", () => {
   test("returns the connection without its secrets instead of failing the whole read", async () => {
     const inner = new CaptureProvider();
-    await withCredentialEncryption(inner).setCollection("u@example.org", "connections", [connectionWithEverySecret()]);
+    await (await initialized(inner)).setCollection("u@example.org", "connections", [connectionWithEverySecret()]);
 
     process.env.JWT_SECRET = randomBytes(32).toString("base64url");
     resetStorageEncryptionKey();
@@ -279,6 +305,64 @@ describe("the SQLite default-key backup boundary the docs carve out", () => {
     } finally {
       if (original === undefined) delete process.env.STORAGE_SQLITE_PATH;
       else process.env.STORAGE_SQLITE_PATH = original;
+    }
+  });
+});
+
+/**
+ * The eleven connection field names one engine states (#3309): a connection of each of the nine engines that state one,
+ * served by its package as boot admits it. Elasticsearch's API key pair is a credential, so neither half reaches the
+ * store, and every connection reads back as written.
+ */
+describe("no plaintext API key reaches the server store, for the engines that state a field alone", () => {
+  test("neither half of Elasticsearch's API key pair is in the bytes handed to the store, through either write, and each of the nine engines' connections reads back as written", async () => {
+    installServerCatalog(servingSingleEnginePackages());
+    try {
+      const connections = SINGLE_ENGINE_TYPES.map((type) => singleEngineConnection(type));
+      const keys = connections.find((connection) => connection.type === "elasticsearch") as unknown as Record<
+        string,
+        string
+      >;
+      const halves = [keys.apiKeyId, keys.apiKeySecret] as string[];
+      const passwords = connections.map((connection) => connection.password as string);
+      for (const write of ["setCollection", "mergeData"] as const) {
+        const inner = new CaptureProvider();
+        const provider = withCredentialEncryption(inner);
+        await provider.initialize();
+        if (write === "setCollection") await provider.setCollection("u@example.org", "connections", connections);
+        else await provider.mergeData("u@example.org", { connections, history: [] });
+        for (const value of [...halves, ...passwords]) {
+          expect({ write, inTheStore: inner.persisted().includes(value) }).toEqual({ write, inTheStore: false });
+        }
+        expect(await provider.getCollection("u@example.org", "connections")).toEqual(connections);
+      }
+    } finally {
+      forgetServerCatalog();
+    }
+  });
+
+  test("an Elasticsearch connection holding a plaintext API key pair is refused by the store while Elasticsearch's package is not served, and nothing reaches it", async () => {
+    // Elasticsearch declares the pair secret for itself (#3309): with no catalog installed nothing says which of its
+    // fields are secret, so a plaintext value is never written readable.
+    forgetServerCatalog();
+    const keyed = { ...(singleEngineConnection("elasticsearch") as unknown as Record<string, string>) };
+    delete keyed.password;
+    const halves = [keyed.apiKeyId, keyed.apiKeySecret] as string[];
+    for (const write of ["setCollection", "mergeData"] as const) {
+      const inner = new CaptureProvider();
+      const provider = withCredentialEncryption(inner);
+      await provider.initialize();
+      const connections = [keyed as unknown as DatabaseConnection];
+      const writing =
+        write === "setCollection"
+          ? provider.setCollection("u@example.org", "connections", connections)
+          : provider.mergeData("u@example.org", { connections, history: [] });
+      await expect(writing).rejects.toThrow(
+        "connections[0] cannot be stored: its engine elasticsearch is not served here, so which of its fields are secret cannot be known, and apiKeyId, apiKeySecret hold text that is neither sealed nor the value the store holds there.",
+      );
+      for (const value of halves) {
+        expect({ write, inTheStore: inner.persisted().includes(value) }).toEqual({ write, inTheStore: false });
+      }
     }
   });
 });

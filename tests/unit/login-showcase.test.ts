@@ -10,7 +10,6 @@ import path from "node:path";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
-import { DB_UI_CONFIG } from "@/lib/db-ui-config";
 import { enginePresentation, presentationOf } from "@/lib/engine-presentation";
 import {
   loginShowcaseOf,
@@ -20,6 +19,7 @@ import {
 } from "@/lib/catalog/login-showcase";
 import { loginCatalogFacts } from "@/lib/catalog/served-client-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeFormEntry, composeStringEntry } from "@/lib/db/connection-compose";
 import {
   type EngineRecord,
   forgetServerCatalog,
@@ -77,6 +77,8 @@ describe("the login showcase", () => {
       // Right after SQL Server (#786): a mainstream relational engine, read beside Oracle and
       // SQL Server rather than among the search and analytical engines.
       "db2",
+      // After Db2: a relational engine of the same group, less known than the four before it.
+      "firebird",
       "elasticsearch",
       "opensearch",
       "cassandra",
@@ -181,34 +183,19 @@ describe("the login showcase", () => {
                 ...(declared.icon === undefined ? {} : { icon: declared.icon }),
                 ...(declared.color === undefined ? {} : { color: declared.color }),
               },
-        scheme: record.client.connectionString.scheme,
-        port: record.client.connection.form.defaults.port ?? null,
+        scheme: composeStringEntry(record.client.connectionString).scheme,
+        port: composeFormEntry(record.client.connection.form).defaults.port,
       });
     }
     expect(showcase.find(({ id }) => id === "libredb")?.embedded).toBe(true);
-    // Each entry is drawn as every other surface draws its engine: a bundled engine with its DB_UI_CONFIG row's label,
-    // icon and colour, a package engine with the icon and colour its presentation declares.
+    // Each entry is drawn as every other surface draws its engine: with the icon and colour its presentation declares.
     for (const entry of showcase) {
       const record = published.engines.get(entry.id) as EngineRecord;
-      const drawn = presentationOf(entry.id, entry.label, entry.presentation);
+      const drawn = presentationOf(entry.label, entry.presentation);
       const expected = enginePresentation(
-        clientCatalogOf(
-          new Map([[entry.id, record]]),
-          new Map(),
-          () => false,
-          () => null,
-        ).engines[0] as ClientEngine,
+        clientCatalogOf(new Map([[entry.id, record]]), new Map(), () => null).engines[0] as ClientEngine,
       );
       expect({ id: entry.id, ...drawn }).toEqual({ id: entry.id, ...expected });
-      if (Object.hasOwn(DB_UI_CONFIG, entry.id)) {
-        const row = DB_UI_CONFIG[entry.id as keyof typeof DB_UI_CONFIG];
-        expect({ id: entry.id, label: drawn.label, icon: drawn.icon, color: drawn.color }).toEqual({
-          id: entry.id,
-          label: row.label,
-          icon: row.icon,
-          color: row.color,
-        });
-      }
     }
     expect(Object.isFrozen(showcase)).toBe(true);
 
@@ -233,6 +220,28 @@ describe("the login showcase", () => {
     // The login page's facts carry the showcase of the served records, composed on the server.
     installServerCatalog(operated);
     expect(loginCatalogFacts().showcase).toEqual(loginShowcaseOf(operated.engines.values(), order));
+  });
+
+  test("an engine that leaves its defaults out shows no port, and one that states a port shows it", () => {
+    const planted = (id: string, edit: (engine: { connection: Record<string, unknown> }) => void) =>
+      admittedFor(
+        `acme-${id}`,
+        admittedManifest(id, (engine) => edit(engine as unknown as { connection: Record<string, unknown> })),
+      );
+    const composed = composeServerCatalog(
+      [
+        planted("acmeportless", (engine) => delete engine.connection.defaults),
+        planted("acmeported", (engine) => (engine.connection.defaults = { port: 7443 })),
+      ],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
+    const ports = loginShowcaseOf(composed.engines.values(), []).map(({ id, port }) => [id, port]);
+
+    expect(ports).toEqual([
+      ["acmeported", 7443],
+      ["acmeportless", null],
+    ]);
   });
 
   test("a showcase order that is not a list of distinct engine ids is refused by name", () => {

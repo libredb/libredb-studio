@@ -9,6 +9,7 @@
     "oracle",
     "mssql",
     "db2",
+    "firebird",
     "elasticsearch",
     "opensearch",
     "cassandra",

@@ -7,10 +7,8 @@ without re-deriving it.
 
 `tests/unit/aws-listing-fields.test.ts` reads the `<!-- limit:N -->` markers and
 enforces them, along with the character set the portal accepts (ASCII 0-126 plus
-(R), (C), (TM) and currency symbols). The engine count is checked against the
-code by the repo-wide catalog gate, not by a number kept here.
-
-<!-- engines:42 -->
+(R), (C), (TM) and currency symbols).
+The copy names a few engines and no count, so a new engine changes nothing here; every engine is in the generated `docs/DATABASE_PROVIDERS.md`.
 
 ## Product title
 
@@ -27,7 +25,7 @@ sentence verbatim, which is what the AMI product checklist asks for.
 
 <!-- limit:3 -->
 
-- Forty-two engines behind one interface, among them PostgreSQL, MySQL, Oracle, SQL Server, MongoDB, Redis, ClickHouse and Trino.
+- PostgreSQL, MySQL, Oracle, SQL Server, MongoDB, Redis, ClickHouse, Trino and many more engines behind one interface.
 - AI query assistance using your own model key, or run it with no AI at all.
 - Self-hosted on a single instance: connections, query history and results stay in your account.
 

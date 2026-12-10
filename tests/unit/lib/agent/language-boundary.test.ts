@@ -11,20 +11,19 @@
  *
  * - R1a: a string literal, no-substitution template or literal type whose whole text is a pack id.
  * - R1b: a property named by a pack id: an assignment, a shorthand, a signature, a `.x` access or an `["x"]` access.
- * - R1c: any other identifier that contains a pack id, in any case, except an engine's own name (`mongodb`, an id of
- *   `SHIPPED_DATABASE_TYPES`): engine names are the `DatabaseType` rule's, which is PR 3's.
+ * - R1c: any other identifier that contains a pack id, in any case, except an engine's own name (an id of
+ *   `shippedEngineIds`, of either layout): engine names are the engine id rule's, which is PR 3's.
  * - R1d: a string or template part that names a MongoDB plan stage (`COLLSCAN`, `IXSCAN`).
  * - R1e: a string literal or literal type that starts with a pack id and a separator, or ends in `-<id>.<n>`: an
  *   operation id, a verifier id or a fingerprint prefix.
- * - R1g: a string literal, no-substitution template or literal type whose whole text is another name a pack owns: an
- *   evidence tool (`AGENT_EVIDENCE_TOOLS`), or a reading refusal code, a verdict shortfall or a workflow variant
- *   requirement a pack declares in its client facet. The core reads each through the registry that merges the packs'
+ * - R1g: a string literal, no-substitution template or literal type whose whole text is another name a pack owns: a
+ *   reading refusal code, a verdict shortfall or a workflow variant requirement a pack declares in its client facet. The core reads each through the registry that merges the packs'
  *   rows, so a language that brings its own adds them to its pack and edits no core file.
  * - R1f: under `src/lib/mcp/` only, a string literal or literal type whose whole text is a tool a language's MCP facet
  *   declares, `sql`'s too: the tool is the language's, so MCP reads it off an arm or the facet registry. The agent's
  *   own tools are its tool registry's, not a facet's, so the agent core is not held to it.
  * - R2: an import of a module under `languages/` other than the shared entries: `pack.ts`, `client.ts`, `server.ts`,
- *   `index.ts`, `verifiers.ts`, `refusals.ts`, `mcp.ts` and `engines/{client,server,index}.ts`, matched by full path.
+ *   `index.ts`, `verifiers.ts`, `refusals.ts` and `mcp.ts`, matched by full path.
  * - R5a: a string literal, no-substitution template or literal type whose whole text is `sql`, unless R5b reads it.
  * - R5b: `sql` read off a language-keyed table: a `.sql` or `["sql"]` access, or a binding-pattern key, whose receiver
  *   is such a table, a namespace member of that name, a call with no argument of an accessor that answers one, or a
@@ -36,34 +35,29 @@
  *   `sql` branch.
  * - R5e: a string literal or literal type that starts with `sql` and a `.`, `:` or `-`: an operation, requirement or
  *   verifier id.
- * - R8a: a string literal or literal type whose whole text is an engine id, an id of `SHIPPED_DATABASE_TYPES`.
+ * - R8a: a string literal or literal type whose whole text is an engine id, an id of `shippedEngineIds`.
  * - R8b: a property named by an engine id, with no exception: a total map keyed by every engine id belongs outside the
  *   boundary.
  * - R8c: any other identifier with a whole segment, or a run of adjacent segments, (split at `_` and at case changes,
- *   then lowercased) that is an engine id: `postgresThing` and `duckDbPlan` are, `redistribute` is not. An import or export specifier is no reference, as for
+ *   then lowercased) that is an engine id: `libredbThing` and `libreDbPlan` are, `redistribute` is not. An import or export specifier is no reference, as for
  *   R5c, so an imported name is read where the file uses it.
- * - R8d: a string literal or literal type that is an `ExplainFormat` id, or starts with an engine id and a `-`
- *   (`"postgres-json"`), and any identifier with a whole segment that is an engine's alias rather than its id (`PG_`):
- *   a plan format names its engine, so the core asks the format's explain strategy instead of matching the id.
- * - R9: a read of a server member an engine overlay may override (`ENGINE_OVERRIDABLE_SERVER_MEMBERS`) through a
- *   family resolver, so an engine's override is never bypassed: the receiver chain starts at a call to
+ * - R8d: a string literal or literal type that starts with an engine id and a `-` (`"postgres-json"`), and any
+ *   identifier with a whole segment that is an engine's alias rather than its id (`PG_`): a plan format names its
+ *   engine, so the core reads the engine's declared plan instead of matching the id. That no core file spells a format
+ *   a shipped engine declares is held for the whole of src by tests/unit/lib/no-engine-branches.test.ts.
+ * - R9: a read of a server member the run resolver answers for an engine (`RUN_RESOLVED_SERVER_MEMBERS`) through a
+ *   family resolver, so an engine's facet is never bypassed: the receiver chain starts at a call to
  *   `agentLanguagePack`, `languageServerPack` or `languageServer`, under any import name or off a namespace, or at a
  *   name bound to such a chain, by a declarator or a binding pattern.
  *   An import of `workflowToolRules` from `languages/server.ts`, a family projection of one, or a member of that name
  *   of a namespace import of that module, is R9 too.
  * - R3: the tiers, each finding the first forbidden module a chain meets, not every module past it. The server modules never reach the execution tier; the client packs never reach a server module, an
- *   execution module or a `node:`/`bun:` builtin; the language verifiers and `goal-claims.ts` never reach
- *   `goal-verifier.ts`; `goal-verifier.ts`, `goal-claims.ts` and every verifier module never reach `tools.ts` or a
- *   server, adapter or definitions module; the MCP facets, `languages/mcp.ts` and each pack's `mcp.ts`, never reach the
+ *   execution module or a `node:`/`bun:` builtin; the language
+ *   verifiers and `goal-claims.ts` never reach `goal-verifier.ts`; `goal-verifier.ts`, `goal-claims.ts` and every
+ *   verifier module never reach `tools.ts` or a server, adapter or definitions module; the MCP facets, `languages/mcp.ts` and each pack's `mcp.ts`, never reach the
  *   execution tier or a module under `src/lib/mcp/`, which reads them; and no runtime cycle among the agent modules passes through `languages/` or
  *   a shared module. A dynamic `import("x")` or `require("x")` with a literal specifier counts as an import, for R2
  *   and R3 alike.
- * - R6: every `*_SERVER_OVERLAY` and `*_CLIENT_OVERLAY` an engine module under `languages/<family>/engines/` declares,
- *   exported or not, is declared `satisfies` its overlay type, `AgentEngineServerOverlay<...>`,
- *   `AgentEngineClientOverlay<...>` or `{ dialect: ClientDialectOf<...> }`, so the excess-property check holds every
- *   overlay to its family's dialect; an export list gives an overlay's name to nothing but such a declaration of the
- *   same file, whatever its local name, so a re-export from another module fails; no engine module writes `export *`;
- *   and no binding pattern binds an overlay's name.
  * - R7: no core file declares a name of a dialect table the engine overlays absorbed (`CATALOG_PLANS` and the rest of
  *   `ABSORBED`), at any depth, in a destructuring pattern too, and with no allowlist, so a table cannot come back
  *   beside the overlay that replaced it.
@@ -76,6 +70,7 @@
  * exactly the findings it should.
  */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
@@ -83,10 +78,9 @@ import * as manifest from "@/lib/agent/agent-manifest";
 import * as languages from "@/lib/agent/languages";
 import * as languageClients from "@/lib/agent/languages/client";
 import * as languageMcpFacets from "@/lib/agent/languages/mcp";
-import { ENGINE_OVERRIDABLE_SERVER_MEMBERS } from "@/lib/agent/languages/overlay";
 import * as languageServers from "@/lib/agent/languages/server";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
+import { shippedEngineIds } from "../../../helpers/shipped-engines";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const AGENT = "src/lib/agent";
@@ -94,26 +88,49 @@ const LANGUAGES = `${AGENT}/languages`;
 /** The MCP module, held to the same boundary as the agent core: it reads each language through the shared registry. */
 const MCP = "src/lib/mcp";
 
-const PACK_IDS = Object.keys(AGENT_LANGUAGE_COPY).filter((id) => id !== "sql");
-const IDS = PACK_IDS.join("|");
-const WHOLE_ID = new RegExp(`^(${IDS})$`);
-const ANY_ID = new RegExp(IDS, "i");
-/** The engine names: every engine Studio ships. */
-const ENGINE_IDS = new Set<string>(SHIPPED_DATABASE_TYPES);
+const PACK_IDS: readonly string[] = Object.keys(AGENT_LANGUAGE_COPY).filter((id) => id !== "sql");
+
+/** The patterns R1a, R1b, R1c and R1e read a text with, for the pack ids `ids`. */
+interface PackPatterns {
+  readonly whole: RegExp;
+  readonly any: RegExp;
+  readonly compound: readonly RegExp[];
+}
+
+/**
+ * The R1 patterns of `ids`, each matching nothing where `ids` is empty: an empty alternation would match every text,
+ * so a scan of a registry holding no pack but `sql`'s would flag every node. The registry holds none since LibreDB's
+ * libredbkv, the last module language besides SQL, became its provider package's data (#3182), so the planted cases
+ * plant a pack id of their own (`boundaryFindings`).
+ */
+function packPatterns(ids: readonly string[]): PackPatterns {
+  if (ids.length === 0) return { whole: /(?!)/, any: /(?!)/, compound: [/(?!)/] };
+  const alternation = ids.join("|");
+  return {
+    whole: new RegExp(`^(${alternation})$`),
+    any: new RegExp(alternation, "i"),
+    compound: [new RegExp(`^(${alternation})[.:-]`), new RegExp(`-(${alternation})\\.\\d+$`)],
+  };
+}
+
+const PACK_PATTERNS = packPatterns(PACK_IDS);
+/**
+ * The engine names: every engine Studio ships, of either layout (`shippedEngineIds`), so an engine that moves into its
+ * provider package stays an engine name here.
+ */
+const ENGINE_IDS = new Set<string>(shippedEngineIds());
 const PLAN_STAGE = /COLLSCAN|IXSCAN/;
 /** A literal that starts with an engine id and a `-`: a format, mode or variant id that names its engine (R8d). */
 const ENGINE_PREFIXED = new RegExp(`^(${[...ENGINE_IDS].join("|")})-`);
 /** The segments that name an engine without being its id, as `PG_INDEX_NODE` names PostgreSQL (R8d). */
 const ENGINE_ALIASES: ReadonlySet<string> = new Set(["pg"]);
-const COMPOUND_ID = [new RegExp(`^(${IDS})[.:-]`), new RegExp(`-(${IDS})\\.\\d+$`)];
 /** The tools the languages' MCP facets declare: each is a language's, so a core file reads it off the registry. */
 const FACET_TOOLS: ReadonlySet<string> = new Set(
   Object.values(languageMcpFacets.agentLanguageMcpFacets()).flatMap((facet) => (facet === null ? [] : [facet.tool])),
 );
 
-/** The names a pack owns beside its id (R1g): its evidence tools, refusal codes, shortfalls and requirements. */
+/** The names a pack owns beside its id (R1g): its refusal codes, shortfalls and requirements. */
 const PACK_NAMES: ReadonlySet<string> = new Set([
-  ...Object.keys(languages.AGENT_EVIDENCE_TOOLS),
   ...Object.keys(languageClients.AGENT_PACK_READING_REFUSAL_HEADLINES),
   ...Object.keys(languageClients.AGENT_PACK_SHORTFALL_SENTENCES),
   ...Object.keys(languageClients.AGENT_PACK_REQUIREMENTS),
@@ -172,73 +189,50 @@ const TOOL_RULES_ACCESSOR = "workflowToolRules";
 /** The module that exports it. */
 const SERVER_ENTRY = `${LANGUAGES}/server.ts`;
 
-/** The server members an engine overlay may override; every other member is read by family. */
-const OVERRIDABLE_SERVER_MEMBERS = new Set<string>(ENGINE_OVERRIDABLE_SERVER_MEMBERS);
+/**
+ * The server members every consumer reads through the run resolver (`runServerPack` in src/lib/agent/languages/server.ts),
+ * which answers an engine its own facet: the members an engine overlay could override while Studio held engine
+ * overlays, of which a provider package's overlay derives `grounding` from its planning. Every other member is read by
+ * family.
+ */
+const OVERRIDABLE_SERVER_MEMBERS = new Set<string>(["grounding", "workflowToolRules", "answerNotADataRead"]);
 /** The resolvers that answer a family's pack, blind to the engine's overlay. */
 const FAMILY_RESOLVERS = new Set(["agentLanguagePack", "languageServerPack", "languageServer"]);
 const MANIFEST = `${AGENT}/agent-manifest.ts`;
 
 /** The shared entries of `languages/` the core may import; every other module there belongs to one pack. */
 const SHARED_ENTRIES = new Set(
-  [
-    "pack.ts",
-    "client.ts",
-    "server.ts",
-    "index.ts",
-    "verifiers.ts",
-    "refusals.ts",
-    "mcp.ts",
-    "engines/client.ts",
-    "engines/server.ts",
-    "engines/index.ts",
-  ].map((name) => `${LANGUAGES}/${name}`),
+  ["pack.ts", "client.ts", "server.ts", "index.ts", "verifiers.ts", "refusals.ts", "mcp.ts"].map(
+    (name) => `${LANGUAGES}/${name}`,
+  ),
 );
 
 /**
  * The findings the core keeps on purpose, each an exact count. None is a pack id read as a branch or an engine branch:
- * - the spec's own id union of the module languages, `AgentModuleLanguageId`, the statement languages an engine's grant
- *   may name that Studio holds as modules;
+ * - `sql` in the spec's own id union of the module languages, `AgentModuleLanguageId`, the statement languages an
+ *   engine's grant may name that Studio holds as modules, of which SQL is the one;
  * - `sql` as the name of the model's argument, and as a `ProviderCapabilities.queryLanguage` value;
  * - the reference variant record and the ledger's "the default language is not written" rule (R5c
  *   `DEFAULT_STATEMENT_LANGUAGE`), and a curated call, which is no statement in any language (R5c
  *   `CURATED_CALL_LANGUAGE`);
- * - persisted ids: the `sql-catalog` and `sql-composers` requirements, whose engines are derived from the overlays,
- *   and the operation ids of the SQL arm runtime, which stays in the core. The one in `describePriorProgress` is
+ * - persisted ids: the `sql-catalog` and `sql-composers` requirements, whose engines are derived from the served
+ *   packages' dialects, and the operation ids of the SQL arm runtime, which stays in the core. The one in `describePriorProgress` is
  *   temporary: it marks B127, and the B127 fix removes it;
  * - the execution gate, whose review record is each engine record's `agentExecution` grant
  *   (`src/lib/db/claim-grants.ts`), outside the agent core, so it holds no entry here;
- * - `postgres` as the `@workflow` durable world, which is no `DatabaseType`;
+ * - `postgres` as the `@workflow` durable world, which is no engine of Studio's but is spelled as PostgreSQL's id;
  * - `libredb` as the MCP server's name in each client's configuration snippet, and as the first word of the MCP server's
- *   name, its token type and its VS Code input id, each of which names the product, not the engine.
+ *   name, its token type, its VS Code input id and the agent runtime's process-global key, each of which names the
+ *   product, not the engine.
  *
  * The operation and verifier ids a family owns are its rows in `AgentFamilyOperationIds` and `AgentFamilyVerifierIds`
- * in `languages/pack.ts`.
+ * in `languages/pack.ts`: SQL's there, and a module language's in its `family.ts`, or `<language>.query.read` alone by
+ * default.
  */
 const ALLOWLIST: Readonly<Record<string, number>> = Object.freeze({
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "kubectl"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "mongo"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "libredbkv"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "influxql"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "weaviateapi"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "qdrantapi"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "cypher"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "milvusrpc"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "rediscli"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "etcdctl"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "oxiacli"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "rabbitread"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "s3api"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "fsquery"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "snmpget"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "netconfrpc"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "modbusread"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "promql"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "opcuaread"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "mtconnectread"`]: 1,
   [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R5a "sql"`]: 1,
   // The provider capability `queryLanguage`, whose value "influxql" names the editor's language and is spelled as the
   // pack id; the inventory reads it to write an InfluxQL measurement as "db".."m", the spelling the server reads.
-  [`${AGENT}/context-snapshot.ts#qualifiedName: R1a "influxql"`]: 1,
   [`${AGENT}/agent-manifest.ts#AgentStatementArgument: R5a "sql"`]: 1,
   [`${AGENT}/tools.ts#argument: R5a "sql"`]: 1,
   [`${AGENT}/investigation.ts#planningStatementContract: R5a "sql"`]: 2,
@@ -269,6 +263,7 @@ const ALLOWLIST: Readonly<Record<string, number>> = Object.freeze({
   [`${AGENT}/config.ts#AgentDurableBackend: R8a "postgres"`]: 1,
   [`${AGENT}/config.ts#SANCTIONED_WORLD_TARGETS: R8a "postgres"`]: 1,
   [`${AGENT}/config.ts#resolveAgentAvailability: R8a "postgres"`]: 1,
+  [`${AGENT}/runtime.ts#RESOURCES_KEY: R8d "libredb-studio.agent-process-resources"`]: 1,
   [`${MCP}/client-config.ts#mcpClientConfigs: R8b libredb`]: 5,
   [`${MCP}/client-config.ts#MCP_VSCODE_INPUT_ID: R8d "libredb-mcp-token"`]: 1,
   [`${MCP}/server.ts#MCP_SERVER_NAME: R8d "libredb-studio-mcp"`]: 1,
@@ -375,21 +370,6 @@ type Planted = Readonly<Record<string, string>>;
 const read = (file: string): string => readFileSync(join(ROOT, file), "utf8");
 const textOf = (file: string, planted: Planted): string => planted[file] ?? read(file);
 
-/** The `ExplainFormat` ids, read off the union in `src/lib/db/types.ts`, so a format added there is held the day it lands (R8d). */
-const EXPLAIN_FORMATS: ReadonlySet<string> = (() => {
-  const formats = new Set<string>();
-  const visit = (node: ts.Node): void => {
-    if (ts.isTypeAliasDeclaration(node) && node.name.text === "ExplainFormat" && ts.isUnionTypeNode(node.type)) {
-      for (const member of node.type.types) {
-        if (ts.isLiteralTypeNode(member) && ts.isStringLiteral(member.literal)) formats.add(member.literal.text);
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(parse("src/lib/db/types.ts", read("src/lib/db/types.ts")));
-  return formats;
-})();
-
 /** The name of the innermost function, method, class, variable, type alias or interface around `node`. */
 function declarationOf(node: ts.Node): string {
   for (let at: ts.Node | undefined = node.parent; at !== undefined; at = at.parent) {
@@ -446,8 +426,8 @@ const segmentsOf = (name: string): string[] =>
     .map((segment) => segment.toLowerCase());
 
 /**
- * True when a run of adjacent segments of `name` is an engine id: `postgresThing` holds `postgres` as one segment, and
- * `duckDbPlan` holds `duckdb` across two, because an id is spelled in camel case across its own words too.
+ * True when a run of adjacent segments of `name` is an engine id: `libredbThing` holds `libredb` as one segment, and
+ * `libreDbPlan` holds it across two, because an id is spelled in camel case across its own words too.
  */
 const namesEngine = (name: string): boolean => {
   const segments = segmentsOf(name);
@@ -474,7 +454,12 @@ const isSpecifierName = (node: ts.Node): boolean =>
   ts.isImportSpecifier(node.parent) || ts.isExportSpecifier(node.parent);
 
 /** R1, R2, R5, R8 and R9 over one core file: every finding, once per occurrence. */
-function coreFileFindings(file: string, text: string): string[] {
+function coreFileFindings(
+  file: string,
+  text: string,
+  packNames: ReadonlySet<string> = PACK_NAMES,
+  pack: PackPatterns = PACK_PATTERNS,
+): string[] {
   const inMcp = file.startsWith(`${MCP}/`);
   const source = parse(file, text);
   const findings: string[] = [];
@@ -555,10 +540,10 @@ function coreFileFindings(file: string, text: string): string[] {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
       const literal = JSON.stringify(node.text);
       const isSpecifier = ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent);
-      if (!isSpecifier && WHOLE_ID.test(node.text)) add(node, isPropertyName(node) ? "R1b" : "R1a", literal);
-      if (!isSpecifier && COMPOUND_ID.some((pattern) => pattern.test(node.text))) add(node, "R1e", literal);
+      if (!isSpecifier && pack.whole.test(node.text)) add(node, isPropertyName(node) ? "R1b" : "R1a", literal);
+      if (!isSpecifier && pack.compound.some((pattern) => pattern.test(node.text))) add(node, "R1e", literal);
       if (!isSpecifier && inMcp && FACET_TOOLS.has(node.text)) add(node, "R1f", literal);
-      if (!isSpecifier && PACK_NAMES.has(node.text)) add(node, "R1g", literal);
+      if (!isSpecifier && packNames.has(node.text)) add(node, "R1g", literal);
       if (!isSpecifier && node.text === SQL) {
         const parent = node.parent;
         const tableRead =
@@ -570,15 +555,14 @@ function coreFileFindings(file: string, text: string): string[] {
         if (isPropertyName(node)) add(node, "R8b", node.text);
         else add(node, "R8a", literal);
       }
-      if (!isSpecifier && (EXPLAIN_FORMATS.has(node.text) || ENGINE_PREFIXED.test(node.text)))
-        add(node, "R8d", literal);
+      if (!isSpecifier && ENGINE_PREFIXED.test(node.text)) add(node, "R8d", literal);
     }
     if (ts.isStringLiteral(node) || ts.isTemplateLiteralToken(node)) {
       if (PLAN_STAGE.test(node.text)) add(node, "R1d", JSON.stringify(node.text));
     }
     if (ts.isIdentifier(node)) {
-      if (WHOLE_ID.test(node.text) && isPropertyName(node)) add(node, "R1b", node.text);
-      else if (ANY_ID.test(node.text) && !ENGINE_IDS.has(node.text)) add(node, "R1c", node.text);
+      if (pack.whole.test(node.text) && isPropertyName(node)) add(node, "R1b", node.text);
+      else if (pack.any.test(node.text) && !ENGINE_IDS.has(node.text)) add(node, "R1c", node.text);
       const parent = node.parent;
       if (
         node.text === SQL &&
@@ -662,10 +646,24 @@ function committedFindings(file: string): readonly string[] {
   return found;
 }
 
-function boundaryFindings(planted: Planted = {}): string[] {
+/**
+ * The findings of the boundary files with `planted` in place of the committed text of each file it names. A planted
+ * file is also read for `plantedNames`, names a pack is planted to own beside `PACK_NAMES` (R1g), and for
+ * `plantedIds`, pack ids planted beside `PACK_IDS` (R1a, R1b, R1c and R1e): names no committed file holds, so the
+ * committed files' findings stand for them.
+ */
+function boundaryFindings(
+  planted: Planted = {},
+  plantedNames: readonly string[] = [],
+  plantedIds: readonly string[] = [],
+): string[] {
+  const packNames = new Set([...PACK_NAMES, ...plantedNames]);
+  const pack = packPatterns([...PACK_IDS, ...plantedIds]);
   const counts = new Map<string, number>();
   for (const file of boundaryFiles()) {
-    const fileFindings = Object.hasOwn(planted, file) ? coreFileFindings(file, planted[file]) : committedFindings(file);
+    const fileFindings = Object.hasOwn(planted, file)
+      ? coreFileFindings(file, planted[file], packNames, pack)
+      : committedFindings(file);
     for (const finding of fileFindings) {
       counts.set(finding, (counts.get(finding) ?? 0) + 1);
     }
@@ -703,9 +701,6 @@ function reach(start: string, planted: Planted): Map<string, string[]> {
   return chains;
 }
 
-/** An engine's server overlay: every module under a family's `engines/` but its client overlays. */
-const isEngineServerModule = (file: string): boolean =>
-  new RegExp(`^${LANGUAGES}/[^/]+/engines/(?!client\\.ts$)[^/]+\\.ts$`).test(file);
 const SERVER_SIDE = [
   `${AGENT}/tools.ts`,
   `${AGENT}/goal-verifier.ts`,
@@ -717,16 +712,15 @@ const SERVER_SIDE = [
   `${AGENT}/context-snapshot.ts`,
   `${LANGUAGES}/server.ts`,
   `${LANGUAGES}/verifiers.ts`,
-  `${LANGUAGES}/engines/server.ts`,
+  `${AGENT}/package-dialect.ts`,
 ];
 const isExecution = (file: string): boolean =>
-  file === `${LANGUAGES}/index.ts` || new RegExp(`^${LANGUAGES}/[^/]+/(index|tools)\\.ts$`).test(file);
+  file === `${LANGUAGES}/index.ts` || new RegExp(`^${LANGUAGES}/[^/]+/(index|execution|tools)\\.ts$`).test(file);
 /** What the verifiers never load: the server facet and the tool runtime, so verifying a goal loads no adapter. */
 const isServerFacet = (file: string): boolean =>
   file === `${AGENT}/tools.ts` ||
   file === `${LANGUAGES}/server.ts` ||
-  file === `${LANGUAGES}/engines/server.ts` ||
-  isEngineServerModule(file) ||
+  file === `${AGENT}/package-dialect.ts` ||
   new RegExp(`^${LANGUAGES}/[^/]+/(adapter|server|definitions)\\.ts$`).test(file);
 const CLIENT_FORBIDDEN = new Set([
   `${AGENT}/tools.ts`,
@@ -740,14 +734,10 @@ const CLIENT_FORBIDDEN = new Set([
   `${AGENT}/catalog-rows.ts`,
   `${LANGUAGES}/server.ts`,
   `${LANGUAGES}/index.ts`,
-  `${LANGUAGES}/engines/server.ts`,
-  `${LANGUAGES}/engines/index.ts`,
+  `${AGENT}/package-dialect.ts`,
 ]);
 const isClientForbidden = (file: string): boolean =>
-  CLIENT_FORBIDDEN.has(file) ||
-  isEngineServerModule(file) ||
-  file.startsWith("package:node:") ||
-  file.startsWith("package:bun:");
+  CLIENT_FORBIDDEN.has(file) || file.startsWith("package:node:") || file.startsWith("package:bun:");
 const SHARED_MODULES = new Set(
   [
     "tool-contracts.ts",
@@ -805,7 +795,7 @@ function layeringFindings(planted: Planted = {}): string[] {
     }
   };
   const files = sourcesUnder(AGENT);
-  for (const file of [...SERVER_SIDE, ...files.filter(isEngineServerModule)]) forbid(file, isExecution, "server");
+  for (const file of SERVER_SIDE) forbid(file, isExecution, "server");
   for (const file of files.filter((path) => new RegExp(`^${LANGUAGES}/(.+/)?client\\.ts$`).test(path))) {
     forbid(file, isClientForbidden, "client");
   }
@@ -859,71 +849,7 @@ function plantInTypeAlias(file: string, name: string, member: string): Planted {
 
 const prepend = (file: string, code: string): Planted => ({ [file]: `${code}\n${read(file)}` });
 
-/** The overlay types an engine overlay may be declared `satisfies`, as written. */
-const OVERLAY_TYPE = /^(AgentEngine(Server|Client)Overlay<[\s\S]+>|\{\s*dialect: ClientDialectOf<[\s\S]+>;?\s*\})$/;
-
-const OVERLAY_NAME = /_(SERVER|CLIENT)_OVERLAY$/;
-
-/**
- * R6 over every engine module: each overlay declaration, exported or not, that is not declared `satisfies` its overlay
- * type; each name an export list gives an overlay's name whose local is not such a declaration of the same file, a
- * re-export from another module and a rename included; each `export *`; and each overlay name a binding pattern binds.
- */
-function overlayShapeFindings(planted: Planted = {}): string[] {
-  const findings: string[] = [];
-  const modules = sourcesUnder(LANGUAGES).filter((file) => new RegExp(`^${LANGUAGES}/[^/]+/engines/`).test(file));
-  for (const file of modules) {
-    const source = parse(file, textOf(file, planted));
-    const shapedNames = new Set<string>();
-    // An unshaped declaration is reported where it is declared, not again where an export list names it.
-    const unshapedNames = new Set<string>();
-    for (const statement of source.statements) {
-      if (!ts.isVariableStatement(statement)) continue;
-      for (const declaration of statement.declarationList.declarations) {
-        const name = declaration.name.getText(source);
-        if (!OVERLAY_NAME.test(name)) continue;
-        const initializer = declaration.initializer;
-        const shaped =
-          initializer !== undefined &&
-          ts.isSatisfiesExpression(initializer) &&
-          OVERLAY_TYPE.test(initializer.type.getText(source));
-        if (shaped) shapedNames.add(name);
-        else {
-          unshapedNames.add(name);
-          findings.push(`${file}#${name}: R6`);
-        }
-      }
-    }
-    for (const statement of source.statements) {
-      if (!ts.isExportDeclaration(statement)) continue;
-      if (statement.exportClause === undefined || ts.isNamespaceExport(statement.exportClause)) {
-        findings.push(`${file}#<export *>: R6`);
-        continue;
-      }
-      for (const specifier of statement.exportClause.elements) {
-        const local = (specifier.propertyName ?? specifier.name).getText(source);
-        const exported = specifier.name.getText(source);
-        const declaredHere = statement.moduleSpecifier === undefined;
-        if (OVERLAY_NAME.test(exported) && !(declaredHere && (shapedNames.has(local) || unshapedNames.has(local)))) {
-          findings.push(`${file}#${exported}: R6`);
-        }
-      }
-    }
-    const bindings = (node: ts.Node): void => {
-      if (ts.isBindingElement(node) && ts.isIdentifier(node.name) && OVERLAY_NAME.test(node.name.text)) {
-        findings.push(`${file}#${node.name.text}: R6`);
-      }
-      ts.forEachChild(node, bindings);
-    };
-    bindings(source);
-  }
-  return findings.sort();
-}
-
-/**
- * The module-private dialect tables PR 2 moved onto the engine overlays. `CATALOG_CAPTURE_ENGINES` is not here: posture
- * still declares it under that name, derived from the client dialects.
- */
+/** The module-private dialect tables PR 2 moved onto the engine overlays, which provider packages state since. */
 const ABSORBED = new Set([
   "CATALOG_COMPOSERS",
   "ESTIMATING_EXPLAIN_PREFIX",
@@ -941,7 +867,7 @@ const ABSORBED = new Set([
 /**
  * R7 over `files`: every variable, function, class, type alias, interface or enum declared under an absorbed name, and
  * every name a destructuring pattern binds. It is a name check: a table renamed past `ABSORBED` is PR 3's
- * `DatabaseType`-literal rule to catch.
+ * engine id literal rule to catch.
  */
 function absorbedFindings(files: readonly string[], planted: Planted = {}): string[] {
   const findings: string[] = [];
@@ -970,11 +896,12 @@ function absorbedFindings(files: readonly string[], planted: Planted = {}): stri
 
 describe("the agent core names no language a pack owns", () => {
   test("the pack ids come from the manifest, one per statement language module the tree holds but SQL's", () => {
-    // A statement language module is a directory under src/lib/agent/languages/; engines/ holds the engine tables.
+    // A statement language module is a directory under src/lib/agent/languages/.
     const modules = readdirSync(join(ROOT, LANGUAGES), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && entry.name !== "engines" && entry.name !== "sql")
+      .filter((entry) => entry.isDirectory() && entry.name !== "sql")
       .map(({ name }) => name);
-    expect(modules.length).toBeGreaterThan(0);
+    // Both are empty since LibreDB's libredbkv, the last module language besides SQL, became its provider package's
+    // data (#3182); the planted cases below plant a pack id of their own.
     expect([...PACK_IDS].sort()).toEqual(modules.sort());
   });
 
@@ -987,7 +914,9 @@ describe("the agent core names no language a pack owns", () => {
     const expanded = Object.entries(ALLOWLIST).flatMap(([finding, count]) => Array<string>(count).fill(finding));
     expect(core.sort()).toEqual(expanded.sort());
     const packs = sourcesUnder(LANGUAGES).flatMap((file) => coreFileFindings(file, read(file)));
-    expect(packs.length).toBeGreaterThan(100);
+    // Fewer than before LibreDB's libredbkv, the last module language besides SQL, became its provider package's data
+    // (#3182), and still many.
+    expect(packs.length).toBeGreaterThan(50);
   });
 
   test("no allowlist entry is keyed on a declaration too wide to excuse one finding", () => {
@@ -1010,7 +939,7 @@ describe("the language modules load in tiers", () => {
     const graph = agentGraph({});
     expect([...graph.keys()].some((file) => new RegExp(`^${LANGUAGES}/[^/]+/`).test(file))).toBe(true);
     expect(reach(`${LANGUAGES}/index.ts`, {}).has(`${AGENT}/tools.ts`)).toBe(true);
-    expect(reach(`${AGENT}/agent-manifest.ts`, {}).has(`${LANGUAGES}/kubectl/client.ts`)).toBe(true);
+    expect(reach(`${AGENT}/agent-manifest.ts`, {}).has(`${LANGUAGES}/sql/client.ts`)).toBe(true);
     // The pre-existing `tools.ts` <-> `context-snapshot.ts` cycle passes through no pack, so R3 does not report it.
     expect(cycleText(shortestCycle(graph, `${AGENT}/tools.ts`) as string[])).toBe(
       `${AGENT}/context-snapshot.ts -> ${AGENT}/tools.ts -> ${AGENT}/context-snapshot.ts`,
@@ -1018,88 +947,12 @@ describe("the language modules load in tiers", () => {
   }, 60_000);
 });
 
-describe("every engine overlay is declared satisfies its overlay type", () => {
-  test("the real engine modules hold R6, and the scan reads every overlay they export", () => {
-    expect(overlayShapeFindings()).toEqual([]);
-    const exported = sourcesUnder(LANGUAGES)
-      .filter((file) => new RegExp(`^${LANGUAGES}/[^/]+/engines/`).test(file))
-      .flatMap((file) => Array.from(read(file).matchAll(/^export const (\w+_(SERVER|CLIENT)_OVERLAY)\b/gm)));
-    // Each engine's module exports its server overlay and its language's client module its client overlay.
-    const engineModules = sourcesUnder(LANGUAGES).filter(
-      (file) =>
-        new RegExp(`^${LANGUAGES}/[^/]+/engines/`).test(file) &&
-        !file.endsWith("/client.ts") &&
-        /^export const \w+_SERVER_OVERLAY\b/m.test(read(file)),
-    );
-    expect(engineModules.length).toBeGreaterThan(0);
-    expect(exported).toHaveLength(2 * engineModules.length);
-  });
-
-  test("an overlay that drops its satisfies fails R6", () => {
-    const duckdb = `${LANGUAGES}/sql/engines/duckdb.ts`;
-    const text = read(duckdb);
-    const planted = { [duckdb]: text.replace(' as const satisfies AgentEngineServerOverlay<"sql">', "") };
-    expect(planted[duckdb]).not.toBe(text);
-    expect(overlayShapeFindings(planted)).toEqual([`${duckdb}#DUCKDB_SERVER_OVERLAY: R6`]);
-  });
-
-  test("an overlay declared satisfies another type fails R6", () => {
-    const client = `${LANGUAGES}/mongo/engines/client.ts`;
-    const text = read(client);
-    const planted = { [client]: text.replace('satisfies AgentEngineClientOverlay<"mongo">', "satisfies object") };
-    expect(overlayShapeFindings(planted)).toEqual([`${client}#MONGODB_CLIENT_OVERLAY: R6`]);
-  });
-
-  test("an overlay declared without export and exported by name still fails R6", () => {
-    const duckdb = `${LANGUAGES}/sql/engines/duckdb.ts`;
-    const text = read(duckdb);
-    const planted = {
-      [duckdb]: `${text
-        .replace("export const DUCKDB_SERVER_OVERLAY", "const DUCKDB_SERVER_OVERLAY")
-        .replace(' as const satisfies AgentEngineServerOverlay<"sql">', "")}\nexport { DUCKDB_SERVER_OVERLAY };\n`,
-    };
-    expect(overlayShapeFindings(planted)).toEqual([`${duckdb}#DUCKDB_SERVER_OVERLAY: R6`]);
-  });
-
-  test("an overlay name an export list gives to another module's overlay, a rename, or a pattern fails R6", () => {
-    const duckdb = `${LANGUAGES}/sql/engines/duckdb.ts`;
-    const text = read(duckdb);
-    const plant = (code: string): Planted => ({ [duckdb]: `${text}\n${code}\n` });
-    expect(overlayShapeFindings(plant("export { POSTGRES_SERVER_OVERLAY as DUCKDB_SERVER_OVERLAY };"))).toEqual([
-      `${duckdb}#DUCKDB_SERVER_OVERLAY: R6`,
-    ]);
-    expect(overlayShapeFindings(plant('export { MYSQL_SERVER_OVERLAY } from "./mysql";'))).toEqual([
-      `${duckdb}#MYSQL_SERVER_OVERLAY: R6`,
-    ]);
-    expect(overlayShapeFindings(plant("const { X_SERVER_OVERLAY } = {};"))).toEqual([`${duckdb}#X_SERVER_OVERLAY: R6`]);
-    // A shaped overlay of the same file exported by a second name is still that declaration.
-    expect(overlayShapeFindings(plant("export { DUCKDB_SERVER_OVERLAY as COPY_SERVER_OVERLAY };"))).toEqual([]);
-  });
-
-  test("an engine module that re-exports everything from another fails R6", () => {
-    const duckdb = `${LANGUAGES}/sql/engines/duckdb.ts`;
-    const text = read(duckdb);
-    expect(overlayShapeFindings({ [duckdb]: `${text}\nexport * from "./mysql";\n` })).toEqual([
-      `${duckdb}#<export *>: R6`,
-    ]);
-    expect(overlayShapeFindings({ [duckdb]: `${text}\nexport * as mysql from "./mysql";\n` })).toEqual([
-      `${duckdb}#<export *>: R6`,
-    ]);
-  });
-
-  test("a name exported as an overlay that is no shaped overlay declaration fails R6", () => {
-    const client = `${LANGUAGES}/mongo/engines/client.ts`;
-    const planted = { [client]: `${read(client)}\nconst loose = {};\nexport { loose as LOOSE_CLIENT_OVERLAY };\n` };
-    expect(overlayShapeFindings(planted)).toEqual([`${client}#LOOSE_CLIENT_OVERLAY: R6`]);
-  });
-});
-
 describe("no core file declares a dialect table the engine overlays absorbed", () => {
   test("the real core sources hold R7, and the scan reads real declarations: the overlays hold one", () => {
     expect(absorbedFindings(coreFiles())).toEqual([]);
-    expect(absorbedFindings(sourcesUnder(LANGUAGES))).toEqual([
-      `${LANGUAGES}/sql/engines/postgres.ts#isMissingExtensionCatalogError: R7`,
-    ]);
+    // No engine overlay holds an absorbed name since PostgreSQL's, whose extension catalog error test was one, moved
+    // into its provider package (#3177); the planted cases below read the declarations.
+    expect(absorbedFindings(sourcesUnder(LANGUAGES))).toEqual([]);
   });
 
   test("an absorbed table declared again in the core fails R7", () => {
@@ -1134,81 +987,96 @@ describe("planted violations yield exactly their findings", () => {
   const TOOLS = `${AGENT}/tools.ts`;
   const INVESTIGATION = `${AGENT}/investigation.ts`;
   const GOAL_VERIFIER = `${AGENT}/goal-verifier.ts`;
+  /** A pack id planted beside the registry's, which holds none but `sql`'s (`packPatterns`). */
+  const PLANTED = ["acmekv"];
 
   test("a pack id compared as a string fails R1a", () => {
-    expect(boundaryFindings(plantInFunction(TOOLS, "agentToolDefinition", 'if (language === "mongo") {}'))).toEqual([
-      `${TOOLS}#agentToolDefinition: R1a "mongo"`,
-    ]);
+    expect(
+      boundaryFindings(plantInFunction(TOOLS, "agentToolDefinition", 'if (language === "acmekv") {}'), [], PLANTED),
+    ).toEqual([`${TOOLS}#agentToolDefinition: R1a "acmekv"`]);
   });
 
   test("a pack id as a property name fails R1b", () => {
-    expect(boundaryFindings(plantInFunction(INVESTIGATION, "workflowToolRules", "const x = { kubectl: 1 };"))).toEqual([
-      `${INVESTIGATION}#x: R1b kubectl`,
-    ]);
+    expect(
+      boundaryFindings(plantInFunction(INVESTIGATION, "workflowToolRules", "const x = { acmekv: 1 };"), [], PLANTED),
+    ).toEqual([`${INVESTIGATION}#x: R1b acmekv`]);
   });
 
   test("a pack's tool imported by a named binding fails R1c and R2", () => {
-    const planted = prepend(INVESTIGATION, 'import { mongoInspectPlanTool } from "./languages/mongo/tools";');
-    expect(boundaryFindings(planted)).toEqual([
-      `${INVESTIGATION}#<module>: R1c mongoInspectPlanTool`,
-      `${INVESTIGATION}#<module>: R2 ${LANGUAGES}/mongo/tools.ts`,
+    const planted = prepend(
+      INVESTIGATION,
+      'import { ACMEKV_TOOL_OVERRIDES as kvTools } from "./languages/sql/definitions";',
+    );
+    expect(boundaryFindings(planted, [], PLANTED)).toEqual([
+      `${INVESTIGATION}#<module>: R1c ACMEKV_TOOL_OVERRIDES`,
+      `${INVESTIGATION}#<module>: R2 ${LANGUAGES}/sql/definitions.ts`,
     ]);
   });
 
   test("a pack's server module imported under a neutral name fails R2 alone", () => {
-    const planted = prepend(INVESTIGATION, 'import * as pack from "./languages/mongo/server";');
-    expect(boundaryFindings(planted)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/mongo/server.ts`]);
+    const planted = prepend(INVESTIGATION, 'import * as pack from "./languages/sql/server";');
+    expect(boundaryFindings(planted)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/sql/server.ts`]);
   });
 
   test("a pack module loaded by a dynamic import or a require fails R2", () => {
-    const dynamic = plantInFunction(INVESTIGATION, "workflowToolRules", 'void import("./languages/mongo/tools");');
-    expect(boundaryFindings(dynamic)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/mongo/tools.ts`]);
-    const required = plantInFunction(
-      INVESTIGATION,
-      "workflowToolRules",
-      'void require("./languages/kubectl/adapter");',
-    );
-    expect(boundaryFindings(required)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/kubectl/adapter.ts`]);
+    const dynamic = plantInFunction(INVESTIGATION, "workflowToolRules", 'void import("./languages/sql/definitions");');
+    expect(boundaryFindings(dynamic)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/sql/definitions.ts`]);
+    const required = plantInFunction(INVESTIGATION, "workflowToolRules", 'void require("./languages/sql/server");');
+    expect(boundaryFindings(required)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/sql/server.ts`]);
   });
 
   test("a pack id compared as a string in the MCP module fails R1a, and its facet imported there fails R2", () => {
     const arms = `${MCP}/tools/statement-arms.ts`;
     expect(
-      boundaryFindings(plantInFunction(arms, "servingStatementArms", 'if (String(arms) === "kubectl") {}')),
-    ).toEqual([`${arms}#servingStatementArms: R1a "kubectl"`]);
-    const facet = prepend(arms, 'import * as facet from "@/lib/agent/languages/mongo/mcp";');
-    expect(boundaryFindings(facet)).toEqual([`${arms}#<module>: R2 ${LANGUAGES}/mongo/mcp.ts`]);
+      boundaryFindings(plantInFunction(arms, "servingStatementArms", 'if (String(arms) === "acmekv") {}'), [], PLANTED),
+    ).toEqual([`${arms}#servingStatementArms: R1a "acmekv"`]);
+    const facet = prepend(arms, 'import * as facet from "@/lib/agent/languages/sql/mcp";');
+    expect(boundaryFindings(facet)).toEqual([`${arms}#<module>: R2 ${LANGUAGES}/sql/mcp.ts`]);
   });
 
-  test("a statement tool written out by name in the MCP module fails R1f, whichever language declares it", () => {
+  test("a statement tool written out by name in the MCP module fails R1f", () => {
+    // A module language's tool besides SQL's had LibreDB's run_libredb_read as its last subject (#3182).
     const arms = `${MCP}/tools/statement-arms.ts`;
     expect(
       boundaryFindings(plantInFunction(arms, "servingStatementArms", 'void mcpStatementArm("run_read_query");')),
     ).toEqual([`${arms}#servingStatementArms: R1f "run_read_query"`]);
-    expect(
-      boundaryFindings(plantInFunction(arms, "servingStatementArms", 'const tools: "run_kubectl_read"[] = [];')),
-    ).toEqual([`${arms}#tools: R1f "run_kubectl_read"`]);
   });
 
   test("a name a pack owns, written in a core module or the MCP module, fails R1g", () => {
+    // Names generated at run time, planted as a pack's own: a refusal code, a shortfall and a requirement.
+    const [code, shortfall, requirement] = ["CODE", "shortfall", "requirement"].map(
+      (label) => `${label}-${randomUUID()}`,
+    );
+    const owned = [code, shortfall, requirement] as string[];
     expect(
-      boundaryFindings({
-        ...plantInFunction(TOOLS, "agentToolDefinition", 'if (name === "profile_workloads") {}'),
-        ...plantInTypeAlias(`${AGENT}/types.ts`, "AgentReadingDenyCode", '"METRICS_UNAVAILABLE"'),
-        ...plantInFunction(GOAL_VERIFIER, "verifyRunGoal", 'const shortfall = "no-usage-reading";'),
-      }),
-    ).toEqual([
-      `${GOAL_VERIFIER}#shortfall: R1g "no-usage-reading"`,
-      `${TOOLS}#agentToolDefinition: R1g "profile_workloads"`,
-      `${AGENT}/types.ts#AgentReadingDenyCode: R1g "METRICS_UNAVAILABLE"`,
-    ]);
+      boundaryFindings(
+        {
+          ...plantInFunction(TOOLS, "agentToolDefinition", `if (name === ${JSON.stringify(requirement)}) {}`),
+          ...plantInTypeAlias(`${AGENT}/types.ts`, "AgentReadingDenyCode", JSON.stringify(code)),
+          ...plantInFunction(GOAL_VERIFIER, "verifyRunGoal", `const shortfall = ${JSON.stringify(shortfall)};`),
+        },
+        owned,
+      ),
+    ).toEqual(
+      [
+        `${GOAL_VERIFIER}#shortfall: R1g ${JSON.stringify(shortfall)}`,
+        `${TOOLS}#agentToolDefinition: R1g ${JSON.stringify(requirement)}`,
+        `${AGENT}/types.ts#AgentReadingDenyCode: R1g ${JSON.stringify(code)}`,
+      ].sort(),
+    );
     const arms = `${MCP}/tools/statement-arms.ts`;
     expect(
-      boundaryFindings(plantInFunction(arms, "servingStatementArms", 'const requirement = "cluster-usage-reading";')),
-    ).toEqual([`${arms}#requirement: R1g "cluster-usage-reading"`]);
-    expect(PACK_NAMES.has("inspect_usage")).toBe(true);
-    expect(PACK_NAMES.has("no-usage-metrics")).toBe(true);
-    expect(PACK_NAMES.has("cluster-workload-reading")).toBe(true);
+      boundaryFindings(
+        plantInFunction(arms, "servingStatementArms", `const requirement = ${JSON.stringify(requirement)};`),
+        owned,
+      ),
+    ).toEqual([`${arms}#requirement: R1g ${JSON.stringify(requirement)}`]);
+    // Unplanted, a name no pack owns is no finding.
+    expect(
+      boundaryFindings(
+        plantInFunction(arms, "servingStatementArms", `const requirement = ${JSON.stringify(requirement)};`),
+      ),
+    ).toEqual([]);
   });
 
   test("the default family's row read off the facet registry in the MCP module fails R5b", () => {
@@ -1224,13 +1092,13 @@ describe("planted violations yield exactly their findings", () => {
   });
 
   test("an operation id outside its union fails R1e", () => {
-    const planted = plantInFunction(TOOLS, "runReadQueryTool", 'if (operation === "mongo.plan.estimate") {}');
-    expect(boundaryFindings(planted)).toEqual([`${TOOLS}#runReadQueryTool: R1e "mongo.plan.estimate"`]);
+    const planted = plantInFunction(TOOLS, "runReadQueryTool", 'if (operation === "acmekv.query.read") {}');
+    expect(boundaryFindings(planted, [], PLANTED)).toEqual([`${TOOLS}#runReadQueryTool: R1e "acmekv.query.read"`]);
   });
 
   test("a family's verifier id written back into the core union fails R1e", () => {
-    const id = '"agent-query-optimization-kubectl.1"';
-    expect(boundaryFindings(plantInTypeAlias(GOAL_VERIFIER, "AgentGoalVerifierId", id))).toEqual([
+    const id = '"agent-query-optimization-acmekv.1"';
+    expect(boundaryFindings(plantInTypeAlias(GOAL_VERIFIER, "AgentGoalVerifierId", id), [], PLANTED)).toEqual([
       `${GOAL_VERIFIER}#AgentGoalVerifierId: R1e ${id}`,
     ]);
   });
@@ -1291,64 +1159,56 @@ describe("planted violations yield exactly their findings", () => {
   });
 
   test("an engine id compared as a string fails R8a", () => {
-    const planted = plantInFunction(TOOLS, "readCatalog", 'if (context.connection.type === "postgres") {}');
-    expect(boundaryFindings(planted)).toEqual([`${TOOLS}#readCatalog: R8a "postgres"`]);
+    const planted = plantInFunction(TOOLS, "readCatalog", 'if (context.connection.type === "libredb") {}');
+    expect(boundaryFindings(planted)).toEqual([`${TOOLS}#readCatalog: R8a "libredb"`]);
   });
 
   test("an engine id as a property name fails R8b", () => {
     const posture = `${AGENT}/posture.ts`;
-    expect(boundaryFindings(prepend(posture, "const T = { postgres: 1, sqlite: 2 };"))).toEqual([
-      `${posture}#T: R8b postgres`,
-      `${posture}#T: R8b sqlite`,
+    expect(boundaryFindings(prepend(posture, "const T = { libredb: 1, acme: 2 };"))).toEqual([
+      `${posture}#T: R8b libredb`,
     ]);
     // A total map keyed by every engine id has no exemption either: the manifest declaring one fails once per key.
-    const map = `const ENGINE_MAP = { ${SHIPPED_DATABASE_TYPES.map((type) => `${type}: null`).join(", ")} };`;
+    const map = `const ENGINE_MAP = { ${[...ENGINE_IDS].map((type) => `${type}: null`).join(", ")} };`;
     const planted = coreFileFindings(MANIFEST, `${read(MANIFEST)}\n${map}`).filter((finding) =>
       finding.includes(": R8b "),
     );
-    expect(planted).toEqual(SHIPPED_DATABASE_TYPES.map((type) => `${MANIFEST}#ENGINE_MAP: R8b ${type}`));
+    expect(planted).toEqual([...ENGINE_IDS].map((type) => `${MANIFEST}#ENGINE_MAP: R8b ${type}`));
   });
 
   test("an identifier with an engine id as a whole segment fails R8c, and one that only contains it does not", () => {
     const posture = `${AGENT}/posture.ts`;
-    expect(boundaryFindings(prepend(posture, "function postgresThing() {}"))).toEqual([
-      `${posture}#postgresThing: R8c postgresThing`,
+    expect(boundaryFindings(prepend(posture, "function libredbThing() {}"))).toEqual([
+      `${posture}#libredbThing: R8c libredbThing`,
     ]);
     expect(boundaryFindings(prepend(posture, "const redistribute = 1;"))).toEqual([]);
-    // An engine id written in camel case across its own words is still that id: `duckDb` is `duckdb`.
-    expect(boundaryFindings(prepend(posture, "function duckDbPlan() {}"))).toEqual([
-      `${posture}#duckDbPlan: R8c duckDbPlan`,
+    // An engine id written in camel case across its own words is still that id: `libreDb` is `libredb`.
+    expect(boundaryFindings(prepend(posture, "function libreDbPlan() {}"))).toEqual([
+      `${posture}#libreDbPlan: R8c libreDbPlan`,
     ]);
-    expect(boundaryFindings(prepend(posture, "const MsSqlCap = 2;"))).toEqual([`${posture}#MsSqlCap: R8c MsSqlCap`]);
   });
 
   test("a plan format id, an engine-prefixed literal or an engine alias fails R8d", () => {
     const posture = `${AGENT}/posture.ts`;
-    expect(boundaryFindings(plantInFunction(TOOLS, "readCatalog", 'if (format === "sqlite-queryplan") {}'))).toEqual([
-      `${TOOLS}#readCatalog: R8d "sqlite-queryplan"`,
+    expect(boundaryFindings(plantInFunction(TOOLS, "readCatalog", 'if (format === "postgres-json") {}'))).toEqual([
+      `${TOOLS}#readCatalog: R8d "postgres-json"`,
     ]);
     // A format id with no engine in its first word is still a format: the union is read, not guessed at.
     expect(boundaryFindings(prepend(posture, 'type F = "mysql-json" | "druid-native";'))).toEqual([
       `${posture}#F: R8d "druid-native"`,
       `${posture}#F: R8d "mysql-json"`,
     ]);
-    expect(boundaryFindings(prepend(posture, 'const mode = "mssql-showplan";'))).toEqual([
-      `${posture}#mode: R8d "mssql-showplan"`,
+    expect(boundaryFindings(prepend(posture, 'const mode = "libredb-showplan";'))).toEqual([
+      `${posture}#mode: R8d "libredb-showplan"`,
     ]);
     expect(boundaryFindings(prepend(posture, "const PG_SCAN_NODE = 1;"))).toEqual([
       `${posture}#PG_SCAN_NODE: R8d PG_SCAN_NODE`,
     ]);
     // An engine id spelled in an identifier stays R8c's, and a word that only contains an alias is no alias.
-    expect(boundaryFindings(prepend(posture, "const SQLITE_SCAN_STEP = 1;"))).toEqual([
-      `${posture}#SQLITE_SCAN_STEP: R8c SQLITE_SCAN_STEP`,
+    expect(boundaryFindings(prepend(posture, "const LIBREDB_SCAN_STEP = 1;"))).toEqual([
+      `${posture}#LIBREDB_SCAN_STEP: R8c LIBREDB_SCAN_STEP`,
     ]);
     expect(boundaryFindings(prepend(posture, "const pgnLimit = 1; const upgrade = 2;"))).toEqual([]);
-  });
-
-  test("the plan format ids R8d holds are the whole ExplainFormat union", () => {
-    expect(EXPLAIN_FORMATS.size).toBeGreaterThan(10);
-    expect(EXPLAIN_FORMATS.has("postgres-json")).toBe(true);
-    expect(EXPLAIN_FORMATS.has("druid-native")).toBe(true);
   });
 
   test("an overridable member read through a family resolver, an alias, a pattern or a projection fails R9", () => {
@@ -1398,35 +1258,38 @@ describe("planted violations yield exactly their findings", () => {
   });
 
   test("an engine id allowlisted once and written twice in its declaration fails R4 as a surplus", () => {
-    const config = `${AGENT}/config.ts`;
+    // The MCP token type, whose first word names the product.
+    const token = `${MCP}/token.ts`;
     const planted = {
-      [config]: read(config).replace(
-        '  "@workflow/world-postgres": "postgres",\n',
-        '  "@workflow/world-postgres": "postgres",\n  other: "postgres",\n',
+      [token]: read(token).replace(
+        'export const MCP_TOKEN_TYPE = "libredb-mcp+jwt";',
+        'export const MCP_TOKEN_TYPE = true ? "libredb-mcp+jwt" : "libredb-mcp+jwt";',
       ),
     };
     expect(boundaryFindings(planted)).toEqual([
-      `R4 surplus: ${config}#SANCTIONED_WORLD_TARGETS: R8a "postgres" (found 2, allowed 1)`,
+      `R4 surplus: ${token}#MCP_TOKEN_TYPE: R8d "libredb-mcp+jwt" (found 2, allowed 1)`,
     ]);
   });
 
   test("an allowlisted id written twice fails R4 as a surplus, and one removed fails it as stale", () => {
     const manifest = `${AGENT}/agent-manifest.ts`;
-    const id = '"kubectl"';
-    const key = `${manifest}#AgentModuleLanguageId: R1a ${id}`;
+    const id = '"sql"';
+    const key = `${manifest}#AgentModuleLanguageId: R5a ${id}`;
     expect(boundaryFindings(plantInTypeAlias(manifest, "AgentModuleLanguageId", id))).toEqual([
       `R4 surplus: ${key} (found 2, allowed 1)`,
     ]);
-    const removed = { [manifest]: read(manifest).replace(` | ${id}`, "") };
+    const removed = {
+      [manifest]: read(manifest).replace(`AgentModuleLanguageId = ${id};`, "AgentModuleLanguageId = never;"),
+    };
     expect(boundaryFindings(removed)).toEqual([`R4 stale: ${key} (found 0, allowed 1)`]);
   });
 
   test("the execution tier imported by tools.ts fails the server tier and closes a cycle through every pack", () => {
     const planted = prepend(TOOLS, 'import { agentLanguagePack } from "./languages";');
     const index = `${LANGUAGES}/index.ts`;
+    // The run loop's entry re-exports the declared readings' tool, which runs through tools.ts: a cycle closes there.
     expect(layeringFindings(planted)).toEqual([
-      `R3 cycle: ${index} -> ${LANGUAGES}/kubectl/index.ts -> ${LANGUAGES}/kubectl/tools.ts -> ${TOOLS} -> ${index}`,
-      `R3 cycle: ${index} -> ${LANGUAGES}/mongo/index.ts -> ${LANGUAGES}/mongo/tools.ts -> ${TOOLS} -> ${index}`,
+      `R3 cycle: ${LANGUAGES}/declared-execution.ts -> ${TOOLS} -> ${index} -> ${LANGUAGES}/declared-execution.ts`,
       `R3 cycle: ${index} -> ${LANGUAGES}/sql/index.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/schema-stats.ts reaches ${index} through ${AGENT}/schema-stats.ts -> ${TOOLS} -> ${index}`,
@@ -1437,9 +1300,9 @@ describe("planted violations yield exactly their findings", () => {
   test("the execution tier loaded by a dynamic import in tools.ts fails the server tier and closes the same cycles", () => {
     const planted = plantInFunction(TOOLS, "agentToolDefinition", 'void import("./languages/index");');
     const index = `${LANGUAGES}/index.ts`;
+    // The run loop's entry re-exports the declared readings' tool, which runs through tools.ts: a cycle closes there.
     expect(layeringFindings(planted)).toEqual([
-      `R3 cycle: ${index} -> ${LANGUAGES}/kubectl/index.ts -> ${LANGUAGES}/kubectl/tools.ts -> ${TOOLS} -> ${index}`,
-      `R3 cycle: ${index} -> ${LANGUAGES}/mongo/index.ts -> ${LANGUAGES}/mongo/tools.ts -> ${TOOLS} -> ${index}`,
+      `R3 cycle: ${LANGUAGES}/declared-execution.ts -> ${TOOLS} -> ${index} -> ${LANGUAGES}/declared-execution.ts`,
       `R3 cycle: ${index} -> ${LANGUAGES}/sql/index.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/schema-stats.ts reaches ${index} through ${AGENT}/schema-stats.ts -> ${TOOLS} -> ${index}`,
@@ -1448,189 +1311,69 @@ describe("planted violations yield exactly their findings", () => {
   }, 60_000);
 
   test("tools.ts imported by a client pack fails the client tier", () => {
-    const client = `${LANGUAGES}/kubectl/client.ts`;
+    const client = `${LANGUAGES}/sql/client.ts`;
     const planted = prepend(client, 'import { executeAgentOperation } from "../../tools";');
     const clients = `${LANGUAGES}/client.ts`;
-    const engines = `${LANGUAGES}/engines/client.ts`;
     const manifest = `${AGENT}/agent-manifest.ts`;
     const claims = `${AGENT}/goal-claims.ts`;
     const toTools = `${manifest} -> ${clients} -> ${client} -> ${TOOLS}`;
     // The manifest loads the client packs, and the verifiers load the manifest, so the verifier closure fails too.
-    // `tools.ts` reads the engine server dialects, whose run resolver reads `statementFamilyOf`: a cycle closes there.
-    // `tools.ts` reads the server registry, which composes its client facets with the module languages' through
-    // `declared-registry.ts`: a cycle closes there too, and through the manifest the server registry reads.
+    // `tools.ts` reads the server registry, whose run resolver reads `statementFamilyOf`: a cycle closes there, the
+    // shortest through the server registry, so the one through the manifest it reads is not the one reported. The
+    // registry composes its client facets with the module languages' through `declared-registry.ts`: a cycle closes
+    // there too. It is the
+    // entry of a curated reading's resume sentence (`declared-readings.ts`), which reads that registry: one more closes.
+    // It composes a declared recommendation card (`declared-card.ts`), which reads the same registry: and one more.
+    // The verdict reads the module languages' client facets to tell a declared language's rule form, so its closure
+    // reaches them directly.
     // `tools.ts` reads `statementFamilyOf` itself too, so the shortest cycle through the client packs closes on it.
     // The SQL statement card reads the manifest's plan operations, so a cycle closes there from both of its importers.
     const toCard = `${manifest} -> ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts`;
     expect(layeringFindings(planted)).toEqual([
       `R3 client: ${clients} reaches ${TOOLS} through ${clients} -> ${client} -> ${TOOLS}`,
-      `R3 client: ${engines} reaches ${TOOLS} through ${engines} -> ${clients} -> ${client} -> ${TOOLS}`,
       `R3 client: ${client} reaches ${TOOLS} through ${client} -> ${TOOLS}`,
-      `R3 cycle: ${toCard} -> ${manifest}`,
       `R3 cycle: ${toCard} -> ${LANGUAGES}/sql/recommendation.ts -> ${manifest}`,
       `R3 cycle: ${toCard} -> ${LANGUAGES}/sql/server.ts -> ${LANGUAGES}/sql/recommendation.ts -> ${manifest}`,
-      `R3 cycle: ${manifest} -> ${engines} -> ${clients} -> ${client} -> ${TOOLS} -> ${manifest}`,
       `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${clients}`,
-      `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/engines/server.ts -> ${clients}`,
+      `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${clients}`,
+      `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-card.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
+      `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-readings.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
       `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
       `R3 verifier: ${claims} reaches ${TOOLS} through ${claims} -> ${toTools}`,
-      `R3 verifier: ${GOAL_VERIFIER} reaches ${TOOLS} through ${GOAL_VERIFIER} -> ${toTools}`,
-      `R3 verifier: ${LANGUAGES}/kubectl/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/kubectl/verifiers.ts -> ${claims} -> ${toTools}`,
-      `R3 verifier: ${LANGUAGES}/mongo/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/mongo/verifiers.ts -> ${claims} -> ${toTools}`,
-      `R3 verifier: ${LANGUAGES}/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/verifiers.ts -> ${LANGUAGES}/kubectl/verifiers.ts -> ${claims} -> ${toTools}`,
+      `R3 verifier: ${GOAL_VERIFIER} reaches ${TOOLS} through ${GOAL_VERIFIER} -> ${clients} -> ${client} -> ${TOOLS}`,
+      `R3 verifier: ${LANGUAGES}/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/verifiers.ts -> ${LANGUAGES}/declared-verifiers.ts -> ${claims} -> ${toTools}`,
     ]);
   }, 60_000);
 
   test("a builtin imported by a client pack fails the client tier", () => {
     const client = `${LANGUAGES}/sql/client.ts`;
     const clients = `${LANGUAGES}/client.ts`;
-    const engines = `${LANGUAGES}/engines/client.ts`;
     expect(layeringFindings(prepend(client, 'import "node:fs";'))).toEqual([
       `R3 client: ${clients} reaches package:node:fs through ${clients} -> ${client} -> package:node:fs`,
-      `R3 client: ${engines} reaches package:node:fs through ${engines} -> ${clients} -> ${client} -> package:node:fs`,
       `R3 client: ${client} reaches package:node:fs through ${client} -> package:node:fs`,
     ]);
   }, 60_000);
 
-  test("goal-verifier.ts imported at run time by a language verifier fails the verifier tier and closes a cycle", () => {
-    const verifiers = `${LANGUAGES}/mongo/verifiers.ts`;
-    const planted = prepend(verifiers, 'import "../../goal-verifier";');
-    expect(layeringFindings(planted)).toEqual([
-      `R3 cycle: ${GOAL_VERIFIER} -> ${LANGUAGES}/verifiers.ts -> ${verifiers} -> ${GOAL_VERIFIER}`,
-      `R3 verifier: ${verifiers} reaches ${GOAL_VERIFIER} through ${verifiers} -> ${GOAL_VERIFIER}`,
-    ]);
-    // A type-only import loads nothing.
-    expect(layeringFindings(prepend(verifiers, 'import type { AgentGoalRule } from "../pack";'))).toEqual([]);
-  }, 60_000);
+  // The language verifier tier's plants left: no module language keeps a verifiers module since MongoDB's move took
+  // the last (kubectl's left with Kubernetes').
 
-  test("tools.ts imported at run time by a language verifier fails the verifier closure", () => {
-    const verifiers = `${LANGUAGES}/mongo/verifiers.ts`;
-    const all = `${LANGUAGES}/verifiers.ts`;
-    const planted = prepend(verifiers, 'import "../../tools";');
-    expect(layeringFindings(planted)).toEqual([
-      `R3 verifier: ${GOAL_VERIFIER} reaches ${TOOLS} through ${GOAL_VERIFIER} -> ${all} -> ${verifiers} -> ${TOOLS}`,
-      `R3 verifier: ${verifiers} reaches ${TOOLS} through ${verifiers} -> ${TOOLS}`,
-      `R3 verifier: ${all} reaches ${TOOLS} through ${all} -> ${verifiers} -> ${TOOLS}`,
-    ]);
-  }, 60_000);
-
-  test("an engine module imported by the core fails R2", () => {
-    const posture = `${AGENT}/posture.ts`;
-    const planted = prepend(posture, 'import { POSTGRES_SERVER_OVERLAY } from "./languages/sql/engines/postgres";');
-    // An import specifier is no reference, so R8c leaves the overlay's name to the reads of it.
-    expect(boundaryFindings(planted)).toEqual([`${posture}#<module>: R2 ${LANGUAGES}/sql/engines/postgres.ts`]);
-  });
-
-  test("the engine server resolver imported by a client overlay fails the client tier", () => {
-    const client = `${LANGUAGES}/sql/engines/client.ts`;
-    const engines = `${LANGUAGES}/engines/client.ts`;
-    const server = `${LANGUAGES}/engines/server.ts`;
-    const claims = `${AGENT}/goal-claims.ts`;
-    const toServer = `${AGENT}/agent-manifest.ts -> ${engines} -> ${client} -> ${server}`;
-    // The manifest reads the engines' client dialects, and the verifiers load the manifest, so their closure fails too.
-    // The run resolver reads each engine's family from `engines/client.ts`, so a cycle closes there.
-    // The SQL statement card reads the manifest's plan operations, so a cycle closes there from both of its importers.
-    // The server registry composes its availability tables over the manifest's requirement engines, so one closes there
-    // too.
-    const toCard = `${toServer} -> ${LANGUAGES}/server.ts`;
-    expect(layeringFindings(prepend(client, 'import "../../engines/server";'))).toEqual([
-      `R3 client: ${engines} reaches ${server} through ${engines} -> ${client} -> ${server}`,
-      `R3 client: ${client} reaches ${server} through ${client} -> ${server}`,
-      `R3 cycle: ${toCard} -> ${AGENT}/agent-manifest.ts`,
-      `R3 cycle: ${toCard} -> ${LANGUAGES}/sql/recommendation.ts -> ${AGENT}/agent-manifest.ts`,
-      `R3 cycle: ${toCard} -> ${LANGUAGES}/sql/server.ts -> ${LANGUAGES}/sql/recommendation.ts -> ${AGENT}/agent-manifest.ts`,
-      `R3 cycle: ${engines} -> ${client} -> ${server} -> ${engines}`,
-      `R3 verifier: ${claims} reaches ${server} through ${claims} -> ${toServer}`,
-      `R3 verifier: ${GOAL_VERIFIER} reaches ${server} through ${GOAL_VERIFIER} -> ${toServer}`,
-      `R3 verifier: ${LANGUAGES}/kubectl/verifiers.ts reaches ${server} through ${LANGUAGES}/kubectl/verifiers.ts -> ${claims} -> ${toServer}`,
-      `R3 verifier: ${LANGUAGES}/mongo/verifiers.ts reaches ${server} through ${LANGUAGES}/mongo/verifiers.ts -> ${claims} -> ${toServer}`,
-      `R3 verifier: ${LANGUAGES}/verifiers.ts reaches ${server} through ${LANGUAGES}/verifiers.ts -> ${LANGUAGES}/kubectl/verifiers.ts -> ${claims} -> ${toServer}`,
-    ]);
-  }, 60_000);
-
-  test("the execution tier imported by an engine server overlay fails the server tier and closes a cycle", () => {
-    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
-    const server = `${LANGUAGES}/engines/server.ts`;
-    const index = `${LANGUAGES}/sql/index.ts`;
-    const profile = `${AGENT}/table-profile.ts`;
-    const composed = `${AGENT}/composed-sql.ts`;
-    const toIndex = `${server} -> ${postgres} -> ${index}`;
-    expect(layeringFindings(prepend(postgres, 'import "../index";'))).toEqual([
-      `R3 cycle: ${server} -> ${postgres} -> ${index} -> ${TOOLS} -> ${server}`,
-      `R3 server: ${composed} reaches ${index} through ${composed} -> ${toIndex}`,
-      `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${toIndex}`,
-      `R3 server: ${server} reaches ${index} through ${toIndex}`,
-      `R3 server: ${postgres} reaches ${index} through ${postgres} -> ${index}`,
-      `R3 server: ${AGENT}/schema-stats.ts reaches ${index} through ${AGENT}/schema-stats.ts -> ${toIndex}`,
-      `R3 server: ${profile} reaches ${index} through ${profile} -> ${toIndex}`,
-      `R3 server: ${TOOLS} reaches ${index} through ${TOOLS} -> ${toIndex}`,
-    ]);
-  }, 60_000);
-
-  test("a core reader of the resolver imported at run time by an engine overlay closes a cycle", () => {
-    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
-    const server = `${LANGUAGES}/engines/server.ts`;
-    const profile = `${AGENT}/table-profile.ts`;
-    expect(layeringFindings(prepend(postgres, 'import "../../../table-profile";'))).toEqual([
-      `R3 cycle: ${server} -> ${postgres} -> ${profile} -> ${server}`,
-    ]);
-    // The overlays read the core through type-only imports, which load nothing.
-    expect(read(postgres)).toContain('import type { AgentProfileComposition } from "../../../table-profile";');
-  }, 60_000);
-
-  test("the plan dispatcher imported at run time by an engine overlay closes a cycle", () => {
-    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
-    const server = `${LANGUAGES}/engines/server.ts`;
-    const composed = `${AGENT}/composed-sql.ts`;
-    expect(layeringFindings(prepend(postgres, 'import "../../../composed-sql";'))).toEqual([
-      `R3 cycle: ${composed} -> ${server} -> ${postgres} -> ${composed}`,
-    ]);
-  }, 60_000);
-
-  test("the statistics reader imported at run time by an engine overlay closes a cycle", () => {
-    const sqlite = `${LANGUAGES}/sql/engines/sqlite.ts`;
-    const server = `${LANGUAGES}/engines/server.ts`;
-    const stats = `${AGENT}/schema-stats.ts`;
-    expect(layeringFindings(prepend(sqlite, 'import "../../../schema-stats";'))).toEqual([
-      `R3 cycle: ${server} -> ${sqlite} -> ${stats} -> ${server}`,
-    ]);
-    // The overlays read the reader's types through a type-only import, which loads nothing.
-    expect(read(sqlite)).toContain(
-      'import type { AgentStatisticsReading, AgentTableEstimate } from "../../../schema-stats";',
-    );
-  }, 60_000);
-
-  test("the grounding capture imported at run time by an engine overlay closes a cycle", () => {
-    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
-    const server = `${LANGUAGES}/engines/server.ts`;
-    const snapshot = `${AGENT}/context-snapshot.ts`;
-    expect(layeringFindings(prepend(postgres, 'import "../../../context-snapshot";'))).toEqual([
-      `R3 cycle: ${snapshot} -> ${server} -> ${postgres} -> ${snapshot}`,
-    ]);
-  }, 60_000);
+  // The cases "an engine module imported by the core fails R2", "the execution tier imported by an engine server
+  // overlay fails the server tier and closes a cycle" and the four "... imported at run time by an engine overlay
+  // closes a cycle" planted in an engine's overlay module, which the generated legacy overlay index imports: no engine
+  // module is left since LibreDB's, the last, moved into its provider package (#3182), and the legacy agent leg goes
+  // with PP398. A package engine's overlay is its declaration's data, which imports nothing.
 
   test("the MCP module or the execution tier imported by an MCP facet fails the mcp tier", () => {
-    const facet = `${LANGUAGES}/kubectl/mcp.ts`;
+    const facet = `${LANGUAGES}/sql/mcp.ts`;
     const registry = `${LANGUAGES}/mcp.ts`;
     const output = `${MCP}/output.ts`;
     expect(layeringFindings(prepend(facet, 'import "@/lib/mcp/output";'))).toEqual([
-      `R3 mcp: ${facet} reaches ${output} through ${facet} -> ${output}`,
       `R3 mcp: ${registry} reaches ${output} through ${registry} -> ${facet} -> ${output}`,
+      `R3 mcp: ${facet} reaches ${output} through ${facet} -> ${output}`,
     ]);
     const index = `${LANGUAGES}/index.ts`;
     expect(layeringFindings(prepend(registry, 'import "./index";'))).toEqual([
       `R3 mcp: ${registry} reaches ${index} through ${registry} -> ${index}`,
-    ]);
-  }, 60_000);
-
-  test("an engine server overlay imported by a language verifier fails the verifier closure", () => {
-    const verifiers = `${LANGUAGES}/mongo/verifiers.ts`;
-    const all = `${LANGUAGES}/verifiers.ts`;
-    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
-    expect(layeringFindings(prepend(verifiers, 'import "../sql/engines/postgres";'))).toEqual([
-      `R3 verifier: ${GOAL_VERIFIER} reaches ${postgres} through ${GOAL_VERIFIER} -> ${all} -> ${verifiers} -> ${postgres}`,
-      `R3 verifier: ${verifiers} reaches ${postgres} through ${verifiers} -> ${postgres}`,
-      `R3 verifier: ${all} reaches ${postgres} through ${all} -> ${verifiers} -> ${postgres}`,
     ]);
   }, 60_000);
 });

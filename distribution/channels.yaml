@@ -229,7 +229,7 @@ channels:
       note: Confirms the release-CI tap push actually landed.
 
   - id: snap
-    name: Snap Store (stable channel, amd64+arm64)
+    name: Snap Store (stable and candidate channels, amd64+arm64)
     short_name: Snap Store
     status: live
     category: package-managers
@@ -254,7 +254,8 @@ channels:
       urls:
         info: https://api.snapcraft.io/v2/snaps/info/libredb-studio
       note: Reads the stable channel of each architecture separately, so one lagging build is drift rather
-        than a pass. Edge may legitimately differ from stable and is ignored.
+        than a pass. A release is published to stable and candidate, a release candidate to candidate
+        only, which this row does not read. Edge may legitimately differ from stable and is ignored.
 
   - id: linux-deb-rpm
     name: Linux .deb / .rpm packages (release assets)
@@ -534,7 +535,7 @@ channels:
       docs: deploy/caprover/README.md
     pin:
       strategy: remote_file
-      url: https://raw.githubusercontent.com/caprover/one-click-apps/master/public/v4/apps/libredb-studio.yml
+      url: https://raw.githubusercontent.com/caprover/one-click-apps/master/public/v5/apps/libredb-studio.yml
       extract: "defaultValue:\\s*[\"']?(\\d+\\.\\d+\\.\\d+)"
       note: The plain CapRover entry; caprover-autoconnect below is the second. A LibreDB-owned
         3rd-party repo served the app while this submission was in review and was retired once it
@@ -563,7 +564,7 @@ channels:
       docs: deploy/caprover/README.md
     pin:
       strategy: remote_file
-      url: https://raw.githubusercontent.com/caprover/one-click-apps/master/public/v4/apps/libredb-studio-autoconnect.yml
+      url: https://raw.githubusercontent.com/caprover/one-click-apps/master/public/v5/apps/libredb-studio-autoconnect.yml
       extract: "defaultValue:\\s*[\"']?(\\d+\\.\\d+\\.\\d+)"
       note: The opt-in second CapRover entry. It installs Studio with a discovery companion that reads
         the Docker socket and connects Studio to the databases CapRover runs, so the libredb-studio entry
@@ -788,7 +789,7 @@ channels:
 
   - id: umbrel
     name: Umbrel App Store
-    status: pending
+    status: live
     category: paas-catalogs
     platforms: [container]
     runtime: channel_supplied
@@ -800,20 +801,21 @@ channels:
     links:
       tracking_issue: https://github.com/libredb/libredb-studio/issues/214
       first_pr: https://github.com/getumbrel/umbrel-apps/pull/5847
+      catalog: https://apps.umbrel.com/app/libredb-studio
       upstream_repo: https://github.com/getumbrel/umbrel-apps
       docs: docs/DISTRIBUTION.md
     pin:
-      strategy: none
-      note: PR getumbrel/umbrel-apps#5847 is open, so nothing is listed yet. On merge, flip to live and add
-        a remote_file pin on
-        https://raw.githubusercontent.com/getumbrel/umbrel-apps/master/libredb-studio/docker-compose.yml
-        with extract 'libredb-studio:(\d+\.\d+\.\d+)' - the image is digest-pinned (tag@sha256) and the
-        regex captures the semver and stops before the @. umbrelOS installs on the user's own device, so
-        the platform is container.
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/getumbrel/umbrel-apps/master/libredb-studio/docker-compose.yml
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: Merged in getumbrel/umbrel-apps#5847 (2 Dec 2026); the app store serves 1.3.0. The image is
+        digest-pinned (tag@sha256) and the regex captures the semver and stops before the @. A bump PR
+        changes the image tag and digest in docker-compose.yml together with `version` and the release
+        notes in umbrel-app.yml. umbrelOS installs on the user's own device, so the platform is container.
 
   - id: easypanel
     name: Easypanel template catalog
-    status: pending
+    status: live
     category: paas-catalogs
     platforms: [cloud]
     runtime: channel_supplied
@@ -825,15 +827,15 @@ channels:
     links:
       tracking_issue: https://github.com/libredb/libredb-studio/issues/212
       first_pr: https://github.com/easypanel-io/templates/pull/1446
-      catalog: https://easypanel.io/templates
+      catalog: https://easypanel.io/templates/libredb-studio
       upstream_repo: https://github.com/easypanel-io/templates
       docs: docs/DISTRIBUTION.md
     pin:
-      strategy: none
-      note: PR easypanel-io/templates#1446 is open, so nothing is listed yet. On merge, flip to live and add
-        a remote_file pin on
-        https://raw.githubusercontent.com/easypanel-io/templates/main/templates/libredb-studio/meta.yaml
-        with extract 'libredb-studio:(\d+\.\d+\.\d+)' - the version lives in meta.yaml's
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/easypanel-io/templates/main/templates/libredb-studio/meta.yaml
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: Merged in easypanel-io/templates#1446 (18 Nov 2026) at 0.17.0, the version the PR was opened
+        with, so the pin reports drift until a bump PR lands upstream. The version lives in meta.yaml's
         appServiceImage.default, not index.ts (which parameterises the image). Same PaaS-template shape as
         dokploy, so the platform is cloud.
 
@@ -889,9 +891,8 @@ channels:
         the copy at this repository's root is now the source and the local copy goes in the same
         upstream PR. There is no version to pin, by design, because the template names
         ghcr.io/libredb/libredb-studio:latest, which their guide allows for a tag we keep publishing,
-        so it needs no release-time bump. What can go stale instead is the copy, which is why
-        portainer-template.json is listed in COPY_FILES of
-        tests/unit/lib/catalog-copy-engine-count.test.ts, where the engine numerals are gated.
+        so it needs no release-time bump. What could go stale instead is the copy, which now names a
+        few engines and no count, so a new engine leaves it true.
 
   - id: operatorhub-community
     name: OperatorHub / OpenShift community operator catalogs
@@ -1384,7 +1385,9 @@ channels:
         current - worker.sh resolves the releases API only when the URL has no "download" in it, so a
         direct asset URL freezes the listing at the version it names, which 47 of those 51 do (the
         Arduino IDE entry still points at 2.0.0-rc6). One consequence of the resolving form to keep
-        in mind - the worker takes the newest release carrying a matching AppImage asset, prereleases
-        included, so a prerelease with a desktop asset would become the listed download. Drafts
+        in mind - the worker (code/find-appimage.sh, read 2026-12-09) takes the newest release that is
+        neither a draft nor a prerelease and carries a matching AppImage asset, and a newer prerelease
+        wins only over a release more than 180 days older than it, so a release candidate becomes the
+        listed download only when it comes more than 180 days after the last release. Drafts
         cannot - their token has no read on this repository. Chart releases are skipped because they
         carry no AppImage, and linux-arm64 matches none of the asset patterns.

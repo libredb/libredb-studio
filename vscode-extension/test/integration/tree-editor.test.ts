@@ -14,7 +14,6 @@ import { applicableKinds, declaredLevels, enumerableKinds } from "@/lib/db/objec
 import type { KindCount } from "@/lib/db/types";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { quoteObjectPath } from "@/lib/query-generators";
-import type { DatabaseType } from "@/lib/types";
 import { BackendCatalog } from "../../src/host/backend-catalog";
 import { BackendClient, BackendError } from "../../src/host/backend-client";
 import type { BackendCrash, BackendLink } from "../../src/host/backend-supervisor";
@@ -65,6 +64,7 @@ import {
 import { type EngineService, psql, type RunningEngine, START_DEADLINE_MS, startEngine, stopEngine } from "./containers";
 import { ENGINES, type EngineFixture, engineFixture } from "./engines";
 import { backendRuntime, forkBackend } from "./runtime";
+import { admitShippedPackages } from "./served-catalog";
 
 const EXTENSION_ROOT = join(__dirname, "..", "..");
 const POSTURE = { allowExternalFileAccess: false };
@@ -271,6 +271,7 @@ describe("the Connections tree against PostgreSQL, SQL Server, MySQL and MongoDB
 
   before(async function () {
     this.timeout(900_000);
+    await admitShippedPackages();
     const runtime = await backendRuntime();
     console.log(`runtime ${runtime.name}: ${runtime.execPath}`);
     const runId = `${process.pid}-${Date.now()}`;
@@ -303,7 +304,12 @@ describe("the Connections tree against PostgreSQL, SQL Server, MySQL and MongoDB
       log: window.createOutputChannel("LibreDB tree test", { log: true }),
     });
     opened = new OpenConnections();
-    client = new BackendClient(link, new ProfileConnectionSource({ store, window, workspace }), opened);
+    // Read only at an open, once the catalog below is set.
+    client = new BackendClient(
+      link,
+      new ProfileConnectionSource({ store, catalog: () => catalog.read(), window, workspace }),
+      opened,
+    );
     const index = readEngineIndex(readFileSync(join(EXTENSION_ROOT, "media", "engines", "index.json"), "utf8"));
     catalog = new BackendCatalog(link, () => client.servedCatalog());
     icons = new EngineIcons(Uri.file(EXTENSION_ROOT), index, catalog);
@@ -747,7 +753,7 @@ describe("the Connections tree against PostgreSQL, SQL Server, MySQL and MongoDB
     }
 
     /** What quoteObjectPath writes for the object on its connection, and the terminator part 3's rule appends. */
-    const predicted = (connectionId: string, type: DatabaseType, path: readonly string[]): string => {
+    const predicted = (connectionId: string, type: string, path: readonly string[]): string => {
       const capabilities = capabilitiesOf(connectionId);
       return `SELECT * FROM ${quoteObjectPath(path, servedEngineRecord(type), capabilities)}${capabilities.statementTerminator ?? ";"}`;
     };
@@ -756,7 +762,7 @@ describe("the Connections tree against PostgreSQL, SQL Server, MySQL and MongoDB
     // the measured texts show on all three engines.
     const SELECT_ROWS_CASES: readonly {
       title: string;
-      type: DatabaseType;
+      type: string;
       id: string;
       path: () => readonly string[];
       text: () => string;

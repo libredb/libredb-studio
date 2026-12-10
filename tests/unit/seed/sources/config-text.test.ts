@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { readFileSync } from "fs";
 import path from "path";
 import { z } from "zod";
@@ -10,6 +10,13 @@ import {
   unavailableFromConfig,
 } from "@/lib/seed/sources/config-text";
 import { OperatorSourceError } from "@/lib/seed/sources/types";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const FIXTURES = path.resolve(__dirname, "../../../fixtures/seed-connections");
 const fixturePath = (name: string): string => path.join(FIXTURES, name);
@@ -91,9 +98,9 @@ describe("parseSeedConfigText", () => {
     expect(config.version).toBe("1");
     expect(config.connections.map((conn) => conn.id)).toEqual([
       "test-postgres",
-      "test-mysql",
-      "test-mongo",
-      "test-redis",
+      "test-analytics",
+      "test-uri",
+      "test-replica",
     ]);
   });
 
@@ -157,6 +164,27 @@ describe("parseSeedConfigText", () => {
     expect(error.code).toBe("unparseable");
     expect(error.message).toBe(`Failed to parse seed config at ${origin}: the file is not valid YAML`);
     expect((error.cause as Error).message).toContain("CanaryAliasPassword");
+  });
+
+  // A binary scalar answers a Buffer, so the schema's refusal of it in a text field names a Buffer.
+  it.each([
+    ["the core schema", ""],
+    ["YAML 1.1", "%YAML 1.1\n---\n"],
+  ])("refuses a binary scalar in a text field with the sentence it always had, under %s", (_schema, head) => {
+    const text = [
+      `${head}version: "1"`,
+      "connections:",
+      "  - id: binary",
+      "    name: !!binary aGVsbG8=",
+      "    type: postgres",
+      "    host: db.internal",
+      '    roles: ["*"]',
+      "",
+    ].join("\n");
+    const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/binary.yaml", "yaml", false));
+
+    expect(error.code).toBe("invalid");
+    expect(error.message).toContain("expected string, received Buffer");
   });
 
   it("says JSON fails to parse without quoting it", () => {

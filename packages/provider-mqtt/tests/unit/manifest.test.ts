@@ -6,8 +6,10 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { checkMetadataOnlyColumns, checkMetadataOnlyRows } from "@libredb/provider-sdk/calls";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import {
   compileManifestValidator,
+  composeObjectModel,
   type ProviderManifest,
   type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
@@ -38,10 +40,11 @@ describe("the manifest", () => {
     expect(objects).toBeDefined();
     if (objects === undefined) return;
     expect(objects.containerLevels).toEqual([]);
-    expect(objects.rowActions).toEqual([]);
+    expect(objects.rowActions).toBeUndefined();
     expect(objects.objectKinds.map((kind) => kind.id)).toEqual(MQTT_OBJECT_KINDS.map((kind) => kind.id));
     for (const served of MQTT_OBJECT_KINDS) {
-      expect(objects.objectKinds.find((kind) => kind.id === served.id)).toMatchObject({
+      // Each kind as a session reads it, every member it leaves out at its absent reading (#3252).
+      expect(composeObjectModel(objects).objectKinds.find((kind) => kind.id === served.id)).toMatchObject({
         ...served,
         // Nothing this package serves writes to a broker: no kind takes an edited source or a row write.
         acceptsSourceEdits: false,
@@ -51,10 +54,15 @@ describe("the manifest", () => {
     expect(objects.keyScan).toEqual({ ...MQTT_KEY_SCAN });
   });
 
+  test("the manifest states that the engine declares no foreign keys, so an agent run whose inventory reads none says so", () => {
+    // MQTT has no foreign key construct: the legacy provider stated declaresForeignKeys false.
+    expect(engine.objects?.declaresForeignKeys).toBe(false);
+  });
+
   test("the editor write path's proof names an export of the package's own module", () => {
     const editor = engine.safeguards.writePaths.editor;
     expect(editor.reach).toBe("absent");
-    if (!("proof" in editor) || editor.proof === null) throw new Error("the editor's write path states no proof");
+    if (!("proof" in editor) || editor.proof === undefined) throw new Error("the editor's write path states no proof");
     const proof = editor.proof;
     expect(proof).toEqual({ module: "src/valve.ts", symbol: "guardOutboundPacket" });
     const text = readFileSync(path.join(PACKAGE, proof.module), "utf8");
@@ -77,7 +85,7 @@ describe("the manifest", () => {
       .filter(([, offer]) => offer === "offered")
       .map(([panel]) => panel);
     expect(panels).toEqual(["overview"]);
-    expect(engine.facets.maintenance).toEqual([]);
+    expect(engine.facets).not.toHaveProperty("maintenance");
   });
 
   test("the compatibility names Eclipse Mosquitto 2.1.2 and EMQX 5.8.9 at the images the recorded runs pinned, with EMQX's default filter note", () => {
@@ -127,7 +135,7 @@ describe("mqttread's declared data", () => {
     const agent = data.agent;
     if (agent === null) throw new Error("The manifest's mqttread states no agent part.");
     const mcp = agent.mcp;
-    if (mcp === null || mcp.leastTimeout === undefined || mcp.leastTimeout === null) {
+    if (mcp === undefined || mcp.leastTimeout === undefined || mcp.leastTimeout === null) {
       throw new Error("The manifest's mqttread states no MCP tool with a least timeout.");
     }
 
@@ -162,7 +170,7 @@ describe("mqttread's declared data", () => {
 
   test("the grants state mqttread as the statement language, with the review of the boundary its digest reviewed", () => {
     const data = (engine as { readonly statementLanguageData?: StatementLanguageData }).statementLanguageData;
-    const stated = engine.grants;
+    const stated = engine.grants === undefined ? undefined : composeEngineGrant(engine.grants);
     if (stated === undefined) throw new Error("The manifest's engine states no grants.");
     expect(stated.grants.statementLanguage).toBe(data?.name ?? null);
     // The review note is the read boundary the MQTT agent execution design review verified, which the data's one
@@ -232,3 +240,9 @@ function recordedRows(node: unknown): Record<string, unknown>[][] {
   const own = Array.isArray(record.rows) && record.rows.length > 0 ? [record.rows as Record<string, unknown>[]] : [];
   return [...own, ...Object.values(record).flatMap(recordedRows)];
 }
+
+describe("the SQL writing", () => {
+  test("the engine takes Studio's standard SQL writing by name instead of restating its record", () => {
+    expect(manifest.engines.find((declared) => declared.id === "mqtt")?.sqlWriting).toBe("standard");
+  });
+});

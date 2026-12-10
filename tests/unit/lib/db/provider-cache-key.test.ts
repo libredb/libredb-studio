@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash, randomUUID } from "node:crypto";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { UnknownProviderError } from "@/lib/db/errors";
@@ -10,8 +11,34 @@ import {
   SSH_TUNNEL_FIELDS,
   SSL_FIELDS,
 } from "@/lib/storage/connection-secrets";
-import { type DatabaseConnection, type DatabaseType, LITERAL_SEED_FILE, type WithLiteralSeedFile } from "@/lib/types";
+import { type DatabaseConnection, LITERAL_SEED_FILE, type WithLiteralSeedFile } from "@/lib/types";
+import { PACKAGE_STAND_IN } from "../../../helpers/fake-package-provider";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy, shapeOfRefusal } from "../../../helpers/outside-the-union";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import {
+  admittedFor,
+  admittedManifest,
+  craftedCatalog,
+  packageRow,
+  withDeclaredFields,
+} from "../../../helpers/package-catalog";
+import {
+  DECLARED_FIELD_GRANTS,
+  DECLARING_ENGINE,
+  withPlantedDeclaredFields,
+} from "../../../helpers/planted-declared-fields";
+import { forgetServerCatalog, installServerCatalog, type ServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL and LibreDB are served from their provider packages (#3177, #3182), as boot admits them: each case reads
+// its engine from the package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres", "provider-libredb")));
+afterAll(forgetServerCatalog);
+
+/** Runs `read` with `catalog` installed in place of this file's catalog, which is installed again after. */
+const inPlaceOfFileCatalog = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
+  withCatalogInPlaceOf(() => servingCommittedPackages("provider-postgres", "provider-libredb"), catalog, read);
 
 /**
  * The read-only mode in the provider cache key, and in nothing else (#1089).
@@ -53,96 +80,128 @@ describe("providerCacheKey frames the read-only mode (#1089)", () => {
   });
 });
 
-describe("providerCacheKey frames the DuckDB file-access posture, and only DuckDB's (non-admin DuckDB file access)", () => {
-  const duck: DatabaseConnection = {
-    id: "warehouse",
-    name: "Warehouse",
-    type: "duckdb",
-    database: "/srv/data/warehouse.duckdb",
+/**
+ * The file-access posture is framed for an engine whose record grants its read (non-admin DuckDB file access). No legacy
+ * record grants it since DuckDB moved into its provider package, so LibreDB's installed record is crafted to (`READS`),
+ * and every other record reads none.
+ */
+describe("providerCacheKey frames the file-access posture of an engine that reads one, and only its", () => {
+  const store: DatabaseConnection = {
+    id: "store",
+    name: "Store",
+    type: "libredb",
+    database: "/srv/data/store.libredb",
     createdAt: new Date(0),
   };
+  const READS = craftedCatalog({ libredb: { readsFileAccessPosture: true } });
 
-  test("a non-admin (deny) DuckDB handle keys apart from an admin (allow) one, so they never share a handle", async () => {
-    const deny = await providerCacheKey(duck, false);
-    const allow = await providerCacheKey(duck, true);
+  test("a non-admin (deny) handle keys apart from an admin (allow) one, so they never share a handle", async () => {
+    await inPlaceOfFileCatalog(READS, async () => {
+      const deny = await providerCacheKey(store, false);
+      const allow = await providerCacheKey(store, true);
 
-    expect(deny).not.toBe(allow);
+      expect(deny).not.toBe(allow);
+    });
   });
 
   test("only the deny posture adds bytes: allow and an absent posture are the key as it was before this field", async () => {
-    const bare = await providerCacheKey(duck);
-    expect(await providerCacheKey(duck, true)).toBe(bare);
-    expect((await providerCacheKey(duck, false)).endsWith("23:duckdb-deny-file-access")).toBe(true);
+    await inPlaceOfFileCatalog(READS, async () => {
+      const bare = await providerCacheKey(store);
+      expect(await providerCacheKey(store, true)).toBe(bare);
+      expect((await providerCacheKey(store, false)).endsWith("24:libredb-deny-file-access")).toBe(true);
+    });
   });
 
   test("the posture segment follows the mode, length-framed like every other part", async () => {
-    expect((await providerCacheKey(duck, false)).endsWith("10:read-write23:duckdb-deny-file-access")).toBe(true);
+    await inPlaceOfFileCatalog(READS, async () => {
+      expect((await providerCacheKey(store, false)).endsWith("10:read-write24:libredb-deny-file-access")).toBe(true);
+    });
   });
 
-  test("a non-DuckDB connection's key is byte-identical whatever the posture, because only DuckDB reads it", async () => {
+  test("a connection of an engine that reads no posture keys byte-identically whatever the posture", async () => {
     const baseline = await providerCacheKey(base);
     expect(await providerCacheKey(base, true)).toBe(baseline);
     expect(await providerCacheKey(base, false)).toBe(baseline);
+    // LibreDB's own record reads none either.
+    expect(await providerCacheKey(store, false)).toBe(await providerCacheKey(store));
   });
 });
 
 describe("the read-only mode is part of no identity digest (#1089)", () => {
   test("the server a plan is sealed to does not move with it", async () => {
-    expect(await connectionFingerprint({ ...base, readOnly: true })).toBe(await connectionFingerprint(base));
+    expect(await connectionFingerprint({ ...base, readOnly: true }, [])).toBe(await connectionFingerprint(base, []));
   });
 
   test("the database a reading came from does not move with it", () => {
-    expect(connectionIdentity({ ...base, readOnly: true })).toBe(connectionIdentity(base));
+    expect(connectionIdentity({ ...base, readOnly: true }, [])).toBe(connectionIdentity(base, []));
   });
 });
 
-describe("providerCacheKey frames Db2's consent to a cleartext password (#786)", () => {
-  const db2: DatabaseConnection = { ...base, type: "db2", port: 50000, database: "TESTDB" };
-
+// The key frames the field whatever the engine, as the warehouse below; Db2's package took the last legacy engine
+// that takes it.
+describe("providerCacheKey frames the consent to a cleartext password (#786)", () => {
   test("a connection whose consent was taken back is not handed the provider opened under it", async () => {
-    const consented = await providerCacheKey({ ...db2, allowInsecureAuth: true });
+    const consented = await providerCacheKey({ ...base, allowInsecureAuth: true });
 
-    expect(consented).not.toBe(await providerCacheKey(db2));
-    expect(await providerCacheKey({ ...db2, allowInsecureAuth: false })).toBe(await providerCacheKey(db2));
+    expect(consented).not.toBe(await providerCacheKey(base));
+    expect(await providerCacheKey({ ...base, allowInsecureAuth: false })).toBe(await providerCacheKey(base));
   });
 });
 
-describe("providerCacheKey frames the data servers a token may be sent to", () => {
-  test("a connection whose list changed is not handed a provider whose policy admitted other hosts", async () => {
-    const listed = await providerCacheKey({ ...base, dataServers: "a.internal:6648" });
-    expect(listed).not.toBe(await providerCacheKey(base));
-    expect(listed).not.toBe(await providerCacheKey({ ...base, dataServers: "b.internal:6648" }));
-    expect(await providerCacheKey({ ...base, dataServers: "" })).toBe(await providerCacheKey(base));
-  });
-});
-
-describe("providerCacheKey frames the Databend warehouse a statement runs on", () => {
-  const databend: DatabaseConnection = { ...base, type: "databend", port: 8000 };
+describe("providerCacheKey frames the warehouse a statement runs on", () => {
+  const warehoused: DatabaseConnection = { ...base, port: 443 };
 
   test("two connections differing only in the warehouse answer different keys", async () => {
-    const analytics = await providerCacheKey({ ...databend, warehouse: "analytics" });
-    expect(analytics).not.toBe(await providerCacheKey({ ...databend, warehouse: "etl" }));
-    expect(analytics).not.toBe(await providerCacheKey(databend));
-    expect(await providerCacheKey({ ...databend, warehouse: "" })).toBe(await providerCacheKey(databend));
+    const analytics = await providerCacheKey({ ...warehoused, warehouse: "analytics" });
+    expect(analytics).not.toBe(await providerCacheKey({ ...warehoused, warehouse: "etl" }));
+    expect(analytics).not.toBe(await providerCacheKey(warehoused));
+    expect(await providerCacheKey({ ...warehoused, warehouse: "" })).toBe(await providerCacheKey(warehoused));
   });
 });
 
-describe("providerCacheKey frames the BigQuery location", () => {
-  test("identical connections share a key, and a changed location changes it", async () => {
-    const bq: DatabaseConnection = { ...base, type: "bigquery", location: "EU" };
-    expect(await providerCacheKey({ ...bq })).toBe(await providerCacheKey(bq));
-    expect(await providerCacheKey({ ...bq, location: "US" })).not.toBe(await providerCacheKey(bq));
-  });
-});
+/**
+ * Elasticsearch's API key pair, which its package declares as two secret fields of its own (#3309): Studio frames every
+ * field it stores as secret in the provider cache key, and neither in the agent identity.
+ */
+describe("providerCacheKey frames the Elasticsearch API key pair its package declares (#3309)", () => {
+  const SEARCH = servingCommittedPackages("provider-elasticsearch");
+  const search = { ...base, type: "elasticsearch", port: 9200 } as DatabaseConnection;
+  const paired = (apiKeyId: string, apiKeySecret: string) =>
+    ({ ...search, apiKeyId, apiKeySecret }) as DatabaseConnection;
 
-describe("providerCacheKey frames the Elasticsearch API key pair", () => {
   test("two connections differing only in either half, or in having a pair at all, answer different keys", async () => {
-    const paired = await providerCacheKey({ ...base, apiKeyId: "key-one", apiKeySecret: "secret-one" });
+    const [one, bare, otherId, otherSecret, again] = await inPlaceOfFileCatalog(SEARCH, async () => {
+      expect(SEARCH.engines.get("elasticsearch")?.connection.cacheKeyFields).toEqual(["apiKeyId", "apiKeySecret"]);
+      return [
+        await providerCacheKey(paired("key-one", "secret-one")),
+        await providerCacheKey(search),
+        await providerCacheKey(paired("key-two", "secret-one")),
+        await providerCacheKey(paired("key-one", "secret-two")),
+        await providerCacheKey(paired("key-one", "secret-one")),
+      ];
+    });
 
-    expect(paired).not.toBe(await providerCacheKey(base));
-    expect(paired).not.toBe(await providerCacheKey({ ...base, apiKeyId: "key-two", apiKeySecret: "secret-one" }));
-    expect(paired).not.toBe(await providerCacheKey({ ...base, apiKeyId: "key-one", apiKeySecret: "secret-two" }));
-    expect(await providerCacheKey({ ...base, apiKeyId: "key-one", apiKeySecret: "secret-one" })).toBe(paired);
+    expect(one).not.toBe(bare);
+    expect(one).not.toBe(otherId);
+    expect(one).not.toBe(otherSecret);
+    expect(again).toBe(one);
+  });
+
+  test("an edit of the API key id alone keeps the agent identity and still moves the provider cache key (A6)", async () => {
+    // The agent identity framed the key id at a place of its own until Elasticsearch declared it secret (#3309); Studio
+    // frames no field it stores as secret in the agent identity, so a held inventory read under one key id is served
+    // under another. The provider cache key still frames both halves, so no provider opened with another key is handed
+    // out.
+    const fields = SEARCH.engines.get("elasticsearch")?.connection.agentIdentityFields;
+    expect(fields).toEqual([]);
+    const identity = (connection: DatabaseConnection) => connectionIdentity(connection, fields ?? []);
+    expect(identity(paired("key-one", "secret-one"))).toBe(identity(paired("key-two", "secret-one")));
+    expect(identity(paired("key-one", "secret-one"))).toBe(identity(search));
+    const [one, other] = await inPlaceOfFileCatalog(SEARCH, async () => [
+      await providerCacheKey(paired("key-one", "secret-one")),
+      await providerCacheKey(paired("key-two", "secret-one")),
+    ]);
+    expect(one).not.toBe(other);
   });
 });
 
@@ -196,7 +255,7 @@ describe("providerCacheKey frames every field the connection store classifies as
 
   test("the walk reaches the secrets of all three maps", () => {
     const keys = secretFields.map(({ key }) => key);
-    for (const known of ["password", "connectionString", "apiKeyId", "apiKeySecret", "clientKey", "privateKey"]) {
+    for (const known of ["password", "connectionString", "agentPassword", "clientKey", "privateKey"]) {
       expect(keys).toContain(known);
     }
   });
@@ -230,14 +289,8 @@ describe("providerCacheKey frames every public field that decides who a connecti
     ["ssl.caCert", { ...base, ssl: { ...ssl, caCert: "other-ca" } }, { ...base, ssl }],
     ["ssl.clientCert", { ...base, ssl: { ...ssl, clientCert: "other-cert" } }, { ...base, ssl }],
     ["ssl.rejectUnauthorized", { ...base, ssl: { ...ssl, rejectUnauthorized: false } }, { ...base, ssl }],
-    ["saslMechanism", { ...base, saslMechanism: "SCRAM-SHA-256" }, { ...base, saslMechanism: "SCRAM-SHA-512" }],
-    ["authSource", { ...base, authSource: "admin" }, { ...base, authSource: "app" }],
     ["allowInsecureAuth", { ...base, allowInsecureAuth: true }, base],
-    ["dataServers", { ...base, dataServers: "a.internal:6648" }, { ...base, dataServers: "b.internal:6648" }],
     ["warehouse", { ...base, warehouse: "analytics" }, { ...base, warehouse: "etl" }],
-    ["location", { ...base, location: "EU" }, { ...base, location: "US" }],
-    ["region", { ...base, region: "eu-central-1" }, { ...base, region: "us-east-1" }],
-    ["namespaces", { ...base, namespaces: "shop" }, { ...base, namespaces: "web" }],
     [
       "agentReadRoots",
       { ...base, agentReadRoots: ["nsu=urn:plant;s=A"] },
@@ -250,7 +303,6 @@ describe("providerCacheKey frames every public field that decides who a connecti
       { ...base, agentReadRoots: ["nsu=urn:p;s=A\u0000B"] },
     ],
     ["role", { ...base, role: "STUDIO_RO" }, { ...base, role: "STUDIO_RW" }],
-    ["authMethod", { ...base, authMethod: "keypair" }, { ...base, authMethod: "pat" }],
     ["managed", { ...base, managed: true }, base],
     [
       "sshTunnel.authMethod",
@@ -267,13 +319,58 @@ describe("providerCacheKey frames every public field that decides who a connecti
   test.each(rows)("%s", async (_field, one, two) => {
     expect(await providerCacheKey(one)).not.toBe(await providerCacheKey(two));
   });
+});
 
-  test("an absent authSource and a named one answer different keys", async () => {
-    expect(await providerCacheKey({ ...base, authSource: "admin" })).not.toBe(await providerCacheKey(base));
-  });
+/**
+ * The five fields core framed in fixed places until their engines declared them for themselves (#3309): Snowflake's
+ * sign-in method, BigQuery's location, S3's region, Kubernetes' namespace list and MongoDB's authentication database.
+ * Each package declares its field with the cache key role, so each still moves its engine's key, framed among the
+ * declared fields, and its former fixed place keeps the empty text.
+ */
+describe("providerCacheKey frames the sign-in method, the location, the region, the namespace list and the authentication database their engines declare (#3309)", () => {
+  const MOVED = servingCommittedPackages(
+    "provider-snowflake",
+    "provider-bigquery",
+    "provider-s3",
+    "provider-kubernetes",
+    "provider-mongodb",
+  );
+  const rows: [string, string, string, string][] = [
+    ["snowflake", "authMethod", "keypair", "pat"],
+    ["bigquery", "location", "EU", "US"],
+    ["s3", "region", "eu-central-1", "us-east-1"],
+    // Kubernetes' namespace list (#3309): a cached provider holds the list it was opened with, so a connection whose
+    // list changed must not be handed one that draws the old list.
+    ["kubernetes", "namespaces", "shop", "web"],
+    // MongoDB looks the user up in the database its authentication database names, so the same user against two of
+    // them signs in as two principals.
+    ["mongodb", "authSource", "admin", "app"],
+  ];
 
-  test("an empty region and an absent one answer the same key, because both mean us-east-1", async () => {
-    expect(await providerCacheKey({ ...base, region: "" })).toBe(await providerCacheKey(base));
+  test.each(rows)(
+    "%s's %s moves the key, and the record without it keys apart from both",
+    async (type, field, one, two) => {
+      const record = (value?: string) =>
+        ({ ...base, type, ...(value === undefined ? {} : { [field]: value }) }) as DatabaseConnection;
+      const keys = await inPlaceOfFileCatalog(MOVED, async () => {
+        expect(MOVED.engines.get(type)?.connection.cacheKeyFields).toContain(field);
+        return [
+          await providerCacheKey(record(one)),
+          await providerCacheKey(record(two)),
+          await providerCacheKey(record()),
+        ];
+      });
+      expect(new Set(keys).size).toBe(3);
+    },
+  );
+
+  test("an empty S3 region and an absent one answer the same key, because both mean us-east-1", async () => {
+    const s3 = { ...base, type: "s3" } as DatabaseConnection;
+    const [empty, absent] = await inPlaceOfFileCatalog(MOVED, async () => [
+      await providerCacheKey({ ...s3, region: "" } as DatabaseConnection),
+      await providerCacheKey(s3),
+    ]);
+    expect(empty).toBe(absent);
   });
 });
 
@@ -281,7 +378,7 @@ describe("providerCacheKey frames every public field that decides who a connecti
  * The operator's grant. `managed: true` decides whom an empty credential signs in as: BigQuery and Firestore sign a
  * keyless connection in with the server's own identity only under it. A seed demoted to `managed: false` keeps its id,
  * server and empty credential, so without the grant in the key it was handed the provider opened as the server
- * (tests/api/db/demoted-seed.test.ts reproduces it through POST /api/db/query).
+ * (BigQuery's and Firestore's provider packages hold the server identity gate in their own tests).
  */
 describe("providerCacheKey frames the operator's managed grant", () => {
   const today =
@@ -298,12 +395,14 @@ describe("providerCacheKey frames the operator's managed grant", () => {
     expect(await providerCacheKey({ ...base, managed: false })).toBe(today);
   });
 
-  test("a governed-shape keyless BigQuery seed and its demoted copy never share an entry", async () => {
+  // BigQuery's and Firestore's moves took the keyless Google seeds this case named; the framing reads no engine, so a
+  // bundled engine's keyless seed holds it.
+  test("a governed-shape keyless seed and its demoted copy never share an entry", async () => {
     const seeded: DatabaseConnection = {
-      id: "seed:bq",
-      name: "Demo BigQuery",
-      type: "bigquery",
-      database: "demo-project",
+      id: "seed:pg",
+      name: "Demo Postgres",
+      type: "postgres",
+      database: "demo",
       password: "",
       managed: true,
       createdAt: new Date(0),
@@ -324,16 +423,16 @@ describe("providerCacheKey frames the operator's managed grant", () => {
  */
 describe("providerCacheKey frames the literal-mode seed-file marker", () => {
   const seeded: DatabaseConnection & WithLiteralSeedFile = {
-    id: "seed:bq",
-    name: "Demo BigQuery",
-    type: "bigquery",
-    database: "demo-project",
+    id: "seed:pg",
+    name: "Demo Postgres",
+    type: "postgres",
+    database: "demo",
     password: "",
     managed: true,
     createdAt: new Date(0),
   };
   const today =
-    "7:seed:bq64:739c7337b3e9ca314d6f2972d0962962bc250329bdbce39c19cfe440640d597b64:e418ef0ce22bc6e06582a93c1f496129e56c82f0f40e5891a880559a71b3ff6e10:read-write";
+    "7:seed:pg64:be264923070ec120ecf0c798409432a76a4596a3b73001d95f7c4fd6e8ef46d464:e418ef0ce22bc6e06582a93c1f496129e56c82f0f40e5891a880559a71b3ff6e10:read-write";
 
   test("the same record with and without the marker answers different keys", async () => {
     expect(await providerCacheKey({ ...seeded, [LITERAL_SEED_FILE]: true })).not.toBe(await providerCacheKey(seeded));
@@ -362,22 +461,17 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
     database: "/srv/data/store.libredb",
     createdAt: new Date(0),
   };
-  const duck: DatabaseConnection = {
-    id: "warehouse",
-    name: "Warehouse",
-    type: "duckdb",
-    database: "/srv/data/warehouse.duckdb",
-    createdAt: new Date(0),
-  };
-  const sqlite: DatabaseConnection = {
+  /** A connection of the legacy stand-in, whose record a case crafts to read the file-access posture. */
+  const posture: DatabaseConnection = {
     id: "local",
     name: "Local",
-    type: "sqlite",
-    database: "/srv/data/local.db",
+    type: PACKAGE_STAND_IN.type,
+    host: "db.example.test",
+    database: "app",
     createdAt: new Date(0),
   };
 
-  test("an owner appends a framed segment, no owner is byte-identical, and duckdb and libredb ignore the owner", async () => {
+  test("an owner appends a framed segment, no owner is byte-identical, and libredb ignores the owner", async () => {
     // The key this connection answered before owners existed, pinned byte for byte.
     const today =
       "7:cluster64:e2db789313b86b9d6312f61cf097d28ccb162834df6429c22d049c2d64f138c564:a955208a182148bc3f483b9983aab19b4d188b568948e46de77efd445e57d7c210:read-write";
@@ -387,12 +481,18 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
     // The owner is the last part, framed like every other one, so two subjects never answer one key.
     expect(await providerCacheKey(base, undefined, "alice-subject")).toBe(`${today}19:owner:alice-subject`);
     expect(await providerCacheKey(base, true, "f:ldap-1:bob")).toBe(`${today}18:owner:f:ldap-1:bob`);
-    // After the file-access posture, on an engine that reads one.
-    expect(await providerCacheKey(sqlite, false, "alice-subject")).toBe(
-      `${await providerCacheKey(sqlite, false)}19:owner:alice-subject`,
-    );
+    // After the file-access posture, on an engine whose record reads one and keeps no single-writer file: the legacy
+    // stand-in, the embedded store since PostgreSQL's move into its provider package (#3177), crafted so.
+    const crafted = craftedCatalog({
+      [PACKAGE_STAND_IN.type]: { readsFileAccessPosture: true, singleWriterFile: false },
+    });
+    await inPlaceOfFileCatalog(crafted, async () => {
+      const denied = await providerCacheKey(posture, false);
+      expect(denied.endsWith("-deny-file-access")).toBe(true);
+      expect(await providerCacheKey(posture, false, "alice-subject")).toBe(`${denied}19:owner:alice-subject`);
+    });
 
-    for (const connection of [duck, libredb]) {
+    for (const connection of [libredb]) {
       for (const posture of [true, false]) {
         expect(await providerCacheKey(connection, posture, "alice-subject")).toBe(
           await providerCacheKey(connection, posture),
@@ -402,8 +502,122 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
   });
 });
 
+describe("providerCacheKey frames each field a package engine declares that the key frames", () => {
+  /** The planted declaring engine's catalog, its register row granting three of its declared fields a looser class. */
+  const declaringCatalog = () => {
+    const pkg = admittedFor("acme-cache-declared", admittedManifest(DECLARING_ENGINE, withPlantedDeclaredFields));
+    return composeServerCatalog(
+      [pkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, DECLARING_ENGINE, DECLARED_FIELD_GRANTS)]),
+    );
+  };
+  const declaring = {
+    id: "declared",
+    name: "Declared",
+    type: DECLARING_ENGINE,
+    host: "db.internal",
+    port: 7000,
+    createdAt: new Date(0),
+  } as unknown as DatabaseConnection;
+  const keyOf = (fields: Record<string, unknown>) =>
+    providerCacheKey({ ...declaring, ...fields } as unknown as DatabaseConnection);
+
+  test("a declared field stored as secret or stating cacheKey true splits the key, and a granted readable one stating false does not", async () => {
+    await inPlaceOfFileCatalog(declaringCatalog(), async () => {
+      const phrase = randomUUID();
+      const none = await keyOf({});
+      // tenantPhrase is declared secret; planNote is declared identity and never granted, so it is stored as secret
+      // and framed although its declaration states cacheKey false.
+      expect(await keyOf({ tenantPhrase: phrase })).not.toBe(none);
+      expect(await keyOf({ tenantPhrase: phrase })).not.toBe(await keyOf({ tenantPhrase: randomUUID() }));
+      expect(await keyOf({ planNote: phrase })).not.toBe(none);
+      // tenantRegion is granted identity and states cacheKey true: readable, and framed.
+      expect(await keyOf({ tenantRegion: "us" })).not.toBe(none);
+      expect(await keyOf({ tenantRegion: "us" })).not.toBe(await keyOf({ tenantRegion: "eu" }));
+      // Framed by name, so one value in either field answers two keys.
+      expect(await keyOf({ planNote: phrase })).not.toBe(await keyOf({ tenantPhrase: phrase }));
+      expect(await keyOf({ tenantRegion: phrase })).not.toBe(await keyOf({ tenantPhrase: phrase }));
+      // A value that is not text is framed as what it is, never read as no value.
+      expect(await keyOf({ tenantPhrase: 7 })).not.toBe(none);
+      expect(await keyOf({ tenantPhrase: 7 })).not.toBe(await keyOf({ tenantPhrase: "7" }));
+      // An empty or null value is no value: the key without one.
+      expect(await keyOf({ tenantPhrase: "" })).toBe(none);
+      expect(await keyOf({ tenantRegion: null })).toBe(none);
+      // Granted public fields that state cacheKey false decide no provider.
+      expect(await keyOf({ viewNote: randomUUID(), routeMap: "a -> b" })).toBe(none);
+    });
+  });
+
+  test("the engine record holds the fields its key frames, in declaration order", () => {
+    const engine = declaringCatalog().engines.get(DECLARING_ENGINE);
+    expect(engine?.connection.cacheKeyFields).toEqual(["tenantRegion", "tenantPhrase", "planNote"]);
+    expect(Object.isFrozen(engine?.connection.cacheKeyFields)).toBe(true);
+  });
+
+  test("a connection that sets no declared cache-key field keeps its key byte for byte, and a declared one is framed in the mechanism's place", async () => {
+    await inPlaceOfFileCatalog(declaringCatalog(), async () => {
+      const connection = { ...declaring, tenantRegion: "us" } as unknown as DatabaseConnection;
+      // The credential digest's eleventh of its 27 fixed parts holds each declared key field the connection sets,
+      // <name>=<JSON value> length-framed; every other part is empty here, and no optional part follows.
+      const piece = 'tenantRegion="us"';
+      const slot = `${piece.length}:${piece}`;
+      const framed = `${"0:".repeat(10)}${slot.length}:${slot}${"0:".repeat(16)}`;
+      const digest = createHash("sha256").update(framed, "utf8").digest("hex");
+      const server = await connectionFingerprint(connection, []);
+      const frame = (value: string) => `${value.length}:${value}`;
+      expect(await providerCacheKey(connection)).toBe(
+        `${frame("declared")}${frame(server)}${frame(digest)}${frame("read-write")}`,
+      );
+      // No declared key field set: the slot is empty, as it is for every engine that declares none.
+      const none = createHash("sha256").update("0:".repeat(27), "utf8").digest("hex");
+      expect(await providerCacheKey(declaring)).toBe(
+        `${frame("declared")}${frame(await connectionFingerprint(declaring, []))}${frame(none)}${frame("read-write")}`,
+      );
+    });
+  });
+
+  test("the key frames the engine's declared fingerprint fields through the server part", async () => {
+    const pkg = admittedFor(
+      "acme-cache-lanes",
+      admittedManifest(
+        "acmelanes",
+        withDeclaredFields([{ name: "brokerLane", class: "identity", cacheKey: false, fingerprint: true }]),
+      ),
+    );
+    const granted = { connectionFieldClasses: [{ field: "brokerLane", class: "identity" }] } as const;
+    const catalog = composeServerCatalog(
+      [pkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmelanes", granted)]),
+    );
+    await inPlaceOfFileCatalog(catalog, async () => {
+      const lane = { ...declaring, type: "acmelanes", brokerLane: "east" } as unknown as DatabaseConnection;
+      const none = createHash("sha256").update("0:".repeat(27), "utf8").digest("hex");
+      const frame = (value: string) => `${value.length}:${value}`;
+      // The server part is the fingerprint with the engine's fingerprint fields; the credential part frames nothing,
+      // since the field states cacheKey false and Studio grants it identity.
+      expect(await providerCacheKey(lane)).toBe(
+        `${frame("declared")}${frame(await connectionFingerprint(lane, ["brokerLane"]))}${frame(none)}${frame("read-write")}`,
+      );
+      expect(await connectionFingerprint(lane, ["brokerLane"])).not.toBe(await connectionFingerprint(lane, []));
+    });
+  });
+
+  test("a connection that sets no declared secret keeps the key it had, byte for byte", async () => {
+    // The pinned key of `base`, which the owner case above pins too: PostgreSQL declares no field of its own.
+    expect(await providerCacheKey(base)).toBe(
+      "7:cluster64:e2db789313b86b9d6312f61cf097d28ccb162834df6429c22d049c2d64f138c564:a955208a182148bc3f483b9983aab19b4d188b568948e46de77efd445e57d7c210:read-write",
+    );
+    // A declared name on a connection of an engine that does not declare it is no field of that engine.
+    expect(await providerCacheKey({ ...base, tenantPhrase: randomUUID() } as DatabaseConnection)).toBe(
+      await providerCacheKey(base),
+    );
+  });
+});
+
 describe("a type outside the union is refused by name, never read as another engine's row (FND-1)", () => {
-  const typed = (value: unknown): DatabaseConnection => ({ ...base, type: value as DatabaseType });
+  const typed = (value: unknown): DatabaseConnection => ({ ...base, type: value as string });
 
   /** The shape of the `UnknownProviderError` `call` rejects with, or "returned" when it settles with a key. */
   const refusalRejectedBy = async (call: () => Promise<unknown>) => {
@@ -440,14 +654,20 @@ describe("a type outside the union is refused by name, never read as another eng
   });
 });
 
-test("SQLite denied callers cannot reuse an administrator's handle", async () => {
+test("a denied caller of an engine that reads the posture cannot reuse an administrator's handle", async () => {
   const connection: DatabaseConnection = {
-    id: "sqlite-posture",
-    name: "SQLite",
-    type: "sqlite",
-    database: ":memory:",
+    id: "posture",
+    name: "Posture",
+    type: PACKAGE_STAND_IN.type,
+    host: "db.example.test",
+    database: "app",
     createdAt: new Date(0),
   };
-  expect(await providerCacheKey(connection, false)).not.toBe(await providerCacheKey(connection, true));
-  expect((await providerCacheKey(connection, false)).endsWith("23:sqlite-deny-file-access")).toBe(true);
+  const segment = `${connection.type}-deny-file-access`;
+  await inPlaceOfFileCatalog(craftedCatalog({ [connection.type]: { readsFileAccessPosture: true } }), async () => {
+    expect(await providerCacheKey(connection, false)).not.toBe(await providerCacheKey(connection, true));
+    expect((await providerCacheKey(connection, false)).endsWith(`${segment.length}:${segment}`)).toBe(true);
+  });
+  // Studio's own row of the stand-in reads no posture, so both callers share one key.
+  expect(await providerCacheKey(connection, false)).toBe(await providerCacheKey(connection, true));
 });

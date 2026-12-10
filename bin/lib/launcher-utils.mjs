@@ -7,7 +7,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, renameSync, rmSync } from "node:fs";
+import { createReadStream } from "node:fs";
 import * as path from "node:path";
 
 export const DEFAULT_PORT = "3000";
@@ -50,12 +50,13 @@ export function mcpUrlFor(hostname, port) {
  * - SEED_CONFIG_PATH: src/lib/seed/sources/file.ts
  * - SEED_DISCOVERY_PATH: src/lib/seed/discovery-loader.ts
  * - STORAGE_SQLITE_PATH: src/lib/data-dir.ts, which the sqlite storage provider reads it through
- * - SQLITE_EMBEDDED_SAMPLE_PATH, LIBREDB_EMBEDDED_SAMPLE_PATH, SEED_ASSETS_DIR: src/lib/seed/samples.ts
+ * - every built-in sample's path override, `<ENGINE>_EMBEDDED_SAMPLE_PATH`: src/lib/seed/samples.ts, classified by
+ *   SAMPLE_PATH_VARIABLE_FORM rather than listed here
  * - VAULT_K8S_TOKEN_PATH: src/lib/seed/vault-client.ts
  * - WORKFLOW_LOCAL_DATA_DIR, AGENT_MODEL_TUNING_PATH: src/lib/agent/config.ts
- * - ORACLE_CLIENT_LIB_DIR: src/lib/db/providers/sql/oracle/index.ts (Thick mode libDir)
  * - NODE_EXTRA_CA_CERTS: read by Node itself when server.js starts, and by src/lib/db/trust-material.ts, which the boot
- *   check src/lib/config/ca-bundle-preflight.ts runs and which keeps its CA certificates for Db2 (docs/OIDC.md)
+ *   check src/lib/config/ca-bundle-preflight.ts runs and which keeps its CA certificates for a provider whose TLS
+ *   library does not read Node's trust store (docs/OIDC.md)
  * - GOOGLE_APPLICATION_CREDENTIALS: src/lib/db/auth/google/credentials.ts, read only on a provider's
  *   server-credentials opt-in
  * - GOVERNANCE_PRIVATE_KEYS_FILE: src/lib/governance/keyring.ts, read only under governance
@@ -65,20 +66,21 @@ export function mcpUrlFor(hostname, port) {
  * - OPENSHIFT_OAUTH_TOKEN_FILE, OPENSHIFT_API_CA_FILE: src/lib/openshift-auth/config.ts, read only in openshift sign-in
  * - LIBREDB_PROVIDERS_DIR: src/lib/provider-host/providers-dir.ts, read once at boot
  *
+ * A variable only a provider package reads is not listed: its manifest declares it as a path (`runtime.env[].path`),
+ * and the server resolves a relative value against the directory launchDirectoryEnv states. tests/unit/launcher-utils.test.ts
+ * holds every entry here to one a file under src names.
+ *
  * The guard in tests/unit/launcher-utils.test.ts fails when .env.example documents a *_PATH, *_DIR
- * or *_FILE variable that is in none of this list, URL_PATH_VARIABLES and OTHER_PROGRAM_PATH_VARIABLES.
+ * or *_FILE variable that is in none of this list, URL_PATH_VARIABLES and OTHER_PROGRAM_PATH_VARIABLES, is not of
+ * SAMPLE_PATH_VARIABLE_FORM, and is declared as a path by no provider package's manifest.
  */
 export const PATH_VARIABLES = Object.freeze([
   "SEED_CONFIG_PATH",
   "SEED_DISCOVERY_PATH",
   "STORAGE_SQLITE_PATH",
-  "SQLITE_EMBEDDED_SAMPLE_PATH",
-  "LIBREDB_EMBEDDED_SAMPLE_PATH",
-  "SEED_ASSETS_DIR",
   "VAULT_K8S_TOKEN_PATH",
   "WORKFLOW_LOCAL_DATA_DIR",
   "AGENT_MODEL_TUNING_PATH",
-  "ORACLE_CLIENT_LIB_DIR",
   "NODE_EXTRA_CA_CERTS",
   "GOOGLE_APPLICATION_CREDENTIALS",
   "GOVERNANCE_PRIVATE_KEYS_FILE",
@@ -89,6 +91,15 @@ export const PATH_VARIABLES = Object.freeze([
   "OPENSHIFT_API_CA_FILE",
   "LIBREDB_PROVIDERS_DIR",
 ]);
+
+/**
+ * The name of every built-in sample's path override: `<ENGINE>_EMBEDDED_SAMPLE_PATH`, `<ENGINE>` an engine id in upper
+ * case. A sample's variables follow from its engine id (src/lib/seed/sample-names.ts), and a sample may come from a
+ * provider package the server admits only once it runs, so the launcher, which runs before the server and ships
+ * without src, resolves every variable of this form. It is a copy of `SAMPLE_PATH_VARIABLE_FORM` in that module,
+ * which tests/unit/launcher-utils.test.ts holds equal to this one.
+ */
+export const SAMPLE_PATH_VARIABLE_FORM = /^[A-Z][A-Z0-9]{0,31}_EMBEDDED_SAMPLE_PATH$/;
 
 /**
  * Variables whose name looks like a filesystem path but whose value is a URL path, with the reason
@@ -110,8 +121,8 @@ export const OTHER_PROGRAM_PATH_VARIABLES = Object.freeze({
 });
 
 /**
- * A copy of `env` in which every relative value of a PATH_VARIABLES entry is resolved against
- * `cwd`, the directory the launcher was run from. Absolute and empty (or whitespace-only) values
+ * A copy of `env` in which every relative value of a PATH_VARIABLES entry, and of every variable of
+ * SAMPLE_PATH_VARIABLE_FORM, is resolved against `cwd`, the directory the launcher was run from. Absolute and empty (or whitespace-only) values
  * are left as they are, so the server's own default still applies to an empty one.
  *
  * @param {Record<string, string | undefined>} env
@@ -120,7 +131,8 @@ export const OTHER_PROGRAM_PATH_VARIABLES = Object.freeze({
  */
 export function resolvePathVariables(env, cwd) {
   const resolved = { ...env };
-  for (const name of PATH_VARIABLES) {
+  const samplePaths = Object.keys(env).filter((name) => SAMPLE_PATH_VARIABLE_FORM.test(name));
+  for (const name of [...PATH_VARIABLES, ...samplePaths]) {
     const value = resolved[name];
     if (value === undefined || value.trim() === "" || path.isAbsolute(value)) continue;
     resolved[name] = path.resolve(cwd, value);
@@ -216,29 +228,6 @@ export function loopbackPlaintextEnv(hostname, current) {
   return { [LOOPBACK_PLAINTEXT_FLAG]: "true" };
 }
 
-/**
- * The seed assets directory the launcher hands the server (docs/DISTRIBUTION.md, "Built-in sample assets"): the
- * payload's own `seed-assets`, unless the operator set a value. An empty or whitespace-only value counts as unset. The
- * value is always absolute: server.js changes into its own directory before it reads SEED_ASSETS_DIR, so a relative
- * payload directory (a relative HOME) is resolved here against the launcher's working directory, the same directory
- * spawn resolves the server's cwd against.
- *
- * Two launchers use it. bin/studio.js passes a value under the exact name SEED_ASSETS_DIR that resolvePathVariables
- * has already made absolute; on Windows, where environment names ignore letter case, a value under the name in another
- * letter case is passed on as given. scripts/next-with-seed-assets.mjs passes the checkout for `bun dev` and
- * `bun start`, and the value Next.js's own loader finds in the shell or a .env file, which it leaves for Next.js to
- * read.
- *
- * @param {string} payloadDir the directory that holds `seed-assets`: the payload server.js runs from, or the checkout;
- *   absolute or relative to the launcher's cwd
- * @param {unknown} current the variable's value in the launcher's environment
- * @returns {Record<string, string>}
- */
-export function seedAssetsEnv(payloadDir, current) {
-  if (envText(current) !== "") return {};
-  return { SEED_ASSETS_DIR: path.resolve(payloadDir, "seed-assets") };
-}
-
 /** The variable that names Studio's bundled providers directory (src/lib/provider-host/providers-dir.ts reads it). */
 export const BUNDLED_PROVIDERS_VARIABLE = "LIBREDB_BUNDLED_PROVIDERS_DIR";
 
@@ -267,6 +256,26 @@ export function bundledProvidersEnv(payloadDir) {
   return { [BUNDLED_PROVIDERS_VARIABLE]: path.resolve(payloadDir, "providers") };
 }
 
+/**
+ * The variable that names the directory the launcher was run from (src/lib/provider-host/launch-directory.ts reads
+ * it). It is a copy of `LAUNCH_DIRECTORY_VARIABLE` in that module, which tests/unit/launcher-utils.test.ts holds equal
+ * to this one.
+ */
+export const LAUNCH_DIRECTORY_VARIABLE = "LIBREDB_LAUNCH_DIRECTORY";
+
+/**
+ * The launch directory the launcher hands the server: the directory it was run from, always, over any value the
+ * caller set, since the server runs from the payload cache and no other directory is the one the operator typed a
+ * relative path in. The server resolves a relative value of a variable a provider package's manifest declares as a
+ * path against it. Pure.
+ *
+ * @param {string} cwd the launcher's working directory, absolute (process.cwd())
+ * @returns {Record<string, string>}
+ */
+export function launchDirectoryEnv(cwd) {
+  return { [LAUNCH_DIRECTORY_VARIABLE]: cwd };
+}
+
 /** The variable that, set to `true`, gives Studio's shutdown handler the exit (src/lib/shutdown-handler.ts reads it). */
 export const MANUAL_SIGNAL_HANDLING_VARIABLE = "NEXT_MANUAL_SIG_HANDLE";
 
@@ -286,6 +295,31 @@ export const MANUAL_SIGNAL_HANDLING_VARIABLE = "NEXT_MANUAL_SIG_HANDLE";
 export function manualSignalHandlingEnv(versions, current) {
   if (current !== undefined || typeof versions.bun === "string") return {};
   return { [MANUAL_SIGNAL_HANDLING_VARIABLE]: "true" };
+}
+
+/** The variable glibc reads its malloc tunables from, once, when a process starts (the glibc manual, "Tunables"). */
+export const MALLOC_TUNABLES_VARIABLE = "GLIBC_TUNABLES";
+
+/**
+ * The environment a launcher adds so that glibc's malloc keeps a fixed mmap threshold in the server it starts:
+ * `glibc.malloc.mmap_threshold=131072`, glibc's own initial 128 KiB, on Linux when the operator set no
+ * GLIBC_TUNABLES, nothing otherwise. Setting the threshold switches off glibc's dynamic adjustment (mallopt(3),
+ * M_MMAP_THRESHOLD), which raises the threshold to the size of a freed mmapped block, up to 32 MiB, so later blocks
+ * of that size come from the brk heap and stay resident after they are freed; in 8-boot sets of the standalone server
+ * (#3199) the last idle reading spread from 199,692 to 294,100 KiB without the setting and stayed between 185,892
+ * and 191,032 KiB with it. A Linux libc other than glibc, such as musl, ignores the variable. Presence decides, not
+ * content: an operator's value, the empty one included, is theirs and is passed on as given, never merged, so an
+ * operator who sets GLIBC_TUNABLES for another reason loses this default unless their value repeats it. glibc reads
+ * the variable only when a process starts, so it belongs in the server's spawn environment, never in a .env file.
+ * Pure.
+ *
+ * @param {NodeJS.Platform} platform the launcher's process.platform, the server's too
+ * @param {string | undefined} current the variable in the launcher's environment, read from process.env
+ * @returns {Record<string, string>}
+ */
+export function mallocTunablesEnv(platform, current) {
+  if (current !== undefined || platform !== "linux") return {};
+  return { [MALLOC_TUNABLES_VARIABLE]: "glibc.malloc.mmap_threshold=131072" };
 }
 
 /**
@@ -384,18 +418,66 @@ export function resolveCacheDir(version, homeDir) {
  * It is not `cwd`-relative, which is what the workflow SDK defaults to
  * (".workflow-data"): the payload is spawned with `cwd` set to the extracted
  * payload directory, so the first `npx` run would create a ledger inside a cache
- * that `preservePayloadData` does not carry across a re-extraction, and a run
- * started from another folder would silently look somewhere else for its history.
+ * that a re-extraction replaces, and a run started from another folder would
+ * silently look somewhere else for its history.
  *
  * It is not versioned either, unlike `resolveCacheDir`: run history belongs to
  * the user, not to the release they happened to start it with, and
  * `@workflow/world-local` migrates its own data directory across its versions.
  *
+ * Resolved, not joined, as `resolveDataDir` is: os.homedir() returns a relative
+ * HOME as given on POSIX, and the server would resolve a relative ledger
+ * directory inside the payload it runs from.
+ *
  * @param {string} homeDir
  * @returns {string}
  */
 export function resolveLedgerDir(homeDir) {
-  return path.join(homeDir, ".libredb-studio", "workflow-data");
+  return path.resolve(homeDir, ".libredb-studio", "workflow-data");
+}
+
+/** The variable that names the server's storage file, whose directory is its data directory (src/lib/data-dir.ts). */
+export const STORAGE_PATH_VARIABLE = "STORAGE_SQLITE_PATH";
+
+/**
+ * The storage file's name in the data directory the launcher hands the server: the base name of the server's own
+ * default, `DEFAULT_STORAGE_SQLITE_PATH` in src/lib/data-dir.ts, which tests/unit/launcher-utils.test.ts holds equal
+ * to this one, since the launcher ships without src.
+ */
+export const STORAGE_FILE_NAME = "libredb-storage.db";
+
+/**
+ * Per-user data directory: <home>/.libredb-studio/data
+ *
+ * The directory of the storage file the launcher hands the server when the operator set none, so the server keeps
+ * its generated credentials (auth-bootstrap.json), its SQLite store, the built-in samples and the state directories
+ * engines declare there, in every storage mode. It is not versioned, unlike `resolveCacheDir`: the data belong to the
+ * user, not to the release that wrote them, so a later version starts on them, and deleting a version's cache
+ * deletes no data. `data` names no cache directory, since `assertReleaseVersion` accepts only names that start with a
+ * digit. Resolved, not joined: os.homedir() returns a relative HOME as given on POSIX, and the server runs with its
+ * working directory in the payload.
+ *
+ * @param {string} homeDir
+ * @returns {string}
+ */
+export function resolveDataDir(homeDir) {
+  return path.resolve(homeDir, ".libredb-studio", "data");
+}
+
+/**
+ * The storage path the launcher hands the server: the storage file in `resolveDataDir`, when the operator set no
+ * STORAGE_SQLITE_PATH or an empty one, the server's own reading of unset (src/lib/data-dir.ts); otherwise nothing, so
+ * the operator's value reaches the server as `resolvePathVariables` left it. Every other launcher follows the same
+ * rule with its own channel's directory: the deb and rpm wrapper, the Homebrew formula, the Windows launcher and the
+ * snap. Pure.
+ *
+ * @param {string} homeDir
+ * @param {string | undefined} current the operator's STORAGE_SQLITE_PATH, read from process.env
+ * @returns {Record<string, string>}
+ */
+export function storagePathEnv(homeDir, current) {
+  if (typeof current === "string" && current !== "") return {};
+  return { [STORAGE_PATH_VARIABLE]: path.join(resolveDataDir(homeDir), STORAGE_FILE_NAME) };
 }
 
 /**
@@ -430,27 +512,6 @@ export function sha256File(filePath) {
     stream.on("data", (chunk) => hash.update(chunk));
     stream.on("end", () => resolve(hash.digest("hex")));
   });
-}
-
-/**
- * Move a previous payload's data/ directory (generated auth-bootstrap.json,
- * SQLite storage state) over a freshly extracted staging directory's own
- * data/ dir before it replaces the payload directory. Every release tarball
- * ships an empty data/ (scripts/build-standalone-payload.sh), so a re-extract
- * (--verify-cache, --archive) would otherwise silently wipe generated
- * credentials and server-side SQLite storage on every run (issue #132). A
- * no-op when there is nothing to preserve: first extraction (no payloadDir
- * yet) or a payloadDir with no data/ dir.
- *
- * @param {string} payloadDir the previous payload root (may not exist)
- * @param {string} stagingDir the freshly extracted staging directory
- */
-export function preservePayloadData(payloadDir, stagingDir) {
-  const existingData = path.join(payloadDir, "data");
-  if (!existsSync(existingData)) return;
-  const stagingData = path.join(stagingDir, "data");
-  rmSync(stagingData, { recursive: true, force: true });
-  renameSync(existingData, stagingData);
 }
 
 /**
@@ -510,13 +571,13 @@ export function extractArchive(archivePath, destDir) {
  * payload on (issue #326 raised the floor here from 20.9 to clear the runway
  * for the agent runtime, which needs a modern Node and ESM).
  *
- * There is a floor but deliberately no ceiling. The payload carries two native
- * modules - better-sqlite3 (N-API since v13) and the DuckDB driver's
- * @duckdb/node-bindings-<platform>-<arch> addon (measured: it exports
- * napi_register_module_v1) - and both are therefore one prebuilt binary per
- * platform, valid across Node majors. Adding a THIRD native module that is not
- * N-API would reintroduce a ceiling; this reasoning does not generalise past
- * what is actually in the payload. So a payload built
+ * There is a floor but deliberately no ceiling. The payload's native modules
+ * are Studio's own storage addon better-sqlite3 (N-API since v13) and the
+ * addons the bundled provider packages carry, each of which its manifest
+ * declares with the Node-API version it is built for (`runtime.native[].nodeApi`),
+ * so each is one prebuilt binary per platform, valid across Node majors. A native
+ * module that is not N-API would reintroduce a ceiling; this reasoning does not
+ * generalise past what is actually in the payload. So a payload built
  * on Node 24 runs unchanged on Node 26, and every runtime at or above the
  * floor is fully supported rather than degraded - which is what the node26 leg
  * of scripts/engine-smoke.sh asserts.
@@ -638,7 +699,7 @@ export function assessProvenance({ spawnError, exitCode, stderr, version, artifa
       `Provenance REJECTED for ${artifactName}: ${reason}.\n` +
       "Refusing to start - the archive matches its published checksum but its origin cannot be " +
       "established, which is what a replaced release asset looks like.\n" +
-      "  - delete the cache and retry: rm -rf ~/.libredb-studio && npx @libredb/studio@latest\n" +
+      `  - delete this version's cache and retry: rm -rf ~/.libredb-studio/${version} && npx @libredb/studio@latest\n` +
       "  - if it persists, please report it: https://github.com/libredb/libredb-studio/issues\n" +
       "  - to start anyway (accepting the risk): LIBREDB_STUDIO_SKIP_PROVENANCE=1",
   });

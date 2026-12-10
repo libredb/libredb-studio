@@ -13,3 +13,11 @@ export function getAppVersion(): string | null {
   const version = (process.env.NEXT_PUBLIC_APP_VERSION ?? "").trim();
   return version === "" ? null : version;
 }
+
+/**
+ * Studio's version as a provider package's call context carries it, `studioVersion` of the SDK's `CallContext`:
+ * `getAppVersion()`'s, read now, or undefined where it answers null, so a context built from it has no such key.
+ */
+export function callStudioVersion(): string | undefined {
+  return getAppVersion() ?? undefined;
+}

@@ -23,10 +23,12 @@ import { storage } from "@/lib/storage";
 import type { DatabaseConnection } from "@/lib/types";
 import { ABSENT_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
 import { rowWritableObjects } from "@/lib/db/detailed-object";
-import { S3_OBJECT_KINDS } from "@/lib/db/providers/objectstore/s3/objects";
-import { s3CompletionBucketsOf } from "@/lib/db/providers/objectstore/s3/editor-completions";
 import type { ObjectReadRange, ProviderCapabilities } from "@/lib/db/types";
 import { SAMPLED_MARKER } from "../fixtures/sampled-schema";
+import { PLANTED_SAMPLE_NAME, PLANTED_SAMPLE_SEED_ID } from "../helpers/planted-declared-sample";
+
+/** A built-in sample's seed id, of an engine the bundled catalog serves. */
+const SAMPLE_SEED_ID = "duckdb-embedded-sample";
 
 // ── Test Data ───────────────────────────────────────────────────────────────
 
@@ -534,7 +536,7 @@ describe("useConnectionManager", () => {
   });
 
   /**
-   * etcd spec 3.4 and E13: a group's readable ranges are the connection's own grants, and a piece
+   * #1089 3.4 and E13: a group's readable ranges are the connection's own grants, and a piece
    * can be a single key. The schema keeps them, because the two generators read them off the
    * schema entry, and `schemaContext` is what the AI panels post to the model, so it is the same
    * JSON with the ranges left out.
@@ -970,13 +972,15 @@ describe("useConnectionManager", () => {
 
   // ── Async seed poll (pendingSeeds) ─────────────────────────────────────────
 
+  // A built-in sample of an engine the bundled catalog serves: LibreDB's, this case's sample until its move into its
+  // provider package (#3182), is served by its package.
   const sampleSeed = () =>
     makeManagedConnection({
-      id: "seed:sqlite-embedded-sample",
+      id: `seed:${SAMPLE_SEED_ID}`,
       managed: false,
-      seedId: "sqlite-embedded-sample",
-      name: "Sample (Employees)",
-      type: "sqlite",
+      seedId: SAMPLE_SEED_ID,
+      name: "Sample (DuckDB)",
+      type: "duckdb",
     });
 
   const managedCallCount = (fetchMock: ReturnType<typeof mockGlobalFetch>) =>
@@ -991,7 +995,7 @@ describe("useConnectionManager", () => {
       "/api/connections/managed": () => {
         managedCalls += 1;
         return managedCalls === 1
-          ? { ok: true, json: { connections: [], pendingSeeds: ["sqlite-embedded-sample"] } }
+          ? { ok: true, json: { connections: [], pendingSeeds: [SAMPLE_SEED_ID] } }
           : { ok: true, json: { connections: [sampleSeed()], pendingSeeds: [] } };
       },
       "/api/db/health": { ok: true, json: { status: "healthy" } },
@@ -1001,11 +1005,11 @@ describe("useConnectionManager", () => {
 
       await waitFor(
         () => {
-          expect(result.current.connections.some((c) => c.seedId === "sqlite-embedded-sample")).toBe(true);
+          expect(result.current.connections.some((c) => c.seedId === SAMPLE_SEED_ID)).toBe(true);
         },
         { timeout: 3000 },
       );
-      expect(result.current.activeConnection?.seedId).toBe("sqlite-embedded-sample");
+      expect(result.current.activeConnection?.seedId).toBe(SAMPLE_SEED_ID);
 
       // The poll must stop once nothing is pending.
       const callsWhenFound = managedCallCount(fetchMock);
@@ -1024,7 +1028,7 @@ describe("useConnectionManager", () => {
       "/api/connections/managed": () => {
         managedCalls += 1;
         return managedCalls === 1
-          ? { ok: true, json: { connections: [inUse], pendingSeeds: ["sqlite-embedded-sample"] } }
+          ? { ok: true, json: { connections: [inUse], pendingSeeds: [SAMPLE_SEED_ID] } }
           : { ok: true, json: { connections: [sampleSeed(), inUse], pendingSeeds: [] } };
       },
       "/api/db/health": { ok: true, json: { status: "healthy" } },
@@ -1037,7 +1041,7 @@ describe("useConnectionManager", () => {
 
       await waitFor(
         () => {
-          expect(result.current.connections.some((c) => c.seedId === "sqlite-embedded-sample")).toBe(true);
+          expect(result.current.connections.some((c) => c.seedId === SAMPLE_SEED_ID)).toBe(true);
         },
         { timeout: 3000 },
       );
@@ -1053,8 +1057,7 @@ describe("useConnectionManager", () => {
     mockGlobalFetch({
       "/api/connections/managed": () => {
         managedCalls += 1;
-        if (managedCalls === 1)
-          return { ok: true, json: { connections: [], pendingSeeds: ["sqlite-embedded-sample"] } };
+        if (managedCalls === 1) return { ok: true, json: { connections: [], pendingSeeds: [SAMPLE_SEED_ID] } };
         if (managedCalls === 2) return { status: 503, json: { error: "warming up" } };
         return { ok: true, json: { connections: [sampleSeed()], pendingSeeds: [] } };
       },
@@ -1067,7 +1070,7 @@ describe("useConnectionManager", () => {
       // keeps going and the sample lands on the next successful tick.
       await waitFor(
         () => {
-          expect(result.current.connections.some((c) => c.seedId === "sqlite-embedded-sample")).toBe(true);
+          expect(result.current.connections.some((c) => c.seedId === SAMPLE_SEED_ID)).toBe(true);
         },
         { timeout: 3000 },
       );
@@ -1147,13 +1150,13 @@ describe("useConnectionManager", () => {
   test("does not poll for a seed the user has dismissed", async () => {
     process.env.NEXT_PUBLIC_MANAGED_POLL_MS = "25";
     // Deleting a seed copy records the dismissal.
-    storage.saveConnection(makeConnection({ id: "dismiss-me", seedId: "sqlite-embedded-sample" }));
+    storage.saveConnection(makeConnection({ id: "dismiss-me", seedId: SAMPLE_SEED_ID }));
     storage.deleteConnection("dismiss-me");
 
     const fetchMock = mockGlobalFetch({
       "/api/connections/managed": {
         ok: true,
-        json: { connections: [], pendingSeeds: ["sqlite-embedded-sample"] },
+        json: { connections: [], pendingSeeds: [SAMPLE_SEED_ID] },
       },
       "/api/db/health": { ok: true, json: { status: "healthy" } },
     });
@@ -1175,7 +1178,7 @@ describe("useConnectionManager", () => {
     const fetchMock = mockGlobalFetch({
       "/api/connections/managed": {
         ok: true,
-        json: { connections: [], pendingSeeds: ["sqlite-embedded-sample"] },
+        json: { connections: [], pendingSeeds: [SAMPLE_SEED_ID] },
       },
       "/api/db/health": { ok: true, json: { status: "healthy" } },
     });
@@ -1199,7 +1202,7 @@ describe("useConnectionManager", () => {
     const fetchMock = mockGlobalFetch({
       "/api/connections/managed": {
         ok: true,
-        json: { connections: [], pendingSeeds: ["sqlite-embedded-sample"] },
+        json: { connections: [], pendingSeeds: [SAMPLE_SEED_ID] },
       },
       "/api/db/health": { ok: true, json: { status: "healthy" } },
     });
@@ -2705,7 +2708,7 @@ describe("a restore of a connection whose requests resume billed compute", () =>
   });
 
   const BILLED_ID = "billed";
-  const billed = makeConnection({ id: BILLED_ID, name: "Cloud", type: "databend", port: 443 });
+  const billed = makeConnection({ id: BILLED_ID, name: "Cloud", type: "postgres", port: 443 });
   const plain = makeConnection({ id: "plain", name: "Local" });
 
   /** The declaration read: the billed connection declares the capability, any other does not. */
@@ -3012,11 +3015,16 @@ describe("the object inventory the explorer reads", () => {
     expect(requestPaths(fetchMock)).toEqual(["/api/db/provider-meta"]);
   });
 
-  test("an S3 connection declares no relation kind, so its schema holds no bucket for the editor's completion", async () => {
+  test("a connection whose engine declares no relation kind is not asked for an inventory, and its schema is empty", async () => {
+    // Planted object kinds of no relation role: a container listed by itself and an entry listed elsewhere.
+    const objectKinds = [
+      { id: "acmecontainer", role: "config", label: "Container", labelPlural: "Containers", countIsListing: true },
+      { id: "acmeentry", role: "config", label: "Entry", labelPlural: "Entries", enumeratedBy: "key-browser" },
+    ];
     const fetchMock = mockGlobalFetch({
       "/api/db/provider-meta": {
         ok: true,
-        json: { capabilities: { queryLanguage: "json", queryDialect: "s3", objectKinds: S3_OBJECT_KINDS }, labels: {} },
+        json: { capabilities: { queryLanguage: "json", objectKinds }, labels: {} },
       },
       "/api/db/objects/inventory": inventoryRoute(OBJECTS),
     });
@@ -3024,13 +3032,12 @@ describe("the object inventory the explorer reads", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection({ type: "s3", port: 9000, database: "" }));
+      await result.current.fetchSchema(makeConnection());
     });
 
     expect(requestPaths(fetchMock)).toEqual(["/api/db/provider-meta"]);
     expect(result.current.schema).toEqual([]);
     expect(result.current.schemaContext).toBe("[]");
-    expect(s3CompletionBucketsOf(JSON.parse(result.current.schemaContext))).toEqual([]);
   });
 
   test("the inventory is addressed the way the object routes require, never as a bare body", async () => {
@@ -3825,15 +3832,15 @@ describe("useConnectionManager on a server-level connection (#1530)", () => {
 // =============================================================================
 
 describe("built-in samples listed unavailable", () => {
-  const sqliteFailed = {
-    seedId: "sqlite-embedded-sample",
-    name: "Sample (Employees)",
+  const plantedFailed = {
+    seedId: PLANTED_SAMPLE_SEED_ID,
+    name: PLANTED_SAMPLE_NAME,
     reason: "asset-missing" as const,
-    sentence: "This sample's file is not in the seed assets directory (SEED_ASSETS_DIR), so it was not copied.",
+    sentence: "This sample's file is not in its provider package, so it was not copied.",
   };
-  const libredbFailed = {
-    seedId: "libredb-embedded-sample",
-    name: "Sample (LibreDB)",
+  const secondFailed = {
+    seedId: SAMPLE_SEED_ID,
+    name: "Sample (DuckDB)",
     reason: "copy-failed" as const,
     sentence: "This sample could not be copied into the server's data directory (EACCES).",
   };
@@ -3857,12 +3864,12 @@ describe("built-in samples listed unavailable", () => {
 
   test("keeps the server's unavailable samples without the dismissed ones", async () => {
     // Dismiss the LibreDB sample through the public API: deleting a seed copy records the dismissal.
-    storage.saveConnection(makeConnection({ id: "dismissed-sample", seedId: "libredb-embedded-sample" }));
+    storage.saveConnection(makeConnection({ id: "dismissed-sample", seedId: SAMPLE_SEED_ID }));
     storage.deleteConnection("dismissed-sample");
     mockGlobalFetch({
       "/api/connections/managed": {
         ok: true,
-        json: { connections: [], pendingSeeds: [], unavailableSamples: [sqliteFailed, libredbFailed] },
+        json: { connections: [], pendingSeeds: [], unavailableSamples: [plantedFailed, secondFailed] },
       },
       "/api/db/health": { ok: true, json: { status: "healthy" } },
     });
@@ -3870,18 +3877,18 @@ describe("built-in samples listed unavailable", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await waitFor(() => {
-      expect(result.current.unavailableSamples).toEqual([sqliteFailed]);
+      expect(result.current.unavailableSamples).toEqual([plantedFailed]);
     });
     // Never a connection.
-    expect(result.current.connections.some((c) => c.seedId === "sqlite-embedded-sample")).toBe(false);
+    expect(result.current.connections.some((c) => c.seedId === PLANTED_SAMPLE_SEED_ID)).toBe(false);
   });
 
   test("an answer without the field, or with a field that is not a list, reads as none", async () => {
     // Rows, then an answer without the field, then rows again, then a field that is not a list.
     const answers = [
-      { connections: [], pendingSeeds: [], unavailableSamples: [sqliteFailed] },
+      { connections: [], pendingSeeds: [], unavailableSamples: [plantedFailed] },
       { connections: [], pendingSeeds: [] },
-      { connections: [], pendingSeeds: [], unavailableSamples: [sqliteFailed] },
+      { connections: [], pendingSeeds: [], unavailableSamples: [plantedFailed] },
       { connections: [], pendingSeeds: [], unavailableSamples: "none" },
     ];
     let calls = 0;
@@ -3894,7 +3901,7 @@ describe("built-in samples listed unavailable", () => {
     });
     const { result } = renderHook(() => useConnectionManager(true));
     await waitFor(() => {
-      expect(result.current.unavailableSamples).toEqual([sqliteFailed]);
+      expect(result.current.unavailableSamples).toEqual([plantedFailed]);
     });
     focus();
     await waitFor(() => {
@@ -3903,7 +3910,7 @@ describe("built-in samples listed unavailable", () => {
     });
     focus();
     await waitFor(() => {
-      expect(result.current.unavailableSamples).toEqual([sqliteFailed]);
+      expect(result.current.unavailableSamples).toEqual([plantedFailed]);
     });
     focus();
     await waitFor(() => {
@@ -3919,8 +3926,8 @@ describe("built-in samples listed unavailable", () => {
       "/api/connections/managed": () => {
         calls += 1;
         return calls === 1
-          ? { ok: true, json: { connections: [], pendingSeeds: ["sqlite-embedded-sample"] } }
-          : { ok: true, json: { connections: [], pendingSeeds: [], unavailableSamples: [sqliteFailed] } };
+          ? { ok: true, json: { connections: [], pendingSeeds: [PLANTED_SAMPLE_SEED_ID] } }
+          : { ok: true, json: { connections: [], pendingSeeds: [], unavailableSamples: [plantedFailed] } };
       },
       "/api/db/health": { ok: true, json: { status: "healthy" } },
     });
@@ -3930,7 +3937,7 @@ describe("built-in samples listed unavailable", () => {
 
     await waitFor(
       () => {
-        expect(result.current.unavailableSamples).toEqual([sqliteFailed]);
+        expect(result.current.unavailableSamples).toEqual([plantedFailed]);
       },
       { timeout: 3000 },
     );
@@ -3943,14 +3950,14 @@ describe("built-in samples listed unavailable", () => {
       "/api/connections/managed": () => {
         calls += 1;
         return calls === 1
-          ? { ok: true, json: { connections: [], pendingSeeds: [], unavailableSamples: [sqliteFailed] } }
+          ? { ok: true, json: { connections: [], pendingSeeds: [], unavailableSamples: [plantedFailed] } }
           : { status: 500, json: { error: "Failed to load managed connections" } };
       },
       "/api/db/health": { ok: true, json: { status: "healthy" } },
     });
     const { result } = renderHook(() => useConnectionManager(true));
     await waitFor(() => {
-      expect(result.current.unavailableSamples).toEqual([sqliteFailed]);
+      expect(result.current.unavailableSamples).toEqual([plantedFailed]);
     });
     const before = result.current.unavailableSamples;
 

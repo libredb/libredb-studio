@@ -108,21 +108,36 @@ describe("the build plan and the staged package", () => {
     ]);
   });
 
-  test("buildPlan builds the repository SDK's eight TypeScript entries and copies its schema", () => {
+  test("buildPlan builds the repository SDK's twenty-two TypeScript entries and copies its schema and its smallest manifest", () => {
     const plan = buildPlan(SDK_MANIFEST, SDK_DIRECTORY);
 
     expect(Object.keys(plan.entries)).toEqual([
       "index",
       "manifest/index",
+      "manifest/absent-readings",
+      "manifest/compose",
+      "manifest/digests",
       "manifest/manifest-schema.generated",
       "values/index",
       "errors/index",
       "calls/index",
       "sql/index",
+      "agent/index",
+      "rows/index",
+      "console/index",
+      "vector/index",
+      "objects/index",
+      "net/index",
+      "xml/index",
+      "tokenizer/index",
+      "completion/index",
+      "plan/index",
+      "grpc/index",
       "testing/index",
     ]);
     expect(plan.copies.map((copy) => path.relative(SDK_DIRECTORY, copy.from).split(path.sep).join("/"))).toEqual([
       "src/manifest/manifest.schema.json",
+      "src/manifest/smallest-manifest.json",
     ]);
     expect(path.dirname(SDK_BUILD_TSCONFIG)).toBe(SDK_DIRECTORY);
   });

@@ -1,7 +1,6 @@
 /**
- * A refinement `open` answers only narrows the manifest's calls, and any other refinement is refused by name
- * (docs/providers/CONTRACT.md, clause C-10), and a maintenance narrowing only withdraws what the session's engine
- * declares (clause C-68).
+ * A refinement `open` answers only narrows the manifest's calls, and any other refinement is refused by name, and a maintenance narrowing only withdraws what the session's engine
+ * declares.
  *
  * The declared calls offer cancel and not endScope, honour both request fields and offer the objects tree, both
  * maintenance facets and both monitoring facets; each case asserts the exact refusal list, every pointer rooted at the refinement.
@@ -13,15 +12,18 @@ import {
   CallRefusalError,
   callRefusalSentence,
   checkRefinement,
+  declaredExplainFormats,
   type EngineMaintenance,
   type MaintenanceAccepted,
   type Refinement,
+  runsStatementsOnHostThread,
   sessionCalls,
+  sessionExplainFormat,
   sessionMaintenance,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, MaintenanceOperation, MaintenanceSpec } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls, ComposedMaintenanceSpec, MaintenanceOperation } from "@libredb/provider-sdk/manifest";
 
-const DECLARED: Calls = Object.freeze({
+const DECLARED: ComposedCalls = Object.freeze({
   console: Object.freeze({
     execute: Object.freeze({ honours: Object.freeze(["params", "offset"] as const) }),
     cancel: "offered",
@@ -34,14 +36,14 @@ const DECLARED: Calls = Object.freeze({
 });
 
 /** Declared calls that honour only `params`. */
-const PARAMS_ONLY: Calls = { ...DECLARED, console: { ...DECLARED.console, execute: { honours: ["params"] } } };
+const PARAMS_ONLY: ComposedCalls = { ...DECLARED, console: { ...DECLARED.console, execute: { honours: ["params"] } } };
 
 function refused(rule: CallRefusal["rule"], pointer: string, name?: string): CallRefusal {
   return name === undefined ? { rule, pointer } : { rule, pointer, name };
 }
 
-/** A spec of `operation`, placed as `perEntity` and `global` say, with every other member stated. */
-function spec(operation: MaintenanceOperation, perEntity: boolean, global: boolean): MaintenanceSpec {
+/** A session's spec of `operation`, composed, placed as `perEntity` and `global` say, with every other member stated. */
+function spec(operation: MaintenanceOperation, perEntity: boolean, global: boolean): ComposedMaintenanceSpec {
   return {
     operation,
     label: `Run ${operation}`,
@@ -116,7 +118,7 @@ describe("checkRefinement and sessionCalls", () => {
     expect(Object.isFrozen(calls.monitoring)).toBe(true);
     expect(DECLARED.console.cancel).toBe("offered");
     expect(DECLARED.console.execute.honours).toEqual(["params", "offset"]);
-    const unfrozen: Calls = {
+    const unfrozen: ComposedCalls = {
       console: { execute: { honours: ["params"] }, cancel: "offered", endScope: "offered", transaction: "offered" },
       objects: { tree: "offered", source: "offered" },
       maintenance: { run: "offered", preview: "not-offered" },
@@ -127,7 +129,10 @@ describe("checkRefinement and sessionCalls", () => {
     expect(Object.isFrozen(unfrozen.objects)).toBe(false);
     expect(Object.isFrozen(unfrozen.maintenance)).toBe(false);
     expect(Object.isFrozen(unfrozen.monitoring)).toBe(false);
-    const readOnly: Calls = { ...DECLARED, console: { ...DECLARED.console, execute: { honours: ["readOnly"] } } };
+    const readOnly: ComposedCalls = {
+      ...DECLARED,
+      console: { ...DECLARED.console, execute: { honours: ["readOnly"] } },
+    };
     const withdrawn = { calls: { console: { execute: { honours: [] } } } };
     expect(checkRefinement(readOnly, withdrawn)).toEqual([]);
     expect(sessionCalls(readOnly, withdrawn).console.execute.honours).toEqual([]);
@@ -155,7 +160,7 @@ describe("checkRefinement and sessionCalls", () => {
   });
 
   test("a refinement may withdraw console.transaction, and never offer it where the manifest does not", () => {
-    const offering: Calls = { ...DECLARED, console: { ...DECLARED.console, transaction: "offered" } };
+    const offering: ComposedCalls = { ...DECLARED, console: { ...DECLARED.console, transaction: "offered" } };
     const withdraw = { calls: { console: { transaction: "not-offered" } } };
     const offer = { calls: { console: { transaction: "offered" } } };
     let reads = 0;
@@ -185,7 +190,7 @@ describe("checkRefinement and sessionCalls", () => {
   });
 
   test("a refinement may withdraw objects.tree, and never offer it where the manifest does not", () => {
-    const notOffering: Calls = { ...DECLARED, objects: { tree: "not-offered", source: "offered" } };
+    const notOffering: ComposedCalls = { ...DECLARED, objects: { tree: "not-offered", source: "offered" } };
     const withdraw = { calls: { objects: { tree: "not-offered" } } };
     const offer = { calls: { objects: { tree: "offered" } } };
     const both = { calls: { objects: { tree: "not-offered" }, console: { cancel: "not-offered" } } };
@@ -250,7 +255,7 @@ describe("checkRefinement and sessionCalls", () => {
   });
 
   test("a refinement may withdraw objects.source, and never offer it where the manifest does not", () => {
-    const notOffering: Calls = { ...DECLARED, objects: { tree: "offered", source: "not-offered" } };
+    const notOffering: ComposedCalls = { ...DECLARED, objects: { tree: "offered", source: "not-offered" } };
     const withdraw = { calls: { objects: { source: "not-offered" } } };
     const offer = { calls: { objects: { source: "offered" } } };
 
@@ -274,7 +279,7 @@ describe("checkRefinement and sessionCalls", () => {
   });
 
   test("a refinement may withdraw objects.keyScan and never widen a manifest that leaves it out", () => {
-    const walking: Calls = { ...DECLARED, objects: { ...DECLARED.objects, keyScan: "offered" } };
+    const walking: ComposedCalls = { ...DECLARED, objects: { ...DECLARED.objects, keyScan: "offered" } };
     const withdraw = { calls: { objects: { keyScan: "not-offered" } } };
     const offer = { calls: { objects: { keyScan: "offered" } } };
 
@@ -302,8 +307,37 @@ describe("checkRefinement and sessionCalls", () => {
     }
   });
 
+  test("a refinement withdraws objects.edit and cannot add it", () => {
+    const editing: ComposedCalls = { ...DECLARED, objects: { ...DECLARED.objects, edit: "offered" } };
+    const withdraw = { calls: { objects: { edit: "not-offered" } } };
+    const offer = { calls: { objects: { edit: "offered" } } };
+
+    expect(checkRefinement(editing, withdraw)).toEqual([]);
+    const withdrawn = sessionCalls(editing, withdraw as Refinement);
+    expect(withdrawn.objects).toEqual({ tree: "offered", source: "offered", edit: "not-offered" });
+    expect(deepFrozen(withdrawn)).toBe(true);
+    expect(sessionCalls(editing, undefined).objects.edit).toBe("offered");
+    expect(sessionCalls(editing, { calls: { objects: {} } }).objects.edit).toBe("offered");
+    expect(checkRefinement(editing, offer)).toEqual([]);
+    // A manifest that leaves the facet out offers it to no session: a refinement may say so, and never offer it.
+    expect(DECLARED.objects.edit).toBeUndefined();
+    expect(checkRefinement(DECLARED, withdraw)).toEqual([]);
+    expect(checkRefinement(DECLARED, offer)).toEqual([refused("refinement-widens", "/calls/objects/edit")]);
+    expect(sessionCalls(DECLARED, undefined).objects).toEqual({ tree: "offered", source: "offered" });
+    expect(sessionCalls(DECLARED, withdraw as Refinement).objects).toEqual({
+      tree: "offered",
+      source: "offered",
+      edit: "not-offered",
+    });
+    for (const value of ["maybe", true, null]) {
+      expect(checkRefinement(editing, { calls: { objects: { edit: value } } })).toEqual([
+        refused("refinement-unreadable", "/calls/objects/edit"),
+      ]);
+    }
+  });
+
   test("a session's calls carry the statement sessions the manifest states, which no refinement names", () => {
-    const readOnlyOnly: Calls = {
+    const readOnlyOnly: ComposedCalls = {
       ...DECLARED,
       console: { ...DECLARED.console, execute: { honours: ["params", "readOnly"], sessions: ["readOnly"] } },
     };
@@ -324,8 +358,33 @@ describe("checkRefinement and sessionCalls", () => {
     ).toEqual([refused("refinement-key-unknown", "/calls/console/execute/sessions", "sessions")]);
   });
 
+  test("a session's calls carry the declared Test Connection segment, which no refinement names", () => {
+    const checking: ComposedCalls = { ...DECLARED, testConnection: { check: "offered" } };
+    const calls = sessionCalls(checking, undefined);
+
+    expect(calls.testConnection).toEqual({ check: "offered" });
+    expect(Object.isFrozen(calls.testConnection)).toBe(true);
+    expect(calls.testConnection).not.toBe(checking.testConnection);
+    expect(sessionCalls({ ...DECLARED, testConnection: { check: "not-offered" } }, undefined).testConnection).toEqual({
+      check: "not-offered",
+    });
+    // A refinement narrowing another segment leaves the declared check as it is.
+    expect(sessionCalls(checking, { calls: { console: { cancel: "not-offered" } } }).testConnection).toEqual({
+      check: "offered",
+    });
+    // A manifest that leaves the segment out answers calls of the same keys as before it existed.
+    expect(Object.hasOwn(sessionCalls(DECLARED, undefined), "testConnection")).toBe(false);
+    expect(Object.keys(sessionCalls(DECLARED, undefined))).toEqual(["console", "objects", "maintenance", "monitoring"]);
+    // No refinement names the segment: a session cannot withdraw its check.
+    for (const declared of [DECLARED, checking]) {
+      expect(checkRefinement(declared, { calls: { testConnection: { check: "not-offered" } } })).toEqual([
+        refused("refinement-key-unknown", "/calls/testConnection", "testConnection"),
+      ]);
+    }
+  });
+
   test("a refinement may withdraw maintenance.run and maintenance.preview, and never offer one the manifest does not", () => {
-    const notOffering: Calls = { ...DECLARED, maintenance: { run: "not-offered", preview: "not-offered" } };
+    const notOffering: ComposedCalls = { ...DECLARED, maintenance: { run: "not-offered", preview: "not-offered" } };
     let reads = 0;
     const accessor = (key: string): object =>
       Object.defineProperty({}, key, {
@@ -372,7 +431,7 @@ describe("checkRefinement and sessionCalls", () => {
   });
 
   test("a refinement may withdraw monitoring.panel and monitoring.poolStats, and never offer one the manifest does not", () => {
-    const notOffering: Calls = { ...DECLARED, monitoring: { panel: "not-offered", poolStats: "not-offered" } };
+    const notOffering: ComposedCalls = { ...DECLARED, monitoring: { panel: "not-offered", poolStats: "not-offered" } };
     let reads = 0;
     const accessor = (key: string): object =>
       Object.defineProperty({}, key, {
@@ -428,7 +487,7 @@ describe("checkRefinement and sessionCalls", () => {
           return "params";
         },
       });
-    const cases: [Calls, unknown[]][] = [
+    const cases: [ComposedCalls, unknown[]][] = [
       [DECLARED, counted(["params", "offset", "params"])],
       [DECLARED, counted([7, 8, 9, 10])],
       [PARAMS_ONLY, ["params", "offset"]],
@@ -767,5 +826,141 @@ describe("checkRefinement and sessionCalls", () => {
     expect(JSON.stringify(refusals)).not.toContain(planted);
     for (const item of refusals) expect(callRefusalSentence(item)).not.toContain(planted);
     expect((error as CallRefusalError).message).not.toContain(planted);
+  });
+});
+
+describe("runsStatementsOnHostThread", () => {
+  test("an open may state that its statements run on the host's thread, and nothing else is read from the member", () => {
+    const withdrawn: Refinement = { calls: { console: { cancel: "not-offered" } } };
+    const admitted: Refinement[] = [
+      { runsStatements: "on-host-thread" },
+      { ...withdrawn, runsStatements: "on-host-thread" },
+      { maintenance: [accepted("vacuum", true, false)], runsStatements: "on-host-thread" },
+    ];
+    for (const refine of admitted) {
+      expect(checkRefinement(DECLARED, refine)).toEqual([]);
+      expect(runsStatementsOnHostThread(refine)).toBe(true);
+      const { runsStatements: _claim, ...narrowing } = refine;
+      expect(sessionCalls(DECLARED, refine)).toEqual(sessionCalls(DECLARED, narrowing));
+      expect(sessionMaintenance(engineMaintenance(), refine)).toEqual(
+        sessionMaintenance(engineMaintenance(), narrowing),
+      );
+    }
+    for (const refine of [undefined, {}, withdrawn]) expect(runsStatementsOnHostThread(refine)).toBe(false);
+
+    let reads = 0;
+    const accessor = Object.defineProperty({}, "runsStatements", {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return "on-host-thread";
+      },
+    });
+    const planted = `planted-${randomUUID()}`;
+    const outside: unknown[] = [
+      true,
+      false,
+      null,
+      1,
+      "",
+      "on-host-thread ",
+      ["on-host-thread"],
+      {},
+      undefined,
+      planted,
+    ];
+    const refusals: CallRefusal[] = [];
+    for (const value of outside) {
+      const answer = checkRefinement(DECLARED, { runsStatements: value });
+      expect(answer).toEqual([refused("refinement-unreadable", "/runsStatements")]);
+      refusals.push(...answer);
+    }
+    expect(checkRefinement(DECLARED, accessor)).toEqual([refused("refinement-unreadable", "/runsStatements")]);
+    expect(runsStatementsOnHostThread(accessor as Refinement)).toBe(false);
+    expect(reads).toBe(0);
+    expect(JSON.stringify(refusals)).not.toContain(planted);
+    for (const item of refusals) expect(callRefusalSentence(item)).not.toContain(planted);
+  });
+});
+
+describe("declaredExplainFormats", () => {
+  test("an editor that leaves its explain format out declares no explain format", () => {
+    // Absence is the explain format's only spelling of none (#3252): the session's refinement then states none it
+    // measured, and Explain stays withdrawn.
+    expect(declaredExplainFormats({})).toStrictEqual([]);
+    expect(declaredExplainFormats({ explainFormat: "acme-json" })).toEqual(["acme-json"]);
+    expect(declaredExplainFormats({ explainFormat: "acme-json", explainFormatAlternatives: ["acme-text"] })).toEqual([
+      "acme-json",
+      "acme-text",
+    ]);
+    expect(Object.isFrozen(declaredExplainFormats({}))).toBe(true);
+  });
+});
+
+describe("sessionExplainFormat", () => {
+  /** The explain formats an engine declares: its explain format, then its other formats. */
+  const FORMATS = Object.freeze(["acme-json", "acme-text"]);
+
+  test("a session states an explain format its engine declares, or withdraws Explain", () => {
+    for (const format of FORMATS) {
+      const refine: Refinement = { explain: format };
+      expect(checkRefinement(DECLARED, refine)).toEqual([]);
+      expect(sessionExplainFormat(FORMATS, refine)).toBe(format);
+      const { explain: _format, ...narrowing } = refine;
+      expect(sessionCalls(DECLARED, refine)).toEqual(sessionCalls(DECLARED, narrowing));
+    }
+    expect(checkRefinement(DECLARED, { explain: null })).toEqual([]);
+    expect(sessionExplainFormat(FORMATS, { explain: null })).toBeNull();
+    expect(sessionExplainFormat([], { explain: null })).toBeNull();
+    for (const refine of [undefined, {}, { runsStatements: "on-host-thread" } as const]) {
+      expect(sessionExplainFormat(FORMATS, refine)).toBeUndefined();
+    }
+  });
+
+  test("a format the engine does not declare is refused as refinement-widens at the member, naming no value", () => {
+    const planted = `acme-${randomUUID().replaceAll("-", "")}`.slice(0, 32);
+    for (const [declared, refine] of [
+      [FORMATS, { explain: planted }],
+      [[], { explain: "acme-json" }],
+    ] as const) {
+      expect(checkRefinement(DECLARED, refine)).toEqual([]);
+      const error = thrownBy(() => sessionExplainFormat(declared, refine));
+      expect(error).toBeInstanceOf(CallRefusalError);
+      expect((error as CallRefusalError).refusals).toEqual([refused("refinement-widens", "/explain")]);
+      expect(JSON.stringify((error as CallRefusalError).refusals)).not.toContain(planted);
+    }
+  });
+
+  test("an explain member that is no format text or null is refused as refinement-unreadable, and a getter is never called", () => {
+    let reads = 0;
+    const accessor = Object.defineProperty({}, "explain", {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return "acme-json";
+      },
+    });
+    const planted = `Planted ${randomUUID()}`;
+    for (const value of [
+      true,
+      1,
+      "",
+      "Acme-Json",
+      "acme--json",
+      "a".repeat(33),
+      ["acme-json"],
+      {},
+      undefined,
+      planted,
+    ]) {
+      const answer = checkRefinement(DECLARED, { explain: value });
+      expect(answer).toEqual([refused("refinement-unreadable", "/explain")]);
+      expect(JSON.stringify(answer)).not.toContain(planted);
+    }
+    expect(checkRefinement(DECLARED, accessor)).toEqual([refused("refinement-unreadable", "/explain")]);
+    expect(
+      (thrownBy(() => sessionExplainFormat(FORMATS, accessor as Refinement)) as CallRefusalError).refusals,
+    ).toEqual([refused("refinement-unreadable", "/explain")]);
+    expect(reads).toBe(0);
   });
 });

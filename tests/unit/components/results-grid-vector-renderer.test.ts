@@ -1,17 +1,16 @@
 /**
  * The vector cell (vector-family spec 3.10): what the grid, the row detail and Copy Cell write for a cell of a
- * declared vector column, over hand-written cells and over both engines' expected cells
- * (`tests/fixtures/vector/<engine>/expected-cells.json`), which hold every kind and element type the fixture seeds
- * write, in Studio's cell form and derived from the seeds rather than from any REST answer.
+ * declared vector column, over hand-written cells and a provider package's served result. Each engine's expected
+ * cells, captured from its seed, are held by that engine's own unit tests.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { classifyValue } from "@/components/results-grid/renderers/classify";
 import type { RenderContext } from "@/components/results-grid/renderers/types";
 import { isVectorCell, vectorRenderer } from "@/components/results-grid/renderers/vector";
+import { formatCellCopy, formatCellValue, renderContextFor } from "@/components/results-grid/utils";
 import type { SparseEncoding, VectorColumn, VectorDType, VectorKind } from "@/lib/db/vector/types";
-import type { ExpectedCell, ExpectedCells } from "../../live/vector-evidence-derive";
+import { packageBody } from "../../helpers/package-cells";
+import { VECTOR_RESULT_COLUMNS, vectorResultRow } from "../../helpers/package-vector-result";
 
 const CLASS = "text-hue-teal font-mono";
 const REFUSAL = "A value that is not a cell of a declared vector column reached the vector renderer";
@@ -217,152 +216,25 @@ describe("isVectorCell", () => {
   });
 });
 
-// ---- The expected cells of both engines -----------------------------------------------------------------------
-
-type Engine = "milvus" | "qdrant";
-
-/** Each engine's sparse cell encoding, as each provider will declare it (spec 3.10). */
-const ENCODING: Readonly<Record<Engine, SparseEncoding>> = { milvus: "index-map", qdrant: "indices-values" };
-
-/** What each engine's seed writes, at least (tests/fixtures/vector/README.md). */
-const SEEDED: Readonly<
-  Record<Engine, { readonly kinds: readonly VectorKind[]; readonly dtypes: readonly VectorDType[] }>
-> = {
-  milvus: { kinds: ["dense", "sparse"], dtypes: ["binary", "bfloat16", "float16", "float32", "int8"] },
-  qdrant: { kinds: ["dense", "multi", "sparse"], dtypes: ["float16", "float32", "uint8"] },
-};
-
-const FLOAT_DTYPES: ReadonlySet<VectorDType> = new Set<VectorDType>(["float32", "float64", "float16", "bfloat16"]);
-
-function expectedCells(engine: Engine): readonly ExpectedCell[] {
-  const file = join(import.meta.dir, "..", "..", "fixtures", "vector", engine, "expected-cells.json");
-  return (JSON.parse(readFileSync(file, "utf8")) as ExpectedCells).cells;
-}
-
-function columnOf(cell: ExpectedCell, engine: Engine): VectorColumn {
-  return column(cell.kind, cell.dtype, null, cell.kind === "sparse" ? ENCODING[engine] : undefined);
-}
-
-const where = (cell: ExpectedCell): string => `${cell.collection} seq ${cell.seq} ${cell.field}`;
-
-const NUMBER = /-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/g;
-
-/** The numbers a copy writes, outside its quoted keys. */
-function numbersIn(text: string): readonly string[] {
-  return text.replace(/"[^"]*"/g, "").match(NUMBER) ?? [];
-}
-
-function expectForm(numbers: readonly string[], form: "float" | "integer", at: string): void {
-  for (const token of numbers) {
-    const written = form === "float" ? /[.e]/.test(token) : /^-?\d+$/.test(token);
-    expect(written, `${at}: ${token} is not written as ${form === "float" ? "a float" : "an integer"}`).toBe(true);
-  }
-}
-
-function counted(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
-/** The size a cell's display ends with, from the cell itself. */
-function sizeOf(cell: ExpectedCell): string {
-  const value = cell.cell;
-  if (cell.kind === "sparse") {
-    const pair = value as { readonly indices?: readonly unknown[] };
-    return counted(
-      pair.indices === undefined ? Object.keys(value as object).length : pair.indices.length,
-      "entry",
-      "entries",
+describe("a provider package's served result", () => {
+  test("each declared column's cell draws as a vector and an undeclared array cell stays JSON", () => {
+    // The real editor page body of the planted package's result, through the JSON text the query route answers.
+    const body = packageBody(VECTOR_RESULT_COLUMNS, [vectorResultRow()]);
+    const vectorColumns = body.vectorColumns as Readonly<Record<string, VectorColumn>> | undefined;
+    const [row] = body.rows as Record<string, unknown>[];
+    const drawn = (field: string) => {
+      const ctx = renderContextFor(vectorColumns, field);
+      return [classifyValue(row?.[field], ctx), formatCellValue(row?.[field], ctx).display];
+    };
+    expect(drawn("embedding")).toEqual(["vector", "[0.5, -0.25, 0.0, 1.0] 4 dims"]);
+    expect(drawn("terms")).toEqual(["vector", "{3: 0.5, 17: 1.0} 2 entries"]);
+    expect(drawn("weights")).toEqual(["vector", "{3: 0.5, 17: 1.0} 2 entries"]);
+    expect(drawn("patches")).toEqual(["vector", "[[1.0, 2.0], …] 2 rows of 2 dims"]);
+    expect(drawn("tags")).toEqual(["json", "[1,2,3]"]);
+    // Copy Cell writes each sparse cell in its own encoding.
+    expect(formatCellCopy(row?.terms, renderContextFor(vectorColumns, "terms"))).toBe('{"3":0.5,"17":1.0}');
+    expect(formatCellCopy(row?.weights, renderContextFor(vectorColumns, "weights"))).toBe(
+      '{"indices":[3,17],"values":[0.5,1.0]}',
     );
-  }
-  const items = value as readonly unknown[];
-  if (cell.kind === "multi") {
-    const rowSize = items.length === 0 ? 0 : (items[0] as readonly unknown[]).length;
-    return `${counted(items.length, "row", "rows")} of ${counted(rowSize, "dim", "dims")}`;
-  }
-  return cell.dtype === "binary" ? counted(items.length * 8, "bit", "bits") : counted(items.length, "dim", "dims");
-}
-
-for (const engine of ["milvus", "qdrant"] as const) {
-  describe(`the ${engine} expected cells`, () => {
-    const cells = expectedCells(engine);
-    const present = cells.filter((cell) => cell.cell !== null);
-
-    test("hold every kind and element type the seed writes", () => {
-      expect([...new Set(cells.map((cell) => cell.kind))]).toEqual(expect.arrayContaining([...SEEDED[engine].kinds]));
-      expect([...new Set(cells.map((cell) => cell.dtype))]).toEqual(expect.arrayContaining([...SEEDED[engine].dtypes]));
-    });
-
-    test("every cell is a cell of its column, and its copy reads back as the same value", () => {
-      expect(present.length).toBeGreaterThan(0);
-      for (const cell of present) {
-        const declared = columnOf(cell, engine);
-        expect(isVectorCell(cell.cell, declared), where(cell)).toBe(true);
-        expect(JSON.parse(copy(cell.cell, { vector: declared })), where(cell)).toEqual(cell.cell);
-      }
-    });
-
-    test("every copy writes float elements with a fraction, and integer elements and sparse indices without", () => {
-      for (const cell of present) {
-        const text = copy(cell.cell, { vector: columnOf(cell, engine) });
-        const valueForm = cell.kind === "multi" || FLOAT_DTYPES.has(cell.dtype) ? "float" : "integer";
-        if (cell.kind === "sparse" && ENCODING[engine] === "indices-values") {
-          const parts = /^\{"indices":\[(.*?)\],"values":\[(.*)\]\}$/.exec(text);
-          expect(parts, where(cell)).not.toBeNull();
-          expectForm(numbersIn(parts?.[1] ?? ""), "integer", `${where(cell)} indices`);
-          expectForm(numbersIn(parts?.[2] ?? ""), valueForm, `${where(cell)} values`);
-        } else {
-          // An index map's keys are quoted, so only its values are numbers here.
-          expectForm(numbersIn(text), valueForm, where(cell));
-        }
-      }
-    });
-
-    test("every grid cell ends with the size the cell holds, and the detail is its header over its copy", () => {
-      for (const cell of present) {
-        const ctx = { vector: columnOf(cell, engine) };
-        const size = sizeOf(cell);
-        expect(
-          display(cell.cell, ctx).endsWith(`] ${size}`) || display(cell.cell, ctx).endsWith(`} ${size}`),
-          where(cell),
-        ).toBe(true);
-        expect(vectorRenderer.renderDetail(cell.cell, ctx).text, where(cell)).toBe(
-          `${cell.kind} ${cell.dtype}, ${size}\n${copy(cell.cell, ctx)}`,
-        );
-      }
-    });
-  });
-}
-
-test("the Qdrant cells hold a two-row integral multivector, and its copy writes every element with a fraction", () => {
-  const twoRow = expectedCells("qdrant").find(
-    (cell) =>
-      cell.kind === "multi" &&
-      Array.isArray(cell.cell) &&
-      cell.cell.length === 2 &&
-      (cell.cell as readonly (readonly number[])[]).every((row) => row.every(Number.isInteger)),
-  );
-  expect(twoRow).toBeDefined();
-  if (twoRow === undefined) return;
-  const text = copy(twoRow.cell, context("multi", twoRow.dtype));
-  expect(numbersIn(text).every((token) => token.includes("."))).toBe(true);
-  expect(JSON.parse(text)).toEqual(twoRow.cell);
-});
-
-describe("classification over both engines' expected cells", () => {
-  test("every cell of a declared column is a vector, and a cell the engine left empty is null", () => {
-    for (const engine of ["milvus", "qdrant"] as const) {
-      for (const cell of expectedCells(engine)) {
-        const expected = cell.cell === null ? "null" : "vector";
-        expect(classifyValue(cell.cell, { vector: columnOf(cell, engine) }), where(cell)).toBe(expected);
-      }
-    }
-  });
-
-  test("without the declaration every one of those cells is the JSON it was", () => {
-    for (const engine of ["milvus", "qdrant"] as const) {
-      for (const cell of expectedCells(engine).filter((entry) => entry.cell !== null)) {
-        expect(classifyValue(cell.cell), where(cell)).toBe("json");
-      }
-    }
   });
 });

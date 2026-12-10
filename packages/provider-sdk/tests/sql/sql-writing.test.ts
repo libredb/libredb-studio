@@ -1,6 +1,6 @@
 /**
- * The vocabulary of Studio's shared SQL writing functions (docs/providers/CONTRACT.md, clause S-16): total over the
- * function slots of `sqlWriting`, which the schema states, each name once per slot in the schema's `functionName` form
+ * The vocabulary of Studio's shared SQL writing functions: total over the
+ * function slots of `sqlWriting`'s facts (`sqlWritingFacts`), which the schema states, each name once per slot in the schema's `functionName` form
  * and none of them a slot's own name.
  */
 import { describe, expect, test } from "bun:test";
@@ -53,12 +53,13 @@ function functionSlots(member: SchemaMember, at: readonly string[] = []): string
 
 describe("the vocabulary of Studio's shared SQL writing functions", () => {
   test("SHARED_SQL_WRITING_FUNCTIONS lists every function slot of sqlWriting, each name once in the functionName form and none a slot's own name", () => {
-    const slots = functionSlots(SCHEMA.$defs.sqlWriting as SchemaMember);
+    // The standard word names no function, so the slots are the facts' (#3253).
+    const slots = functionSlots(SCHEMA.$defs.sqlWritingFacts as SchemaMember);
     // Vacuity: the walk reaches the slots under inlineEdit, export and a create table key.
     expect(slots).toContain("boundEdit");
     expect(slots).toContain("binaryLiteral");
     expect(slots).toContain("createTableKeyClause");
-    expect(slots.length).toBe(13);
+    expect(slots.length).toBe(9);
     expect(Object.keys(SHARED_SQL_WRITING_FUNCTIONS).sort()).toEqual([...slots].sort());
 
     const form = new RegExp(SCHEMA.$defs.functionName?.pattern ?? "");
@@ -70,7 +71,7 @@ describe("the vocabulary of Studio's shared SQL writing functions", () => {
       expect(names.filter((name) => !form.test(name))).toEqual([]);
       expect(names.filter((name) => slots.includes(name))).toEqual([]);
     }
-    // The five slots Studio holds shared functions for, each list in alphabetical order; the other eight list none.
+    // The five slots Studio holds shared functions for, each list in alphabetical order; the other four list none.
     expect(SHARED_SQL_WRITING_FUNCTIONS).toEqual({
       escapeLiteral: ["literalBackslash", "literalDoubleAndBackslash", "literalStandard", "literalUnicode"],
       unescapeLiteral: ["unquoteBackslash", "unquoteDoubleAndBackslash", "unquoteStandard", "unquoteUnicode"],
@@ -81,8 +82,6 @@ describe("the vocabulary of Studio's shared SQL writing functions", () => {
         "identifierDoubleQuoted",
       ],
       placeholder: ["placeholderAtP", "placeholderColon", "placeholderDollar", "placeholderQuestion"],
-      temporalLiteral: [],
-      insertDocuments: [],
       boundEdit: [],
       binaryLiteral: [
         "binaryBinaryHex",
@@ -93,10 +92,8 @@ describe("the vocabulary of Studio's shared SQL writing functions", () => {
         "binaryUnhex",
         "binaryZeroX",
       ],
-      rewriteDeclared: [],
       declareFromSample: [],
       typedLiteral: [],
-      columnWriters: [],
       createTableKeyClause: [],
     });
     // No inherited member of a list or of the record is a name.

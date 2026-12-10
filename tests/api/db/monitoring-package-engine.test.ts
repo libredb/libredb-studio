@@ -1,14 +1,14 @@
 /**
  * The monitoring, health, pool statistics, maintenance, maintenance preview and fleet health routes on an engine an
  * admitted provider package serves, through the real `resolveServedConnection`, the provider factory's real caches, the
- * real host core and the real monitoring and maintenance facades (docs/providers/CONTRACT.md, clauses C-66, C-67,
- * C-107, C-111 and C-112): the dashboard, the health read and fleet health answer the package's panels and health on
- * the record's metadata session, pool statistics the package's pool on its editor session, a maintenance run its
- * answer on the editor's session, or on the metadata session for a kill, and a preview its preview on the editor's;
- * each refuses by the record's or the session's offer by name, never as the route-level 501; a package's open failure
- * and each call's failure answer the one answer, logged once; the run's and the preview's sentences reach the client
- * as Studio's sentence where no register row grants the package its words; the maintenance audit names the engine
- * user the package's open answered; and a Studio error after the open is answered and logged as Studio's own.
+ * real host core and the real monitoring and maintenance facades: the dashboard, the health read and fleet health
+ * answer the package's panels and health on the record's metadata session, pool statistics the package's pool on its
+ * editor session, a maintenance run its answer on the editor's session, or on the metadata session for a kill, and a
+ * preview its preview on the editor's; each refuses by the record's or the session's offer by name, never as the
+ * route-level 501; a package's open failure and each call's failure answer the one answer, logged once; the run's and
+ * the preview's sentences reach the client as Studio's sentence where no register row grants the package its words; the
+ * maintenance audit names the engine user the package's open answered; and a Studio error after the open is answered
+ * and logged as Studio's own.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. `@/lib/auth` is mocked, and the
@@ -79,6 +79,8 @@ const MON = "acmemon";
 const WORDS = "acmemonwords";
 const BARE = "acmemonbare";
 const ONE = "acmemonone";
+/** A package offering panels and declaring no maintenance at all. */
+const PLAIN = "acmemonplain";
 /** The variable each package declares, which no case sets. */
 const DECLARED_VARIABLE = "LIBREDB_TEST_ACMEMON";
 
@@ -87,7 +89,6 @@ const MAINTENANCE_SPECS = [
   {
     operation: "vacuum",
     label: "Reclaim",
-    perEntity: false,
     global: true,
     title: "Reclaim the store",
     description: "Reclaims the space the store no longer uses.",
@@ -98,10 +99,6 @@ const MAINTENANCE_SPECS = [
   {
     operation: "kill",
     label: "End",
-    perEntity: false,
-    global: false,
-    title: null,
-    description: null,
     confirmation: null,
     preview: false,
     kinds: null,
@@ -123,12 +120,12 @@ const withMonitoring = {
  */
 const MAINT = "acmemaint";
 const MAINT_WORDS = "acmemaintwords";
-/** The maintenance specs the maintenance packages declare, each card field null. */
+/** The maintenance specs the maintenance packages declare, each with no card of its own, its title and description left out. */
 const MAINTENANCE_PACKAGE_SPECS = [
   { operation: "analyze", label: "Analyze", perEntity: true, global: true, preview: true },
   { operation: "vacuum", label: "Vacuum", perEntity: true, global: true, preview: false },
-  { operation: "kill", label: "End", perEntity: false, global: false, preview: false },
-].map((spec) => ({ title: null, description: null, confirmation: null, kinds: null, ...spec }));
+  { operation: "kill", label: "End", preview: false },
+].map((spec) => ({ confirmation: null, kinds: null, ...spec }));
 const withMaintenance = {
   offered: ["maintenance.run", "maintenance.preview"],
   env: [DECLARED_VARIABLE],
@@ -148,6 +145,7 @@ beforeAll(async () => {
       { name: "acme-mon-words", engine: WORDS, ...withMonitoring },
       { name: "acme-mon-bare", engine: BARE, env: [DECLARED_VARIABLE] },
       { name: "acme-mon-one", engine: ONE, ...withMonitoring },
+      { name: "acme-mon-plain", engine: PLAIN, offered: ["monitoring.panel"], env: [DECLARED_VARIABLE] },
       { name: "acme-maint", engine: MAINT, ...withMaintenance },
       { name: "acme-maint-words", engine: MAINT_WORDS, ...withMaintenance },
     ],
@@ -471,9 +469,19 @@ describe("the monitoring routes on a provider package's engine", () => {
     }
   });
 
+  test("a package engine that declares no maintenance answers the dashboard's maintenance with no operation and no spec member", async () => {
+    // The browser lays the dashboard's maintenance over provider-meta's declared capabilities
+    // (`withConnectedMaintenance` in src/lib/db/types.ts), so an empty spec record would replace a declared one where
+    // an absent member keeps it: the route states the specs only where there are some, as provider-meta does.
+    hooksFor(PLAIN);
+    const dashboard = await post("monitoring", { connection: connectionOf(PLAIN) });
+    expect(dashboard.status).toBe(200);
+    expect((dashboard.body as { maintenance: unknown }).maintenance).toEqual({ maintenanceOperations: [] });
+  });
+
   test("the editor's monitoring panel on a one-session package engine stays on the editor's session", async () => {
     // Capacity class one: the dashboard and the health read run on the editor's session even after agent mode or MCP
-    // opened the connection's read-only metadata session (clause C-66).
+    // opened the connection's read-only metadata session.
     const opens: [boolean, boolean][] = [];
     /** The open policy of the handle each panel and health call ran on. */
     const readOn: [string, [boolean, boolean]][] = [];
@@ -516,7 +524,7 @@ describe("the monitoring routes on a provider package's engine", () => {
   });
 
   test("the monitoring, health and pool statistics routes refuse a package engine by the record's or the session's offer, by name, not-sent, and never answer 501", async () => {
-    // A catalog the record does not offer is refused before any open.
+    // A catalog on a connection that serves no catalog session is refused before any open.
     const connection = connectionOf(MON);
     const seen = hooksFor(MON);
     for (const route of ["monitoring", "health", "pool-stats"]) {
@@ -525,8 +533,8 @@ describe("the monitoring routes on a provider package's engine", () => {
         route,
         400,
         expect.objectContaining({
-          error: "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
-          code: "FACET_NOT_OFFERED",
+          error: `This ${MON} connection runs every request in its own database and cannot run one in "shop"`,
+          code: "CONFIG_ERROR",
           outcome: "not-sent",
         }),
       ]);
@@ -698,7 +706,7 @@ describe("the maintenance routes and fleet health on a provider package's engine
           outcome: "not-sent",
         }),
       ]);
-      // A catalog the record does not offer: refused by name, not-sent, before any open.
+      // A catalog on a connection that serves no catalog session: refused by name, not-sent, before any open.
       const catalog = await post(route, {
         connection: connectionOf(MAINT),
         type: "analyze",
@@ -709,8 +717,8 @@ describe("the maintenance routes and fleet health on a provider package's engine
         route,
         400,
         expect.objectContaining({
-          error: "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
-          code: "FACET_NOT_OFFERED",
+          error: `This ${MAINT} connection runs every request in its own database and cannot run one in "shop"`,
+          code: "CONFIG_ERROR",
           outcome: "not-sent",
         }),
       ]);

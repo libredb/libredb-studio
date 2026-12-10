@@ -1,7 +1,7 @@
 // src/workspace/types.ts
 import type { Ref } from "react";
 
-import type { DatabaseType, SavedQuery, QueryWarning } from "@/lib/types";
+import type { SavedQuery, QueryWarning } from "@/lib/types";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { VectorColumn } from "@/lib/db/vector/types";
 import type {
@@ -14,10 +14,14 @@ import type {
   ObjectEditOutcome,
   ObjectEditPlan,
   ObjectEditRequest,
+  ObjectRequestInput,
   ObjectSourceDocument,
   ProviderCapabilities,
   ProviderLabels,
+  SqlWritingAnswer,
+  SqlWritingInput,
 } from "@/lib/db/types";
+import type { StatementVerdict } from "@/lib/editor/statement-analysis";
 
 // === Connection (platform → studio) ===
 
@@ -33,7 +37,7 @@ export interface WorkspaceConnection {
    * picker either, so a host that wants the workspace to move on from such a connection drops it from its list; the
    * workspace then opens the first listed connection a provider can open.
    */
-  type: DatabaseType;
+  type: string;
   /**
    * What this connection's provider can do, as `getCapabilities()` reports it.
    *
@@ -43,7 +47,7 @@ export interface WorkspaceConnection {
    * that can answer. Both fields are therefore supplied per connection here.
    *
    * Everything capability-driven is off until they are: the tab's query dialect,
-   * so a Redis connection gets Redis commands instead of `SELECT * FROM user:*`
+   * so a key-value connection gets its own commands instead of `SELECT * FROM user:*`
    * (#427); the schema explorer's per-row actions; the provider's own wording.
    *
    * Additive and optional, like every field on this published interface. Absent
@@ -95,7 +99,7 @@ export interface WorkspaceConnection {
  * port, user or file path, because the published interface has no field for one and a host would
  * not want to hand credentials to a browser to post back. Measured before this prop existed, on
  * every connection an adopter could declare: the tree showed "The object list could not be read"
- * over the engine's own refusal ("ClickHouse requires a host or a connection string").
+ * over the engine's own refusal (that it requires a host or a connection string).
  *
  * A flat catalog handed over in one call would have closed it too, and is what `onSchemaFetch`
  * already does. It is not what this is: the tree exists to open a 43,512-object schema without
@@ -183,6 +187,59 @@ export interface WorkspaceObjectReader {
    * tab. See `sourceReader` in `src/workspace/hooks/use-connection-adapter.ts`.
    */
   readObjectSource?(connectionId: string, path: readonly string[], kind: string): Promise<ObjectSourceDocument>;
+  /**
+   * The request a provider package engine's own function writes for an object, or for a row action, if this host can
+   * ask its server for one.
+   *
+   * Asked only for an engine whose catalog entry's query dialect names request functions (`requestWrittenOnServer`),
+   * never for another: the workspace writes every other engine's tree click and Generate Query text in the browser, and
+   * no other engine has a row action, which admission holds. A package's code never runs in the browser, so the
+   * workspace asks its host, and the host's server answers with `writeObjectRequest` of `@libredb/studio/providers`,
+   * which calls the package's function as Studio's own server does. `input` is the request's form, the object's path
+   * and its columns as the workspace's tree holds them, each column's name and type alone, `namesKey: true` where the
+   * path names one key rather than the object the tree drew, and `readRanges`, the object's readable pieces where the
+   * tree listed some; or, for a row action, the `rowAction` form, the object's path, the action's id and the object's
+   * kind, which the server export checks against the engine's object model before the package is called
+   * (`ObjectRequestInput`). It states no read-only mode, which the server export reads from the connection the host
+   * passes it. What this answers is that text, unchanged. Two lines are the whole of a host's part: in the browser,
+   * forward `connectionId` and `input` whole to the host's server; on the server,
+   * `writeObjectRequest(connectionOf(connectionId), input)`. Forwarding `input` whole is what lets a later input a
+   * dialect needs reach the server with no change to the host.
+   *
+   * OPTIONAL, by B76's rule, which `readObjectSource` above states: where it is missing, Generate Query on such an
+   * engine is drawn disabled with the reason, and a tree click or a row action on one of its objects opens nothing and
+   * draws the same reason in the workspace's own line, so a host that declares nothing is offered nothing that cannot
+   * work.
+   *
+   * THE ADAPTER CALLS IT BOUND, for the reason `describeObject` above states. The declared type is not a runtime
+   * guarantee and the seam does not assume it is: a method that throws before returning, or returns anything but a
+   * promise, is turned into a refusal; and the answer is held to the request form, the form the server holds a
+   * package's answer to (a text of 1 to 2,097,152 UTF-8 bytes holding no control character but a line feed, no format
+   * character and no line or paragraph separator), and refused otherwise. A rejection's `Error` message is drawn to the
+   * user, so a host relays the server export's sentence; any other rejection is drawn as the seam's own sentence. See
+   * `requestWriter` in `src/workspace/hooks/use-connection-adapter.ts`.
+   */
+  writeObjectRequest?(connectionId: string, input: ObjectRequestInput): Promise<string>;
+  /**
+   * The SQL Studio's server writes with a provider package engine's own SQL writing and migration functions, if this
+   * host can ask its server for it: the result export's SQL forms (`export`), the schema diff's migration (`migration`)
+   * or one row's inline edit bound values (`bound-edit`).
+   *
+   * Asked only for a form of an engine whose catalog entry names its package's own function for it
+   * (`sqlWrittenOnServer`, `migrationWrittenOnServer`), never for another: the workspace writes every other engine's
+   * SQL in the browser. A package's code never runs in the browser, so the workspace asks its host, and the host's
+   * server answers with `writeEngineSql` of `@libredb/studio/providers`, which writes it as Studio's own server does.
+   * `input` is the form and what it is written from (`SqlWritingInput`): an export's rows go as the workspace holds
+   * them, in row chunks of at most 4 MiB of JSON each, which the workspace joins. Two lines are the whole of a host's
+   * part: in the browser, forward `connectionId` and `input` whole to the host's server; on the server,
+   * `writeEngineSql(connectionOf(connectionId), input)`, whose answer goes back unchanged.
+   *
+   * OPTIONAL, by B76's rule: where it is missing, the workspace refuses those forms of such an engine with its own fixed
+   * sentence and writes nothing, since it has no other writer for them.
+   *
+   * THE WORKSPACE CALLS IT BOUND, for the reason `describeObject` above states.
+   */
+  writeEngineSql?(connectionId: string, input: SqlWritingInput): Promise<SqlWritingAnswer>;
   /**
    * The host's own editor, if it has one (#789 Phase 3, from discussion #778).
    *
@@ -448,6 +505,40 @@ export interface StudioWorkspaceProps {
     },
   ) => Promise<WorkspaceQueryResult>;
   /**
+   * The host's verdict on a statement of a provider package engine that reads its own confirmation, if this host can
+   * ask its server for it: `run`, `confirm` with what the person types where the reader asks it, or `refuse` with a
+   * sentence.
+   *
+   * Asked once per run entry (Run, a tree click, a row action, a modal's statement), for an engine whose catalog entry
+   * names its package's own confirmation reader (`confirmationReadByServer`), after the workspace's own checks of the
+   * text and before the safety dialog and `onQueryExecute`; never while typing, never on the dialog's Proceed, a later
+   * page or an unlimited run, and never for another engine, whose statements the workspace reads in the browser. A
+   * package's code never runs in the browser, so the workspace asks its host, and the host's server answers with
+   * `readStatementVerdict` of `@libredb/studio/providers`, the verdict Studio's own run gate reads. Two lines are the
+   * whole of a host's part: in the browser, forward `connectionId` and `statement` to the host's server; on the server,
+   * `readStatementVerdict(connectionOf(connectionId), statement)`, whose answer goes back unchanged.
+   *
+   * A verdict of `refuse` is drawn on the tab as a refused statement is, and nothing runs; `confirm` opens the safety
+   * dialog with its typed ask, and Proceed runs the statement through `onQueryExecute` without asking again; `run` calls
+   * `onQueryExecute` with no dialog.
+   *
+   * OPTIONAL: where it is missing, the workspace asks one click about every statement of such an engine, one the reader
+   * would refuse and one it would run unasked included, and asks nothing typed, since the browser holds no package code.
+   *
+   * ADVISORY: the verdict decides what the workspace asks the person, never what runs; what runs is decided by
+   * `onQueryExecute` and, under it, by the package's own session. A host that answers `run` for everything runs every
+   * statement of these engines unasked, which is its own choice about its own users.
+   *
+   * A throw, a rejection and a value of no verdict's form, promised or not, refuse the run with a sentence on
+   * the tab, and nothing runs. A rejection's `Error` message is drawn, so a host relays the server export's sentence;
+   * any other failure is drawn as the workspace's own sentence. A verdict that lands after the open connection changed
+   * runs nothing either. See `heldStatementVerdict` in src/workspace/statement-verdict.ts.
+   *
+   * The host's endpoint for it runs the package's reader on a text the browser sent, so it belongs behind the session
+   * and the limits of the host's run endpoint.
+   */
+  onStatementVerdict?: (connectionId: string, statement: string) => Promise<StatementVerdict>;
+  /**
    * The host's reading of one connection's objects (#789).
    *
    * `DetailedObject`, which carries the `kind` its engine declared and the `path` its segments
@@ -479,7 +570,7 @@ export interface StudioWorkspaceProps {
   onObjectsFetch: WorkspaceObjectReader;
 
   onTestConnection?: (config: {
-    type: DatabaseType;
+    type: string;
     host: string;
     port: number;
     database: string;

@@ -3,7 +3,6 @@ import { getSeedConnectionByIdUnfiltered } from "./index";
 import { resolveVaultCredentials } from "./credential-resolver";
 import { logger } from "@/lib/logger";
 import { ApiErrorCode } from "@/lib/api/error-codes";
-import { SEED_ONLY_FIELD_NAMES } from "@/lib/db/connection-fields";
 import { type EngineConnection, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { consumeRateLimit } from "@/lib/api/rate-limit";
 import { emitAuditEvent } from "@/lib/audit";
@@ -155,30 +154,47 @@ function refuseCustomConnection(session: Principal): void {
 /**
  * Refuses a connection the caller supplied that sets a field only the operator's seed file sets.
  *
- * Read roots bound what agent mode and MCP read on OPC UA, and only the operator's seed file declares them. No inline
+ * Read roots bound what agent mode and MCP read on an engine whose grant states `readRootsRequired`, and only the
+ * operator's seed file declares them. No inline
  * connection reaches an agent execution profile or MCP today, so this guards no agent path: it tells a client that
  * writes the field that it binds nothing, rather than drop it in silence and let the client believe a root it wrote
  * bounds an agent, and it keeps a later surface that admits an inline connection on an agent path from inheriting
  * roots from a caller.
  *
- * The other seed-only fields (`SEED_ONLY_FIELD_NAMES`), OPC UA's policy URI and its client certificate and private key
- * paths, are deployment facts the operator's seed file names: the paths name files on Studio's own host. A connection a
- * browser or a client supplies is refused by name when it sets one, `null` and an empty string included, the first in
- * that list order. A `seed:` id is resolved from the file by `resolveSeedConnection`, the caller's copy discarded.
+ * A field an engine declares for itself with no dialog, such as a host path field, is refused once the connection's
+ * engine is read (`refuseOperatorOnlyFields`). A `seed:` id is resolved from the file by `resolveSeedConnection`, the
+ * caller's copy discarded.
  *
- * @throws {SeedConnectionError} 400 naming the first seed-only field the connection sets, `agentReadRoots` first.
+ * @throws {SeedConnectionError} 400 when the connection sets `agentReadRoots`.
  */
-function refuseSeedOnlyFields(connection: DatabaseConnection): void {
+function refuseReadRoots(connection: DatabaseConnection): void {
   if (connection.agentReadRoots !== undefined) {
     throw new SeedConnectionError(
       "agentReadRoots is set only on a seed connection, by the operator's seed file: a connection a browser or a client supplies cannot declare what agent mode and MCP read. Remove agentReadRoots from this connection.",
       400,
     );
   }
-  const seedOnly = SEED_ONLY_FIELD_NAMES.find((field) => field !== "agentReadRoots" && connection[field] !== undefined);
-  if (seedOnly !== undefined) {
+}
+
+/**
+ * Refuses a connection the caller supplied that sets a field its engine declares for itself with no dialog
+ * (`connection.operatorOnlyFields` of `engine`, the record its type names): a field only the operator's seed file or an
+ * embedder's own code sets, such as a host path field. The first such field the connection sets in
+ * declaration order is refused by name, `null` and an empty string included, in core's one sentence. A connection of
+ * another engine is not refused for the name: no package session of that engine is handed it, since a package's open
+ * context carries only the fields its own engine declares, and no host file is admitted for it, since the admission
+ * reads the connection's own engine's grant.
+ *
+ * @throws {SeedConnectionError} 400 naming the first field the engine declares with no dialog that the connection sets.
+ */
+function refuseOperatorOnlyFields(connection: DatabaseConnection, engine: EngineRecord): void {
+  const held = connection as unknown as Readonly<Record<string, unknown>>;
+  const set = engine.connection.operatorOnlyFields.find(
+    (field) => Object.hasOwn(held, field) && held[field] !== undefined,
+  );
+  if (set !== undefined) {
     throw new SeedConnectionError(
-      `${seedOnly} is set only on a seed connection, by the operator's seed file: a connection a browser or a client supplies cannot set it. Remove ${seedOnly} from this connection.`,
+      `${set} is set only on a seed connection, by the operator's seed file: a connection a browser or a client supplies cannot set it. Remove ${set} from this connection.`,
       400,
     );
   }
@@ -214,18 +230,21 @@ function inlineEngineRecord(connection: DatabaseConnection): EngineRecord {
 }
 
 /**
- * A connection the caller supplied, which names no `seed:` id, resolved: the operator's switch first, then the
- * seed-only fields, then the record and its engine, so a malformed record gets the refusal of the first rule it breaks.
+ * A connection the caller supplied, which names no `seed:` id, resolved: the operator's switch first, then the read
+ * roots, then the record and its engine, then the fields that engine declares with no dialog, so a malformed record
+ * gets the refusal of the first rule it breaks.
  *
- * @throws {SeedConnectionError} From `refuseCustomConnection`, `refuseSeedOnlyFields` or `inlineEngineRecord`.
+ * @throws {SeedConnectionError} From `refuseCustomConnection`, `refuseReadRoots`, `inlineEngineRecord` or
+ * `refuseOperatorOnlyFields`.
  * @throws {UnknownProviderError} From `inlineEngineRecord`.
  * @throws {ProviderUnavailableError} From `inlineEngineRecord`.
  */
 function resolveInlineConnection(connection: DatabaseConnection, session: Principal): ResolvedConnection {
   refuseCustomConnection(session);
-  refuseSeedOnlyFields(connection);
+  refuseReadRoots(connection);
   const engine = inlineEngineRecord(connection);
-  // `managed` is the operator's grant (BigQuery and Firestore read it to use server credentials).
+  refuseOperatorOnlyFields(connection, engine);
+  // `managed` is the operator's grant (an engine that reads it uses server credentials).
   return { connection: { ...connection, managed: false }, engine };
 }
 
@@ -315,14 +334,14 @@ async function resolveSeedConnection(
   // After the access decision, never before it: a `${vault:...}` reference is read here,
   // for this one connection. The list path handed it back unresolved, so listing
   // connections never reads a secret.
-  return { connection: await resolveVaultCredentials(seedConn), engine };
+  return { connection: await resolveVaultCredentials(seedConn, engine.connection.resolvableFields), engine };
 }
 
 /**
  * The connection a request names, resolved under `session`: an inline record of the caller's own, or the operator's
  * `seed:` entry, after the access decision and with its Vault references read, with the server catalog's record of its
- * engine. It is the one resolve of every request that names a connection (docs/providers/CONTRACT.md, clause C-107).
- * What it returns carries the type of an engine the server catalog serves, a legacy engine's or a provider package's,
+ * engine. It is the one resolve of every request that names a connection.
+ * What it returns carries the type of an engine the server catalog serves,
  * since the inline and the seed resolve both read the type through `servedEngineRecord` (src/lib/db/server-catalog.ts)
  * and refuse every other value (FND-1), so a caller reads what the record offers, never who serves it, without a check
  * of its own.

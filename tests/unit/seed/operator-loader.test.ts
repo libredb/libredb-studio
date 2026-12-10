@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import * as fsPromises from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 
@@ -20,6 +21,13 @@ import {
 import { DEFAULT_SEED_CONFIG_PATH } from "@/lib/seed/sources/file";
 import { OperatorSourceError } from "@/lib/seed/sources/types";
 import { quoteTypeId, unknownTypeSentence } from "@/lib/db/type-id";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");
 const LOADED = "Seed config loaded";
@@ -74,19 +82,25 @@ describe("operator-loader with the file source", () => {
   it("resolves the file's entries in the fill and serves them from the cache within SEED_CACHE_TTL_MS", async () => {
     process.env.OPERATOR_LOADER_PASSWORD = "resolved-password";
     process.env.SEED_CONFIG_PATH = writeSeed([pg("first", "${OPERATOR_LOADER_PASSWORD}")]);
+    const readFile = spyOn(fsPromises, "readFile");
+    try {
+      const first = await loadOperatorSources();
+      const second = await loadOperatorSources();
 
-    const first = await loadOperatorSources();
-    const second = await loadOperatorSources();
-
-    expect(second).toBe(first);
-    expect(first.entries.map((entry) => entry.connection.password)).toEqual(["resolved-password"]);
-    expect(callsOf(info, LOADED)).toHaveLength(1);
+      expect(second).toBe(first);
+      expect(first.entries.map((entry) => entry.connection.password)).toEqual(["resolved-password"]);
+      expect(readFile).toHaveBeenCalledTimes(1);
+      expect(callsOf(info, LOADED)).toHaveLength(1);
+    } finally {
+      readFile.mockRestore();
+    }
   });
 
   it("fills again once SEED_CACHE_TTL_MS has passed, and when the clock steps back", async () => {
     process.env.SEED_CONFIG_PATH = writeSeed([pg("first", "plain")]);
     let clock = T0;
     const now = spyOn(Date, "now").mockImplementation(() => clock);
+    const readFile = spyOn(fsPromises, "readFile");
     try {
       const filled = await loadOperatorSources();
       clock = T0 + 59_999;
@@ -99,8 +113,10 @@ describe("operator-loader with the file source", () => {
       // Behind the refill's own time: a clock that stepped back expires the cache.
       clock = T0 + 59_999;
       expect(await loadOperatorSources()).not.toBe(refilled);
-      expect(callsOf(info, LOADED)).toHaveLength(3);
+      expect(readFile).toHaveBeenCalledTimes(3);
+      expect(callsOf(info, LOADED)).toHaveLength(1);
     } finally {
+      readFile.mockRestore();
       now.mockRestore();
     }
   });
@@ -108,35 +124,50 @@ describe("operator-loader with the file source", () => {
   it.each([[""], ["0"]])("fills on every call when SEED_CACHE_TTL_MS is %p", async (ttl) => {
     process.env.SEED_CACHE_TTL_MS = ttl;
     process.env.SEED_CONFIG_PATH = writeSeed([pg("first", "plain")]);
+    const readFile = spyOn(fsPromises, "readFile");
+    try {
+      const first = await loadOperatorSources();
 
-    const first = await loadOperatorSources();
-
-    expect(await loadOperatorSources()).not.toBe(first);
-    expect(callsOf(info, LOADED)).toHaveLength(2);
+      expect(await loadOperatorSources()).not.toBe(first);
+      expect(readFile).toHaveBeenCalledTimes(2);
+      expect(callsOf(info, LOADED)).toHaveLength(1);
+    } finally {
+      readFile.mockRestore();
+    }
   });
 
   it("shares one fill, and one read, between concurrent callers", async () => {
     // A TTL of 0 rules the cache out: the second caller can only get the first one's load through the fill in flight.
     process.env.SEED_CACHE_TTL_MS = "0";
     process.env.SEED_CONFIG_PATH = writeSeed([pg("first", "plain")]);
+    const readFile = spyOn(fsPromises, "readFile");
+    try {
+      const [a, b] = await Promise.all([loadOperatorSources(), loadOperatorSources()]);
 
-    const [a, b] = await Promise.all([loadOperatorSources(), loadOperatorSources()]);
-
-    expect(b).toBe(a);
-    expect(callsOf(info, LOADED)).toHaveLength(1);
+      expect(b).toBe(a);
+      expect(readFile).toHaveBeenCalledTimes(1);
+      expect(callsOf(info, LOADED)).toHaveLength(1);
+    } finally {
+      readFile.mockRestore();
+    }
   });
 
   it("stores nothing from a fill that resetCache() superseded", async () => {
     process.env.SEED_CONFIG_PATH = writeSeed([pg("first", "plain")]);
+    const readFile = spyOn(fsPromises, "readFile");
+    try {
+      const superseded = loadOperatorSources();
+      resetCache();
+      const stale = await superseded;
+      const fresh = await loadOperatorSources();
 
-    const superseded = loadOperatorSources();
-    resetCache();
-    const stale = await superseded;
-    const fresh = await loadOperatorSources();
-
-    expect(fresh).not.toBe(stale);
-    expect(await loadOperatorSources()).toBe(fresh);
-    expect(callsOf(info, LOADED)).toHaveLength(2);
+      expect(fresh).not.toBe(stale);
+      expect(await loadOperatorSources()).toBe(fresh);
+      expect(readFile).toHaveBeenCalledTimes(2);
+      expect(callsOf(info, LOADED)).toHaveLength(1);
+    } finally {
+      readFile.mockRestore();
+    }
   });
 
   it("fills again when the literal mode flips on a warm cache, and serves each fill while it holds", async () => {
@@ -144,20 +175,26 @@ describe("operator-loader with the file source", () => {
     process.env.SEED_CONFIG_PATH = writeSeed([pg("first", "${OPERATOR_LOADER_PASSWORD}")]);
     const shape = (load: Awaited<ReturnType<typeof loadOperatorSources>>) =>
       load.entries.map((entry) => [entry.literal, entry.connection.password]);
+    const readFile = spyOn(fsPromises, "readFile");
+    try {
+      const resolved = await loadOperatorSources();
+      process.env.SEED_LITERAL_VALUES = "true";
+      const literal = await loadOperatorSources();
+      expect(await loadOperatorSources()).toBe(literal);
+      process.env.SEED_LITERAL_VALUES = "false";
+      const again = await loadOperatorSources();
 
-    const resolved = await loadOperatorSources();
-    process.env.SEED_LITERAL_VALUES = "true";
-    const literal = await loadOperatorSources();
-    expect(await loadOperatorSources()).toBe(literal);
-    process.env.SEED_LITERAL_VALUES = "false";
-    const again = await loadOperatorSources();
-
-    expect(shape(resolved)).toEqual([[false, "resolved-password"]]);
-    expect(shape(literal)).toEqual([[true, "${OPERATOR_LOADER_PASSWORD}"]]);
-    expect(again).not.toBe(resolved);
-    expect(shape(again)).toEqual([[false, "resolved-password"]]);
-    expect(await loadOperatorSources()).toBe(again);
-    expect(callsOf(info, LOADED)).toHaveLength(3);
+      expect(shape(resolved)).toEqual([[false, "resolved-password"]]);
+      expect(shape(literal)).toEqual([[true, "${OPERATOR_LOADER_PASSWORD}"]]);
+      expect(again).not.toBe(resolved);
+      expect(shape(again)).toEqual([[false, "resolved-password"]]);
+      expect(await loadOperatorSources()).toBe(again);
+      expect(readFile).toHaveBeenCalledTimes(3);
+      // Each fill read the file in a mode the one before it did not, so each is logged at INFO.
+      expect(callsOf(info, LOADED)).toHaveLength(3);
+    } finally {
+      readFile.mockRestore();
+    }
   });
 
   it("drops an entry whose variable is undefined, records the skip, logs it, and keeps its id declared", async () => {
@@ -187,7 +224,7 @@ describe("operator-loader with the file source", () => {
         error: null,
         connected: [
           { id: "env-var-creds", name: "Env Var Creds", type: "postgres" },
-          { id: "plaintext-creds", name: "Plaintext Creds", type: "mysql" },
+          { id: "plaintext-creds", name: "Plaintext Creds", type: "postgres" },
         ],
         skipped: [skip],
         notes: [],

@@ -1,6 +1,112 @@
 import { describe, expect, test } from "bun:test";
-import { resolveUpdateTarget, selectsPlainColumn } from "@/lib/sql/update-target";
-import { refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
+import { sqlGrammarFor, sqlTextOf } from "@/lib/db/sql-grammar";
+import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
+import { resolveUpdateTarget as resolveWithRow, selectsPlainColumn as plainWithRow } from "@/lib/sql/update-target";
+import { committedPackageEngine } from "../../helpers/committed-package-catalog";
+import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
+import { withHashComment } from "../../helpers/planted-sql-grammar";
+
+/**
+ * The grammar row of a planted package engine whose `#` opens a line comment, whose `--` opens one only before a
+ * separator, whose block comments close the flat way and whose `[...]` quotes a name: the readings the MySQL and MariaDB
+ * measurements below were taken under, stated as a package states them, with no engine of Studio's named.
+ */
+const HASH_COMMENT_ROW = (() => {
+  const row = sqlTextOf(
+    plantedSqlEngine({
+      edit: (engine) => {
+        const sqlText = engine.sqlText as { grammar: Record<string, unknown>; updateTarget: Record<string, unknown> };
+        withHashComment(sqlText.grammar);
+        sqlText.updateTarget.dashCommentNeedsSeparator = true;
+      },
+    }).engine,
+  );
+  if (row === null) throw new Error("the planted engine serves no SQL text");
+  return row;
+})();
+
+/**
+ * The grammar row of a planted package engine whose `#` is code (a name may open with it) and whose `[...]` quotes a
+ * name, the readings Db2's package states; no legacy engine reads both since Db2's move.
+ */
+const HASH_CODE_ROW = (() => {
+  const row = sqlTextOf(
+    plantedSqlEngine({
+      edit: (engine) => {
+        const grammar = (engine.sqlText as { grammar: Record<string, unknown> }).grammar;
+        grammar.hash = "code";
+        grammar.bracket = "quoted-identifier";
+      },
+    }).engine,
+  );
+  if (row === null) throw new Error("the planted engine serves no SQL text");
+  return row;
+})();
+
+/** DuckDB's row as its provider package's catalog entry composes it (packages/provider-duckdb). */
+const DUCKDB_ROW = (() => {
+  const row = sqlTextOf(committedPackageEngine("provider-duckdb", "duckdb").engine);
+  if (row === null) throw new Error("DuckDB's package serves no SQL text");
+  return row;
+})();
+
+/** SQL Server's row as its provider package's catalog entry composes it (packages/provider-mssql). */
+const MSSQL_ROW = (() => {
+  const row = sqlTextOf(committedPackageEngine("provider-mssql", "mssql").engine);
+  if (row === null) throw new Error("SQL Server's package serves no SQL text");
+  return row;
+})();
+
+/** PostgreSQL's row as its provider package's catalog entry composes it (packages/provider-postgres). */
+const POSTGRES_ROW = (() => {
+  const row = sqlTextOf(committedPackageEngine("provider-postgres", "postgres").engine);
+  if (row === null) throw new Error("PostgreSQL's package serves no SQL text");
+  return row;
+})();
+
+/**
+ * A planted engine's SQL text whose grammar reads `#` as code and `[...]` as a subscript: the readings PostgreSQL's
+ * cases here stood for until it moved into its provider package (#3177).
+ */
+const SUBSCRIPTING = (() => {
+  const row = sqlTextOf(
+    plantedSqlEngine({
+      edit: (engine) => {
+        const grammar = (engine.sqlText as { grammar: Record<string, unknown> }).grammar;
+        grammar.hash = "code";
+        grammar.bracket = "subscript";
+      },
+    }).engine,
+  );
+  if (row === null) throw new Error("the planted engine serves no SQL text");
+  return row;
+})();
+
+/**
+ * The grammar row of a planted package engine whose grammar takes a `FIRST` and `SKIP` clause at the head of a select
+ * list, stated as a package states it, with no engine of Studio's named. Composed on first use, so a refusal of the
+ * planted manifest fails the cases that read it alone.
+ */
+let firstSkipRow: SqlGrammarSpec | null = null;
+const FIRST_SKIP_ROW = (): SqlGrammarSpec => {
+  firstSkipRow ??= sqlTextOf(
+    plantedSqlEngine({
+      edit: (engine) => {
+        const sqlText = engine.sqlText as { grammar: Record<string, unknown>; updateTarget: Record<string, unknown> };
+        sqlText.grammar.hash = "code";
+        sqlText.updateTarget.selectListHeads = ["first-skip"];
+      },
+    }).engine,
+  );
+  if (firstSkipRow === null) throw new Error("the planted engine serves no SQL text");
+  return firstSkipRow;
+};
+
+// Each case reads the statement under the no-connection row where it names none, or under a planted row, as a browser
+// caller hands the reader the row its engine's catalog entry composes (`sqlTextOf`).
+const rowOf = (row?: SqlGrammarSpec) => row ?? sqlGrammarFor();
+const resolveUpdateTarget = (sql: string, row?: SqlGrammarSpec) => resolveWithRow(sql, rowOf(row));
+const selectsPlainColumn = (sql: string, column: string, row?: SqlGrammarSpec) => plainWithRow(sql, column, rowOf(row));
 
 // Inline grid editing writes `UPDATE <table> SET ...`, and this decides what `<table>`
 // may be. It used to be the tab's title, which is free text and outlives the query it was
@@ -51,15 +157,15 @@ describe("resolveUpdateTarget", () => {
       // Oracle one at once, without this module deciding to quote anything.
       expect(table(`SELECT * FROM "Orders"`)).toBe(`"Orders"`);
       expect(table(`SELECT * FROM "public"."Orders" WHERE id = 1`)).toBe(`"public"."Orders"`);
-      expect(table("SELECT * FROM `orders` LIMIT 50", "mysql")).toBe("`orders`");
-      expect(table("SELECT TOP 50 * FROM [dbo].[users]", "mssql")).toBe("[dbo].[users]");
+      expect(table("SELECT * FROM `orders` LIMIT 50", HASH_COMMENT_ROW)).toBe("`orders`");
+      expect(table("SELECT TOP 50 * FROM [dbo].[users]", HASH_CODE_ROW)).toBe("[dbo].[users]");
       expect(table(`SELECT * FROM public."Orders"`)).toBe(`public."Orders"`);
     });
 
     test("reads the shapes the app's own table-click generates", () => {
       expect(table("SELECT * FROM users LIMIT 50;")).toBe("users");
-      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY", "oracle")).toBe("users");
-      expect(table("SELECT TOP 50 * FROM users;", "mssql")).toBe("users");
+      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY")).toBe("users");
+      expect(table("SELECT TOP 50 * FROM users;", HASH_CODE_ROW)).toBe("users");
     });
 
     test("is not fooled by a table named after a clause keyword", () => {
@@ -116,12 +222,12 @@ describe("resolveUpdateTarget", () => {
       // PostgreSQL 16 and DuckDB 1.5: each reads the other table and supplied the grid's
       // column, while the reader answered the base table.
       expect(
-        refused("SELECT p.id, ARRAY[(SELECT o.note FROM orders o LIMIT 1)] AS note FROM products p", "postgres"),
+        refused("SELECT p.id, ARRAY[(SELECT o.note FROM orders o LIMIT 1)] AS note FROM products p", SUBSCRIPTING),
       ).toBe(true);
       expect(
-        refused("SELECT p.id, (ARRAY[(SELECT o.note FROM orders o LIMIT 1)])[1] AS note FROM products p", "postgres"),
+        refused("SELECT p.id, (ARRAY[(SELECT o.note FROM orders o LIMIT 1)])[1] AS note FROM products p", SUBSCRIPTING),
       ).toBe(true);
-      expect(refused("SELECT p.id, [(SELECT o.note FROM orders o LIMIT 1)] AS note FROM products p", "duckdb")).toBe(
+      expect(refused("SELECT p.id, [(SELECT o.note FROM orders o LIMIT 1)] AS note FROM products p", DUCKDB_ROW)).toBe(
         true,
       );
       // What follows the word is what tells a query from a column that happens to share
@@ -130,25 +236,45 @@ describe("resolveUpdateTarget", () => {
       // queries that read one table.
       expect(refused("SELECT p.id, (VALUES (1)) AS n FROM products p")).toBe(true);
       expect(refused("SELECT p.id, (WITH x AS (SELECT 1) SELECT 1) AS n FROM products p")).toBe(true);
-      expect(table("SELECT coalesce(values, '') AS c, id FROM users", "postgres")).toBe("users");
-      expect(table("SELECT coalesce(values, '') AS c, id FROM users", "duckdb")).toBe("users");
-      expect(table("SELECT coalesce(with, '') AS c, id FROM users", "sqlite")).toBe("users");
+      expect(table("SELECT coalesce(values, '') AS c, id FROM users", SUBSCRIPTING)).toBe("users");
+      expect(table("SELECT coalesce(values, '') AS c, id FROM users", DUCKDB_ROW)).toBe("users");
+      // A package engine's grammar row reads `with` the same way: a word followed by a comma opens no query.
+      expect(
+        resolveWithRow("SELECT coalesce(with, '') AS c, id FROM users", sqlTextOf(plantedSqlEngine().engine)),
+      ).toEqual({ kind: "table", table: "users" });
       // A word that opens a query on DuckDB is an ordinary column name elsewhere, so it is
       // only asked about there.
-      expect(refused("SELECT p.id, (PIVOT orders ON k USING max(note)) AS n FROM products p", "duckdb")).toBe(true);
-      expect(table("SELECT coalesce(show, '') AS s, id FROM users", "postgres")).toBe("users");
-      expect(table("SELECT CAST(show AS text) AS c, id FROM users", "postgres")).toBe("users");
-      expect(table("SELECT max(unnest) AS s, id FROM users", "postgres")).toBe("users");
+      expect(refused("SELECT p.id, (PIVOT orders ON k USING max(note)) AS n FROM products p", DUCKDB_ROW)).toBe(true);
+      expect(table("SELECT coalesce(show, '') AS s, id FROM users", SUBSCRIPTING)).toBe("users");
+      expect(table("SELECT CAST(show AS text) AS c, id FROM users", SUBSCRIPTING)).toBe("users");
+      expect(table("SELECT max(unnest) AS s, id FROM users", SUBSCRIPTING)).toBe("users");
       // An ordinary array literal is not a query, and still reads.
-      expect(table("SELECT ARRAY[1, 2] AS a, id FROM users", "postgres")).toBe("users");
-      expect(table("SELECT tags[1] AS t, id FROM users", "postgres")).toBe("users");
+      expect(table("SELECT ARRAY[1, 2] AS a, id FROM users", SUBSCRIPTING)).toBe("users");
+      expect(table("SELECT tags[1] AS t, id FROM users", SUBSCRIPTING)).toBe("users");
       // DuckDB's own complete queries, which do not start with SELECT either.
-      expect(refused("SELECT p.id, (PIVOT orders ON k USING max(note)) AS n FROM products p", "duckdb")).toBe(true);
-      expect(refused("SELECT p.id, (UNPIVOT orders ON a, b) AS n FROM products p", "duckdb")).toBe(true);
+      expect(refused("SELECT p.id, (PIVOT orders ON k USING max(note)) AS n FROM products p", DUCKDB_ROW)).toBe(true);
+      expect(refused("SELECT p.id, (UNPIVOT orders ON a, b) AS n FROM products p", DUCKDB_ROW)).toBe(true);
       // What tells those from an expression is the first thing inside the group, so an
       // ordinary parenthesised expression or function call still reads.
       expect(table("SELECT (a + b) AS s, id FROM users")).toBe("users");
       expect(table("SELECT coalesce(a, b) AS s, id FROM users")).toBe("users");
+    });
+
+    // An engine that adds no query opener leaves the list out, which reads as the empty list (#3253): a word that opens
+    // a query on another engine reads as a name there.
+    test("a query opener the engine adds reads as a second query and is refused, and reads as a word where the engine adds none", () => {
+      const opening = sqlTextOf(
+        plantedSqlEngine({
+          edit: (planted) => {
+            (planted.sqlText.updateTarget as { extraQueryOpeners: string[] }).extraQueryOpeners = ["SUMMARIZE"];
+          },
+        }).engine,
+      );
+      const plain = sqlTextOf(plantedSqlEngine().engine);
+      if (opening === null || plain === null) throw new Error("the planted engine serves no SQL text");
+      const statement = "SELECT p.id, (SUMMARIZE orders) AS n FROM products p";
+      expect(resolveWithRow(statement, opening).kind).toBe("refused");
+      expect(resolveWithRow(statement, plain)).toEqual({ kind: "table", table: "products" });
     });
 
     test("refuses a subquery in the SELECT LIST, which supplies a column of its own", () => {
@@ -195,10 +321,10 @@ describe("resolveUpdateTarget", () => {
     });
 
     test("reads the comment forms the named dialect has", () => {
-      // `#` is a comment on MySQL and an operator on PostgreSQL; `//` is a comment on
-      // ClickHouse and CQL and nowhere else. The dialect decides, not this file.
-      expect(table("SELECT * FROM users # JOIN orders\nWHERE id = 1", "mysql")).toBe("users");
-      expect(refused("SELECT * FROM users # JOIN orders\nWHERE id = 1", "postgres")).toBe(true);
+      // `#` is a comment on MySQL (the planted row) and an operator on PostgreSQL (the subscripting row); `//` is a
+      // comment on ClickHouse and CQL and nowhere else. The dialect decides, not this file.
+      expect(table("SELECT * FROM users # JOIN orders\nWHERE id = 1", HASH_COMMENT_ROW)).toBe("users");
+      expect(refused("SELECT * FROM users # JOIN orders\nWHERE id = 1", SUBSCRIPTING)).toBe(true);
     });
 
     test("refuses a statement that ends inside a quote or a comment", () => {
@@ -213,13 +339,12 @@ describe("resolveUpdateTarget", () => {
       // reads BOTH tables - `limit` stands as a bare alias there, which ended the table
       // reference early - and the grid showed a column from each. Neither the comma scan
       // nor the JOIN scan could see it, and an edit to the second table's cell was written
-      // into the first. Oracle has the same clause.
-      expect(refused("SELECT * FROM products limit CROSS APPLY orders o", "mssql")).toBe(true);
-      expect(refused("SELECT * FROM products p CROSS APPLY dbo.tvf(p.id) f", "mssql")).toBe(true);
-      expect(refused("SELECT * FROM products p OUTER APPLY (SELECT TOP 1 note FROM orders) o", "mssql")).toBe(true);
-      expect(refused("SELECT * FROM tprod FOR SYSTEM_TIME AS OF '2099-01-01' CROSS APPLY (SELECT 1) o", "mssql")).toBe(
-        true,
-      );
+      // into the first. Oracle has the same clause. Neither engine is bundled any more, and the refusal reads the word
+      // under every row, so the no-connection row answers it.
+      expect(refused("SELECT * FROM products limit CROSS APPLY orders o")).toBe(true);
+      expect(refused("SELECT * FROM products p CROSS APPLY dbo.tvf(p.id) f")).toBe(true);
+      expect(refused("SELECT * FROM products p OUTER APPLY (SELECT TOP 1 note FROM orders) o")).toBe(true);
+      expect(refused("SELECT * FROM tprod FOR SYSTEM_TIME AS OF '2099-01-01' CROSS APPLY (SELECT 1) o")).toBe(true);
     });
 
     test("refuses a dash run that is only a comment on some engines", () => {
@@ -228,34 +353,44 @@ describe("resolveUpdateTarget", () => {
       // table's row, because `--1` is two minus signs there and the rest of the line is
       // code. The reader read a comment where the engine reads a UNION, and answered the
       // base table - so an edit to a cell `zord` supplied was written into `zprod`.
-      expect(refused("SELECT id, note FROM zprod WHERE qty=5--1 UNION SELECT id, note FROM zord", "mysql")).toBe(true);
       expect(
-        refused("SELECT p.id, p.qty--1 AS q, (SELECT o.note FROM zord o LIMIT 1) AS note FROM zprod p", "mysql"),
+        refused("SELECT id, note FROM zprod WHERE qty=5--1 UNION SELECT id, note FROM zord", HASH_COMMENT_ROW),
+      ).toBe(true);
+      expect(
+        refused(
+          "SELECT p.id, p.qty--1 AS q, (SELECT o.note FROM zord o LIMIT 1) AS note FROM zprod p",
+          HASH_COMMENT_ROW,
+        ),
       ).toBe(true);
       // And the whitespace has to be the ENGINE's, not JavaScript's. `\\s` also matches
       // U+00A0, U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF;
-      // measured on MariaDB 11.8.9 - which arrives through this same `mysql` id - every one
+      // measured on MariaDB 11.8.9 - which reads its text under this same row - every one
       // of those is an identifier character, so the dash run is code there and the statement
       // below reads two tables while a reader trusting `\\s` answers one.
       for (const codePoint of [0x00a0, 0x1680, 0x2000, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff]) {
         const separator = String.fromCodePoint(codePoint);
         expect(
-          refused(`SELECT id, note FROM zprod WHERE qty <> 5--${separator}ZZ UNION SELECT id, note FROM zord`, "mysql"),
+          refused(
+            `SELECT id, note FROM zprod WHERE qty <> 5--${separator}ZZ UNION SELECT id, note FROM zord`,
+            HASH_COMMENT_ROW,
+          ),
         ).toBe(true);
       }
       // A space or a control character is the engine's own set, and each of those is a
       // comment there.
       for (const codePoint of [0x20, 0x09, 0x0b, 0x0c]) {
         const separator = String.fromCodePoint(codePoint);
-        expect(table(`SELECT id FROM products --${separator}not orders\nWHERE id = 1`, "mysql")).toBe("products");
+        expect(table(`SELECT id FROM products --${separator}not orders\nWHERE id = 1`, HASH_COMMENT_ROW)).toBe(
+          "products",
+        );
       }
 
       // With the whitespace it is a comment there too, and on every other engine the space
       // is not required at all - measured on PostgreSQL 16, SQL Server 2022, SQLite 3.51
       // and DuckDB 1.5.5.
-      expect(table("SELECT id FROM products -- not orders\nWHERE id = 1", "mysql")).toBe("products");
-      expect(table("SELECT id FROM products --\tnot orders\nWHERE id = 1", "mysql")).toBe("products");
-      expect(table("SELECT id FROM products WHERE qty = 5--1\n", "postgres")).toBe("products");
+      expect(table("SELECT id FROM products -- not orders\nWHERE id = 1", HASH_COMMENT_ROW)).toBe("products");
+      expect(table("SELECT id FROM products --\tnot orders\nWHERE id = 1", HASH_COMMENT_ROW)).toBe("products");
+      expect(table("SELECT id FROM products WHERE qty = 5--1\n", SUBSCRIPTING)).toBe("products");
     });
 
     test("refuses a comment that ends in a different place on different engines", () => {
@@ -283,7 +418,7 @@ describe("resolveUpdateTarget", () => {
       expect(refused("SELECT * FROM users CROSS JOIN orders")).toBe(true);
       // MySQL's, and MySQL offers row editing: a text search for `JOIN` finds no word
       // boundary inside `STRAIGHT_JOIN` and let a two-table read through as one.
-      expect(refused("SELECT * FROM users STRAIGHT_JOIN orders ON orders.uid = users.id", "mysql")).toBe(true);
+      expect(refused("SELECT * FROM users STRAIGHT_JOIN orders ON orders.uid = users.id", HASH_COMMENT_ROW)).toBe(true);
     });
 
     test("refuses a comma-separated FROM", () => {
@@ -305,9 +440,52 @@ describe("resolveUpdateTarget", () => {
       expect(refused("SELECT id FROM users UNION ALL SELECT id FROM admins")).toBe(true);
       expect(refused("SELECT id FROM users EXCEPT SELECT id FROM admins")).toBe(true);
       expect(refused("SELECT id FROM users INTERSECT SELECT id FROM admins")).toBe(true);
-      expect(refused("SELECT id FROM users MINUS SELECT id FROM admins", "oracle")).toBe(true);
+      // A set operator only an engine's row states (Oracle's MINUS, now its package's) is one where that row states it,
+      // planted here since no bundled engine states one.
+      const minus = plantedSqlEngine({
+        edit: (planted) => {
+          (planted.sqlText.updateTarget as { extraSetOperators: string[] }).extraSetOperators = ["MINUS"];
+        },
+      }).engine;
+      const combined = "This result combines more than one query, so there is no single table to write to";
+      expect(resolveWithRow("SELECT id FROM users MINUS SELECT id FROM admins", sqlTextOf(minus))).toEqual({
+        kind: "refused",
+        reason: combined,
+      });
+      // The control: a row that states no such operator refuses the same text for another reason.
+      expect(resolveUpdateTarget("SELECT id FROM users MINUS SELECT id FROM admins", SUBSCRIPTING)).not.toEqual({
+        kind: "refused",
+        reason: combined,
+      });
       // And only there: `minus` is an ordinary column name on every other engine.
-      expect(table("SELECT minus, id FROM users", "postgres")).toBe("users");
+      expect(table("SELECT minus, id FROM users", SUBSCRIPTING)).toBe("users");
+    });
+
+    test("an engine that states no extra opener and no extra set operator still refuses the shared openers and set operations", () => {
+      // Both lists left out (#3253): the shared openers and set operators are read beside the engine's own words, never
+      // through them.
+      const unstated = sqlTextOf(
+        plantedSqlEngine({
+          edit: (planted) => {
+            const updateTarget = planted.sqlText.updateTarget as Record<string, unknown>;
+            delete updateTarget.extraQueryOpeners;
+            delete updateTarget.extraSetOperators;
+          },
+        }).engine,
+      );
+      if (unstated === null) throw new Error("the planted engine serves no SQL text");
+      for (const opener of ["SELECT o.note FROM orders o", "TABLE onecol", "FROM onecol", "VALUES (1)"]) {
+        expect(resolveWithRow(`SELECT p.id, (${opener}) AS n FROM products p`, unstated).kind).toBe("refused");
+      }
+      expect(resolveWithRow("WITH t AS (SELECT 1) SELECT id FROM t", unstated).kind).toBe("refused");
+      for (const operator of ["UNION", "UNION ALL", "EXCEPT", "INTERSECT"]) {
+        expect(resolveWithRow(`SELECT id FROM users ${operator} SELECT id FROM admins`, unstated)).toEqual({
+          kind: "refused",
+          reason: "This result combines more than one query, so there is no single table to write to",
+        });
+      }
+      // The control: a single-table query still reads its table under the row.
+      expect(resolveWithRow("SELECT id, name FROM users", unstated)).toEqual({ kind: "table", table: "users" });
     });
 
     test("refuses a word standing where the table stands", () => {
@@ -353,21 +531,21 @@ describe("resolveUpdateTarget", () => {
       // Measured on MySQL 8.4.11 and MariaDB 13.0.2: each of these is a TWO-table read on
       // the engine that owns the form and an ordinary comment everywhere else, so a reader
       // that skips them is reading a different statement than the one that will run.
-      expect(refused("SELECT count(*) FROM products /*! , orders */", "mysql")).toBe(true);
-      expect(refused("SELECT count(*) FROM products /*!80000 , orders */", "mysql")).toBe(true);
-      expect(refused("SELECT count(*) FROM products /*! STRAIGHT_JOIN orders ON 1=1 */", "mysql")).toBe(true);
-      // MariaDB's own second spelling. It reaches this code through the `mysql` type id,
-      // which is the documented way to connect to a MariaDB server, and `mariadb-dump`
+      expect(refused("SELECT count(*) FROM products /*! , orders */", HASH_COMMENT_ROW)).toBe(true);
+      expect(refused("SELECT count(*) FROM products /*!80000 , orders */", HASH_COMMENT_ROW)).toBe(true);
+      expect(refused("SELECT count(*) FROM products /*! STRAIGHT_JOIN orders ON 1=1 */", HASH_COMMENT_ROW)).toBe(true);
+      // MariaDB's own second spelling. It reaches this code through MySQL's engine, which
+      // is the documented way to connect to a MariaDB server, and `mariadb-dump`
       // writes it - so a pasted dump carries it without anyone choosing to.
-      expect(refused("SELECT count(*) FROM products /*M! , orders */", "mysql")).toBe(true);
-      expect(refused("SELECT count(*) FROM products /*M!100000 , orders */", "mysql")).toBe(true);
-      expect(refused("SELECT count(*) FROM products /*M! STRAIGHT_JOIN orders ON 1=1 */", "mysql")).toBe(true);
+      expect(refused("SELECT count(*) FROM products /*M! , orders */", HASH_COMMENT_ROW)).toBe(true);
+      expect(refused("SELECT count(*) FROM products /*M!100000 , orders */", HASH_COMMENT_ROW)).toBe(true);
+      expect(refused("SELECT count(*) FROM products /*M! STRAIGHT_JOIN orders ON 1=1 */", HASH_COMMENT_ROW)).toBe(true);
       // Lowercase `/*m!` is a plain comment on both engines, and an ordinary block comment
       // is a comment everywhere.
-      expect(table("SELECT count(*) FROM products /*m! , orders */", "mysql")).toBe("products");
-      expect(table("SELECT count(*) FROM products /* , orders */", "mysql")).toBe("products");
+      expect(table("SELECT count(*) FROM products /*m! , orders */", HASH_COMMENT_ROW)).toBe("products");
+      expect(table("SELECT count(*) FROM products /* , orders */", HASH_COMMENT_ROW)).toBe("products");
       // The text only counts as code where it IS code: inside a literal it is a value.
-      expect(table("SELECT * FROM products WHERE note = '/*! , orders */'", "mysql")).toBe("products");
+      expect(table("SELECT * FROM products WHERE note = '/*! , orders */'", HASH_COMMENT_ROW)).toBe("products");
     });
 
     test("says which of the two it could not read", () => {
@@ -397,13 +575,12 @@ describe("resolveUpdateTarget", () => {
       // LIMIT clause never is. `(` is excluded with the comma, because a derived column
       // list (`FROM products limit (a, b), orders`) holds its own commas below the top
       // level and would put the one that matters out of the scan.
-      expect(table("SELECT * FROM users LIMIT 0, 50", "mysql")).toBe("users");
-      expect(table("SELECT * FROM users limit 0, 50", "sqlite")).toBe("users");
+      expect(table("SELECT * FROM users LIMIT 0, 50", HASH_COMMENT_ROW)).toBe("users");
       expect(refused("SELECT * FROM products limit, orders")).toBe(true);
       expect(refused("SELECT * FROM products AS limit, orders")).toBe(true);
       expect(refused("SELECT * FROM products limit (a, b), orders")).toBe(true);
       // The paginated forms the app itself generates carry no comma and still read.
-      expect(table("SELECT * FROM users LIMIT 500 OFFSET 500", "mysql")).toBe("users");
+      expect(table("SELECT * FROM users LIMIT 500 OFFSET 500", HASH_COMMENT_ROW)).toBe("users");
     });
 
     test("still reads a single table when a later clause carries commas", () => {
@@ -418,7 +595,7 @@ describe("resolveUpdateTarget", () => {
       // And the paginated shapes the app itself generates still read, since none of them
       // carries a comma at all.
       expect(table("SELECT * FROM users LIMIT 10 OFFSET 20")).toBe("users");
-      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY", "oracle")).toBe("users");
+      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY", DUCKDB_ROW)).toBe("users");
       expect(table("SELECT * FROM users FOR UPDATE")).toBe("users");
     });
   });
@@ -503,7 +680,7 @@ describe("resolveUpdateTarget", () => {
       // sees. (MySQL's `LIMIT 10, 20` used to stand here; it now resolves, because what
       // follows `LIMIT` tells its comma apart from a table list - see the LIMIT test.)
       const two = reason("SELECT * FROM users, orders");
-      const forUpdate = reason("SELECT * FROM t FOR UPDATE OF a, b", "postgres");
+      const forUpdate = reason("SELECT * FROM t FOR UPDATE OF a, b", SUBSCRIPTING);
       expect(two).toContain("could separate two tables");
       expect(forUpdate).toBe(two);
     });
@@ -524,7 +701,7 @@ describe("resolveUpdateTarget", () => {
     });
 
     test("does not call a closed comment unclosed", () => {
-      expect(reason("SELECT * FROM users /*! , orders */", "mysql")).toContain("run as code");
+      expect(reason("SELECT * FROM users /*! , orders */", HASH_COMMENT_ROW)).toContain("run as code");
       // And the one it really cannot find the end of says only that: a `'a\\'` literal is
       // closed on PostgreSQL and open on MySQL, so "unclosed" would be taking a side.
       expect(reason("SELECT * FROM users /* unclosed")).toContain("cannot find where");
@@ -540,8 +717,8 @@ describe("resolveUpdateTarget", () => {
       // `9lives` is a legal unquoted table on MySQL and `#tmp` a real local temp table on
       // SQL Server. Neither is one this editor will write unquoted, which is a fact about
       // the editor - saying the query names no table would be a claim about the query.
-      expect(reason("SELECT * FROM 9lives", "mysql")).toContain("not a name this editor can write");
-      expect(reason("SELECT * FROM #tmp", "mssql")).toContain("not a name this editor can write");
+      expect(reason("SELECT * FROM 9lives", HASH_COMMENT_ROW)).toContain("not a name this editor can write");
+      expect(reason("SELECT * FROM #tmp", HASH_CODE_ROW)).toContain("not a name this editor can write");
     });
 
     test("does not tell an empty tab it is not a SELECT", () => {
@@ -635,6 +812,120 @@ describe("selectsPlainColumn", () => {
     expect(selectsPlainColumn("SELECT DISTINCT ON (sku) product_id, sku FROM products", "product_id")).toBe(true);
   });
 
+  // SQL Server takes `TOP <n>` or `TOP (<expression>)`, each with an optional `PERCENT`, then an optional
+  // `WITH TIES`, after `SELECT [ALL | DISTINCT]`, and Generate Query writes `SELECT TOP 100` for it (#2265). The
+  // clause says how many rows come back, not where a field comes from, so the reader steps past it where the
+  // engine's grammar states it (`updateTarget.selectListHeads`). Cases after #2295, by its author.
+  test("a TOP clause the engine's grammar states is not part of the list", () => {
+    const plain = (sql: string, column = "id") => selectsPlainColumn(sql, column, MSSQL_ROW);
+    expect(plain("SELECT TOP 50 * FROM dbo.users;")).toBe(true);
+    expect(plain("SELECT TOP 100\n  id,\n  name\nFROM dbo.users\nWHERE 1=1;")).toBe(true);
+    expect(plain("SELECT TOP 100 [id], [name] FROM [dbo].[users]")).toBe(true);
+    expect(plain("SELECT TOP (50) * FROM dbo.users")).toBe(true);
+    expect(plain("SELECT TOP (@limit) id, name FROM dbo.users")).toBe(true);
+    expect(plain("SELECT TOP (SELECT COUNT(*) FROM dbo.orders) id FROM dbo.users")).toBe(true);
+    expect(plain("SELECT top 5 id FROM dbo.users")).toBe(true);
+    expect(plain("SELECT DISTINCT TOP 50 id, name FROM dbo.users")).toBe(true);
+    expect(plain("SELECT ALL TOP 50 id FROM dbo.users")).toBe(true);
+    expect(plain("SELECT TOP 10 PERCENT id FROM dbo.users")).toBe(true);
+    expect(plain("SELECT TOP 10.5 PERCENT id FROM dbo.users")).toBe(true);
+    expect(plain("SELECT TOP (10) PERCENT WITH TIES id FROM dbo.users ORDER BY id")).toBe(true);
+    expect(plain("SELECT TOP 5 WITH TIES id FROM dbo.users ORDER BY id")).toBe(true);
+    // A list with no TOP at its head is read as under any other row.
+    expect(plain("SELECT id, name FROM dbo.users")).toBe(true);
+    expect(plain("SELECT * FROM dbo.users")).toBe(true);
+    expect(plain("SELECT DISTINCT id FROM dbo.users")).toBe(true);
+    expect(plain("SELECT sku AS id FROM dbo.users")).toBe(false);
+  });
+
+  test("past a TOP clause, the list is read by the same rules", () => {
+    const plain = (sql: string, column = "id") => selectsPlainColumn(sql, column, MSSQL_ROW);
+    expect(plain("SELECT TOP 50 sku AS id FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP 50 sku id FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP (5) ROW_NUMBER() OVER (ORDER BY name) AS id, name FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP 5 name FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP 5 u.*, 1 AS id FROM dbo.users u")).toBe(false);
+  });
+
+  test("a TOP clause read in no form the grammar states refuses rather than guesses where the list starts", () => {
+    const plain = (sql: string) => selectsPlainColumn(sql, "id", MSSQL_ROW);
+    // A variable count takes the parentheses; a bare one is a syntax error, and so is a sign or a name.
+    expect(plain("SELECT TOP @n id FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP -5 id FROM dbo.users")).toBe(false);
+    // Read one piece too far, each of these would leave a list whose last item is the plain id.
+    expect(plain("SELECT TOP @n, id FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP -5, id FROM dbo.users")).toBe(false);
+    // A parenthesis closed by a stray `]` is no parenthesised count.
+    expect(plain("SELECT TOP (5] id FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP id FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP FROM dbo.users")).toBe(false);
+    // A count run straight into a name is no count this reader can tell the end of.
+    expect(plain("SELECT TOP 1e2 id FROM dbo.users")).toBe(false);
+    expect(plain("SELECT TOP 5id FROM dbo.users")).toBe(false);
+    // `WITH` not followed by `TIES` is not the clause's tail.
+    expect(plain("SELECT TOP 5 WITH id FROM dbo.users")).toBe(false);
+  });
+
+  test("an engine whose grammar states no TOP clause reads TOP as an item of the list", () => {
+    // PostgreSQL reserves no TOP: `top(x) id` is a function's value under the alias id, and stepping past it as a
+    // row count would vouch for a column the grid never shows. So is the no-connection row's reading.
+    for (const row of [POSTGRES_ROW, undefined]) {
+      expect(selectsPlainColumn("SELECT top(x) id FROM users", "id", row)).toBe(false);
+      expect(selectsPlainColumn("SELECT top (x) id FROM users", "id", row)).toBe(false);
+      expect(selectsPlainColumn("SELECT TOP 50 * FROM users", "id", row)).toBe(false);
+      // And a column named top is a column.
+      expect(selectsPlainColumn("SELECT top FROM boxes", "top", row)).toBe(true);
+      expect(selectsPlainColumn("SELECT top, id FROM boxes", "id", row)).toBe(true);
+    }
+  });
+
+  // A grammar that takes `[FIRST <n>] [SKIP <n>]` before `[ALL | DISTINCT]`, each count an unsigned integer, a
+  // `?` or one parenthesised run, says how many rows come back there, so the reader steps past it where the engine's
+  // grammar states it (`first-skip`, #3185).
+  test("a FIRST and SKIP head is stepped past where the grammar states it", () => {
+    const plain = (sql: string, column: string) => selectsPlainColumn(sql, column, FIRST_SKIP_ROW());
+    expect(plain("SELECT FIRST 10 EMP_NO, FIRST_NAME FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    expect(plain("SELECT FIRST 10 EMP_NO, FIRST_NAME FROM EMPLOYEE", "FIRST_NAME")).toBe(true);
+    expect(plain("SELECT FIRST 10 * FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    expect(plain("SELECT SKIP 2 * FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    expect(plain("SELECT FIRST 10 SKIP 20 EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    expect(plain("SELECT first ? skip ? EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    expect(plain("SELECT FIRST (5 + 5) SKIP (2) EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    // The clause comes before ALL or DISTINCT, where the dialect writes it.
+    expect(plain("SELECT FIRST 10 DISTINCT EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    expect(plain("SELECT FIRST 10 SKIP 2 ALL EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    expect(plain("SELECT FIRST 10 DISTINCT * FROM EMPLOYEE", "EMP_NO")).toBe(true);
+    // After them it is not the clause, so the list is read with it in it.
+    expect(plain("SELECT DISTINCT FIRST 10 EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(false);
+    // Past the clause, the list is read by the same rules.
+    expect(plain("SELECT FIRST 10 SALARY AS EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(false);
+    // SKIP before FIRST is not the clause's order, so the list is read with them in it.
+    expect(plain("SELECT SKIP 2 FIRST 10 EMP_NO FROM EMPLOYEE", "EMP_NO")).toBe(false);
+    // The table is read as before.
+    expect(table("SELECT FIRST 10 * FROM EMPLOYEE", FIRST_SKIP_ROW())).toBe("EMPLOYEE");
+    expect(table("SELECT SKIP 2 * FROM EMPLOYEE", FIRST_SKIP_ROW())).toBe("EMPLOYEE");
+  });
+
+  test("a column named first is no head", () => {
+    const plain = (sql: string, column: string) => selectsPlainColumn(sql, column, FIRST_SKIP_ROW());
+    // Neither word is reserved there, so a FIRST or SKIP followed by no count is a name of the list.
+    expect(plain("SELECT first, x FROM t", "first")).toBe(true);
+    expect(plain("SELECT first, x FROM t", "x")).toBe(true);
+    expect(plain("SELECT skip FROM t", "skip")).toBe(true);
+    expect(plain("SELECT FIRST_NAME FROM t", "FIRST_NAME")).toBe(true);
+    expect(plain("SELECT DISTINCT first FROM t", "first")).toBe(true);
+    expect(plain("SELECT FIRST 10 DISTINCT first FROM t", "first")).toBe(true);
+    expect(plain("SELECT first AS x FROM t", "x")).toBe(false);
+    // A count run straight into a name is no count, so the words stay items of the list.
+    expect(plain("SELECT FIRST 5x FROM t", "x")).toBe(false);
+    // A grammar that states no such head reads both words as items of the list.
+    for (const row of [POSTGRES_ROW, undefined]) {
+      expect(selectsPlainColumn("SELECT FIRST 10 * FROM EMPLOYEE", "EMP_NO", row)).toBe(false);
+      expect(selectsPlainColumn("SELECT SKIP 2 EMP_NO FROM EMPLOYEE", "EMP_NO", row)).toBe(false);
+      expect(selectsPlainColumn("SELECT first, x FROM t", "x", row)).toBe(true);
+    }
+  });
+
   test("a reference can carry its schema as well as its table", () => {
     expect(selectsPlainColumn("SELECT public.products.product_id FROM public.products", "product_id")).toBe(true);
     expect(selectsPlainColumn("SELECT p.product_id product_id FROM products p", "product_id")).toBe(true);
@@ -650,26 +941,16 @@ describe("selectsPlainColumn", () => {
   });
 });
 
-// A host calling from plain JavaScript can pass a type that is not a primitive string but converts to a type id.
-// Such a value is not text, so the grammar refuses it as malformed (FND-1) before any engine's rule or the
-// compatibility default reads the statement.
-describe("a type that is not a primitive string", () => {
-  test.each<[string, string]>([
-    ["mysql", "SELECT id FROM products --x"],
-    ["mysql", "SELECT a FROM t --c\n, u"],
-    ["oracle", "SELECT id FROM products MINUS SELECT id FROM orders"],
-    ["duckdb", "SELECT id, (PIVOT orders ON k USING max(note)) FROM products"],
-  ])("new String(%s) is refused as not text before %j is read", (id, sql) => {
-    const boxed = new String(id) as unknown as Parameters<typeof resolveUpdateTarget>[1];
-    const refusal = refusalThrownBy(() => resolveUpdateTarget(sql, boxed));
-    expect(refusal).toEqual(refusalOf(boxed));
-    expect(refusal).toMatchObject({ reason: "malformed" });
-  });
-
-  test("selectsPlainColumn refuses a boxed mysql as not text", () => {
-    const boxed = new String("mysql") as unknown as Parameters<typeof selectsPlainColumn>[2];
-    const refusal = refusalThrownBy(() => selectsPlainColumn("SELECT a FROM t --c\n, u", "a", boxed));
-    expect(refusal).toEqual(refusalOf(boxed));
-    expect(refusal).toMatchObject({ reason: "malformed" });
+describe("with no grammar", () => {
+  test("with no grammar there is no update target, and no column is vouched for", () => {
+    const sentence =
+      "Studio reads this engine's statements with no grammar, so it cannot tell which table this result was read from";
+    for (const sql of ["SELECT * FROM users", "SELECT id FROM users", ""]) {
+      expect([sql, resolveWithRow(sql, null)]).toEqual([sql, { kind: "refused", reason: sentence }]);
+      expect([sql, plainWithRow(sql, "id", null)]).toEqual([sql, false]);
+    }
+    // The same statement, read under a grammar, names its table and vouches for its column.
+    expect(resolveWithRow("SELECT * FROM users", sqlGrammarFor())).toEqual({ kind: "table", table: "users" });
+    expect(plainWithRow("SELECT id FROM users", "id", sqlGrammarFor())).toBe(true);
   });
 });

@@ -69,9 +69,9 @@ securityContext:
 ```
 
 **readOnlyRootFilesystem + writable volumes**: Next.js writes to `.next/cache` at runtime, and the app writes generated first-run credentials and the sample database into its data directory. Three writable mounts solve this without relaxing security:
-- `/app/.next/cache` — emptyDir; Next.js ISR/build cache (ephemeral, per-pod)
-- `/tmp` — emptyDir; temporary files
-- `/app/data` — data directory (`auth-bootstrap.json`, sample database): emptyDir by default, the PVC when persistence is enabled
+- `/app/.next/cache` - emptyDir; Next.js ISR/build cache (ephemeral, per-pod)
+- `/tmp` - emptyDir; temporary files
+- `/app/data` - data directory (`auth-bootstrap.json`, sample database): emptyDir by default, the PVC when persistence is enabled
 
 **No API token in the pod by default**: `serviceAccount.automountServiceAccountToken` defaults to `false` and is written on the pod spec as well as on the ServiceAccount the chart creates.
 The pod field wins over the account's, so `serviceAccount.create=false` with the namespace's `default` account mounts no token either; only an explicit `true` mounts one.
@@ -127,7 +127,7 @@ Under `governance.enabled` the chart moves the shipped readiness path to `/api/r
 ```
 
 - **local** (default): Browser localStorage only. No server-side persistence.
-- **sqlite**: Auto-creates PVC. Single-writer — do not use with multiple replicas.
+- **sqlite**: Auto-creates PVC. Single-writer - do not use with multiple replicas.
 - **postgres**: Two options:
   - `postgresql.enabled=true` → Deploys Bitnami subchart, auto-wires `STORAGE_POSTGRES_URL`
   - `secrets.storagePostgresUrl` → External PostgreSQL connection
@@ -182,40 +182,40 @@ Subchart secret name follows Bitnami convention: `<release-name>-postgresql` (no
 
 ### 6. ConfigMap / Environment Variables
 
-Most non-sensitive configuration flows through a ConfigMap (the seed-connection vars are the exception — see the note below the table):
+Most non-sensitive configuration flows through a ConfigMap (the seed-connection vars are the exception - see the note below the table):
 
 | Variable | Source | Conditional |
 |----------|--------|-------------|
 | `NODE_ENV` | Fixed `production` | Always |
 | `PORT` | `service.targetPort` | Always |
-| `HOSTNAME` | `config.bindAddress` — empty by default, which is the "let the image resolve it" sentinel; `extraEnv` overrides it | Always |
+| `HOSTNAME` | `config.bindAddress` - empty by default, which is the "let the image resolve it" sentinel; `extraEnv` overrides it | Always |
 | `NEXT_TELEMETRY_DISABLED` | Fixed `1` | Always |
 | `NODE_OPTIONS` | Fixed `--max-old-space-size=384` | Always |
 | `NEXT_PUBLIC_AUTH_PROVIDER` | `authProvider` | Always |
 | `LOG_LEVEL` | `config.logLevel` | Always |
-| `AUTH_BOOTSTRAP` | `config.authBootstrap` | When non-empty (chart default: `""` — omitted) |
+| `AUTH_BOOTSTRAP` | `config.authBootstrap` | When non-empty (chart default: `""` - omitted) |
 | `STORAGE_PROVIDER` | Auto-wired (see above) | Always |
 | `STORAGE_SQLITE_PATH` | `config.storageSqlitePath` | When sqlite |
 | `PASSKEY_ORIGIN` | `config.passkeyOrigin` | When non-empty (chart default: `""`, omitted) |
-| `SEED_CONFIG_PATH` / `SEED_CACHE_TTL_MS` | `seedConnections.*` — set **directly on the Deployment** (not via the ConfigMap) | When `seedConnections.enabled` |
+| `SEED_CONFIG_PATH` / `SEED_CACHE_TTL_MS` | `seedConnections.*` - set **directly on the Deployment** (not via the ConfigMap) | When `seedConnections.enabled` |
 | `LLM_PROVIDER/MODEL/API_URL` | `config.llm*` | When set |
 | `OIDC_*` | `config.oidc*` | When `authProvider=oidc`; `OIDC_USER_ROLES`, `OIDC_PROMPT`, `OIDC_AUTO_REDIRECT` and `OIDC_LOGOUT_HINT` only when set |
 | `AUTH_SESSION_TTL_SECONDS` | `config.sessionTtlSeconds` | When set |
 | `STORAGE_POSTGRES_SCHEMA` | `config.storagePostgresSchema` | When non-empty |
 | `GOVERNANCE_*` | `governance.*` (section 11) | When `governance.enabled` |
 
-"Fixed" above describes what the ConfigMap writes, not what the container ends up with: the ConfigMap arrives through `envFrom`, `extraEnv` renders into the container's `env:` list, and an explicit `env` entry always wins over an `envFrom` key of the same name. Any row above can therefore be overridden through `extraEnv`, though only some are safe to: `PORT` is rendered from `service.targetPort` and also drives the container's named `http` port and all three probes, so overriding it through `extraEnv` alone moves the app off the port the probes still target and the pod never becomes Ready. `HOSTNAME` is the one row whose ConfigMap value is deliberately **empty**. Empty is a sentinel, not an omission: it means "nobody chose", and the container's entrypoint then resolves its own bind address, preferring `::` — which it proves is dual-stack by connecting an IPv4 client to a throwaway `::` listener, rather than inferring it from a sysctl. It falls back to `0.0.0.0` when the namespace has no IPv6, or when `::` really is IPv6-only while a non-loopback IPv4 address exists. The key is written rather than omitted so that a pod name injected as `HOSTNAME` by the runtime can never reach the server; `config.bindAddress` overrules the resolver:
+"Fixed" above describes what the ConfigMap writes, not what the container ends up with: the ConfigMap arrives through `envFrom`, `extraEnv` renders into the container's `env:` list, and an explicit `env` entry always wins over an `envFrom` key of the same name. Any row above can therefore be overridden through `extraEnv`, though only some are safe to: `PORT` is rendered from `service.targetPort` and also drives the container's named `http` port and all three probes, so overriding it through `extraEnv` alone moves the app off the port the probes still target and the pod never becomes Ready. `HOSTNAME` is the one row whose ConfigMap value is deliberately **empty**. Empty is a sentinel, not an omission: it means "nobody chose", and the container's entrypoint then resolves its own bind address, preferring `::` - which it proves is dual-stack by connecting an IPv4 client to a throwaway `::` listener, rather than inferring it from a sysctl. It falls back to `0.0.0.0` when the namespace has no IPv6, or when `::` really is IPv6-only while a non-loopback IPv4 address exists. The key is written rather than omitted so that a pod name injected as `HOSTNAME` by the runtime can never reach the server; `config.bindAddress` overrules the resolver:
 
 ```yaml
 config:
   bindAddress: "0.0.0.0"   # or "::" to force dual-stack; "" (default) resolves it
 ```
 
-> **Dual-stack is one setting now, not two.** `service.ipFamilyPolicy` (`PreferDualStack` / `RequireDualStack`) and `service.ipFamilies` give the Service an IPv6 address, and that is all an operator has to set — the pod listens on both families by default. What an operator must *not* do is the inverse pairing: `config.bindAddress` (or an `extraEnv` `HOSTNAME`) pinned to an IPv4 literal alongside a dual-stack Service. Kubernetes never inspects what the container bound, so such a Service populates an IPv6 EndpointSlice from the pod's IPv6 address and kube-proxy routes IPv6 traffic to a socket that is not there — the client gets `connection refused`. It never self-heals and it is invisible to the probes, because the kubelet probes the pod's *primary* IP (IPv4 on a typical IPv4-primary cluster), so the pod reports Ready while its IPv6 path is dead. `NOTES.txt` warns on exactly that combination at install time. Values reference: the chart [`README.md`](../charts/libredb-studio/README.md#ipv6-and-dual-stack).
+> **Dual-stack is one setting now, not two.** `service.ipFamilyPolicy` (`PreferDualStack` / `RequireDualStack`) and `service.ipFamilies` give the Service an IPv6 address, and that is all an operator has to set - the pod listens on both families by default. What an operator must *not* do is the inverse pairing: `config.bindAddress` (or an `extraEnv` `HOSTNAME`) pinned to an IPv4 literal alongside a dual-stack Service. Kubernetes never inspects what the container bound, so such a Service populates an IPv6 EndpointSlice from the pod's IPv6 address and kube-proxy routes IPv6 traffic to a socket that is not there - the client gets `connection refused`. It never self-heals and it is invisible to the probes, because the kubelet probes the pod's *primary* IP (IPv4 on a typical IPv4-primary cluster), so the pod reports Ready while its IPv6 path is dead. `NOTES.txt` warns on exactly that combination at install time. Values reference: the chart [`README.md`](../charts/libredb-studio/README.md#ipv6-and-dual-stack).
 
-**The chart follows the application's zero-config default** (`config.authBootstrap: ""` omits `AUTH_BOOTSTRAP`, so missing `JWT_SECRET`/`ADMIN_PASSWORD` are generated at first boot): a default-values install is fully working, which certified catalogs such as the Rancher partner-charts repository require. The architectural consequence for this document is that the deployment may only reference Secret keys that actually exist — the env entries for `JWT_SECRET`, `ADMIN_PASSWORD`, `USER_EMAIL`, `USER_PASSWORD` render only when their value is set or an `existingSecret` is used, and a mandatory `secretKeyRef` is reserved for the combinations where a missing key really is an error (strict mode with `authProvider=local`, and `secrets.oidcExistingSecret`, whose `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` references are mandatory on purpose, so a missing Secret stops the pod instead of starting Studio without its client credentials).
+**The chart follows the application's zero-config default** (`config.authBootstrap: ""` omits `AUTH_BOOTSTRAP`, so missing `JWT_SECRET`/`ADMIN_PASSWORD` are generated at first boot): a default-values install is fully working, which certified catalogs such as the Rancher partner-charts repository require. The architectural consequence for this document is that the deployment may only reference Secret keys that actually exist - the env entries for `JWT_SECRET`, `ADMIN_PASSWORD`, `USER_EMAIL`, `USER_PASSWORD` render only when their value is set or an `existingSecret` is used, and a mandatory `secretKeyRef` is reserved for the combinations where a missing key really is an error (strict mode with `authProvider=local`, and `secrets.oidcExistingSecret`, whose `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` references are mandatory on purpose, so a missing Secret stops the pod instead of starting Studio without its client credentials).
 
-The behaviour itself — what gets generated, how to retrieve the credentials, what strict mode requires per auth provider, and the single-replica constraint — is documented once, in the chart's [`README.md`](../charts/libredb-studio/README.md#auth-bootstrap-zero-config-vs-strict). Treat that section as canonical and do not restate it here.
+The behaviour itself - what gets generated, how to retrieve the credentials, what strict mode requires per auth provider, and the single-replica constraint - is documented once, in the chart's [`README.md`](../charts/libredb-studio/README.md#auth-bootstrap-zero-config-vs-strict). Treat that section as canonical and do not restate it here.
 
 > For the complete, authoritative list of configurable values and defaults, see the chart's own [`README.md`](../charts/libredb-studio/README.md#configuration-reference). This document covers architecture and rationale; the chart README is the values reference.
 
@@ -242,7 +242,7 @@ More than one replica shares the claim, which needs ReadWriteMany, and keeps the
 
 When `seedConnections.enabled=true`, the chart provisions a set of pre-defined database connections at startup:
 
-- You **must** supply the definitions via **either** inline `seedConnections.config` (rendered into `seed-configmap.yaml`) **or** an `existingConfigMap`. Enabling the feature with neither **fails the render** with an explicit message (a template guard in `deployment.yaml`) — previously the Deployment shipped mounting a ConfigMap that was never rendered, and the pods failed at startup instead.
+- You **must** supply the definitions via **either** inline `seedConnections.config` (rendered into `seed-configmap.yaml`) **or** an `existingConfigMap`. Enabling the feature with neither **fails the render** with an explicit message (a template guard in `deployment.yaml`) - previously the Deployment shipped mounting a ConfigMap that was never rendered, and the pods failed at startup instead.
 - The deployment mounts the ConfigMap at `/app/config/<key>`, where `<key>` is `seedConnections.configMapKey` (default `seed-connections.yaml`), and sets `SEED_CONFIG_PATH` to that path (plus `SEED_CACHE_TTL_MS` from `seedConnections.cacheTTL`). These two env vars are set on the Deployment directly, not through the app ConfigMap.
 - Credentials referenced by the seed config resolve from environment/secret at runtime, so secrets stay out of the ConfigMap.
 
@@ -250,9 +250,9 @@ When `seedConnections.enabled=true`, the chart provisions a set of pre-defined d
 
 The agent has no on-switch: the app derives whether it can run from a configured model plus a writable ledger (`docs/AGENT.md`), so the chart's job is to write **less**, not more.
 
-- `agent.enabled` unset — the default — writes no `LIBREDB_AGENT_ENABLED` at all, leaving the derivation intact; `false` writes the off-switch (quoted, because `EnvVar.value` is a string); `true` is accepted and explicit.
+- `agent.enabled` unset - the default - writes no `LIBREDB_AGENT_ENABLED` at all, leaving the derivation intact; `false` writes the off-switch (quoted, because `EnvVar.value` is a string); `true` is accepted and explicit.
 - The chart **does** write one `WORKFLOW_*` variable: `WORKFLOW_LOCAL_DATA_DIR=/app/data/workflow`, inside the volume mounted on `/app/data` in every render. The reason is release topology, not preference. `image.tag` defaults to `.Chart.AppVersion`, which now names an image whose Dockerfile carries the same default, but that default landed in the Dockerfile only after the `0.11.0` tag, so an install pinned to an older `image.tag` still resolves an unset variable to `.workflow-data` under `WORKDIR /app`, where `readOnlyRootFilesystem: true` makes it unwritable and `resolveAgentLedgerDirectory`'s probe answers `LEDGER_UNAVAILABLE`. The chart therefore keeps writing the path itself. Both copies name the same path and `tests/unit/helm-chart-agent.test.ts` asserts they stay equal, so the duplication cannot drift; it is written before `extraEnv`, so an operator can still move the ledger.
-- A release where an agent could run **and** more than one replica is asked for **fails the render** (a template guard in `deployment.yaml`, same shape as the seed guard above). The zero-config ledger takes file locks and each pod mounts its own `/app/data`, so a run started on one pod is invisible to the next request; the only backend that lifts the constraint (`@workflow/world-postgres`) is not loadable in the published image (`B16` in the backlog), which the message says rather than selling an opt-in that does not exist yet. "Could run" is read conservatively from these values: an inline `secrets.llmApiKey`, `config.llmProvider` set to one of the key-optional providers (`ollama`, `custom` — the app's `validateConfig` demands a key only for `gemini` and `openai`), or an explicit `agent.enabled=true`. So an existing multi-replica install that configures no AI keeps rendering. The guard's blind spots are `secrets.existingSecret`, `extraEnvFrom` **and** `extraEnv`, none of which a template can read a model out of; all three are listed in the chart README and in the helper's own comment.
+- A release where an agent could run **and** more than one replica is asked for **fails the render** (a template guard in `deployment.yaml`, same shape as the seed guard above). The zero-config ledger takes file locks and each pod mounts its own `/app/data`, so a run started on one pod is invisible to the next request; the only backend that lifts the constraint (`@workflow/world-postgres`) is not loadable in the published image, which the message says rather than selling an opt-in that does not exist yet. "Could run" is read conservatively from these values: an inline `secrets.llmApiKey`, `config.llmProvider` set to one of the key-optional providers (`ollama`, `custom` - the app's `validateConfig` demands a key only for `gemini` and `openai`), or an explicit `agent.enabled=true`. So an existing multi-replica install that configures no AI keeps rendering. The guard's blind spots are `secrets.existingSecret`, `extraEnvFrom` **and** `extraEnv`, none of which a template can read a model out of; all three are listed in the chart README and in the helper's own comment.
 - Run history lives in that ledger, so `persistence.enabled=false` means an `emptyDir` and a history that goes with the pod. `values.yaml`, the chart README and `NOTES.txt` all say so.
 
 ### 10. MCP Server
@@ -458,7 +458,7 @@ chain's automated dispatch passes no inputs, so it can never take this path.
 - `Chart.yaml version` (e.g., `0.1.4`): the chart's own SemVer. Chart-only fixes bump it
   alone; `bun run chart:bump` bumps its patch when tracking an app release.
 - `Chart.yaml appVersion`: the app image version this chart deploys. **Always equals
-  `package.json` version — enforced in CI.**
+  `package.json` version - enforced in CI.**
 - Guard: `scripts/sync-chart-version.mjs` runs as `bun run chart:check` inside the required
   `Lint, Typecheck and Build` check (`ci.yml`), so a PR that bumps `package.json` cannot
   merge until `bun run chart:bump` is run and committed (issue #138). The guard also fails
@@ -491,13 +491,16 @@ Lockstep (`version` == `appVersion`, the cert-manager model) was considered and 
 it only works when chart-only releases never happen. This chart still has an active
 chart-only backlog, and under lockstep each such fix would either wait for the next
 product release or force an artificial one through the full distribution pipeline (npm,
-Docker, brew, deb/rpm, snap) — irreversible now that immutable releases are enabled.
+Docker, brew, deb/rpm, snap) - irreversible now that immutable releases are enabled.
 SemVer prerelease suffixes are not an escape hatch (they sort *below* the version they
 suffix and Helm hides prereleases by default), and kubernetes-sigs/kueue abandoned
 lockstep for the same reasons (kueue#3971). Consumers still see the app version
 everywhere it matters: the `APP VERSION` column in `helm search repo`, ArtifactHub, and
 the `artifacthub.io/images` annotation. Revisit lockstep if the chart reaches 1.0 and
 chart-only churn drops.
+
+A release candidate of the application (`x.y.z-rc.N`) publishes no chart: `helm-release.yml` refuses a candidate `appVersion`, so `helm install` and every catalog that takes the newest chart stay on the last release.
+To try a candidate, install the published chart with `--set image.tag=<candidate>`.
 
 **Two tag series means some third-party catalogs read the wrong version, and that is their
 bug rather than ours.** `helm-release.yml` publishes every chart release with

@@ -1,24 +1,24 @@
 /**
  * The browser reads an engine's SQL writing from its catalog entry, never its type (#2677, part c2): `sqlWritingOf`
  * composes the entry's SQL writing once per entry from Studio's SQL writing function table under the engine's id, so a
- * bundled engine's row is its row of Studio's SQL writing, and a package engine naming Studio's shared functions
- * (docs/providers/CONTRACT.md, clause S-16) composes as the server composes its record's row. A name Studio holds no
- * function for under the engine's id is refused by name; no connection reads Studio's no-connection writing, and an
+ * package engine naming Studio's shared functions composes as the server composes its record's row. A name Studio holds
+ * no function for under the engine's id is refused by name; no connection reads Studio's no-connection writing, and an
  * entry stating none has none.
  *
  * Every engine is read from a browser's copy of a catalog (tests/helpers/generator-engine.ts and
- * tests/helpers/planted-client-catalog.ts), the bundled one or one serving planted package engines whose ids are
- * generated at run time; only the two crafted refusals clone the entry of a bundled engine by its id.
+ * tests/helpers/planted-client-catalog.ts), the published one or one serving planted package engines whose ids are
+ * generated at run time.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import type { SqlWritingFacts } from "@libredb/provider-sdk/manifest";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
-import { SQL_WRITING, sqlWritingOf } from "@/lib/db/sql-writing";
+import { SqlWrittenOnServerError, sqlWritingOf } from "@/lib/db/sql-writing";
 import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
-import { bundledGeneratorCatalog, generatorEngine, plantedEngineId } from "../../../helpers/generator-engine";
+import { generatorEngine, plantedEngineId } from "../../../helpers/generator-engine";
+import { withSqlWritingFacts } from "../../../helpers/package-catalog";
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
 
 /** Every function `value` holds, with its path, in member order: a type pattern and a type name set hold none. */
@@ -42,10 +42,10 @@ function withSqlWriting(engine: ClientEngine, sqlWriting: SqlWritingEntry | null
   return { ...engine, client: { ...engine.client, sqlWriting } };
 }
 
-/** The served entry's SQL writing, which every served engine of these catalogs states. */
-function statedWriting(engine: ClientEngine): SqlWritingEntry {
+/** The served entry's SQL writing facts, a record of its own, which every engine these cases read states. */
+function statedWriting(engine: ClientEngine): SqlWritingFacts {
   const { sqlWriting } = engine.client;
-  if (sqlWriting === null) throw new Error(`${engine.id} states no SQL writing`);
+  if (sqlWriting === null || sqlWriting === "standard") throw new Error(`${engine.id} states no SQL writing facts`);
   return sqlWriting;
 }
 
@@ -57,37 +57,22 @@ function servedOf(engines: readonly ClientEngine[], id: string): ClientEngine {
 }
 
 describe("an engine's SQL writing from its catalog entry", () => {
-  test("every bundled engine's SQL writing from its entry is its row of Studio's SQL writing", () => {
-    const { engines } = bundledGeneratorCatalog();
-    expect(engines.map(({ id }) => id).sort()).toEqual(Object.keys(SQL_WRITING).sort());
-    for (const engine of engines) {
-      expectSameRow(sqlWritingOf(engine), SQL_WRITING[engine.id as BundledEngineId], engine.id);
-    }
-    // Vacuity: the census reads every kind of function member, and a changed name composes a different row.
-    const paths = new Set(engines.flatMap((engine) => functionsOf(sqlWritingOf(engine)).map(([at]) => at)));
-    for (const at of [
-      "row.inlineEdit.boundEdit",
-      "row.export.rewriteDeclared",
-      "row.export.declareFromSample",
-      "row.export.typedLiteral",
-      "row.export.columnWriters",
-      "row.export.createTableKey.clause",
-      "row.insertDocuments",
-    ]) {
-      expect([at, paths.has(at)]).toEqual([at, true]);
-    }
-    const postgres = generatorEngine("postgres");
-    const backticked = withSqlWriting(postgres, {
-      ...structuredClone(statedWriting(postgres)),
+  test("a changed function name in an entry composes a different row", () => {
+    // SQLite's entry of the published catalog, an engine stating SQL writing facts of its own: LibreDB's stood here
+    // until it took Studio's standard SQL writing by name (#3253).
+    const sqlite = generatorEngine("sqlite");
+    const backticked = withSqlWriting(sqlite, {
+      ...structuredClone(statedWriting(sqlite)),
       quoteIdentifier: "identifierBacktickDoubled",
     });
-    expect(sqlWritingOf(backticked)?.quoteIdentifier).not.toBe(SQL_WRITING.postgres.quoteIdentifier);
+    expect(sqlWritingOf(backticked)?.quoteIdentifier).not.toBe(sqlWritingOf(sqlite)?.quoteIdentifier);
     expect(sqlWritingOf(backticked)?.quoteIdentifier("a")).toBe("`a`");
   });
 
   test("an entry's SQL writing is composed once", () => {
-    const { engines } = bundledGeneratorCatalog();
-    const engine = engines[0];
+    // SQLite's entry of the published catalog: a bundled entry stood here until it moved into its provider package
+    // (#3182), and LibreDB's until it took Studio's standard SQL writing by name (#3253).
+    const engine = generatorEngine("sqlite");
     const first = sqlWritingOf(engine);
     expect(sqlWritingOf(engine)).toBe(first);
     expect(sqlWritingOf({ ...engine })).toBe(first);
@@ -101,7 +86,8 @@ describe("an engine's SQL writing from its catalog entry", () => {
     const id = plantedEngineId();
     const { client } = plantedClientCatalog([id], [], {
       [id]: (engine) => {
-        (engine as Record<string, unknown>).sqlWriting = null;
+        delete (engine as Record<string, unknown>).sqlWriting;
+        delete (engine as Record<string, unknown>).migrationDdl;
       },
     });
     const engine = servedOf(client.engines, id);
@@ -111,7 +97,7 @@ describe("an engine's SQL writing from its catalog entry", () => {
 
   test("a package engine's SQL writing in shared names is composed from its entry as the server composes it", () => {
     const id = plantedEngineId();
-    const { server, client } = plantedClientCatalog([id]);
+    const { server, client } = plantedClientCatalog([id], [], { [id]: withSqlWritingFacts });
     const record = server.engines.get(id);
     if (record?.sqlWriting == null) throw new Error(`the planted record ${id} states no SQL writing`);
     expectSameRow(sqlWritingOf(servedOf(client.engines, id)), record.sqlWriting, id);
@@ -119,23 +105,29 @@ describe("an engine's SQL writing from its catalog entry", () => {
 
   test("an entry naming a function Studio does not hold is refused by name", () => {
     const id = plantedEngineId();
-    const { client } = plantedClientCatalog([id]);
+    const { client } = plantedClientCatalog([id], [], { [id]: withSqlWritingFacts });
     const engine = servedOf(client.engines, id);
     const writing = statedWriting(engine);
-    // A bundled engine's own function name, held only under that engine.
-    const ownName = statedWriting(generatorEngine("postgres")).export.typedLiteral;
-    if (ownName === null) throw new Error("the bundled entry states no typed literal");
+    // An engine's own function name at a slot no package may name its own function at, the slot's own name, is none
+    // of Studio's shared functions. At a slot a package may name its own function at it composes, the function
+    // Studio's refusal, since Studio's server writes that SQL.
+    const ownName = "binaryLiteral";
     const ownNamed = withSqlWriting(engine, {
       ...structuredClone(writing),
-      export: { ...structuredClone(writing.export), typedLiteral: ownName },
+      export: { ...structuredClone(writing.export), binaryLiteral: ownName },
     });
     expect(() => sqlWritingOf(ownNamed)).toThrow(
-      `${id} names the function ${JSON.stringify(ownName)}, which Studio holds no function for.`,
+      `${id} names the SQL writing function ${JSON.stringify(ownName)} at sqlWriting.export.binaryLiteral, which is none of Studio's shared SQL writing functions.`,
     );
+    const packageNamed = withSqlWriting(engine, {
+      ...structuredClone(writing),
+      export: { ...structuredClone(writing.export), typedLiteral: "typedLiteral" },
+    });
+    expect(() => sqlWritingOf(packageNamed)?.export.typedLiteral?.(1, "INT", String)).toThrow(SqlWrittenOnServerError);
     const unknownName = `acme${randomUUID().replaceAll("-", "")}`;
     const unknown = withSqlWriting(engine, { ...structuredClone(writing), escapeLiteral: unknownName });
     expect(() => sqlWritingOf(unknown)).toThrow(
-      `${id} names the function ${JSON.stringify(unknownName)}, which Studio holds no function for.`,
+      `${id} names the SQL writing function ${JSON.stringify(unknownName)} at sqlWriting.escapeLiteral, which is none of Studio's shared SQL writing functions.`,
     );
   });
 });

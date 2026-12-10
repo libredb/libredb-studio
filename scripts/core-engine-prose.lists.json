@@ -1,0 +1,931 @@
+{
+  "//": "The exclusion lists of scripts/core-engine-prose.ts, whose docblock defines each list. Every entry carries its reason, and an entry that removes nothing is stale and fails tests/unit/core-engine-prose.test.ts. These lists name engine ids and engine words by their nature, so they live in data, as the other registries keyed by engine do.",
+  "productWords": [
+    "libredb"
+  ],
+  "extraSpellings": [
+    {
+      "spelling": "K8s",
+      "engine": "kubernetes"
+    },
+    {
+      "spelling": "T-SQL",
+      "engine": "mssql"
+    },
+    {
+      "spelling": "PL/SQL",
+      "engine": "oracle"
+    },
+    {
+      "spelling": "Scylla",
+      "engine": "cassandra"
+    },
+    {
+      "spelling": "MinIO",
+      "engine": "s3"
+    },
+    {
+      "spelling": "Percona",
+      "engine": "mysql"
+    },
+    {
+      "spelling": "Doris",
+      "engine": "mysql"
+    },
+    {
+      "spelling": "Cloudberry",
+      "engine": "postgres"
+    },
+    {
+      "spelling": "Dragonfly",
+      "engine": "redis"
+    },
+    {
+      "spelling": "CQL",
+      "engine": "cassandra"
+    },
+    {
+      "spelling": "sqlcmd",
+      "engine": "mssql"
+    }
+  ],
+  "excludedPaths": [
+    {
+      "paths": "\\.mdx?$|^docs/|(^|/)README[^/]*$",
+      "reason": "a document: prose for a reader, where an engine is named as an example, and a per-engine fact lives in the generated docs/DATABASE_PROVIDERS.md or the provider package's own document"
+    },
+    {
+      "paths": "^(\\.claude|\\.claude-plugin)/",
+      "reason": "an agent instruction file: prose for an agent working on the repository, where an engine is named as an example"
+    },
+    {
+      "paths": "(^|/)(bun\\.lock|package-lock\\.json|go\\.sum|Cargo\\.lock|Chart\\.lock|THIRD_PARTY_NOTICES\\.txt)$",
+      "reason": "a generated or third-party file: its generator's input or its upstream is where the words live"
+    },
+    {
+      "paths": "\\.generated\\.[^/]*$",
+      "reason": "a generated or third-party file: its generator's input or its upstream is where the words live"
+    },
+    {
+      "paths": "^operator/(bundle|helm-charts)/",
+      "reason": "a generated or third-party file: its generator's input or its upstream is where the words live"
+    },
+    {
+      "paths": "^patches/",
+      "reason": "a generated or third-party file: its generator's input or its upstream is where the words live"
+    },
+    {
+      "paths": "^tests/unit/isolation-ratchet\\.baseline\\.json$",
+      "reason": "a generated or third-party file: its generator's input or its upstream is where the words live"
+    },
+    {
+      "paths": "^database-compose\\.yml$|^docker/[^/]+/|^docker/postgres\\.yml$",
+      "reason": "the real-engine harness: it starts or drives a real engine by name"
+    },
+    {
+      "paths": "^tests/(live|integration)/|^e2e/|^playwright[^/]*\\.config\\.ts$",
+      "reason": "the real-engine harness: it starts or drives a real engine by name"
+    },
+    {
+      "paths": "^\\.github/workflows/|^scripts/engine-smoke\\.sh$",
+      "reason": "the real-engine harness: it starts or drives a real engine by name"
+    },
+    {
+      "paths": "^tests/unit/isolation-parity-ledger\\.json$|^packages/grant-register/src/register\\.json$|^knip\\.json$",
+      "reason": "a registry or ledger keyed by engine, or a guard that lists engine words"
+    },
+    {
+      "paths": "^scripts/isolation-ratchet\\.ts$|^tests/unit/(scripts/)?isolation-ratchet[^/]*\\.test\\.ts$|^tests/unit/lib/no-engine-branches\\.test\\.ts$",
+      "reason": "a registry or ledger keyed by engine, or a guard that lists engine words"
+    },
+    {
+      "paths": "^scripts/core-engine-prose\\.(ts|lists\\.json)$|^tests/unit/core-engine-prose\\.(test\\.ts|baseline\\.json)$",
+      "reason": "a registry or ledger keyed by engine, or a guard that lists engine words"
+    },
+    {
+      "paths": "\\.metainfo\\.xml$|^packaging/winget/[^/]*\\.locale\\.[^/]*$|\\.nuspec\\.tmpl$|^snap/snapcraft\\.yaml$|^deploy/azure/listing/|^deploy/rancher/pcsc-listing\\.html$|\\.clusterserviceversion\\.yaml$",
+      "reason": "store listing copy that names a few well-known engines and links the generated provider list"
+    },
+    {
+      "paths": "^charts/libredb-studio/Chart\\.yaml$",
+      "reason": "the chart's description, keywords and artifacthub.io/changes release notes: listing copy and history (Q6)"
+    }
+  ],
+  "debt": [],
+  "otherSenses": [
+    {
+      "paths": "^(src/lib/storage/|tests/unit/lib/storage/|tests/unit/storage/|tests/api/storage/|tests/fixtures/storage/|src/lib/data-dir\\.ts|src/lib/local-accounts\\.ts|src/lib/passkey/|src/app/api/storage/|src/lib/query-events/postgres-sink\\.ts|src/lib/governance/|tests/unit/lib/governance/|tests/unit/lib/query-events/|tests/security/governance|src/lib/pg-ssl\\.ts|tests/unit/helm-chart-bundled-postgres|charts/libredb-studio/(values|templates/)|scripts/build-(standalone-payload|desktop-appimage)\\.sh$|Dockerfile[^/]*$|bin/)",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "Studio's own storage, governance store or agent ledger backend, not an engine"
+    },
+    {
+      "paths": "^(src/lib/kubernetes-access/|src/lib/seed/|src/lib/openshift-auth/|src/lib/auth\\.ts|src/app/api/(auth|admin|connections)/|src/components/admin/|src/lib/distribution/|src/lib/audit\\.ts|src/instrumentation\\.ts|src/lib/mcp/|src/components/login/|charts/|operator/|deploy/|distribution/|\\.env\\.example|bin/|docker/discover|scripts/(distribution-check|generate-channel-showcase|operator-catalog)|Dockerfile|next\\.config|desktop/|\\.gitleaksignore)",
+      "words": [
+        "kubernetes",
+        "K8s",
+        "kubectl"
+      ],
+      "reason": "the platform Studio is deployed on, discovers from or reviews access with, not the engine"
+    },
+    {
+      "paths": "^tests/.*(kubernetes-(access|discovery)|helm-chart|operator|openshift|rancher|vault|discover|distribution|channel|oidc|access-review|seed/|admin/)|^tests/fixtures/(kubernetes-discovery|seed)",
+      "words": [
+        "kubernetes",
+        "K8s",
+        "kubectl"
+      ],
+      "reason": "the platform Studio is deployed on, discovers from or reviews access with, not the engine"
+    },
+    {
+      "paths": "^(charts|operator|deploy)/|^tests/unit/(helm|operator)",
+      "words": [
+        "prometheus"
+      ],
+      "reason": "Prometheus as the metrics format Studio exposes and its chart scrapes, not the engine"
+    },
+    {
+      "paths": "^src/lib/agent/languages/",
+      "words": [
+        "sqlserver"
+      ],
+      "reason": "the server half of the SQL language pack (SQL_SERVER_PACK, SqlServerDialect), not the product"
+    },
+    {
+      "paths": "^vscode-extension/scripts/coexistence-extensions\\.mjs$",
+      "words": [
+        "mssql",
+        "pgsql"
+      ],
+      "reason": "the ids of third-party VS Code extensions Studio's extension coexists with"
+    },
+    {
+      "paths": "^packages/provider-sdk/src/sql/statement-splitter\\.ts$",
+      "words": [
+        "plsql",
+        "PL/SQL"
+      ],
+      "reason": "the procedural block language the grammar's `pl-sql` rule is named for, and that rule's identifiers, a language name (N1 Q4), not the engine"
+    }
+  ],
+  "markers": [
+    {
+      "token": "STORAGE_PROVIDER",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "STORAGE_SQLITE_PATH",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "STORAGE_POSTGRES_URL",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "WORKFLOW_POSTGRES_URL",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "GOVERNANCE_POSTGRES_URL",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "STORAGE_POSTGRES_SCHEMA",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "GOVERNANCE_POSTGRES_SCHEMA",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "GOVERNANCE_SOURCE",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "a configuration name of Studio's own storage, governance store or agent ledger"
+    },
+    {
+      "token": "@workflow/world-postgres",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "the npm package of the workflow runtime's PostgreSQL world, which holds Studio's own run state"
+    },
+    {
+      "token": "better-sqlite3",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "the npm package of Studio's own SQLite storage driver"
+    },
+    {
+      "token": "node:sqlite",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "the runtime's SQLite module, which Studio's storage reads"
+    },
+    {
+      "token": "SQLITE_EMBEDDED_SAMPLE",
+      "words": [
+        "postgres",
+        "postgresql",
+        "sqlite",
+        "sqlite3",
+        "psql",
+        "pgsql"
+      ],
+      "reason": "the configuration name of Studio's embedded sample, not the engine"
+    },
+    {
+      "token": "KUBERNETES_",
+      "words": [
+        "kubernetes",
+        "K8s",
+        "kubectl"
+      ],
+      "reason": "a configuration name of Studio's platform discovery or access, not the engine"
+    }
+  ],
+  "exactLines": [
+    {
+      "file": "src/app/api/auth/login/route.ts",
+      "line": "* an enumeration oracle independent of the response body.",
+      "words": [
+        "oracle"
+      ],
+      "reason": "the security term for a side channel that answers a question (an enumeration oracle), not the engine"
+    },
+    {
+      "file": "src/app/api/auth/login/route.ts",
+      "line": "// oracle. This is the coupling between control 1.2 and control 1.5.",
+      "words": [
+        "oracle"
+      ],
+      "reason": "the security term for a side channel that answers a question (an enumeration oracle), not the engine"
+    },
+    {
+      "file": "src/app/api/auth/login/route.ts",
+      "line": "// here is not the account-enumeration oracle the uniform 401 below exists to prevent: an",
+      "words": [
+        "oracle"
+      ],
+      "reason": "the security term for a side channel that answers a question (an enumeration oracle), not the engine"
+    },
+    {
+      "file": "src/app/api/db/statement/analyze/route.ts",
+      "line": "* file or pool opens; resolving the connection may still read Vault for a `${vault:...}` seed and ask the Kubernetes",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the Kubernetes access review and its security test), not the engine"
+    },
+    {
+      "file": "src/app/api/db/statement/analyze/route.ts",
+      "line": "* tests/security/custom-connections.test.ts, governance-grants.test.ts and kubernetes-access-review.test.ts send every",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the Kubernetes access review and its security test), not the engine"
+    },
+    {
+      "file": "src/app/login/login-form.tsx",
+      "line": "src/lib/storage/encryption.ts covers the sqlite/postgres server store only.",
+      "words": [
+        "sqlite",
+        "postgres"
+      ],
+      "reason": "Studio's own server storage store, which the at-rest encryption covers, not an engine"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "import { accessReviewEnabled, accessReviewSwitch } from \"@/lib/kubernetes-access/config\";",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the module path of the cluster access review, the platform Studio reviews access with, not the engine"
+    },
+    {
+      "file": "src/lib/sql/fence-tags.ts",
+      "line": "const GENERIC_FENCE_TAGS: Readonly<Record<GenericFenceTag, true>> = Object.freeze({ sql: true, cql: true });",
+      "words": [
+        "cql"
+      ],
+      "reason": "`cql` is a value of the schema's generic fence tag vocabulary, a language name, not the engine; it stays until the contract is rewritten (#3258)"
+    },
+    {
+      "file": "src/lib/auth-compare.ts",
+      "line": "* false`, reintroduces exactly the length oracle this control exists to remove. Comparing",
+      "words": [
+        "oracle"
+      ],
+      "reason": "a timing oracle, the side channel the constant-time comparison closes, not the engine"
+    },
+    {
+      "file": "src/lib/query-events/sink.ts",
+      "line": "import { type QueryEventBatchWrite, queryEventBackoffMs, writeQueryEventBatch } from \"./postgres-sink\";",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the module path of the governance store's query event writer, Studio's own storage, not the engine"
+    },
+    {
+      "file": "src/lib/totp.ts",
+      "line": "* that would itself be an oracle (see the note in src/lib/auth-compare.ts).",
+      "words": [
+        "oracle"
+      ],
+      "reason": "a timing oracle, the side channel the constant-time comparison closes, not the engine"
+    },
+    {
+      "file": "src/lib/config/auth-preflight.ts",
+      "line": "* as the Kubernetes **livenessProbe** (charts/libredb-studio/values.yaml) and as",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio is deployed on, whose liveness probe the chart wires to the health route, not the engine"
+    },
+    {
+      "file": "src/lib/config/auth-preflight.ts",
+      "line": "* Validate `STORAGE_POSTGRES_SCHEMA` when the PostgreSQL storage provider is configured.",
+      "words": [
+        "postgres",
+        "postgresql"
+      ],
+      "reason": "Studio's own PostgreSQL storage provider and its schema setting, not an engine"
+    },
+    {
+      "file": "src/lib/config/auth-preflight.ts",
+      "line": "readSchemaName(\"STORAGE_POSTGRES_SCHEMA\");",
+      "words": [
+        "postgres"
+      ],
+      "reason": "Studio's own PostgreSQL storage provider and its schema setting, not an engine"
+    },
+    {
+      "file": "src/lib/config/auth-preflight.ts",
+      "line": "\" LibreDB Studio cannot start: STORAGE_POSTGRES_SCHEMA is invalid\",",
+      "words": [
+        "postgres"
+      ],
+      "reason": "Studio's own PostgreSQL storage provider and its schema setting, not an engine"
+    },
+    {
+      "file": "src/lib/storage/encryption.ts",
+      "line": "* side. Set STORAGE_ENCRYPTION_KEY from outside that volume (a Kubernetes Secret, an environment",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "a Secret of the platform Studio is deployed on, where an operator keeps the storage key, not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "* with the rows only the Kubernetes access review may list (`pendingReview`, each naming its Kubernetes Secret) handed",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "* to the review in their place and kept only where it lets the caller use them (src/lib/kubernetes-access/gate.ts).",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "* While the review is on, a row of another section that names a Kubernetes Secret is the review's as well, though the",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "import { accessReviewEnabled } from \"@/lib/kubernetes-access/config\";",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "import { connectionsUnderAccessReview, connectionUnderAccessReview } from \"@/lib/kubernetes-access/gate\";",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "/** The identity provider's issuer, which keys the Kubernetes access review's groups record with the subject. */",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "* Kubernetes Secret is the review's, whichever section holds it. The listing sets every such row apart then, so one",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "connection.kubernetesSecret !== undefined && accessReviewEnabled();",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "* The connections `principal` may see: with governance off the seed connections of its role that the Kubernetes access",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/governance/visible.ts",
+      "line": "* connection its role may see and the Kubernetes access review lets it use, and under governance the connection its",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the platform Studio reviews access with (the cluster access review and the cluster Secret a seed row names), not the engine"
+    },
+    {
+      "file": "src/lib/db/types.ts",
+      "line": "queryLanguage: \"sql\" | \"json\" | \"promql\" | \"cypher\" | \"influxql\";",
+      "words": [
+        "cypher",
+        "influxql",
+        "promql"
+      ],
+      "reason": "the published query language union of the contract's vocabulary: language names, not engines (N1 Q4)"
+    },
+    {
+      "file": "src/lib/db/engine-catalog/projection.ts",
+      "line": "json: \"mongodb\",",
+      "words": [
+        "mongodb"
+      ],
+      "reason": "the tab type Studio stores for the JSON query language, a stored name that saved tabs carry and only a migration renames (backlog PP465)"
+    },
+    {
+      "file": "src/lib/db/engine-catalog/projection.ts",
+      "line": "promql: \"promql\",",
+      "words": [
+        "promql"
+      ],
+      "reason": "a query language Studio holds, keyed to the tab type of the same name: a language name, not an engine (N1 Q4)"
+    },
+    {
+      "file": "src/lib/db/engine-catalog/projection.ts",
+      "line": "cypher: \"cypher\",",
+      "words": [
+        "cypher"
+      ],
+      "reason": "a query language Studio holds, keyed to the tab type of the same name: a language name, not an engine (N1 Q4)"
+    },
+    {
+      "file": "src/lib/db/engine-catalog/projection.ts",
+      "line": "influxql: \"influxql\",",
+      "words": [
+        "influxql"
+      ],
+      "reason": "a query language Studio holds, keyed to the tab type of the same name: a language name, not an engine (N1 Q4)"
+    },
+    {
+      "file": "src/lib/db/editor-language/sql.ts",
+      "line": "const language = grammar?.formatterLanguage ?? \"postgresql\";",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "the name of a dialect of the sql-formatter library, a third party's vocabulary and the default every dialect used before one declared its own (SF-041), not an engine (N1 Q4)"
+    },
+    {
+      "file": "vscode-extension/src/backend/channel.ts",
+      "line": "duckdb:",
+      "words": [
+        "duckdb"
+      ],
+      "reason": "the VS Code channel's packing policy (#3257, scope 3)"
+    },
+    {
+      "file": "vscode-extension/src/backend/channel.ts",
+      "line": "db2: \"its provider package loads a native addon per platform, and the VSIX carries none: its bundled step keeps no native addon.\",",
+      "words": [
+        "db2"
+      ],
+      "reason": "the VS Code channel's packing policy (#3257, scope 3)"
+    },
+    {
+      "file": "scripts/generate-governance-manifest.ts",
+      "line": "/** The heartbeat parameters, by column, as Studio binds them with node-postgres: jsonb as JSON text. */",
+      "words": [
+        "postgres"
+      ],
+      "reason": "node-postgres, the driver of Studio's own governance store, which binds the heartbeat parameters, not an engine"
+    },
+    {
+      "file": "scripts/generate-governance-manifest.ts",
+      "line": "engine: \"postgres\",",
+      "words": [
+        "postgres"
+      ],
+      "reason": "a sample value of the `engine` column in the published governance contract manifest, which a control plane pins by its SHA-256"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"postgres\",",
+      "words": [
+        "postgres"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"mysql\",",
+      "words": [
+        "mysql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "host: \"mysql.example.internal\",",
+      "words": [
+        "mysql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"mssql\",",
+      "words": [
+        "mssql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "host: \"mssql.example.internal\",",
+      "words": [
+        "mssql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"oracle\",",
+      "words": [
+        "oracle"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "host: \"oracle.example.internal\",",
+      "words": [
+        "oracle"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"mongodb\",",
+      "words": [
+        "mongodb"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "definition: { host: \"mongo.example.internal\", port: 27017, database: \"app\", authSource: \"admin\" },",
+      "words": [
+        "mongo"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "connectionString: \"postgresql://app_reader@pg.example.internal:5432/app?sslmode=verify-full\",",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
+      "line": "openFor: { ...APP_READ, engine: \"mysql\" },",
+      "words": [
+        "mysql"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "vscode-extension/src/host/connections/secret-keys.ts",
+      "line": "kubernetesSecret: true,",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the connection field that names a Secret of the platform Studio is deployed on, not the engine"
+    },
+    {
+      "file": "packages/provider-sdk/src/sql/grammar.ts",
+      "line": "* The sql-formatter language the editor's Format uses for this dialect. Absent means `postgresql`, the language",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "sql-formatter's language name, the formatter default the schema keeps as a language name (N1 Q4), not the engine"
+    },
+    {
+      "file": "packages/provider-sdk/src/sql/grammar-facts.ts",
+      "line": "formatterLanguage: \"postgresql\",",
+      "words": [
+        "postgresql"
+      ],
+      "reason": "sql-formatter's language name, the formatter default the schema keeps as a language name (N1 Q4), not the engine"
+    },
+    {
+      "file": "packages/provider-sdk/src/manifest/manifest.schema.json",
+      "line": "\"kubernetesSecret\",",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the Studio-held connection field that names a Secret of the platform Studio is deployed on, not the engine"
+    },
+    {
+      "file": "packages/provider-sdk/src/manifest/manifest.schema.json",
+      "line": "\"enum\": [\"sql\", \"cql\"]",
+      "words": [
+        "cql"
+      ],
+      "reason": "the generic fence tags of a query language several engines speak, which no engine declares as an alias (N1 Q4), not the engine"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"postgres\",",
+      "words": [
+        "postgres"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"mysql\",",
+      "words": [
+        "mysql"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"mongodb\",",
+      "words": [
+        "mongodb"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"redis\",",
+      "words": [
+        "redis"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"cassandra\",",
+      "words": [
+        "cassandra"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"elasticsearch\",",
+      "words": [
+        "elasticsearch"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/components/admin/tabs/OverviewTab.tsx",
+      "line": "\"clickhouse\",",
+      "words": [
+        "clickhouse"
+      ],
+      "reason": "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "*    `local` backend and deliberately NOT for `postgres`, where the only possible",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "/** The two official modes. `local` is zero-config; `postgres` is multi-replica. */",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "export type AgentDurableBackend = \"local\" | \"postgres\";",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "\"@workflow/world-postgres\": \"postgres\",",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/agent/config.ts",
+      "line": "if (backend === \"postgres\") return { available: true, ledgerVerified: false };",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the agent run ledger's durable backend (WORKFLOW_TARGET_WORLD), a store Studio writes its runs to, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": "src/lib/config/auth-preflight.ts",
+      "line": "if (getStorageProviderType() !== \"postgres\") return true;",
+      "words": [
+        "postgres"
+      ],
+      "reason": "a STORAGE_PROVIDER value naming the storage backend, not the engine; a ratchet exception of the same kind"
+    },
+    {
+      "file": ".env.example",
+      "line": "# \"sqlite\"          = SQLite file on server (persistent, single-node)",
+      "words": [
+        "sqlite"
+      ],
+      "reason": "a value of STORAGE_PROVIDER, the backend of Studio's own storage, not the engine"
+    },
+    {
+      "file": ".env.example",
+      "line": "# \"postgres\"        = PostgreSQL database (persistent, multi-node, enterprise)",
+      "words": [
+        "postgres",
+        "postgresql"
+      ],
+      "reason": "a value of STORAGE_PROVIDER, the backend of Studio's own storage, not the engine"
+    },
+    {
+      "file": ".env.example",
+      "line": "# unset or empty, and then nothing below is read. \"postgres\" switches it on.",
+      "words": [
+        "postgres"
+      ],
+      "reason": "the value of GOVERNANCE_SOURCE that selects Studio's own governance store, not the engine"
+    },
+    {
+      "file": ".env.example",
+      "line": "# The governance source, as a postgresql:// or postgres:// URL for Studio's own",
+      "words": [
+        "postgresql",
+        "postgres"
+      ],
+      "reason": "the URL schemes of Studio's own governance source, not the engine"
+    },
+    {
+      "file": "packaging/aur/PKGBUILD",
+      "line": "pkgdesc='Web-based SQL IDE for PostgreSQL, MySQL, MongoDB, Redis and many more engines (prebuilt standalone server)'",
+      "words": [
+        "mongodb",
+        "mysql",
+        "postgresql",
+        "redis"
+      ],
+      "reason": "the AUR package description: store listing copy that names a few well-known engines and no count"
+    },
+    {
+      "file": "packaging/aur/.SRCINFO",
+      "line": "pkgdesc = Web-based SQL IDE for PostgreSQL, MySQL, MongoDB, Redis and many more engines (prebuilt standalone server)",
+      "words": [
+        "mongodb",
+        "mysql",
+        "postgresql",
+        "redis"
+      ],
+      "reason": "the AUR package description: store listing copy that names a few well-known engines and no count; makepkg --printsrcinfo copies it from the PKGBUILD"
+    }
+  ],
+  "jsonMembers": [
+    {
+      "file": "package.json",
+      "member": "keywords",
+      "reason": "the npm package's keywords: store listing copy whose search words name well-known engines"
+    },
+    {
+      "file": "vscode-extension/package.json",
+      "member": "keywords",
+      "reason": "the VS Code extension's Marketplace keywords: store listing copy whose search words name well-known engines"
+    },
+    {
+      "file": "distribution/showcase-order.json",
+      "member": "engines",
+      "reason": "the login showcase's order: a distribution fact naming each shipped engine once, pinned by tests/unit/login-showcase.test.ts, so a new engine adds its line here and nowhere in core"
+    }
+  ]
+}

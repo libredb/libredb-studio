@@ -29,51 +29,17 @@
       and, if you turn the optional AI features on, the model provider you pick. Nothing
       else leaves the machine.
     </p>
-    <p>Databases it speaks:</p>
-    <ul>
-      <li>PostgreSQL</li>
-      <li>MySQL, MariaDB and TiDB</li>
-      <li>SQLite</li>
-      <li>libSQL and Turso Cloud</li>
-      <li>DuckDB</li>
-      <li>Microsoft SQL Server</li>
-      <li>Oracle Database</li>
-      <li>IBM Db2 for Linux, UNIX and Windows</li>
-      <li>MongoDB and FerretDB</li>
-      <li>Redis, Valkey, DragonflyDB and KeyDB</li>
-      <li>Couchbase</li>
-      <li>ClickHouse</li>
-      <li>Apache Druid (read-only)</li>
-      <li>Elasticsearch (read-only)</li>
-      <li>OpenSearch (read-only)</li>
-      <li>Trino</li>
-      <li>Databend</li>
-      <li>Apache Spark</li>
-      <li>Apache Cassandra and ScyllaDB</li>
-      <li>Prometheus (read-only)</li>
-      <li>InfluxDB (InfluxQL, read-only)</li>
-      <li>InfluxDB 3 (SQL, read-only)</li>
-      <li>Apache Kafka (read-only)</li>
-      <li>etcd</li>
-      <li>Neo4j (read-only)</li>
-      <li>Milvus (read-only, with admin Load and Release)</li>
-      <li>Qdrant (read-only)</li>
-      <li>Weaviate (read-only)</li>
-      <li>Oxia (read-only)</li>
-      <li>S3-compatible object storage (read-only)</li>
-      <li>Kubernetes (read-only)</li>
-      <li>MQTT (read-only)</li>
-      <li>RabbitMQ (read-only)</li>
-      <li>OPC UA (read-only)</li>
-    </ul>
+    <p>
+      Databases it speaks: PostgreSQL, MySQL, Microsoft SQL Server, Oracle Database, MongoDB,
+      Redis, ClickHouse and many more engines; the project documentation lists every one.
+    </p>
     <p>What you get:</p>
     <ul>
       <li>A Monaco-based SQL editor with schema-aware completion and formatting</li>
       <li>A virtualized results grid built for large result sets, with CSV and JSON export</li>
       <li>Schema browser, entity-relationship diagrams and index advice</li>
       <li>Query plans, slow-query and session monitoring</li>
-      <li>Optional AI query explanation on PostgreSQL, MySQL, SQLite, libSQL, DuckDB,
-      Couchbase, ClickHouse, Apache Druid, Trino and Databend, through Gemini, OpenAI, a local
+      <li>Optional AI query explanation on the engines that return a query plan, through Gemini, OpenAI, a local
       Ollama or your own endpoint</li>
       <li>An embedded sample database, so there is something to query on first launch</li>
     </ul>

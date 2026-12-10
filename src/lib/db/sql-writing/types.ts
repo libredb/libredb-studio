@@ -25,14 +25,6 @@ export interface SqlWritingSpec {
   readonly inlineEdit: InlineEditSpec;
   /** The CREATE TABLE types and INSERT literals the result export writes for this engine. */
   readonly export: ExportSpec;
-  /**
-   * The request that inserts `documents` at `address`, for an engine whose console text is a JSON request rather than
-   * a statement; the test data generator writes it in place of an INSERT. Absent where the engine declares none.
-   */
-  readonly insertDocuments?: (
-    address: Readonly<Record<string, unknown>>,
-    documents: readonly Readonly<Record<string, unknown>>[],
-  ) => string;
 }
 
 /**
@@ -66,9 +58,6 @@ export type ScalarLiteral = (value: unknown) => string;
 /** One cell written from its column's declared type, or `undefined` to leave it to the generic writer. */
 export type TypedWriter = (value: unknown, declared: string | undefined, scalar: ScalarLiteral) => string | undefined;
 
-/** One column's literal writer, prepared from its declared type; undefined hands the cell to the generic writer. */
-export type ColumnWriter = (value: unknown) => string | undefined;
-
 /** The patterns a declared type is read with before the export decides how to write its cells. */
 export interface ExportTypeVocabulary {
   /** The bare names that narrow below the value the wire hands back, each with the family it is re-spelled from. */
@@ -77,7 +66,7 @@ export interface ExportTypeVocabulary {
   readonly floatType: RegExp;
   /** The exact numeric types that can hold an infinity, with or without a precision. */
   readonly exactNumericType: RegExp;
-  /** The wrappers that change nothing about whether the column holds numbers. */
+  /** The wrappers that change nothing about whether the column holds numbers; one that matches no type where the engine states none. */
   readonly numericWrapper: RegExp;
 }
 
@@ -108,14 +97,10 @@ export interface ExportSpec {
   readonly nonFinite: Readonly<Record<NonFiniteWord, string>>;
   /** Whether an INSERT is written `INSERT INTO t (...) VALUES (...);` or `INSERT INTO t (...) SELECT ...;`. */
   readonly insertForm: "values" | "select";
-  /** A rewrite of a declared type the engine needs before a CREATE TABLE takes it, ahead of the bare-name completion. */
-  readonly rewriteDeclared?: (declared: string) => string;
   /** A column type from the first sample; a defined result is the declaration, ahead of the bare-name completion. */
   readonly declareFromSample?: (declared: string, sample: unknown) => string | undefined;
   /** A literal that depends on the declared type, for the cells the generic writer spells in a form the engine refuses. */
   readonly typedLiteral?: TypedWriter;
-  /** Per-column literal writers prepared from the declared types. */
-  readonly columnWriters?: (declared: readonly (string | undefined)[]) => readonly (ColumnWriter | undefined)[];
   /** A key the result cannot supply: the note prepended to CREATE TABLE and the definition added. */
   readonly createTableKey?: { readonly note: string; readonly clause: (quotedColumns: readonly string[]) => string };
 }

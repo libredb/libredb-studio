@@ -1,7 +1,6 @@
 /**
  * `POST /api/agent/classify` — the endpoint the rail calls between the Start press
- * and the run opening
- * (`docs/superpowers/specs/2026-08-16-agent-workflow-inference-design.md`).
+ * and the run opening.
  *
  * What these pin, beyond the shape checks: the session is verified before the
  * runtime flag is read, so an unauthenticated caller cannot use this route to learn
@@ -10,7 +9,7 @@
  * answers.
  */
 
-import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { beforeAll, afterAll, describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
@@ -20,25 +19,41 @@ import * as realAuth from "@/lib/auth";
 import * as realClassifier from "@/lib/agent/workflow-classifier";
 import * as realSeed from "@/lib/seed/resolve-connection";
 import { notReviewedSentence } from "@/lib/agent/agent-manifest";
-import { legacyAgentEngine } from "../../helpers/legacy-agent-engine";
 import { noAdapterSentence } from "@/lib/agent/posture";
-import { servedEngineRecord, servedEngines, serverCatalogInstalled } from "@/lib/db/server-catalog";
+import {
+  forgetServerCatalog,
+  installServerCatalog,
+  servedEngineRecord,
+  servedEngines,
+  serverCatalogInstalled,
+} from "@/lib/db/server-catalog";
 import {
   AGENT_PACKAGE_ENGINES,
   AGENT_PACKAGE_LANGUAGE,
   agentPackageCatalog,
   agentPackageLanguageCatalog,
 } from "../../helpers/agent-package-catalog";
-import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
+import { acmereadData } from "../../helpers/declared-agent-language";
+import { withEngineRecord } from "../../helpers/package-catalog";
 import { servedResolveOver } from "../../helpers/served-resolve";
 import { openWorkflows } from "../../helpers/bundled-agent-registry";
-import { shippedEngines } from "../../helpers/shipped-engines";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { servedAvailabilityTables } from "@/lib/agent/languages/server";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 
-/** The legacy engines whose register row grants agent mode no operational reading, read from the grant register. */
-const WITHOUT_READINGS = shippedEngines()
-  .filter(({ layout, grants }) => layout === "legacy" && grants.agentReadings.length === 0)
-  .map(({ id }) => id as BundledEngineId);
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it, and a case that installs a catalog of its own installs it again after.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
+/** The published engines whose records grant agent execution and no operational reading, in the catalog's order. */
+const WITHOUT_READINGS = nonEmptySubjects(
+  "the published engines granted agent execution and no reading",
+  [...publishedServerCatalog().engines.values()]
+    .filter(({ grants }) => grants.agentExecution && grants.agentReadings.length === 0)
+    .map(({ id }) => id),
+);
 
 /** The display names of the served engines whose records grant agent execution, in the catalog's order. */
 function servedExecutingNames(): string[] {
@@ -117,10 +132,6 @@ describe("POST /api/agent/classify", () => {
 
     expect(res.status).toBe(401);
     expect(mockClassify).not.toHaveBeenCalled();
-  });
-
-  test("some shipped engine's grant states no agent reading, so the cases over the legacy ones read a populated set", () => {
-    expect(shippedEngines().filter(({ grants }) => grants.agentReadings.length === 0).length).toBeGreaterThan(0);
   });
 
   /*
@@ -207,42 +218,27 @@ describe("POST /api/agent/classify", () => {
     expect(mockClassify).toHaveBeenCalledWith("this update takes 40 seconds, why");
   });
 
-  test("a Kubernetes connection is classified in kubectl's own terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:cluster", name: "Cluster", type: "kubernetes" });
-
-    const res = await POST(
-      classifyRequest({ objective: "which pods are over-provisioned", connectionId: "seed:cluster", mode: "agent" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockResolveConnection).toHaveBeenCalledWith(
-      { connectionId: "seed:cluster" },
-      { role: "user", username: "ada" },
-    );
-    expect(mockClassify).toHaveBeenCalledWith("which pods are over-provisioned", {
-      statementLanguage: "kubectl",
-      workflows: openWorkflows("agent", legacyAgentEngine("kubernetes")),
-    });
-  });
-
   test("classifies in the statement language the connection's engine record grants", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:cluster", name: "Cluster", type: "kubernetes" });
+    // The planted package engine of a declared language, its record crafted to grant SQL instead.
+    const catalog = withEngineRecord(agentPackageLanguageCatalog(), AGENT_PACKAGE_LANGUAGE, (engine) => ({
+      ...engine,
+      grants: Object.freeze({ ...engine.grants, statementLanguage: "sql" }),
+    }));
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:acme", name: "Acme", type: AGENT_PACKAGE_LANGUAGE });
 
-    const res = await withCatalog(craftedCatalog({ kubernetes: { statementLanguage: "sql" } }), () =>
-      POST(
-        classifyRequest({ objective: "which pods are over-provisioned", connectionId: "seed:cluster", mode: "agent" }),
-      ),
+    const res = await withCatalogInPlaceOf(fileCatalog, catalog, () =>
+      POST(classifyRequest({ objective: "what is slow", connectionId: "seed:acme", mode: "agent" })),
     );
 
     expect(res.status).toBe(200);
     // The workflows are the ones availability opens on the same record: SQL's variants need a composed catalog read,
-    // which no SQL dialect of Kubernetes supplies, so only the operations workflow opens.
-    expect(mockClassify).toHaveBeenCalledWith("which pods are over-provisioned", {
+    // which the planted engine supplies no SQL dialect for, so only the operations workflow opens.
+    expect(mockClassify).toHaveBeenCalledWith("what is slow", {
       statementLanguage: "sql",
       workflows: ["operations"],
     });
-    expect(openWorkflows("agent", legacyAgentEngine("kubernetes"))).toContain("investigation");
-    expect(serverCatalogInstalled()).toBe(false);
+    // The file's catalog, installed again after the case's own.
+    expect(serverCatalogInstalled()).toBe(true);
   });
 
   test("an SQL connection is classified in SQL's terms", async () => {
@@ -253,156 +249,63 @@ describe("POST /api/agent/classify", () => {
     expect(res.status).toBe(200);
     expect(mockClassify).toHaveBeenCalledWith("why is checkout slow", {
       statementLanguage: "sql",
-      workflows: openWorkflows("agent", legacyAgentEngine("postgres")),
+      // PostgreSQL's record is its provider package's (#3177), read over the served availability tables.
+      workflows: openWorkflows("agent", servedEngineRecord("postgres"), servedAvailabilityTables()),
     });
   });
 
-  test("a LibreDB connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:store", name: "Store", type: "libredb" });
+  test("a connection of a language of its own is classified in that language's terms", async () => {
+    // The planted package engine of a declared language: no module language but SQL is left since LibreDB's libredbkv
+    // became its provider package's data (#3182).
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:store", name: "Store", type: AGENT_PACKAGE_LANGUAGE });
 
-    const res = await POST(
-      classifyRequest({ objective: "which keys hold a role", connectionId: "seed:store", mode: "agent" }),
+    const res = await withCatalogInPlaceOf(fileCatalog, agentPackageLanguageCatalog(), () =>
+      POST(classifyRequest({ objective: "which keys hold a role", connectionId: "seed:store", mode: "agent" })),
     );
 
     expect(res.status).toBe(200);
     expect(mockClassify).toHaveBeenCalledWith("which keys hold a role", {
-      statementLanguage: "libredbkv",
-      workflows: openWorkflows("agent", legacyAgentEngine("libredb")),
+      statementLanguage: acmereadData().name,
+      // The workflows availability opens on the planted record in agent mode.
+      workflows: ["operations"],
     });
   });
 
-  test("an InfluxDB (InfluxQL) connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:metrics", name: "Metrics", type: "influxdb" });
-
-    const res = await POST(
-      classifyRequest({ objective: "which room ran hottest", connectionId: "seed:metrics", mode: "agent" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("which room ran hottest", {
-      statementLanguage: "influxql",
-      workflows: openWorkflows("agent", legacyAgentEngine("influxdb")),
-    });
-  });
-
-  test("a Weaviate connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:vectors", name: "Vectors", type: "weaviate" });
-
-    const res = await POST(
-      classifyRequest({
-        objective: "how many objects each collection holds",
-        connectionId: "seed:vectors",
-        mode: "agent",
-      }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("how many objects each collection holds", {
-      statementLanguage: "weaviateapi",
-      workflows: openWorkflows("agent", legacyAgentEngine("weaviate")),
-    });
-  });
-
-  test("a Qdrant connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:points", name: "Points", type: "qdrant" });
-
-    const res = await POST(
-      classifyRequest({
-        objective: "how many points each collection holds",
-        connectionId: "seed:points",
-        mode: "agent",
-      }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("how many points each collection holds", {
-      statementLanguage: "qdrantapi",
-      workflows: openWorkflows("agent", legacyAgentEngine("qdrant")),
-    });
-  });
-
-  test("a Neo4j connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:graph", name: "Graph", type: "neo4j" });
-
-    const res = await POST(classifyRequest({ objective: "who knows whom", connectionId: "seed:graph", mode: "agent" }));
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("who knows whom", {
-      statementLanguage: "cypher",
-      workflows: openWorkflows("agent", legacyAgentEngine("neo4j")),
-    });
-  });
-
-  test("a Milvus connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:vectors", name: "Vectors", type: "milvus" });
-
-    const res = await POST(
-      classifyRequest({ objective: "which collections are loaded", connectionId: "seed:vectors", mode: "agent" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("which collections are loaded", {
-      statementLanguage: "milvusrpc",
-      workflows: openWorkflows("agent", legacyAgentEngine("milvus")),
-    });
-  });
-
-  test("a Redis connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:cache", name: "Cache", type: "redis" });
-
-    const res = await POST(
-      classifyRequest({ objective: "how many keys are there", connectionId: "seed:cache", mode: "agent" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("how many keys are there", {
-      statementLanguage: "rediscli",
-      workflows: openWorkflows("agent", legacyAgentEngine("redis")),
-    });
-  });
-
-  test("a connection with no statement language is classified in SQL's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:lake", name: "Lake", type: "spark" });
-
-    const res = await POST(
-      classifyRequest({ objective: "what is connected", connectionId: "seed:lake", mode: "agent" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("what is connected", {
-      statementLanguage: undefined,
-      workflows: openWorkflows("agent", legacyAgentEngine("spark")),
-    });
-  });
+  // A connection with no statement language has no legacy subject since Snowflake, the last legacy engine granted none,
+  // moved into its provider package (backlog PP392).
 
   /*
     F2: the classifier is offered only the workflows a run on the connection opens in the run's mode, so an
-    Automatic run is never classified into a workflow Start then refuses. In agent mode the legacy engines whose register
-    row grants no agent reading offer no operations reading, so the operations workflow does not open there; plan mode
-    opens every workflow.
+    Automatic run is never classified into a workflow Start then refuses. In agent mode the published engines whose
+    records grant agent execution and no agent reading offer no operations reading, so the operations workflow does not
+    open there; plan mode opens every workflow.
   */
   test.each([...WITHOUT_READINGS])("an agent-mode run on %s is offered no operations workflow", async (type) => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
+    await withCatalogInPlaceOf(fileCatalog, publishedServerCatalog(), async () => {
+      mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
 
-    const res = await POST(
-      classifyRequest({ objective: "why is the line slow", connectionId: "seed:plant", mode: "agent" }),
-    );
+      const res = await POST(
+        classifyRequest({ objective: "why is the line slow", connectionId: "seed:plant", mode: "agent" }),
+      );
 
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledTimes(1);
-    const [, options] = mockClassify.mock.calls[0];
-    expect(options?.workflows).toEqual(["investigation"]);
+      expect(res.status).toBe(200);
+      expect(mockClassify).toHaveBeenCalledTimes(1);
+      const [, options] = mockClassify.mock.calls[0];
+      expect(options?.workflows).toEqual(["investigation"]);
+    });
   });
 
   test.each([...WITHOUT_READINGS])("a plan-mode run on %s is offered every workflow", async (type) => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
+    const options = await withCatalogInPlaceOf(fileCatalog, publishedServerCatalog(), async () => {
+      mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
 
-    const res = await POST(
-      classifyRequest({ objective: "why is the line slow", connectionId: "seed:plant", mode: "planning" }),
-    );
+      const res = await POST(
+        classifyRequest({ objective: "why is the line slow", connectionId: "seed:plant", mode: "planning" }),
+      );
 
-    expect(res.status).toBe(200);
-    const [, options] = mockClassify.mock.calls[0];
+      expect(res.status).toBe(200);
+      return mockClassify.mock.calls[0]?.[1];
+    });
     expect(options?.workflows).toEqual([
       "investigation",
       "query-optimization",
@@ -412,21 +315,9 @@ describe("POST /api/agent/classify", () => {
     ]);
   });
 
-  test("an agent-mode run on an engine with no statement language is offered only the operations workflow", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:lake", name: "Lake", type: "spark" });
-
-    const res = await POST(classifyRequest({ objective: "what is running", connectionId: "seed:lake", mode: "agent" }));
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("what is running", {
-      statementLanguage: undefined,
-      workflows: ["operations"],
-    });
-  });
-
   test("classify answers a package engine's connection", async () => {
     const { BARE, REQUESTING, READING } = AGENT_PACKAGE_ENGINES;
-    await withCatalog(agentPackageCatalog(), async () => {
+    await withCatalogInPlaceOf(fileCatalog, agentPackageCatalog(), async () => {
       const post = async (type: string, mode: string) => {
         mockResolveConnection.mockResolvedValueOnce({ id: "seed:acme", name: "Acme", type });
         const res = await POST(classifyRequest({ objective: "what is slow", connectionId: "seed:acme", mode }));
@@ -470,7 +361,7 @@ describe("POST /api/agent/classify", () => {
   });
 
   test("classify answers a package engine granted its own declared language in that language", async () => {
-    await withCatalog(agentPackageLanguageCatalog(), async () => {
+    await withCatalogInPlaceOf(fileCatalog, agentPackageLanguageCatalog(), async () => {
       const post = async (mode: string) => {
         mockResolveConnection.mockResolvedValueOnce({ id: "seed:acme", name: "Acme", type: AGENT_PACKAGE_LANGUAGE });
         const res = await POST(classifyRequest({ objective: "what is slow", connectionId: "seed:acme", mode }));

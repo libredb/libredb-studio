@@ -4,6 +4,13 @@ name: NPM Publish
 # (the project uses plain "0.9.x" tags now, but older ones were "v0.9.x" — a
 # tag-name filter kept missing the plain ones). The release commit's
 # package.json is the version source. workflow_dispatch remains a manual fallback.
+#
+# RELEASE CANDIDATES: scripts/release-track.mjs decides the dist-tag. A release
+# (x.y.z) is published under `latest` and then `next` is moved to it, so `next`
+# is never older than `latest`; a release candidate (x.y.z-rc.N) is published
+# under `next` only, so `npx @libredb/studio` keeps serving the last release
+# and `npx @libredb/studio@next` serves the candidate. Any other version stops
+# the publish job before npm is called.
 on:
   release:
     types: [published]
@@ -40,7 +47,7 @@ jobs:
         # runner image's default Node. ci.yml's test job was pinned for exactly this in
         # #709 and #737; this job runs the same suite before every npm release and was
         # not, and the tests that need it arrived after the last release it validated.
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -70,10 +77,10 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
         env:
-          # The whole-tree type check, and `next build`'s below, peak near Node's
-          # default heap of about 4 GB on this runner, so both raise the heap as
-          # ci.yml does (tests/unit/ci-node-heap.test.ts).
-          NODE_OPTIONS: --max-old-space-size=6144
+          # The whole-tree type check, and `next build`'s below, outgrew Node's
+          # default heap of about 4 GB on this runner and then a 6 GB one, so both
+          # raise the heap as ci.yml does (tests/unit/ci-node-heap.test.ts).
+          NODE_OPTIONS: --max-old-space-size=8192
 
       - name: Test
         # `bun run test` is tests/run-tests.ts: one bun process per test file, so
@@ -90,7 +97,7 @@ jobs:
       - name: Build
         run: bun run build
         env:
-          NODE_OPTIONS: --max-old-space-size=6144
+          NODE_OPTIONS: --max-old-space-size=8192
           NEXT_TELEMETRY_DISABLED: 1
           JWT_SECRET: test-secret-for-ci-build-only-32ch
           ADMIN_EMAIL: admin@libredb.org
@@ -103,6 +110,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: validate
+    outputs:
+      version: ${{ steps.track.outputs.version }}
+      prerelease: ${{ steps.track.outputs.prerelease }}
     permissions:
       contents: read
       # npm --provenance mints a Sigstore attestation from this job's GitHub
@@ -120,7 +130,7 @@ jobs:
           bun-version: "1.4.4"
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: '24.16.0'
           registry-url: 'https://registry.npmjs.org'
@@ -137,6 +147,18 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
         run: npm version "$INPUT_VERSION" --no-git-tag-version
 
+      - name: Resolve the release track
+        id: track
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          # scripts/release-track.mjs refuses any version that is neither a
+          # release nor a release candidate, and the step stops here before
+          # writing an output.
+          TRACK=$(node scripts/release-track.mjs "$VERSION")
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$TRACK" >> "$GITHUB_OUTPUT"
+          echo "$TRACK"
+
       - name: Verify package
         run: |
           echo "Package name: $(node -p "require('./package.json').name")"
@@ -145,28 +167,87 @@ jobs:
       # --provenance is deliberately absent here: a dry run publishes nothing,
       # so there is nothing to attest, and npm still tries to contact Sigstore
       # for it (a failure mode that would break the manual dry-run fallback).
+      #
+      # Both publishes pass the track's dist-tag explicitly: npm refuses to
+      # publish a prerelease version without --tag, and a version published
+      # under the wrong tag cannot be published again.
       - name: Publish (dry run)
         if: inputs.dry_run == true
-        run: npm publish --access public --dry-run
+        run: |
+          case "$DIST_TAG" in
+            latest | next) ;;
+            *)
+              echo "::error::The release track's dist-tag is '$DIST_TAG', neither latest nor next - refusing to publish."
+              exit 1
+              ;;
+          esac
+          npm publish --access public --dry-run --tag "$DIST_TAG"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPMJS_TOKEN }}
+          DIST_TAG: ${{ steps.track.outputs.npm_dist_tag }}
 
       # --provenance requires id-token: write (above), a public package, and a
       # resolvable package.json repository field. npm generates and uploads the
       # Sigstore bundle itself; no extra secret and no cosign install needed.
       - name: Publish
         if: inputs.dry_run != true
-        run: npm publish --access public --provenance
+        run: |
+          case "$DIST_TAG" in
+            latest | next) ;;
+            *)
+              echo "::error::The release track's dist-tag is '$DIST_TAG', neither latest nor next - refusing to publish."
+              exit 1
+              ;;
+          esac
+          npm publish --access public --provenance --tag "$DIST_TAG"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPMJS_TOKEN }}
+          DIST_TAG: ${{ steps.track.outputs.npm_dist_tag }}
 
       - name: Summary
+        env:
+          DIST_TAG: ${{ steps.track.outputs.npm_dist_tag }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
           echo "## Published @libredb/studio@${VERSION}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Registry:** https://www.npmjs.com/package/@libredb/studio" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Dist-tag:** \`${DIST_TAG}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Install:** \`npm install @libredb/studio@${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$DIST_TAG" = "next" ]; then
+            echo "- **Try the release candidate:** \`npx @libredb/studio@next\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  tag-next:
+    # After a release, `next` points at it, so a person who tried a release
+    # candidate with `npx @libredb/studio@next` moves on to the release instead
+    # of staying on the candidate. A job of its own, so a failure here is red
+    # without skipping the smoke dispatch. Skipped on a dry run, which
+    # publishes nothing, and for a candidate, which the publish put on `next`.
+    name: Point next at the release
+    needs: publish
+    if: inputs.dry_run != true && needs.publish.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24.16.0'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Point next at the release
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPMJS_TOKEN }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$VERSION" ]; then
+            echo "::error::The publish job gave no version - refusing to move the next dist-tag."
+            exit 1
+          fi
+          npm dist-tag add "@libredb/studio@${VERSION}" next
+          echo "next now points at ${VERSION}."
 
   dispatch-smoke:
     # npx-engine-smoke listens for this workflow's completion via

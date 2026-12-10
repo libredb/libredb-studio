@@ -1,22 +1,23 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
-import { typeIdRow } from "@/lib/db/type-id";
+import type { EngineRecord } from "@/lib/db/server-catalog";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { ICON_OUTPUT } from "../../scripts/marketplace-icon.mjs";
 import { channelEnabledEngines, HELD_BACK } from "../../src/backend/channel";
 import { ENVIRONMENTS } from "../../src/host/connections/profile";
 import { CONNECTIONS_VIEW, RESULTS_CONTAINER, RESULTS_VIEW, VIEW_CONTAINER } from "../../src/host/names";
 import { FLOOR_NODE, STABLE_RUNTIME } from "../vscode-floor";
+import { publishedPackageCatalog } from "../fakes/package-catalog";
 
 const root = join(__dirname, "..", "..");
 const read = (path: string) => JSON.parse(readFileSync(join(root, path), "utf8"));
 const manifest = read("package.json");
 const nls = read("package.nls.json");
-/** The engines the backend enables over the legacy records; the VSIX's backend serves these and its bundled packages'. */
-const ENABLED = channelEnabledEngines(LEGACY_ENGINES);
+/** The engines the VSIX's backend serves: the published catalog's, every one served by a bundled provider package. */
+const PUBLISHED = publishedPackageCatalog().engines;
+/** The engines the backend enables over them. */
+const ENABLED = channelEnabledEngines(PUBLISHED);
 const versions = read("test/vscode-versions.json");
 const rootManifest = read("../package.json");
 
@@ -66,7 +67,7 @@ const atLeast = (a: number[], b: number[]): boolean =>
 describe("the manifest", () => {
   it("asks for VS Code ^1.123.0, the minor of the pinned floor build", () => {
     assert.equal(manifest.engines.vscode, "^1.123.0");
-    assert.deepEqual(versions, { floor: "1.123.2", stable: "1.142.0" });
+    assert.deepEqual(versions, { floor: "1.123.2", stable: "1.149.1" });
     assert.equal(versions.floor.split(".").slice(0, 2).join("."), "1.123");
   });
 
@@ -79,7 +80,7 @@ describe("the manifest", () => {
   it("pins the stable build that STABLE_RUNTIME in test/vscode-floor.ts describes, whose Node meets engines.node", () => {
     // The integration leg's vscode run checks the child's runtime against STABLE_RUNTIME, so a bump of the pin
     // updates both.
-    assert.equal(versions.stable, "1.142.0");
+    assert.equal(versions.stable, "1.149.1");
     const floor = /^>=(\d+\.\d+\.\d+)$/.exec(rootManifest.engines.node);
     assert.ok(floor, `engines.node is ${rootManifest.engines.node}, not a >= floor this test can read`);
     assert.ok(atLeast(triple(STABLE_RUNTIME.node), triple(floor[1])), `${STABLE_RUNTIME.node} is below ${floor[1]}`);
@@ -161,8 +162,9 @@ describe("the manifest", () => {
       manifest.description,
       "Browse and query PostgreSQL, MySQL, SQL Server, MongoDB, Redis, ClickHouse, Elasticsearch, Kafka and many more databases with LibreDB Studio.",
     );
+    // A held-back engine is named by its record's display name, its package manifest's.
     for (const type of Object.keys(HELD_BACK)) {
-      const label = typeIdRow(CONNECTION_FORM, type).label;
+      const label = (PUBLISHED.get(type) as EngineRecord).displayName;
       assert.ok(!manifest.description.includes(label), label);
     }
     assert.deepEqual(manifest.categories, ["Other"]);
@@ -173,16 +175,8 @@ describe("the manifest", () => {
     // connection picker states (its order is by display name, and would drop SQLite, SQL Server and Redis here).
     // An engine of a provider package distribution/bundled-providers.json lists is published on every channel, named by
     // its manifest's displayName; the VSIX ships those packages in dist/providers, and the extension's backend admits
-    // and serves them.
-    const bundled = (read("../distribution/bundled-providers.json").packages as string[]).flatMap((directory) =>
-      (read(`../${directory}/libredb-provider.json`).engines as { displayName: string }[]).map(
-        (engine) => engine.displayName,
-      ),
-    );
-    const labels = new Set([
-      ...ENABLED.map((type) => CONNECTION_FORM[type as keyof typeof CONNECTION_FORM].label),
-      ...bundled,
-    ]);
+    // and serves them, enabling those the channel does not hold back.
+    const labels = new Set(ENABLED.map((type) => (PUBLISHED.get(type) as EngineRecord).displayName));
     const engines = manifest.keywords.slice(0, -1) as string[];
     assert.equal(engines.length, 29);
     assert.equal(new Set(engines).size, 29);

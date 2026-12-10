@@ -1,6 +1,6 @@
 // The engine logos and labels of the Connections tree (part 3, "Icons"), rendered at build time so the host bundle never
-// loads React or src/lib/db-ui-config.ts: each bundled engine's from DB_UI_CONFIG, and each engine of a bundled provider
-// package that declares an icon from its manifest's presentation (docs/providers/CONTRACT.md, clauses M-92 and C-119),
+// loads React or src/lib/db-ui-config.ts: each engine of a bundled provider package that declares an icon, from its
+// manifest's presentation,
 // drawn by Studio's own renderer (src/components/icons/declared-icon.tsx) and labelled with its declared display name.
 // The packages are read from the bundled providers directory the build has just written, dist/providers, so the logos
 // come from exactly what the VSIX ships. The output under media/engines/ is a build artifact: git ignores it and every
@@ -12,8 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { compileManifestValidator } from "@libredb/provider-sdk/manifest";
 import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import { declaredIconComponent } from "@/components/icons/declared-icon";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { DB_UI_CONFIG, type DBIcon } from "@/lib/db-ui-config";
+import type { DBIcon } from "@/lib/db-ui-config";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { checkProvidersLock, LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
 
@@ -44,7 +43,7 @@ export function writeEngineIcons(
   const unknown = given.filter((type) => !expected.includes(type));
   if (missing.length > 0 || unknown.length > 0) {
     throw new Error(
-      `engine-icons: every DatabaseType needs a logo and a label; missing: ${listed(missing)}; unknown: ${listed(unknown)}.`,
+      `engine-icons: every served engine needs a logo and a label; missing: ${listed(missing)}; unknown: ${listed(unknown)}.`,
     );
   }
   rmSync(outDir, { recursive: true, force: true });
@@ -97,18 +96,11 @@ export function bundledPackageIconSources(providers: string): Record<string, Ico
 }
 
 /**
- * The build's call: DB_UI_CONFIG over SHIPPED_DATABASE_TYPES, and each bundled package engine that declares an icon
- * (`bundledPackageIconSources` of <extensionRoot>/dist/providers), into <extensionRoot>/media/engines. Run after the
- * bundled providers step (esbuild.mjs).
+ * The build's call: each bundled package engine that declares an icon (`bundledPackageIconSources` of
+ * <extensionRoot>/dist/providers), into <extensionRoot>/media/engines. Run after the bundled providers step
+ * (esbuild.mjs).
  */
 export function writeShippedEngineIcons(extensionRoot: string): void {
-  const legacy = Object.fromEntries(
-    Object.entries(DB_UI_CONFIG).map(([type, config]) => [type, { label: config.label, icon: config.icon }]),
-  );
   const packaged = bundledPackageIconSources(join(extensionRoot, "dist", "providers"));
-  writeEngineIcons(
-    { ...legacy, ...packaged },
-    [...SHIPPED_DATABASE_TYPES, ...Object.keys(packaged)],
-    join(extensionRoot, "media", "engines"),
-  );
+  writeEngineIcons(packaged, Object.keys(packaged), join(extensionRoot, "media", "engines"));
 }

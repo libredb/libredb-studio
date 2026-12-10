@@ -1,5 +1,5 @@
 /**
- * A turn of the event loop before every pull (docs/providers/CONTRACT.md, clause C-49), part of the provider host core.
+ * A turn of the event loop before every pull, part of the provider host core.
  *
  * A source over rows already in memory answers each pull from the microtask queue, so a page pumped from it never
  * yields: the server's other requests, its timers and its I/O wait until the whole page is measured. `withTurns` wraps a
@@ -9,7 +9,7 @@
  * page then holds the event loop is one batch's pull and measure, which the host page benchmark holds under T4.
  *
  * The turn is the host's policy and lives here, not in the SDK's `pumpPage`: the pump is also the kit's, and runs where
- * fake timers may hold `setImmediate`. `columns`, `rowCount` and `close` are the source's own.
+ * fake timers may hold `setImmediate`. `columns`, `rowCount`, `sparseRows` and `close` are the source's own.
  *
  * Core imports only the SDK's public subpaths other than `testing`, Node built-ins and its own files, and keeps no
  * module state (tests/unit/lib/provider-host/core-boundary.test.ts).
@@ -34,6 +34,7 @@ export function withTurns(source: ResultSource, ctx: Pick<CallContext, "deadline
   return Object.freeze({
     columns: source.columns,
     ...(source.rowCount === undefined ? {} : { rowCount: source.rowCount }),
+    ...(source.sparseRows === true ? { sparseRows: true as const } : {}),
     async next(limit: BatchLimit): Promise<RowBatch> {
       await nextTurn();
       const refusals = checkCallStart(ctx);

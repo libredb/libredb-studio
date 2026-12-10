@@ -339,7 +339,7 @@ export function useStorageSync(): StorageSyncState {
       }
     }
 
-    init();
+    void init();
     return () => {
       cancelled = true;
     };

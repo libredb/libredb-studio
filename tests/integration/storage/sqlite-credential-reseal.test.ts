@@ -5,7 +5,7 @@
  *
  * In-process under bun with better-sqlite3, as tests/api/auth/totp-reauth.test.ts already runs a real store file.
  */
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { beforeAll, afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +18,14 @@ import { SQLiteStorageProvider } from "@/lib/storage/providers/sqlite";
 import { ResealRefused, resealBackupLabel, resealStore } from "@/lib/storage/reseal";
 import type { ServerStorageProvider } from "@/lib/storage/types";
 import { sealVersionOne } from "../../helpers/storage-envelope-v1";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 const NOW = new Date("2026-11-22T05:30:00.000Z");
 // The envelope settings are cleared too: each test decides the store's state, and a checkout's .env, which bun loads
@@ -265,6 +273,40 @@ describe("re-sealing a real SQLite store", () => {
     );
     expect(dump()).toEqual(before);
     // Refused before the backup, so a start refused again and again leaves no copy of the store each time.
+    expect(readdirSync(dir).filter((name) => name.includes("pre-reseal"))).toEqual([]);
+  });
+
+  test("a connection of an unserved engine holding a version 1 value refuses the run and leaves the store file as it was, with no backup and no envelope row", async () => {
+    await previousVersionStore();
+    // A record of an engine no catalog serves here, beside a field core does not classify: only its engine can seal its
+    // password as version 2.
+    const unserved = {
+      id: "u1",
+      name: "u1",
+      type: "acmeunserved",
+      host: "u.internal",
+      password: sealVersionOne(randomUUID()),
+      plannedPort: 7001,
+    };
+    raw((db) =>
+      db
+        .prepare("UPDATE user_storage SET data = ? WHERE user_id = 'bob' AND collection = 'connections'")
+        .run(JSON.stringify([unserved])),
+    );
+    const before = dump();
+    const store = await provider();
+
+    let refusal: unknown;
+    try {
+      await resealStore(store, NOW);
+    } catch (error) {
+      refusal = error;
+    }
+
+    expect(refusal).toBeInstanceOf(ResealRefused);
+    expect(refusal).toMatchObject({ unopened: [], unserved: ["bob u1 (acmeunserved): password (version 1)"] });
+    expect(dump()).toEqual(before);
+    expect(before.marker).toEqual([]);
     expect(readdirSync(dir).filter((name) => name.includes("pre-reseal"))).toEqual([]);
   });
 

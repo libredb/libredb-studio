@@ -11,12 +11,12 @@
  */
 
 /**
- * A value ranked the way PostgreSQL orders floats: -Infinity, then every finite number,
+ * A value ranked the way SQL engines commonly order floats: -Infinity, then every finite number,
  * then Infinity, then NaN. Whatever is not a number at all ranks after NaN.
  *
  * A finite value is held as sign, significant digits and exponent: it is `0.<digits>` times
  * ten to `exponent`, with no leading or trailing zero in `digits`, and zero is the empty
- * string. Nothing is expanded into places, so an exponent of any size (Snowflake's DECFLOAT
+ * string. Nothing is expanded into places, so an exponent of any size (a DECFLOAT
  * reaches 1e16384 and 1e-16383) costs no more than one of 2, and the exponent is a `bigint`
  * so its width does not matter either.
  */
@@ -33,12 +33,12 @@ const DECIMAL_STRING = /^([+-]?)(\d+|(?=\.\d))(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/;
  * The declared types that hold a number. A word match on the lower-cased type, so the
  * dialect spellings (`bigint unsigned`, `Nullable(Int64)`, `numeric(12,2)`, `DECIMAL(18, 4)`,
  * `double precision`, `NUMBER`, `HUGEINT`, `varint`, `unsigned_long`, `BINARY_DOUBLE`, `DECFLOAT(34)`) all read
- * the same, and `interval`, `bytea` or `point` do not. `money` is left out: PostgreSQL sends it
+ * the same, and `interval`, `bytea` or `point` do not. `money` is left out: an engine may send it
  * formatted (`$1,234.50`), which is text.
  */
 const NUMERIC_TYPE =
   /\b(u?(tiny|small|medium|big|huge)?int\d*|integer|uinteger|varint|counter|serial\d?|bigserial|smallserial|long|short|decimal\d*|dec|numeric|bignumeric|bignum|decfloat\d*|number|float\d*|double|real|smallmoney|binary_(double|float)|unsigned_long|half_float|scaled_float)\b/;
-/** Containers and tagged types that merely mention a number (`int[]`, `Array(Int64)`, `row(int)`, `Enum8`) are not numbers; nor is Oracle's LONG text. */
+/** Containers and tagged types that merely mention a number (`int[]`, `Array(Int64)`, `row(int)`, `Enum8`) are not numbers; nor is a LONG text type. */
 const NON_NUMERIC_TYPE =
   /\[|\b(array|map|tuple|vector|set|list|struct|row|union|variant|nested|enum\d*|object)\b|\blong\s+(raw|varchar)\b/;
 

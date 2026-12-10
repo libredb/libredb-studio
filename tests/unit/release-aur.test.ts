@@ -101,4 +101,19 @@ describe("the AUR publish job", () => {
       expect(fs.existsSync(path.join(__dirname, "../../packaging/aur", file))).toBe(true);
     }
   });
+
+  // The package description names a few engines and no count, so a new engine changes nothing here;
+  // the committed .SRCINFO is makepkg's output for the committed PKGBUILD, so the two agree.
+  test("describes the engines without a count, and .SRCINFO carries the PKGBUILD's description", () => {
+    const aur = path.join(__dirname, "../../packaging/aur");
+    const pkgbuild = fs.readFileSync(path.join(aur, "PKGBUILD"), "utf8").match(/^pkgdesc='([^']*)'$/m)?.[1];
+    const srcinfo = fs.readFileSync(path.join(aur, ".SRCINFO"), "utf8").match(/^\s*pkgdesc = (.*)$/m)?.[1];
+    expect(pkgbuild).toContain("PostgreSQL");
+    expect(pkgbuild).toContain("many more engines");
+    expect(pkgbuild).not.toMatch(
+      /\b(\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty)\b[- ]?\w*\s+(database\s+)?engines/i,
+    );
+    expect(pkgbuild).not.toMatch(/natural[- ]language/i);
+    expect(srcinfo).toBe(pkgbuild);
+  });
 });

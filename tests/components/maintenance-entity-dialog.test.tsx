@@ -6,6 +6,7 @@ import {
   MaintenanceEntityDialog,
   closedEntityDialog,
   entityRequest,
+  type EntityDialogOpening,
   type LoadMaintenancePreview,
   type MaintenanceEntityRequest,
 } from "@/components/maintenance-entity-dialog";
@@ -110,7 +111,9 @@ describe("entityRequest (spec 3.11)", () => {
 describe("closedEntityDialog", () => {
   test("closes an opening in place and leaves no opening alone", () => {
     expect(closedEntityDialog(null)).toBeNull();
-    expect(closedEntityDialog({ request: TYPED, open: true, key: 3 })).toEqual({ request: TYPED, open: false, key: 3 });
+    // Typed as the dialog's opening, so `open` is a boolean and not the literal `true` the generic would infer.
+    const opening: EntityDialogOpening = { request: TYPED, open: true, key: 3 };
+    expect(closedEntityDialog(opening)).toEqual({ request: TYPED, open: false, key: 3 });
   });
 });
 

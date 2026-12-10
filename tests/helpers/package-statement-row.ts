@@ -7,7 +7,6 @@
 import { parseGrantRegister } from "@libredb/grant-register";
 import { type ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { admittedFor, admittedManifest, packageRow, withLoosestClaims } from "./package-catalog";
 
 /** The engine id of the package the catalog serves. */
@@ -26,5 +25,5 @@ export function statementRowCatalog(): ServerCatalog {
     deniedFileAccessRefusal: null,
     singleWriterFile: true,
   });
-  return composeServerCatalog([pkg], [], parseGrantRegister([row], LEGACY_ENGINE_IDS));
+  return composeServerCatalog([pkg], [], parseGrantRegister([row], []));
 }

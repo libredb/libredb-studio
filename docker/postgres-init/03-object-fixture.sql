@@ -23,8 +23,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   note TEXT
 );
 
--- A role holding nothing at all, for the source-read privilege probe recorded in
--- docs/providers/postgres.md (#789). It is the control that makes "PostgreSQL has no
+-- A role holding nothing at all, for the source-read privilege probe (#789). It is the control that makes "PostgreSQL has no
 -- unreadable case for object source" a measurement rather than a belief: this role cannot
 -- EXECUTE app.order_total and still reads every character of it, because the pg_get_*
 -- family applies no privilege check at all.
@@ -35,7 +34,7 @@ CREATE ROLE src_probe LOGIN PASSWORD 'src_probe';
 --
 -- Until this existed, the rule "a part carrying `truncated` is never editable" was a guard over an
 -- EMPTY POPULATION on every engine in the fleet: the Phase 1 and Phase 2 conformance fixtures were
--- built short, docs/providers/postgres.md records definitions of 119 to 606 characters, and
+-- built short, with definitions of 119 to 606 characters, and
 -- SOURCE_CHARACTER_LIMIT is 1,000,000. The browser probe built one of 1,275,140 characters by hand
 -- and it is the only truncation population that has ever existed for this engine.
 --
@@ -76,7 +75,7 @@ GRANT CREATE ON SCHEMA app TO src_probe;
 -- The object the identity header's PARENTHESIS SCAN bites, and the only live producer of
 -- `applied-elsewhere` this repository builds for PostgreSQL (#789 Phase 3, D77).
 --
--- `routineIdentityHeader` in src/lib/db/providers/sql/postgres.ts returns the rendered text up to
+-- `routineIdentityHeader` in packages/provider-postgres/src/session.ts returns the rendered text up to
 -- the parenthesis that closes the parameter list, tracking quoting so a `)` inside a string
 -- literal or a quoted identifier is not mistaken for it. Until this object existed, every routine
 -- this repository's docker/postgres-init/ builds had a header whose FIRST `)` was also its LAST,

@@ -9,12 +9,14 @@
  * hands it a stand-in source of request starts (tests/helpers/request-starts-stand-in.ts), and the others use
  * node:diagnostics_channel itself, on which Bun publishes nothing, so their drain sees no server and ends at once.
  * Deadlines run on fake timers, and a case waits on the stand-in's exit, never on a timer-settled promise assertion.
- * The provider in the cache is a real SQLite database in memory, so what a hook sees shows what ran before it.
+ * The session in the cache is the fake package's (tests/helpers/fake-package-provider.ts), served through the host core
+ * by the file's catalog, so what a hook sees shows what ran before it and nothing opens a file or a network.
  */
-import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, mock, spyOn, test, afterAll, beforeAll } from "bun:test";
 import diagnostics_channel from "node:diagnostics_channel";
-import { clearProviderCache, getOrCreateProvider, getProviderCacheStats } from "@/lib/db/factory";
+import { clearProviderCache, getOrCreateEditorSession, getProviderCacheStats } from "@/lib/db/factory";
 import type { DatabaseConnection } from "@/lib/db/types";
+import { servedEngineRecord, servedPackage, forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { QUERY_EVENT_SINK_KEY } from "@/lib/query-events/queued";
 import * as shutdownRegistry from "@/lib/shutdown";
@@ -43,14 +45,31 @@ import {
 } from "../../helpers/request-starts-stand-in";
 import { shutdownStandIn } from "../../helpers/shutdown-stand-in";
 import { standInProcess } from "../../helpers/uncaught-exception-stand-in";
+import {
+  openedPackageStandIn,
+  FakePackageProvider,
+  fakePackageCatalog,
+  PACKAGE_STAND_IN,
+  resetFakePackage,
+} from "../../helpers/fake-package-provider";
 
-const MEMORY_DATABASE = {
+beforeAll(async () => installServerCatalog(await fakePackageCatalog()));
+afterAll(forgetServerCatalog);
+
+const CACHED_CONNECTION = {
   id: "shutdown-handler",
   name: "Shutdown handler",
-  type: "sqlite",
-  database: ":memory:",
+  type: PACKAGE_STAND_IN.type,
+  database: "app",
   createdAt: new Date(),
 } as DatabaseConnection;
+
+/** Opens the fake package's editor session of `CACHED_CONNECTION`, which the factory's editor cache holds. */
+async function cacheOneSession(): Promise<void> {
+  await getOrCreateEditorSession(CACHED_CONNECTION, servedEngineRecord(CACHED_CONNECTION.type), {
+    allowExternalFileAccess: true,
+  });
+}
 
 let spies: ReturnType<typeof spyOn>[] = [];
 let unregister: Array<() => void> = [];
@@ -98,7 +117,12 @@ afterEach(async () => {
   resetShutdownHandler();
   delete (globalThis as { [QUERY_EVENT_SINK_KEY]?: unknown })[QUERY_EVENT_SINK_KEY];
   await clearProviderCache();
+  resetFakePackage();
   for (const spy of spies) spy.mockRestore();
+});
+
+test("the provider the factory built is the fake", async () => {
+  expect(await openedPackageStandIn()).toBeInstanceOf(FakePackageProvider);
 });
 
 describe("installShutdownHandler", () => {
@@ -296,7 +320,7 @@ describe("installShutdownHandler", () => {
   });
 
   test("the caches are closed only after the hooks: a hook sees every provider still open", async () => {
-    await getOrCreateProvider(MEMORY_DATABASE, {}, { allowExternalFileAccess: true });
+    await cacheOneSession();
     const seen: number[] = [];
     onShutdown("observer", async () => {
       seen.push(getProviderCacheStats().size);
@@ -312,7 +336,7 @@ describe("installShutdownHandler", () => {
   });
 
   test("a hook that never settles is cut after 5 s, the caches are closed after it, and the exit code is 143", async () => {
-    await getOrCreateProvider(MEMORY_DATABASE, {}, { allowExternalFileAccess: true });
+    await cacheOneSession();
     onShutdown("stuck", () => new Promise<void>(() => {}));
     const proc = shutdownStandIn();
     installShutdownHandler(proc, "studio");
@@ -538,40 +562,34 @@ describe("installShutdownHandler", () => {
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
-  test("a cached provider whose disconnect rejects makes the exit code 143, through the factory's own close", async () => {
-    const provider = await getOrCreateProvider(MEMORY_DATABASE, {}, { allowExternalFileAccess: true });
-    const failure = new Error("disconnect failed");
-    provider.disconnect = () => Promise.reject(failure);
-    const consoleError = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const proc = shutdownStandIn();
-      installShutdownHandler(proc, "studio");
+  test("a cached session whose close rejects makes the exit code 143, through the factory's own close", async () => {
+    await cacheOneSession();
+    const failure = new Error("close failed");
+    const [session] = FakePackageProvider.opened;
+    session.disconnect = () => Promise.reject(failure);
+    const served = servedPackage(servedEngineRecord(CACHED_CONNECTION.type));
+    const proc = shutdownStandIn();
+    installShutdownHandler(proc, "studio");
 
-      proc.signal("SIGTERM");
+    proc.signal("SIGTERM");
 
-      expect(await proc.exited).toBe(143);
-      expect(consoleError).toHaveBeenCalledWith(
-        "[DB] Error disconnecting provider",
-        "shutdown-handler",
-        String(failure),
-      );
-      expect(logger.error).toHaveBeenCalledWith(
-        "Provider cache close failed",
-        // Named by its connection, its author and Studio's version when the environment sets one.
-        expect.objectContaining({
-          message: expect.stringMatching(
-            /^Providers not closed: shutdown-handler \(SQLite provider, bundled with Studio( \S+)?\)$/,
-          ),
-        }),
-        { route: "shutdown" },
-      );
-      expect(logger.warn).toHaveBeenCalledWith(
-        "Shutdown incomplete, exiting with 143",
-        expect.objectContaining({ cacheClosesFailed: 1 }),
-      );
-    } finally {
-      consoleError.mockRestore();
-    }
+    expect(await proc.exited).toBe(143);
+    expect(logger.warn).toHaveBeenCalledWith(
+      "[DB] A provider package's session of shutdown-handler failed to close.",
+      expect.objectContaining({ connectionId: "shutdown-handler" }),
+    );
+    expect(logger.error).toHaveBeenCalledWith(
+      "Provider cache close failed",
+      // Named by its connection and its package's name and version.
+      expect.objectContaining({
+        message: `Providers not closed: shutdown-handler (${served.name} ${served.version})`,
+      }),
+      { route: "shutdown" },
+    );
+    expect(logger.warn).toHaveBeenCalledWith(
+      "Shutdown incomplete, exiting with 143",
+      expect.objectContaining({ cacheClosesFailed: 1 }),
+    );
   });
 
   test("SIGINT exits with 0 when the shutdown completed and with 130 when it did not", async () => {
@@ -641,7 +659,7 @@ describe("installShutdownHandler", () => {
   });
 
   test("where Next.js owns the exit it runs the hooks, closes no provider cache and never exits", async () => {
-    await getOrCreateProvider(MEMORY_DATABASE, {}, { allowExternalFileAccess: true });
+    await cacheOneSession();
     let hookRan = false;
     let closed = false;
     onShutdown("hook", async () => {

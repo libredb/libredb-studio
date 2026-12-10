@@ -3,11 +3,18 @@ import { describe, expect, test } from "bun:test";
 import type { RouteSpec } from "@/lib/db/console/dialect";
 import { routeCompletions, routeListText } from "@/lib/db/console/completion";
 import { parseConsole, ConsoleRefusal } from "@/lib/db/console/parser";
-import { MILVUS_ROUTES, MILVUS_STAND_IN, QDRANT_ROUTES, QDRANT_STAND_IN } from "../../../helpers/console-stand-ins";
+import {
+  GET_POST_STAND_IN,
+  GET_POST_STAND_IN_ROUTES,
+  POST_STAND_IN,
+  POST_STAND_IN_ROUTES,
+} from "../../../helpers/console-stand-ins";
 
 describe("routeCompletions", () => {
   test("offers every route of the method, in table order, its template inserted as plain text", () => {
-    expect(routeCompletions(QDRANT_STAND_IN, QDRANT_ROUTES, "GET").map((completion) => completion.insertText)).toEqual([
+    expect(
+      routeCompletions(GET_POST_STAND_IN, GET_POST_STAND_IN_ROUTES, "GET").map((completion) => completion.insertText),
+    ).toEqual([
       "/",
       "collections",
       "collections/aliases",
@@ -15,19 +22,19 @@ describe("routeCompletions", () => {
       "collections/{collection_name}/points/{id}",
       "collections/{collection_name}/optimizations",
     ]);
-    const search = routeCompletions(MILVUS_STAND_IN, MILVUS_ROUTES, "POST")[1];
-    expect(search).toEqual({ label: "entities/search", insertText: "entities/search", route: MILVUS_ROUTES[1] });
+    const search = routeCompletions(POST_STAND_IN, POST_STAND_IN_ROUTES, "POST")[1];
+    expect(search).toEqual({ label: "entities/search", insertText: "entities/search", route: POST_STAND_IN_ROUTES[1] });
   });
 
   test("the root route is offered as the prefix, never as a blank item, and what it inserts parses", () => {
-    const [root] = routeCompletions(QDRANT_STAND_IN, QDRANT_ROUTES, "GET");
-    expect(root).toEqual({ label: "/", insertText: "/", route: QDRANT_ROUTES[0] });
-    expect(parseConsole(QDRANT_STAND_IN, QDRANT_ROUTES, `GET ${root.insertText}`).route.op).toBe("root");
+    const [root] = routeCompletions(GET_POST_STAND_IN, GET_POST_STAND_IN_ROUTES, "GET");
+    expect(root).toEqual({ label: "/", insertText: "/", route: GET_POST_STAND_IN_ROUTES[0] });
+    expect(parseConsole(GET_POST_STAND_IN, GET_POST_STAND_IN_ROUTES, `GET ${root.insertText}`).route.op).toBe("root");
   });
 
   test("a dialect without the short form gets every route with its prefix, so each completion parses", () => {
-    const strict = { ...QDRANT_STAND_IN, id: "strict-stand-in", pathPrefix: "/api/", shortForm: false };
-    const completions = routeCompletions(strict, QDRANT_ROUTES, "GET");
+    const strict = { ...GET_POST_STAND_IN, id: "strict-stand-in", pathPrefix: "/api/", shortForm: false };
+    const completions = routeCompletions(strict, GET_POST_STAND_IN_ROUTES, "GET");
     expect(completions.map((completion) => completion.insertText)).toEqual([
       "/api/",
       "/api/collections",
@@ -39,21 +46,21 @@ describe("routeCompletions", () => {
     for (const completion of completions) {
       expect(completion.label).toBe(completion.insertText);
       const filled = completion.insertText.replace("{collection_name}", "docs").replace("{id}", "42");
-      expect(parseConsole(strict, QDRANT_ROUTES, `GET ${filled}`).route).toBe(completion.route);
+      expect(parseConsole(strict, GET_POST_STAND_IN_ROUTES, `GET ${filled}`).route).toBe(completion.route);
     }
   });
 
   test("offers nothing after a method the dialect does not take", () => {
-    expect(routeCompletions(MILVUS_STAND_IN, MILVUS_ROUTES, "GET")).toEqual([]);
+    expect(routeCompletions(POST_STAND_IN, POST_STAND_IN_ROUTES, "GET")).toEqual([]);
   });
 
   test("a completion accepted unedited meets the template refusal rather than running", () => {
-    const [completion] = routeCompletions(QDRANT_STAND_IN, QDRANT_ROUTES, "GET").filter((entry) =>
+    const [completion] = routeCompletions(GET_POST_STAND_IN, GET_POST_STAND_IN_ROUTES, "GET").filter((entry) =>
       entry.insertText.includes("{collection_name}"),
     );
     let refusal: unknown;
     try {
-      parseConsole(QDRANT_STAND_IN, QDRANT_ROUTES, `GET ${completion.insertText}`);
+      parseConsole(GET_POST_STAND_IN, GET_POST_STAND_IN_ROUTES, `GET ${completion.insertText}`);
     } catch (error) {
       refusal = error;
     }
@@ -63,7 +70,7 @@ describe("routeCompletions", () => {
 
 describe("routeListText", () => {
   const routes: readonly RouteSpec[] = [
-    ...MILVUS_ROUTES,
+    ...POST_STAND_IN_ROUTES,
     {
       method: "POST",
       template: "collections/load",
@@ -77,10 +84,10 @@ describe("routeListText", () => {
   ];
 
   test("writes the routes of the given classes as METHOD template, in table order", () => {
-    expect(routeListText(MILVUS_STAND_IN, routes, ["read"])).toBe(
+    expect(routeListText(POST_STAND_IN, routes, ["read"])).toBe(
       "POST collections/list, POST entities/search, POST entities/query",
     );
-    expect(routeListText(MILVUS_STAND_IN, routes, ["admin"])).toBe("POST collections/load");
-    expect(routeListText(MILVUS_STAND_IN, routes, [])).toBe("");
+    expect(routeListText(POST_STAND_IN, routes, ["admin"])).toBe("POST collections/load");
+    expect(routeListText(POST_STAND_IN, routes, [])).toBe("");
   });
 });

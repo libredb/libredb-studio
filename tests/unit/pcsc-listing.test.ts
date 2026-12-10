@@ -6,8 +6,7 @@
  * 1494 characters, markup for the bullet list included. On 2026-09-23 they declined an
  * update because the copy we sent was longer than that, which is how the limit was
  * learned: nothing on our side counted it. The accuracy of the same file is gated by
- * `tests/unit/marketplace-copy.test.ts` and `tests/unit/lib/catalog-copy-engine-count.test.ts`;
- * this file checks only what the template accepts.
+ * `tests/unit/marketplace-copy.test.ts`; this file checks only what the template accepts.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

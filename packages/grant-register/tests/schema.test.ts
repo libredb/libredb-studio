@@ -79,6 +79,7 @@ describe("the schema is closed", () => {
         "/$defs/grants",
         "/$defs/grants/properties/maskingExemptColumns",
         "/$defs/grants/properties/agentCredential",
+        "/$defs/connectionFieldClass",
         "/$defs/reasons",
       ].sort(),
     );
@@ -95,6 +96,7 @@ describe("the schema is closed", () => {
     }
     expect(defs.packageKey?.required).toEqual(["name", "version", "digest"]);
     expect(defs.row?.required).toEqual(["engine", "grants"]);
+    expect(defs.connectionFieldClass?.required).toEqual(["field", "class"]);
   });
 });
 
@@ -163,13 +165,14 @@ describe("the reader and ajv", () => {
       metadataReadChangesState: [true, []],
       agentCredentialRequired: [true, {}],
       opensLocalFile: [true, "yes"],
+      // A host path field is a declared field's name, of the SDK manifest's declaredFieldName form.
       hostPathFields: [
-        ["clientCertificatePath", "clientPrivateKeyPath"],
-        ["clientPrivateKeyPath"],
-        ["clientCertificatePath", "clientCertificatePath"],
-        ["host"],
+        ["acmeCertificatePath", "acmeKeyPath"],
+        ["acmeKeyPath"],
+        ["acmeKeyPath", "acmeKeyPath"],
+        ["Acme_path"],
         [1],
-        "clientCertificatePath",
+        "acmeKeyPath",
         null,
       ],
       serverLevelWithoutDatabase: [true, null],
@@ -191,6 +194,7 @@ describe("the reader and ajv", () => {
       catalogReadCommandShaped: [true, null],
       servesOneSession: ["A sentence.", "", 1],
       agentExecution: [true, null],
+      metadataEndpoint: [true, null],
       ownWords: ["code-only", "scrubbed ", null],
     };
     for (const member of GRANT_MEMBERS) {

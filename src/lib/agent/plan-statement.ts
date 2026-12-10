@@ -15,7 +15,9 @@
  * markdown is a decision about TEXT and lives in `plan-draft.ts`; deciding whether that
  * block names tables this database has is a decision about a DATABASE and lives here.
  * Keeping them apart is what lets the verdict (work item 6) ask "did this run produce a
- * statement or an explicit refusal" without an inventory in its hands.
+ * statement or an explicit refusal" without an inventory in its hands. A draft in a language
+ * this half cannot read is handed to the engine's own request check where the engine states
+ * one (#3379); which check that is lives in `plan-draft-request-check.ts`, not here.
  *
  * They became two files rather than two functions when the rail had to reach the reader
  * (#396). This half imports the shared statement guard, which imports zod v4, which
@@ -210,7 +212,7 @@ function readTablePosition(
  * The tables a statement names, in the order it names them, as it wrote them.
  *
  * Reads the statement's own CODE through the shared span and word readers rather than
- * matching text, for the reason `src/lib/sql/words.ts` records four defects of: a
+ * matching text, for the reason `packages/provider-sdk/src/sql/words.ts` records four defects of: a
  * keyword or a name a statement merely MENTIONS — inside a string, a comment, a
  * quoted literal — is not the statement doing it, and `SELECT 'FROM ghosts'` names no
  * table called `ghosts`.
@@ -309,6 +311,33 @@ export type PlanStatementIdentifiers =
   | { readonly kind: "no-inventory" }
   | { readonly kind: "not-applicable" };
 
+/**
+ * Which request check read a plan draft (#3379): the check this engine's editor runs before it sends a statement
+ * (`editor`), or the request rules its provider package states for agent mode (`agent`). Which one reads a draft is
+ * `planDraftRequestReader`'s decision (`./plan-draft-request-check.ts`).
+ */
+export type PlanDraftRequestRules = "editor" | "agent";
+
+/**
+ * What the engine's request check said of a plan draft: refused, in the check's own sentence, or not refused.
+ *
+ * Not refused is all `accepted` establishes. It says nothing of what the draft does, that it only reads, or that the
+ * engine will answer it: the check reads how a request is written, before it is sent.
+ */
+export type PlanDraftRequestCheck =
+  | { readonly rules: PlanDraftRequestRules; readonly verdict: "accepted" }
+  | {
+      readonly rules: PlanDraftRequestRules;
+      readonly verdict: "refused";
+      /** The check's own sentence, scrubbed of the connection's secrets before it is recorded. */
+      readonly sentence: string;
+      /** The declared refusal's code, where the rules are the agent's; the editor's reader states none. */
+      readonly code?: string;
+    };
+
+/** Reads one plan draft, as written, with the engine's request check. */
+export type PlanDraftRequestReader = (text: string) => PlanDraftRequestCheck;
+
 export interface PlanStatementValidation {
   /**
    * Whether the shared agent statement guard had no objection to this text.
@@ -331,14 +360,14 @@ export interface PlanStatementValidation {
    *
    * Written on every validation from now on and absent only in ledgers recorded before
    * #414, where it reads as `true` — which is what those runs meant, since plan mode
-   * was grounded on PostgreSQL and SQLite alone and every draft it recorded was SQL.
+   * was grounded on two SQL engines alone and every draft it recorded was SQL.
    * Consumers therefore test `=== false`.
    *
    * It exists because `inspectAgentStatement` reads every string as SQL and has no
    * verdict for "this is not SQL". `db.orders.aggregate([...])` leads with the word
    * `DB`, `INFO memory` with `INFO`, `SCAN 0 MATCH ...` with `SCAN`; none is in the
    * guard's read allowlist, so all three come back `NON_READ_STATEMENT` and every
-   * correct MongoDB and Redis draft would have been marked as not classified as a
+   * correct document and key-value draft would have been marked as not classified as a
    * read. That is the guard's reach and not a property of the draft, and the three
    * surfaces that render it say so in those terms.
    */
@@ -346,6 +375,12 @@ export interface PlanStatementValidation {
   /** The guard's own reason, present exactly when `readOnly` is false AND the guard applied. */
   readonly guardViolation?: AgentStatementViolation;
   readonly identifiers: PlanStatementIdentifiers;
+  /**
+   * What the engine's request check said of a draft the guard cannot read (#3379), present exactly when the run handed
+   * a request reader and the guard did not apply. Absent means no request check read the draft: a SQL draft, an engine
+   * that states no check, or a ledger written before #3379. No reader may default it to anything else.
+   */
+  readonly requestCheck?: PlanDraftRequestCheck;
 }
 
 /** The last dot-separated part of a name, lower-cased. */
@@ -359,18 +394,18 @@ const leafOf = (name: string): string => {
  * STATEMENT CAN NAME.
  *
  * The second half of that sentence arrived with the object model (#789). The inventory a
- * run reasons over is no longer a list of tables: a PostgreSQL capture carries the
+ * run reasons over is no longer a list of tables: a composed capture carries the
  * schema's views, sequences and functions beside them, each under the kind the engine
  * declared, so the set a name is checked against is `addressableObjects` and not every
  * entry. A bare `FROM film_summary` matching a FUNCTION called `film_summary` would tell
- * the run the object it named exists - and PostgreSQL resolves no such relation, which is
+ * the run the object it named exists - and the engine resolves no such relation, which is
  * the #414 class stated in an affirmative. A function CALL never reaches here:
  * `readStatementTables` drops a name followed by an open parenthesis in a table position.
  *
  * Matching is on the whole name OR on its last part, and the leniency is deliberate
- * and bounded: the engines qualify their inventories differently — PostgreSQL records
- * `public.film` and SQLite records `film` — so a strict comparison would report every
- * SQLite statement's tables as unknown, which is a false alarm on every run of one of
+ * and bounded: the engines qualify their inventories differently - one records
+ * `public.film` and another records `film` - so a strict comparison would report every
+ * statement's tables on the second as unknown, which is a false alarm on every run of one of
  * the two engines this milestone grounds. What it costs is the other direction: a
  * name that matches a same-named table in a schema the statement did not mean is
  * accepted. That is the right trade for what this list is FOR — catching a table the
@@ -395,30 +430,47 @@ function unknownTables(sql: string, inventory: AgentInventory): readonly string[
  *
  * `language` is the connection's own `queryLanguage`, and it decides whether either
  * half runs at all. Both of them are SQL readers, and until #414 that was invisible
- * because plan mode was grounded on PostgreSQL and SQLite alone; grounding the mode on
- * MongoDB and Redis made both halves wrong at once on a correct draft — the guard
+ * because plan mode was grounded on two SQL engines alone; grounding the mode on
+ * a document and a key-value engine made both halves wrong at once on a correct draft - the guard
  * marking it as not classified as a read, and the identifier check affirming that
  * every table it names exists. Declining to judge is the answer rather than teaching
  * this module a second language: what an unexamined draft costs is one honest sentence
  * on three surfaces, and what a half-taught reader costs is a wrong verdict on the one
  * statement a user is most likely to run.
+ *
+ * `requestReader` is the engine's own request check, where it states one (#3379). This
+ * module still reads no second language: on the two paths where the guard does not apply
+ * it hands the draft, as written, to the check the engine's provider package states, once,
+ * and records its answer as `requestCheck`. A SQL draft is never handed to it, and with no
+ * reader the validation is what it was.
  */
 export function validatePlanStatement(
   sql: string,
   inventory: AgentInventory | null,
   language: ProviderCapabilities["queryLanguage"],
   draftIdentifiers?: (text: string, inventory: AgentInventory | null) => PlanStatementIdentifiers,
+  requestReader?: PlanDraftRequestReader,
 ): PlanStatementValidation {
   if (draftIdentifiers !== undefined) {
     // The run's statement language reads its own drafts' names (`planDraftIdentifiers` in `languages/pack.ts`).
     // The guard still reads only SQL, so it stays unapplied.
-    return { readOnly: false, guardApplicable: false, identifiers: draftIdentifiers(sql, inventory) };
+    return {
+      readOnly: false,
+      guardApplicable: false,
+      identifiers: draftIdentifiers(sql, inventory),
+      ...(requestReader === undefined ? {} : { requestCheck: requestReader(sql) }),
+    };
   }
   if (language !== "sql") {
     // No `guardViolation`: there was no objection, only a reader that does not speak
     // this language, and recording one of the guard's own reason codes here would
     // attribute a finding to a check that never ran.
-    return { readOnly: false, guardApplicable: false, identifiers: { kind: "not-applicable" } };
+    return {
+      readOnly: false,
+      guardApplicable: false,
+      identifiers: { kind: "not-applicable" },
+      ...(requestReader === undefined ? {} : { requestCheck: requestReader(sql) }),
+    };
   }
   const violation = inspectAgentStatement(sql);
   return {

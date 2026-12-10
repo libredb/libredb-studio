@@ -31,8 +31,8 @@ export interface OperatorSource {
 
 export interface OperatorEntry {
   /**
-   * Validated, with its own file's `defaults` merged; ${ENV} not yet resolved. A bundled engine's connection or one of an
-   * engine an admitted provider package serves.
+   * Validated, with its own file's `defaults` merged; ${ENV} not yet resolved. A connection of an engine an admitted
+   * provider package serves.
    */
   connection: SeedFileConnection;
   /** true: no ${ENV} or ${vault:...} resolution and no plaintext warning. */
@@ -93,7 +93,7 @@ export interface OperatorSourceReport {
   state: OperatorSourceState;
   checkedAt: string;
   error: { code: OperatorSourceErrorCode; message: string } | null;
-  /** Each connection kept, with its type: a bundled type id or the id of an engine an admitted provider package serves. */
+  /** Each connection kept, with its type: the id of an engine an admitted provider package serves. */
   connected: { id: string; name: string; type: string }[];
   skipped: OperatorSkip[];
   notes: SourceNote[];

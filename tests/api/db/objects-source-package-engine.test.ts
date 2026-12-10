@@ -1,15 +1,15 @@
 /**
  * The object source route on an engine an admitted provider package serves, through the real `resolveServedConnection`,
- * the provider factory's real editor cache, the real host core and the real source facade (docs/providers/CONTRACT.md,
- * clauses C-107, C-111, C-112 and C-115): the route answers the package's source document on the record's editor
- * session, opened once per key through the package; a kind its object model states without source, or does not state,
- * and a path deeper than the model admits are refused before the package is called; a package that does not offer
- * `objects.source` is refused by the record's offer before any open, and one whose open withdraws it by the session's
- * offer after the open, never as the route-level 501; a code-only package's sentences in a source document reach the
- * client as Studio's sentence and a granted one's through core's scrub, Studio's own bound sentence kept; a package's
- * document offers no edit, since its record offers no object edit; an open failure answers not-sent, a malformed
- * source answer the package's defect and the package's own error a source read; a Studio error after the open is
- * Studio's own.
+ * the provider factory's real editor cache, the real host core and the real source facade:
+ * the route answers the package's source document on the record's editor session, opened once per key through the
+ * package; a kind its object model states without source, or does not state, and a path deeper than the model admits
+ * are refused before the package is called; a package that does not offer `objects.source` is refused by the record's
+ * offer before any open, and one whose open withdraws it by the session's offer after the open, never as the
+ * route-level 501; a code-only package's sentences in a source document reach the client as Studio's sentence and a
+ * granted one's through core's scrub, Studio's own bound sentence kept; the document of a package that offers no object
+ * edit offers no edit, since its record offers none, and the document of one that offers `objects.edit` keeps the edit
+ * on an editable kind's whole part and loses it on a cut part; an open failure answers not-sent, a malformed source
+ * answer the package's defect and the package's own error a source read; a Studio error after the open is Studio's own.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. Only `@/lib/auth` is mocked.
@@ -60,17 +60,11 @@ function kindOf(id: string, hasSource: boolean): ObjectModel["objectKinds"][numb
     role: "relation",
     label: id,
     labelPlural: `${id}s`,
-    hasSource,
-    sourceLanguage: hasSource ? "sql" : null,
+    ...(hasSource ? { sourceLanguage: "sql" } : {}),
     hasColumns: true,
-    acceptsSourceEdits: hasSource,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
+    ...(hasSource ? { acceptsSourceEdits: true as const } : {}),
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
-    group: null,
   };
 }
 
@@ -80,13 +74,10 @@ const SOURCE_MODEL: ObjectModel = {
   containerPathShapes: "exact",
   containerNameSpelling: null,
   objectKinds: [kindOf("item", true), kindOf("plain", false)],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 };
 
 /** `SOURCE_MODEL` with no kind stating source, for a package that offers the tree alone. */
@@ -94,11 +85,12 @@ const TREE_MODEL: ObjectModel = { ...SOURCE_MODEL, objectKinds: [kindOf("item", 
 
 /**
  * A package offering the tree and the source read, granted no words; the same granted its words; one offering the tree
- * alone. Each names no engine of Studio's.
+ * alone; one offering the tree, the source read and the object edit. Each names no engine of Studio's.
  */
 const SOURCE = "acmesource";
 const WORDS = "acmesourcewords";
 const BARE = "acmesourcebare";
+const EDITS = "acmesourceedits";
 const withSource = {
   offered: ["objects.tree", "objects.source"],
   edit: (engine: Record<string, unknown>) => (engine.objects = structuredClone(SOURCE_MODEL) as never),
@@ -112,6 +104,7 @@ beforeAll(async () => {
     [
       { name: "acme-source", engine: SOURCE, ...withSource },
       { name: "acme-source-words", engine: WORDS, ...withSource },
+      { name: "acme-source-edits", engine: EDITS, ...withSource, offered: [...withSource.offered, "objects.edit"] },
       {
         name: "acme-source-bare",
         engine: BARE,
@@ -201,7 +194,8 @@ describe("the object source route on a provider package's engine", () => {
     const seen = hooksFor(SOURCE, { open: () => Promise.resolve({ handle }) });
     const path = ["s1", "thing"];
     const answered = await post({ connection, path, kind: "item" });
-    // The package's document, its offer of an edit withdrawn: the record offers no object edit.
+    // The package's document, its offer of an edit withdrawn: this package offers no object edit, so its record offers
+    // none.
     const readable = { id: "definition", label: "Definition", text: "SELECT 1", language: "sql" };
     expect(answered).toEqual({
       status: 200,
@@ -249,6 +243,35 @@ describe("the object source route on a provider package's engine", () => {
     expect(deep.status).toBe(400);
     expect(deep.body).toMatchObject({ outcome: "not-sent" });
     expect(names(refused)).toEqual([]);
+  });
+
+  test("a package that offers objects.edit keeps the Edit offer on an editable kind's whole part, and loses it on a cut part", async () => {
+    const connection = connectionOf(EDITS);
+    const readable = { language: "sql", form: "complete", origin: "stored", edit: { offered: true } } as const;
+    hooksFor(EDITS, {
+      source: async (request) => ({
+        path: request.path,
+        kind: request.kind,
+        parts: [
+          { id: "definition", label: "Definition", text: "SELECT 1", ...readable },
+          { id: "bounded", label: "Bounded", text: "x".repeat(SOURCE_CHARACTER_LIMIT + 1), ...readable },
+        ],
+      }),
+    });
+    const answer = await post({ connection, path: ["s1", "thing"], kind: "item" });
+    expect(answer.status).toBe(200);
+    const { edit: _offer, ...cut } = readable;
+    expect((answer.body as ObjectSourceDocument).parts).toEqual([
+      { id: "definition", label: "Definition", text: "SELECT 1", ...readable },
+      // Core's cut makes the part a prefix, and a prefix submitted back would replace the object with part of itself.
+      {
+        id: "bounded",
+        label: "Bounded",
+        text: "x".repeat(SOURCE_CHARACTER_LIMIT),
+        ...cut,
+        truncated: { limit: SOURCE_CHARACTER_LIMIT, reason: sourceBoundTruncationReason(SOURCE_CHARACTER_LIMIT) },
+      },
+    ]);
   });
 
   test("a package engine whose session does not offer objects.source is refused by the record's offer, by name", async () => {
@@ -330,7 +353,7 @@ describe("the object source route on a provider package's engine", () => {
             ...readable,
             truncated: { limit: SOURCE_CHARACTER_LIMIT, reason: sentence(`${own}; ${bound}`) },
           },
-          // The record offers no object edit, so a refused offer is withdrawn too, before its sentence is read.
+          // This package offers no object edit, so a refused offer is withdrawn too, before its sentence is read.
           { id: "comment", label: "Comment", text: "x", ...readable },
         ]);
         // Where no row grants the words, each is logged once under the route, through core's scrub.

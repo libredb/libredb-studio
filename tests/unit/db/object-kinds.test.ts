@@ -51,8 +51,8 @@ import {
   rowActionsForKind,
 } from "@/lib/db/object-kinds";
 import type { KindRowAction } from "@/exports/types";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
-import { declaredObjectModel } from "@/lib/provider-host/legacy-object-model";
+import { type ComposedObjectModel, composeObjectModel } from "@libredb/provider-sdk/manifest";
+import { declaredObjectModel } from "../../helpers/declared-object-model";
 
 const base = { queryLanguage: "sql" } as unknown as ProviderCapabilities;
 
@@ -95,7 +95,7 @@ describe("containerDepth", () => {
    * would write one and has to be cast in here. What the cast reaches is the clamp, and the
    * clamp answers two rather than three: the tree models two levels, and every two-level
    * provider's own path validation refuses a three-segment container independently
-   * (`tests/integration/db/duckdb-provider.test.ts`, `.../trino-provider.test.ts`).
+   * (DuckDB's package, `packages/provider-duckdb/tests/integration/duckdb-provider.test.ts`).
    */
   test("a third declared level is clamped to two, which is the deepest tree this phase models", () => {
     const threeLevels = {
@@ -121,7 +121,7 @@ describe("declaredKinds", () => {
 });
 
 /**
- * A kind only the Keys panel enumerates (#1089 3.4). etcd declares one, `key`, because the Source tab
+ * A kind only the Keys panel enumerates (#1089 3.4): an engine declares one, `key`, because the Source tab
  * and the guarded edit need a declared kind, while a folder, an inventory listing or a line of plan
  * mode's prompt per key would put key names where the tree and the agent read them. So the kind leaves
  * every walk over all kinds and still resolves by id.
@@ -153,7 +153,9 @@ describe("enumerableKinds and keyBrowserKind", () => {
       },
     ],
   } as unknown as ProviderCapabilities;
-  const engine = { displayName: "A key-value engine", type: "redis" } as const;
+  // A type no engine owns: these readers interpolate the type into a QueryError's sentence and read it no further.
+  const keyValueType: string = "acmekeys";
+  const engine = { displayName: "A key-value engine", type: keyValueType } as const;
 
   test("with no enumeratedBy anywhere, every declared kind is enumerable, in declaration order", () => {
     expect(enumerableKinds(withKinds).map((kind) => kind.id)).toEqual(["table", "view", "procedure"]);
@@ -299,7 +301,7 @@ describe("isCountUnavailable", () => {
   });
 });
 
-describe("a union member present with no value reads as absent (docs/providers/CONTRACT.md, clause C-62)", () => {
+describe("a union member present with no value reads as absent", () => {
   test("isCountUnavailable, isCountSampled and isIndexesUnavailable read an arm by its member's value, never by its presence", () => {
     // The tree answer check admits each of these shapes; the type of a count that crossed it does not state them.
     const shapes = (value: object): KindCount => value as KindCount;
@@ -338,7 +340,7 @@ describe("isCountSampled", () => {
 });
 
 /**
- * A kind whose count and listing are one read (#1089 3.4, 4.7), which etcd's leases, users and roles
+ * A kind whose count and listing are one read (#1089 3.4, 4.7), which a key-value store's leases, users and roles
  * are: the count IS the listing's length, so a refused count is a refused listing.
  */
 describe("kindCountIsListing", () => {
@@ -1238,10 +1240,19 @@ describe("the object model in either form", () => {
   }
 
   test("every object kind reader takes the session's model, not a built provider's capabilities", () => {
-    const declared: ObjectModel = declaredObjectModel(stated);
+    const declared: ComposedObjectModel = composeObjectModel(declaredObjectModel(stated));
     const fromCapabilities = answers(stated);
+    const fromDeclared = answers(declared);
+    /** `read`'s answers without the kind `draft`'s. */
+    const withoutDraft = (read: ReturnType<typeof answers>) => ({
+      ...read,
+      kinds: read.kinds.filter((_, index) => IDS[index] !== "draft"),
+    });
 
-    expect(answers(declared)).toEqual(fromCapabilities);
+    // A declaration has source exactly where it states a source language, so it cannot state `draft`, a kind with
+    // source and no language: its declared form has no source. Every other kind reads the same in either form.
+    expect(withoutDraft(fromDeclared)).toEqual(withoutDraft(fromCapabilities));
+    expect(fromDeclared.kinds[IDS.indexOf("draft")]?.source).toBe(false);
     // The planted model reaches every arm: a kind the key browser alone enumerates, an attached kind, a source kind
     // with and without its language, a grouped kind, a withheld kind and an activating row action.
     expect(fromCapabilities.enumerable).toEqual(["item", "part", "entry", "draft", "sealed"]);

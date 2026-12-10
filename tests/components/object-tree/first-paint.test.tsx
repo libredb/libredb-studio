@@ -2,8 +2,11 @@ import "../../setup-dom";
 import "../../helpers/mock-navigation";
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
-import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import {
+  renderHookWithEngineCatalog as renderHook,
+  renderWithEngineCatalog as render,
+} from "../../helpers/engine-catalog";
 import userEvent from "@testing-library/user-event";
 import { ObjectTree } from "@/components/object-tree";
 import { BILLED_COMPUTE_HOLD } from "@/components/object-tree/ObjectTree";
@@ -71,9 +74,9 @@ function connectionOf(overrides: Partial<DatabaseConnection> = {}): DatabaseConn
   return {
     id: "conn-1",
     name: "Reporting",
-    type: "oracle",
+    type: "postgres",
     host: "localhost",
-    port: 1521,
+    port: 50000,
     user: "app",
     password: "secret",
     createdAt: new Date("2026-01-01"),
@@ -191,14 +194,16 @@ describe("opening a connection", () => {
   });
 
   /**
-   * The same rule on the repo's only two-level engine, and the fixture is SQL Server's own
-   * shape rather than an invented one (standing ruling 5a). Measured from
-   * `src/lib/db/providers/sql/mssql.ts`: `listContainers()` answers every database this
-   * login can open with `DB_ID()` marking the connected one, `listContainers([db])` answers
-   * that database's schemas, and `SCHEMA_NAME()` marks the session's own schema for the
-   * connected database ONLY, so `master`'s schemas carry no mark at all. Task 7 added that
-   * second mark to the provider; before it, first paint on the only two-level engine in
-   * the repo opened a database and stopped with no folder and no count.
+   * The same rule on a two-level engine, and the fixture is SQL Server's own shape rather
+   * than an invented one (standing ruling 5a). Measured from its provider, now its package's
+   * session (packages/provider-mssql/src/session.ts): `listContainers()` answers every
+   * database this login can open with `DB_ID()` marking the connected one,
+   * `listContainers([db])` answers that database's schemas, and `SCHEMA_NAME()` marks the
+   * session's own schema for the connected database ONLY, so `master`'s schemas carry no
+   * mark at all. Task 7 added that second mark to the provider; before it, first paint on
+   * the only two-level engine in the repo opened a database and stopped with no folder and
+   * no count. The connection is PostgreSQL's with the two levels declared, since first
+   * paint reads the declared levels, never the engine.
    *
    * Three reads, not two, and that is the rule holding rather than bending: the counts of
    * the active container cannot be reached without listing the level between.
@@ -226,7 +231,7 @@ describe("opening a connection", () => {
       "/api/db/objects/counts": { table: { count: 7 } },
     });
 
-    render(<ObjectTree connection={connectionOf({ type: "mssql" })} capabilities={twoLevels} />);
+    render(<ObjectTree connection={connectionOf({ type: "postgres" })} capabilities={twoLevels} />);
 
     await firstPaintSettled("7");
 

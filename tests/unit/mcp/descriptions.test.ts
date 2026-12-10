@@ -4,55 +4,35 @@
  * at most 512 characters, which carry only server-wide facts; and the engine sentence, derived
  * from the one engine list rather than written out.
  */
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  AGENT_MCP_DESCRIPTION_BOUND,
-  compileManifestValidator,
-  type EngineDeclaration,
-} from "@libredb/provider-sdk/manifest";
+import { AGENT_MCP_DESCRIPTION_BOUND, compileManifestValidator } from "@libredb/provider-sdk/manifest";
 import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import { namedList } from "@/lib/agent/engine-support";
 import { agentLanguageMcpFacets, type AgentLanguageMcpFacet } from "@/lib/agent/languages/mcp";
-import { getDBConfig } from "@/lib/db-ui-config";
 import { MCP_UNTRUSTED_NOTICE } from "@/lib/mcp/output";
 import { MCP_INSTRUCTIONS } from "@/lib/mcp/server";
 import { INSPECT_SCHEMA_DESCRIPTION, InspectSchemaInputSchema } from "@/lib/mcp/tools/inspect-schema";
 import { LIST_CONNECTIONS_DESCRIPTION } from "@/lib/mcp/tools/list-connections";
 import { MCP_STATEMENT_LIMITS } from "@/lib/mcp/tools/read-query-limits";
-import { type McpStatementTool, mcpStatementArm, servingStatementArms } from "@/lib/mcp/tools/statement-arms";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import type { DatabaseType } from "@/lib/types";
+import { servingStatementArms } from "@/lib/mcp/tools/statement-arms";
 import { RUN_READ_QUERY_DESCRIPTION, RUN_READ_QUERY_ENGINES, RUN_READ_QUERY_TYPES } from "../../helpers/run-read-query";
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
 import { handlerServe, legacyPost, readJsonRpc } from "../../helpers/mcp-harness";
 import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
-import {
-  legacyRegisterEngines,
-  legacyRegisterTable,
-  legacyStatementLanguageTable,
-} from "../../helpers/legacy-register";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { shippedEngines } from "../../helpers/shipped-engines";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 
-const agentExecution = legacyRegisterEngines("agentExecution");
-const exposable = legacyRegisterTable("exposable");
-const statementRead = legacyRegisterTable("statementRead");
-const statementLanguage = legacyStatementLanguageTable();
+// LibreDB is served from its provider package (#3182), as boot admits it, so a token reaches an engine a statement tool
+// serves and lists every tool the catalog registers: with nothing installed no engine is served since its move.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-libredb")));
+afterAll(forgetServerCatalog);
 
 pinMcpTestEnvironment();
-
-const RUN_KUBECTL_READ_ARM = mcpStatementArm("run_kubectl_read");
-const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
-const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
-const RUN_QDRANT_READ_ARM = mcpStatementArm("run_qdrant_read");
-const RUN_MILVUS_READ_ARM = mcpStatementArm("run_milvus_read");
-const RUN_SNMP_READ_ARM = mcpStatementArm("run_snmp_read");
-const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
-const RUN_ETCD_READ_ARM = mcpStatementArm("run_etcd_read");
-const RUN_RABBITMQ_READ_ARM = mcpStatementArm("run_rabbitmq_read");
-const RUN_REDIS_READ_ARM = mcpStatementArm("run_redis_read");
 
 afterEach(async () => {
   await resetMcpTestState();
@@ -119,7 +99,7 @@ describe("the tool descriptions", () => {
   // The labels are read here from the display records, not from the arm's engines, which the description interpolates.
   test.each(STATEMENT_ARMS)("%s names the engines it serves by their labels", (_tool, arm) => {
     expect(arm.description).toContain(
-      `Runs on ${namedList(arm.types.map((type) => getDBConfig(type as string as DatabaseType).label))}`,
+      `Runs on ${namedList(arm.types.map((type) => servedEngineRecord(type).displayName))}`,
     );
   });
 
@@ -131,32 +111,19 @@ describe("the tool descriptions", () => {
     const { maxLength, fillLengths } = AGENT_MCP_DESCRIPTION_BOUND;
     // The description up to the notice, the space before it and the notice.
     expect(maxLength + 1 + MCP_UNTRUSTED_NOTICE.length).toBeLessThanOrEqual(2_048);
-    // Each fill at its longest: the limits clause Studio fills, and every engine's display name.
+    // The limits clause Studio fills, at its longest.
     expect(MCP_STATEMENT_LIMITS.length).toBeLessThanOrEqual(fillLengths.limits);
-    for (const record of LEGACY_ENGINES.values()) {
-      expect(record.displayName.length, record.id).toBeLessThanOrEqual(fillLengths.engines);
-    }
-    // Every bundled declared language's MCP tool passes the SDK's rule, and its arm serves the one engine stating it.
+    // Every shipped package's declared language's MCP tool passes the SDK's rule; a package's arm is composed from its
+    // served record (`servingStatementArms`).
     const validator = compileManifestValidator(new TextEncoder().encode(MANIFEST_SCHEMA_TEXT));
-    const directory = path.join(import.meta.dir, "..", "..", "..", "src", "lib", "db", "engine-declarations");
-    const stating = readdirSync(directory)
-      .filter((file) => file.endsWith(".json"))
-      .map((file) => JSON.parse(readFileSync(path.join(directory, file), "utf8")) as EngineDeclaration)
-      .filter((engine) => engine.statementLanguageData?.agent?.mcp);
-    // The committed declarations stating an MCP tool are the legacy part of the shipped engines whose declaration or
-    // manifest states one, a package's tool admitted against the same rule; the loop holds the rule for each of them.
-    const shippedStating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent?.mcp);
-    expect(shippedStating.length).toBeGreaterThan(0);
-    expect(stating.map(({ id }) => id).sort()).toEqual(
-      shippedStating
-        .filter(({ layout }) => layout === "legacy")
-        .map(({ id }) => id)
-        .sort(),
+    const stating = nonEmptySubjects(
+      "the shipped package engines stating an MCP tool",
+      shippedEngines()
+        .map(({ declaration }) => declaration)
+        .filter((engine) => engine.statementLanguageData?.agent?.mcp),
     );
     for (const engine of stating) {
       expect(validator.validateEngine(engine), engine.id).toEqual({ admitted: true, engine });
-      const tool = engine.statementLanguageData?.agent?.mcp?.tool as McpStatementTool;
-      expect(mcpStatementArm(tool).types as readonly string[], engine.id).toEqual([engine.id]);
     }
   });
 
@@ -166,119 +133,17 @@ describe("the tool descriptions", () => {
   });
 
   test("run_read_query names the engines it serves, from the one list its handler gates on", () => {
-    expect(RUN_READ_QUERY_ENGINES).toBe(namedList(RUN_READ_QUERY_TYPES.map((type) => getDBConfig(type).label)));
+    expect(RUN_READ_QUERY_ENGINES).toBe(
+      namedList(RUN_READ_QUERY_TYPES.map((type) => servedEngineRecord(type).displayName)),
+    );
     expect(RUN_READ_QUERY_DESCRIPTION).toContain(
       `Runs on ${RUN_READ_QUERY_ENGINES}; other engines refuse it, and list_connections' read_tool names the tool that reads each connection.`,
     );
     expect(RUN_READ_QUERY_DESCRIPTION).not.toContain("use inspect_schema there");
   });
 
-  // The engines left out are derived from the records rather than listed, so an engine that later opens MCP read, or
-  // joins agent mode with its MCP read row false, moves between these sets without editing this file.
-  test("an execution engine the records keep out of this tool is neither served nor named", () => {
-    const withheld = agentExecution.filter(
-      (candidate) => !exposable[candidate] || !statementRead[candidate] || statementLanguage[candidate] !== "sql",
-    );
-    // Not vacuous while any execution engine is kept out; today Kubernetes and MongoDB are.
-    expect(withheld.length).toBeGreaterThan(0);
-    for (const type of withheld) {
-      expect(RUN_READ_QUERY_TYPES).not.toContain(type);
-      expect(RUN_READ_QUERY_ENGINES).not.toContain(getDBConfig(type).label);
-    }
-  });
-
-  test("run_mongo_command names MongoDB, the one engine its handler gates on, and says it takes no offset", () => {
-    expect(RUN_MONGO_COMMAND_ARM.description).toContain("Runs on MongoDB; other engines refuse it.");
-    expect(RUN_MONGO_COMMAND_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_kubectl_read names Kubernetes, the one engine its handler gates on, and says what it masks", () => {
-    expect(RUN_KUBECTL_READ_ARM.description).toContain("Runs on Kubernetes; other engines refuse it.");
-    expect(RUN_KUBECTL_READ_ARM.description).toContain("a Secret's name in every field defined to hold one");
-    expect(RUN_KUBECTL_READ_ARM.description).not.toContain("wherever it appears");
-    expect(RUN_KUBECTL_READ_ARM.description).toContain(
-      "Free-text status, event and log messages are not masked, so a Secret's name or a value an application printed can reach you there.",
-    );
-    expect(RUN_KUBECTL_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_libredb_read names LibreDB, the one engine its handler gates on, and says what it never answers", () => {
-    expect(RUN_LIBREDB_READ_ARM.description).toContain("Runs on LibreDB; other engines refuse it.");
-    expect(RUN_LIBREDB_READ_ARM.description).toContain("The file's own internal catalog keys are never answered.");
-    expect(RUN_LIBREDB_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_qdrant_read names Qdrant, the one engine its handler gates on, and says its answers are metadata only", () => {
-    expect(RUN_QDRANT_READ_ARM.description).toContain("Runs on Qdrant; other engines refuse it.");
-    expect(RUN_QDRANT_READ_ARM.description).toContain("names, counts and flags only, never a stored payload or vector");
-    expect(RUN_QDRANT_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_snmp_read names SNMP, says what it withholds and why its notes say so, that the community is no principal, and takes no offset", () => {
-    expect(RUN_SNMP_READ_ARM.description).toContain("Runs on SNMP; other engines refuse it.");
-    expect(RUN_SNMP_READ_ARM.description).toContain("the running processes (hrSWRun, 1.3.6.1.2.1.25.4)");
-    expect(RUN_SNMP_READ_ARM.description).toContain(
-      "the commands the agent runs and what they print (1.3.6.1.4.1.8072.1.3, 1.3.6.1.4.1.2021.8 and 1.3.6.1.4.1.2021.2.1.103)",
-    );
-    expect(RUN_SNMP_READ_ARM.description).toContain(
-      "Cisco's copy tables (1.3.6.1.4.1.9.9.96 and 1.3.6.1.4.1.9.9.10.1.2.1)",
-    );
-    expect(RUN_SNMP_READ_ARM.description).toContain("the answer's notes name each and why");
-    expect(RUN_SNMP_READ_ARM.description).toContain("The community is no principal");
-    expect(RUN_SNMP_READ_ARM.description).toContain("none inside a withheld subtree");
-    expect(RUN_SNMP_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_opcua_read names OPC UA, its three reads, the units, the read roots and the two facts an answer reveals", () => {
-    const description = RUN_OPCUA_READ_ARM.description;
-    expect(description.length).toBeLessThanOrEqual(2_048);
-    expect(description).toContain("Runs on OPC UA; other engines refuse it.");
-    expect(description).toContain('{"read": ["ns=3;s=SlowUInt1", ...]}');
-    expect(description).toContain('{"history": "<node id>"');
-    expect(description).toContain('{"browse": "<node id>"}');
-    expect(description).toContain("Each value carries its engineering units and EU range, or no units published");
-    expect(description).toContain("never assume a unit");
-    expect(description).toContain("It reads only beneath the read roots the connection's operator declared");
-    expect(description).toContain('{"browse": "i=85"} lists them');
-    expect(description).toContain(
-      "answers exactly as a node the server does not hold (statusCode BadNodeIdUnknown, no value), and nothing is sent for it",
-    );
-    expect(description).toContain("a browse of a node says how many of its references lead outside, naming none");
-    expect(description).toContain("a value whose units property lies outside answers that its units were not read");
-    expect(description).toContain("The session's identity is no boundary");
-    expect(description).toContain("inspect_schema refuses an OPC UA connection");
-    expect(description).toContain("Only Browse, BrowseNext, Read and HistoryRead are sent");
-    expect(description).toContain("this tool takes no offset");
-    expect(description).not.toContain("ithheld");
-  });
-
-  test("run_milvus_read names Milvus, the one engine its handler gates on, says what it never reads, and takes no offset", () => {
-    expect(RUN_MILVUS_READ_ARM.description).toContain("Runs on Milvus; other engines refuse it.");
-    expect(RUN_MILVUS_READ_ARM.description).toContain("never a stored field value or vector");
-    expect(RUN_MILVUS_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_etcd_read names etcd, the one engine its handler gates on, and says its answers are metadata only", () => {
-    expect(RUN_ETCD_READ_ARM.description).toContain("Runs on etcd; other engines refuse it.");
-    expect(RUN_ETCD_READ_ARM.description).toContain("names, counts and sizes only");
-    expect(RUN_ETCD_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_rabbitmq_read names RabbitMQ, the one engine its handler gates on, and says what it withholds", () => {
-    expect(RUN_RABBITMQ_READ_ARM.description).toContain("Runs on RabbitMQ; other engines refuse it.");
-    expect(RUN_RABBITMQ_READ_ARM.description).toContain(
-      "a message's body, headers, properties and routing key are withheld",
-    );
-    expect(RUN_RABBITMQ_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_redis_read names Redis, the one engine its handler gates on, and says its answer never repeats the key", () => {
-    expect(RUN_REDIS_READ_ARM.description).toContain("Runs on Redis; other engines refuse it.");
-    expect(RUN_REDIS_READ_ARM.description).toContain(
-      "Key names count as stored values, so the answer is one row of counts, types and sizes that never repeats the key",
-    );
-    expect(RUN_REDIS_READ_ARM.description).toContain("this tool takes no offset");
-  });
+  // A legacy execution engine the records keep out of this tool, and run_libredb_read's description, had LibreDB as
+  // their last subject: its provider package serves it since #3182, its statement tool's words its package's data.
 
   test("inspect_schema says an engine with no tables refuses it, and where to read it instead", () => {
     expect(INSPECT_SCHEMA_DESCRIPTION).toContain(
@@ -286,7 +151,10 @@ describe("the tool descriptions", () => {
     );
     expect(INSPECT_SCHEMA_DESCRIPTION).not.toContain("Works on every engine.");
     // Shared copy names no engine: the refusal names the engine's own tool.
-    expect(INSPECT_SCHEMA_DESCRIPTION).not.toContain("Kubernetes");
+    const named = shippedEngines()
+      .map(({ declaration }) => declaration.displayName)
+      .filter((name) => INSPECT_SCHEMA_DESCRIPTION.includes(name));
+    expect(named).toEqual([]);
   });
 
   test("names no statement form, because the forms differ by engine and the refusal names them", () => {
@@ -322,9 +190,11 @@ describe("timeout_ms", () => {
       const timeout = tools.find((tool) => tool.name === name)?.inputSchema.properties?.timeout_ms;
       return { minimum: timeout?.minimum, maximum: timeout?.maximum };
     };
-    // run_read_query's facet raises no least, so its bounds are the shared ones.
+    // run_read_query's facet raises no least, so its bounds are the shared ones. The tool is listed only while an engine
+    // serves it, and no bundled engine does since PostgreSQL's and DuckDB's moves into their provider packages (#3177),
+    // so its bounds are read as the shared ones below (backlog PP398).
     expect((agentLanguageMcpFacets().sql as AgentLanguageMcpFacet).leastTimeout).toBeUndefined();
-    expect(bounds("inspect_schema")).toEqual(bounds("run_read_query"));
+    expect(tools.map((tool) => tool.name)).not.toContain("run_read_query");
     expect(bounds("inspect_schema")).toEqual({ minimum: 500, maximum: 30_000 });
     expect(tools.find((tool) => tool.name === "inspect_schema")?.inputSchema.properties?.timeout_ms?.default).toBe(
       30_000,

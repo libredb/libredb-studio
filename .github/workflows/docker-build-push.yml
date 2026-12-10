@@ -18,7 +18,7 @@ on:
         required: true
         type: string
       publish_latest:
-        description: 'Also move the latest tag to this version (set by the release chain; leave false for backfills of old versions)'
+        description: 'Also move the latest tag to this version (set by the release chain; leave false for backfills of old versions). A release candidate never moves it, whatever this says.'
         required: false
         default: false
         type: boolean
@@ -65,6 +65,7 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.extract-version.outputs.version }}
+      prerelease: ${{ steps.extract-version.outputs.prerelease }}
       dockerhub: ${{ steps.dockerhub.outputs.enabled }}
       variants: ${{ steps.variants.outputs.matrix }}
 
@@ -86,10 +87,10 @@ jobs:
       - name: Run TypeScript type check
         run: bun run typecheck
         env:
-          # The whole-tree type check peaks near Node's default heap of about 4 GB
-          # on this runner, so it raises the heap as ci.yml does
-          # (tests/unit/ci-node-heap.test.ts).
-          NODE_OPTIONS: --max-old-space-size=6144
+          # The whole-tree type check outgrew Node's default heap of about 4 GB
+          # on this runner and then a 6 GB one, so it raises the heap as ci.yml
+          # does (tests/unit/ci-node-heap.test.ts).
+          NODE_OPTIONS: --max-old-space-size=8192
 
       - name: Extract version from package.json or branch name
         id: extract-version
@@ -105,16 +106,20 @@ jobs:
           else
             VERSION=$(bun -e "console.log(require('./package.json').version)")
           fi
-          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z][0-9A-Za-z.-]*)?$'; then
-            echo "Version '$VERSION' is not a valid semver (no v prefix) - refusing to tag images" >&2
-            exit 1
-          fi
+          # A release (x.y.z) or a release candidate (x.y.z-rc.N) and nothing
+          # else: the module refuses any other shape with its reason, and the
+          # step stops here before writing an output. Its prerelease answer
+          # keeps a candidate off latest, the chart and the Docker Hub listing
+          # below, whatever the event or the publish_latest input says.
+          TRACK=$(node scripts/release-track.mjs "$VERSION")
           if [ "$EVENT_NAME" = "release" ] && [ "$RELEASE_TAG" != "$VERSION" ]; then
             echo "Release tag '$RELEASE_TAG' does not match package.json version '$VERSION' - refusing to publish mismatched image tags" >&2
             exit 1
           fi
           echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          printf '%s\n' "$TRACK" >> "$GITHUB_OUTPUT"
           echo "Version: ${VERSION}"
+          echo "$TRACK"
 
       # The image variants, and the one place they are listed (#840). The build
       # and Channel E2E jobs both consume this output, so they cannot drift into
@@ -281,10 +286,14 @@ jobs:
             # A plain manual dispatch (backfilling an old version) must never
             # move latest - the 0.9.46 chain shipped with latest stuck on the
             # previous release because dispatch could not move it at all.
+            # A release candidate never moves it, on either path: a prerelease
+            # a person publishes fires the release event too, and a recovery
+            # dispatch may pass publish_latest=true. Only prerelease == 'false'
+            # opens it, so an unknown track keeps latest where it is.
             # Keep this "release context" condition in step with the
             # dispatch-helm-release job's if: below - if they drift, the
             # chart dispatch and the latest tag disagree on what a release is.
-            type=raw,value=latest${{ matrix.suffix }},enable=${{ github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish_latest == true) }}
+            type=raw,value=latest${{ matrix.suffix }},enable=${{ needs.prepare.outputs.prerelease == 'false' && (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish_latest == true)) }}
             type=raw,value=main${{ matrix.suffix }},enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
             type=sha,prefix=sha-,suffix=${{ matrix.suffix }}
 
@@ -427,16 +436,19 @@ jobs:
     # condition as the latest-tag enable in the metadata step above - keep
     # the two in step. channel-e2e gates the dispatch: a release image that
     # fails the packaged-artifact browser test must not fan out to the chart.
+    # A release candidate dispatches no chart: helm-release.yml refuses a
+    # candidate appVersion on its own, and this keeps the chain from asking.
     name: Dispatch Helm chart release
-    needs: [build-and-push, channel-e2e]
+    needs: [prepare, build-and-push, channel-e2e]
     # The variant clause is the recovery path's guard, not part of the release
     # condition: a dispatch that rebuilt ONE leg beside two that already
     # published must not re-release a chart whose contents did not change, and
     # #167 then blocks the retry a real chart change needs.
     if: >-
-      github.event_name == 'release' ||
-      (github.event_name == 'workflow_dispatch' && inputs.publish_latest == true &&
-       (inputs.variant == '' || inputs.variant == 'all'))
+      needs.prepare.outputs.prerelease == 'false' &&
+      (github.event_name == 'release' ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish_latest == true &&
+        (inputs.variant == '' || inputs.variant == 'all')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -494,9 +506,11 @@ jobs:
   # Same two gates as the mirror push itself: the token says CI *can* reach
   # Docker Hub, update.ci_enabled in distribution/channels.yaml says it
   # *should*. Release context only, so a branch build never rewrites the public
-  # page. Not continue-on-error: by the time this runs the images are published
-  # and a red job unpublishes nothing, so the only thing a swallowed failure
-  # buys is another listing that silently falls behind. The full_description cap
+  # page, and never for a release candidate, since the listing describes the
+  # image latest points at. Not continue-on-error: by the time this runs the
+  # images are published and a red job unpublishes nothing, so the only thing a
+  # swallowed failure buys is another listing that silently falls behind. The
+  # full_description cap
   # (25000 BYTES, measured against the live API, not characters) is held by
   # tests/unit/dockerhub-listing.test.ts, which fails the PR that
   # crosses it rather than the release that follows it.
@@ -505,6 +519,7 @@ jobs:
     needs: [prepare, build-and-push]
     if: >-
       needs.prepare.outputs.dockerhub == 'true' &&
+      needs.prepare.outputs.prerelease == 'false' &&
       vars.DOCKER_HUB_ORGANIZATION != '' &&
       (github.event_name == 'release' ||
        (github.event_name == 'workflow_dispatch' && inputs.publish_latest == true))

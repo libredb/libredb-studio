@@ -803,7 +803,7 @@ describe("operator embedded chart copy (PR #156)", () => {
 // the files the caprover-fork workflow stages for the official catalog, and
 // chart:check fails a tree whose templates fell behind (the gap #268 described).
 function caproverTemplate(version = "0.18.0", example = version, quote = "'"): string {
-  return `captainVersion: 4
+  return `captainVersion: 5
 services:
     $$cap_appname:
         image: ghcr.io/libredb/libredb-studio:$$cap_version

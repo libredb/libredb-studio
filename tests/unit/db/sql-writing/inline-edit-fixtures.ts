@@ -18,8 +18,10 @@
 import "../../../setup-dom";
 import { mockToastDefault, mockToastError, mockToastSuccess } from "../../../helpers/mock-sonner";
 
-import { act, renderHook } from "@testing-library/react";
-import type { DatabaseConnection, DatabaseType, QueryTab } from "@/lib/types";
+import { act } from "@testing-library/react";
+import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../../../helpers/engine-catalog";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
+import type { DatabaseConnection, QueryTab } from "@/lib/types";
 
 /** Reaches every arm of the Oracle bound edit and the SQL Server datetime binding. */
 export const INLINE_EDITS: ReadonlyArray<readonly [declared: string | undefined, text: string]> = [
@@ -107,14 +109,18 @@ function answerKeyCheck(requests: unknown[]): typeof fetch {
   }) as unknown as typeof fetch;
 }
 
-async function applyOne(type: string | undefined, { key, text, columnTypes }: Case): Promise<string> {
+async function applyOne(
+  type: string | undefined,
+  catalog: ClientCatalog,
+  { key, text, columnTypes }: Case,
+): Promise<string> {
   const activeConnection: DatabaseConnection | null =
     type === undefined
       ? null
       : {
           id: "conn-1",
           name: "Test DB",
-          type: type as DatabaseType,
+          type: type,
           host: "localhost",
           port: 5432,
           database: "testdb",
@@ -146,7 +152,9 @@ async function applyOne(type: string | undefined, { key, text, columnTypes }: Ca
   const realFetch = globalThis.fetch;
   globalThis.fetch = answerKeyCheck(requests);
   try {
-    const { result, unmount } = renderHook(() => useInlineEditing({ activeConnection, currentTab, executeQuery }));
+    const { result, unmount } = renderHook(() => useInlineEditing({ activeConnection, currentTab, executeQuery }), {
+      catalog,
+    });
     act(() => {
       result.current.handleCellChange({ rowIndex: 0, columnId: "v", originalValue: ORIGINAL, newValue: text });
     });
@@ -174,20 +182,23 @@ async function applyOne(type: string | undefined, { key, text, columnTypes }: Ca
 
 /** One line per inline edit case and per key case, for one golden key. */
 export async function renderInlineEditGolden(type: string | undefined): Promise<string> {
+  // One catalog for every case of the key: composing the bundled catalog and its canonical text for each of the cases'
+  // renders was most of the isolation test's time, once its children render every key of every engine.
+  const catalog = bundledClientCatalog();
   const lines: string[] = [];
   const t = show(type);
   for (const [declared, text] of INLINE_EDITS) {
     const columnTypes: Record<string, string> = { id: "integer" };
     if (declared !== undefined) columnTypes.v = declared;
     // oxlint-disable-next-line no-await-in-loop -- one case at a time: every case replaces the same global fetch and reads the same toast mocks.
-    const rendered = await applyOne(type, { key: 1, text, columnTypes });
+    const rendered = await applyOne(type, catalog, { key: 1, text, columnTypes });
     lines.push(`edit(${show(declared)}, ${show(text)}, ${t}) => ${rendered}`);
   }
   for (const [declared, key] of KEY_CASES) {
     const columnTypes: Record<string, string> = { v: "text" };
     if (declared !== undefined) columnTypes.id = declared;
     // oxlint-disable-next-line no-await-in-loop -- one case at a time: every case replaces the same global fetch and reads the same toast mocks.
-    const rendered = await applyOne(type, { key, text: "x", columnTypes });
+    const rendered = await applyOne(type, catalog, { key, text: "x", columnTypes });
     lines.push(`key(${show(declared)}, ${show(key)}, ${t}) => ${rendered}`);
   }
   return `${lines.join("\n")}\n`;

@@ -40,18 +40,25 @@
           "user",
           "password"
         ],
+        "declaredFields": [
+          {
+            "name": "saslMechanism",
+            "class": "identity",
+            "cacheKey": true,
+            "fingerprint": false,
+            "agentIdentity": false,
+            "dialog": {
+              "control": {
+                "kind": "select",
+                "offerNone": true
+              },
+              "save": "nonEmpty",
+              "icon": "key"
+            }
+          }
+        ],
         "defaults": {
           "port": 9092
-        },
-        "seedOnly": null,
-        "refused": [],
-        "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "urlTls": null,
-          "paste": null,
-          "seedCheck": null
         },
         "tls": {
           "modes": [
@@ -62,20 +69,16 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": false,
           "refusal": "Kafka does not run through an SSH tunnel: the tunnel forwards one address, and a Kafka client reads from every broker the cluster advertises, at the address the broker advertises. Connect to the brokers directly."
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevelWithoutDatabase": false,
         "agentCredential": {
-          "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "saslMechanism",
@@ -88,8 +91,6 @@
               "text": "PLAIN and SCRAM require TLS"
             }
           ],
-          "placeholders": [],
-          "placement": [],
           "options": [
             {
               "field": "saslMechanism",
@@ -108,17 +109,8 @@
                 }
               ]
             }
-          ],
-          "shownWhen": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
-        "connectBudgetMs": null
+          ]
+        }
       },
       "facets": {
         "monitoring": {
@@ -130,8 +122,6 @@
           "indexes": "not-offered",
           "storage": "offered"
         },
-        "maintenance": [],
-        "maintenanceSpecs": [],
         "agentReadings": [
           "health"
         ]
@@ -146,67 +136,39 @@
             "role": "relation",
             "label": "Topic",
             "labelPlural": "Topics",
-            "hasSource": true,
             "sourceLanguage": "json",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "consumer_group",
             "role": "group",
             "label": "Consumer Group",
             "labelPlural": "Consumer Groups",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
             "countIsListing": true,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "broker",
             "role": "config",
             "label": "Broker",
             "labelPlural": "Brokers",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": []
+        "declaresForeignKeys": false
       },
       "agent": {
-        "statementLanguage": "kafkaread",
-        "overlay": {
-          "dialect": null,
-          "grounding": null
-        }
+        "statementLanguage": "kafkaread"
       },
       "statementLanguageData": {
         "name": "kafkaread",
@@ -358,7 +320,6 @@
                       "kind": "integer",
                       "minimum": 0,
                       "maximum": 2147483647,
-                      "default": null,
                       "refusal": {
                         "code": "request",
                         "sentence": "\"after\" on this read is the last node id or partition id of the answer before, a whole number from 0 to 2147483647. Agent mode on Kafka reads metadata only, one JSON object per read: {\"read\": \"topics\"} lists topics with their partition and replica counts, {\"read\": \"brokers\"} lists broker node ids and racks, {\"read\": \"partitions\", \"topic\": \"orders\"} lists one topic's partitions with their leader and replicas, and {\"read\": \"offsets\", \"topic\": \"orders\"} answers each partition's earliest and end offsets; each also takes \"limit\" (1 to 500, default 50) and \"after\", the last topic name, node id or partition id of the answer before, to read on. Nothing was sent."
@@ -456,7 +417,6 @@
                       "kind": "integer",
                       "minimum": 0,
                       "maximum": 2147483647,
-                      "default": null,
                       "refusal": {
                         "code": "request",
                         "sentence": "\"after\" on this read is the last node id or partition id of the answer before, a whole number from 0 to 2147483647. Agent mode on Kafka reads metadata only, one JSON object per read: {\"read\": \"topics\"} lists topics with their partition and replica counts, {\"read\": \"brokers\"} lists broker node ids and racks, {\"read\": \"partitions\", \"topic\": \"orders\"} lists one topic's partitions with their leader and replicas, and {\"read\": \"offsets\", \"topic\": \"orders\"} answers each partition's earliest and end offsets; each also takes \"limit\" (1 to 500, default 50) and \"after\", the last topic name, node id or partition id of the answer before, to read on. Nothing was sent."
@@ -554,7 +514,6 @@
                       "kind": "integer",
                       "minimum": 0,
                       "maximum": 2147483647,
-                      "default": null,
                       "refusal": {
                         "code": "request",
                         "sentence": "\"after\" on this read is the last node id or partition id of the answer before, a whole number from 0 to 2147483647. Agent mode on Kafka reads metadata only, one JSON object per read: {\"read\": \"topics\"} lists topics with their partition and replica counts, {\"read\": \"brokers\"} lists broker node ids and racks, {\"read\": \"partitions\", \"topic\": \"orders\"} lists one topic's partitions with their leader and replicas, and {\"read\": \"offsets\", \"topic\": \"orders\"} answers each partition's earliest and end offsets; each also takes \"limit\" (1 to 500, default 50) and \"after\", the last topic name, node id or partition id of the answer before, to read on. Nothing was sent."
@@ -628,7 +587,8 @@
                 " or less, and read on with \"after\" set to the last name or id you read."
               ],
               "shape": "The request's shape falls outside what a bounded metadata read may be, which is a decision about the contract rather than about a valid read request; a differently shaped read may still be admitted."
-            }
+            },
+            "writtenIn": "the JSON read request this editor executes - one object, {\"topic\": \"<topic name>\", \"partition\": <n>, \"from\": \"earliest\" | \"latest\" | {\"offset\": <n>} | {\"timestamp\": \"<ISO-8601 with a zone>\"}, \"limit\": <1 to 500>}, of which only \"topic\" is required: \"from\" defaults to \"latest\", \"limit\" to 50, and \"partition\" is required with an offset; for example {\"topic\": \"orders\", \"from\": \"latest\", \"limit\": 50} or {\"topic\": \"orders\", \"partition\": 0, \"from\": {\"offset\": \"120\"}} - and no other key: \"offset\" and \"timestamp\" go inside \"from\", never at the top level, the inventory's other columns (key, value, headers and their encodings) are fields each message comes back with, not keys of the request, and a read request reads one topic's messages, never a consumer group's lag"
           },
           "mcp": {
             "tool": "run_kafka_read",
@@ -665,14 +625,8 @@
         "fenceAliases": [
           "kafkaread"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "kafka",
-          "offersColumnProfiling": false,
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
-          "offersSqlExport": true,
-          "historyMask": null,
           "generators": {
             "table": {
               "objectMember": "topic",
@@ -709,8 +663,7 @@
         "language": {
           "queryLanguage": "json",
           "monacoId": "json",
-          "accent": "border-hue-cyan/40",
-          "console": false
+          "accent": "border-hue-cyan/40"
         }
       },
       "sqlText": {
@@ -739,15 +692,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -755,161 +700,22 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         }
       },
-      "sqlWriting": {
-        "escapeLiteral": "literalStandard",
-        "unescapeLiteral": "unquoteStandard",
-        "quoteIdentifier": "identifierDoubleQuoted",
-        "placeholder": null,
-        "temporalLiteral": null,
-        "inlineEdit": {
-          "instantTypeNames": [
-            "date",
-            "date32",
-            "datetime",
-            "datetime2",
-            "datetime64",
-            "datetimeoffset",
-            "smalldatetime",
-            "timestamp",
-            "timestamptz"
-          ],
-          "exactDecimalTypeNames": [
-            "number",
-            "numeric",
-            "decimal",
-            "dec",
-            "money",
-            "smallmoney"
-          ],
-          "float64TypeNames": [
-            "double",
-            "float8",
-            "float64",
-            "binary_double"
-          ],
-          "boundEdit": null
-        },
-        "export": {
-          "ddlTypes": {
-            "text": "TEXT",
-            "integer": "BIGINT",
-            "numeric": "DOUBLE PRECISION",
-            "boolean": "BOOLEAN",
-            "timestamp": "TIMESTAMP",
-            "binary": "BLOB"
-          },
-          "standsAlone": [],
-          "bareSpelling": [],
-          "typeVocabulary": {
-            "bareTypeFamily": {
-              "text": [
-                "character varying",
-                "varchar",
-                "varchar2",
-                "nvarchar",
-                "nvarchar2",
-                "character",
-                "char",
-                "nchar",
-                "text",
-                "ntext",
-                "tinytext",
-                "mediumtext",
-                "longtext",
-                "clob",
-                "nclob",
-                "enum",
-                "set",
-                "uniqueidentifier",
-                "rowid"
-              ],
-              "integer": [
-                "year"
-              ],
-              "numeric": [
-                "numeric",
-                "decimal",
-                "number",
-                "binary_double",
-                "binary_float",
-                "money"
-              ],
-              "boolean": [],
-              "timestamp": [
-                "timestamp",
-                "timestamp without time zone",
-                "timestamp with time zone",
-                "datetime",
-                "datetime2",
-                "smalldatetime",
-                "datetimeoffset"
-              ],
-              "binary": [
-                "binary",
-                "varbinary",
-                "raw",
-                "blob",
-                "tinyblob",
-                "mediumblob",
-                "longblob",
-                "bytea",
-                "image"
-              ]
-            },
-            "floatType": {
-              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
-              "flags": "i"
-            },
-            "exactNumericType": {
-              "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
-              "flags": "i"
-            },
-            "numericWrapper": {
-              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
-              "flags": ""
-            }
-          },
-          "binaryLiteral": "binaryStandardHex",
-          "nonFinite": {
-            "NaN": "NULL",
-            "Infinity": "NULL",
-            "-Infinity": "NULL"
-          },
-          "insertForm": "values",
-          "rewriteDeclared": null,
-          "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
-      },
+      "sqlWriting": "standard",
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- Apache Kafka: Cannot generate table DDL. A topic holds messages, not rows with declared columns, so there is no column definition to change.",
-        "transactionWrapper": null,
-        "reasons": [
-          "A topic holds messages, not rows with declared columns, so there is no column definition to change."
-        ]
+        "refusal": "-- Apache Kafka: Cannot generate table DDL. A topic holds messages, not rows with declared columns, so there is no column definition to change."
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
-        "deniedFileAccessRefusal": null,
-        "singleWriterFile": false,
         "readRootsRequired": false,
-        "agentCredentialForm": "pair",
-        "maskingExemptColumns": null
+        "agentCredentialForm": "pair"
       },
       "mcp": {
         "exposable": true,
@@ -927,16 +733,13 @@
             }
           },
           "objectEdit": {
-            "reach": "absent",
-            "proof": null
+            "reach": "absent"
           },
           "maintenance": {
-            "reach": "absent",
-            "proof": null
+            "reach": "absent"
           },
           "transaction": {
-            "reach": "absent",
-            "proof": null
+            "reach": "absent"
           }
         },
         "metadataOnly": [
@@ -1032,24 +835,20 @@
               }
             ]
           }
-        ],
-        "inlineEditRefusedColumns": null
+        ]
       },
       "grants": {
         "grants": {
           "writeReach": "none",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": "Kafka does not run through an SSH tunnel: the tunnel forwards one address, and a Kafka client reads from every broker the cluster advertises, at the address the broker advertises. Connect to the brokers directly.",
           "agentCredential": {
@@ -1060,18 +859,21 @@
           "agentReadings": [
             "health"
           ],
-          "catalogReadCommandShaped": false,
-          "servesOneSession": null,
           "agentExecution": true,
           "ownWords": "scrubbed",
           "redaction": {
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "b4ff7074932bd3e7e6858f7ec4ac102dd1883c66603939ec842c9db2bc834270"
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "767765733c66bc89926a2576908795917b673e11b2702e3e39af55f8f99a446d",
+          "connectionFieldClasses": [
+            {
+              "field": "saslMechanism",
+              "class": "identity"
+            }
+          ]
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: the client sends only the read APIs of `KAFKA_READ_APIS`, and a live run left the topic list, every end offset and every group's committed offsets unchanged after every provider surface.",

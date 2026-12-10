@@ -2,6 +2,7 @@ import * as client from "openid-client";
 import { SignJWT, jwtVerify } from "jose";
 import { logger } from "@/lib/logger";
 import { derivedSigningKey } from "@/lib/config/auth-env";
+import { getBasePath } from "@/lib/config/base-path";
 import { AuthConfigError } from "@/lib/auth-errors";
 import { readTrustProxyHeaders } from "@/lib/security/config";
 
@@ -322,7 +323,7 @@ export function mapOIDCClaimRoles(
     }
   }
 
-  const deduped = Array.from(new Set(matching)).sort();
+  const deduped = Array.from(new Set(matching)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   if (deduped.length > OIDC_MAX_CLAIM_ROLES) {
     overflow = true;
   }
@@ -376,6 +377,31 @@ export async function decryptState(token: string): Promise<OIDCState> {
 }
 
 // ─── Public Origin (reverse proxy / PaaS) ──────────────────────────────────
+
+/** Read the browser-facing Studio URL and return its origin for use with withBasePath(). */
+export function readOidcPublicOrigin(): string | undefined {
+  const configured = process.env.OIDC_PUBLIC_URL?.trim();
+  if (!configured) return undefined;
+
+  const url = URL.parse(configured);
+  const path = url?.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url?.pathname;
+  if (
+    !url ||
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.search !== "" ||
+    url.hash !== "" ||
+    configured.includes("?") ||
+    configured.includes("#") ||
+    path !== getBasePath()
+  ) {
+    throw new AuthConfigError(
+      "OIDC_PUBLIC_URL must be the browser-facing HTTP(S) URL with the build base path and without credentials, query or fragment",
+    );
+  }
+  return url.origin;
+}
 
 /**
  * Derive an HTTP(S) origin from trusted forwarded headers, then the Host header,

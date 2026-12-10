@@ -1,0 +1,109 @@
+name: Payload Rehearsal
+
+# Builds the standalone payload on every platform release-artifacts.yml builds
+# it on, and runs the release's own checks of the provider packages' native
+# files there, without a tag and without publishing anything.
+#
+# A pull request builds the payload on linux x64 alone (ci.yml's required
+# "Engine Smoke - Build Payload" job). The release's other build legs (linux
+# arm64, darwin x64 and arm64, and the Windows zip) run only at a tag, so a
+# change to the packaging scripts or to a provider package's native files
+# would first meet them there, where a failure costs a second tag. Dispatch
+# this workflow on the branch of such a change, and again before a release,
+# to meet them first.
+#
+# The build job is the release's build job without its upload: the payload
+# build with its smoke, which runs the load probe on the extracted archive.
+# The windows job builds the payload zip, adds the bundled Node runtime as the
+# release does, and runs the release's two load checks with that node.exe; the
+# Go launcher and the re-pack load no native file, so they are left to the
+# release. tests/unit/packaging-native-addons.test.ts holds both jobs to the
+# release's steps.
+#
+# It publishes nothing: no artifact upload, no release, no credential.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build standalone tarball (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            platform: linux-x64
+          - runner: ubuntu-24.04-arm
+            platform: linux-arm64
+          - runner: macos-15-intel
+            platform: darwin-x64
+          - runner: macos-15
+            platform: darwin-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Build payload and run smoke test
+        run: bash scripts/build-standalone-payload.sh dist --smoke
+
+  windows:
+    name: Build win32-x64 payload zip and load its native files
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        # Git Bash, as in the release's windows-package job.
+        shell: bash
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Build the standalone payload zip
+        run: bash scripts/build-standalone-payload.sh dist
+
+      - name: Load the zip's native files with the bundled node.exe
+        run: |
+          # The build script names the zip from package.json's version.
+          VERSION=$(node -p "require('./package.json').version")
+          SMOKE_DIR="$RUNNER_TEMP/win-smoke"
+          mkdir -p "$SMOKE_DIR"
+          "${SYSTEMROOT:-${SystemRoot:-C:\\Windows}}/System32/tar.exe" -xf "dist/libredb-studio-standalone-${VERSION}-win32-x64.zip" -C "$SMOKE_DIR"
+          bash packaging/windows/fetch-node.sh "$SMOKE_DIR"
+          test -f "$SMOKE_DIR/node/node.exe"
+          # The release smoke's two load checks, before its launcher boot:
+          # Studio's own storage driver, then every provider package's
+          # declared win32-x64 addon and libraries, by the load probe.
+          (cd "$SMOKE_DIR" && ./node/node.exe -e "require('better-sqlite3')(':memory:').close(); console.log('db driver probe ok')")
+          (cd "$SMOKE_DIR" && ./node/node.exe "$(cygpath -w "$GITHUB_WORKSPACE/scripts/lib/probe-native-addons.mjs")" providers --native-target win32-x64)

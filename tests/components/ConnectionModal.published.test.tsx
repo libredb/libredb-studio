@@ -4,8 +4,16 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MotionGlobalConfig } from "framer-motion";
 
-import { ConnectionModal } from "@/exports/components";
 import type { DatabaseConnection } from "@/lib/types";
+import { publishedLibraryPackageEngines } from "../helpers/planted-client-catalog";
+
+// The library's build carries the packages the distribution lists, PostgreSQL's among them, so `LIBRARY_CATALOG`
+// serves their engines; the dialog is imported after the mock and dynamically, for the reason
+// tests/components/studio/embedded-object-tree.test.tsx gives.
+mock.module("@/workspace/library-package-engines", () => ({
+  LIBRARY_PACKAGE_ENGINES: Object.freeze(publishedLibraryPackageEngines()),
+}));
+const { ConnectionModal } = await import("@/exports/components");
 
 /**
  * The published connection dialog rendered as a host renders it: imported from the package's components entry and
@@ -36,7 +44,7 @@ describe("the published ConnectionModal in a host that renders no engine catalog
     hostDialog();
 
     expect(screen.getByRole("dialog")).toBeTruthy();
-    // A new connection names no engine until one is chosen (M-91): the actions follow the choice.
+    // A new connection names no engine until one is chosen: the actions follow the choice.
     fireEvent.click(screen.getByRole("button", { name: "PostgreSQL" }));
     expect(screen.getByRole("button", { name: /Test Connection/ })).toBeTruthy();
   });

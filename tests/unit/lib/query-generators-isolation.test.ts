@@ -1,33 +1,20 @@
 /**
  * The query generators name no engine. `src/lib/query-generators.ts` is the engine-agnostic dispatcher: every text one
  * engine writes reaches it through the registry in `src/lib/db/query-generators/index.ts`, a dialect's request
- * templates its row states (docs/providers/CONTRACT.md, clause M-50), a dialect's or a language's row declared beside
- * its provider and keyed by what the declaration says, its query dialect or its query language, or an SQL engine's own
- * forms read from the engine's catalog entry, composed from the forms its declaration states with Studio's SQL
- * generator function table (clause M-81). The dispatcher imports no provider module, no
- * string or identifier in it names an engine, a dialect or a language other than SQL, and it reads no declaration's
- * port. MongoDB's JSON documents are the `json` language's row.
+ * templates its row states, a dialect's or a language's row declared beside its provider and keyed by what the
+ * declaration says, its query dialect or its query language, or an SQL engine's own forms read from the engine's
+ * catalog entry, composed from the forms its declaration states with Studio's SQL generator function table. The
+ * dispatcher imports no provider module, no string or identifier in it names an engine, a dialect or a language other
+ * than SQL, and it reads no declaration's port. MongoDB's JSON documents are the `json` language's row.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.generated";
-import { DIALECT_GENERATORS, LANGUAGE_GENERATORS, sqlFormsOf } from "@/lib/db/query-generators";
-import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
-import {
-  COUCHBASE_GENERATOR_QUOTE,
-  COUCHBASE_GENERATOR_SELECT,
-  COUCHBASE_GENERATOR_TABLE,
-} from "@/lib/db/providers/document/couchbase/generators";
-import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
-import { MSSQL_GENERATOR_QUOTE, MSSQL_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/mssql-generators";
-import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
-import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
+import { LANGUAGE_GENERATORS } from "@/lib/db/query-generators";
 
-import { bundledGeneratorCatalog } from "../../helpers/generator-engine";
 import { shippedEngines } from "../../helpers/shipped-engines";
+import { publishedEngineIds } from "../../helpers/served-subjects";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const DISPATCHER = "src/lib/query-generators.ts";
@@ -46,8 +33,7 @@ function importsOf(file: string, { valuesOnly = false }: { valuesOnly?: boolean 
 
 /** The words an engine's own text would carry: its type id, its dialect, its language, or a product name. */
 const ENGINE_WORDS: readonly string[] = [
-  ...SHIPPED_DATABASE_TYPES,
-  ...Object.keys(QUERY_DIALECTS),
+  ...publishedEngineIds(),
   ...Object.keys(LANGUAGE_GENERATORS),
   "couchbase",
   "druid",
@@ -115,76 +101,34 @@ describe("the query generators' dispatcher", () => {
 });
 
 describe("the generator registry", () => {
-  test("holds one dialect row per member of the dialect registry, each its row's request templates or declared beside its provider", () => {
-    expect(Object.keys(DIALECT_GENERATORS).sort()).toEqual(Object.keys(QUERY_DIALECTS).sort());
-    expect(Object.isFrozen(DIALECT_GENERATORS)).toBe(true);
-    // The value imports that are not a row: the generated query dialect rows, the template writer the dialect rows
-    // stating request templates are composed through, and the function table helpers the SQL engine rows are composed
-    // through from an engine's catalog entry. No generated SQL generator forms and no type-id reader: an engine's
-    // forms are read from its entry.
+  test("holds no dialect row, since every dialect is a package's, and one row per language Studio writes itself", () => {
+    // The value import that is not a row: the template writer a package dialect's request templates are composed
+    // through.
     const imports = importsOf(REGISTRY, { valuesOnly: true });
-    const core = [
-      "@/lib/db/engine-catalog/query-editor.generated",
-      "@/lib/db/function-table",
-      "@/lib/db/query-generators/request-template",
-    ];
+    const core = ["@/lib/db/query-generators/request-template"];
     expect(imports.filter((specifier) => core.includes(specifier)).sort()).toEqual(core);
     const rows = imports.filter((specifier) => !core.includes(specifier));
-    const templated = Object.values(QUERY_DIALECTS).filter((spec) => spec.generators !== null).length;
-    // One module per dialect row Studio writes with its own functions and per language row, and the five SQL engines'
-    // generator function modules.
-    // The dialect rows stating request templates are the legacy part of the dialects every shipped engine's declaration
-    // or manifest states templates for; the count below holds the rule for each of them.
-    const stating = shippedEngines().flatMap(({ layout, declaration }) =>
-      declaration.editor.dialect?.generators ? [{ layout, dialect: declaration.editor.dialect.name }] : [],
-    );
-    expect(stating.length).toBeGreaterThan(0);
-    expect(templated).toBe(
-      new Set(stating.filter(({ layout }) => layout === "legacy").map(({ dialect }) => dialect)).size,
-    );
-    expect(rows.length).toBe(
-      Object.keys(DIALECT_GENERATORS).length - templated + Object.keys(LANGUAGE_GENERATORS).length + 5,
-    );
-    expect(rows.filter((specifier) => !/^@\/lib\/db\/(providers|graph)\//.test(specifier))).toEqual([]);
+    expect(rows.length).toBe(Object.keys(LANGUAGE_GENERATORS).length);
+    // The JSON language's naming is the language's own and no engine's.
+    expect(rows).toEqual(["@/lib/db/query-generators/json-naming"]);
   });
 
   test("holds a row for each query language an engine writes its own text in, and no other", () => {
-    expect(Object.keys(LANGUAGE_GENERATORS).sort()).toEqual(["cypher", "influxql", "json", "promql"]);
-    expect(Object.isFrozen(LANGUAGE_GENERATORS)).toBe(true);
-  });
-
-  test("holds a row for each SQL engine that writes forms of its own, read from its catalog entry", () => {
-    const count = (id: string) => BUNDLED_SQL_GENERATORS[id as keyof typeof BUNDLED_SQL_GENERATORS]?.countExpression;
-    const rows = Object.fromEntries(
-      bundledGeneratorCatalog().engines.flatMap((engine) => {
-        const row = sqlFormsOf(engine);
-        return row === undefined ? [] : [[engine.id, row]];
-      }),
+    // Read from the shipped declarations: the query language of every engine stating a dialect that Studio writes in
+    // the browser, whose row's quoting is read through its language's row, less SQL, whose forms are the SQL engines'
+    // own rows. A dialect whose row names request functions
+    // has its text written by its package on Studio's server, so its language needs no row of Studio's.
+    const languages = new Set(
+      shippedEngines()
+        .filter(
+          ({ declaration }) =>
+            declaration.editor.dialect != null && declaration.editor.dialect.requestFunctions === undefined,
+        )
+        .map(({ declaration }) => declaration.editor.language.queryLanguage)
+        .filter((language) => language !== "sql"),
     );
-    expect(rows).toEqual({
-      couchbase: {
-        quote: COUCHBASE_GENERATOR_QUOTE,
-        table: COUCHBASE_GENERATOR_TABLE,
-        select: COUCHBASE_GENERATOR_SELECT,
-        countExpression: count("couchbase"),
-      },
-      druid: { quote: DRUID_GENERATOR_QUOTE, countExpression: count("druid") },
-      mssql: {
-        quote: MSSQL_GENERATOR_QUOTE,
-        selectList: MSSQL_GENERATOR_SELECT_LIST,
-        countExpression: count("mssql"),
-      },
-      mysql: { quote: MYSQL_GENERATOR_QUOTE, countExpression: count("mysql") },
-      oracle: {
-        quote: ORACLE_GENERATOR_QUOTE,
-        selectList: ORACLE_GENERATOR_SELECT_LIST,
-        countExpression: count("oracle"),
-      },
-    });
-    // Each function by identity, as toEqual compares functions by reference.
-    expect(rows.mssql?.selectList).toBe(MSSQL_GENERATOR_SELECT_LIST);
-    expect(rows.mssql?.countExpression).toBe("COUNT_BIG(*)");
-    // No row carries the port it was once keyed by.
-    for (const row of Object.values(rows)) expect(Object.hasOwn(row, "port")).toBe(false);
+    expect(languages.size).toBeGreaterThan(0);
+    expect(Object.keys(LANGUAGE_GENERATORS).sort()).toEqual([...languages].sort());
+    expect(Object.isFrozen(LANGUAGE_GENERATORS)).toBe(true);
   });
 });

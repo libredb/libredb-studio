@@ -1,6 +1,6 @@
 /**
  * Reads the imports that cross the provider boundary, for the guard in `tests/unit/lib/db/provider-imports.test.ts`
- * and the census in `docs/PROVIDER_IMPORTS.md` (provider plugins program, FND-8).
+ * (provider plugins program, FND-8).
  *
  * Every function is pure over `{ path, text }` records and a set of listed paths, so a test can plant a tree.
  * Paths are repository-relative and joined with `/`, as `git ls-files` prints them, so every platform compares the
@@ -33,6 +33,15 @@
  * Outward, every provider file is parsed, and every listed file outside the provider directory it imports is a core
  * module. A relative or `@/` specifier in a provider file that resolves to no listed file throws, naming it, because a
  * census that skipped it would be short by a module nobody could see.
+ *
+ * Between provider units, every provider file is parsed too. A unit is one provider's code: a file two or more levels
+ * under the provider directory belongs to the unit `<family>/<directory>`, and a flat file `<family>/<stem>.<ext>` to
+ * the unit named by the shortest directory name or flat stem of its family that its stem equals or extends with `-`, so
+ * `sql/acme-rows.ts` belongs to `sql/acme` beside `sql/acme.ts` or `sql/acme/`. A shared flat module no other name
+ * prefixes is a unit of its own. The rule tells a companion from a unit by the name alone, so a flat `sql/acme-plus.ts`
+ * beside `sql/acme.ts` reads as the companion of `sql/acme` even where it is an engine of its own; the tree holds no
+ * such pair, and a directory `sql/acme-plus/` is always a unit of its own. A specifier of a provider file that resolves
+ * to no listed file throws, naming it, as it does outward.
  *
  * The value-import closure of a module is what loading it loads: its value specifiers, read from the syntax tree, and
  * theirs in turn. An `import type` or `export type` declaration, and one whose every named binding is a `type` binding,
@@ -150,6 +159,75 @@ export function outwardImports(
   return new Map(
     [...importers.keys()].sort().map((module) => [module, [...(importers.get(module) ?? [])].sort()] as const),
   );
+}
+
+/** One provider unit importing one module of another unit, the module named relative to the provider directory. */
+export interface CrossUnitImport {
+  readonly unit: string;
+  readonly module: string;
+}
+
+/** The stem of a file name: the name without its last extension. */
+function stemOf(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot <= 0 ? name : name.slice(0, dot);
+}
+
+/**
+ * The unit a provider file belongs to, `<family>/<name>`, read against the listed paths that name the family's other
+ * units (the docblock above states the rule).
+ *
+ * @throws {Error} For a path outside the provider directory, or a file directly in it, which belongs to no family.
+ */
+export function providerUnit(path: string, listed: ReadonlySet<string>): string {
+  if (!inProviderDirectory(path)) throw new Error(`${path} is not in ${PROVIDER_DIRECTORY}`);
+  const segments = path.slice(PROVIDER_DIRECTORY.length + 1).split("/");
+  if (segments.length < 2) throw new Error(`${path} is not under a family directory of ${PROVIDER_DIRECTORY}`);
+  const [family, name] = segments as [string, string];
+  if (segments.length > 2) return `${family}/${name}`;
+  const stem = stemOf(name);
+  const familyPrefix = `${PROVIDER_DIRECTORY}/${family}/`;
+  let owner = stem;
+  for (const candidate of listed) {
+    if (!candidate.startsWith(familyPrefix)) continue;
+    const rest = candidate.slice(familyPrefix.length).split("/");
+    if (rest.length === 1 && !isSourcePath(candidate)) continue;
+    const unitName = rest.length > 1 ? (rest[0] as string) : stemOf(rest[0] as string);
+    if ((stem === unitName || stem.startsWith(`${unitName}-`)) && unitName.length < owner.length) owner = unitName;
+  }
+  return `${family}/${owner}`;
+}
+
+const byUnitThenModule = (a: CrossUnitImport, b: CrossUnitImport): number =>
+  compareText(a.unit, b.unit) || compareText(a.module, b.module);
+
+/** Every distinct (unit, module) pair where a provider file of the unit imports a provider module of another unit. */
+export function crossUnitImports(files: readonly SourceText[], listed: ReadonlySet<string>): CrossUnitImport[] {
+  const pairs = new Map<string, CrossUnitImport>();
+  // providerUnit reads only the provider directory's paths, so it is handed those alone, and each path is read once.
+  const providerListed = new Set([...listed].filter(inProviderDirectory));
+  const units = new Map<string, string>();
+  const unitOf = (path: string): string => {
+    const known = units.get(path);
+    if (known !== undefined) return known;
+    const unit = providerUnit(path, providerListed);
+    units.set(path, unit);
+    return unit;
+  };
+  for (const file of files.filter((candidate) => isProviderPath(candidate.path))) {
+    const unit = unitOf(file.path);
+    for (const specifier of moduleSpecifiers(file.text)) {
+      const resolution = resolveSpecifier(file.path, specifier, listed);
+      if (resolution.kind === "package") continue;
+      if (resolution.kind === "unresolved") {
+        throw new Error(`${file.path}: "${specifier}" resolves to no listed file`);
+      }
+      if (!inProviderDirectory(resolution.path) || unitOf(resolution.path) === unit) continue;
+      const providerModule = posix.relative(PROVIDER_DIRECTORY, resolution.path);
+      pairs.set(`${unit}\0${providerModule}`, { unit, module: providerModule });
+    }
+  }
+  return [...pairs.values()].sort(byUnitThenModule);
 }
 
 /** The found pairs the allowlist does not list, and the listed pairs nothing found matches, each sorted. */

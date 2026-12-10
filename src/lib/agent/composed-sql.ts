@@ -12,14 +12,14 @@
  *
  * 1. **The composed statement must satisfy the M1 input guard**, or the tool can
  *    never run. That rules out more than it looks like: `statement-guard.ts`
- *    refuses any word beginning `PRAGMA_`, so SQLite's `pragma_table_info()`
- *    table-valued function — the obvious way to read a column list there — is
- *    unavailable, and the SQLite catalog read goes through `sqlite_master`
- *    instead. The asymmetry is real and documented on the tool: PostgreSQL yields
- *    a structured column inventory, SQLite yields each object's own DDL text.
+ *    refuses any word beginning `PRAGMA_`, so an embedded engine's `pragma_table_info()`
+ *    table-valued function - the obvious way to read a column list there - is
+ *    unavailable, and that engine's catalog read goes through its schema table
+ *    instead. The asymmetry is real and documented on the tool: one engine yields
+ *    a structured column inventory, the embedded one yields each object's own DDL text.
  * 2. **The profiled providers bind nothing.** `queryReadOnly(sql, budget)` takes no
- *    parameters (`postgres.ts`, `sqlite.ts`), so a selector cannot be bound and has
- *    to be quoted with the shared `quoteLiteral`. Selectors are therefore validated
+ *    parameters (in its provider package's session module, as a legacy provider's did), so a selector cannot be
+ *    bound and has to be quoted with the shared `quoteLiteral`. Selectors are therefore validated
  *    here as well as quoted — see `assertSelector` in `composed-sql-primitives.ts`
  *    for the one character that is refused rather than quoted, and why.
  * 3. **No dialect is served on a guess.** Both maps are looked up with
@@ -28,10 +28,10 @@
  *    a fallback, it is a statement nobody verified.
  *
  * On the plan side: the composed form is the ESTIMATING one on both engines, never
- * the executing one. `src/lib/explain`'s PostgreSQL strategy is deliberately not
- * reused for this. Its `buildSql` honours the mode since #1311 (`estimate` builds
- * `EXPLAIN (FORMAT JSON)`, `analyze` the executing `EXPLAIN (ANALYZE, BUFFERS, FORMAT
- * JSON)`), but it is the EDITOR's strategy, selected by a capability the provider
+ * the executing one. The matching plan function of the engine's provider package
+ * (`editor.plan.statement`) is deliberately not reused for this. It honours the mode since #1311
+ * (`estimate` builds `EXPLAIN (FORMAT JSON)`, `analyze` the executing `EXPLAIN (ANALYZE, BUFFERS, FORMAT
+ * JSON)`), but it is the EDITOR's plan statement, selected by the explain format the provider
  * measures at connect, and the agent path needs a form fixed per dialect that the
  * approval-gated `sql.explain.analyze` descriptor alone may turn into an executing one.
  */
@@ -41,16 +41,15 @@ import {
   AgentComposedSqlError,
   type AgentEstimatingExplain,
 } from "./composed-sql-primitives";
-import { engineServerDialect, everyEngineServerDialect } from "./languages/engines/server";
-import type { DatabaseType } from "@/lib/types";
+import { engineServerDialect, servedPackageDialects } from "./package-dialect";
+import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
 
 /**
  * The statement that answers "does this database hold any statistics at all?", or
  * `null` when the dialect needs no such question asked.
  *
- * Only SQLite needs one, for the prepare-time reason documented on
- * `composeSqliteStatistics` in `languages/sql/engines/sqlite.ts`. PostgreSQL's
- * `pg_class` and `pg_stats` are part of every
+ * Only an embedded engine needs one, for the prepare-time reason documented on its statistics
+ * builder in its provider package. Another engine's statistics catalogs are part of every
  * installation, so absence there is per-table and already expressed IN the statistics
  * read as NULL statistics columns — a probe would answer a question that read has
  * already answered more precisely, and returning a statement for it would invite a
@@ -80,8 +79,8 @@ export function composeStatisticsAvailabilityProbe(dialect: string): string | nu
  * claims to be whole is worse than a refusal a caller can narrow — and the selector
  * is how a caller narrows it.
  *
- * The PostgreSQL column kind aggregates its columns per table (B52), one row per
- * OBJECT and symmetric with the SQLite side, so a stock image's own wide catalog
+ * The column kind of a composed capture aggregates its columns per table (B52), one row per
+ * OBJECT and symmetric with the embedded engine's side, so a stock image's own wide catalog
  * no longer overflows the row cap before the user has created anything.
  *
  * The composers are the engine's `catalogRead` (`languages/sql/engines/<id>.ts`), one per
@@ -89,12 +88,12 @@ export function composeStatisticsAvailabilityProbe(dialect: string): string | nu
  * `"unsupported"`: the registry is total over the engines whose granted statement language
  * is SQL, so a fifth one does not compile until it says which. An engine that reaches the
  * factory's read-only gate but no composer is an engine on which `inspect_schema`,
- * `profile_table` and `inspect_plan` can only ever refuse — which is how DuckDB shipped
+ * `profile_table` and `inspect_plan` can only ever refuse - which is how one embedded engine shipped
  * into `AGENT_EXECUTION_ENGINES`: `POST /api/agent/runs` accepted the
  * `query-optimization` and `database-assessment` workflows on it and no run could
  * complete one.
  */
-export function composeCatalogRead(dialect: DatabaseType, selector: AgentCatalogSelector): string {
+export function composeCatalogRead(dialect: string, selector: AgentCatalogSelector): string {
   const catalogRead = engineServerDialect(dialect).catalogRead;
   if (catalogRead === "unsupported") {
     throw new AgentComposedSqlError(
@@ -119,7 +118,7 @@ export function composeCatalogRead(dialect: DatabaseType, selector: AgentCatalog
  * engine that declares it `"unsupported"` is one whose estimating plan nobody has verified,
  * and it is refused rather than guessed at.
  */
-export function composeEstimatingExplain(dialect: DatabaseType, sql: string): AgentEstimatingExplain {
+export function composeEstimatingExplain(dialect: string, sql: string): AgentEstimatingExplain {
   const statement = typeof sql === "string" ? sql.trim() : "";
   if (statement.length === 0) {
     throw new AgentComposedSqlError("there is no statement to explain", "INVALID_STATEMENT");
@@ -141,12 +140,12 @@ export function composeEstimatingExplain(dialect: DatabaseType, sql: string): Ag
  * Whether this dialect has a verified catalog composition for every kind. The manifest's `sql-catalog` mirror is
  * pinned to it, and its `sql-composers` mirror to it together with `composesEstimatingExplainFor`.
  */
-export function composesCatalogFor(dialect: DatabaseType): boolean {
+export function composesCatalogFor(dialect: string): boolean {
   return engineServerDialect(dialect).catalogRead !== "unsupported";
 }
 
 /** Whether this dialect has a verified estimating plan, as a prefix or as a session mode. */
-export function composesEstimatingExplainFor(dialect: DatabaseType): boolean {
+export function composesEstimatingExplainFor(dialect: string): boolean {
   return engineServerDialect(dialect).planEstimate !== "unsupported";
 }
 
@@ -190,19 +189,23 @@ function tokenPattern(token: string, next: string | undefined): string {
   return `${escaped}${isWord(token) && (next === undefined || isWord(next)) ? "\\s+" : "\\s*"}`;
 }
 
-let restatedPrefix: RegExp | undefined;
+/** The strip of each installed catalog, by the catalog's served engines it was built from. */
+const RESTATED_PREFIXES = new WeakMap<ReadonlyMap<string, EngineRecord>, RegExp>();
 
 /**
- * The strip, built once from every engine's declared estimating prefix (`planEstimate.prefix` in
- * `languages/sql/engines/<id>.ts`), so the composer keeps no prefix of its own. Anchored and case-insensitive. Each
- * prefix's first word may stand alone, and the rest of it is an optional tail, because a model that repeats a full
- * prefix is the most common shape of the mistake. A tail is stripped on every engine, not only on the one that
- * declares it: a model that wrote another engine's prefix asked for the same thing.
+ * The strip, built once per installed catalog from every engine's declared estimating prefix (`planEstimate.prefix` in
+ * `languages/sql/engines/<id>.ts`, and a provider package engine's dialect as its record composes it), so the composer
+ * keeps no prefix of its own. Anchored and case-insensitive. Each prefix's first word may stand alone, and the rest of
+ * it is an optional tail, because a model that repeats a full prefix is the most common shape of the mistake. A tail is
+ * stripped on every engine, not only on the one that declares it: a model that wrote another engine's prefix asked for
+ * the same thing.
  */
 function restatedEstimatingPrefix(): RegExp {
-  if (restatedPrefix !== undefined) return restatedPrefix;
+  const served = servedEngines();
+  const built = RESTATED_PREFIXES.get(served);
+  if (built !== undefined) return built;
   const tails = new Map<string, Set<string>>();
-  for (const dialect of everyEngineServerDialect()) {
+  for (const dialect of servedPackageDialects()) {
     const estimate = dialect.planEstimate;
     if (estimate === "unsupported" || estimate.kind !== "prefix") continue;
     const [keyword, ...rest] = prefixTokens(estimate.prefix);
@@ -214,6 +217,7 @@ function restatedEstimatingPrefix(): RegExp {
     const tail = keywordTails.size === 0 ? "" : `(?:${[...keywordTails].join("|")})?`;
     return `${tokenPattern(keyword, undefined)}${tail}`;
   });
-  restatedPrefix = new RegExp(`^(?:${forms.join("|")})(?!ANALYZE\\b)`, "i");
-  return restatedPrefix;
+  const strip = new RegExp(`^(?:${forms.join("|")})(?!ANALYZE\\b)`, "i");
+  RESTATED_PREFIXES.set(served, strip);
+  return strip;
 }

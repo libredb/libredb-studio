@@ -16,7 +16,7 @@
  * `SELECT` let `INSERT INTO ... SELECT` type its own statement as a read, and the
  * appended LIMIT then bounded the rows that statement WROTE (#287).
  *
- * The three probes that read the statement's whole BODY - the Oracle `ROWNUM`
+ * The three probes that read the statement's whole BODY - the legacy `ROWNUM`
  * bound, the UNION test and the nested-SELECT count - read code words through
  * `lib/sql/words` for the same reason. Run over the text as characters, a word the
  * statement merely MENTIONS answered for it: `… WHERE note = 'ROWNUM <= 10'` and
@@ -42,7 +42,6 @@ import { readCteBodyWrite, readOperativeKeyword } from "@/lib/sql/operative-keyw
 import { hasUnterminatedSpan, readSqlSpan } from "@/lib/sql/spans";
 import { readStatementEnd } from "@/lib/sql/statement-end";
 import { findCodeWord } from "@/lib/sql/words";
-import type { DatabaseType } from "@/lib/types";
 
 // ============================================================================
 // Constants
@@ -97,8 +96,8 @@ export interface LimitedQueryResult {
  * Only whitespace and comments are skipped. A literal, a quoted identifier and a
  * subscript are the statement's own text, so a reader that stepped over one would
  * let the characters after it answer for the characters inside it. Measured on
- * valid PostgreSQL: `… WHERE rownum[1] <= 10` reads a column named `rownum`
- * holding an array, which is not an Oracle row bound, and a reader that took the
+ * an engine with array subscripts: `… WHERE rownum[1] <= 10` reads a column named `rownum`
+ * holding an array, which is not a legacy row bound, and a reader that took the
  * subscript for trivia reported that statement already bounded - so no LIMIT was
  * injected and the whole table came back. Pinned in
  * `tests/unit/db/query-limiter.test.ts`. Skipping comments is what lets
@@ -134,7 +133,7 @@ function readsRownumBound(sql: string, index: number, grammar: SqlGrammar): bool
   return i < sql.length && sql[i] >= "0" && sql[i] <= "9";
 }
 
-/** Whether the statement's CODE carries an Oracle `ROWNUM <= n` bound at or after `from`. */
+/** Whether the statement's CODE carries a legacy `ROWNUM <= n` bound at or after `from`. */
 function hasCodeRownumBound(sql: string, from: number, grammar: SqlGrammar): boolean {
   // Every occurrence is asked, not just the first: `SELECT ROWNUM AS rn FROM t
   // WHERE ROWNUM <= 10` is bounded by its second one, and the regex this replaced
@@ -166,7 +165,7 @@ const anchoredClauses = new WeakMap<RegExp, RegExp>();
  * compiled once per pattern. The whole pattern is grouped, so a source with a top-level alternative is anchored at both
  * ends too: anchoring its first alternative alone would try every later one from each position of a whitespace run, in
  * time quadratic in the run's length, and an earlier alternative that does not end in `\s*$` would match in the middle
- * of a statement and strip the text after it (docs/providers/CONTRACT.md, clause S-6).
+ * of a statement and strip the text after it.
  */
 function clausePattern(clause: RegExp): RegExp {
   let anchored = anchoredClauses.get(clause);
@@ -183,7 +182,7 @@ function clausePattern(clause: RegExp): RegExp {
  *
  * A clause pattern matches from `\\s+` over the raw text, and a comment can END in
  * the clause words - `SELECT * FROM t /* FOR UPDATE OF t*\\/ NOWAIT`, where NOWAIT
- * is a table alias PostgreSQL accepts (an unreserved keyword) - so a match that
+ * is a table alias some engines accept (an unreserved keyword) - so a match that
  * STARTS inside that comment strips what is not a clause, and the bound is then
  * written into the comment while `wasLimited: true` is reported: the statement runs
  * unbounded. The same shape reaches a line comment, whose text can end in the
@@ -258,17 +257,17 @@ class NonCodeRuns {
  * sat between the code and the clause, and the run itself (#1398).
  *
  * A dialect's grammar declares the clauses that must FOLLOW the row bound -
- * Materialize's `AS OF`, ScyllaDB's `BYPASS CACHE` and `USING TIMEOUT`, CQL's
- * `ALLOW FILTERING` - and both this module's halves need the same reading: the
- * end-anchored probes below must see an existing bound that a trailing clause
- * follows (it is not at the end they read otherwise, so `LIMIT 10 BYPASS CACHE`
- * was "unbounded" and a second bound was appended), and the rewrite must place
- * the bound BEFORE the run it re-attaches verbatim, writer's spacing included.
+ * `AS OF`, `BYPASS CACHE` and `USING TIMEOUT`, `ALLOW FILTERING` - and both this
+ * module's halves need the same reading: the end-anchored probes below must see
+ * an existing bound that a trailing clause follows (it is not at the end they
+ * read otherwise, so `LIMIT 10 BYPASS CACHE` was "unbounded" and a second bound
+ * was appended), and the rewrite must place the bound BEFORE the run it
+ * re-attaches verbatim, writer's spacing included.
  *
  * The run is stripped one clause per pattern, from the end backward, so a
  * statement carrying several of them keeps them in the order they were written.
  * The passes are not capped at the declaration's length: a dialect can name
- * the same clause twice in a chain (MySQL's `FOR SHARE OF t1 FOR UPDATE OF
+ * the same clause twice in a chain (`FOR SHARE OF t1 FOR UPDATE OF
  * t2`, #1981), so the loop runs until a pass strips nothing, or until it has
  * stripped `MAX_TRAILING_CLAUSES` clauses: `exhausted` then says the run went on,
  * and `applyQueryLimit` refuses the statement rather than write the bound inside
@@ -379,17 +378,12 @@ function classifyKeyword(keyword: string | undefined): ParsedQueryInfo["type"] {
 }
 
 /**
- * The statement's shape, read under a dialect's grammar.
- *
- * `type` names the engine the statement is about to run on, so the readers below
- * resolve the characters the dialects disagree about - today `#`, which is a
- * comment marker in MySQL and ClickHouse and ordinary code everywhere else - the
- * way that engine does. Omitting it means "no dialect named" and keeps the
- * reading these functions had before the channel existed (#292); every caller in
- * this project has one to pass.
+ * The statement's shape, read under the no-connection grammar (`resolveSqlGrammar`). A reader holding an engine reads
+ * the shape under that engine's grammar with `analyzeUnderGrammar`, so the characters the dialects disagree about (`#`,
+ * a comment marker in some engines and ordinary code in others) are read the way that engine reads them.
  */
-export function analyzeQuery(sql: string, type?: DatabaseType): ParsedQueryInfo {
-  return analyzeUnderGrammar(sql, resolveSqlGrammar(type));
+export function analyzeQuery(sql: string): ParsedQueryInfo {
+  return analyzeUnderGrammar(sql, resolveSqlGrammar());
 }
 
 /** What `analyzeQuery` answers, read under `grammar` itself, for a reader holding an engine record's grammar. */
@@ -429,7 +423,7 @@ export function analyzeUnderGrammar(sql: string, grammar: SqlGrammar): ParsedQue
   const fromKeyword = leading === null ? statement : statement.slice(leading.start);
   // Where the statement's own code starts. The body probes below take `statement`
   // plus this offset rather than the `fromKeyword` slice: `readSqlSpan` looks at
-  // the character BEFORE the position it is asked about to tell an Oracle `q'…'`
+  // the character BEFORE the position it is asked about to tell a `q'…'` quote
   // tag from the tail of a name, so a suffix slice can answer differently than the
   // same text in place.
   const bodyStart = leading === null ? 0 : leading.start;
@@ -453,11 +447,11 @@ export function analyzeUnderGrammar(sql: string, grammar: SqlGrammar): ParsedQue
   // keyword it opens with and not by a `SELECT` found in its text. Asking whether
   // the text contained `SELECT` let the `INSERT INTO ... SELECT` idiom answer for
   // the whole statement, so a data-modifying CTE was typed SELECT and a LIMIT was
-  // appended to it - and in PostgreSQL that LIMIT applies to the rows the
+  // appended to it - and in one shipped engine that LIMIT applies to the rows the
   // statement WRITES, committing at most `limit` of them while the UI reported a
   // truncated result set (#287). The operative keyword is reported as its own type
-  // rather than as a blanket OTHER: all three consumers of `type` outside this
-  // module - `sql-base.ts`, `oracle/index.ts` and `mssql.ts` - test `=== "SELECT"` and
+  // rather than as a blanket OTHER: the consumers of `type` outside this
+  // module - `sql-base.ts` - test `=== "SELECT"` and
   // nothing else, so the honest answer costs nothing.
   // `MERGE`, which the union cannot name, falls through to OTHER.
   //
@@ -472,8 +466,8 @@ export function analyzeUnderGrammar(sql: string, grammar: SqlGrammar): ParsedQue
 
   // LIMIT/OFFSET detection: find the outermost query's LIMIT, the
   // LIMIT <count> [OFFSET <offset>] at the end of the statement.
-  // A count or an offset is a digit run, or one of the values the dialect declares (Snowflake's `NULL`, `''` and
-  // `$$$$`, SF-021); the MySQL `LIMIT x, y` form stays digits only.
+  // A count or an offset is a digit run, or one of the values the dialect declares (`NULL`, `''` and `$$$$` where a
+  // dialect states them, SF-021); the `LIMIT x, y` form stays digits only.
   const value = rowBoundValue(grammar);
   const declaredValue = (text: string | undefined): boolean => text !== undefined && boundCount(text) === undefined;
   let limitMatch = clauseStripped.match(
@@ -493,9 +487,9 @@ export function analyzeUnderGrammar(sql: string, grammar: SqlGrammar): ParsedQue
 
   if (limitMatch) {
     hasLimit = true;
-    // LIMIT x, y format (MySQL style) veya LIMIT x OFFSET y
+    // LIMIT x, y format or LIMIT x OFFSET y
     if (limitMatch[2] !== undefined) {
-      // LIMIT offset, count (MySQL style)
+      // LIMIT offset, count
       existingOffset = parseInt(limitMatch[1]);
       existingLimit = parseInt(limitMatch[2]);
     } else {
@@ -506,9 +500,9 @@ export function analyzeUnderGrammar(sql: string, grammar: SqlGrammar): ParsedQue
 
   // OFFSET/FETCH row limiting, read as one clause: [OFFSET m [ROW|ROWS]] FETCH {FIRST|NEXT} [n] {ROW|ROWS}
   // {ONLY|WITH TIES}, an omitted count (`FETCH FIRST ROW ONLY`) meaning 1 row. That is every shape the engines
-  // accept between them, not what each one accepts: PostgreSQL takes all of it, Oracle needs ROW|ROWS after
-  // OFFSET, Db2 has no WITH TIES, and SQL Server takes FETCH only after `OFFSET m {ROW|ROWS}`, always with a count
-  // and only with ONLY. A shape the engine rejects still reads as the statement's own bound and is kept as written
+  // accept between them, not what each one accepts: one takes all of it, another needs ROW|ROWS after OFFSET, a
+  // third has no WITH TIES, and a fourth takes FETCH only after `OFFSET m {ROW|ROWS}`, always with a count and only
+  // with ONLY. A shape the engine rejects still reads as the statement's own bound and is kept as written
   // (without forceLimit), so the engine reports its own error rather than one about a clause Studio added.
   if (!hasLimit) {
     const fetchMatch = clauseStripped.match(
@@ -528,7 +522,7 @@ export function analyzeUnderGrammar(sql: string, grammar: SqlGrammar): ParsedQue
     }
   }
 
-  // MSSQL: SELECT TOP N - anchored at the real SELECT rather than at the start of
+  // SELECT TOP N - anchored at the real SELECT rather than at the start of
   // the string, so an annotated `SELECT TOP 10` is still seen as bounded. Missing
   // it would inject a second TOP and hand the server invalid SQL.
   if (!hasLimit && keyword === "SELECT") {
@@ -539,7 +533,7 @@ export function analyzeUnderGrammar(sql: string, grammar: SqlGrammar): ParsedQue
     }
   }
 
-  // Oracle legacy: ROWNUM in WHERE clause. Read as code words, so a bound written
+  // Legacy ROWNUM in the WHERE clause. Read as code words, so a bound written
   // in a comment or inside a literal is not the statement's: read as characters,
   // `… WHERE note = 'ROWNUM <= 10'` said the statement was already bounded and the
   // limiter injected nothing (S5).
@@ -550,7 +544,7 @@ export function analyzeUnderGrammar(sql: string, grammar: SqlGrammar): ParsedQue
     hasLimit = true;
   }
 
-  // OFFSET without LIMIT (rare but possible in PostgreSQL). The value may also be one the dialect declares, read as
+  // OFFSET without LIMIT (rare but possible in some engines). The value may also be one the dialect declares, read as
   // code only, as for LIMIT above.
   const offsetOnlyMatch = hasLimit ? null : clauseStripped.match(new RegExp(`\\bOFFSET\\s+(${value})\\s*$`, "i"));
   const offsetOnly =
@@ -562,8 +556,8 @@ export function analyzeUnderGrammar(sql: string, grammar: SqlGrammar): ParsedQue
 
   if (offsetOnly !== null) {
     existingOffset = boundOffset(offsetOnly[1]);
-    // A lone declared OFFSET (Snowflake's `OFFSET NULL`, SF-021) is the statement's own bound: Snowflake takes no
-    // LIMIT after an OFFSET, so appending one only turned its own "unexpected '<EOF>'" into an error about Studio's
+    // A lone declared OFFSET (`OFFSET NULL`, SF-021) is the statement's own bound: the engine that declares it takes
+    // no LIMIT after an OFFSET, so appending one only turned its own "unexpected '<EOF>'" into an error about Studio's
     // LIMIT. Nothing is appended and the engine answers the text as written.
     if (declaredValue(offsetOnly[1])) hasLimit = true;
   }
@@ -616,13 +610,14 @@ export function isRowBound(value: unknown): value is number {
  * Throws the `QueryError` a `limit` or an `offset` that is not a row bound (`isRowBound`) gets. `applyQueryLimit`
  * calls it before anything else, and so does every `prepareQuery` that pages without `applyQueryLimit`.
  */
-export function assertRowBounds(limit: unknown, offset: unknown, type?: DatabaseType): void {
+export function assertRowBounds(limit: unknown, offset: unknown, type?: string): void {
   if (!isRowBound(limit)) throw new QueryError("The row limit must be a non-negative integer", type);
   if (!isRowBound(offset)) throw new QueryError("The row offset must be a non-negative integer", type);
 }
 
 /**
- * Adds a LIMIT to a SELECT statement, or updates the LIMIT it already has.
+ * Adds a LIMIT to a SELECT statement, or updates the LIMIT it already has, under the no-connection grammar
+ * (`resolveSqlGrammar`); `applyLimitUnderGrammar` writes it under an engine record's grammar.
  *
  * `limit` and `offset` must each be a row bound (`isRowBound`): any other value throws a `QueryError`
  * (`assertRowBounds`) before anything else is done. A caller holding a request's page options checks them first, as
@@ -633,13 +628,34 @@ export function applyQueryLimit(
   limit: number,
   offset: number = 0,
   options: Partial<QueryLimitOptions> = {},
-  type?: DatabaseType,
 ): LimitedQueryResult {
-  assertRowBounds(limit, offset, type);
+  return limitUnderGrammar(sql, limit, offset, resolveSqlGrammar(), options);
+}
+
+/**
+ * What `applyQueryLimit` answers, written under `grammar` itself, for a reader holding an engine record's grammar: the
+ * host's page writer (src/lib/db/host-paging.ts). Its `QueryError` names no engine type.
+ */
+export function applyLimitUnderGrammar(
+  sql: string,
+  limit: number,
+  offset: number,
+  grammar: SqlGrammar,
+  options: Partial<QueryLimitOptions> = {},
+): LimitedQueryResult {
+  return limitUnderGrammar(sql, limit, offset, grammar, options);
+}
+
+/** The body of `applyQueryLimit` and `applyLimitUnderGrammar`; its `QueryError` names no engine type. */
+function limitUnderGrammar(
+  sql: string,
+  limit: number,
+  offset: number,
+  grammar: SqlGrammar,
+  options: Partial<QueryLimitOptions>,
+): LimitedQueryResult {
+  assertRowBounds(limit, offset);
   const { forceLimit = false } = options;
-  // Resolved once and passed down, so the type it came from stops here: no reader
-  // below this line ever sees a database type id.
-  const grammar = resolveSqlGrammar(type);
   const info = analyzeUnderGrammar(sql, grammar);
 
   // Not a SELECT: add no limit.
@@ -672,10 +688,10 @@ export function applyQueryLimit(
   //
   // A statement whose end may not be cut is returned untouched: there is nowhere
   // honest to put the clause, and `wasLimited: false` says so. One shape always
-  // reaches that - a literal MySQL and PostgreSQL would close in different places
+  // reaches that - a literal two dialects would close in different places
   // (`… WHERE name = 'O\'Brien';`, where inserting on a guess puts the bound after
   // the `;`). A trailing `#` run reaches it only when NO dialect was named, since
-  // it is a comment in MySQL and ClickHouse and a temp table, an identifier or an
+  // it is a comment in some dialects and a temp table, an identifier or an
   // operator in the rest, and a named dialect has already told them apart.
   const source = sql.trim();
   const { end, rewritable } = readStatementEnd(source, grammar);
@@ -689,18 +705,17 @@ export function applyQueryLimit(
 
   // A dialect's trailing-clause run comes off the end first (#1398) and is
   // re-attached after the bound, so the clauses that must FOLLOW the row bound -
-  // Materialize's `AS OF`, ScyllaDB's `BYPASS CACHE` and `USING TIMEOUT`, CQL's
-  // `ALLOW FILTERING` - keep the place their grammar demands instead of refusing
-  // the statement. A comment the writer put between the code and the clause is
-  // re-attached between the bound and the clause, its own closing newline kept,
-  // so the bound is written in code rather than inside the comment. The analysis
-  // above read the same run off the same statement, so an existing bound followed
-  // by one never reaches this rewrite.
+  // `AS OF`, `BYPASS CACHE` and `USING TIMEOUT`, `ALLOW FILTERING` - keep the
+  // place their grammar demands instead of refusing the statement. A comment the
+  // writer put between the code and the clause is re-attached between the bound
+  // and the clause, its own closing newline kept, so the bound is written in code
+  // rather than inside the comment. The analysis above read the same run off the
+  // same statement, so an existing bound followed by one never reaches this
+  // rewrite.
   const { code, midTrivia, clauseRun, exhausted } = stripTrailingClauses(statement, grammar);
   if (exhausted) {
     throw new QueryError(
       `The statement ends in more than ${MAX_TRAILING_CLAUSES} clauses that must follow the row limit`,
-      type,
     );
   }
   statement = code;
@@ -710,7 +725,7 @@ export function applyQueryLimit(
   // from them nor gets torn apart by them.
   if (info.hasLimit && forceLimit) {
     const value = rowBoundValue(grammar);
-    // MySQL style: LIMIT offset, count
+    // LIMIT offset, count
     statement = statement.replace(/\bLIMIT\s+\d+\s*,\s*\d+\s*$/i, "").trim();
     // Standard style: LIMIT count OFFSET offset, either value one the dialect declares (SF-021)
     statement = statement
@@ -746,14 +761,10 @@ export function hasQueryLimit(sql: string): boolean {
 }
 
 /**
- * Checks whether the statement is a SELECT.
- *
- * `type` is the dialect, as on `analyzeQuery`. The multi-statement route passes
- * its resolved connection's, so the route and the provider that runs the
- * statement cannot disagree about what the statement is.
+ * Checks whether the statement is a SELECT, read under the no-connection grammar, as `analyzeQuery` reads it.
  */
-export function isSelectQuery(sql: string, type?: DatabaseType): boolean {
-  const info = analyzeQuery(sql, type);
+export function isSelectQuery(sql: string): boolean {
+  const info = analyzeQuery(sql);
   return info.type === "SELECT";
 }
 
@@ -787,38 +798,48 @@ function addedText(written: string, sent: string): string {
  * Whether an engine message is a syntax error that points at `token`, one word or number of the clause Studio added,
  * in a shape an engine uses to name the token it stopped at. The token must be the quoted token itself (or the first
  * word of a quoted rest of the statement), spelt as Studio wrote it, so a message that only contains the word or the
- * number is not taken: PostgreSQL's `column "limit" does not exist` or `invalid input syntax for type integer:
- * "foo 501"`, MySQL's `Unknown column 'limit'`, ClickHouse's "Expected one of: ... LIMIT, OFFSET" list, and a message
+ * number is not taken: `column "limit" does not exist` or `invalid input syntax for type integer: "foo 501"`,
+ * `Unknown column 'limit'`, an "Expected one of: ... LIMIT, OFFSET" list, and a message
  * that quotes the whole statement sent. A message that points at the clause in another shape gets no note: a missing
  * note leaves the engine's own message as it was, a wrong one blames a clause that is not at fault.
  */
 function pointsAt(message: string, token: string): boolean {
   const end = "(?![A-Za-z0-9_])";
   return [
-    // PostgreSQL `syntax error at or near "LIMIT"`, MySQL `... to use near 'LIMIT 501' at line 1`, SQLite
-    // `near "LIMIT": syntax error`, SQL Server `Incorrect syntax near 'TOP'.` or `near the keyword 'TOP'.`
+    // `syntax error at or near "LIMIT"`, `... to use near 'LIMIT 501' at line 1`, `near "LIMIT": syntax error`,
+    // `Incorrect syntax near 'TOP'.` or `near the keyword 'TOP'.`
     new RegExp(`\\bnear (?:the keyword )?['"]${token}${end}`),
-    // Snowflake `syntax error line 1 at position 35 unexpected '501'.`
+    // `syntax error line 1 at position 35 unexpected '501'.`
     new RegExp(`\\bunexpected '${token}'`),
-    // ClickHouse `Syntax error: failed at position 38 (501): 501.`
+    // `Syntax error: failed at position 38 (501): 501.`
     new RegExp(`\\bfailed at position \\d+ \\('?${token}'?\\)`),
   ].some((shape) => shape.test(message));
+}
+
+/**
+ * The note an engine error of `message` gets where it points into the bound Studio added to the user's statement
+ * `written`, sent as `sent` (`appendedBoundNote`), or undefined: when nothing was added, when `message` already holds
+ * the note, or when it is not a syntax error that points at one of the addition's words or numbers (`pointsAt`).
+ */
+export function appendedBoundNoteOf(message: string, written: string, sent: string): string | undefined {
+  const addition = addedText(written, sent);
+  if (addition === "") return undefined;
+  const note = appendedBoundNote(addition);
+  if (message.includes(note)) return undefined;
+  const tokens = addition.match(/[A-Za-z_]+|\d+/g) ?? [];
+  return tokens.some((token) => pointsAt(message, token)) ? note : undefined;
 }
 
 /**
  * Adds `appendedBoundNote` to an engine error that points into the bound Studio added to the user's statement, so a
  * syntax error "at position 35 unexpected '501'" or "near LIMIT" is not read as a fault in text the user never
  * wrote. The error is the same object, its class and category kept, with the note after its message, once. It is
- * left alone when nothing was added, when it is not an `Error`, or when its message is not a syntax error that
- * points at one of the addition's words or numbers (`pointsAt`).
+ * left alone when it is not an `Error`, and where `appendedBoundNoteOf` answers no note. A provider package's error
+ * is never written to: its note is `notePackageBound`'s (src/lib/api/package-errors.ts).
  */
 export function noteAppendedBound(error: unknown, written: string, sent: string): unknown {
   if (!(error instanceof Error)) return error;
-  const addition = addedText(written, sent);
-  if (addition === "") return error;
-  const note = appendedBoundNote(addition);
-  if (error.message.includes(note)) return error;
-  const tokens = addition.match(/[A-Za-z_]+|\d+/g) ?? [];
-  if (tokens.some((token) => pointsAt(error.message, token))) error.message = `${error.message} ${note}`;
+  const note = appendedBoundNoteOf(error.message, written, sent);
+  if (note !== undefined) error.message = `${error.message} ${note}`;
   return error;
 }

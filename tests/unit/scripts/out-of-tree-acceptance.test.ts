@@ -1,6 +1,6 @@
 /**
  * The out-of-tree acceptance (scripts/out-of-tree-acceptance.ts) without a server: its command line, its run of the
- * acceptance's eleven steps, its checks over captured output, the children it starts, the stand-in model endpoint its
+ * acceptance's twelve steps, its checks over captured output, the children it starts, the stand-in model endpoint its
  * agent leg runs (scripts/out-of-tree-model-endpoint.ts), the fixture provider it packs
  * (tests/fixtures/out-of-tree-provider/) with its tree admitted and read in process through the host core, the payload's
  * provenance it refuses a payload of another commit by, and the CI job that runs it.
@@ -30,6 +30,13 @@ import { parse as parseYaml } from "yaml";
 import { compileManifestValidator } from "@libredb/provider-sdk/manifest";
 import {
   type Answer,
+  agentRunLineLogged,
+  BROWSER_DRIVER,
+  type BrowserObservation,
+  browserExpectation,
+  browserObservation,
+  browserProblems,
+  browserSpec,
   agentRunLineProblems,
   artifactProblems,
   buildNeedles,
@@ -80,6 +87,7 @@ import {
   unavailableProblems,
   unconfirmedProblems,
   unknownToolProblems,
+  untilOutputHolds,
   bundleProblems,
   wordsOf,
 } from "../../../scripts/out-of-tree-acceptance";
@@ -122,7 +130,8 @@ import {
   scratchDirectory,
   writeArtifact,
 } from "../../helpers/provider-artifacts";
-import { regularFiles } from "../../../scripts/check-build-output";
+import { shippedEngineIds } from "../../helpers/shipped-engines";
+import { checkBuildOutput, regularFiles } from "../../../scripts/check-build-output";
 import { moduleSpecifiers } from "../lib/db/provider-imports/scan";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -141,7 +150,7 @@ const engineId = (fixture.engines[0] as Fixture["engines"][number]).id;
  * `listBody`'s `confirmation: "unconfirmed"` mark is the one a green local run of the script asserted on 2026-11-27,
  * once the gate asked about every statement of an engine no register row reviews. The package name, version and engine id come from the fixture, so a sample stays true when the fixture is renamed; the
  * session cookie's value is drawn at run time. `refusedBody` is the answer to acceptance.json's refused statement once
- * the fixture raises it as the `query` kind (clause E-9): a `QueryError`'s body as `databaseErrorBody`
+ * the fixture raises it as the `query` kind: a `QueryError`'s body as `databaseErrorBody`
  * (src/lib/api/error-body.ts) writes it, with Studio's sentence naming its code. `lockStdout`'s lock line is the one
  * step 4's evidence printed in a green local run of the script on 2026-11-27, once a package's digest listed no file
  * mode. `overBoundBody` and `unconfirmedRunLine` were captured by a probe on 2026-11-27 against the engine smoke payload
@@ -155,8 +164,11 @@ const engineId = (fixture.engines[0] as Fixture["engines"][number]).id;
  * prose and answering 503 to everything; `agentRunLine` and `agentFailureOutput` are what the server logged for each
  * run; `notReviewedBody` is the answer to the agent-mode start; `mintBody` and `originRefusedBody` are the token mint's
  * answers with and without the deployment's origin; the MCP bodies are the event streams `POST /api/mcp` answered
- * (`toolsListBody` with each tool's description and schemas left out); and `mcpAuditLines` are the audit lines the
- * server logged for the mint and the calls. `grantedAnswer` was captured in process on the same day from the granted
+ * (`toolsListBody` with each tool's description and schemas left out, `unknownToolBody` the SDK's answer to a tool no
+ * build registers, with the tool's name and the request's id filled in); and `mcpAuditLines` are the audit lines the
+ * server logged for the mint and the calls, without the line of `run_read_query`: Studio registers a statement tool
+ * only while an engine it serves speaks the tool's language, and a deployment serving only the fixture's engine serves
+ * no SQL engine. `grantedAnswer` was captured in process on the same day from the granted
  * path of tests/unit/lib/agent/fixture-language-served.test.ts: what an MCP statement tool answers for the fixture's
  * statement once a register row grants its language. Each sample's engine id, display name, package, tool name, seed id
  * and run id are filled from the fixture or drawn at run time, and the run's closing statement is the fixture's own
@@ -369,11 +381,8 @@ const SAMPLES = {
       jsonrpc: "2.0",
       id,
     }),
-  unknownToolBody: eventStream({
-    jsonrpc: "2.0",
-    id: 5,
-    error: { code: -32602, message: `Tool ${fixture.language.mcpTool} not found` },
-  }),
+  unknownToolBody: (id: number, tool: string): string =>
+    eventStream({ jsonrpc: "2.0", id, error: { code: -32602, message: `Tool ${tool} not found` } }),
   grantedAnswer: {
     content: [
       {
@@ -417,16 +426,6 @@ const SAMPLES = {
       action: STUDIO.mcp.listTool,
       outcome: "success",
       correlation_id: "e8486377-2ae3-4ae2-95d4-896397bbc099",
-    },
-    {
-      ...AUDIT_SAMPLE,
-      ts: "2026-11-28T12:21:52.131Z",
-      id: "1795868512131-k36ren",
-      action: STUDIO.mcp.readTool,
-      outcome: "failure",
-      reason: "mcp_execution_failed",
-      connection: LEG.seedId,
-      correlation_id: "abf7e92e-f0ac-4409-bb1d-440d3fae84aa",
     },
     {
       ...AUDIT_SAMPLE,
@@ -546,14 +545,14 @@ describe("the out-of-tree acceptance's command line", () => {
 });
 
 describe("the out-of-tree acceptance's run", () => {
-  test("runs the eleven steps in order, printing each step's evidence, and passes only when all eleven passed", async () => {
+  test("runs the twelve steps in order, printing each step's evidence, and passes only when all twelve passed", async () => {
     const ran: number[] = [];
     const { code, lines } = await run(fakeSteps(ran));
     expect(code).toBe(0);
-    expect(ran).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(ran).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     expect(lines).toEqual([
       ...STEP_TITLES.map((title, index) => `ok   step ${index + 1} ${title}: evidence ${index + 1}`),
-      "out-of-tree acceptance passed: 11 of 11 steps",
+      "out-of-tree acceptance passed: 12 of 12 steps",
     ]);
   });
 
@@ -569,7 +568,7 @@ describe("the out-of-tree acceptance's run", () => {
     expect(lines).toContain(`FAIL step 4 ${STEP_TITLES[3]}: the lock command exited 1`);
     expect(lines.join("\n")).toContain("Script not found");
     expect(lines.some((line) => line.includes("step 5"))).toBe(false);
-    expect(lines.at(-1)).toBe("out-of-tree acceptance failed at step 4 of 11");
+    expect(lines.at(-1)).toBe("out-of-tree acceptance failed at step 4 of 12");
   });
 
   test("fails a step that answers no evidence, so no step passes without asserting something", async () => {
@@ -586,7 +585,10 @@ describe("the out-of-tree acceptance's run", () => {
       "plan a run on the fixture engine through a stand-in model endpoint, and refuse its statement-sending run as not reviewed",
     );
     expect(STEP_TITLES[7]).toBe("list the fixture's connection on MCP, and refuse it by grant");
-    for (const leg of [6, 7, 8]) {
+    expect(STEP_TITLES[8]).toBe(
+      "create a connection of the fixture engine in the browser, see its objects in the tree, and run a query",
+    );
+    for (const leg of [6, 7, 8, 9]) {
       const ran: number[] = [];
       // oxlint-disable-next-line no-await-in-loop -- each leg's run is its own, judged before the next one starts.
       const { code, lines, cleanups } = await run(fakeSteps(ran, async (n) => (n === leg ? "" : `evidence ${n}`)));
@@ -594,7 +596,7 @@ describe("the out-of-tree acceptance's run", () => {
       expect(ran).toEqual(Array.from({ length: leg }, (_, index) => index + 1));
       expect(lines).toContain(`FAIL step ${leg} ${STEP_TITLES[leg - 1]}: the step asserted nothing`);
       expect(lines.some((line) => line.includes(`step ${leg + 1} `))).toBe(false);
-      expect(lines.at(-1)).toBe(`out-of-tree acceptance failed at step ${leg} of 11`);
+      expect(lines.at(-1)).toBe(`out-of-tree acceptance failed at step ${leg} of 12`);
       expect(cleanups).toEqual([false]);
     }
   });
@@ -612,8 +614,8 @@ describe("the out-of-tree acceptance's run", () => {
     expect(thrown.lines).toContain(`FAIL step 6 ${STEP_TITLES[5]}: boom`);
   });
 
-  test("is the acceptance's eleven steps, numbered 1 to 11 in order, and a list that is not is refused before any step runs", async () => {
-    expect(STEP_TITLES).toHaveLength(11);
+  test("the run holds twelve steps in order, the browser step before the tamper, and an eleven-step list is refused before any step runs", async () => {
+    expect(STEP_TITLES).toHaveLength(12);
     expect(STEP_TITLES[2]).toBe("pack the fixture provider outside the repository against the packed SDK");
     expect(STEP_TITLES[3]).toBe("lock the provider package with the Node.js lock module");
     expect(STEP_TITLES[5]).toBe("refuse a statement over the text bound of the fixture's own statement language");
@@ -621,8 +623,27 @@ describe("the out-of-tree acceptance's run", () => {
       "plan a run on the fixture engine through a stand-in model endpoint, and refuse its statement-sending run as not reviewed",
     );
     expect(STEP_TITLES[7]).toBe("list the fixture's connection on MCP, and refuse it by grant");
-    expect(STEP_TITLES[8]).toBe("refuse the tampered package at the next boot");
+    expect(STEP_TITLES[8]).toBe(
+      "create a connection of the fixture engine in the browser, see its objects in the tree, and run a query",
+    );
+    expect(STEP_TITLES[9]).toBe("refuse the tampered package at the next boot");
+    expect(STEP_TITLES[10]).toBe("the repository is unchanged and names no fixture engine");
+    expect(STEP_TITLES[11]).toBe("Studio's build holds none of the fixture's source");
     expect(stepListProblems(fakeSteps([]))).toEqual([]);
+
+    // The list before the browser step: its ninth step is the tamper, which leaves the engine unavailable to a later
+    // browser step, so that list is refused whole and runs nothing.
+    const elevenRan: number[] = [];
+    const eleven = fakeSteps(elevenRan)
+      .filter((step) => step.number !== 9)
+      .map((step) => ({ number: step.number > 9 ? step.number - 1 : step.number, title: step.title, run: step.run }));
+    expect(eleven).toHaveLength(11);
+    expect(stepListProblems(eleven).join(" ")).toContain("the run holds 11 steps, not the acceptance's 12");
+    const elevenRun = await run(eleven);
+    expect(elevenRun.code).toBe(1);
+    expect(elevenRan).toEqual([]);
+    expect(elevenRun.lines[0]).toStartWith("refused: ");
+    expect(elevenRun.cleanups).toEqual([false]);
 
     const ran: number[] = [];
     const missing = fakeSteps(ran).filter((step) => step.number !== 4);
@@ -638,8 +659,8 @@ describe("the out-of-tree acceptance's run", () => {
     const retitled = fakeSteps([]);
     retitled[6] = { number: 7, title: "anything", run: (retitled[6] as Step).run };
     expect(stepListProblems(retitled)).not.toEqual([]);
-    const extra = [...fakeSteps([]), { number: 12, title: "a twelfth step", run: async () => "seen" }];
-    expect(stepListProblems(extra).join(" ")).toContain("12 steps");
+    const extra = [...fakeSteps([]), { number: 13, title: "a thirteenth step", run: async () => "seen" }];
+    expect(stepListProblems(extra).join(" ")).toContain("13 steps");
   });
 });
 
@@ -674,9 +695,22 @@ describe("the out-of-tree fixture", () => {
         return text;
       });
     const acceptance = JSON.parse(files["acceptance.json"] as string) as {
-      statements: { statement: string; columns: string[]; rows: string[][] }[];
+      statements: { statement: string; columns: string[]; columnTypes?: string[]; rows: string[][] }[];
     };
     expect(reading({ "acceptance.json": JSON.stringify({ ...acceptance, statements: [] }) })).toThrow("no statement");
+    // Each statement names the type its result declares for each column, which the result grid's header shows.
+    const withTypes = (columnTypes: unknown) =>
+      reading({
+        "acceptance.json": JSON.stringify({
+          ...acceptance,
+          statements: acceptance.statements.map((s, i) => (i === 0 ? { ...s, columnTypes } : s)),
+        }),
+      });
+    expect(withTypes(undefined)).toThrow("acceptance.json statement 1 names no columnTypes");
+    expect(withTypes(["text", ""])).toThrow("acceptance.json statement 1 names no columnTypes");
+    expect(withTypes(["text"])).toThrow(
+      "acceptance.json statement 1 names 1 columnTypes, not one for each of its 2 columns",
+    );
     const noRow = acceptance.statements.map((s, i) => (i === 0 ? { ...s, rows: [] } : s));
     expect(reading({ "acceptance.json": JSON.stringify({ ...acceptance, statements: noRow }) })).toThrow("no row");
     const shortRow = acceptance.statements.map((s, i) => (i === 0 ? { ...s, rows: [["only"]] } : s));
@@ -696,7 +730,7 @@ describe("the out-of-tree fixture", () => {
     expect(validator.validate(manifest)).toMatchObject({ admitted: true });
   });
 
-  test("its manifest requests every claim at its restrictive value but those the SDK refuses at it for an engine with no agent credential and no seed-only field, those its statement language's agent part requires, and the read-only execute and MCP claims its language's granted path needs", () => {
+  test("its manifest requests every claim at its restrictive value but the two the SDK refuses at it for a local-file engine with no agent credential, those its statement language's agent part requires, and the read-only execute, MCP and read roots claims its language's granted path needs", () => {
     const manifest = JSON.parse(manifestText) as Record<string, unknown>;
     const at = (pointer: string): unknown =>
       pointer
@@ -705,36 +739,45 @@ describe("the out-of-tree fixture", () => {
         .reduce<unknown>((value, segment) => (value as Record<string, unknown>)[segment], manifest);
     const claims: Record<string, unknown> = {
       "/engines/0/policy/writeReach": "open",
-      "/engines/0/policy/readsFileAccessPosture": true,
-      "/engines/0/policy/singleWriterFile": false,
+      // Left out, each claim's one spelling of its restrictive value (#3252).
+      "/engines/0/policy/readsFileAccessPosture": undefined,
+      "/engines/0/policy/singleWriterFile": undefined,
+      "/engines/0/policy/maskingExemptColumns": undefined,
+      "/engines/0/mcp/metadataReadChangesState": undefined,
       "/engines/0/policy/agentCredentialForm": "none",
-      "/engines/0/policy/maskingExemptColumns": null,
       // Requested for its language's granted path: a register row grants each only where the manifest requests it.
       // With no row each is read at its restrictive value (the acceptance), and with a planted row each is granted
       // (tests/unit/lib/agent/fixture-language-served.test.ts).
       "/calls/console/execute/honours": ["readOnly"],
       "/engines/0/mcp/exposable": true,
       "/engines/0/mcp/statementRead": true,
-      "/engines/0/mcp/metadataReadChangesState": true,
       "/engines/0/connection/opensLocalFile": true,
       "/engines/0/connection/hostPathFields": [],
-      "/engines/0/connection/serverLevelWithoutDatabase": true,
+      // Forced: a server level, the restrictive value at governance admission, is refused for a local-file engine; none
+      // is the restrictive value at the choice of database, left out, its one spelling (#3252).
+      "/engines/0/connection/serverLevel": undefined,
       "/engines/0/connection/sshTunnel/offered": false,
-      "/engines/0/connection/agentCredential": null,
-      "/engines/0/connection/seedOnly": null,
-      "/engines/0/facets/agentReadings": [],
+      // Left out, an engine's one spelling of no agent credential, no seed-only field and no agent reading (#3252).
+      "/engines/0/connection/agentCredential": undefined,
+      "/engines/0/connection/seedOnly": undefined,
+      "/engines/0/facets/agentReadings": undefined,
       // Forced by the statement language's agent part (below): the engine speaks the language it states.
       "/engines/0/agent/statementLanguage": fixture.language.name,
-      "/engines/0/agent/overlay": { dialect: null, grounding: null },
-      "/engines/0/statementLanguageData/confirmation/safetyAnalysis": false,
+      // Left out: an engine whose language's family binds no dialect states no overlay (#3252).
+      "/engines/0/agent/overlay": undefined,
+      // Left out, read as false: the language's statements are never sent to the AI safety analysis (#3253).
+      "/engines/0/statementLanguageData/confirmation/safetyAnalysis": undefined,
       // What the language is: its reads name no operation. With no register row it is read at its restrictive value.
       "/engines/0/statementLanguageData/confirmation/decidesAlone": true,
-      // No SQL text: Studio reads every SQL text claim at its restrictive value (S-3).
-      "/engines/0/sqlText": null,
+      // Left out, no SQL text: Studio reads every SQL text claim at its restrictive value (#3253).
+      "/engines/0/sqlText": undefined,
       "/engines/0/safeguards/writePaths/editor/reach": "open",
       "/engines/0/safeguards/writePaths/objectEdit/reach": "open",
       "/engines/0/safeguards/writePaths/maintenance/reach": "open",
       "/engines/0/safeguards/writePaths/transaction/reach": "open",
+      // Requested false for its language's granted path: a true request is granted whatever a row says, and refuses
+      // every read-only statement session of a connection whose seed declares no read roots, as the fixture's declare
+      // none.
       "/engines/0/policy/readRootsRequired": false,
       "/engines/0/mcp/agentCredentialRequired": false,
     };
@@ -742,38 +785,49 @@ describe("the out-of-tree fixture", () => {
     expect(typeof at("/engines/0/policy/deniedFileAccessRefusal")).toBe("string");
     expect(typeof at("/engines/0/connection/sshTunnel/refusal")).toBe("string");
 
-    // The two exceptions are forced: the restrictive value is refused for this engine.
+    // The agent credential and server level claims are forced: the restrictive value is refused for this engine.
     const validator = compileManifestValidator(
       readFileSync(path.join(ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json")),
     );
-    const forced = (section: string, member: string, rule: string, pointer: string) => {
+    const forced = (section: string, member: string, value: unknown, rule: string, pointer: string) => {
       const changed = JSON.parse(manifestText) as { engines: Record<string, Record<string, unknown>>[] };
       (changed.engines[0] as Record<string, Record<string, unknown>>)[section] = {
         ...(changed.engines[0] as Record<string, Record<string, unknown>>)[section],
-        [member]: true,
+        [member]: value,
       };
       const verdict = validator.validate(changed);
       expect(verdict.admitted).toBe(false);
       if (!verdict.admitted) expect(verdict.refusals).toContainEqual(expect.objectContaining({ rule, pointer }));
     };
-    forced("policy", "readRootsRequired", "read-roots-field-undeclared", "/engines/0/policy/readRootsRequired");
-    forced("mcp", "agentCredentialRequired", "agent-credential-form-missing", "/engines/0/mcp/agentCredentialRequired");
+    forced(
+      "mcp",
+      "agentCredentialRequired",
+      true,
+      "agent-credential-form-missing",
+      "/engines/0/mcp/agentCredentialRequired",
+    );
+    forced(
+      "connection",
+      "serverLevel",
+      { field: "database", label: "Database", labelPlural: "Databases" },
+      "server-level-local-file",
+      "/engines/0/connection/serverLevel",
+    );
 
     // The agent claims are forced by the language's agent part: unspoken, or with no overlay, it is refused.
-    const agentRefused = (agent: Record<string, unknown>, rule: string, pointer: string) => {
-      const changed = JSON.parse(manifestText) as { engines: Record<string, unknown>[] };
-      const engine = changed.engines[0] as Record<string, unknown>;
-      engine.agent = { ...(engine.agent as Record<string, unknown>), ...agent };
-      const verdict = validator.validate(changed);
-      expect(verdict.admitted).toBe(false);
-      if (!verdict.admitted) expect(verdict.refusals).toContainEqual(expect.objectContaining({ rule, pointer }));
-    };
-    agentRefused(
-      { statementLanguage: null, overlay: null },
-      "statement-language-agent-unspoken",
-      "/engines/0/statementLanguageData/agent",
-    );
-    agentRefused({ overlay: null }, "agent-overlay-missing", "/engines/0/agent/overlay");
+    // An engine that leaves its agent out speaks no language, so the language's agent part is refused.
+    const unspoken = JSON.parse(manifestText) as { engines: Record<string, unknown>[] };
+    delete (unspoken.engines[0] as Record<string, unknown>).agent;
+    const verdict = validator.validate(unspoken);
+    expect(verdict.admitted).toBe(false);
+    if (!verdict.admitted) {
+      expect(verdict.refusals).toContainEqual(
+        expect.objectContaining({
+          rule: "statement-language-agent-unspoken",
+          pointer: "/engines/0/statementLanguageData/agent",
+        }),
+      );
+    }
   });
 
   test("its statement language names no engine: no word of its data is an engine id of Studio's or the fixture's", () => {
@@ -783,26 +837,22 @@ describe("the out-of-tree fixture", () => {
     >;
     const data = engine.statementLanguageData as { name: string };
     expect(data.name).toBe(fixture.language.name);
-    const declared = readdirSync(path.join(ROOT, "src", "lib", "db", "engine-declarations"))
-      .filter((file) => file.endsWith(".json"))
-      .map((file) => path.basename(file, ".json"));
-    const packaged = readdirSync(path.join(ROOT, "packages"))
-      .filter((directory) => directory.startsWith("provider-") && directory !== "provider-sdk")
-      .map((directory) => directory.slice("provider-".length));
-    const ids = [...declared, ...packaged, engineId].map((id) => id.toLowerCase());
-    expect(declared.length).toBeGreaterThan(10);
+    // Every legacy declaration's id and every engine a provider package's manifest declares.
+    const shipped = shippedEngineIds();
+    const ids = [...shipped, engineId].map((id) => id.toLowerCase());
+    expect(shipped.length).toBeGreaterThan(10);
     const words = new Set(wordsOf(JSON.stringify(data)));
     expect(ids.filter((id) => words.has(id))).toEqual([]);
     expect(ids).not.toContain(fixture.language.name.toLowerCase());
   });
 
-  test("its manifest states no SQL-family member: sqlText, sqlWriting, migrationDdl and sqlGenerators are null", () => {
+  test("its manifest states no SQL-family member: sqlText, sqlWriting and migrationDdl are left out", () => {
     const engine = (JSON.parse(manifestText) as { engines: Record<string, unknown>[] }).engines[0] as Record<
       string,
       unknown
     >;
-    for (const member of ["sqlText", "sqlWriting", "migrationDdl", "sqlGenerators"]) {
-      expect([member, engine[member]]).toEqual([member, null]);
+    for (const member of ["sqlText", "sqlWriting", "migrationDdl"]) {
+      expect([member, Object.hasOwn(engine, member)]).toEqual([member, false]);
     }
     // So it names no type name of another engine, as an SQL writing segment would.
     for (const name of ["datetime64", "varchar2", "nvarchar", "LowCardinality"]) {
@@ -996,6 +1046,38 @@ describe("the out-of-tree fixture", () => {
     );
   });
 
+  test("acceptance.json's column types are the types the fixture's execute declares for its statements' columns", async () => {
+    // The fixture bundled as the pack step bundles it, and its execute called with each statement acceptance.json
+    // runs: the result's columns are the statement's columns, each of the type acceptance.json names for it.
+    const { statements, textBound } = fixture.acceptance;
+    const providers = scratchDirectory("out-of-tree-types-");
+    try {
+      const placed = await placeOutOfTreeFixture(providers, fixture);
+      const record = (await import(pathToFileURL(placed.bundle).href)).default as {
+        impl: {
+          open: (connection: unknown) => Promise<{ handle: unknown }>;
+          console: {
+            execute: (
+              session: unknown,
+              request: unknown,
+            ) => Promise<{ results: { columns: { name: string; type: string }[] }[] }>;
+          };
+        };
+      };
+      const { handle } = await record.impl.open({});
+      for (const expected of [...statements, textBound.atBound]) {
+        const answer = await record.impl.console.execute(handle, { statement: expected.statement });
+        const columns = answer.results[0]?.columns ?? [];
+        expect([expected.statement, columns.map((column) => [column.name, column.type])]).toEqual([
+          expected.statement,
+          expected.columns.map((column, index) => [column, expected.columnTypes[index]]),
+        ]);
+      }
+    } finally {
+      removeScratch(providers);
+    }
+  });
+
   test("the fixture's provider refuses in the words acceptance.json names", () => {
     const { refused, statements } = fixture.acceptance;
     // The words step 5 looks for are the words the package really answers, so a reworded error cannot pass vacuously.
@@ -1067,17 +1149,48 @@ describe("the out-of-tree fixture", () => {
       unknown
     >;
     expect(engine.objects).toBeObject();
-    const declared = readdirSync(path.join(ROOT, "src", "lib", "db", "engine-declarations"))
-      .filter((file) => file.endsWith(".json"))
-      .map((file) => path.basename(file, ".json"));
-    const packaged = readdirSync(path.join(ROOT, "packages"))
-      .filter((directory) => directory.startsWith("provider-") && directory !== "provider-sdk")
-      .map((directory) => directory.slice("provider-".length));
-    const ids = [...declared, ...packaged, engineId].map((id) => id.toLowerCase());
-    expect(declared.length).toBeGreaterThan(10);
+    // Every legacy declaration's id and every engine a provider package's manifest declares.
+    const shipped = shippedEngineIds();
+    const ids = [...shipped, engineId].map((id) => id.toLowerCase());
+    expect(shipped.length).toBeGreaterThan(10);
     const words = new Set(wordsOf(JSON.stringify(engine.objects)));
     expect(words.has(fixture.objectKind.toLowerCase())).toBe(true);
     expect(ids.filter((id) => words.has(id))).toEqual([]);
+  });
+
+  test("its object kind's folder label and its editor language are read from the manifest, and a manifest stating neither is refused by name", () => {
+    type Engine = {
+      objects: { objectKinds: Record<string, unknown>[] };
+      editor: { language: Record<string, unknown> } | null;
+    };
+    const manifest = JSON.parse(manifestText) as { engines: Engine[] };
+    const engine = manifest.engines[0] as Engine;
+    expect(fixture.objectKindLabel).toBe((engine.objects.objectKinds[0] as { labelPlural: string }).labelPlural);
+    expect(fixture.editorLanguage).toBe((engine.editor as { language: { monacoId: string } }).language.monacoId);
+
+    const files: Record<string, string> = {
+      "package.json": readText(path.join(FIXTURE, "package.json")),
+      "acceptance.json": readText(path.join(FIXTURE, "acceptance.json")),
+    };
+    const withManifest = (change: (changed: Engine) => void) => () => {
+      const changed = JSON.parse(manifestText) as { engines: Engine[] };
+      change(changed.engines[0] as Engine);
+      const texts: Record<string, string> = { ...files, "libredb-provider.json": JSON.stringify(changed) };
+      return readFixture("/fixture", (file) => {
+        const text = texts[path.basename(file)];
+        if (text === undefined) throw new Error(`no ${file}`);
+        return text;
+      });
+    };
+    expect(withManifest(() => {})).not.toThrow();
+    expect(withManifest((changed) => delete changed.objects.objectKinds[0]?.labelPlural)).toThrow("labelPlural");
+    expect(
+      withManifest((changed) => ((changed.objects.objectKinds[0] as { labelPlural: string }).labelPlural = "")),
+    ).toThrow("labelPlural");
+    expect(withManifest((changed) => delete (changed.editor as Engine["editor"] & object).language.monacoId)).toThrow(
+      "editor.language.monacoId",
+    );
+    expect(withManifest((changed) => (changed.editor = null))).toThrow("editor.language.monacoId");
   });
 
   test("the fixture's tree lists its store's names", async () => {
@@ -1313,6 +1426,7 @@ describe("the out-of-tree acceptance's checks over captured output", () => {
     const expected = {
       statement: "list",
       columns: ["name", "value"],
+      columnTypes: ["text", "text"],
       rows: [
         ["a", "1"],
         ["b", "2"],
@@ -1420,7 +1534,7 @@ describe("the out-of-tree acceptance's checks over captured output", () => {
       expect((thrown as Error).message).toBe(refused.packageWords);
       // Only what `packageFailureAnswer` reads of a record: no legacy provider, and no words granted.
       const codeOnly = {
-        offers: { legacyProvider: false },
+        offers: {},
         grants: { ownWords: "code-only" },
       } as unknown as EngineRecord;
       const answer = packageFailureAnswer(
@@ -1702,7 +1816,7 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
   });
 
   test("acceptance.json's agent and MCP sentences are Studio's own", () => {
-    // The fixture offers agent mode no operational reading (its manifest's facets.agentReadings is empty), so the
+    // The fixture offers agent mode no operational reading (its manifest leaves facets.agentReadings out), so the
     // operations workflow does not open on its engine and the refusal names plan mode alone.
     expect(fixture.acceptance.agent.notReviewed).toBe(notReviewedSentence(displayName, false));
     expect(fixture.acceptance.agent.notReviewed).toBe(SAMPLES.notReviewedBody.error);
@@ -1820,19 +1934,59 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
     expect(endpointRequestProblems([], 1)).toEqual(["the model endpoint was asked 0 requests for 1 scripted answer"]);
   });
 
-  test("the MCP leg lists the fixture's connection and its tool refuses it by grant", () => {
+  test("step 7 reads the server's output until the run's succeeded line arrives, which the drive logs after it records the ending, and fails with the same sentence when the bound passes first", async () => {
+    const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+    const boot = `${SAMPLES.admittedLine}\n`;
+    expect(agentRunLineLogged(`${boot}${SAMPLES.agentRunLine}\n`, LEG.runId)).toBe(true);
+    expect(agentRunLineLogged(boot, LEG.runId)).toBe(false);
+    expect(agentRunLineLogged(SAMPLES.agentRunLine.replaceAll(LEG.runId, `${LEG.runId}0`), LEG.runId)).toBe(false);
+
+    // The record already ended, the line arrives on the stream 150 ms later: the wait answers once it is there.
+    let output = boot;
+    const arrival = setTimeout(() => {
+      output += `${SAMPLES.agentRunLine}\n`;
+    }, 150);
+    const started = Date.now();
+    const logged = await untilOutputHolds(
+      () => output,
+      (text) => agentRunLineLogged(text, LEG.runId),
+      CHILD_TIMEOUTS_MS.agentRunLine,
+      pause,
+    );
+    clearTimeout(arrival);
+    expect(logged).toBe(true);
+    expect(Date.now() - started).toBeLessThan(CHILD_TIMEOUTS_MS.agentRunLine);
+    expect(agentRunLineProblems(output, LEG.runId)).toEqual([]);
+
+    // A line that never arrives: the wait answers false once its bound passed, and the assertion fails by name.
+    const quiet = Date.now();
+    expect(
+      await untilOutputHolds(
+        () => boot,
+        (text) => agentRunLineLogged(text, LEG.runId),
+        200,
+        pause,
+      ),
+    ).toBe(false);
+    expect(Date.now() - quiet).toBeGreaterThanOrEqual(200);
+    expect(agentRunLineProblems(boot, LEG.runId)).toEqual([
+      `the server logged no line for run ${LEG.runId} with status=succeeded`,
+    ]);
+  });
+
+  test("the MCP leg lists the fixture's connection and Studio's schema tool refuses it by grant", () => {
     const { notOffered } = fixture.acceptance.mcp;
     const tool = fixture.language.mcpTool;
     const { readTool, schemaTool, listTool } = STUDIO.mcp;
     const listed = { id: legConnectionId, name: "Out-of-tree fixture", engine: engineId, notOffered };
-    const audit = { refused: [readTool, schemaTool], fixtureTool: tool };
+    const audit = { refused: [schemaTool], unregistered: [readTool, tool] };
 
     // The captured answers pass.
     expect(toolListProblems(messageOf(SAMPLES.toolsListBody), tool)).toEqual([]);
     expect(listedConnectionProblems(messageOf(SAMPLES.listConnectionsBody), listed)).toEqual([]);
-    expect(toolRefusalProblems(messageOf(SAMPLES.refusalBody(3)), readTool, notOffered)).toEqual([]);
+    expect(unknownToolProblems(messageOf(SAMPLES.unknownToolBody(3, readTool)), readTool, tool)).toEqual([]);
     expect(toolRefusalProblems(messageOf(SAMPLES.refusalBody(4)), schemaTool, notOffered)).toEqual([]);
-    expect(unknownToolProblems(messageOf(SAMPLES.unknownToolBody), tool)).toEqual([]);
+    expect(unknownToolProblems(messageOf(SAMPLES.unknownToolBody(5, tool)), tool, tool)).toEqual([]);
     expect(mcpAuditProblems(SAMPLES.mcpAuditLines, LEG.seedId, audit)).toEqual([]);
 
     // A planted fault: a tool answering the fixture's statement, as the granted path does.
@@ -1845,15 +1999,14 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
     expect(granted.at(-1)).toStartWith("answer: ");
     const succeeded = JSON.stringify({
       ...AUDIT_SAMPLE,
-      action: readTool,
+      action: schemaTool,
       outcome: "success",
       connection: LEG.seedId,
     });
     expect(mcpAuditProblems(`${SAMPLES.mcpAuditLines}\n${succeeded}`, LEG.seedId, audit)).toEqual([
-      `the server audited a success of ${readTool} on the connection`,
+      `the server audited a success of ${schemaTool} on the connection`,
     ]);
     expect(mcpAuditProblems(`${SAMPLES.mcpAuditLines}\n${SAMPLES.mcpAuditLines}`, LEG.seedId, audit)).toEqual([
-      `the server audited 2 failure lines for ${readTool} on the connection, not one`,
       `the server audited 2 failure lines for ${schemaTool} on the connection, not one`,
     ]);
     const withoutSchema = SAMPLES.mcpAuditLines
@@ -1865,13 +2018,14 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
     ]);
     const ownLine = JSON.stringify({ ...AUDIT_SAMPLE, action: tool, outcome: "failure", connection: LEG.seedId });
     expect(mcpAuditProblems(`${SAMPLES.mcpAuditLines}\r\n${ownLine}\r\n`, LEG.seedId, audit)).toEqual([
-      `the server audited a call of the fixture's own tool ${tool}`,
+      `the server audited a call of ${tool}, a tool it does not register`,
     ]);
     // A line for another connection, or of another schema, is not counted.
     const otherConnection = SAMPLES.mcpAuditLines.replaceAll(LEG.seedId, `${LEG.seedId}0`);
-    expect(mcpAuditProblems(otherConnection, LEG.seedId, audit)).toHaveLength(2);
+    expect(mcpAuditProblems(otherConnection, LEG.seedId, audit)).toEqual([
+      `the server audited 0 failure lines for ${schemaTool} on the connection, not one`,
+    ]);
     expect(mcpAuditProblems(SAMPLES.mcpAuditLines.replaceAll("libredb.audit.v1", "other"), LEG.seedId, audit)).toEqual([
-      `the server audited 0 failure lines for ${readTool} on the connection, not one`,
       `the server audited 0 failure lines for ${schemaTool} on the connection, not one`,
     ]);
 
@@ -1887,11 +2041,11 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
       "tools/list answered no tool list: ",
     );
     const answered = { jsonrpc: "2.0", id: 5, result: { content: [{ type: "text", text: "[]" }] } };
-    expect(unknownToolProblems(answered, tool)[0]).toBe(
+    expect(unknownToolProblems(answered, tool, tool)[0]).toBe(
       `the fixture's own tool ${tool} answered a result, not the JSON-RPC error -32602 naming it`,
     );
     const otherError = { jsonrpc: "2.0", id: 5, error: { code: -32603, message: "Internal error" } };
-    expect(unknownToolProblems(otherError, tool)[0]).toBe(
+    expect(unknownToolProblems(otherError, tool, tool)[0]).toBe(
       `the fixture's own tool ${tool} answered the error ${JSON.stringify(otherError.error)}, not -32602 naming it`,
     );
     const listedMessage = messageOf(SAMPLES.listConnectionsBody) as {
@@ -1917,9 +2071,62 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
       `list_connections' connection database is "x", not undefined`,
     ]);
     // An MCP error answer where a refusal belongs is no refusal by grant.
-    expect(toolRefusalProblems(messageOf(SAMPLES.unknownToolBody), readTool, notOffered)[0]).toBe(
-      `${readTool} answered no result`,
-    );
+    expect(
+      toolRefusalProblems(messageOf(SAMPLES.unknownToolBody(5, fixture.language.mcpTool)), readTool, notOffered)[0],
+    ).toBe(`${readTool} answered no result`);
+  });
+
+  test("tools/list naming a statement tool no served engine speaks is a problem, and Studio's tools that serve every engine alone are none", () => {
+    const tool = fixture.language.mcpTool;
+    const { readTool, schemaTool, listTool } = STUDIO.mcp;
+    const toolsList = messageOf(SAMPLES.toolsListBody) as { result: { tools: { name: string }[] } };
+    const listing = (...names: string[]) => ({
+      ...toolsList,
+      result: { tools: [...toolsList.result.tools, ...names.map((name) => ({ name }))] },
+    });
+
+    expect(toolsList.result.tools.map((listed) => listed.name)).toEqual([listTool, schemaTool]);
+    expect(toolListProblems(listing(), tool)).toEqual([]);
+    expect(toolListProblems(listing(readTool), tool)).toEqual([
+      `tools/list names ${readTool}, not only ${listTool} and ${schemaTool}`,
+    ]);
+    expect(toolListProblems(listing("run_statement", tool), tool)).toEqual([
+      `tools/list names run_statement, not only ${listTool} and ${schemaTool}`,
+      `tools/list names the fixture's own tool ${tool}`,
+    ]);
+  });
+
+  test("a call of run_read_query answering -32602 naming it is no problem, and a refusal result in its place is one", () => {
+    const tool = fixture.language.mcpTool;
+    const { readTool, schemaTool } = STUDIO.mcp;
+
+    expect(unknownToolProblems(messageOf(SAMPLES.unknownToolBody(3, readTool)), readTool, tool)).toEqual([]);
+    // A refusal by grant in its place: the deployment registered the tool, so it answered a result.
+    const refused = unknownToolProblems(messageOf(SAMPLES.refusalBody(3)), readTool, tool);
+    expect(refused[0]).toBe(`the tool ${readTool} answered a result, not the JSON-RPC error -32602 naming it`);
+    expect(refused.at(-1)).toStartWith("answer: ");
+    // The error the SDK answers for another tool does not name this one.
+    const other = messageOf(SAMPLES.unknownToolBody(3, schemaTool));
+    expect(unknownToolProblems(other, readTool, tool)).toEqual([
+      `the tool ${readTool} answered the error ${JSON.stringify(other.error)}, not -32602 naming it`,
+    ]);
+  });
+
+  test("the audit lines hold one inspect_schema failure and no line for run_read_query or the fixture's tool", () => {
+    const tool = fixture.language.mcpTool;
+    const { readTool, schemaTool } = STUDIO.mcp;
+    const audit = { refused: [schemaTool], unregistered: [readTool, tool] };
+    const line = (action: string) =>
+      JSON.stringify({ ...AUDIT_SAMPLE, action, outcome: "failure", connection: LEG.seedId });
+
+    expect(mcpAuditProblems(SAMPLES.mcpAuditLines, LEG.seedId, audit)).toEqual([]);
+    expect(mcpAuditProblems(`${SAMPLES.mcpAuditLines}\n${line(readTool)}`, LEG.seedId, audit)).toEqual([
+      `the server audited a call of ${readTool}, a tool it does not register`,
+    ]);
+    expect(mcpAuditProblems(`${SAMPLES.mcpAuditLines}\n${line(tool)}\n${line(readTool)}`, LEG.seedId, audit)).toEqual([
+      `the server audited a call of ${readTool}, a tool it does not register`,
+      `the server audited a call of ${tool}, a tool it does not register`,
+    ]);
   });
 
   test("MCP answers are read from their event stream's data lines, and the minted token is never printed", () => {
@@ -1928,7 +2135,9 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
     expect(listed).toMatchObject({ jsonrpc: "2.0", id: 2 });
     // A Windows child or proxy may end lines with CRLF; the data line reads the same.
     expect(mcpMessages(route, SAMPLES.listConnectionsBody.replaceAll("\n", "\r\n"))).toEqual([listed]);
-    expect(mcpMessages(route, `${SAMPLES.toolsListBody}${SAMPLES.unknownToolBody}`)).toHaveLength(2);
+    expect(
+      mcpMessages(route, `${SAMPLES.toolsListBody}${SAMPLES.unknownToolBody(5, fixture.language.mcpTool)}`),
+    ).toHaveLength(2);
     expect(() => mcpMessages(route, "event: message\n\n")).toThrow(`${route} answered no data line: event: message`);
     expect(() => mcpMessages(route, "data: [1]\n\n")).toThrow(
       `${route} answered a data line that is not a JSON object: data: [1]`,
@@ -2401,6 +2610,45 @@ describe("the out-of-tree acceptance's pack, lock and build output steps", () =>
       rmSync(standalone, { recursive: true, force: true });
     }
   });
+
+  test("the no-argument mode places the build's .next/static in the standalone it built, as the payload script does, so the build output step reads the client chunks there", () => {
+    // A build as `bun run build` leaves it: Next.js writes the client tree beside the standalone output, not in it.
+    const build = realpathSync(mkdtempSync(path.join(tmpdir(), "acceptance-static-")));
+    try {
+      const write = (relative: string, text: string) => {
+        const file = path.join(build, ...relative.split("/"));
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, text);
+      };
+      write("static/chunks/app.js", "self.app = 1;\n");
+      write("static/media/font.woff2", "a font\n");
+      const standalone = path.join(build, "standalone");
+      write("standalone/.next/server/chunks/core.js", "export const core = 1;\n");
+      write("standalone/node_modules/clean-dep/index.js", "module.exports = {};\n");
+      const checked = () =>
+        checkBuildOutput({ repositoryRoot: ROOT, standalone, packageDirectories: [], exceptions: [] }).problems;
+      expect(checked()).toEqual([`check-build-output: ${standalone} holds no .next/static directory`]);
+
+      // A client tree an earlier run left in the standalone is replaced, not merged into.
+      write("standalone/.next/static/stale.js", "self.stale = 1;\n");
+      acceptance.placeClientTree(build, standalone);
+      const relative = (files: string[]) =>
+        files.map((file) => path.relative(standalone, file).split(path.sep).join("/"));
+      expect(relative(regularFiles(path.join(standalone, ".next", "static")))).toEqual([
+        ".next/static/chunks/app.js",
+        ".next/static/media/font.woff2",
+      ]);
+      expect(checked()).toEqual([]);
+
+      // A build that wrote no client tree is refused by name.
+      rmSync(path.join(build, "static"), { recursive: true });
+      expect(() => acceptance.placeClientTree(build, standalone)).toThrow(
+        `${path.join(build, "static")} is not a directory: the build wrote no client tree to place in ${standalone}`,
+      );
+    } finally {
+      rmSync(build, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("the payload's provenance", () => {
@@ -2515,5 +2763,235 @@ describe("the Out-of-tree Provider Acceptance job", () => {
       'bun scripts/out-of-tree-acceptance.ts --standalone "$RUNNER_TEMP/standalone"',
     ]);
     expect(readdirSync(path.join(ROOT, "scripts"))).toContain("out-of-tree-acceptance.ts");
+  });
+});
+
+describe("the out-of-tree acceptance's browser step", () => {
+  const expected = browserExpectation(fixture);
+  const first = fixture.acceptance.statements[0] as Expectation;
+  const connectionName = fixture.acceptance.connection.name as string;
+  const DRIVER = path.join(ROOT, BROWSER_DRIVER.script);
+
+  /** What a driver run on a correct Studio saw: every name and row from the fixture's files. */
+  const correct = (): BrowserObservation => ({
+    browser: "146.0.7680.0",
+    elapsedMs: 9_000,
+    picker: ["PostgreSQL", displayName, "SQLite"],
+    sidebar: [`${connectionName} ${displayName}`],
+    folders: [`${fixture.objectKindLabel} ${fixture.acceptance.tree.names.length}`],
+    tree: fixture.acceptance.tree.names.map((name, index) => ({ name, position: index + 1 })),
+    editorLanguage: fixture.editorLanguage,
+    confirmationAsked: true,
+    grid: {
+      columns: first.columns.map((column, index) => [column, first.columnTypes[index] as string]),
+      rows: first.rows.map((row) => row.map(String)),
+    },
+  });
+  const problemsOf = (
+    change: (observed: { -readonly [K in keyof BrowserObservation]: BrowserObservation[K] }) => void,
+  ) => {
+    const observed = correct();
+    change(observed);
+    return browserProblems(observed, expected, null);
+  };
+
+  test("the browser step's evidence holds the fixture's display name, connection, tree names, editor language, asked confirmation and grid rows, read from its files", () => {
+    expect(expected).toEqual({
+      displayName,
+      connectionName,
+      folder: fixture.objectKindLabel,
+      names: fixture.acceptance.tree.names,
+      editorLanguage: fixture.editorLanguage,
+      statement: first,
+    });
+    expect(browserProblems(correct(), expected, null)).toEqual([]);
+    const acceptanceText = readText(path.join(FIXTURE, "acceptance.json"));
+    const withoutName = { ...fixture, acceptance: { ...fixture.acceptance, connection: {} } };
+    expect(() => browserExpectation(withoutName)).toThrow("connection.name");
+    expect(JSON.parse(acceptanceText).connection.name).toBe(connectionName);
+  });
+
+  test("the browser step's evidence fails by name on each planted difference, a page whose server had exited included", () => {
+    const [name1, ...rest] = fixture.acceptance.tree.names as [string, ...string[]];
+    expect(problemsOf((o) => (o.picker = ["PostgreSQL"]))).toEqual([
+      `the connection dialog's picker does not offer ${displayName}: it offered PostgreSQL`,
+    ]);
+    expect(problemsOf((o) => (o.sidebar = [])).join("\n")).toContain(`lists the connection ${connectionName} 0 times`);
+    expect(problemsOf((o) => (o.sidebar = [connectionName, connectionName])).join("\n")).toContain("2 times");
+    expect(problemsOf((o) => (o.folders = ["Keys 2"])).join("\n")).toContain(`no ${fixture.objectKindLabel} folder`);
+    expect(problemsOf((o) => (o.folders = [`${fixture.objectKindLabel}x`])).join("\n")).toContain("folder");
+    const renamed = [`${name1}x`, ...rest].map((name, index) => ({ name, position: index + 1 }));
+    expect(problemsOf((o) => (o.tree = renamed)).join("\n")).toContain("the object tree lists");
+    expect(problemsOf((o) => (o.tree = o.tree.slice(1))).join("\n")).toContain("the object tree lists");
+    const reordered = [...rest, name1].map((name, index) => ({ name, position: index + 1 }));
+    expect(problemsOf((o) => (o.tree = reordered)).join("\n")).toContain("the object tree lists");
+    const misplaced = fixture.acceptance.tree.names.map((name, index) => ({ name, position: index + 2 }));
+    expect(problemsOf((o) => (o.tree = misplaced)).join("\n")).toContain("positions");
+    expect(problemsOf((o) => (o.editorLanguage = "plaintext"))).toEqual([
+      `the editor runs in plaintext, not the manifest's ${fixture.editorLanguage}`,
+    ]);
+    expect(problemsOf((o) => (o.confirmationAsked = false)).join("\n")).toContain("asked no confirmation");
+    expect(problemsOf((o) => (o.grid = { ...o.grid, columns: [...o.grid.columns].reverse() })).join("\n")).toContain(
+      "the result grid's column headers",
+    );
+    // A header read as one text, its name joined to its declared type, is not the column's name and its type.
+    const joined = first.columns.map((column, index) => [`${column}${first.columnTypes[index]}`]);
+    expect(problemsOf((o) => (o.grid = { ...o.grid, columns: joined }))).toEqual([
+      `the result grid's column headers read ${JSON.stringify(joined)}, not ${JSON.stringify(correct().grid.columns)}: each header's texts are its column's name and then the type the result declares for it`,
+    ]);
+    const untyped = first.columns.map((column) => [column]);
+    expect(problemsOf((o) => (o.grid = { ...o.grid, columns: untyped })).join("\n")).toContain(
+      "the result grid's column headers",
+    );
+    expect(problemsOf((o) => (o.grid = { ...o.grid, rows: o.grid.rows.slice(1) })).join("\n")).toContain(
+      "the result grid's rows",
+    );
+    const nonText = { ...expected, statement: { ...first, rows: [[1, ...(first.rows[0] ?? []).slice(1)]] } };
+    expect(browserProblems(correct(), nonText, null).join("\n")).toContain("row 1 column 1 is no text");
+    expect(browserProblems(correct(), expected, "exit code 1")).toEqual([
+      "the step's server had exited (exit code 1) before the driver ended, so no page is proven served by the payload's server",
+    ]);
+    // Every planted difference at once is one problem for each.
+    const all = browserProblems(
+      {
+        ...correct(),
+        picker: [],
+        sidebar: [],
+        folders: [],
+        tree: [],
+        editorLanguage: "x",
+        confirmationAsked: false,
+        grid: { columns: [], rows: [] },
+      },
+      expected,
+      "signal SIGKILL",
+    );
+    expect(all).toHaveLength(9);
+  });
+
+  test("the browser driver's output is one JSON observation, and anything else is refused by name", () => {
+    const line = JSON.stringify(correct());
+    expect(browserObservation(`${line}\n`)).toEqual(correct());
+    expect(browserObservation(`${line}\r\n`)).toEqual(correct());
+    expect(() => browserObservation("")).toThrow("printed no line");
+    expect(() => browserObservation(`${line}\n${line}\n`)).toThrow("printed 2 lines");
+    expect(() => browserObservation("not json\n")).toThrow("not JSON");
+    expect(() => browserObservation("[1]\n")).toThrow("not a JSON object");
+    const long = `${"x".repeat(5_000)}\n`;
+    expect(() => browserObservation(long)).toThrow("not JSON");
+    try {
+      browserObservation(long);
+    } catch (error) {
+      expect((error as Error).message.length).toBeLessThan(1_000);
+    }
+    for (const member of Object.keys(correct())) {
+      const without = { ...correct() } as Record<string, unknown>;
+      delete without[member];
+      expect(() => browserObservation(JSON.stringify(without))).toThrow(member);
+    }
+    expect(() => browserObservation(JSON.stringify({ ...correct(), tree: [{ name: "a" }] }))).toThrow("tree");
+    expect(() => browserObservation(JSON.stringify({ ...correct(), grid: { columns: [], rows: [[1]] } }))).toThrow(
+      "grid",
+    );
+    // A header is the list of its texts, so a header read as one text is refused.
+    expect(() => browserObservation(JSON.stringify({ ...correct(), grid: { columns: ["name"], rows: [] } }))).toThrow(
+      "grid",
+    );
+    expect(() => browserObservation(JSON.stringify({ ...correct(), confirmationAsked: "yes" }))).toThrow(
+      "confirmationAsked",
+    );
+  });
+
+  test("the browser step runs the driver under Node.js with an explicit environment, the session cookie never on its command line, within its 3-minute deadline", () => {
+    expect(CHILD_TIMEOUTS_MS.browser).toBe(180_000);
+    const cookie = `${STUDIO.sessionCookie}=${randomUUID()}`;
+    const temp = path.join(tmpdir(), "acceptance-root");
+    const input = {
+      node: path.join(temp, "bin", "node"),
+      baseUrl: "http://127.0.0.1:41234",
+      home: path.join(temp, "npm", "home"),
+      screenshot: path.join(temp, "browser", "failure.png"),
+      callerPath: path.join(temp, "bin"),
+      cookie,
+      expected,
+    };
+    const spec = browserSpec(input);
+    expect(spec.command.slice(0, 2)).toEqual([input.node, DRIVER]);
+    expect(spec.command).toHaveLength(3);
+    expect(spec.cwd).toBe(ROOT);
+    expect(spec.timeoutMs).toBe(CHILD_TIMEOUTS_MS.browser);
+    expect(spec.env).toEqual({ PATH: input.callerPath, HOME: input.home, [BROWSER_DRIVER.cookieVariable]: cookie });
+    expect(BROWSER_DRIVER.cookieVariable).toBe("ACCEPTANCE_SESSION_COOKIE");
+    for (const part of spec.command) expect(part).not.toContain(cookie.split("=")[1] as string);
+    expect(describeChild(spec)).not.toContain(cookie.split("=")[1] as string);
+    expect(JSON.parse(spec.command[2] as string)).toEqual({
+      baseUrl: input.baseUrl,
+      screenshot: input.screenshot,
+      studio: STUDIO.browser,
+      fixture: {
+        displayName,
+        connectionName,
+        folder: fixture.objectKindLabel,
+        statement: first.statement,
+      },
+    });
+    expect(() => browserSpec({ ...input, cookie: "" })).toThrow("cookie");
+  });
+
+  test("every Studio name the browser step looks for is one Studio's components render", () => {
+    /** A JSX text line holding the name alone, as a button's or a label's text is written. */
+    const textLine = (source: string, name: string) => source.split("\n").some((line) => line.trim() === name);
+    const rendered: Record<
+      keyof typeof STUDIO.browser,
+      { file: string; renders: (source: string, name: string) => boolean }
+    > = {
+      newConnection: {
+        file: "src/components/sidebar/Sidebar.tsx",
+        renders: (s, name) => s.includes(`aria-label="${name}"`),
+      },
+      // The name field's label, which names the box it is for (htmlFor), as a reader's assistive technology reads it.
+      nameField: {
+        file: "src/components/ConnectionModal.tsx",
+        renders: (s, name) => s.includes('<Label htmlFor="name"') && textLine(s, name),
+      },
+      establishConnection: {
+        file: "src/components/ConnectionModal.tsx",
+        renders: (s, name) => s.includes(`"${name}"`),
+      },
+      run: { file: "src/components/studio/QueryToolbar.tsx", renders: textLine },
+      tree: {
+        file: "src/components/object-tree/ObjectTree.tsx",
+        renders: (s, name) => s.includes(`aria-label="${name}"`),
+      },
+      proceed: { file: "src/components/QuerySafetyDialog.tsx", renders: (s, name) => s.includes(`"${name}"`) },
+    };
+    expect(Object.keys(STUDIO.browser).sort()).toEqual(Object.keys(rendered).sort());
+    for (const [key, { file, renders }] of Object.entries(rendered)) {
+      const name = STUDIO.browser[key as keyof typeof STUDIO.browser];
+      const source = readText(path.join(ROOT, file)).replaceAll("\r\n", "\n");
+      expect([key, file, renders(source, name)]).toEqual([key, file, true]);
+    }
+  });
+
+  test("the browser driver names none of the fixture's names or statements", () => {
+    const source = readText(DRIVER);
+    const values = [
+      fixture.name,
+      engineId,
+      displayName,
+      connectionName,
+      fixture.objectKindLabel,
+      fixture.objectKind,
+      fixture.language.name,
+      ...fixture.acceptance.tree.names,
+      ...fixture.acceptance.statements.map((expectation) => expectation.statement),
+      fixture.acceptance.refused.statement,
+    ];
+    const quoted = values.flatMap((value) => [`"${value}"`, `'${value}'`, `\`${value}\``]);
+    expect(quoted.filter((literal) => source.includes(literal))).toEqual([]);
+    for (const name of Object.values(STUDIO.browser)) expect(source).not.toContain(`"${name}"`);
+    expect(source).toContain('from "@playwright/test"');
+    expect(source).toContain('channel: "chrome"');
+    expect(source).toContain(BROWSER_DRIVER.cookieVariable);
   });
 });

@@ -1,4 +1,5 @@
-import { resealConnections } from "./connection-secrets";
+import { storedFieldClasses } from "@/lib/db/stored-field-classes";
+import { resealConnections, type UnservedValueShape } from "./connection-secrets";
 import { isVersionOneEnvelope, openSecret, requireStorageEncryptionKey, sealSecret } from "./encryption";
 import { type AccountFactorField, accountBinding, connectionBindingProblem } from "./envelope-binding";
 import type { ServerStorageProvider, StoredFactorRow } from "./types";
@@ -17,9 +18,16 @@ import type { DatabaseConnection } from "@/lib/types";
  * With `leaveUnopened` (STORAGE_ENCRYPTION_RESEAL=leave-unopened) such values are left exactly as
  * they are and named instead. A malformed claim and a v2 value that does not open are not changed
  * by retirement, so they are always left as they are and named. A value that is not text, or a
- * version 1 or unsealed value beside a v2 value of its record, is left as it is and named
- * (./connection-secrets.ts). A row whose data is not a JSON list, a list element that is not an
- * object, and a connection that has no binding are left as they are and named; an element that
+ * version 1 or unsealed value beside a v2 value of its record, is left as it is and named, and so is a connection whose
+ * engine the server does not serve that holds a field core does not classify, each such field named `engine-unserved`
+ * (./connection-secrets.ts). Such a connection is read by place and shape alone, and when it holds a value retiring
+ * version 1 would change (a version 1 envelope, an unsealed core secret, or text in a field only its engine classifies)
+ * the whole run is refused by name (`ResealRefused`) whatever `leaveUnopened` says: only its engine can seal that value
+ * as v2, and once version 1 is retired it would read as retired even after its engine is served again. Each
+ * connection's classes are read from the server catalog (`storedFieldClasses` in src/lib/db/stored-field-classes.ts),
+ * which boot admission installs before the re-seal runs (src/instrumentation.ts), so a provider package's engine is
+ * classified by its own declaration. A row whose data is not a JSON list, a list element that is not an object, and a
+ * connection that has no binding are left as they are and named; an element that
  * fails to re-seal, and a row that must be written back beside such an element and that the
  * serializer cannot write, fail the run by name (`ResealRowUnwritable`). Once the provider commits,
  * the store records that version 1 is retired.
@@ -45,7 +53,10 @@ export type ResealReport =
       unopened: string[];
       /** Version 1 values left as they are because they do not open under the key in use; only with `leaveUnopened`. */
       unopenedVersionOne: string[];
-      /** Values left as they are because they are not text, or sit beside a v2 value: `<owner> <connection id> <field> (<reason>)`. */
+      /**
+       * Values left as they are because they are not text, sit beside a v2 value, or belong to a connection of an engine
+       * the server does not serve: `<owner> <connection id> <field> (<reason>)`.
+       */
       refused: string[];
       /**
        * Rows or list elements left as they are because they are not connections, or have no binding: `<owner> connections`
@@ -74,18 +85,41 @@ function idText(id: unknown): string {
   return typeof id === "string" ? id : JSON.stringify(id);
 }
 
+/** How the refusal words each shape of a value an unserved engine's connection holds. */
+const UNSERVED_SHAPE_WORDS: Record<UnservedValueShape, string> = {
+  "version-1": "version 1",
+  unsealed: "unsealed",
+  "unclassified-text": "text only its engine classifies",
+};
+
 /**
- * The re-seal refused to retire version 1, because version 1 values do not open under the key in use; it threw inside
- * the provider's transaction, so the rows, the factors and the marker are as they were. `unopened` names them as the
- * report would.
+ * The re-seal refused to retire version 1, because version 1 values do not open under the key in use (`unopened`, as
+ * the report would name them; empty under `leaveUnopened`), or because connections of an engine the server does not
+ * serve hold values only their engine can seal as v2 (`unserved`, one text per connection naming its owner, its id, its
+ * stored type and each such value by path and shape, never a value). It threw inside the provider's transaction, so the
+ * rows, the factors and the marker are as they were. The message says each cause that holds, the key's first.
  */
 export class ResealRefused extends Error {
-  constructor(readonly unopened: string[]) {
+  constructor(
+    readonly unopened: string[],
+    readonly unserved: string[],
+  ) {
     super(
-      `${unopened.length} version 1 value(s) do not open under the key in use: ${unopened.join(", ")}. The re-seal rolled back and version 1 is not retired, because the key in use is likely not the one that sealed them, and once version 1 is retired that key could not open them again. Start with the key that sealed them (STORAGE_ENCRYPTION_KEY, or JWT_SECRET when it is unset), or set STORAGE_ENCRYPTION_RESEAL=leave-unopened to retire version 1 and leave them as they are (docs/STORAGE.md, Re-sealing the store).`,
+      [
+        ...(unopened.length === 0 ? [] : [unopenedSentence(unopened)]),
+        ...(unserved.length === 0 ? [] : [unservedSentence(unserved)]),
+      ].join(" "),
     );
     this.name = "ResealRefused";
   }
+}
+
+function unopenedSentence(unopened: string[]): string {
+  return `${unopened.length} version 1 value(s) do not open under the key in use: ${unopened.join(", ")}. The re-seal rolled back and version 1 is not retired, because the key in use is likely not the one that sealed them, and once version 1 is retired that key could not open them again. Start with the key that sealed them (STORAGE_ENCRYPTION_KEY, or JWT_SECRET when it is unset), or set STORAGE_ENCRYPTION_RESEAL=leave-unopened to retire version 1 and leave them as they are (docs/STORAGE.md, Re-sealing the store).`;
+}
+
+function unservedSentence(unserved: string[]): string {
+  return `${unserved.length} connection(s) of an engine this server does not serve hold values the re-seal cannot seal as version 2: ${unserved.join("; ")}. The re-seal rolled back and version 1 is not retired, because only a connection's engine says which of its fields are credentials and what its sealed values are bound to, and once version 1 is retired a version 1 or unsealed value among them is refused as retired even after its engine is served again, and the next save of that connection list drops it. Start again with STORAGE_ENCRYPTION_RESEAL still set once every engine named is served (the provider-boot lines of this start name each provider package this server refused, and why) or those connections are deleted; STORAGE_ENCRYPTION_RESEAL=leave-unopened does not retire version 1 over them. To start without re-sealing, remove STORAGE_ENCRYPTION_RESEAL: version 1 stays accepted and nothing is lost (docs/STORAGE.md, Re-sealing the store).`;
 }
 
 /**
@@ -111,7 +145,10 @@ export class ResealRowUnwritable extends Error {
 }
 
 export interface ResealOptions {
-  /** Retire version 1 over version 1 values the key in use does not open, leaving and naming them, instead of refusing. */
+  /**
+   * Retire version 1 over version 1 values the key in use does not open, leaving and naming them, instead of refusing.
+   * It does not lift the refusal over the values of a connection whose engine the server does not serve.
+   */
   leaveUnopened: boolean;
 }
 
@@ -138,6 +175,7 @@ export async function resealStore(
   const unopenedVersionOne: string[] = [];
   const refused: string[] = [];
   const unread: string[] = [];
+  const unserved: string[] = [];
 
   const connections = (owner: string, data: string): string | null => {
     let list: unknown;
@@ -153,13 +191,16 @@ export async function resealStore(
     }
     let changed = false;
     const next = list.map((element: unknown, index) => {
-      if (!isConnectionRecord(element) || connectionBindingProblem(element) !== null) {
+      if (
+        !isConnectionRecord(element) ||
+        connectionBindingProblem(element, storedFieldClasses(element.type)) !== null
+      ) {
         unread.push(`${owner} connections[${index}]`);
         return element;
       }
       let result: ReturnType<typeof resealConnections>;
       try {
-        result = resealConnections(owner, [element]);
+        result = resealConnections(owner, [element], storedFieldClasses);
       } catch (error) {
         throw new ResealRowUnwritable(owner, [index], error);
       }
@@ -168,6 +209,12 @@ export async function resealStore(
       for (const { id, path } of result.unopened) unopened.push(`${owner} ${idText(id)} ${path}`);
       for (const { id, path } of result.unopenedVersionOne) unopenedVersionOne.push(`${owner} ${idText(id)} ${path}`);
       for (const { id, path, reason } of result.refused) refused.push(`${owner} ${idText(id)} ${path} (${reason})`);
+      // One element per call, so every value named is of this one connection.
+      if (result.unserved.length > 0) {
+        const [{ id, type }] = result.unserved;
+        const values = result.unserved.map(({ path, shape }) => `${path} (${UNSERVED_SHAPE_WORDS[shape]})`).join(", ");
+        unserved.push(`${owner} ${idText(id)} (${idText(type)}): ${values}`);
+      }
       if (result.resealed > 0) changed = true;
       return result.connections[0];
     });
@@ -203,7 +250,8 @@ export async function resealStore(
   };
 
   const beforeRetire = (): void => {
-    if (unopenedVersionOne.length > 0 && !options.leaveUnopened) throw new ResealRefused(unopenedVersionOne);
+    const unopened = options.leaveUnopened ? [] : unopenedVersionOne;
+    if (unopened.length > 0 || unserved.length > 0) throw new ResealRefused(unopened, unserved);
   };
 
   const result = await provider.rewriteStoredCredentials(

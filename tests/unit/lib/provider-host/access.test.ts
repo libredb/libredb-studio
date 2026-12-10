@@ -1,7 +1,7 @@
 /**
- * The accessor (src/lib/provider-host/access.ts; docs/providers/CONTRACT.md, clause C-51, and clause E-5): the records
- * the host core answers become this bundle's error classes, with Studio's sentence and the outcome the record proves,
- * `not-sent` for a call refused before it was made and `unknown` once the provider was called.
+ * The accessor (src/lib/provider-host/access.ts): the records the host core answers become this bundle's error classes,
+ * with Studio's sentence and the outcome the record proves, `not-sent` for a call refused before it was made and
+ * `unknown` once the provider was called.
  *
  * Every reason and marker is generated at run time; no timer runs.
  */
@@ -305,6 +305,13 @@ describe("the accessor", () => {
       expect(errorKind(error)).toBe("internal");
     }
     expect(others).toHaveLength(CALL_REFUSAL_RULES.length - 9);
+  });
+
+  test("a host defect's message opens with the host's sentence, which names no bridge", () => {
+    const refusal: CallRefusal = { rule: "call-signal-aborted", pointer: "/x" };
+    expect(new HostDefectError([refusal]).message).toBe(
+      `The provider host refused a call to a provider or its answer, a defect of Studio or of the provider package: ${callRefusalSentence(refusal)}`,
+    );
   });
 
   test("a budget view's stop or refused start is QueryCancelledError when the caller left, and otherwise the caller's own time refusal", () => {

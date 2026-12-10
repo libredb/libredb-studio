@@ -29,9 +29,9 @@ import { describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { publishedEngineIds } from "../../helpers/served-subjects";
+import { shippedEngines } from "../../helpers/shipped-engines";
 import { type BranchFinding, findEngineBranches } from "./no-engine-branches/scan";
-import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
@@ -47,7 +47,12 @@ const CONTRACT_DIRECTORIES = [
 const PROVIDER_LAYER = ["src/lib/db/providers/", "src/lib/agent/languages/"];
 const THIS_FILE = "tests/unit/lib/no-engine-branches.test.ts";
 const CREATE_TABLE_MODAL = "src/components/CreateTableModal.tsx";
-const TYPE_IDS: ReadonlySet<string> = new Set([...EXTERNAL_DATABASE_TYPES, "libredb"]);
+/**
+ * The engine ids the guard looks for: those the published server catalog's provider packages serve. Every engine is
+ * served by a package, so the bundled id list is empty and a guard over it would find nothing; `publishedEngineIds`
+ * refuses an empty list.
+ */
+const TYPE_IDS: ReadonlySet<string> = new Set(publishedEngineIds());
 
 /**
  * A declaration allowed to branch on a type id, by file and declaration name, with how many findings it holds and the
@@ -66,328 +71,79 @@ export interface Debt extends Listed {
 }
 
 const DISPLAY_ORDER = "display order only";
-const INBOUND = "an inbound mapping from an outside name to a type id";
-const STORAGE_BACKEND = "the storage backend `STORAGE_PROVIDER` names, not an engine";
-const COMPATIBILITY = "a total per-engine compatibility table, compile-enforced over the bundled ids";
-const FIELDS = "the UI-free connection field table, compile-enforced over the bundled ids";
-const CONTRACT = "an engine contract's index, which collects the row each engine declares beside its provider";
-const DEFAULT_ENGINE =
-  "a view with no connection open names the product's default connection type, the one constant that names it";
-const OXIA_PROGRAM = "the program name `oxia` an `oxia client` command begins with, not the engine";
 
 /** The registries of spec 5.6, which stay. */
 export const REGISTRIES: readonly Listed[] = [
-  ...["READS_TRUST_MATERIAL", "CONNECTION_FORM_URI_MODE", "CONNECTION_STRING_ACCEPTED"].map((declaration) => ({
-    path: "src/lib/db/compatibility.ts",
-    declaration,
-    count: 1,
-    reason: COMPATIBILITY,
-  })),
-  ...["CONNECTION_FIELDS", "SEED_ONLY_FIELDS", "REFUSED_CONNECTION_FIELDS"].map((declaration) => ({
-    path: "src/lib/db/connection-fields.ts",
-    declaration,
-    count: 1,
-    reason: FIELDS,
-  })),
-  {
-    path: "src/lib/db/engine-catalog/claims.generated.ts",
-    declaration: "BUNDLED_CLAIM_REQUESTS",
-    count: 1,
-    reason:
-      "each engine's policy and MCP claim requests, generated from the declarations and compile-enforced over the bundled ids",
-  },
-  ...["BUNDLED_CONNECTION_FIELDS", "BUNDLED_SEED_ONLY", "BUNDLED_REFUSED_FIELDS", "BUNDLED_CREDENTIAL_WARNINGS"].map(
-    (declaration) => ({
-      path: "src/lib/db/engine-catalog/connection.generated.ts",
-      declaration,
-      count: 1,
-      reason: "a data-only connection table, generated from the declarations and compile-enforced over the bundled ids",
-    }),
-  ),
-  {
-    path: "src/lib/db/engine-catalog/connection-form.generated.ts",
-    declaration: "BUNDLED_CONNECTION_FORMS",
-    count: 1,
-    reason: "the connection forms, generated from the declarations and compile-enforced over the bundled ids",
-  },
-  ...["BUNDLED_READS_TRUST_MATERIAL", "BUNDLED_CONNECTION_STRING_ACCEPTED", "BUNDLED_DIALOG_OFFERS_URI"].map(
-    (declaration) => ({
-      path: "src/lib/db/engine-catalog/connection-flags.generated.ts",
-      declaration,
-      count: 1,
-      reason: "a data-only connection table, generated from the declarations and compile-enforced over the bundled ids",
-    }),
-  ),
-  {
-    path: "src/lib/db/engine-catalog/connection-string.generated.ts",
-    declaration: "BUNDLED_CONNECTION_STRINGS",
-    count: 1,
-    reason: "the connection strings, generated from the declarations and compile-enforced over the bundled ids",
-  },
-  {
-    path: "src/lib/db/connection-string/index.ts",
-    declaration: "CONNECTION_STRING",
-    count: 2,
-    reason:
-      "each engine's connection string row, composed from the generated connection strings and typed over the bundled ids",
-  },
-  ...[["src/lib/db/engine-facets/index.ts", "ENGINE_FACETS"]].map(([path, declaration]) => ({
-    path,
-    declaration,
-    count: 2,
-    reason: CONTRACT,
-  })),
-  {
-    path: "src/lib/db/engine-catalog/migration-ddl.generated.ts",
-    declaration: "BUNDLED_MIGRATION_DDL",
-    count: 1,
-    reason: "each engine's migration DDL, generated from the declarations and compile-enforced over the bundled ids",
-  },
-  {
-    path: "src/lib/db/migration-ddl/index.ts",
-    declaration: "MIGRATION_DDL",
-    count: 2,
-    reason: "each engine's migration DDL row, composed from the generated migration DDL and typed over the bundled ids",
-  },
-  {
-    path: "src/lib/db/engine-catalog/sql-generators.generated.ts",
-    declaration: "BUNDLED_SQL_GENERATORS",
-    count: 1,
-    reason:
-      "each engine's SQL generator forms, generated from the declarations and compile-enforced over the bundled ids",
-  },
-  {
-    path: "src/lib/db/engine-catalog/statement-language.generated.ts",
-    declaration: "BUNDLED_STATEMENT_LANGUAGE_DATA",
-    count: 1,
-    reason:
-      "each engine's statement language data, generated from the declarations and compile-enforced over the bundled ids",
-  },
-  {
-    path: "src/lib/db/engine-catalog/sql-text.generated.ts",
-    declaration: "BUNDLED_SQL_TEXT",
-    count: 1,
-    reason: "each engine's SQL text, generated from the declarations and compile-enforced over the bundled ids",
-  },
-  {
-    path: "src/lib/db/sql-grammar/index.ts",
-    declaration: "SQL_GRAMMAR",
-    count: 2,
-    reason: "each engine's SQL grammar row, composed from the generated SQL text and typed over the bundled ids",
-  },
-  {
-    path: "src/lib/db/engine-catalog/sql-writing.generated.ts",
-    declaration: "BUNDLED_SQL_WRITING",
-    count: 1,
-    reason: "each engine's SQL writing, generated from the declarations and compile-enforced over the bundled ids",
-  },
-  {
-    path: "src/lib/db/sql-writing/index.ts",
-    declaration: "SQL_WRITING",
-    count: 2,
-    reason: "each engine's SQL writing row, composed from the generated SQL writing and typed over the bundled ids",
-  },
-  {
-    path: "src/lib/db/engine-catalog/editor.generated.ts",
-    declaration: "BUNDLED_EXECUTION_UI",
-    count: 1,
-    reason: "each engine's execution UI, generated from the declarations and compile-enforced over the bundled ids",
-  },
-  {
-    path: "src/lib/db/execution-ui/index.ts",
-    declaration: "EXECUTION_UI",
-    count: 1,
-    reason:
-      "each engine's execution UI row, read from the generated execution UI record and typed over the bundled ids",
-  },
-  {
-    path: "src/lib/db/connection-string/index.ts",
-    declaration: "CONNECTION_STRING_PASTE_ORDER",
-    count: 1,
-    reason: "the order the parser offers a paste to the rows that read one, the one place that order is kept",
-  },
-  {
-    path: "src/lib/db/connection-string/index.ts",
-    declaration: "pasteRows",
-    count: 1,
-    reason: "the parameter type of the connection string index it is handed, which holds no row here",
-  },
-  {
-    path: "src/lib/db/connection-string/index.ts",
-    declaration: "ENGINE_URI_SCHEMES",
-    count: 1,
-    reason: "the scheme of each row that has one, built from the connection string index",
-  },
-  {
-    path: "src/lib/db/execution-ui/explain-request.ts",
-    declaration: "explainRequestEngine",
-    count: 1,
-    reason: DEFAULT_ENGINE,
-  },
-  {
-    path: "src/lib/db/migration-ddl/index.ts",
-    declaration: "migrationDialectHeader",
-    count: 1,
-    reason: DEFAULT_ENGINE,
-  },
-  {
-    path: "src/lib/db/connection-form.ts",
-    declaration: "CONNECTION_FORM",
-    count: 2,
-    reason:
-      "each engine's UI-free connection form row, composed from the generated connection forms and typed over the bundled ids",
-  },
-  {
-    path: "src/lib/db/function-table.ts",
-    declaration: "FunctionTable",
-    count: 1,
-    reason:
-      "the type of Studio's function tables, which bind each function a declaration names to Studio's own, per engine",
-  },
-  {
-    path: "src/lib/db/function-table.ts",
-    declaration: "slotFunctionTable",
-    count: 1,
-    reason:
-      "the builder of one slot kind of a function table, from the engines that fill the slot, each mapped to Studio's own function",
-  },
-  {
-    path: "src/lib/db/credential-warnings.ts",
-    declaration: "CREDENTIAL_WARNINGS",
-    count: 1,
-    reason: "the credential warning each engine's form shows, one row per engine",
-  },
-  {
-    path: "src/lib/db/destructive-commands.ts",
-    declaration: "NON_SQL_DESTRUCTIVE_VOCABULARY",
-    count: 1,
-    reason:
-      "the confirmation gate's registry, each row declared in its statement language's family module or beside its provider",
-  },
-  {
-    path: "src/lib/provider-host/legacy-adapter/open.ts",
-    declaration: "openLegacyEngine",
-    count: legacyEngineIds().length,
-    reason: "the legacy adapter's composition root, which maps each legacy type id to its provider class",
-  },
-  {
-    path: "src/lib/db/type-id.ts",
-    declaration: "typeIdRow",
-    count: 1,
-    reason: "the parameter type of the per-engine table it is handed, which holds no row here",
-  },
-  {
-    path: "src/lib/db/graph-policy-profiles.ts",
-    declaration: "GRAPH_POLICY_PROFILES",
-    count: 1,
-    reason: "the graph policy profile of each graph engine, a partial registry",
-  },
   {
     path: "src/components/admin/tabs/OverviewTab.tsx",
     declaration: "DB_TYPES_PREVIEW",
     count: 1,
     reason: DISPLAY_ORDER,
   },
-  {
-    path: "src/lib/db-ui-config.ts",
-    declaration: "DB_UI_CONFIG",
-    count: 1,
-    reason: "each engine's icon and identity colour, joined to the UI-free form data of src/lib/db/connection-form.ts",
-  },
-  { path: "src/lib/seed/discovery-fingerprint.ts", declaration: "IMAGE_ENGINES", count: 3, reason: INBOUND },
-  {
-    path: "src/lib/seed/discovery-fingerprint.ts",
-    declaration: "credentialsOf",
-    count: 4,
-    reason: "an inbound mapping of a container image's env names, owned by the discovery spec",
-  },
-  {
-    path: "src/lib/seed/samples.ts",
-    declaration: "SAMPLES",
-    count: 4,
-    reason:
-      "the built-in sample databases, a core-owned Studio feature: one row per engine that ships a sample, in listing order",
-  },
-  {
-    path: "src/lib/sql/read-query-forms.ts",
-    declaration: "READ_QUERY_FORMS",
-    count: 2,
-    reason:
-      "the statements and paging clause run_read_query names for each engine, a total table compile-enforced over the bundled ids",
-  },
-  {
-    path: "src/lib/governance/config.ts",
-    declaration: "ALLOWED_ENGINES_DEFAULT",
-    count: 1,
-    reason: "a policy default, not engine behaviour",
-  },
-  {
-    path: "vscode-extension/src/backend/channel.ts",
-    declaration: "HELD_BACK",
-    count: 1,
-    reason: "the engines the VS Code channel holds back, a policy default, not engine behaviour",
-  },
 ];
 
 /** A spelling of a type id that names something else. */
 export const FALSE_POSITIVES: readonly Listed[] = [
   {
+    path: "src/lib/storage/factory.ts",
+    declaration: "getStorageProvider",
+    count: 2,
+    reason: "Studio's own storage backends (`STORAGE_PROVIDER`), not a database engine",
+  },
+  {
     path: "src/lib/storage/provider-type.ts",
     declaration: "getStorageProviderType",
     count: 2,
-    reason: STORAGE_BACKEND,
-  },
-  { path: "src/lib/storage/factory.ts", declaration: "getStorageProvider", count: 2, reason: STORAGE_BACKEND },
-  {
-    path: "src/lib/agent/config.ts",
-    declaration: "resolveAgentAvailability",
-    count: 1,
-    reason: "the agent ledger's storage backend, not an engine",
+    reason: "Studio's own storage backends (`STORAGE_PROVIDER`), not a database engine",
   },
   {
     path: "src/lib/config/auth-preflight.ts",
     declaration: "verifyStorageSchemaAtBoot",
     count: 1,
-    reason: STORAGE_BACKEND,
+    reason: "Studio's own PostgreSQL storage backend (`STORAGE_PROVIDER=postgres`), not a database engine",
+  },
+  {
+    path: "src/lib/agent/config.ts",
+    declaration: "resolveAgentAvailability",
+    count: 1,
+    reason: "the agent run ledger's backend (`WORKFLOW_POSTGRES_URL`), not a database engine",
   },
   {
     path: "src/lib/governance/config.ts",
     declaration: "governanceSource",
     count: 2,
-    reason: "the governance source setting, which names where policy is stored",
+    reason: "the governance source value `GOVERNANCE_SOURCE=postgres`, not a database engine",
   },
   {
     path: "src/lib/distribution/channels.generated.ts",
     declaration: "LIVE_PLATFORMS",
     count: 1,
-    reason: "the `kubernetes` install platform of the channel showcase",
+    reason: "a distribution platform (`kubernetes`), not a database engine",
   },
   {
     path: "src/lib/distribution/deploy-groups.ts",
     declaration: "DEPLOY_GROUP_ORDER",
     count: 1,
-    reason: "the `kubernetes` channel group of the channel showcase",
+    reason: "a distribution showcase group (`kubernetes`), not a database engine",
   },
   {
     path: "src/lib/distribution/deploy-groups.ts",
     declaration: "DEPLOY_GROUP_LABELS",
     count: 1,
-    reason: "keyed by the channel showcase groups, one of which is `kubernetes`",
+    reason: "a distribution showcase group (`kubernetes`), not a database engine",
+  },
+  {
+    path: "src/lib/editor/monaco-languages.generated.ts",
+    declaration: "MONACO_OWN_LANGUAGES",
+    count: 1,
+    reason: "Monaco's own editor language ids, not database engines",
   },
   {
     path: "src/lib/seed/vault-client.ts",
     declaration: "authPath",
     count: 1,
-    reason: "Vault's default Kubernetes auth mount path `kubernetes`, not the engine",
+    reason: "Vault's Kubernetes auth mount path (`DEFAULT_K8S_AUTH_PATH`), not a database engine",
   },
-  {
-    path: "src/lib/seed/discovery-fingerprint.ts",
-    declaration: "user",
-    count: 1,
-    reason: "the PostgreSQL image's default role name `postgres`, when POSTGRES_USER is unset",
-  },
-  { path: "src/lib/languages/oxiacli/commands.ts", declaration: "afterOxia", count: 1, reason: OXIA_PROGRAM },
-  { path: "src/lib/languages/oxiacli/lexer.ts", declaration: "leadAndVerb", count: 1, reason: OXIA_PROGRAM },
 ];
 
 /** Every branch of spec 2.6 not yet moved, with the PR that moves it. */
@@ -450,6 +206,33 @@ function branches(): BranchFinding[] {
 
 const LISTS: Readonly<Record<string, readonly Listed[]>> = { REGISTRIES, FALSE_POSITIVES, DEBT };
 const key = ({ path, declaration }: { path: string; declaration: string }): string => `${path} ${declaration}`;
+
+describe("the guard's subject", () => {
+  test("reads the published catalog's engine ids", () => {
+    const published = publishedEngineIds();
+    expect(published.length).toBeGreaterThan(0);
+    expect([...TYPE_IDS]).toEqual([...published]);
+  });
+
+  test("finds a planted core file that compares each published engine id, and no list holds it", () => {
+    const path = "src/lib/planted-engine-branch.ts";
+    const published = publishedEngineIds();
+    const source = [
+      "export function plantedEngineBranch(type: string): number {",
+      ...published.map((id, at) => `  if (type === ${JSON.stringify(id)}) return ${at};`),
+      "  return -1;",
+      "}",
+    ].join("\n");
+    const planted = findEngineBranches(path, source, TYPE_IDS);
+    expect(planted.map((finding) => [finding.declaration, finding.shape])).toEqual(
+      published.map(() => ["plantedEngineBranch", "comparison"]),
+    );
+    const held = planted.filter((finding) =>
+      Object.values(LISTS).some((list) => list.some((e) => key(e) === key(finding))),
+    );
+    expect(held).toEqual([]);
+  });
+});
 
 describe("type-id branches outside the provider layer", () => {
   const found = branches();
@@ -519,23 +302,38 @@ function codeOf(path: string): string {
     .replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
 }
 
-/** The members of a string-literal union type alias declared in `path`. */
-function unionMembers(path: string, alias: string): string[] {
-  const source = readFileSync(join(ROOT, path), "utf8");
-  const start = source.indexOf(`export type ${alias} =`);
-  const end = source.indexOf(";", start);
-  return [...source.slice(start, end).matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+/**
+ * Every explain format a shipped engine declares: each manifest engine's `editor.explainFormat` and each of its
+ * `editor.explainFormatAlternatives`, read from the provider packages of the repository.
+ */
+function shippedExplainFormats(): string[] {
+  const formats = shippedEngines().flatMap(({ declaration }) => {
+    const editor = declaration.editor as
+      | { explainFormat?: string | null; explainFormatAlternatives?: readonly string[] }
+      | undefined;
+    return [editor?.explainFormat ?? [], editor?.explainFormatAlternatives ?? []].flat();
+  });
+  return [...new Set(formats)].sort();
 }
 
 // An engine fact the scan cannot see, because its value is not a type id, held to the module that owns it.
 describe("engine facts spelled by a value other than a type id", () => {
-  test("the Studio shell names no explain format: a strategy declares its live estimate", () => {
-    const formats = unionMembers("src/lib/db/types.ts", "ExplainFormat");
+  test("core spells no explain format a shipped engine declares, and holds no plan strategy", () => {
+    const formats = shippedExplainFormats();
     expect(formats.length).toBeGreaterThan(0);
-    const code = codeOf("src/components/Studio.tsx");
-    expect(
-      formats.filter((format) => ['"', "'", "`"].some((quote) => code.includes(`${quote}${format}${quote}`))),
-    ).toEqual([]);
+    // The files whose text names a format at all, found by one `git grep` per format, then read with comments blanked.
+    const naming = new Set(formats.flatMap((format) => listedFilesNaming(format, "src")));
+    const spelled = [...naming]
+      .filter((path) => /\.tsx?$/.test(path))
+      .flatMap((path) => {
+        const code = codeOf(path);
+        return formats
+          .filter((format) => ['"', "'", "`"].some((quote) => code.includes(`${quote}${format}${quote}`)))
+          .map((format) => `${path}: ${format}`);
+      });
+    expect(spelled).toEqual([]);
+    expect(readFileSync(join(ROOT, "src/lib/db/types.ts"), "utf8")).not.toMatch(/\bExplainFormat\b/);
+    expect(existsSync(join(ROOT, "src/lib/explain"))).toBe(false);
   });
 
   test("the test data generator names no engine's request operation: the sql-writing row writes it", () => {

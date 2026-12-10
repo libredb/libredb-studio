@@ -6,12 +6,12 @@
  * a package it refuses gets nothing written, and the others are packed in the same run.
  *
  * Every planted package lives in a planted root under the system's temporary directory, never under the repository's
- * packages/: the isolation ratchet counts any `packages/provider-<id>/` directory there as an engine. A build is a
- * fixed script the test writes, run by Node.js on PATH: `writingBuild` writes given files into `--outdir`, and
- * `bundlingBuild` bundles the package's source with esbuild, resolved from the planted root's node_modules, a link to
- * the repository's install. Paths are compared by real path, since macOS reaches the temporary directory through
- * `/var`, a link to `/private/var`; a child's lines are split on `\r?\n`, since a Windows child ends them with CRLF.
- * No file mode is asserted.
+ * packages/: the isolation ratchet reads any `packages/provider-<name>/` directory there as an engine package serving
+ * the engines its manifest declares. A build is a fixed script the test writes, run by Node.js on PATH: `writingBuild`
+ * writes given files into `--outdir`, and `bundlingBuild` bundles the package's source with esbuild, resolved from the
+ * planted root's node_modules, a link to the repository's install. Paths are compared by real path, since macOS reaches
+ * the temporary directory through `/var`, a link to `/private/var`; a child's lines are split on `\r?\n`, since a
+ * Windows child ends them with CRLF. No file mode is asserted.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -91,8 +91,11 @@ function writingBuild(files: Readonly<Record<string, string>>): string {
   ].join("\n");
 }
 
-/** A `build.mjs` that bundles `src/entry.ts` with esbuild into `<outdir>/dist/index.mjs`. */
-function bundlingBuild(): string {
+/**
+ * A `build.mjs` that bundles `src/entry.ts` with esbuild into `<outdir>/dist/index.mjs`, with `options` added to the
+ * build's own, such as `minify` and `keepNames`, which every provider package of this repository builds with.
+ */
+function bundlingBuild(options: Readonly<Record<string, unknown>> = {}): string {
   return [
     'import path from "node:path";',
     'import { build } from "esbuild";',
@@ -100,6 +103,7 @@ function bundlingBuild(): string {
     "await build({",
     '  entryPoints: ["src/entry.ts"],',
     "  bundle: true,",
+    ...Object.entries(options).map(([name, value]) => `  ${name}: ${JSON.stringify(value)},`),
     '  format: "esm",',
     '  platform: "node",',
     '  target: "node24",',
@@ -108,6 +112,23 @@ function bundlingBuild(): string {
     "});",
     "",
   ].join("\n");
+}
+
+/** The options every provider package of this repository builds with (tests/unit/provider-package-builds.test.ts). */
+const MINIFIED = { minify: true, keepNames: true };
+
+/** The files of a package `packages/<directory>/` whose source is `entry`, bundled by esbuild with `options`. */
+function bundlingPackage(
+  directory: string,
+  entry: string,
+  options: Readonly<Record<string, unknown>> = {},
+): Record<string, string> {
+  return {
+    [`packages/${directory}/package.json`]: packageJson(`@libredb/${directory}`),
+    [`packages/${directory}/${MANIFEST_FILE_NAME}`]: minimalManifest(directory.replace(/[^a-z]/g, "").slice(0, 32)),
+    [`packages/${directory}/src/entry.ts`]: entry,
+    [`packages/${directory}/build.mjs`]: bundlingBuild(options),
+  };
 }
 
 /** The files of a package `packages/<directory>/` whose build writes `files`, with a minimal manifest. */
@@ -291,10 +312,47 @@ describe("providers:pack", () => {
         heldNames: STUDIO_HELD_NAMES,
         deadlineMs: 10_000,
         onLateSettle: () => undefined,
+        nativeAddons: "declared",
       });
       const fixtureManifest = JSON.parse(fs.readFileSync(path.join(FIXTURE, MANIFEST_FILE_NAME), "utf8"));
       expect(admission.admitted ? admission.engines : admission.refusal.sentence).toEqual(
         fixtureManifest.engines.map((engine: { id: string }) => engine.id),
+      );
+    },
+    BUNDLING_TIMEOUT_MS,
+  );
+
+  test(
+    "a package declaring runtime.native may hold exactly its declared addons",
+    () => {
+      const declared = ["dist/native/acme.linux-x64.node", "dist/native/acme.darwin-arm64.node"];
+      const planted = root({
+        ...writingPackage(
+          "provider-native",
+          "@libredb/provider-native",
+          { ...PLAIN_ENTRY, [declared[0] as string]: "not an addon\n" },
+          minimalManifest("native", {
+            native: [
+              {
+                package: "acme-native",
+                version: "1.0.0",
+                targets: [
+                  { os: "linux", cpu: "x64", file: declared[0] },
+                  { os: "darwin", cpu: "arm64", file: declared[1] },
+                ],
+                nodeApi: 8,
+              },
+            ],
+          }),
+        ),
+      });
+      const out = fresh("out");
+      const result = pack(planted, out);
+      expect(result.refusals).toEqual([]);
+      expect(result.packed.map((packed) => packed.name)).toEqual(["@libredb/provider-native"]);
+      const artifact = artifactDirectoryOf(out, { name: "@libredb/provider-native", version: "1.0.0" });
+      expect(Object.keys(contents(artifact)).sort()).toEqual(
+        ["dist/index.mjs", declared[0] as string, MANIFEST_FILE_NAME, "package.json"].sort(),
       );
     },
     BUNDLING_TIMEOUT_MS,
@@ -316,8 +374,8 @@ describe("providers:pack", () => {
         ...writingPackage(
           "provider-declared",
           "@libredb/provider-declared",
-          PLAIN_ENTRY,
-          minimalManifest("declared", { native: [] }),
+          { ...PLAIN_ENTRY, "dist/acme.node": "not an addon\n", "dist/other.node": "not an addon\n" },
+          minimalManifest("declared", { native: [{ targets: [{ os: "linux", cpu: "x64", file: "dist/acme.node" }] }] }),
         ),
         ...writingPackage("provider-types", "@libredb/provider-types", {
           ...PLAIN_ENTRY,
@@ -339,7 +397,7 @@ describe("providers:pack", () => {
         `${PREFIX}: @libredb/provider-bare 1.0.0: dist/index.mjs imports "left-pad", which is neither a relative path inside the package nor a Node.js built-in`,
         `${PREFIX}: @libredb/provider-bare 1.0.0: dist/util.cjs imports "ws", which is neither a relative path inside the package nor a Node.js built-in`,
         wroteNothing(at("provider-bare")),
-        `${PREFIX}: @libredb/provider-declared 1.0.0: its manifest declares runtime.native, which this Studio does not admit yet`,
+        `${PREFIX}: @libredb/provider-declared 1.0.0: dist/other.node is a native addon its manifest does not declare under runtime.native`,
         wroteNothing(at("provider-declared")),
         `${PREFIX}: @libredb/provider-types 1.0.0: dist/extra.mts is a TypeScript file, which a package of this contract does not hold`,
         `${PREFIX}: @libredb/provider-types 1.0.0: dist/types.d.ts is a TypeScript file, which a package of this contract does not hold`,
@@ -910,6 +968,98 @@ describe("providers:pack", () => {
       ]);
       expect(result.packed.map((packed) => packed.name)).toEqual(["@libredb/provider-controls"]);
       expect(fs.readdirSync(path.join(out, "@libredb"))).toEqual(["provider-controls"]);
+    },
+    BUNDLING_TIMEOUT_MS,
+  );
+
+  test(
+    "each runtime load a minified bundle keeps is refused by name, as an unminified bundle's is",
+    () => {
+      // One form of loading at run time per package, each bundled twice: as esbuild writes it by default, and minified
+      // with names kept. Minification renames local bindings only, so the free `require` and `createRequire`, member
+      // names and string literals the rule reads stay in the minified text; a finding's line differs, its form does not.
+      const reads = "reads require other than to call it with a string";
+      const forms: Readonly<Record<string, { readonly source: string; readonly form: string }>> = {
+        a: {
+          source: 'import { createRequire } from "node:module";\nexport const a = createRequire;\n',
+          form: "names createRequire",
+        },
+        b: { source: 'export const b = typeof require === "function" ? require : null;\n', form: reads },
+        c: { source: "export function c(n: string): unknown {\n  return require(n);\n}\n", form: reads },
+        d: {
+          source: "export function d(n: string): Promise<unknown> {\n  return import(n);\n}\n",
+          form: "calls import() with something other than a string",
+        },
+        e: {
+          source: 'export function e(m: { require(s: string): unknown }): unknown {\n  return m.require("x");\n}\n',
+          form: "calls a member named require",
+        },
+        f: {
+          source:
+            'export function f(m: Record<string, (s: string) => unknown>): unknown {\n  return m["require"]("x");\n}\n',
+          form: "calls a member named require",
+        },
+        g: {
+          source: 'export const g = (globalThis as Record<string, unknown>)["createRequire"];\n',
+          form: "names createRequire",
+        },
+      };
+      const variants: Readonly<Record<string, Readonly<Record<string, unknown>>>> = { plain: {}, minified: MINIFIED };
+      const files: Record<string, string> = {};
+      for (const [letter, { source }] of Object.entries(forms)) {
+        for (const [variant, options] of Object.entries(variants)) {
+          Object.assign(
+            files,
+            bundlingPackage(`provider-loads${letter}-${variant}`, `${source}export default {};\n`, options),
+          );
+        }
+      }
+      const result = pack(root(files), fresh("out"));
+      expect(result.packed).toEqual([]);
+      /** The forms the refusals name for one package, each once, with every line matched as digits. */
+      const named = (directory: string): string[] => {
+        const prefix = `${PREFIX}: @libredb/${directory} 1.0.0: dist/index.mjs line `;
+        const found = new Set<string>();
+        for (const refusal of result.refusals.filter((sentence) => sentence.startsWith(prefix))) {
+          const match = /^(\d+) (.+)$/.exec(refusal.slice(prefix.length));
+          if (match === null) throw new Error(`a refusal names no line: ${refusal}`);
+          found.add(match[2] as string);
+        }
+        return [...found];
+      };
+      for (const [letter, { form }] of Object.entries(forms)) {
+        expect([letter, named(`provider-loads${letter}-plain`)]).toEqual([letter, [form]]);
+        expect([letter, named(`provider-loads${letter}-minified`)]).toEqual([letter, [form]]);
+      }
+    },
+    BUNDLING_TIMEOUT_MS,
+  );
+
+  test(
+    "a bare import a minified bundle leaves is refused as outside the package",
+    () => {
+      // A bare name left external, imported statically and dynamically: minification keeps both specifiers, so the
+      // pack step's closure finds each outside the package, as it does in the unminified bundle.
+      const source =
+        'import "libredb-planted-bare";\nexport const later = () => import("libredb-planted-dynamic");\nexport default {};\n';
+      const external = ["libredb-planted-bare", "libredb-planted-dynamic"];
+      const result = pack(
+        root({
+          ...bundlingPackage("provider-bareminified", source, { ...MINIFIED, external }),
+          ...bundlingPackage("provider-bareplain", source, { external }),
+        }),
+        fresh("out"),
+      );
+      expect(result.packed).toEqual([]);
+      const outside = (directory: string): string[] =>
+        external.map(
+          (specifier) =>
+            `${PREFIX}: @libredb/${directory} 1.0.0: dist/index.mjs imports "${specifier}", which is neither a relative path inside the package nor a Node.js built-in`,
+        );
+      expect(result.refusals.filter((sentence) => sentence.includes(" imports "))).toEqual([
+        ...outside("provider-bareminified"),
+        ...outside("provider-bareplain"),
+      ]);
     },
     BUNDLING_TIMEOUT_MS,
   );

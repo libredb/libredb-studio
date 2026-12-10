@@ -4,7 +4,6 @@
  */
 
 import type { ExecuteOutcome } from "@libredb/provider-sdk/errors";
-import type { DatabaseType } from "./types";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 
 const QUERY_PREVIEW_MAX_LENGTH = 100;
@@ -26,7 +25,7 @@ export class DatabaseError extends Error {
   declare sqlstate?: string;
 
   /**
-   * The engine's own code a provider package's raised kind carried (docs/providers/CONTRACT.md, clause E-9), set only by
+   * The engine's own code a provider package's raised kind carried, set only by
    * `packageFailureAnswer` (src/lib/api/package-errors.ts) where the engine's register row grants the package's words
    * and the code holds no form of the connection's credential. An own field only when set, as `sqlstate` is. The error
    * record carries it (`errorRecord` in ./operations/provider-text); no route body does.
@@ -38,14 +37,11 @@ export class DatabaseError extends Error {
    * constructor of `RefusedBeforeSendError`, so every refusal before send carries it; the constructor of
    * `TransactionLostError`, when the provider raising it says it found the held session ended before sending;
    * `connectPhase`, on what a provider's connect raised, the `ConnectionError` of an open a removal or a cache close overtook included (the
-   * factory raises it inside the connect it runs there); `buildPhase`, which the factory's `createDatabaseProvider`,
-   * `readProviderDeclarations` and `openEngineOnce` run around the one open function
-   * (src/lib/provider-host/open-engine.ts), on what building a provider or opening Test Connection's one session raised; `withheldProviderError` in ./operations/provider-text, which copies `not-sent` onto the
+   * factory raises it inside the connect it runs there); `buildPhase`, which the factory's `openEngineOnce` runs around the one open function
+   * (src/lib/provider-host/open-engine.ts), on what opening Test Connection's one session raised; `withheldProviderError` in ./operations/provider-text, which copies `not-sent` onto the
    * error it answers in place of one; and the provider host's accessor (src/lib/provider-host/access.ts), through
-   * `markNotSent`, on the class it builds for a console call the host refused before making it; and `checkoutPhase`,
-   * which a provider's execute runs around taking a connection or session from its pool or client before it sends, on
-   * what that checkout raised, mapped; and `testConnection` (src/lib/api/test-connection.ts), through `markNotSent`, on
-   * the refusal of a connection its engine's field rules refuse before anything is built; and `packageFailureAnswer`
+   * `markNotSent`, on the class it builds for a console call the host refused before making it; and `testConnection`
+   * (src/lib/api/test-connection.ts), through `markNotSent`, on the refusal of a connection its engine's field rules refuse before anything is built; and `packageFailureAnswer`
    * (src/lib/api/package-errors.ts), through `markNotSent`, on its answer of a provider package's open that failed,
    * whatever kind the package raised. Absent otherwise, which
    * `errorOutcome` in ./error-record reads as `unknown`, because the statement may have run. An own field only when set,
@@ -56,7 +52,7 @@ export class DatabaseError extends Error {
 
   constructor(
     message: string,
-    public readonly provider?: DatabaseType,
+    public readonly provider?: string,
     public readonly code?: ApiErrorCode,
     public readonly query?: string,
   ) {
@@ -90,7 +86,7 @@ export class DatabaseError extends Error {
  * specific one, as `UnknownProviderError` does.
  */
 export class DatabaseConfigError extends DatabaseError {
-  constructor(message: string, provider?: DatabaseType, code: ApiErrorCode = ApiErrorCode.CONFIG_ERROR) {
+  constructor(message: string, provider?: string, code: ApiErrorCode = ApiErrorCode.CONFIG_ERROR) {
     super(message, provider, code);
     this.name = "DatabaseConfigError";
     Object.setPrototypeOf(this, DatabaseConfigError.prototype);
@@ -112,7 +108,7 @@ export type TypeIdRefusal =
  * A connection whose `type` is absent, not text, or names no provider this Studio has (FND-1). Raised before any provider is
  * built, any SSH tunnel opened or any per-engine table read, and answered 400 `PROVIDER_UNKNOWN` with the refusal's
  * sentence. A `DatabaseConfigError`, so every existing classification of a configuration error still holds; its
- * `provider` is undefined because the value is not a `DatabaseType`.
+ * `provider` is undefined because the value names no served engine.
  */
 export class UnknownProviderError extends DatabaseConfigError {
   readonly reason: TypeIdRefusal["reason"];
@@ -130,11 +126,11 @@ export class UnknownProviderError extends DatabaseConfigError {
 
 /**
  * A connection whose `type` is an engine only a provider package serves, and every package naming it in the providers
- * lock was refused when the server started (docs/providers/CONTRACT.md, clause C-107). Raised before any provider is
+ * lock was refused when the server started. Raised before any provider is
  * built, any SSH tunnel opened or any per-engine table read, and answered 503 `PROVIDER_UNAVAILABLE` with its sentence,
  * which names the refusal codes and never the package: the server's log names the package. A `DatabaseConfigError`, as
  * `UnknownProviderError` is, so every classification of a configuration error still holds; its `provider` is undefined
- * because the value is not a `DatabaseType`.
+ * because the value names no engine this Studio serves.
  */
 export class ProviderUnavailableError extends DatabaseConfigError {
   constructor(
@@ -151,10 +147,9 @@ export class ProviderUnavailableError extends DatabaseConfigError {
 }
 
 /**
- * A legacy provider asked for an engine an admitted provider package serves, by one of the provider factory's legacy
- * entry points, its open of a session among them (`legacyProviderEngine` in ./server-catalog). Every request of this
- * Studio serves such an engine or refuses it by its record's offer (docs/providers/CONTRACT.md, clause C-107), so no
- * request answers it.
+ * A member of the published library's session-backed provider that the package's declaration does not back,
+ * `getLabels` of an engine that declares no labels (src/lib/provider-host/session-backed-provider.ts). Every request of this Studio serves such
+ * an engine or refuses it by its record's offer, so no request answers it.
  * Answered 501 `PACKAGE_ENGINE_UNSUPPORTED` with its sentence. A `DatabaseError` and not a `DatabaseConfigError`: no
  * setting of the connection is wrong, as `FacetNotOfferedError` reasons.
  */
@@ -173,22 +168,22 @@ export class PackageEngineUnsupportedError extends DatabaseError {
 /**
  * A facet a request can name a member of: a maintenance operation of an engine's record (its `maintenance` list), or a
  * call group of the provider contract a provider package's session does not offer (`console`, `objects`, `monitoring`), whose member
- * is the call or the request field (docs/providers/CONTRACT.md, clause C-51).
+ * is the call or the request field.
  */
 export type DeclaredFacet = "maintenance" | "console" | "objects" | "monitoring";
 
 /**
  * A request names a member of a facet the connection's engine does not offer: before any session opens, an operation its
  * record's maintenance list does not list, or, after the open, one the session's server does not accept; or,
- * before a call is made, a call or a request field a provider package's session does not offer (clause C-51).
+ * before a call is made, a call or a request field a provider package's session does not offer.
  * Answered 400 `FACET_NOT_OFFERED` with its sentence, which names the member. A `DatabaseError` and not a
  * `DatabaseConfigError`: no setting of the connection is wrong, so a configuration error's remedy does not apply.
- * `provider` is undefined for a provider package's engine, whose id is no `DatabaseType`.
+ * `provider` is the engine's id where the caller holds one, and undefined where it does not.
  */
 export class FacetNotOfferedError extends DatabaseError {
   constructor(
     message: string,
-    provider: DatabaseType | undefined,
+    provider: string | undefined,
     readonly facet: DeclaredFacet,
     readonly operation: string,
   ) {
@@ -209,7 +204,7 @@ export class FacetNotOfferedError extends DatabaseError {
 export class ConnectionError extends DatabaseError {
   constructor(
     message: string,
-    provider?: DatabaseType,
+    provider?: string,
     public readonly host?: string,
     public readonly port?: number,
     code: ApiErrorCode = ApiErrorCode.CONNECTION_ERROR,
@@ -227,13 +222,13 @@ export class ConnectionError extends DatabaseError {
  * `TRANSACTION_LOST`, which the editor reads as the end of its transaction.
  *
  * `beforeSend: true` is the provider saying it found the session ended before it sent anything of the call, so the
- * error answers `outcome` `not-sent` (docs/providers/CONTRACT.md, E-5). Without it the outcome stays `unknown`, since
+ * error answers `outcome` `not-sent`. Without it the outcome stays `unknown`, since
  * a provider may raise this class for a session that ended while the call ran.
  */
 export class TransactionLostError extends ConnectionError {
   constructor(
     message: string,
-    provider?: DatabaseType,
+    provider?: string,
     host?: string,
     port?: number,
     options: { readonly beforeSend?: true } = {},
@@ -255,7 +250,7 @@ export class AuthenticationError extends DatabaseError {
    */
   declare readonly fixStatement?: string;
 
-  constructor(message: string, provider?: DatabaseType, options: { readonly fixStatement?: string } = {}) {
+  constructor(message: string, provider?: string, options: { readonly fixStatement?: string } = {}) {
     super(message, provider, ApiErrorCode.AUTH_ERROR);
     this.name = "AuthenticationError";
     if (options.fixStatement !== undefined) this.fixStatement = options.fixStatement;
@@ -265,12 +260,12 @@ export class AuthenticationError extends DatabaseError {
 
 /**
  * Permission denied - the database accepted the credential and refused the statement for a privilege that credential
- * lacks, such as PostgreSQL's `permission denied for table orders`. Not an AuthenticationError, whose 401 tells the
+ * lacks, such as a server's `permission denied for table orders`. Not an AuthenticationError, whose 401 tells the
  * user to re-enter a password that is right; `mapDatabaseError` reads which of the two a refusal is from the driver's
  * code.
  */
 export class PermissionDeniedError extends DatabaseError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, ApiErrorCode.PERMISSION_DENIED, query);
     this.name = "PermissionDeniedError";
     Object.setPrototypeOf(this, PermissionDeniedError.prototype);
@@ -283,7 +278,7 @@ export class PermissionDeniedError extends DatabaseError {
 export class PoolExhaustedError extends DatabaseError {
   constructor(
     message: string,
-    provider?: DatabaseType,
+    provider?: string,
     public readonly poolSize?: number,
   ) {
     super(message, provider, ApiErrorCode.POOL_EXHAUSTED);
@@ -302,7 +297,7 @@ export class PoolExhaustedError extends DatabaseError {
 export class QueryError extends DatabaseError {
   constructor(
     message: string,
-    provider?: DatabaseType,
+    provider?: string,
     query?: string,
     public readonly position?: number,
     public readonly detail?: string,
@@ -314,14 +309,14 @@ export class QueryError extends DatabaseError {
 }
 
 /**
- * What `prepareQuery()` raises for a positive offset on an engine whose SQL cannot page a result: Cassandra's CQL and
- * Elasticsearch SQL have no OFFSET clause. A `QueryError`, so the query route answers it as before; its own class, so
+ * What `prepareQuery()` raises for a positive offset on an engine whose SQL cannot page a result. A `QueryError`, so
+ * the query route answers it as before; its own class, so
  * MCP `run_read_query` answers exactly this refusal as `mcp_offset_unsupported`, in the provider's own sentence behind a
  * notice naming the provider, and every other failure of `prepareQuery()` as the engine's. Studio's own refusal of an
  * offset a provider's prepare did not apply is its subclass `StudioOffsetRefusal`.
  */
 export class OffsetUnsupportedError extends QueryError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "OffsetUnsupportedError";
     Object.setPrototypeOf(this, OffsetUnsupportedError.prototype);
@@ -329,9 +324,10 @@ export class OffsetUnsupportedError extends QueryError {
 }
 
 /**
- * Studio's refusal of a non-zero offset a legacy provider's `prepareQuery()` did not apply to a read-only statement,
- * raised by the legacy bridge's read-only statement session before the provider's read path is called, so the first
- * rows are never answered as the page the offset names (docs/providers/CONTRACT.md, clause C-85). An
+ * Studio's refusal of a non-zero offset it will not send: one a provider package's session does not honour, raised by
+ * the accessor; and one asked of a statement the
+ * host's page writer did not bound (`unwrittenOffsetRefusal` in ./host-paging), raised before the statement is sent. So
+ * the first rows are never answered as the page the offset names. An
  * `OffsetUnsupportedError`, so a reader of an offset refusal sees it whoever raised it; its own class, so its error
  * record answers kind `studio-offset-refusal`, outcome `not-sent`, and MCP says it in Studio's words where it answers a
  * provider's behind a notice naming the provider. Its message is Studio's sentence and names no statement text. Its
@@ -339,7 +335,7 @@ export class OffsetUnsupportedError extends QueryError {
  * constructs it; tests/unit/db/operations/provider-text-census.test.ts holds that.
  */
 export class StudioOffsetRefusal extends OffsetUnsupportedError {
-  constructor(message: string, provider?: DatabaseType) {
+  constructor(message: string, provider?: string) {
     super(message, provider);
     this.name = "OffsetUnsupportedError";
     this.outcome = "not-sent";
@@ -349,7 +345,7 @@ export class StudioOffsetRefusal extends OffsetUnsupportedError {
 
 /**
  * Studio's refusal, before any call, of a tree request naming a container level or an object kind the connection's
- * object model does not state (docs/providers/CONTRACT.md, clause M-89). The host core answers such a request as a
+ * object model does not state. The host core answers such a request as a
  * refused record, and only the accessor (src/lib/provider-host/access.ts) constructs this class from it, so its error
  * record answers kind `studio-object-model-refusal`, outcome `not-sent`, and the agent and MCP say it in Studio's voice
  * rather than as the provider's. A `QueryError`, so the route answers 400 `QUERY_ERROR` as it answers a provider's
@@ -374,7 +370,7 @@ export class StudioObjectModelRefusal extends QueryError {
  * provider, and the read allowance's (`ReadAllowanceExceededError`, which only core constructs) in Studio's words.
  */
 export class RefusedBeforeSendError extends QueryError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "RefusedBeforeSendError";
     this.outcome = "not-sent";
@@ -387,7 +383,7 @@ export class RefusedBeforeSendError extends QueryError {
  * `read-allowance.ts`). Refused before the request is sent: a smaller read that fits what is left is the repair.
  */
 export class ReadAllowanceExceededError extends RefusedBeforeSendError {
-  constructor(message: string, provider?: DatabaseType) {
+  constructor(message: string, provider?: string) {
     super(message, provider);
     this.name = "ReadAllowanceExceededError";
     Object.setPrototypeOf(this, ReadAllowanceExceededError.prototype);
@@ -403,7 +399,7 @@ export class ReadAllowanceExceededError extends RefusedBeforeSendError {
  * refusal raised before anything was sent stays a `RefusedBeforeSendError`.
  */
 export class RowBudgetRefusal extends QueryError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, RowBudgetRefusal.prototype);
@@ -412,11 +408,11 @@ export class RowBudgetRefusal extends QueryError {
 
 /**
  * A provider's refusal of a read whose answer held more bytes than the byte field of its `ReadOnlyStatementBudget`,
- * in `byteBudgetSentence`'s words or an engine's own words for the same budget (SQL Server's estimated plan). Kind
+ * in `byteBudgetSentence`'s words or an engine's own words for the same budget (an estimated plan's size). Kind
  * `byte-budget-refusal`; otherwise as `RowBudgetRefusal`, core raising its subclass `StudioByteBudgetRefusal`.
  */
 export class ByteBudgetRefusal extends QueryError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, ByteBudgetRefusal.prototype);
@@ -431,7 +427,7 @@ export class ByteBudgetRefusal extends QueryError {
  * that raises its time refusal as a `TimeoutError` keeps that class and kind `timeout`.
  */
 export class TimeBudgetRefusal extends QueryError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, TimeBudgetRefusal.prototype);
@@ -440,10 +436,10 @@ export class TimeBudgetRefusal extends QueryError {
 
 /**
  * A provider's refusal of a value the server cut at the byte ceiling, which the byte budget cannot measure whole
- * (SQL Server's `MSSQL_CUT_VALUE_PREFIX`). Kind `cut-value-refusal`; otherwise as `RowBudgetRefusal`.
+ * (a package's own cut value prefix). Kind `cut-value-refusal`; otherwise as `RowBudgetRefusal`.
  */
 export class CutValueRefusal extends QueryError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, CutValueRefusal.prototype);
@@ -451,11 +447,11 @@ export class CutValueRefusal extends QueryError {
 }
 
 /**
- * A provider's refusal of a serialised result, one value the row budget cannot bound (SQL Server's FOR JSON or FOR
- * XML, `MSSQL_SERIALISED_PREFIX`). Kind `serialised-result-refusal`; otherwise as `RowBudgetRefusal`.
+ * A provider's refusal of a serialised result, one value the row budget cannot bound (a `FOR JSON` or `FOR XML` result,
+ * under a package's own serialised result prefix). Kind `serialised-result-refusal`; otherwise as `RowBudgetRefusal`.
  */
 export class SerialisedResultRefusal extends QueryError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, SerialisedResultRefusal.prototype);
@@ -471,7 +467,7 @@ export class SerialisedResultRefusal extends QueryError {
  * tests/unit/db/operations/provider-text-census.test.ts holds that.
  */
 export class StudioRowBudgetRefusal extends RowBudgetRefusal {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, StudioRowBudgetRefusal.prototype);
@@ -483,7 +479,7 @@ export class StudioRowBudgetRefusal extends RowBudgetRefusal {
  * kind `studio-byte-budget-refusal`; otherwise as `StudioRowBudgetRefusal`.
  */
 export class StudioByteBudgetRefusal extends ByteBudgetRefusal {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, StudioByteBudgetRefusal.prototype);
@@ -495,7 +491,7 @@ export class StudioByteBudgetRefusal extends ByteBudgetRefusal {
  * kind `studio-time-budget-refusal`; otherwise as `StudioRowBudgetRefusal`.
  */
 export class StudioTimeBudgetRefusal extends TimeBudgetRefusal {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "QueryError";
     Object.setPrototypeOf(this, StudioTimeBudgetRefusal.prototype);
@@ -504,9 +500,9 @@ export class StudioTimeBudgetRefusal extends TimeBudgetRefusal {
 
 /**
  * What `beginTransaction()` raises when the server accepted the BEGIN and its own status
- * says no transaction is open, the providers that can read that status (PostgreSQL's
- * ReadyForQuery byte, MySQL's `SERVER_STATUS_IN_TRANS`) share it. Measured 2026-10-04 on
- * RisingWave 3.1.0: `BEGIN` answers success with the NOTICE "no transaction is actually
+ * says no transaction is open, the providers that can read that status (a wire protocol's
+ * ready-for-query status byte, or its in-transaction status flag) share it. Measured 2026-10-04 on
+ * one wire-compatible server: `BEGIN` answers success with the NOTICE "no transaction is actually
  * started" and ReadyForQuery `I`, and an INSERT and a DELETE run after it stayed applied
  * through the ROLLBACK that SANDBOX reported as "Changes auto-rolled back". Raised as a
  * `QueryError`, so the route answers 400 with this sentence and the UI shows it as is.
@@ -515,11 +511,14 @@ export const NO_TRANSACTION_OPENED =
   "This server accepted BEGIN but did not open a transaction, so nothing run in it could be rolled back. Transactions and SANDBOX are not available on this connection.";
 
 /**
- * What every transaction provider (postgres, mysql, mssql, oracle) raises for a statement, COMMIT or ROLLBACK sent
- * while it holds no transaction, and what `POST /api/db/transaction` raises under governance for a caller who owns no
- * transaction there (docs/GOVERNANCE.md#query-events). Raised as a `QueryError`, so the route answers 400 QUERY_ERROR
- * with this sentence, and the editor's `transactionGone()` reads exactly this sentence as "the transaction is gone" and
- * leaves transaction mode. One constant for every producer and the one reader, so the two can never drift apart.
+ * What `POST /api/db/transaction` raises under governance for a caller who owns no transaction there
+ * (docs/GOVERNANCE.md#query-events), in the words every transaction provider package's session raises for a statement,
+ * COMMIT or ROLLBACK sent while it holds no transaction: the transaction
+ * engines moved into their provider packages, each raising its own copy of these words (`NO_ACTIVE_TRANSACTION` in
+ * the errors module of each transaction provider package).
+ * Raised as a `QueryError`, so the route answers 400 QUERY_ERROR with this sentence, and the editor's
+ * `transactionGone()` reads exactly this sentence as "the transaction is gone" and leaves transaction mode. One
+ * constant for the producer in core and the one reader, so the two can never drift apart.
  */
 export const NO_ACTIVE_TRANSACTION = "No active transaction";
 
@@ -538,7 +537,7 @@ export const TRANSACTION_STATE_UNREPORTED =
 export class TimeoutError extends DatabaseError {
   constructor(
     message: string,
-    provider?: DatabaseType,
+    provider?: string,
     public readonly timeout?: number,
     query?: string,
   ) {
@@ -557,7 +556,7 @@ export class TimeoutError extends DatabaseError {
  * tests/unit/db/operations/provider-text-census.test.ts holds that.
  */
 export class StudioTimeoutRefusal extends TimeoutError {
-  constructor(message: string, provider?: DatabaseType, timeout?: number) {
+  constructor(message: string, provider?: string, timeout?: number) {
     super(message, provider, timeout);
     this.name = "TimeoutError";
     Object.setPrototypeOf(this, StudioTimeoutRefusal.prototype);
@@ -568,7 +567,7 @@ export class StudioTimeoutRefusal extends TimeoutError {
  * Query cancelled error - user-initiated cancellation
  */
 export class QueryCancelledError extends DatabaseError {
-  constructor(message: string, provider?: DatabaseType, query?: string) {
+  constructor(message: string, provider?: string, query?: string) {
     super(message, provider, ApiErrorCode.QUERY_CANCELLED, query);
     this.name = "QueryCancelledError";
     Object.setPrototypeOf(this, QueryCancelledError.prototype);
@@ -603,7 +602,7 @@ export type ExecutionProfileDenyCode =
    * The role the profile would run as is missing a privilege the BOUNDARY ITSELF needs.
    *
    * The opposite of the code above, and its own because the two are repaired in opposite
-   * directions. SQL Server is where they came apart: its admission step asks the optimizer
+   * directions. One shipped engine is where they came apart: its admission step asks the optimizer
    * to compile a candidate without running it, which needs `SHOWPLAN`, so a principal that
    * is merely a reader cannot be admitted at all. Reported as `PROFILE_PRIVILEGES_TOO_BROAD`
    * it told an operator to narrow a principal that needed one more grant.
@@ -616,7 +615,7 @@ export type ExecutionProfileDenyCode =
    * Its own code, apart from both above, because neither of their repairs works here. No user is
    * held read-only on such a server, so narrowing the principal changes nothing, and neither does
    * granting it more; the repair is the server's configuration, the opposite of narrowing a user.
-   * MongoDB is where it came apart: on a server started without authorization, a user holding only
+   * A document engine is where it came apart: on a server started without authorization, a user holding only
    * the `read` role wrote with `insertOne` while its own privileges still read as read-only (issue
    * #1614). Reported as `PROFILE_PRIVILEGES_TOO_BROAD` it told an operator to narrow a user who was
    * already as narrow as a user can be.
@@ -639,23 +638,15 @@ export type ExecutionProfileDenyCode =
   /**
    * The engine is one agent mode and MCP read only beneath read roots the seed declares (Studio's grant of
    * `policy.readRootsRequired`, src/lib/db/claim-grants.ts), and the connection declares none, so nothing is read. Raised by the provider when a
-   * statement-sending agent profile opens, and by MCP's acquisition, its own code so both answer it in Studio's words.
+   * statement-sending agent profile opens, by MCP's acquisition, and by core before a provider package's read-only
+   * statement session opens (`handedReadRoots` in ./read-roots), its own code so each answers it in Studio's words.
    */
-  | "READ_ROOTS_REQUIRED"
-  /**
-   * The connection configures an agent credential, and its engine's session opens through its provider package with
-   * the connection's own credential, which takes no agent credential (docs/providers/CONTRACT.md, clause C-109), so
-   * agent mode reads nothing on it rather than read as a login the seed did not name for the agent. Raised by the
-   * agent's grounding walk before the package's open, and by the provider factory before it opens a provider package's
-   * read-only statement session (`getOrCreateReadOnlyStatementSession`), and its own code because no other one's repair
-   * is this one.
-   */
-  | "AGENT_CREDENTIAL_NOT_TAKEN";
+  | "READ_ROOTS_REQUIRED";
 
 /**
  * Raised when a provider cannot be vended under a requested execution profile.
  * It lives here, with the other database errors, rather than in the factory:
- * providers themselves raise it (SQLite refuses an in-memory target), and a
+ * providers themselves raise it (an embedded engine refuses an in-memory target), and a
  * provider must not have to import the factory to state why it fails closed.
  *
  * Kept a plain Error rather than a DatabaseError subclass for now — nothing
@@ -699,8 +690,8 @@ export class StudioProfileRefusal extends ExecutionProfileError {
  * (src/lib/db/operations/provider-text.ts).
  */
 export class ProviderTextWithheldError extends DatabaseError {
-  /** `provider` names the connection's engine when its record offers a legacy provider, and is absent otherwise. */
-  constructor(message: string, provider?: DatabaseType) {
+  /** `provider` names the connection's engine where the caller's scrub names one, and is absent otherwise. */
+  constructor(message: string, provider?: string) {
     super(message, provider);
     this.name = "ProviderTextWithheldError";
     Object.setPrototypeOf(this, ProviderTextWithheldError.prototype);
@@ -792,36 +783,6 @@ export async function buildPhase<T>(build: () => Promise<T>): Promise<T> {
   } catch (error) {
     markNotSent(error);
     throw error;
-  }
-}
-
-/**
- * Runs the step of a provider's execute that takes a connection or session from its pool or client before anything
- * of the statement is sent (docs/providers/CONTRACT.md, E-5). A failure of that step provably precedes the send, so
- * the error it rejects with answers `outcome` `not-sent`: `map` (the provider's own `mapDatabaseError`) turns the
- * raised value into the class it answers, and a database error it answers is marked on the instance as mapped. A
- * deadline the checkout met is no statement timeout, for the reason `connectPhase` gives for a connect: a mapped
- * TimeoutError becomes a ConnectionError naming the wait, the TimeoutError kept as its cause and left unmarked. A value
- * `map` answers outside the database classes passes unmarked and answers `unknown`, and a throw from `map` itself
- * propagates as thrown. It resolves to what the checkout answers, and every failure after it stays the provider's own.
- */
-export async function checkoutPhase<T>(checkout: () => Promise<T>, map: (error: unknown) => unknown): Promise<T> {
-  const started = Date.now();
-  try {
-    return await checkout();
-  } catch (error) {
-    const mapped = map(error);
-    if (!(mapped instanceof TimeoutError)) {
-      markNotSent(mapped);
-      throw mapped;
-    }
-    const failure = new ConnectionError(
-      `No connection of the pool came free or opened within ${waitedSeconds(Date.now() - started)}, so the statement was not sent: every connection may be in use, or the server may not be answering.`,
-      mapped.provider,
-    );
-    failure.cause = mapped;
-    failure.outcome = "not-sent";
-    throw failure;
   }
 }
 

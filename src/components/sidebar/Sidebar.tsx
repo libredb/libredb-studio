@@ -4,6 +4,8 @@ import React from "react";
 import { DatabaseConnection } from "@/lib/types";
 import { keyScanShape, offersObjectTree, offersSchemaDiagram, type DatabaseObject } from "@/lib/db/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { servedEngine } from "@/lib/catalog/client-catalog";
 import { connectionPulseTitle, type ConnectionPulse } from "@/hooks/use-connection-pulse";
 import { Plus, Zap, Layers, LoaderCircle, CircleAlert, RefreshCw } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -36,8 +38,9 @@ type SidebarView = "objects" | "keys";
  * A view the reader PRESSED, together with what they could see when they pressed it.
  *
  * `enumeratedNothing` is what tells an informed choice from an inherited one. A reader who presses
- * Objects on an OPC UA server has SEEN what that tab says and asked for it anyway, so the choice
- * travels to the next OPC UA server; a reader whose last choice was Objects on Postgres chose
+ * Objects on a server that enumerates nothing has SEEN what that tab says and asked for it anyway,
+ * so the choice travels to the next such server; a reader whose last choice was Objects on an
+ * engine with objects chose
  * nothing about an engine with no objects, so that one does not travel.
  */
 interface ChosenSidebarView {
@@ -224,6 +227,7 @@ export const Sidebar = React.memo(function Sidebar({
 }: SidebarProps) {
   const appVersion = getAppVersion();
   const notChecked = connectionPulse === "not-checked";
+  const engineCatalog = useEngineCatalog();
   /**
    * The reading of the connection the READER CHOSE, and the connection they chose it on, or null
    * while they have chosen nothing.
@@ -234,13 +238,13 @@ export const Sidebar = React.memo(function Sidebar({
    * engine that gains the capability gains a tab and every engine without it is untouched by it.
    * An engine that enumerates NOTHING defaults to `keys` instead, because that is the only tab it
    * has anything to put in - and that default is derived per connection below, never stored. Storing
-   * it is the bug this shape exists to make impossible: one OPC UA or MQTT connection used to leave
-   * `keys` in this state for good, so the next Redis, etcd, Oxia or S3 connection opened on a key
+   * it is the bug this shape exists to make impossible: one connection that enumerates nothing used to
+   * leave `keys` in this state for good, so the next key-value connection opened on a key
    * walk nobody asked for with the object tree simply absent (measured in a browser; the backlog
    * U108 records the sibling defect for `keyPatternRequest`).
    *
    * The CHOICE is deliberately not dropped when the connection changes: a reader who chose Keys and
-   * then switched between two Redis servers meant to keep looking at keys. It carries one exception,
+   * then switched between two key-value servers meant to keep looking at keys. It carries one exception,
    * below - a chosen `objects` is not carried ONTO an engine with nothing to enumerate - and the
    * capability check is what keeps the rest honest: on an engine without the walk, `keys` renders the
    * object tree anyway and the tabs are not drawn at all.
@@ -277,12 +281,12 @@ export const Sidebar = React.memo(function Sidebar({
   /**
    * AN ENGINE THAT ENUMERATES NOTHING OPENS ON KEYS, and that is not a preference: it is the only
    * tab it has anything to put in. `objects` is still the default everywhere else - the key browser
-   * is an addition, not a replacement - but MQTT and OPC UA declare a key walk and NO enumerable
+   * is an addition, not a replacement - but an engine may declare a key walk and NO enumerable
    * object kind at all, so the object tree calls `listObjects`, the provider refuses by design, and
    * what a reader meets on their first connect is an empty panel and a red "Schema Error" toast
-   * telling them to browse in the Keys panel. Measured in a browser on OPC UA, which is how this
-   * was found at all: the toast read "opcua enumerates the kind "node" in the Keys panel alone, so
-   * no inventory or search lists it", which is true, by design, and drawn as a failure.
+   * telling them to browse in the Keys panel. Measured in a browser on such an engine, which is how
+   * this was found at all: the toast said the engine enumerates its one kind in the Keys panel alone,
+   * so no inventory or search lists it, which is true, by design, and drawn as a failure.
    *
    * Read from the DECLARATION rather than a type-id: an engine is treated this way because it says
    * it has nothing to enumerate, which is what `enumerableKinds` answers (#1089 3.4).
@@ -313,12 +317,13 @@ export const Sidebar = React.memo(function Sidebar({
    */
   const keyShape = React.useMemo(() => (keyScan === undefined ? undefined : keyScanShape(keyScan)), [keyScan]);
   /**
-   * The container level the walk is pointed at, when the engine declares one.
+   * The container level the walk is pointed at, where the walk names a numbered database.
    *
-   * The FIRST declared level is the one a key space belongs to — on Redis that is its numbered
-   * database — and an engine with no level declares nothing here, so its keys are walked as a whole.
+   * The FIRST declared level is the one a key space belongs to, and only a walk that states a numbered
+   * database (`KeyScanCapability.database`) takes one: a walk that names no database walks one key
+   * space whatever levels the tree draws, so its panel is handed no level and draws no picker.
    */
-  const databaseLevel = metadata?.capabilities.containerLevels?.[0];
+  const databaseLevel = keyScan?.database === "numbered" ? metadata?.capabilities.containerLevels?.[0] : undefined;
 
   /**
    * A key pattern the reader asked to see, handed to the panel when it next renders.
@@ -334,9 +339,9 @@ export const Sidebar = React.memo(function Sidebar({
   /*
    * AND IT BELONGS TO THE CONNECTION IT WAS MADE ON. The request used to be held for the whole
    * sidebar, so the Keys panel of the NEXT connection opened on the previous one's pattern -
-   * backlog U108, measured on Redis `bulk:*` carried onto etcd and Oxia, where it read
+   * backlog U108, measured on a glob `bulk:*` carried onto two prefix-walk engines, where it read
    * `Scanned 0`. It was deferred because a reader had to press Keys to meet it; the default above
-   * makes it the FIRST screen after connecting on MQTT and OPC UA, where a Redis glob matches
+   * makes it the FIRST screen after connecting on an engine that enumerates nothing, where a glob matches
    * nothing in a `prefix` walk, so it is scoped here rather than left for later.
    */
   const patternForThisConnection =
@@ -437,16 +442,20 @@ export const Sidebar = React.memo(function Sidebar({
               <RefreshCw strokeWidth={1.5} aria-hidden="true" className="w-3.5 h-3.5" />
             </button>
           )}
-          {/* Not on a Cypher connection: its relationship types are no tables (SR20). */}
-          {activeConnection && offersSchemaDiagram(metadata?.capabilities) && (
-            <button
-              className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
-              onClick={onShowDiagram}
-              title="Show ERD Diagram"
-            >
-              <Layers strokeWidth={1.5} className="w-3.5 h-3.5" />
-            </button>
-          )}
+          {/* Not for an engine whose catalog entry withholds the diagram, nor where the session offers no tree. */}
+          {activeConnection &&
+            offersSchemaDiagram(
+              metadata?.capabilities,
+              servedEngine(engineCatalog, activeConnection.type).client.editor,
+            ) && (
+              <button
+                className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
+                onClick={onShowDiagram}
+                title="Show ERD Diagram"
+              >
+                <Layers strokeWidth={1.5} className="w-3.5 h-3.5" />
+              </button>
+            )}
           {onAddConnection && (
             <button
               className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"

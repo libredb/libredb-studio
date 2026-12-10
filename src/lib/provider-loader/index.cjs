@@ -1,5 +1,5 @@
 // The provider loader: the one place LibreDB Studio brings a provider package's code into its process
-// (docs/providers/CONTRACT.md, clauses C-87 to C-90; docs/TOOLCHAIN.md, "The provider loader").
+// (docs/TOOLCHAIN.md, "The provider loader").
 //
 // `loadPackage` imports a package's entry from the `file:` URL of its absolute path, under a deadline its caller
 // passes, and reads only the namespace's `default`. Every outcome but a plain record is a refusal with the code
@@ -17,7 +17,7 @@
 // The measured runtime limit: Bun unwraps a CommonJS module's interop wrapper (`{ __esModule: true, default }`)
 // before the loader reads it, and Node does not, so only an ES module entry reads alike on Node, Electron and Bun.
 //
-// The deadline cannot stop synchronous code: it is a timer in this thread (C-37). An import that settles after its
+// The deadline cannot stop synchronous code: it is a timer in this thread. An import that settles after its
 // refusal reaches the caller's `onLateSettle` once, without the success's value, so no caller can register a late
 // record by accident, and its rejection is always handled here. A port that throws is a host defect: its error is not
 // caught and surfaces as an unhandled rejection.
@@ -25,7 +25,7 @@
 // The registry is this module's own Map. Next.js leaves the module to Node's `require`, so Node's module cache gives a
 // process one instance and one registry. A record enters it only through `registerAdmitted`, which its caller calls
 // once admission passed; `loadPackage` registers nothing. `admitted` lists the records in the order registered, an
-// order nothing reads (C-43).
+// order nothing reads.
 //
 // A CommonJS file, so require() is its only import form.
 /* eslint-disable @typescript-eslint/no-require-imports */

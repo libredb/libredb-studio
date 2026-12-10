@@ -17,8 +17,8 @@ RESOLVER="${LIBREDB_BIND_RESOLVER:-/usr/local/lib/libredb-studio/bind-address.mj
 RESOLVED=""
 if [ -r "$RESOLVER" ]; then
   # Only a clean exit is trusted; the resolver prints the address on stdout and
-  # its one explanatory line on stderr, which passes straight through to
-  # `docker logs` / `kubectl logs`.
+  # its one explanatory line on stderr, which passes straight through to the
+  # container's log.
   if [ "$(id -u)" = "0" ]; then
     # Measure as the user the server actually runs as.
     if RESOLVED_RAW="$(gosu nextjs:nodejs node "$RESOLVER")"; then RESOLVED="$RESOLVED_RAW"; fi
@@ -38,10 +38,10 @@ fi
 HOSTNAME="$RESOLVED"
 export HOSTNAME
 
-# Make the SQLite data directory writable by the non-root app user.
+# Make the storage file's data directory writable by the non-root app user.
 #
 # Some platforms (e.g. Railway) mount persistent volumes owned by root, which
-# the non-root `nextjs` user cannot write to — causing the SQLite store to fail
+# the non-root `nextjs` user cannot write to, causing the storage file to fail
 # with "unable to open database file". When this container starts as root we
 # chown the data directory to the app user and then drop privileges. When it is
 # already running as non-root (`--user`, or the chart's podSecurityContext), we

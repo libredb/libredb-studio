@@ -42,7 +42,7 @@ const ExporterStatusSchema = z.discriminatedUnion("ok", [
   }),
 ]);
 
-// The most env keys one service may carry. The exporter projects at most its ten allow-listed keys. 64 leaves room
+// The most env keys one service may carry. The exporter projects at most the env keys its bundled packages declare. 64 leaves room
 // for a newer exporter when the exporter and Studio run different image versions, and stays far below the key count
 // at which zod's issue collection overflows the stack on Node.
 const ENV_KEYS_MAX = 64;
@@ -59,7 +59,8 @@ const DiscoveredServiceSchema = z.object({
     .record(z.string(), z.unknown())
     .refine((env) => Object.keys(env).length <= ENV_KEYS_MAX)
     .pipe(z.record(z.string(), z.string().max(1024))),
-  // The exporter's derivation only ever yields an env var name, never a value.
+  // The exporter's derivation only ever yields an env var name, never a value. Studio hands it to the matched provider
+  // package's discovery function only where that engine declares the key (discovery-fingerprint.ts).
   requirepassEnv: z
     .string()
     .regex(/^[A-Z_][A-Z0-9_]*$/)

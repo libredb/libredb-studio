@@ -48,16 +48,6 @@
         "defaults": {
           "port": 1883
         },
-        "seedOnly": null,
-        "refused": [],
-        "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "urlTls": null,
-          "paste": null,
-          "seedCheck": null
-        },
         "tls": {
           "modes": [
             "disable",
@@ -67,19 +57,15 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevelWithoutDatabase": false,
         "agentCredential": {
-          "form": "pair",
           "supersededBy": []
         },
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "database",
@@ -113,19 +99,8 @@
               "field": "database",
               "text": "#"
             }
-          ],
-          "placement": [],
-          "options": [],
-          "shownWhen": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
-        "connectBudgetMs": null
+          ]
+        }
       },
       "facets": {
         "monitoring": {
@@ -136,10 +111,7 @@
           "tables": "not-offered",
           "indexes": "not-offered",
           "storage": "not-offered"
-        },
-        "maintenance": [],
-        "maintenanceSpecs": [],
-        "agentReadings": []
+        }
       },
       "objects": {
         "containerLevels": [],
@@ -151,26 +123,15 @@
             "role": "config",
             "label": "Topic",
             "labelPlural": "Topics",
-            "hasSource": true,
             "sourceLanguage": "json",
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": "key-browser",
-            "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": [],
         "keyScan": {
           "defaultCount": 1000,
           "maxCount": 10000,
@@ -178,14 +139,11 @@
           "cursor": "decimal",
           "pattern": "prefix",
           "totalScope": "none"
-        }
+        },
+        "declaresForeignKeys": false
       },
       "agent": {
-        "statementLanguage": "mqttread",
-        "overlay": {
-          "dialect": null,
-          "grounding": null
-        }
+        "statementLanguage": "mqttread"
       },
       "statementLanguageData": {
         "name": "mqttread",
@@ -193,7 +151,6 @@
           "operations": [],
           "reader": "names-no-operation",
           "decidesAlone": true,
-          "safetyAnalysis": false,
           "maxTextBytes": null
         },
         "agent": {
@@ -396,21 +353,13 @@
         "fenceAliases": [
           "mqttread"
         ],
-        "explainFormat": null,
         "dialect": {
-          "name": "mqtt",
-          "offersColumnProfiling": false,
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
-          "offersSqlExport": true,
-          "historyMask": null,
-          "generators": null
+          "name": "mqtt"
         },
         "language": {
           "queryLanguage": "json",
           "monacoId": "json",
-          "accent": "border-hue-cyan/40",
-          "console": false
+          "accent": "border-hue-cyan/40"
         }
       },
       "sqlText": {
@@ -439,15 +388,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -455,161 +396,22 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         }
       },
-      "sqlWriting": {
-        "escapeLiteral": "literalStandard",
-        "unescapeLiteral": "unquoteStandard",
-        "quoteIdentifier": "identifierDoubleQuoted",
-        "placeholder": null,
-        "temporalLiteral": null,
-        "inlineEdit": {
-          "instantTypeNames": [
-            "date",
-            "date32",
-            "datetime",
-            "datetime2",
-            "datetime64",
-            "datetimeoffset",
-            "smalldatetime",
-            "timestamp",
-            "timestamptz"
-          ],
-          "exactDecimalTypeNames": [
-            "number",
-            "numeric",
-            "decimal",
-            "dec",
-            "money",
-            "smallmoney"
-          ],
-          "float64TypeNames": [
-            "double",
-            "float8",
-            "float64",
-            "binary_double"
-          ],
-          "boundEdit": null
-        },
-        "export": {
-          "ddlTypes": {
-            "text": "TEXT",
-            "integer": "BIGINT",
-            "numeric": "DOUBLE PRECISION",
-            "boolean": "BOOLEAN",
-            "timestamp": "TIMESTAMP",
-            "binary": "BLOB"
-          },
-          "standsAlone": [],
-          "bareSpelling": [],
-          "typeVocabulary": {
-            "bareTypeFamily": {
-              "text": [
-                "character varying",
-                "varchar",
-                "varchar2",
-                "nvarchar",
-                "nvarchar2",
-                "character",
-                "char",
-                "nchar",
-                "text",
-                "ntext",
-                "tinytext",
-                "mediumtext",
-                "longtext",
-                "clob",
-                "nclob",
-                "enum",
-                "set",
-                "uniqueidentifier",
-                "rowid"
-              ],
-              "integer": [
-                "year"
-              ],
-              "numeric": [
-                "numeric",
-                "decimal",
-                "number",
-                "binary_double",
-                "binary_float",
-                "money"
-              ],
-              "boolean": [],
-              "timestamp": [
-                "timestamp",
-                "timestamp without time zone",
-                "timestamp with time zone",
-                "datetime",
-                "datetime2",
-                "smalldatetime",
-                "datetimeoffset"
-              ],
-              "binary": [
-                "binary",
-                "varbinary",
-                "raw",
-                "blob",
-                "tinyblob",
-                "mediumblob",
-                "longblob",
-                "bytea",
-                "image"
-              ]
-            },
-            "floatType": {
-              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
-              "flags": "i"
-            },
-            "exactNumericType": {
-              "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
-              "flags": "i"
-            },
-            "numericWrapper": {
-              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
-              "flags": ""
-            }
-          },
-          "binaryLiteral": "binaryStandardHex",
-          "nonFinite": {
-            "NaN": "NULL",
-            "Infinity": "NULL",
-            "-Infinity": "NULL"
-          },
-          "insertForm": "values",
-          "rewriteDeclared": null,
-          "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
-      },
+      "sqlWriting": "standard",
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- MQTT: Cannot generate table DDL. A broker keeps no schema and no catalog, so there is no column definition to change.",
-        "transactionWrapper": null,
-        "reasons": [
-          "A broker keeps no schema and no catalog, so there is no column definition to change."
-        ]
+        "refusal": "-- MQTT: Cannot generate table DDL. A broker keeps no schema and no catalog, so there is no column definition to change."
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
-        "deniedFileAccessRefusal": null,
-        "singleWriterFile": false,
         "readRootsRequired": false,
-        "agentCredentialForm": "pair",
-        "maskingExemptColumns": null
+        "agentCredentialForm": "pair"
       },
       "mcp": {
         "exposable": true,
@@ -627,16 +429,13 @@
             }
           },
           "objectEdit": {
-            "reach": "absent",
-            "proof": null
+            "reach": "absent"
           },
           "maintenance": {
-            "reach": "absent",
-            "proof": null
+            "reach": "absent"
           },
           "transaction": {
-            "reach": "absent",
-            "proof": null
+            "reach": "absent"
           }
         },
         "metadataOnly": [
@@ -738,24 +537,20 @@
               }
             ]
           }
-        ],
-        "inlineEditRefusedColumns": null
+        ]
       },
       "grants": {
         "grants": {
           "writeReach": "none",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
           "agentCredential": {
@@ -763,8 +558,6 @@
             "supersededBy": []
           },
           "statementLanguage": "mqttread",
-          "agentReadings": [],
-          "catalogReadCommandShaped": false,
           "servesOneSession": "Its tree reads nothing from the broker, so a second session would only cost one more broker read at its open.",
           "agentExecution": true,
           "ownWords": "scrubbed",
@@ -772,10 +565,9 @@
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "112a88b5770a53d7cf8c26d2638979250918917a330d7e476cf13fc8ae491150"
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "ae0c0d5699d00c7ac35f1db4752fb0745ef6aacdb016029a234a9c2246fa3b8f"
         },
         "reasons": {
           "writeReach": "Structural rather than a mode: the encoder has no function that writes a PUBLISH, so there is no write to enforce against. The valve repeats the check on the bytes.",

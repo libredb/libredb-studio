@@ -1,31 +1,23 @@
 /**
- * Each engine's connection fields and seed-only fields, projected from each engine's declaration into
- * src/lib/db/connection-fields.ts, a module the seed loader can load: one row per type-id in both records, the dialog's
- * table holding each row by reference, and an import graph that reaches neither React's icon set nor
- * src/lib/db-ui-config.ts. This census holds each projection to its own source, the engine's declaration, while the
- * behaviour those rows drive rests on tests/security/provider-trust-material.test.ts,
- * tests/security/provider-declared-fields.test.ts and the seed tests under tests/unit/seed/.
+ * Studio's connection-field vocabulary, src/lib/db/connection-fields.ts, a module the seed loader can load: the closed
+ * vocabulary of field names, the seed-only refusal writer, and an import graph that reaches neither React's icon set
+ * nor src/lib/db-ui-config.ts.
+ * Below it, the close of #3309: no core table, SDK enum, connection type or core source names a field one engine
+ * declares for itself.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import ts from "typescript";
-import { DB_UI_CONFIG } from "@/lib/db-ui-config";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import {
-  CONNECTION_FIELD_DESCRIPTORS,
-  CONNECTION_FIELDS,
-  REFUSED_CONNECTION_FIELDS,
-  SEED_ONLY_FIELDS,
-  type SeedOnlyFields,
-  seedOnlyProjectionRefusal,
-  seedOnlyRefusal,
-} from "@/lib/db/connection-fields";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { CONNECTION_FIELD_DESCRIPTORS, type SeedOnlyFields, seedOnlyRefusal } from "@/lib/db/connection-fields";
+import { SeedConnectionSchema } from "@/lib/seed/types";
+import { CONNECTION_FIELDS } from "@/lib/storage/secret-fields";
+import type { DatabaseConnection } from "@/lib/types";
+import { trackedFiles } from "../../../helpers/repo-text-scope";
+import { SINGLE_ENGINE_FIELDS, SINGLE_ENGINE_NAMES } from "../../../helpers/single-engine-fields";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const MODULE = join(ROOT, "src/lib/db/connection-fields.ts");
-const EVERY_TYPE = [...EXTERNAL_DATABASE_TYPES, "libredb"].sort();
 
 /** Every specifier a module loads at run time: value imports and re-exports, never a type-only one. */
 function valueImports(path: string): string[] {
@@ -84,55 +76,32 @@ function reachedSpecifiers(entry: string): string[] {
   return [...specifiers];
 }
 
-describe("the connection-field records (src/lib/db/connection-fields.ts)", () => {
-  test("each record has exactly one row per type-id", () => {
-    expect(Object.keys(CONNECTION_FIELDS).sort()).toEqual(EVERY_TYPE);
-    expect(Object.keys(SEED_ONLY_FIELDS).sort()).toEqual(EVERY_TYPE);
-    expect(Object.keys(REFUSED_CONNECTION_FIELDS).sort()).toEqual(EVERY_TYPE);
-  });
+describe("the connection-field vocabulary (src/lib/db/connection-fields.ts)", () => {
+  // Rows keeping today's lists had LibreDB's as their last row: no engine is served by the legacy path since its move
+  // into its provider package (#3182), and the rows go with the legacy machinery (backlog PP398).
 
-  test("the dialog's table holds each engine's row by reference, never a copy", () => {
-    for (const id of EVERY_TYPE as BundledEngineId[]) {
-      expect(DB_UI_CONFIG[id].connectionFields).toBe(CONNECTION_FIELDS[id]);
+  test("no engine-only field name is in core's closed vocabulary", () => {
+    // Each engine that takes a name of the dialog's vocabulary: its bundled package's manifest. A name one engine alone takes is engine knowledge in core; it leaves with its engine, as an engine's own
+    // declared field. The list only shrinks.
+    const takers = new Map<string, string[]>();
+    const take = (id: string, fields: readonly string[]) => {
+      for (const field of fields) takers.set(field, [...(takers.get(field) ?? []), id]);
+    };
+    const packages = join(ROOT, "packages");
+    for (const directory of readdirSync(packages).filter((name) => name.startsWith("provider-"))) {
+      const manifest = join(packages, directory, "libredb-provider.json");
+      if (!existsSync(manifest)) continue;
+      const { engines } = JSON.parse(readFileSync(manifest, "utf8")) as {
+        engines: { id: string; connection: { fields: string[] } }[];
+      };
+      for (const engine of engines) take(engine.id, engine.connection.fields);
     }
-  });
-
-  test("rows keep today's lists, in order", () => {
-    expect(CONNECTION_FIELDS.postgres).toEqual(["host", "port", "user", "password", "database"]);
-    expect(CONNECTION_FIELDS.opcua).toEqual([
-      "host",
-      "user",
-      "password",
-      "securityMode",
-      "serverCertificateThumbprint",
-    ]);
-    expect(CONNECTION_FIELDS.libredb).toEqual(["database"]);
-  });
-
-  test("only Elasticsearch, Modbus, NETCONF and OPC UA declare seed-only fields", () => {
-    const declared = (Object.keys(SEED_ONLY_FIELDS) as BundledEngineId[]).filter((id) => SEED_ONLY_FIELDS[id] !== null);
-    expect(declared.sort()).toEqual(["elasticsearch", "modbus", "netconf", "opcua"]);
-  });
-
-  test("a seed-only field is in no other engine's connection fields, so no engine's seed is refused for its own box", () => {
-    for (const [owner, row] of Object.entries(SEED_ONLY_FIELDS)) {
-      if (row === null) continue;
-      for (const [type, fields] of Object.entries(CONNECTION_FIELDS)) {
-        if (type === owner) continue;
-        expect({ type, shared: fields.filter((field) => row.fields.includes(field)) }).toEqual({ type, shared: [] });
-      }
-    }
-  });
-
-  test("both records are frozen", () => {
-    expect(Object.isFrozen(CONNECTION_FIELDS)).toBe(true);
-    expect(Object.isFrozen(SEED_ONLY_FIELDS)).toBe(true);
-    expect(Object.isFrozen(REFUSED_CONNECTION_FIELDS)).toBe(true);
-    for (const row of Object.values(REFUSED_CONNECTION_FIELDS)) expect(Object.isFrozen(row)).toBe(true);
-    // Each key is a connection field the dialog's descriptor table knows.
-    for (const row of Object.values(REFUSED_CONNECTION_FIELDS)) {
-      for (const key of Object.keys(row)) expect(Object.hasOwn(CONNECTION_FIELD_DESCRIPTORS, key)).toBe(true);
-    }
+    const single = Object.fromEntries(
+      Object.keys(CONNECTION_FIELD_DESCRIPTORS)
+        .filter((name) => takers.get(name)?.length === 1)
+        .map((name) => [name, takers.get(name)?.[0]]),
+    );
+    expect(single).toEqual({});
   });
 
   test("a seed-only refusal writes each value in its place once, a value holding a placeholder or a replacement pattern included", () => {
@@ -140,54 +109,12 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
       fields: ["registerMap"],
       kind: "each",
       refusal: "{field} and {field} again, but never {id} or {type}.",
-      projectionRefusal: 'Seed "{id}" of "{type}", "{id}" again, never {field}.',
     };
-    const elasticsearch = SEED_ONLY_FIELDS.elasticsearch as SeedOnlyFields;
 
     expect(seedOnlyRefusal(row, "registerMap")).toBe("registerMap and registerMap again, but never {id} or {type}.");
     expect(seedOnlyRefusal(row, "{field}$&$1$$")).toBe(
       "{field}$&$1$$ and {field}$&$1$$ again, but never {id} or {type}.",
     );
-    expect(seedOnlyProjectionRefusal(row, "{type}$&", "{id}$'")).toBe(
-      `Seed "{type}$&" of "{id}$'", "{type}$&" again, never {field}.`,
-    );
-    expect(seedOnlyProjectionRefusal(elasticsearch, "{type}$&", "opensearch")).toStartWith(
-      'Seed connection "{type}$&" of type "opensearch" carries an Elasticsearch API key pair.',
-    );
-    expect(() => seedOnlyProjectionRefusal(SEED_ONLY_FIELDS.opcua as SeedOnlyFields, "seed-one", "postgres")).toThrow(
-      "The seed-only fields securityMode, serverCertificateThumbprint, securityPolicyUri, clientCertificatePath, clientPrivateKeyPath, agentReadRoots declare no projection refusal",
-    );
-  });
-
-  test("a refused field is in no row of its own engine's connection fields or seed-only fields", () => {
-    for (const id of EVERY_TYPE as BundledEngineId[]) {
-      const declared: readonly string[] = [...CONNECTION_FIELDS[id], ...(SEED_ONLY_FIELDS[id]?.fields ?? [])];
-      const both = Object.keys(REFUSED_CONNECTION_FIELDS[id]).filter((field) => declared.includes(field));
-      expect({ id, both }).toEqual({ id, both: [] });
-    }
-  });
-
-  test("the refused fields and their sentences, named per engine", () => {
-    const refusing = (EVERY_TYPE as BundledEngineId[])
-      .filter((id) => Object.keys(REFUSED_CONNECTION_FIELDS[id]).length > 0)
-      .map((id) => [id, Object.keys(REFUSED_CONNECTION_FIELDS[id])]);
-    expect(Object.fromEntries(refusing)).toEqual({
-      influxdb3: ["user"],
-      kubernetes: ["user"],
-      opensearch: ["apiKeyId", "apiKeySecret"],
-      oxia: ["user"],
-      qdrant: ["user"],
-      rabbitmq: ["database", "namespaces", "tlsServerName"],
-      spark: ["user"],
-      weaviate: ["user"],
-    });
-    for (const id of EVERY_TYPE as BundledEngineId[]) {
-      for (const [field, sentence] of Object.entries(REFUSED_CONNECTION_FIELDS[id])) {
-        expect({ id, field, sentence: typeof sentence }).toEqual({ id, field, sentence: "string" });
-        expect((sentence as string).trim().length).toBeGreaterThan(0);
-        expect((sentence as string).trim()).toBe(sentence as string);
-      }
-    }
   });
 
   test("a fresh process loads the module on its own", () => {
@@ -202,4 +129,135 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
       [],
     );
   });
+});
+
+/** The eight of the eleven names no ordinary word shares; location, region and namespaces are held by the tables. */
+const DISTINCTIVE = [
+  "authSource",
+  "serviceName",
+  "instanceName",
+  "localDataCenter",
+  "apiKeyId",
+  "apiKeySecret",
+  "authMethod",
+  "tlsServerName",
+] as const;
+
+/** The trees of core source, the VS Code extension's and the SDK's own source the word scan reads. */
+const SCANNED = ["src/", "bin/", "scripts/", "vscode-extension/src/", "packages/provider-sdk/src/"];
+
+/** The SSH tunnel's own sign-in method, a member of `sshTunnel`, never an engine's connection field. */
+const SSH_TUNNEL = "the SSH tunnel's own authMethod, a member of sshTunnel, not an engine's connection field";
+/** A Kubernetes Service's name, which resource discovery reads and writes, never an Oracle connection field. */
+const KUBERNETES_SERVICE = "a Kubernetes Service's name in resource discovery, not Oracle's connection field";
+/** The SDK's discovery field kind `serviceName`, the name of a Service a discovered resource dials. */
+const DISCOVERY_KIND = "the SDK's discovery resource field kind serviceName, a Service's name";
+/** The governance contract v1 is published and versioned: its wire keys change only with a new contract version. */
+const GOVERNANCE = "a wire key of the published governance contract v1, which changes only with its version";
+
+/**
+ * Each scanned file that still names one of the eight, the names it may name, and why. The list only shrinks: a file
+ * that no longer names an allowed name fails here until its entry goes.
+ */
+const ALLOWED: Readonly<Record<string, { readonly names: readonly string[]; readonly reason: string }>> = {
+  "packages/provider-sdk/src/manifest/manifest-schema.generated.ts": { names: ["serviceName"], reason: DISCOVERY_KIND },
+  "packages/provider-sdk/src/manifest/manifest-types.generated.ts": { names: ["serviceName"], reason: DISCOVERY_KIND },
+  "packages/provider-sdk/src/manifest/manifest.schema.json": { names: ["serviceName"], reason: DISCOVERY_KIND },
+  "packages/provider-sdk/src/manifest/validate.ts": { names: ["serviceName"], reason: DISCOVERY_KIND },
+  "scripts/core-engine-prose.lists.json": {
+    names: ["authSource"],
+    reason: `the generated prose baseline quoting the governance vector script's line: ${GOVERNANCE}`,
+  },
+  "scripts/generate-governance-vectors.ts": {
+    names: ["apiKeyId", "apiKeySecret", "authSource", "instanceName", "serviceName"],
+    reason: `the vectors of the published governance contract v1: ${GOVERNANCE}`,
+  },
+  "scripts/isolation-ratchet.ts": {
+    names: ["serviceName"],
+    reason: "the pending entry of #3225, Oracle's server level, which that issue settles",
+  },
+  "src/hooks/use-connection-form.ts": { names: ["authMethod"], reason: SSH_TUNNEL },
+  "src/hooks/use-connection-payload.ts": { names: ["authMethod"], reason: SSH_TUNNEL },
+  "src/lib/db/provider-cache-key.ts": { names: ["authMethod"], reason: SSH_TUNNEL },
+  "src/lib/db/tunnel-decision.ts": { names: ["authMethod"], reason: SSH_TUNNEL },
+  "src/lib/governance/contract.ts": {
+    names: ["apiKeyId", "apiKeySecret", "authSource", "instanceName", "serviceName"],
+    reason: GOVERNANCE,
+  },
+  "src/lib/seed/kubernetes-discovery-contract.ts": { names: ["serviceName"], reason: KUBERNETES_SERVICE },
+  "src/lib/seed/kubernetes-discovery-export.ts": { names: ["serviceName"], reason: KUBERNETES_SERVICE },
+  "src/lib/seed/resource-discovery-kinds.ts": { names: ["serviceName"], reason: KUBERNETES_SERVICE },
+  "src/lib/ssh/tunnel.ts": { names: ["authMethod"], reason: SSH_TUNNEL },
+  "src/lib/storage/secret-fields.ts": { names: ["authMethod"], reason: SSH_TUNNEL },
+  "src/lib/types.ts": { names: ["authMethod"], reason: SSH_TUNNEL },
+};
+
+/** The property names of the object literal a module's top-level `const` of that name is set to, read from its source. */
+function literalKeys(path: string, name: string): string[] {
+  const file = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+  let found: ts.ObjectLiteralExpression | undefined;
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name) {
+      const literal = (function inner(expression: ts.Node): ts.ObjectLiteralExpression | undefined {
+        if (ts.isObjectLiteralExpression(expression)) return expression;
+        return ts.forEachChild(expression, inner);
+      })(node);
+      if (literal !== undefined) found = literal;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  if (found === undefined) throw new Error(`${path} sets no const ${name} to an object literal`);
+  return found.properties.flatMap((property) =>
+    property.name !== undefined && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
+      ? [property.name.text]
+      : [],
+  );
+}
+
+/** The one engine name type the eleven are, by the engine that declares each. */
+type SingleEngineName = (typeof SINGLE_ENGINE_FIELDS)[keyof typeof SINGLE_ENGINE_FIELDS][number];
+
+describe("no core table names a field one engine declares (#3309)", () => {
+  test("none of the eleven is a key of core's field tables, the seed schema or the VS Code prompt table", () => {
+    const named = (keys: readonly string[]) => keys.filter((key) => SINGLE_ENGINE_NAMES.includes(key));
+    expect(named(Object.keys(CONNECTION_FIELD_DESCRIPTORS))).toEqual([]);
+    expect(named(Object.keys(CONNECTION_FIELDS))).toEqual([]);
+    expect(named(Object.keys(SeedConnectionSchema.shape))).toEqual([]);
+    expect(
+      named(literalKeys(join(ROOT, "vscode-extension/src/host/connections/field-prompts.ts"), "FIELD_PROMPTS")),
+    ).toEqual([]);
+  });
+
+  test("none of the eleven is a member of the SDK's field name enums", () => {
+    const schema = JSON.parse(
+      readFileSync(join(ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json"), "utf8"),
+    ) as { $defs: Record<string, { enum?: string[] }> };
+    for (const definition of ["fieldName", "secretFieldName", "identityFieldName", "publicFieldName"]) {
+      const members = schema.$defs[definition]?.enum;
+      if (members === undefined) throw new Error(`the manifest schema has no enum $defs/${definition}`);
+      expect({ definition, named: members.filter((member) => SINGLE_ENGINE_NAMES.includes(member)) }).toEqual({
+        definition,
+        named: [],
+      });
+    }
+  });
+
+  test("DatabaseConnection types none of the eleven as a member", () => {
+    // A type-level hold, read by the typecheck: a member of one of the eleven names makes the left side false.
+    const typesNone: [Extract<keyof DatabaseConnection, SingleEngineName>] extends [never] ? true : false = true;
+    expect(typesNone).toBe(true);
+  });
+
+  test("no scanned source names one of the eight distinctive names outside its allowance", () => {
+    const words = new RegExp(`(?<![\\w$])(${DISTINCTIVE.join("|")})(?![\\w$])`, "g");
+    const found: Record<string, string[]> = {};
+    for (const path of trackedFiles(ROOT).filter((file) => SCANNED.some((tree) => file.startsWith(tree)))) {
+      const names = new Set([...readFileSync(join(ROOT, path), "utf8").matchAll(words)].map((match) => match[1]));
+      if (names.size > 0) found[path] = [...names].sort();
+    }
+    const allowed = Object.fromEntries(Object.entries(ALLOWED).map(([path, { names }]) => [path, [...names].sort()]));
+    expect(found, "a field one engine declares lives in its package's manifest, never in core").toEqual(allowed);
+  }, 60_000);
 });

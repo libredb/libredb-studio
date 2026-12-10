@@ -1,34 +1,27 @@
 /**
- * Studio's SQL grammar is composed when its module loads (docs/providers/CONTRACT.md, clause M-78): each engine's row
- * from the SQL text its declaration authors, projected into src/lib/db/engine-catalog/sql-text.generated.ts, and
- * Studio's grammar function table, `SQL_GRAMMAR_FUNCTIONS`, which binds each name a declaration gives. A row holds no
+ * Studio's SQL grammar composition: an engine's row from the SQL text its declaration authors. A row holds no
  * redaction: the query event log reads the engine record's grant of it, composed by
- * src/lib/db/sql-grammar/statement-redaction.ts with the same table.
+ * src/lib/db/sql-grammar/statement-redaction.ts.
  *
- * The census (tests/unit/db/engine-declarations.test.ts) reads every row back to its declaration fact by fact, and the
- * golden files hold what every reader answers from the rows; this file holds the composition itself: the absent
- * readings left out, each clause compiled once, every level frozen, and each name bound at its own slot or refused by
- * name.
+ * This file holds the composition itself: the absent readings left out, each clause compiled once and every level
+ * frozen.
  */
 import { describe, expect, test } from "bun:test";
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { GrammarFacts } from "@libredb/provider-sdk/manifest";
-import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
+import { committedPackageEngineDeclaration } from "../../../helpers/committed-package-catalog";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
-import { MONGODB_REDACTION_READER } from "@/lib/db/providers/document/mongodb/sql-grammar";
-import { REDIS_REDACTION_READER } from "@/lib/db/providers/keyvalue/redis-sql-grammar";
-import { POSTGRES_FORMAT_SEGMENT, POSTGRES_READ_QUOTED_QUALIFIER } from "@/lib/db/providers/sql/postgres-sql-grammar";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
-import {
-  byCodeUnit,
-  composeSqlGrammar,
-  FORMATTER_LANGUAGES,
-  SQL_GRAMMAR,
-  SQL_GRAMMAR_FUNCTIONS,
-} from "@/lib/db/sql-grammar";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { canonicalJsonText } from "@/lib/db/canonical-json";
+import { byCodeUnit, composeSqlGrammar } from "@/lib/db/sql-grammar";
 
-const IDS = Object.keys(BUNDLED_SQL_TEXT) as BundledEngineId[];
+/**
+ * LibreDB's SQL text as its provider package's committed manifest declares it, and its row composed by Studio's composer:
+ * the subject of the cases below. Its generated row stood here before LibreDB, the last bundled engine, moved into its
+ * provider package (#3182).
+ */
+const LIBREDB_TEXT = committedPackageEngineDeclaration("provider-libredb", "libredb")
+  .sqlText as unknown as SqlTextEntry;
+const LIBREDB_GRAMMAR = composeSqlGrammar(LIBREDB_TEXT);
 
 /** The facts every grammar states, which the composition never leaves out. */
 const REQUIRED_FACTS = [
@@ -42,11 +35,17 @@ const REQUIRED_FACTS = [
   "trailingLimitClauses",
 ];
 
-/** Postgres's entry with its grammar replaced by `grammar` over postgres's own. */
-function postgresWith(grammar: Partial<GrammarFacts>): SqlTextEntry {
-  const postgres = BUNDLED_SQL_TEXT.postgres;
-  return { ...postgres, grammar: { ...postgres.grammar, ...grammar } };
+/**
+ * LibreDB's entry with its grammar replaced by `grammar` over LibreDB's own. LibreDB rather than PostgreSQL, which
+ * moved into its provider package (#3177): no other engine Studio bundles is free to stand in.
+ */
+function libredbWith(grammar: Partial<GrammarFacts>): SqlTextEntry {
+  const libredb = LIBREDB_TEXT;
+  return { ...libredb, grammar: { ...libredb.grammar, ...grammar } };
 }
+
+/** A trailing limit clause no bundled engine declares, planted on LibreDB's entry for the compile cases. */
+const PLANTED_CLAUSE = { source: "\\s+WITH\\s+ACME\\s+HINT\\s*$", flags: "i" } as const;
 
 /** Whether `value` is frozen with every object under it, a RegExp left as it is. */
 function frozenThrough(value: unknown): boolean {
@@ -56,34 +55,25 @@ function frozenThrough(value: unknown): boolean {
 }
 
 describe("Studio's SQL grammar, composed from the declarations", () => {
-  test("each row is its declaration's SQL text composed with Studio's grammar function table, and holds no redaction", () => {
-    expect(Object.keys(SQL_GRAMMAR)).toEqual(IDS);
-    for (const id of IDS) {
-      expect({ id, members: Object.keys(SQL_GRAMMAR[id]) }).toEqual({
-        id,
-        members: ["grammar", "readsSqlText", "updateTarget", "completion"],
-      });
-      expect({ id, row: SQL_GRAMMAR[id] }).toEqual({
-        id,
-        row: composeSqlGrammar(id, BUNDLED_SQL_TEXT[id], SQL_GRAMMAR_FUNCTIONS),
-      });
-      expect(SQL_GRAMMAR[id].readsSqlText).toBe(BUNDLED_SQL_TEXT[id].readsSqlText);
-      expect([...SQL_GRAMMAR[id].updateTarget.extraQueryOpeners]).toEqual([
-        ...BUNDLED_SQL_TEXT[id].updateTarget.extraQueryOpeners,
-      ]);
-      expect([...SQL_GRAMMAR[id].updateTarget.extraSetOperators]).toEqual([
-        ...BUNDLED_SQL_TEXT[id].updateTarget.extraSetOperators,
-      ]);
-      expect(SQL_GRAMMAR[id].updateTarget.dashCommentNeedsSeparator).toBe(
-        BUNDLED_SQL_TEXT[id].updateTarget.dashCommentNeedsSeparator,
-      );
-    }
+  test("a composed row holds its declaration's SQL text and no redaction", () => {
+    expect(Object.keys(LIBREDB_GRAMMAR)).toEqual(["grammar", "readsSqlText", "updateTarget", "completion"]);
+    expect(LIBREDB_GRAMMAR.readsSqlText).toBe(LIBREDB_TEXT.readsSqlText);
+    expect([...LIBREDB_GRAMMAR.updateTarget.extraQueryOpeners]).toEqual([
+      ...(LIBREDB_TEXT.updateTarget.extraQueryOpeners ??
+        absentReading("engines[].sqlText.updateTarget.extraQueryOpeners")),
+    ]);
+    expect([...LIBREDB_GRAMMAR.updateTarget.extraSetOperators]).toEqual([
+      ...(LIBREDB_TEXT.updateTarget.extraSetOperators ??
+        absentReading("engines[].sqlText.updateTarget.extraSetOperators")),
+    ]);
+    expect(LIBREDB_GRAMMAR.updateTarget.dashCommentNeedsSeparator).toBe(
+      LIBREDB_TEXT.updateTarget.dashCommentNeedsSeparator,
+    );
   });
 
   test("a grammar fact at the reading its absence has is left out, and every other fact is the declaration's", () => {
     const absent = composeSqlGrammar(
-      "postgres",
-      postgresWith({
+      libredbWith({
         tripleQuotedStrings: false,
         backtickBackslashEscapes: false,
         dollarTags: true,
@@ -105,7 +95,6 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
         confirmConfigKeys: null,
         explainExecutesWithAnalyze: false,
       }),
-      SQL_GRAMMAR_FUNCTIONS,
     );
     expect(Object.keys(absent.grammar)).toEqual(REQUIRED_FACTS);
     expect(absent.grammar.script).toEqual({ blocks: "none", separatorLine: null, unit: "statement" });
@@ -127,132 +116,130 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
       confirmCodeForms: [{ prefix: "SYS" }],
       confirmFormsWhen: [{ form: ["ALTER", "TABLE"], when: "DROP" }],
       confirmExemptForms: [["DELETE", "FROM"]],
-      formatterLanguage: "snowflake",
+      executingKeywords: ["ANALYZE"],
+      formatterLanguage: "plsql",
       completionWords: { keywords: ["QUALIFY"], functions: [] },
       confirmConfigKeys: [],
       explainExecutesWithAnalyze: true,
     };
-    const composed = composeSqlGrammar("postgres", postgresWith(stated), SQL_GRAMMAR_FUNCTIONS);
+    const composed = composeSqlGrammar(libredbWith(stated));
     const facts = Object.fromEntries(
       Object.entries(composed.grammar).filter(([fact]) => fact !== "trailingLimitClauses"),
     );
     expect<unknown>(facts).toEqual({
-      hash: "code",
-      bracket: "subscript",
-      blockComment: "nesting",
+      hash: "comment-unless-operator",
+      bracket: "quoted-identifier",
+      blockComment: "flat",
       alternateQuoting: false,
       doubleSlashComment: false,
       backslashAlwaysEscapes: false,
       ...stated,
     });
     // The facts in the declaration's member order: a declaration stating them in another order composes in that order.
-    const reordered = Object.fromEntries(Object.entries(BUNDLED_SQL_TEXT.snowflake.grammar).reverse()) as GrammarFacts;
-    const snowflake = composeSqlGrammar(
-      "snowflake",
-      { ...BUNDLED_SQL_TEXT.snowflake, grammar: reordered },
-      SQL_GRAMMAR_FUNCTIONS,
+    const reordered = Object.fromEntries(Object.entries(LIBREDB_TEXT.grammar).reverse()) as GrammarFacts;
+    const libredb = composeSqlGrammar({ ...LIBREDB_TEXT, grammar: reordered });
+    expect(Object.keys(libredb.grammar)).toEqual([...Object.keys(LIBREDB_GRAMMAR.grammar)].reverse());
+  });
+
+  test("a fact at the reading its absence has is left out whatever order its members are stated in", () => {
+    // The browser's catalog is its canonical text parsed back, so every record in it arrives with its members sorted.
+    const sorted = JSON.parse(canonicalJsonText(LIBREDB_TEXT, "SQL text")) as SqlTextEntry;
+    const composed = composeSqlGrammar(sorted);
+    expect(composed.grammar).toEqual(LIBREDB_GRAMMAR.grammar);
+    expect(Object.hasOwn(composed.grammar, "completionWords")).toBe(
+      Object.hasOwn(LIBREDB_GRAMMAR.grammar, "completionWords"),
     );
-    expect(Object.keys(snowflake.grammar)).toEqual([...Object.keys(SQL_GRAMMAR.snowflake.grammar)].reverse());
+    // A record at its absent reading in another member order is left out, and one that states words is kept.
+    const reversed = composeSqlGrammar(
+      libredbWith({ completionWords: { functions: [], keywords: [] } as GrammarFacts["completionWords"] }),
+    );
+    expect(Object.hasOwn(reversed.grammar, "completionWords")).toBe(false);
+    const words = composeSqlGrammar(
+      libredbWith({ completionWords: { functions: ["NOW"], keywords: [] } as GrammarFacts["completionWords"] }),
+    );
+    expect(words.grammar.completionWords).toEqual({ functions: ["NOW"], keywords: [] });
+  });
+
+  test("an entry without selectListHeads composes an empty set", () => {
+    // An engine whose grammar takes no clause at the head of a select list leaves the member out (#3247); the
+    // composition writes its none, so a reader never meets an absent list.
+    const updateTarget = structuredClone(LIBREDB_TEXT.updateTarget);
+    Reflect.deleteProperty(updateTarget, "selectListHeads");
+    const row = composeSqlGrammar({ ...LIBREDB_TEXT, updateTarget });
+    expect(row.updateTarget.selectListHeads).toBeInstanceOf(Set);
+    expect([...row.updateTarget.selectListHeads]).toEqual([]);
+    expect(Object.isFrozen(row.updateTarget.selectListHeads)).toBe(true);
+    const topped = composeSqlGrammar({
+      ...LIBREDB_TEXT,
+      updateTarget: { ...updateTarget, selectListHeads: ["top"] },
+    });
+    expect([...topped.updateTarget.selectListHeads]).toEqual(["top"]);
+  });
+
+  test("an update target that leaves its extra openers and set operators out composes two empty sets", () => {
+    // An engine that adds no query opener or set operator to the shared ones leaves the list out (#3253); the
+    // composition writes its none, so a reader never meets an absent list.
+    const updateTarget = structuredClone(LIBREDB_TEXT.updateTarget);
+    Reflect.deleteProperty(updateTarget, "extraQueryOpeners");
+    Reflect.deleteProperty(updateTarget, "extraSetOperators");
+    const row = composeSqlGrammar({ ...LIBREDB_TEXT, updateTarget });
+    for (const words of [row.updateTarget.extraQueryOpeners, row.updateTarget.extraSetOperators]) {
+      expect(words).toBeInstanceOf(Set);
+      expect([...words]).toEqual([]);
+    }
+    const stated = composeSqlGrammar({
+      ...LIBREDB_TEXT,
+      updateTarget: { ...updateTarget, extraQueryOpeners: ["PIVOT"], extraSetOperators: ["MINUS"] },
+    });
+    expect([...stated.updateTarget.extraQueryOpeners]).toEqual(["PIVOT"]);
+    expect([...stated.updateTarget.extraSetOperators]).toEqual(["MINUS"]);
+  });
+
+  test("a completion that states no quoted qualifier reader composes none", () => {
+    // An engine with no quoted qualifier reading leaves the member out (#3252); the composition writes its none, so a
+    // reader never meets an absent reading.
+    const completion = structuredClone(LIBREDB_TEXT.completion);
+    Reflect.deleteProperty(completion, "readQuotedQualifier");
+    const row = composeSqlGrammar({ ...LIBREDB_TEXT, completion });
+    expect(row.completion.readQuotedQualifier).toBeNull();
+    // A stated reading is read: the quoted qualifier before the dot, a doubled quote in it read as one.
+    const read = composeSqlGrammar({
+      ...LIBREDB_TEXT,
+      completion: { ...completion, readQuotedQualifier: { quote: '"' } },
+    });
+    expect(read.completion.readQuotedQualifier?.('SELECT "My ""T""".')).toBe('My "T"');
   });
 
   test("each trailing limit clause is compiled once, when its row is composed", () => {
-    const declared = BUNDLED_SQL_TEXT.postgres.grammar.trailingLimitClauses;
-    const clauses = SQL_GRAMMAR.postgres.grammar.trailingLimitClauses;
-    expect(clauses.map((clause) => ({ source: clause.source, flags: clause.flags }))).toEqual([...declared]);
+    const entry = libredbWith({ trailingLimitClauses: [PLANTED_CLAUSE] });
+    const row = composeSqlGrammar(entry);
+    const clauses = row.grammar.trailingLimitClauses;
+    expect(clauses.map((clause) => ({ source: clause.source, flags: clause.flags }))).toEqual([PLANTED_CLAUSE]);
     expect(clauses.every((clause) => clause instanceof RegExp)).toBe(true);
     // The same objects on every read, so the limiter's cache of anchored patterns compiles each once.
-    expect(resolveSqlGrammar("postgres").trailingLimitClauses[0]).toBe(clauses[0]);
-    expect(SQL_GRAMMAR.postgres.grammar.trailingLimitClauses).toBe(clauses);
+    expect(row.grammar.trailingLimitClauses[0]).toBe(clauses[0]);
+    // The registry's resolution of a type to its composed row read the same objects until LibreDB, the last bundled
+    // engine, moved into its provider package (#3182): a package record holds its own composed grammar (backlog PP398).
     // A composition compiles its own.
-    const again = composeSqlGrammar("postgres", BUNDLED_SQL_TEXT.postgres, SQL_GRAMMAR_FUNCTIONS);
+    const again = composeSqlGrammar(entry);
     expect(again.grammar.trailingLimitClauses[0]).not.toBe(clauses[0]);
     expect(again.grammar.trailingLimitClauses[0]).toEqual(clauses[0]);
   });
 
   test("the rows, their grammars and their lists are frozen", () => {
-    expect(Object.isFrozen(SQL_GRAMMAR)).toBe(true);
-    for (const id of IDS) {
-      const row = SQL_GRAMMAR[id];
-      expect({ id, frozen: frozenThrough(row) }).toEqual({ id, frozen: true });
-      expect(Object.isFrozen(row.grammar.trailingLimitClauses)).toBe(true);
-    }
+    expect(frozenThrough(LIBREDB_GRAMMAR)).toBe(true);
+    expect(Object.isFrozen(LIBREDB_GRAMMAR.grammar.trailingLimitClauses)).toBe(true);
     // A clause is a RegExp, left unfrozen: its lastIndex is the engine's to write.
-    expect(Object.isFrozen(SQL_GRAMMAR.postgres.grammar.trailingLimitClauses[0])).toBe(false);
-  });
-
-  test("a function name Studio holds none for is refused by name at its slot, a name it holds only at another slot included", () => {
-    const mysql = BUNDLED_SQL_TEXT.mysql;
-    expect(() =>
-      composeSqlGrammar(
-        "mysql",
-        { ...mysql, completion: { ...mysql.completion, formatSegment: "formatSegment" } },
-        SQL_GRAMMAR_FUNCTIONS,
-      ),
-    ).toThrow('mysql names the function "formatSegment", which Studio holds no function for.');
-    const postgres = BUNDLED_SQL_TEXT.postgres;
-    expect(() =>
-      composeSqlGrammar(
-        "postgres",
-        { ...postgres, completion: { formatSegment: "readQuotedQualifier", readQuotedQualifier: null } },
-        SQL_GRAMMAR_FUNCTIONS,
-      ),
-    ).toThrow('postgres names the function "readQuotedQualifier", which Studio holds no function for.');
-  });
-
-  test("Studio's grammar function table holds exactly the functions the committed declarations and the legacy records' granted redactions name, each at its own slot", () => {
-    const named = (read: (id: BundledEngineId) => string | null) =>
-      Object.fromEntries(
-        IDS.flatMap((id) => {
-          const name = read(id);
-          return name === null ? [] : [[id, [name]]];
-        }),
-      );
-    const tableNames = (table: Readonly<Record<string, Readonly<Record<string, unknown>> | undefined>>) =>
-      Object.fromEntries(Object.entries(table).map(([id, slots]) => [id, Object.keys(slots ?? {})]));
-
-    expect(Object.keys(SQL_GRAMMAR_FUNCTIONS)).toEqual([
-      "redactionReaders",
-      "segmentFormatters",
-      "quotedQualifierReaders",
-    ]);
-    expect(tableNames(SQL_GRAMMAR_FUNCTIONS.redactionReaders)).toEqual(
-      named((id) => {
-        const redaction = servedEngineRecord(id).grants.redaction;
-        return redaction.kind === "command" ? redaction.reader : null;
-      }),
-    );
-    expect(tableNames(SQL_GRAMMAR_FUNCTIONS.segmentFormatters)).toEqual(
-      named((id) => BUNDLED_SQL_TEXT[id].completion.formatSegment),
-    );
-    expect(tableNames(SQL_GRAMMAR_FUNCTIONS.quotedQualifierReaders)).toEqual(
-      named((id) => BUNDLED_SQL_TEXT[id].completion.readQuotedQualifier),
-    );
-    // Each name bound to the function its module exports for that engine and slot.
-    expect(SQL_GRAMMAR_FUNCTIONS.redactionReaders.mongodb?.redactionReader).toBe(MONGODB_REDACTION_READER);
-    expect(SQL_GRAMMAR_FUNCTIONS.redactionReaders.redis?.redactionReader).toBe(REDIS_REDACTION_READER);
-    expect(SQL_GRAMMAR_FUNCTIONS.segmentFormatters.postgres?.formatSegment).toBe(POSTGRES_FORMAT_SEGMENT);
-    expect(SQL_GRAMMAR_FUNCTIONS.quotedQualifierReaders.postgres?.readQuotedQualifier).toBe(
-      POSTGRES_READ_QUOTED_QUALIFIER,
-    );
-    expect(SQL_GRAMMAR.postgres.completion.formatSegment).toBe(POSTGRES_FORMAT_SEGMENT);
-    expect(SQL_GRAMMAR.postgres.completion.readQuotedQualifier).toBe(POSTGRES_READ_QUOTED_QUALIFIER);
-    expect(frozenThrough(SQL_GRAMMAR_FUNCTIONS)).toBe(true);
+    const planted = composeSqlGrammar(libredbWith({ trailingLimitClauses: [PLANTED_CLAUSE] }));
+    expect(Object.isFrozen(planted.grammar.trailingLimitClauses)).toBe(true);
+    expect(Object.isFrozen(planted.grammar.trailingLimitClauses[0])).toBe(false);
   });
 });
 
-describe("FORMATTER_LANGUAGES", () => {
+describe("byCodeUnit", () => {
   test("byCodeUnit orders by UTF-16 code unit, not by locale, and holds equal names equal", () => {
     expect(byCodeUnit("Z", "a")).toBe(-1);
     expect(byCodeUnit("a", "Z")).toBe(1);
     expect(byCodeUnit("mysql", "mysql")).toBe(0);
-  });
-
-  test("the formatter languages are the distinct names the rows state, in code-unit order and frozen", () => {
-    const stated = new Set(IDS.map((id) => BUNDLED_SQL_TEXT[id].grammar.formatterLanguage));
-
-    expect(new Set(FORMATTER_LANGUAGES)).toEqual(stated);
-    expect(FORMATTER_LANGUAGES.length).toBe(stated.size);
-    expect(FORMATTER_LANGUAGES.every((name, index) => index === 0 || FORMATTER_LANGUAGES[index - 1] < name)).toBe(true);
-    expect(Object.isFrozen(FORMATTER_LANGUAGES)).toBe(true);
   });
 });

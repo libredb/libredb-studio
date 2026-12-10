@@ -9,13 +9,20 @@
  * nothing under `none`, the statement with every literal replaced by `?` under `redacted`, and under `full` the
  * statement and the error text with the value after PASSWORD or IDENTIFIED BY and the userinfo of every URI masked.
  */
-import { describe, expect, test } from "bun:test";
+import { beforeAll, afterAll, describe, expect, test } from "bun:test";
 import { QUERY_EVENT_COLUMNS } from "@/lib/governance/contract";
 import { buildQueryEvent, queryEventStart } from "@/lib/query-events/build";
 import type { QueryEventInput, QueryEventPolicy, StatementCapture } from "@/lib/query-events/types";
-import type { DatabaseType } from "@/lib/types";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../helpers/committed-package-catalog";
 
 /** Recognisable on sight as test values; no row may carry one. */
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 const BIND_VALUE = "example-only-bind-value-4711";
 const RESULT_VALUE = "example-only-result-cell-0815";
 const CONNECTION_PASSWORD = "example-only-connection-password";
@@ -27,12 +34,15 @@ const PASSWORDS = [
   "example-only-pw-uri",
 ];
 
-/** Statements that write a password, each on the engine that reads it so. */
-const STATEMENTS: readonly { readonly engine: DatabaseType; readonly statement: string }[] = [
+/**
+ * Statements that write a password, each on the engine that reads it so, or on PostgreSQL where that engine moved into
+ * its provider package.
+ */
+const STATEMENTS: readonly { readonly engine: string; readonly statement: string }[] = [
   { engine: "postgres", statement: `CREATE USER audit_probe PASSWORD '${PASSWORDS[0]}'` },
-  { engine: "oracle", statement: `ALTER USER audit_probe IDENTIFIED BY ${PASSWORDS[1]}` },
-  { engine: "mysql", statement: `SET PASSWORD FOR 'ann'@'%' = '${PASSWORDS[2]}'` },
-  { engine: "mssql", statement: `ALTER LOGIN audit_probe WITH PASSWORD = N'${PASSWORDS[3]}'` },
+  { engine: "postgres", statement: `ALTER USER audit_probe IDENTIFIED BY ${PASSWORDS[1]}` },
+  { engine: "postgres", statement: `SET PASSWORD FOR 'ann'@'%' = '${PASSWORDS[2]}'` },
+  { engine: "postgres", statement: `ALTER LOGIN audit_probe WITH PASSWORD = N'${PASSWORDS[3]}'` },
   { engine: "postgres", statement: `SELECT dblink_connect('postgresql://app:${PASSWORDS[4]}@orders.internal/db')` },
   { engine: "postgres", statement: "SELECT id, card FROM payments WHERE customer_id = $1" },
 ];
@@ -43,7 +53,7 @@ const CAPTURES: readonly StatementCapture[] = ["none", "redacted", "full"];
  * What a careless route could hand the builder: the request body's bind parameters, the provider's result and the
  * resolved connection with its credentials, beside the fields the input names.
  */
-function leakyInput(engine: DatabaseType, statement: string): QueryEventInput {
+function leakyInput(engine: string, statement: string): QueryEventInput {
   return {
     source: "editor",
     principal: { subject: "8d0f6a4e-2b1c-4f3a-9e7d-5c6b4a3f2e1d", username: "alice@example.com", role: "user" },

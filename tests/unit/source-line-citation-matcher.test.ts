@@ -42,7 +42,7 @@ describe("citationSyntax", () => {
       "bun.lock",
       "vscode-extension/package-lock.json",
       "public/x.js",
-      "tests/fixtures/etcd/grammar-corpus.ts",
+      "tests/fixtures/acmekv/grammar-corpus.ts",
       "src/x/grammar.g4",
       "src/x/api.proto",
       "package.json",

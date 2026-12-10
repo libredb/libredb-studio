@@ -13,7 +13,8 @@ type Shape =
   | { readonly type: "boolean" | "string" | readonly ["string", "null"] }
   | { readonly enum: readonly (string | null | { readonly [key: string]: string | null })[] }
   | { readonly type: "array"; readonly items: Shape }
-  | { readonly type: readonly ["object", "null"]; readonly properties: { readonly [key: string]: Shape } };
+  | { readonly type: readonly ["object", "null"]; readonly properties: { readonly [key: string]: Shape } }
+  | { readonly type: "object"; readonly properties: { readonly [key: string]: Shape } };
 
 type TypeName = { boolean: boolean; string: string; null: null };
 
@@ -22,13 +23,15 @@ type Described<S> = S extends { readonly enum: readonly (infer V)[] }
   ? V
   : S extends { readonly type: "array"; readonly items: infer I }
     ? readonly Described<I>[]
-    : S extends { readonly properties: infer P }
-      ? { readonly [K in keyof P]: Described<P[K]> } | null
-      : S extends { readonly type: infer T extends keyof TypeName | readonly (keyof TypeName)[] }
-        ? T extends readonly (infer N extends keyof TypeName)[]
-          ? TypeName[N]
-          : TypeName[T & keyof TypeName]
-        : never;
+    : S extends { readonly type: "object"; readonly properties: infer P }
+      ? { readonly [K in keyof P]: Described<P[K]> }
+      : S extends { readonly properties: infer P }
+        ? { readonly [K in keyof P]: Described<P[K]> } | null
+        : S extends { readonly type: infer T extends keyof TypeName | readonly (keyof TypeName)[] }
+          ? T extends readonly (infer N extends keyof TypeName)[]
+            ? TypeName[N]
+            : TypeName[T & keyof TypeName]
+          : never;
 
 /** Whether two types are the same type, checked by the compiler. */
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -49,7 +52,7 @@ const GRANT_SHAPES = {
   metadataReadChangesState: { type: "boolean" },
   agentCredentialRequired: { type: "boolean" },
   opensLocalFile: { type: "boolean" },
-  hostPathFields: { type: "array", items: { enum: ["clientCertificatePath", "clientPrivateKeyPath"] } },
+  hostPathFields: { type: "array", items: TEXT },
   serverLevelWithoutDatabase: { type: "boolean" },
   sshTunnel: { type: ["string", "null"] },
   agentCredential: {
@@ -80,6 +83,11 @@ const GRANT_SHAPES = {
   decidesAlone: { type: "boolean" },
   grammarSha256: { type: ["string", "null"] },
   languageSha256: { type: ["string", "null"] },
+  connectionFieldClasses: {
+    type: "array",
+    items: { type: "object", properties: { field: TEXT, class: { enum: ["public", "identity"] } } },
+  },
+  metadataEndpoint: { type: "boolean" },
 } as const satisfies { readonly [M in keyof RegisterGrants]: Shape };
 
 /** Every grant member whose described type is not its `RegisterGrants` type, never when there is none. */

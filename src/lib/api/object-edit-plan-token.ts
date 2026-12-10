@@ -9,9 +9,9 @@
  * inline caller-supplied connection carrying superuser credentials and with a managed seed
  * connection whose roles admit `*`. What it buys is a LIE IN THE AUDIT: the apply route records
  * the object path, the kind and the strategy and may never record the statement, so a forged plan
- * would write a true-looking row about an object that was never touched. And on Redis the premise
- * does not hold at all: that measurement covers SQL engines, so for the one non-SQL engine in the
- * day-one set this may be a genuinely new capability and the token is a real boundary.
+ * would write a true-looking row about an object that was never touched. And on the key-value engine of the
+ * day-one set the premise does not hold at all: that measurement covers SQL engines, so for the one non-SQL engine
+ * in that set this may be a genuinely new capability and the token is a real boundary.
  */
 import { SignJWT, jwtVerify } from "jose";
 import { getJwtSecret } from "@/lib/config/auth-env";
@@ -125,19 +125,68 @@ export async function digestPlan(plan: ObjectEditPlan): Promise<string> {
 }
 
 // The SERVER fingerprint is `src/lib/db/connection-fingerprint.ts`'s and is NOT redefined here:
-// the PROVIDER writes it onto the plan from the connection it was built with, and this module and
-// the route only VERIFY it. Two definitions of one digest is two chances for them to disagree.
+// Studio writes it onto a provider package's plan from the connection the plan request resolved; this module and
+// the routes only VERIFY it. Two definitions of one digest is two chances for them to disagree.
 
-export type PlanTokenVerdict = { readonly valid: true } | { readonly valid: false; readonly reason: string };
+/**
+ * The Studio session a plan is built and applied in, as the seal names it: its username, and the identity provider's
+ * subject where the session has one, so a plan built in one Studio session applies only in that session.
+ */
+export interface PlanSealSession {
+  readonly username: string;
+  readonly idpSubject?: string;
+}
 
-export async function mintPlanToken(plan: ObjectEditPlan, clock: () => number = Date.now): Promise<string> {
+/**
+ * What a token seals beside the plan: the session that built it, and, for a provider package's plan, `preimage`, the
+ * digest of the text the plan read (`digestPreimage`), which the apply compares the object's current text with before
+ * it sends anything (`POST` in src/app/api/db/objects/edit-apply/route.ts).
+ */
+export interface PlanSeal {
+  readonly session: PlanSealSession;
+  readonly preimage?: string;
+}
+
+/**
+ * What an apply holds a token to: the fingerprint of the server its request resolved, the session it runs in, and
+ * whether the token must seal the text its plan read (`sealed`, a provider package's plan) or must seal none
+ * (`none`).
+ */
+export interface PlanSealExpectation {
+  readonly fingerprint: string;
+  readonly session: PlanSealSession;
+  readonly preimage: "sealed" | "none";
+}
+
+/** A token that verifies, with the preimage digest it seals where it seals one; or why it does not verify. */
+export type PlanTokenVerdict =
+  | { readonly valid: true; readonly preimage?: string }
+  | { readonly valid: false; readonly reason: string };
+
+/**
+ * The digest a token seals for the text a plan read: SHA-256 over the text's UTF-16 code units, hex, the same digest the
+ * apply takes of the text the object holds when it applies, so the two compare byte for byte.
+ */
+export async function digestPreimage(text: string): Promise<string> {
+  return sha256Hex(text);
+}
+
+export async function mintPlanToken(
+  plan: ObjectEditPlan,
+  seal: PlanSeal,
+  clock: () => number = Date.now,
+): Promise<string> {
   const issuedAt = Math.floor(clock() / 1000);
   // The DIGEST rather than the plan's bytes, so the token stays a few hundred bytes whatever the
-  // plan weighs, and a maximal plan does not become a maximal header.
+  // plan weighs, and a maximal plan does not become a maximal header. The session's subject and the
+  // preimage are claims only where they have a value, so a verify reads an absent claim as absent.
   return new SignJWT({
     digest: await digestPlan(plan),
     fingerprint: plan.connectionFingerprint,
     planVersion: plan.planVersion,
+    user: seal.session.username,
+    ...(seal.session.idpSubject === undefined ? {} : { subject: seal.session.idpSubject }),
+    ...(seal.preimage === undefined ? {} : { preimage: seal.preimage }),
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt(issuedAt)
@@ -146,15 +195,18 @@ export async function mintPlanToken(plan: ObjectEditPlan, clock: () => number = 
 }
 
 /**
- * The five conditions, IN THIS ORDER, each with its own sentence, because a client's next action
- * differs per condition and a shared sentence would force string matching in the browser.
+ * The seven conditions, IN THIS ORDER, each with its own sentence, because a client's next action
+ * differs per condition and a shared sentence would force string matching in the browser: the
+ * token itself and its expiry, the plan's digest, the server, the version, the Studio session that
+ * built it, and the read of the object it seals or does not seal, as `expected` says.
  */
 export async function verifyPlanToken(
   token: string,
   plan: ObjectEditPlan,
-  fingerprint: string,
+  expected: PlanSealExpectation,
   clock: () => number = Date.now,
 ): Promise<PlanTokenVerdict> {
+  const { fingerprint, session } = expected;
   let claims: Record<string, unknown>;
   try {
     const { payload } = await jwtVerify(token, await planSigningKey(), { currentDate: new Date(clock()) });
@@ -177,7 +229,22 @@ export async function verifyPlanToken(
   if (claims.planVersion !== 1 || plan.planVersion !== 1) {
     return { valid: false, reason: "this preview was issued by a different version of this server" };
   }
-  return { valid: true };
+  if (claims.user !== session.username || claims.subject !== session.idpSubject) {
+    return { valid: false, reason: "this preview was built in another Studio session" };
+  }
+  const { preimage } = claims;
+  if (expected.preimage === "none") {
+    return preimage === undefined
+      ? { valid: true }
+      : { valid: false, reason: "this preview was issued for an apply of another kind" };
+  }
+  if (typeof preimage !== "string") {
+    return {
+      valid: false,
+      reason: "this preview was issued without the text it read, so the object cannot be compared",
+    };
+  }
+  return { valid: true, preimage };
 }
 
 /**

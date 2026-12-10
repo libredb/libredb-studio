@@ -1,8 +1,7 @@
 /**
  * The engine function modules as the registry imports them, read from the TypeScript AST of
  * `src/lib/db/sql-grammar/index.ts` rather than from a list typed here, so the seam and isolation tests cover every
- * module the registry reaches and a new one the day it lands. `compose.test.ts` holds each binding to the slot Studio's
- * grammar function table binds it at.
+ * module the registry reaches and a new one the day it lands.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -21,7 +20,7 @@ export interface ModuleImport {
 
 export interface EngineModule {
   readonly id: string;
-  /** The bindings the registry imports from the module, each a function its grammar function table binds. */
+  /** The bindings the registry imports from the module, each a grammar function of the module's engine. */
   readonly exportNames: readonly string[];
   readonly specifier: string;
   readonly path: string;
@@ -86,14 +85,13 @@ export function resolveSpecifier(specifier: string, fromPath: string): string | 
 }
 
 /**
- * The suffixes of the bindings the registry imports from a function module, one per slot kind of its function table.
+ * The suffixes of the bindings the registry imports from a function module, one per grammar function slot kind.
  */
 const FUNCTION_SUFFIXES = ["_REDACTION_READER", "_FORMAT_SEGMENT", "_READ_QUOTED_QUALIFIER"] as const;
 
 /**
  * Every function module the registry imports from a provider directory, one per engine, with the bindings it imports
- * from it: the modules that hold the functions Studio's grammar function table binds to the names a declaration or a
- * legacy register row's granted redaction gives.
+ * from it: the modules that hold an engine's grammar functions.
  */
 export function engineModules(): EngineModule[] {
   const modules: EngineModule[] = [];

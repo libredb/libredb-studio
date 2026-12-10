@@ -18,9 +18,23 @@ function repoRelative(file: string): string {
   return relative(REPO_ROOT, file).split(sep).join("/");
 }
 
+/**
+ * The declaration TypeScript reads for a JavaScript specifier whose file the source tree does not hold: `x.cjs` is
+ * answered by `x.d.cts`, as TypeScript's own resolution answers it. A package whose build places a file beside its
+ * bundle declares it so (packages/provider-db2/src/db2-node/index.d.cts and packages/provider-duckdb/src/duckdb/api.d.cts,
+ * for the drivers their builds copy); the walk enters the declaration and reads no import from it, since it holds none.
+ */
+const DECLARATION_OF: readonly (readonly [string, string])[] = [
+  [".cjs", ".d.cts"],
+  [".mjs", ".d.mts"],
+];
+
 function moduleFileOf(specifier: string, from: string): string | undefined {
   const base = specifier.startsWith("@/") ? join(SRC_DIR, specifier.slice(2)) : join(dirname(from), specifier);
-  return [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")].find(
+  const declared = DECLARATION_OF.filter(([extension]) => base.endsWith(extension)).map(
+    ([extension, declaration]) => `${base.slice(0, -extension.length)}${declaration}`,
+  );
+  return [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx"), ...declared].find(
     (candidate) => existsSync(candidate) && statSync(candidate).isFile(),
   );
 }
@@ -51,6 +65,17 @@ export function valueImportsOf(module: string): string[] {
     imported.add(repoRelative(resolved));
   }
   return [...imported].sort();
+}
+
+/**
+ * The bare specifiers (a package or a `node:` builtin) that `module` (a repository-relative `.ts` or `.tsx` path)
+ * imports by value directly, by the rules `valueImportClosure` states, sorted and each once.
+ */
+export function bareValueImportsOf(module: string): string[] {
+  const specifiers = valueSpecifiersOf(join(REPO_ROOT, module));
+  return [
+    ...new Set(specifiers.filter((specifier) => !specifier.startsWith("@/") && !specifier.startsWith("."))),
+  ].sort();
 }
 
 /**

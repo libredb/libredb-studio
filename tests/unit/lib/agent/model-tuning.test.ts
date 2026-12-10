@@ -794,8 +794,8 @@ describe("a document an operator supplies", () => {
 
 describe("the settings table documents every key the schema accepts", () => {
   /*
-    `docs/AGENT.md` calls the settings table in `docs/llms/model-tuning.md` "the document's own
-    contract — every setting, its bounds", and nothing checked that sentence. Two keys had reached
+    `docs/AGENT.md` sends an operator to the settings table in `docs/llms/model-tuning.md` for the
+    format of the tuning file, and nothing checked that the table names every setting. Two keys had reached
     the schema without reaching the table — `verdictHoldLimit`, added with this branch's per-model
     reminder bound, and `suppressAgentReasoning` before it — so an operator had no way to learn
     either exists, and a misspelling of either lands silently in `ignoredKeys` rather than being

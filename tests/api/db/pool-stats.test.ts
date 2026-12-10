@@ -8,8 +8,23 @@ import { logger } from "@/lib/logger";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { PoolStatsRecord } from "@/lib/provider-host/core/monitoring";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
-import { editorEntryOf } from "../../helpers/editor-session-entry";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import type { DatabaseProvider } from "@/lib/db/types";
+import { MockProviderSlot, packageEntryOf } from "../../helpers/mock-provider-session";
+import { servingCommittedPackageOver } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its committed provider package (#3177), its
+// implementation the provider double's (`MockProviderSlot` in tests/helpers/mock-provider-session.ts): the record and
+// grants are the package's own, and each session the double the route's open is handed. The cases ran a legacy double
+// through the legacy bridge before LibreDB, the last legacy engine, moved into its provider package (#3182); the bridge
+// goes with the legacy machinery in M18a (backlog PP398).
+const slot = new MockProviderSlot(createMockProvider());
+const fileCatalogValue = await servingCommittedPackageOver("provider-postgres", slot.impl as never);
+/** The factory cache's entry of a session over `provider`, opened for `connection` as the record `engine`. */
+const sessionEntry = (connection: unknown, engine: unknown, provider: unknown) =>
+  packageEntryOf(slot, provider as DatabaseProvider, connection as never, engine as never);
+beforeAll(() => installServerCatalog(fileCatalogValue));
+afterAll(forgetServerCatalog);
 
 // ─── Mock provider ──────────────────────────────────────────────────────────
 const mockProvider = createMockProvider();
@@ -60,25 +75,27 @@ mock.module("@/lib/seed/resolve-connection", () => {
 });
 
 // ─── Mock @/lib/db/factory BEFORE importing the route ───────────────────────
-/** The metadata session's opener (docs/providers/CONTRACT.md, clause C-66), which this route never reads. */
+/** The metadata session's opener, which this route never reads. */
 const mockGetOrCreateMetadataProvider = mock(async () => {
   throw new Error("getOrCreateMetadataProvider is not read by this route");
 });
+const realFactory = { ...(await import("@/lib/db/factory")) };
 mock.module("@/lib/db/factory", () => ({
+  // tests/helpers/mock-provider-session.ts opens each session through the factory's one open function.
+  openEngineOnce: realFactory.openEngineOnce,
   getOrCreateProvider: mockGetOrCreateProvider,
   createDatabaseProvider: mock(async () => mockProvider),
   // The barrel `@/lib/db` re-exports it from this module, and the route loads the barrel; never called here.
-  readProviderDeclarations: mock(async () => {
-    throw new Error("readProviderDeclarations is not read by this route");
-  }),
   // src/lib/api/editor-provider.ts imports it, and the route loads that module.
   findCachedEditorEntry: mock(() => null),
   // The barrel `@/lib/db` re-exports it from this module too; this route reads no object tree and no panel.
   getOrCreateMetadataProvider: mockGetOrCreateMetadataProvider,
   // The route opens the editor's session through it: the entry a legacy record's open answers for the provider the
   // editor's stand-in answers with the same arguments.
-  getOrCreateEditorSession: async (connection: unknown, _engine: unknown, execution: unknown, wait?: unknown) =>
-    editorEntryOf(
+  getOrCreateEditorSession: async (connection: unknown, engine: unknown, execution: unknown, wait?: unknown) =>
+    sessionEntry(
+      connection,
+      engine,
       await (mockGetOrCreateProvider as (...args: unknown[]) => Promise<typeof mockProvider>)(
         connection,
         {},
@@ -247,7 +264,9 @@ describe("POST /api/db/pool-stats", () => {
     expect(data.error).toContain("required");
   });
 
-  test("returns 500 on error", async () => {
+  // PostgreSQL is served by its provider package (#3177): a failure its open raises is the package's, answered as a
+  // connection that was never sent anything, where a legacy provider's raw error was Studio's 500.
+  test("answers a failed open 503, a connection that sent nothing", async () => {
     mockGetOrCreateProvider.mockRejectedValueOnce(new Error("Provider creation failed"));
 
     const req = createMockRequest("/api/db/pool-stats", {
@@ -258,8 +277,8 @@ describe("POST /api/db/pool-stats", () => {
     const res = await POST(req as never);
     const data = await parseResponseJSON<{ error: string }>(res);
 
-    expect(res.status).toBe(500);
-    expect(data.error).toBe("Provider creation failed");
+    expect(res.status).toBe(503);
+    expect(data).toMatchObject({ error: "Provider creation failed", code: "CONNECTION_ERROR", outcome: "not-sent" });
   });
 });
 
@@ -469,13 +488,17 @@ describe("the pool-stats route on the host core", () => {
     expect(mockGetOrCreateMetadataProvider).not.toHaveBeenCalled();
   });
 
-  test("whether pool statistics are offered is read from the bridged session", async () => {
+  // The session's open states whether it offers pool statistics: the double's inherited member is offered, and a double
+  // that states none withdraws the call. The bridged session's own reading of a member that is not a function, the
+  // legacy bridge's mechanics, left with LibreDB's move into its provider package (#3182) and goes with the bridge in
+  // M18a (backlog PP398).
+  test("whether pool statistics are offered is read from the session's open", async () => {
     const getPoolStats = mock(() => ({ total: 1, idle: 1, active: 0, waiting: 0 }));
     const inherited = Object.setPrototypeOf({ ...createMockProvider() }, { getPoolStats });
-    const notAFunction = { ...createMockProvider(), getPoolStats: crypto.randomUUID() };
+    const statesNone = createMockProvider();
 
     const offered = await poolStatsWith(inherited);
-    const withdrawn = await poolStatsWith(notAFunction);
+    const withdrawn = await poolStatsWith(statesNone);
 
     expect(offered.status).toBe(200);
     expect(await parseResponseJSON(offered)).toEqual({ total: 1, idle: 1, active: 0, waiting: 0 });

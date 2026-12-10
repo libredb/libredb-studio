@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { type ClientCatalog, engineRefusal, engineRefusalError } from "@/lib/catalog/client-catalog";
 import type { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
-import type { DatabaseType, SavedQuery } from "@/lib/types";
+import type { SavedQuery } from "@/lib/types";
 
 // This schema loads in the browser. Even Zod's caught eval-capability probe
 // violates the app's CSP, so disable JIT before constructing the object schema.
@@ -58,9 +58,9 @@ export function parseSavedQueries(catalog: ClientCatalog, text: string): SavedQu
   for (const entry of entries) {
     const refusal = engineRefusal(catalog, entry.connectionType);
     if (refusal === null) {
-      // `engineRefusal` answers null only for an id the catalog serves, a package's included; the type stays the
-      // published `DatabaseType`, as `DatabaseConnection.type` does.
-      queries.push({ ...entry, connectionType: entry.connectionType as DatabaseType });
+      // `engineRefusal` answers null only for an id the catalog serves, a package's included, so the value is that
+      // id's text.
+      queries.push({ ...entry, connectionType: entry.connectionType as string });
     } else {
       refused.push({ name: entry.name, error: engineRefusalError(refusal) });
     }

@@ -5,12 +5,11 @@
  * (`src/components/login/hero-proof.tsx`), which prints its count from the page's server props, the agent posture
  * popover (`src/lib/agent/posture.ts`), which reads it from the engine catalog's entries
  * (`agentExecutionEngineNames`), and the MCP `run_read_query` description
- * (`src/lib/mcp/tools/statement-arms.ts`), which reads each engine record's `agentExecution` grant and which
- * `docs/MCP.md` repeats under `tests/unit/mcp-documentation.test.ts`. The first two had each
- * written `join(" and ")`, which was indistinguishable from correct while the array held two
- * engines and became "PostgreSQL and SQLite and DuckDB" on the login page the moment it held three.
+ * (`src/lib/mcp/tools/statement-arms.ts`), which reads each engine record's `agentExecution` grant. The first two
+ * had each written `join(" and ")`, which was indistinguishable from correct while the array held two
+ * engines and became "A and B and C" on the login page the moment it held three.
  * Shared rather than fixed twice, so the FOURTH engine could not reopen it, and the
- * fifth did not (MySQL, #1612).
+ * fifth did not (#1612).
  *
  * Hand-rolled rather than `Intl.ListFormat`, deliberately: the formatter's output depends
  * on the ICU locale data the runtime was built with (`en-US` inserts an Oxford comma,

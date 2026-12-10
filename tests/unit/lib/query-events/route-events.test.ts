@@ -90,8 +90,8 @@ describe("recordExecutedUnit", () => {
     const started = queryEventStart();
     const fail = (error: unknown) =>
       recordExecutedUnit(request, { connection, statement: "SELECT x", started, ended: { error } });
-    fail(mapDatabaseError(Object.assign(new Error("column x does not exist"), { code: "42703" }), "postgres"));
-    fail(mapDatabaseError(new Error("column x does not exist"), "postgres"));
+    fail(mapDatabaseError(Object.assign(new Error("column x does not exist"), { code: "42703" }), "libredb"));
+    fail(new QueryError("column x does not exist", "libredb"));
     fail(Object.assign(new Error("refused"), { code: "SOME_CODE" }));
     fail("a thrown string");
     expect(recorded.map(({ status, errorCode, errorMessage }) => [status, errorCode, errorMessage])).toEqual([

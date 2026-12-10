@@ -7,10 +7,7 @@
  */
 import { join } from "node:path";
 import { servingStatementArms } from "@/lib/mcp/tools/statement-arms";
-import type { DatabaseType } from "@/lib/types";
-import { TEST_TOKEN } from "./kubernetes-connection";
 import type { SeedEntry } from "./mcp-fixtures";
-import { RABBITMQ_TEST_PASSWORD } from "./rabbitmq-connection";
 
 const HOST = "127.0.0.1";
 const STAND_IN = ["not", "a", "real", "secret"].join("-");
@@ -19,7 +16,7 @@ const READ_KEY = ["AKID", "READ", "STANDIN"].join("");
 
 type SeedFields = Omit<SeedEntry, "id" | "type">;
 
-function servedSeedFields(dir: string): Partial<Record<DatabaseType, SeedFields>> {
+function servedSeedFields(dir: string): Partial<Record<string, SeedFields>> {
   return {
     postgres: { host: HOST, port: 5432, database: "shop" },
     sqlite: { database: join(dir, "served.db") },
@@ -35,7 +32,7 @@ function servedSeedFields(dir: string): Partial<Record<DatabaseType, SeedFields>
     db2: { host: HOST, port: 50000, database: "SAMPLE" },
     cassandra: { host: HOST, port: 9042, database: "shop" },
     couchbase: { host: HOST, port: 8091, database: "travel" },
-    kubernetes: { host: "api.example", port: 6443, database: "shop", password: TEST_TOKEN },
+    kubernetes: { host: "api.example", port: 6443, database: "shop", password: STAND_IN },
     mongodb: { host: HOST, port: 27017, database: "app" },
     libredb: { database: join(dir, "served.libredb") },
     weaviate: { host: HOST, port: 8080 },
@@ -44,7 +41,7 @@ function servedSeedFields(dir: string): Partial<Record<DatabaseType, SeedFields>
     milvus: { host: HOST, port: 19530 },
     redis: { host: HOST, port: 6379, user: "reader", password: STAND_IN },
     etcd: { host: "etcd.test", port: 2379, user: "reader", password: STAND_IN },
-    rabbitmq: { host: HOST, port: 15672, user: "studio-reader", password: RABBITMQ_TEST_PASSWORD },
+    rabbitmq: { host: HOST, port: 15672, user: "studio-reader", password: STAND_IN },
     kafka: { host: "broker.example", port: 9092 },
     s3: { host: HOST, port: 9000, user: OWN_KEY, password: STAND_IN, agentUser: READ_KEY, agentPassword: STAND_IN },
     snmp: { host: HOST, port: 161, password: STAND_IN },

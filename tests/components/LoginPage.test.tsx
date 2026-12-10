@@ -11,12 +11,14 @@ import {
 } from "../helpers/mock-navigation";
 import { mockToastSuccess, mockToastError } from "../helpers/mock-sonner";
 import { mock } from "bun:test";
-import { getDBConfig } from "@/lib/db-ui-config";
 import { LIVE_CHANNELS, LIVE_PLATFORMS } from "@/lib/distribution/channels.generated";
 import { DEPLOY_GROUP_LABELS, DEPLOY_GROUP_ORDER } from "@/lib/distribution/deploy-groups";
-import { ENGINE_URI_SCHEMES, parseConnectionString } from "@/lib/connection-string-parser";
+import { parsePaste } from "@/lib/connection-string-parser";
+import { servedPasteRows } from "@/lib/db/connection-string";
+import { forgetServerCatalog, installServerCatalog, servedEngines } from "@/lib/db/server-catalog";
+import { publishedServerCatalog } from "../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../helpers/served-subjects";
 import { signatureUris } from "@/components/login/connection-signature";
-import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 
 // sonner and next/navigation are mocked via preload
 // lucide-react resolves fine natively — no mock needed
@@ -35,10 +37,7 @@ const { default: LoginForm } = await import("@/app/login/login-form");
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cleanup, render, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { legacyRegisterEngines } from "../helpers/legacy-register";
-
-/** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
-const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
+import { withCatalog } from "../helpers/package-catalog";
 
 function renderLogin() {
   const user = userEvent.setup();
@@ -126,6 +125,50 @@ describe("LoginPage", () => {
     });
     expect(mockRouterRefresh).toHaveBeenCalled();
     expect(mockToastSuccess).toHaveBeenCalledWith("Welcome back, admin!");
+  });
+
+  // A browser keeps a Secure cookie only on a secure context (HTTPS, or a loopback host over HTTP), so the
+  // session is checked only on a page that is not one.
+  test.each([
+    { isSecureContext: false, status: 401, checksSession: true, signsIn: false },
+    { isSecureContext: false, status: 200, checksSession: true, signsIn: true },
+    { isSecureContext: false, status: 503, checksSession: true, signsIn: false },
+    { isSecureContext: true, status: 401, checksSession: false, signsIn: true },
+  ])("handles password sign-in with isSecureContext $isSecureContext and session status $status", async (scenario) => {
+    const previous = Object.getOwnPropertyDescriptor(window, "isSecureContext");
+    Object.defineProperty(window, "isSecureContext", { configurable: true, value: scenario.isSecureContext });
+    const mockFetch = mock<(path: string, options?: RequestInit) => Promise<Response>>(async (path) =>
+      path === "/api/auth/me"
+        ? Response.json({ authenticated: scenario.status === 200 }, { status: scenario.status })
+        : Response.json({ success: true, role: "admin" }),
+    );
+    globalThis.fetch = mockFetch as never;
+
+    try {
+      const { form, emailInput, passwordInput } = renderLogin();
+      fireEvent.change(emailInput, { target: { value: "admin@example.test" } });
+      fireEvent.change(passwordInput, { target: { value: "test-password" } });
+      fireEvent.submit(form);
+
+      if (scenario.signsIn) {
+        await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith("/admin"));
+        expect(mockToastSuccess).toHaveBeenCalledWith("Welcome back, admin!");
+      } else {
+        const message =
+          scenario.status === 401 ? /Use HTTPS.*AUTH_COOKIE_SECURE=false/ : /Could not verify your session/;
+        await waitFor(() => expect(mockToastError).toHaveBeenCalledWith(expect.stringMatching(message)));
+        expect(mockRouterPush).not.toHaveBeenCalled();
+        expect(mockToastSuccess).not.toHaveBeenCalled();
+      }
+      if (scenario.checksSession) {
+        expect(mockFetch).toHaveBeenCalledWith("/api/auth/me", { cache: "no-store" });
+      } else {
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      if (previous) Object.defineProperty(window, "isSecureContext", previous);
+      else delete (window as { isSecureContext?: boolean }).isSecureContext;
+    }
   });
 
   test("redirects user to / on success", async () => {
@@ -338,6 +381,16 @@ describe("LoginPage route (app/login/page)", () => {
   });
 });
 
+/** Runs `body` with the published catalog installed as the server's, as a distribution boots it, then forgets it. */
+function withPublishedCatalog(body: () => void): void {
+  installServerCatalog(publishedServerCatalog());
+  try {
+    body();
+  } finally {
+    forgetServerCatalog();
+  }
+}
+
 describe("LoginPage showcase (issue #425)", () => {
   afterEach(() => {
     cleanup();
@@ -350,7 +403,7 @@ describe("LoginPage showcase (issue #425)", () => {
   test("renders every served engine label on both surfaces", () => {
     // Driven by the served records through the showcase the server composes, never by a literal
     // list: the defect this issue closes was two hand-written five-item arrays that stopped
-    // tracking DatabaseType. Each label must appear twice - once in the desktop hero, once in the
+    // tracking the engine list. Each label must appear twice - once in the desktop hero, once in the
     // mobile block - so neither surface can quietly drop an engine.
     const { getAllByText } = renderShowcase();
     for (const db of loginCatalogFacts().showcase) {
@@ -370,55 +423,65 @@ describe("LoginPage showcase (issue #425)", () => {
     }
   });
 
-  test("marks the embedded provider in the pill list instead of dropping it", () => {
+  test("marks the embedded provider in the pill list instead of dropping it", async () => {
     // The hero's engine count is one short of its pill list, and this marker is what
     // reconciles the two for a reader. Hiding the pill was the alternative and it is worse:
     // libredb is a provider the connection picker offers, so a login page that never names
-    // it contradicts the app - the reasoning issue #425 records.
-    const { getByTestId } = renderShowcase();
-    const embedded = loginCatalogFacts().showcase.filter((db) => db.embedded);
-    expect(embedded.length).toBe(1);
-    for (const testId of ["database-showcase-desktop", "database-showcase-mobile"]) {
-      const marked = [...getByTestId(testId).querySelectorAll("li")].filter((item) =>
-        /embedded/i.test(item.textContent ?? ""),
-      );
-      expect(marked.length).toBe(embedded.length);
-      expect(marked[0]?.textContent).toContain(embedded[0].label);
-    }
+    // it contradicts the app - the reasoning issue #425 records. The published catalog serves
+    // it from its provider package, as a default deployment does, since its move (#3182).
+    await withCatalog(publishedServerCatalog(), () => {
+      const { getByTestId } = renderShowcase();
+      const embedded = loginCatalogFacts().showcase.filter((db) => db.embedded);
+      expect(embedded.length).toBe(1);
+      for (const testId of ["database-showcase-desktop", "database-showcase-mobile"]) {
+        const marked = [...getByTestId(testId).querySelectorAll("li")].filter((item) =>
+          /embedded/i.test(item.textContent ?? ""),
+        );
+        expect(marked.length).toBe(embedded.length);
+        expect(marked[0]?.textContent).toContain(embedded[0].label);
+      }
+    });
   });
 
   test("names every verified relative on both surfaces, with the registry's own count", () => {
     // The gap this closes: the page claimed its engine count while the product also connects
-    // to every wire-compatible relative in WIRE_COMPATIBLE_ENGINES, and those relatives were
-    // published in README.md and the docs compatibility table but nowhere a visitor to the
-    // login page could see them.
-    const { getByTestId } = renderShowcase();
-    expect(WIRE_COMPATIBLE_ENGINES.length).toBeGreaterThan(0);
-    for (const testId of ["wire-compatible-desktop", "wire-compatible-mobile"]) {
-      const text = getByTestId(testId).textContent ?? "";
-      expect(text).toContain(`${WIRE_COMPATIBLE_ENGINES.length}`);
-      for (const engine of WIRE_COMPATIBLE_ENGINES) {
-        expect(text).toContain(engine.name);
+    // to every wire-compatible relative, and those relatives were published in README.md and
+    // the docs compatibility table but nowhere a visitor to the login page could see them.
+    // The relatives are each served package's declared ones, so the page is rendered over the
+    // published catalog, as a distribution serves it.
+    withPublishedCatalog(() => {
+      const names = loginCatalogFacts().wireCompatibleNames;
+      const { getByTestId } = renderShowcase();
+      expect(names.length).toBeGreaterThan(0);
+      for (const testId of ["wire-compatible-desktop", "wire-compatible-mobile"]) {
+        const text = getByTestId(testId).textContent ?? "";
+        expect(text).toContain(`${names.length}`);
+        for (const name of names) {
+          expect(text).toContain(name);
+        }
       }
-    }
+    });
   });
 
   test("names no relative the registry does not carry", () => {
     // The same guard the engine pills have. A name typed into the JSX would be a claim no
     // gate-4 probe stands behind, which is the overclaim issue #424 exists to forbid.
-    const { getByTestId } = renderShowcase();
-    const known = new Set(WIRE_COMPATIBLE_ENGINES.map((engine) => engine.name));
-    for (const testId of ["wire-compatible-desktop", "wire-compatible-mobile"]) {
-      const named = getByTestId(testId).querySelectorAll("[data-relative-name]");
-      expect(named.length).toBe(WIRE_COMPATIBLE_ENGINES.length);
-      for (const node of named) {
-        expect(known.has(node.textContent?.trim() ?? "")).toBe(true);
+    withPublishedCatalog(() => {
+      const names = loginCatalogFacts().wireCompatibleNames;
+      const { getByTestId } = renderShowcase();
+      const known = new Set(names);
+      for (const testId of ["wire-compatible-desktop", "wire-compatible-mobile"]) {
+        const named = getByTestId(testId).querySelectorAll("[data-relative-name]");
+        expect(named.length).toBe(names.length);
+        for (const node of named) {
+          expect(known.has(node.textContent?.trim() ?? "")).toBe(true);
+        }
       }
-    }
+    });
   });
 
   test("claims no parity for a relative: no tier word reaches the login page", () => {
-    // WireCompatibilityHint carries the per-engine tier because the connection dialog has
+    // WireCompatibilityHint carries each relative's notes because the connection dialog has
     // room to qualify it. This line does not, so it may not imply the relatives behave like
     // their driver's own engine: it says what was measured and nothing more.
     const { getByTestId } = renderShowcase();
@@ -452,15 +515,23 @@ describe("LoginPage showcase (issue #425)", () => {
   test("cycles only schemes parseConnectionString actually accepts", () => {
     // The signature is the evidence behind the engine count, so it may only show URIs the
     // product honours. SQLite is a file, LibreDB is embedded and Druid is plain HTTP -
-    // inventing a scheme for any of them would put a false claim on the front door.
-    const { getByTestId } = renderShowcase();
-    const scheme = (getByTestId("connection-signature").textContent ?? "").split("://")[0];
-    expect(Object.values(ENGINE_URI_SCHEMES)).toContain(scheme);
-    const uris = signatureUris(loginCatalogFacts().showcase);
-    expect(uris.length).toBe(Object.keys(ENGINE_URI_SCHEMES).length);
-    for (const uri of uris) {
-      expect<string | undefined>(parseConnectionString(`${uri.scheme}${uri.rest}`)?.type).toBe(uri.type);
-    }
+    // inventing a scheme for any of them would put a false claim on the front door. The schemes
+    // are the served packages' since PostgreSQL's move, so the page is rendered over the published
+    // catalog and each URI read by the dialog's paste rows over it.
+    withPublishedCatalog(() => {
+      const { getByTestId } = renderShowcase();
+      const uris = signatureUris(loginCatalogFacts().showcase);
+      expect(uris.length).toBeGreaterThan(0);
+      const scheme = (getByTestId("connection-signature").textContent ?? "").split("://")[0];
+      expect(uris.map((uri) => uri.scheme)).toContain(`${scheme}://`);
+      const rows = servedPasteRows(servedEngines().values());
+      // An engine whose package reads its paste on Studio's server is chosen by its declared claims before the server
+      // is asked, so the server's answer here only stands in for a reading of the fields.
+      const readOnServer = () => ({ outcome: "read" as const, fields: {}, notices: [], cautions: [] });
+      for (const uri of uris) {
+        expect<string | undefined>(parsePaste(`${uri.scheme}${uri.rest}`, rows, readOnServer)?.type).toBe(uri.type);
+      }
+    });
   });
 
   test("shows no pending or deprecated channel anywhere on the page", () => {
@@ -484,12 +555,19 @@ describe("LoginPage showcase (issue #425)", () => {
   });
 
   test("derives the engine and channel counts instead of typing them", () => {
-    const { container } = renderShowcase();
-    expect(container.textContent).toContain(`${EXTERNAL_DATABASE_TYPES.length} database engines`);
-    expect(container.textContent).toContain(`${LIVE_CHANNELS.length} install channels`);
+    // The engines are the published catalog's external records, counted from the records themselves.
+    withPublishedCatalog(() => {
+      const external = nonEmptySubjects(
+        "the published catalog's external engines",
+        [...servedEngines().values()].filter(({ client }) => client.location === "external"),
+      );
+      const { container } = renderShowcase();
+      expect(container.textContent).toContain(`${external.length} database engines`);
+      expect(container.textContent).toContain(`${LIVE_CHANNELS.length} install channels`);
+    });
   });
 
-  test("counts external engines in the claim, never the embedded provider", () => {
+  test("counts external engines in the claim, never the embedded provider", async () => {
     // The number this page publishes is the one README.md publishes - the external drivers
     // and the named engines they reach - and the embedded store is in neither half of that
     // arithmetic. Both counts are interpolated from the registry, so reverting the claim to
@@ -498,15 +576,19 @@ describe("LoginPage showcase (issue #425)", () => {
     // number and the unit in adjacent spans with no whitespace between them, so a
     // "<count> database engines" substring check would pass only on the mobile line and silently
     // stop covering the surface it was written for.
-    const { container, getByTestId } = renderShowcase();
-    const external = new RegExp(`${EXTERNAL_DATABASE_TYPES.length}\\s*database engines`);
-    const shipped = new RegExp(`${SHIPPED_DATABASE_TYPES.length}\\s*database engines`);
-    // The desktop figure specifically, then the page as a whole, so neither surface can
-    // carry the claim alone.
-    expect(external.test(getByTestId("hero-proof").textContent ?? "")).toBe(true);
-    expect(external.test(container.textContent ?? "")).toBe(true);
-    expect(shipped.test(container.textContent ?? "")).toBe(false);
-    expect(SHIPPED_DATABASE_TYPES.length).toBe(EXTERNAL_DATABASE_TYPES.length + 1);
+    // The published catalog serves the embedded store from its provider package, as a default deployment does.
+    await withCatalog(publishedServerCatalog(), () => {
+      const facts = loginCatalogFacts();
+      const { container, getByTestId } = renderShowcase();
+      const external = new RegExp(`${facts.databaseEngines}\\s*database engines`);
+      const shipped = new RegExp(`${facts.showcase.length}\\s*database engines`);
+      // The desktop figure specifically, then the page as a whole, so neither surface can
+      // carry the claim alone.
+      expect(external.test(getByTestId("hero-proof").textContent ?? "")).toBe(true);
+      expect(external.test(container.textContent ?? "")).toBe(true);
+      expect(shipped.test(container.textContent ?? "")).toBe(false);
+      expect(facts.showcase.length).toBe(facts.databaseEngines + 1);
+    });
   });
 
   test("no longer claims a stale engine count or a Docker-only install", () => {
@@ -520,30 +602,35 @@ describe("LoginPage showcase (issue #425)", () => {
     // This pins the CLAIM, not the wording, so a future copy edit is free to rewrite the
     // sentence but not free to overclaim. docs/AGENT.md: plan mode executes nothing on any
     // engine, and agent mode executes only where the provider implements `queryReadOnly`.
-    const { getAllByTestId } = renderShowcase();
-    const claims = getAllByTestId("agent-claim");
-    expect(claims.length).toBeGreaterThanOrEqual(2);
+    // The engines are the published catalog's records Studio grants agent execution: the legacy register rows stood
+    // here before LibreDB, the last legacy engine, moved into its provider package (#3182).
+    withPublishedCatalog(() => {
+      const granted = [...servedEngines().values()].filter(({ grants }) => grants.agentExecution);
+      const { getAllByTestId } = renderShowcase();
+      const claims = getAllByTestId("agent-claim");
+      expect(claims.length).toBeGreaterThanOrEqual(2);
 
-    const allowed = new Set(AGENT_EXECUTION.map((type) => getDBConfig(type).label));
-    expect(allowed.size).toBeGreaterThan(0);
+      const allowed = new Set(granted.map(({ displayName }) => displayName));
+      expect(allowed.size).toBeGreaterThan(0);
 
-    for (const claim of claims) {
-      const sentences = (claim.textContent ?? "").split(/(?<=\.)\s+/);
+      for (const claim of claims) {
+        const sentences = (claim.textContent ?? "").split(/(?<=\.)\s+/);
 
-      const planSentence = sentences.find((sentence) => /plan mode/i.test(sentence));
-      expect(planSentence).toBeDefined();
-      expect(/(executes|runs) nothing/i.test(planSentence!)).toBe(true);
+        const planSentence = sentences.find((sentence) => /plan mode/i.test(sentence));
+        expect(planSentence).toBeDefined();
+        expect(/(executes|runs) nothing/i.test(planSentence!)).toBe(true);
 
-      const agentSentence = sentences.find((sentence) => /agent mode/i.test(sentence));
-      expect(agentSentence).toBeDefined();
-      for (const db of loginCatalogFacts().showcase) {
-        if (allowed.has(db.label)) continue;
-        expect(agentSentence).not.toContain(db.label);
+        const agentSentence = sentences.find((sentence) => /agent mode/i.test(sentence));
+        expect(agentSentence).toBeDefined();
+        for (const db of loginCatalogFacts().showcase) {
+          if (allowed.has(db.label)) continue;
+          expect(agentSentence).not.toContain(db.label);
+        }
+        // A count, not the names: every engine that joins agent mode would otherwise add a word
+        // to the hero, and the hero must fit a 1280x800 screen without scrolling.
+        expect(agentSentence).toContain(`runs read-only on ${granted.length} engines`);
       }
-      // A count, not the names: every engine that joins agent mode would otherwise add a word
-      // to the hero, and the hero must fit a 1280x800 screen without scrolling.
-      expect(agentSentence).toContain(`runs read-only on ${AGENT_EXECUTION.length} engines`);
-    }
+    });
   });
 
   test("gives the mobile surface the same claims and the full engine list", () => {

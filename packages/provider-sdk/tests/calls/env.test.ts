@@ -1,8 +1,8 @@
 /**
  * A package reads its environment only through `ctx.env.get`, which answers a name `runtime.env` declares and refuses
- * any other by name, without reading it (docs/providers/CONTRACT.md, clause M-22).
+ * any other by name, without reading it.
  *
- * The host passes the function that reads the process environment; the SDK never reads `process` itself (M-19). Each
+ * The host passes the function that reads the process environment; the SDK never reads `process` itself. Each
  * case reads through a spy over a map of generated values, so it shows which names were read and which never were.
  */
 import { describe, expect, test } from "bun:test";

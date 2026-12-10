@@ -64,6 +64,8 @@ const ALLOWLIST: Record<string, string> = {
     "Injected by the Vercel platform; read only to refuse an implicit hosted workflow backend, never set by an operator.",
   LIBREDB_BUNDLED_PROVIDERS_DIR:
     "Studio's own: each launcher sets it to its payload's providers/ (docs/DISTRIBUTION.md, \"Bundled providers directory\"); not an operator setting.",
+  LIBREDB_LAUNCH_DIRECTORY:
+    "Studio's own: the npx launcher sets it to the directory it was run from, so a provider variable its manifest declares as a path resolves a relative value there (src/lib/provider-host/launch-directory.ts); not an operator setting.",
 };
 
 /** Every `.ts`/`.tsx` file under `src/`. */

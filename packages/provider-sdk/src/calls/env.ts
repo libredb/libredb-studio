@@ -1,10 +1,11 @@
 /**
- * A package's declared environment (docs/providers/CONTRACT.md, clause M-22).
+ * A package's declared environment.
  *
  * A package reads an environment variable only through `ctx.env.get`, and only one its manifest declares in
  * `runtime.env`, so every setting a package reads is listable before its code runs. There is no denylist and no
  * grant: a package reads what Studio's own process reads, through the function the host passes, because the SDK never
- * reads `process` itself. A name the manifest does not declare is refused by name, and the host's function is never
+ * reads `process` itself; for a variable the manifest declares as a path (`path`), the host's function answers it as
+ * Studio hands a path, a relative value resolved against the directory Studio was started from where one is stated. A name the manifest does not declare is refused by name, and the host's function is never
  * called for it.
  */
 import type { EnvDeclaration } from "../manifest/manifest-types.generated";

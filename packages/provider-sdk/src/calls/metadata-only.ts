@@ -12,7 +12,7 @@
  *
  * Name masking is a different mode, `ProviderCapabilities.machineRedaction`; a provider may declare both.
  *
- * The host holds a provider package's read-only answer to the same kind rules (clause M-62): where the engine's
+ * The host holds a provider package's read-only answer to the same kind rules: where the engine's
  * declaration states `safeguards.metadataOnly`, `checkMetadataOnlyColumns` reads the answer's first result's column
  * names, which `checkExecuteAnswer` already admitted, and answers the first stated operation, in declaration order,
  * whose columns are those names in order, so two operations with one column list hold an answer to the earlier one's

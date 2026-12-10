@@ -10,13 +10,18 @@ import type { DatabaseConnection } from "@/lib/types";
  * The admin Operations tab's connection picker and a connection whose type names no provider (FND-1), with the real
  * `@/components/ui/select`: a closed Radix select still renders its items, so a type that is not text threw in render
  * while the picker was closed. `use-all-connections` is mocked here with the list each case sets, so the cases of this
- * slice stay apart from `OperationsTab.test.tsx`, which reads its list through the real hook.
+ * slice stay apart from `OperationsTab.test.tsx`, which reads its list through the real hook. The same list also takes
+ * the held connection away while a confirmation is open, so the cases of the second block confirm with another
+ * connection shown and assert that nothing is sent (U203), and that a picked database stays with its own connection
+ * (U206).
  */
 
 let listedConnections: DatabaseConnection[] = [];
 let savedActiveId: string | null = null;
 const metadataConnections: (DatabaseConnection | null)[] = [];
 const monitoredConnections: (DatabaseConnection | null)[] = [];
+// Each monitoring read as [connection id, database]: the database a server-level connection's panel is read in.
+const monitoredCatalogs: [string | null, string | undefined][] = [];
 // What the provider declares and what the monitoring read answers; a case that opens a confirmation sets both.
 let declaredCapabilities: Record<string, unknown> = {};
 let monitoredData: Record<string, unknown> | null = null;
@@ -39,8 +44,9 @@ mock.module("@/hooks/use-provider-metadata", () => ({
 }));
 
 mock.module("@/hooks/use-monitoring-data", () => ({
-  useMonitoringData: (connection: DatabaseConnection | null) => {
+  useMonitoringData: (connection: DatabaseConnection | null, _options?: unknown, catalog?: string) => {
     monitoredConnections.push(connection);
+    monitoredCatalogs.push([connection?.id ?? null, catalog]);
     return {
       data: connection === null ? null : monitoredData,
       loading: false,
@@ -69,7 +75,10 @@ mock.module("@/lib/storage", () => ({
 }));
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
+import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
+import { CONFIRMATION_REFUSED_TITLE, confirmationRefusal, raisedOn } from "@/lib/confirmation-connection";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
 import { mockToastError } from "../../helpers/mock-sonner";
@@ -78,7 +87,7 @@ import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 
 const { OperationsTab } = await import("@/components/admin/tabs/OperationsTab");
-const { PLANTED_REFUSAL_CODE, plantedClientCatalog } = await import("../../helpers/planted-client-catalog");
+const { PLANTED_REFUSAL_CODE, publishedPlantedClientCatalog } = await import("../../helpers/planted-client-catalog");
 
 const P: DatabaseConnection = {
   id: "p",
@@ -110,6 +119,7 @@ const handed = (calls: (DatabaseConnection | null)[]) => calls.map((connection) 
 beforeEach(() => {
   metadataConnections.length = 0;
   monitoredConnections.length = 0;
+  monitoredCatalogs.length = 0;
   killedPids.length = 0;
   maintenanceRuns.length = 0;
   declaredCapabilities = {};
@@ -330,7 +340,8 @@ describe("the Operations tab and a connection whose type names no provider (FND-
   });
 
   test("a pick of a connection whose engine only refused packages name is refused with the server's sentence, never that no provider is installed", () => {
-    const catalog = plantedClientCatalog([], [GONE]).client;
+    // Refused beside the published engines, so the PostgreSQL connection the tab holds is one the catalog serves.
+    const catalog = publishedPlantedClientCatalog([], [GONE]).client;
     const name = `Acme ${randomUUID()}`;
     const gone = { ...P, id: "g", name, type: GONE } as unknown as DatabaseConnection;
     const { openConnections, getByRole, connectionTrigger } = renderTab([gone, P], null, catalog);
@@ -343,5 +354,162 @@ describe("the Operations tab and a connection whose type names no provider (FND-
     });
     expect(connectionTrigger().textContent).toContain("Orders");
     expect(handed(metadataConnections)).not.toContain("g");
+  });
+});
+
+describe("the Operations tab and a held connection that leaves the list", () => {
+  // A held connection that leaves the list (another tab deleted it, a storage sync dropped it) is replaced during
+  // render by the next one the tab can open, with no act of the operator. A confirmation still open then was raised
+  // on the first, so it sends nothing to the second and says why. With a modal open the rest of the page is hidden
+  // from role queries, so the connection the tab reads is taken from the monitoring mock's record.
+  const SESSION = {
+    pid: 4242,
+    user: "app",
+    database: "orders",
+    state: "active",
+    query: "SELECT 1",
+    duration: "1s",
+    durationMs: 1000,
+  };
+  const TABLE = {
+    tableName: "users",
+    schemaName: "public",
+    rowCount: 1,
+    tableSize: "1 MB",
+    totalSize: "1 MB",
+    bloatRatio: 0,
+  };
+  const MAINTAINED = { supportsMaintenance: true, maintenanceOperations: ["kill", "reindex"] };
+  const refusal = confirmationRefusal(raisedOn(P), P2);
+  if (refusal === null) throw new Error("Orders and Billing are two connections, so a move between them is refused");
+  const REFUSAL: string = refusal;
+  const ORDERS: DatabaseConnection = { ...P, database: "orders_db" };
+  const shownNow = () => monitoredCatalogs.at(-1)?.[0];
+
+  afterEach(() => {
+    restoreGlobalFetch();
+  });
+
+  test("a Terminate confirmation open when the held connection leaves the list ends no session on the replacement, and says why", async () => {
+    declaredCapabilities = MAINTAINED;
+    monitoredData = { activeSessions: [SESSION], tables: [] };
+    const { getByRole, queryByText, rerender } = renderTab([P, P2], "p");
+    fireEvent.click(getByRole("button", { name: "Terminate session 4242" }));
+    expect(queryByText("Terminate Session?")).not.toBeNull();
+
+    listedConnections = [P2];
+    rerender(<OperationsTab />);
+    expect(shownNow()).toBe("p2");
+    await act(async () => {
+      fireEvent.click(getByRole("button", { name: "Terminate" }));
+    });
+
+    expect(killedPids).toEqual([]);
+    expect(queryByText("Terminate Session?")).toBeNull();
+    expect(REFUSAL).toContain("Orders");
+    expect(REFUSAL).toContain("Billing");
+    expect(mockToastError).toHaveBeenCalledWith(CONFIRMATION_REFUSED_TITLE, { description: REFUSAL });
+  });
+
+  test("a whole-database confirmation open when the held connection leaves the list runs nothing on the replacement, and keeps naming the connection it was raised on", async () => {
+    declaredCapabilities = MAINTAINED;
+    monitoredData = { activeSessions: [], tables: [] };
+    const { getByRole, queryByRole, rerender } = renderTab([ORDERS, P2], "p");
+    fireEvent.click(getByRole("button", { name: "Run Reindex" }));
+    expect(getByRole("alertdialog").textContent).toContain("Connection: Orders");
+
+    listedConnections = [P2];
+    rerender(<OperationsTab />);
+    expect(shownNow()).toBe("p2");
+    const dialog = getByRole("alertdialog");
+    expect(dialog.textContent).toContain("Connection: Orders");
+    expect(dialog.textContent).toContain("Database: orders_db");
+    expect(dialog.textContent).not.toContain("Billing");
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Run Reindex" }));
+    });
+
+    expect(maintenanceRuns).toEqual([]);
+    expect(queryByRole("alertdialog")).toBeNull();
+    expect(mockToastError).toHaveBeenCalledWith(CONFIRMATION_REFUSED_TITLE, { description: REFUSAL });
+  });
+
+  test("a declared card's typed confirmation open when the held connection leaves the list runs nothing, keeps asking for the name of the connection it was raised on, and shows why", async () => {
+    declaredCapabilities = SYNTHETIC_ENTITY_CAPABILITIES;
+    monitoredData = { activeSessions: [], tables: [TABLE] };
+    const { getByRole, rerender } = renderTab([P, P2], "p");
+    fireEvent.click(getByRole("button", { name: "Defragment" }));
+
+    listedConnections = [P2];
+    rerender(<OperationsTab />);
+    expect(shownNow()).toBe("p2");
+    const dialog = getByRole("alertdialog", { name: "Defragment the member" });
+    expect(dialog.querySelector("label")?.textContent).toBe("Type Orders to confirm");
+    fireEvent.change(dialog.querySelector("input") as HTMLInputElement, { target: { value: "Orders" } });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Defragment the member" }));
+    });
+
+    expect(maintenanceRuns).toEqual([]);
+    expect(within(dialog).getByRole("alert").textContent).toBe(REFUSAL);
+  });
+
+  test("a per-row confirmation open when the held connection leaves the list runs nothing and shows why", async () => {
+    declaredCapabilities = SYNTHETIC_ENTITY_CAPABILITIES;
+    monitoredData = { activeSessions: [], tables: [TABLE] };
+    const { container, getByRole, rerender } = renderTab([P, P2], "p");
+    fireEvent.click(container.querySelector('button[title="Release Object"]') as HTMLButtonElement);
+
+    listedConnections = [P2];
+    rerender(<OperationsTab />);
+    expect(shownNow()).toBe("p2");
+    const dialog = getByRole("alertdialog", { name: "Release Object" });
+    fireEvent.change(dialog.querySelector("input") as HTMLInputElement, { target: { value: "users" } });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Release Object" }));
+    });
+
+    expect(maintenanceRuns).toEqual([]);
+    expect(within(dialog).getByRole("alert").textContent).toBe(REFUSAL);
+  });
+
+  test("a database picked on a held connection that leaves the list is not read on the replacement, which reads its own", async () => {
+    declaredCapabilities = { catalogSessions: true, containerLevels: [{ id: "catalog" }, { id: "schema" }] };
+    monitoredData = { activeSessions: [], tables: [] };
+    // Each connection lists its own databases, so a database read on the wrong connection is told apart by name.
+    mockGlobalFetch({
+      "/api/db/objects/containers": async (request) => {
+        const body = (await request.json()) as { id?: string; connection?: { id?: string } };
+        const names = (body.id ?? body.connection?.id) === "p" ? ["alpha", "beta"] : ["gamma", "delta"];
+        return { json: names.map((name) => ({ path: [name], name, level: 0 })) };
+      },
+    });
+    const view = renderTab([P, P2], "p");
+    await waitFor(() => expect(view.queryByRole("combobox", { name: "Database" })).not.toBeNull());
+    fireEvent.keyDown(view.getByRole("combobox", { name: "Database" }), { key: "ArrowDown" });
+    fireEvent.keyDown(view.getByRole("option", { name: "beta" }), { key: "Enter" });
+    await waitFor(() => expect(monitoredCatalogs.at(-1)).toEqual(["p", "beta"]));
+
+    listedConnections = [P2];
+    view.rerender(<OperationsTab />);
+    await waitFor(() => expect(monitoredCatalogs.at(-1)).toEqual(["p2", "gamma"]));
+
+    expect(monitoredCatalogs).not.toContainEqual(["p2", "beta"]);
+    expect(view.getByRole("combobox", { name: "Database" }).textContent).toContain("gamma");
+  });
+
+  test("a Terminate confirmed while its connection is still shown ends the session", async () => {
+    declaredCapabilities = MAINTAINED;
+    monitoredData = { activeSessions: [SESSION], tables: [] };
+    const { getByRole, queryByText } = renderTab([P, P2], "p");
+    fireEvent.click(getByRole("button", { name: "Terminate session 4242" }));
+    await act(async () => {
+      fireEvent.click(getByRole("button", { name: "Terminate" }));
+    });
+
+    expect(killedPids).toEqual([4242]);
+    expect(shownNow()).toBe("p");
+    expect(queryByText("Terminate Session?")).toBeNull();
+    expect(mockToastError).not.toHaveBeenCalled();
   });
 });

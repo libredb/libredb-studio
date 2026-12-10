@@ -15,6 +15,20 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { logger } from "@/lib/logger";
+import type { PackageSamples } from "@/lib/seed/samples";
+import {
+  PLANTED_FIRST_ORDER,
+  PLANTED_SAMPLE_FILE,
+  PLANTED_SAMPLE_PATH,
+  PLANTED_SAMPLE_SEED_ID,
+  PLANTED_SAMPLE_SWITCH,
+  plantDeclaredSample,
+  plantSecondDeclaredSample,
+  SECOND_SAMPLE_ENGINE,
+  SECOND_SAMPLE_FILE,
+  SECOND_SAMPLE_PATH,
+  SECOND_SAMPLE_SEED_ID,
+} from "../../helpers/planted-declared-sample";
 
 const realCopy = { ...(await import("@/lib/seed/sample-copy")) };
 /** Each target's rejection, or its held copy, which settles when the test says; a target with neither is copied for real. */
@@ -30,18 +44,18 @@ const { getPendingSeeds, getUnavailableSamples } = await import("@/lib/seed");
 const { getSampleSeedState, resetSampleSeedStates, seededSampleAdmissions, startSampleSeeding, unavailableSentence } =
   await import("@/lib/seed/samples");
 
-const ROOT = path.resolve(import.meta.dir, "../../..");
-const ENV_KEYS = [
-  "SQLITE_EMBEDDED_SAMPLE",
-  "SQLITE_EMBEDDED_SAMPLE_PATH",
-  "LIBREDB_EMBEDDED_SAMPLE_PATH",
-  "SEED_ASSETS_DIR",
-  "STORAGE_SQLITE_PATH",
-] as const;
+const ENV_KEYS = [PLANTED_SAMPLE_SWITCH, PLANTED_SAMPLE_PATH, SECOND_SAMPLE_PATH, "STORAGE_SQLITE_PATH"];
 const saved: Record<string, string | undefined> = {};
 let dir: string;
-let sqliteFile: string;
-let libredbFile: string;
+let plantedFile: string;
+let secondFile: string;
+/** Two samples bundled packages declare, in the planted order (tests/helpers/planted-declared-sample.ts). */
+let packages: PackageSamples;
+
+/** Seeds both samples, the first planted one first. */
+function seed(): Promise<void> {
+  return startSampleSeeding(packages, PLANTED_FIRST_ORDER);
+}
 
 beforeEach(() => {
   for (const key of ENV_KEYS) {
@@ -49,12 +63,18 @@ beforeEach(() => {
     delete process.env[key];
   }
   dir = mkdtempSync(path.join(tmpdir(), "sample-seeding-defect-"));
-  sqliteFile = path.join(dir, "sample-employees.db");
-  libredbFile = path.join(dir, "sample.libredb");
+  packages = {
+    declared: [
+      plantDeclaredSample(path.join(dir, "artifact")).declared,
+      plantSecondDeclaredSample(path.join(dir, "second-artifact")).declared,
+    ],
+    refused: new Map(),
+  };
+  plantedFile = path.join(dir, PLANTED_SAMPLE_FILE);
+  secondFile = path.join(dir, SECOND_SAMPLE_FILE);
   process.env.STORAGE_SQLITE_PATH = path.join(dir, "libredb-storage.db");
-  process.env.SQLITE_EMBEDDED_SAMPLE_PATH = sqliteFile;
-  process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbFile;
-  process.env.SEED_ASSETS_DIR = path.join(ROOT, "seed-assets");
+  process.env[PLANTED_SAMPLE_PATH] = plantedFile;
+  process.env[SECOND_SAMPLE_PATH] = secondFile;
   rejections.clear();
   held.clear();
   copySampleAsset.mockClear();
@@ -82,27 +102,27 @@ async function settle(seeding: Promise<void>): Promise<unknown> {
 describe("a copy that rejects with anything but a SampleCopyError", () => {
   test("sets its sample failed copy-defect, logs it once, and is rethrown once every copy has settled", async () => {
     const defect = new TypeError("a defect in the copy");
-    rejections.set(sqliteFile, defect);
+    rejections.set(plantedFile, defect);
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
-      expect(await settle(startSampleSeeding())).toBe(defect);
+      expect(await settle(seed())).toBe(defect);
 
-      expect(getSampleSeedState("sqlite-embedded-sample")).toEqual({
+      expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({
         phase: "failed",
         reason: "copy-defect",
         sentence: unavailableSentence("copy-defect"),
       });
       // The other copy settled before the rejection: it is done, not left in flight.
-      expect(getSampleSeedState("libredb-embedded-sample")).toEqual({ phase: "done" });
+      expect(getSampleSeedState(SECOND_SAMPLE_SEED_ID)).toEqual({ phase: "done" });
       expect(getPendingSeeds()).toEqual([]);
       expect(getUnavailableSamples(["admin"]).map(({ seedId, reason }) => [seedId, reason])).toEqual([
-        ["sqlite-embedded-sample", "copy-defect"],
+        [PLANTED_SAMPLE_SEED_ID, "copy-defect"],
       ]);
       expect(warn.mock.calls.map(([message, context]) => [message, context?.seedId, context?.reason])).toEqual([
-        ["Embedded sample unavailable", "sqlite-embedded-sample", "copy-defect"],
+        ["Embedded sample unavailable", PLANTED_SAMPLE_SEED_ID, "copy-defect"],
       ]);
       expect(warn.mock.calls[0]?.[1]?.error).toBe("a defect in the copy");
-      expect(warn.mock.calls[0]?.[1]?.target).toBe(sqliteFile);
+      expect(warn.mock.calls[0]?.[1]?.target).toBe(plantedFile);
     } finally {
       warn.mockRestore();
     }
@@ -111,11 +131,11 @@ describe("a copy that rejects with anything but a SampleCopyError", () => {
   test("two defects reject with an AggregateError holding both, in table order", async () => {
     const first = new TypeError("the first defect");
     const second = new RangeError("the second defect");
-    rejections.set(sqliteFile, first);
-    rejections.set(libredbFile, second);
+    rejections.set(plantedFile, first);
+    rejections.set(secondFile, second);
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
-      const outcome = await settle(startSampleSeeding());
+      const outcome = await settle(seed());
       expect(outcome).toBeInstanceOf(AggregateError);
       expect((outcome as AggregateError).errors).toEqual([first, second]);
       expect(getPendingSeeds()).toEqual([]);
@@ -126,11 +146,11 @@ describe("a copy that rejects with anything but a SampleCopyError", () => {
   });
 
   test("a SampleCopyError is still read for its reason and never rethrown", async () => {
-    rejections.set(sqliteFile, new realCopy.SampleCopyError("asset-missing", "The sample asset is gone."));
+    rejections.set(plantedFile, new realCopy.SampleCopyError("asset-missing", "The sample asset is gone."));
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
-      expect(await settle(startSampleSeeding())).toBe("resolved");
-      expect(getSampleSeedState("sqlite-embedded-sample")).toEqual({
+      expect(await settle(seed())).toBe("resolved");
+      expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({
         phase: "failed",
         reason: "asset-missing",
         sentence: unavailableSentence("asset-missing"),
@@ -156,15 +176,15 @@ function holdCopy(target: string): { resolve: (outcome: "copied") => void; rejec
 
 describe("a copy that settles after its seeding was replaced", () => {
   test("after a reset, its outcome reaches no seeding", async () => {
-    const copy = holdCopy(sqliteFile);
+    const copy = holdCopy(plantedFile);
     const info = spyOn(logger, "info").mockImplementation(() => {});
     try {
-      const first = startSampleSeeding();
+      const first = seed();
       resetSampleSeedStates();
       copy.resolve("copied");
       expect(await settle(first)).toBe("resolved");
-      expect(getSampleSeedState("sqlite-embedded-sample")).toBeUndefined();
-      expect(getSampleSeedState("libredb-embedded-sample")).toBeUndefined();
+      expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toBeUndefined();
+      expect(getSampleSeedState(SECOND_SAMPLE_SEED_ID)).toBeUndefined();
       expect(seededSampleAdmissions()).toEqual([]);
     } finally {
       info.mockRestore();
@@ -172,22 +192,22 @@ describe("a copy that settles after its seeding was replaced", () => {
   });
 
   test("after a later seeding, its failure reaches only the seeding it started with", async () => {
-    const copy = holdCopy(sqliteFile);
+    const copy = holdCopy(plantedFile);
     const info = spyOn(logger, "info").mockImplementation(() => {});
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    // Already present, so the two seedings' LibreDB copies both answer "present" and never race to publish.
-    writeFileSync(libredbFile, "");
+    // Already present, so the two seedings' copies of the second sample both answer "present" and never race to publish.
+    writeFileSync(secondFile, "");
     try {
-      const first = startSampleSeeding();
-      // The second seeding has the SQLite sample off, so it keeps no state for it.
-      process.env.SQLITE_EMBEDDED_SAMPLE = "false";
-      const second = startSampleSeeding();
+      const first = seed();
+      // The second seeding has the declared sample off, so it keeps no state for it.
+      process.env[PLANTED_SAMPLE_SWITCH] = "false";
+      const second = seed();
       copy.reject(new realCopy.SampleCopyError("copy-failed", "The data directory is full.", { code: "ENOSPC" }));
       expect(await settle(first)).toBe("resolved");
       expect(await settle(second)).toBe("resolved");
-      expect(seededSampleAdmissions().map(({ type }) => type)).toEqual(["libredb"]);
-      expect(getSampleSeedState("sqlite-embedded-sample")).toBeUndefined();
-      expect(getSampleSeedState("libredb-embedded-sample")).toEqual({ phase: "done" });
+      expect(seededSampleAdmissions().map(({ type }) => type)).toEqual([SECOND_SAMPLE_ENGINE]);
+      expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toBeUndefined();
+      expect(getSampleSeedState(SECOND_SAMPLE_SEED_ID)).toEqual({ phase: "done" });
     } finally {
       info.mockRestore();
       warn.mockRestore();

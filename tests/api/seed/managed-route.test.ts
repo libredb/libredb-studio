@@ -1,12 +1,13 @@
-import { describe, it, expect, beforeEach, afterEach, mock, setSystemTime } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, mock, setSystemTime } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "path";
 
 const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");
 process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "multi-role-config.yaml");
 process.env.ADMIN_PG_PASS = "admin-secret";
-process.env.USER_MYSQL_PASS = "user-secret";
+process.env.USER_ANALYTICS_PASS = "user-secret";
 process.env.SHARED_PG_PASS = "shared-secret";
 process.env.BOTH_PG_PASS = "both-secret";
 
@@ -25,20 +26,58 @@ import { getManagedConnections, resetCache } from "@/lib/seed";
 import { resetDiscoveryCache } from "@/lib/seed/discovery-loader";
 import { getSession } from "@/lib/auth";
 import { resetSampleSeedStates, setSampleSeedState, unavailableSentence } from "@/lib/seed/samples";
+import {
+  PLANTED_FIRST_ORDER,
+  PLANTED_SAMPLE_FILE,
+  PLANTED_SAMPLE_NAME,
+  PLANTED_SAMPLE_PATH,
+  PLANTED_SAMPLE_SEED_ID,
+  plantDeclaredSample,
+  plantSecondDeclaredSample,
+  SECOND_SAMPLE_FILE,
+  SECOND_SAMPLE_NAME,
+  SECOND_SAMPLE_PATH,
+  SECOND_SAMPLE_SEED_ID,
+} from "../../helpers/planted-declared-sample";
 import { seedSamples } from "../../helpers/sample-seeding";
 import { SEED_CONFIG_UNREADABLE_REASON } from "@/hooks/use-connection-payload";
 import { postgresService, writeDiscoveryExport, type DiscoveryExportFixture } from "../../helpers/discovery-fixture";
 import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
 import { admittedConnection, grantedSnapshot, WRITE_CREDENTIAL } from "../../helpers/governance/granted-snapshot";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
+import {
+  servingCommittedPackages,
+  servingCommittedPackagesBeside,
+  servingCommittedPackagesWithFunctions,
+  withCatalogInPlaceOf,
+} from "../../helpers/committed-package-catalog";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  packageRow,
+  withApiKeyPair,
+  withEngineRecord,
+  withOperatorOnlyFields,
+} from "../../helpers/package-catalog";
 
 /*
   A sample path that runs through a regular file is a path the admission cannot check on POSIX, which reports it as
   ENOTDIR, so the sample is refused target-unreadable. Windows reports the same path as absent (ENOENT), so the
-  admission lets it through and its copy fails at the mkdir instead, as copy-failed; the test names SEED_ASSETS_DIR, so
-  the copy gets that far rather than stopping as asset-directory-unset. Both are a failed sample listed unavailable with
-  its reason while the listing still answers, which is what the test below holds.
+  admission lets it through and its copy fails at the mkdir instead, as copy-failed. Both are a failed sample listed
+  unavailable with its reason while the listing still answers, which is what the test below holds.
 */
 const UNCHECKABLE_PATH_REASON = process.platform === "win32" ? "copy-failed" : "target-unreadable";
+
+// PostgreSQL is served from its provider package (#3177), so its seeds are read against the catalog serving it, and a case
+// that installs a catalog of its own installs this one again after.
+// A discovered service is connected by its provider package's discovery function, so the package serves its functions.
+const FILE_CATALOG = await servingCommittedPackagesWithFunctions("provider-postgres");
+const fileCatalog = () => FILE_CATALOG;
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 describe("GET /api/connections/managed", () => {
   beforeEach(() => {
@@ -57,9 +96,7 @@ describe("GET /api/connections/managed", () => {
       file,
       JSON.stringify({
         version: "1",
-        connections: [
-          { id: "shop", name: "Shop", type: "sqlite", database: path.join(dir, "shop.db"), roles: ["*"], mcp: "yes" },
-        ],
+        connections: [{ id: "shop", name: "Shop", type: "postgres", host: "shop.example", roles: ["*"], mcp: "yes" }],
       }),
     );
     process.env.SEED_CONFIG_PATH = file;
@@ -80,15 +117,16 @@ describe("GET /api/connections/managed", () => {
 
   // Read roots bind what agent mode and MCP read, and a run resolves them from the file on the server, so the browser's
   // copy of a seed never holds them and a Duplicate never copies them into a connection of the user's own.
-  it("never lists an OPC UA seed's read roots, managed or unmanaged", async () => {
+  // Held on LibreDB's package record, crafted so its grant reads the roots, the only engine a seed may declare them on.
+  it("never lists a seed's read roots, managed or unmanaged", async () => {
     const origPath = process.env.SEED_CONFIG_PATH;
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-seed-roots-"));
     const file = path.join(dir, "seed-connections.json");
     const plant = {
-      type: "opcua",
-      host: "opc.tcp://plc.ornek.net:4840/",
+      type: PACKAGE_STAND_IN.type,
+      database: "plant.libredb",
       roles: ["*"],
-      agentReadRoots: ["nsu=urn:plant;s=Line1", "i=2256"],
+      agentReadRoots: [`root-${randomUUID()}`, `root-${randomUUID()}`],
     };
     writeFileSync(
       file,
@@ -103,7 +141,14 @@ describe("GET /api/connections/managed", () => {
     process.env.SEED_CONFIG_PATH = file;
     resetCache();
     try {
-      const res = await GET();
+      const res = await withCatalogInPlaceOf(
+        fileCatalog,
+        withEngineRecord(servingCommittedPackages("provider-libredb"), PACKAGE_STAND_IN.type, (engine) => ({
+          ...engine,
+          grants: Object.freeze({ ...engine.grants, readRootsRequired: true }),
+        })),
+        () => GET(),
+      );
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.connections.map((conn: { seedId: string }) => conn.seedId)).toEqual(["plant-a", "plant-b"]);
@@ -115,19 +160,32 @@ describe("GET /api/connections/managed", () => {
     }
   });
 
-  // The policy URI and the client certificate and key paths are seed-only fields a connection a browser supplies cannot
-  // set, so the browser's copy never holds them and a Duplicate of an unmanaged seed never carries them inline.
-  it("never lists an OPC UA seed's policy URI, certificate path or key path, managed or unmanaged", async () => {
+  // The fields an engine declares for itself with no dialog are seed-only fields a connection a browser supplies cannot
+  // set, so the browser's copy never holds them and a Duplicate of an unmanaged seed never carries them inline. Held on
+  // a planted package engine that declares three.
+  it("never lists a seed's fields its engine declares with no dialog, managed or unmanaged", async () => {
     const origPath = process.env.SEED_CONFIG_PATH;
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-seed-identity-"));
     const file = path.join(dir, "seed-connections.json");
+    const engineId = "acmemanagedonly";
+    const fields = ["acmePolicyNote", "acmeCertificatePath", "acmeKeyPath"];
+    const pkg = admittedFor(`${engineId}-pkg`, admittedManifest(engineId, withOperatorOnlyFields(fields)));
+    const catalog = composeServerCatalog(
+      [pkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([
+        packageRow(pkg, engineId, {
+          connectionFieldClasses: fields.map((field) => ({ field, class: "identity" as const })),
+        }),
+      ]),
+    );
     const plant = {
-      type: "opcua",
-      host: "opc.tcp://plc.ornek.net:4840/",
+      type: engineId,
+      host: "planted.ornek.net",
       roles: ["*"],
-      securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
-      clientCertificatePath: path.join(dir, "client.pem"),
-      clientPrivateKeyPath: path.join(dir, "client.key"),
+      acmePolicyNote: `note-${randomUUID()}`,
+      acmeCertificatePath: path.join(dir, "client.pem"),
+      acmeKeyPath: path.join(dir, "client.key"),
     };
     writeFileSync(
       file,
@@ -142,12 +200,12 @@ describe("GET /api/connections/managed", () => {
     process.env.SEED_CONFIG_PATH = file;
     resetCache();
     try {
-      const res = await GET();
+      const res = await withCatalogInPlaceOf(fileCatalog, catalog, () => GET());
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.connections.map((conn: { seedId: string }) => conn.seedId)).toEqual(["plant-a", "plant-b"]);
       for (const conn of data.connections) {
-        for (const field of ["securityPolicyUri", "clientCertificatePath", "clientPrivateKeyPath"]) {
+        for (const field of fields) {
           expect([conn.seedId, field, field in conn]).toEqual([conn.seedId, field, false]);
         }
       }
@@ -232,40 +290,46 @@ describe("GET /api/connections/managed", () => {
     }
   });
 
+  /** A catalog serving `acmekeypair`, the planted engine the fixture's API key seeds name (`withApiKeyPair`). */
+  const keyPairCatalog = () => {
+    const pkg = admittedFor("acmekeypair-pkg", admittedManifest("acmekeypair", withApiKeyPair));
+    return servingCommittedPackagesBeside([pkg], [packageRow(pkg, "acmekeypair")], "provider-postgres");
+  };
+
   // A managed connection is opened by id (`buildConnectionPayload` sends `seed:<id>`), so the
   // browser needs none of its credentials: every field the storage layer classifies as secret
   // stays on the server, not only the password.
   it("withholds every credential of a managed:true connection", async () => {
     const origPath = process.env.SEED_CONFIG_PATH;
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "managed-secrets-config.yaml");
-    process.env.MANAGED_ES_KEY_ID = "CANARY-MANAGED-KEY-ID";
-    process.env.MANAGED_ES_KEY_SECRET = "CANARY-MANAGED-KEY-SECRET";
+    process.env.MANAGED_API_KEY_ID = "CANARY-MANAGED-KEY-ID";
+    process.env.MANAGED_API_KEY_SECRET = "CANARY-MANAGED-KEY-SECRET";
     process.env.MANAGED_PG_PASSWORD = "CANARY-MANAGED-PG-PASSWORD";
-    process.env.MANAGED_MONGO_URI = "mongodb://app:CANARY-MANAGED-URI-PASSWORD@mongo.internal/app";
-    process.env.EDITABLE_ES_KEY_ID = "editable-key-id";
-    process.env.EDITABLE_ES_KEY_SECRET = "editable-key-secret";
+    process.env.MANAGED_PG_URI = "postgresql://app:CANARY-MANAGED-URI-PASSWORD@pg.internal/app";
+    process.env.EDITABLE_API_KEY_ID = "editable-key-id";
+    process.env.EDITABLE_API_KEY_SECRET = "editable-key-secret";
     resetCache();
 
     try {
-      const res = await GET();
+      const res = await withCatalogInPlaceOf(fileCatalog, keyPairCatalog(), () => GET());
       expect(res.status).toBe(200);
       const data = await res.json();
-      const search = data.connections.find((c: { seedId: string }) => c.seedId === "managed-search");
+      const keys = data.connections.find((c: { seedId: string }) => c.seedId === "managed-keys");
       const mtls = data.connections.find((c: { seedId: string }) => c.seedId === "managed-mtls");
       const uri = data.connections.find((c: { seedId: string }) => c.seedId === "managed-uri");
 
       // Control: each is listed, and what is not a credential still reaches the browser.
-      expect(search.host).toBe("es.internal");
+      expect(keys.host).toBe("keys.internal");
       expect(mtls.user).toBe("app");
-      expect(uri.type).toBe("mongodb");
+      expect(uri.type).toBe("postgres");
       expect(mtls.ssl).toEqual({
         mode: "verify-full",
         caCert: "CA-CERTIFICATE-PEM",
         clientCert: "CLIENT-CERTIFICATE-PEM",
       });
 
-      expect("apiKeyId" in search).toBe(false);
-      expect("apiKeySecret" in search).toBe(false);
+      expect("apiKeyId" in keys).toBe(false);
+      expect("apiKeySecret" in keys).toBe(false);
       expect("password" in mtls).toBe(false);
       expect("connectionString" in uri).toBe(false);
       const managedBody = JSON.stringify(data.connections.filter((c: { managed: boolean }) => c.managed));
@@ -280,12 +344,12 @@ describe("GET /api/connections/managed", () => {
       }
     } finally {
       process.env.SEED_CONFIG_PATH = origPath;
-      delete process.env.MANAGED_ES_KEY_ID;
-      delete process.env.MANAGED_ES_KEY_SECRET;
+      delete process.env.MANAGED_API_KEY_ID;
+      delete process.env.MANAGED_API_KEY_SECRET;
       delete process.env.MANAGED_PG_PASSWORD;
-      delete process.env.MANAGED_MONGO_URI;
-      delete process.env.EDITABLE_ES_KEY_ID;
-      delete process.env.EDITABLE_ES_KEY_SECRET;
+      delete process.env.MANAGED_PG_URI;
+      delete process.env.EDITABLE_API_KEY_ID;
+      delete process.env.EDITABLE_API_KEY_SECRET;
       resetCache();
     }
   });
@@ -295,31 +359,73 @@ describe("GET /api/connections/managed", () => {
   it("still hands an editable connection its API key pair", async () => {
     const origPath = process.env.SEED_CONFIG_PATH;
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "managed-secrets-config.yaml");
-    process.env.MANAGED_ES_KEY_ID = "managed-key-id";
-    process.env.MANAGED_ES_KEY_SECRET = "managed-key-secret";
+    process.env.MANAGED_API_KEY_ID = "managed-key-id";
+    process.env.MANAGED_API_KEY_SECRET = "managed-key-secret";
     process.env.MANAGED_PG_PASSWORD = "managed-pg-password";
-    process.env.MANAGED_MONGO_URI = "mongodb://app:managed-uri-password@mongo.internal/app";
-    process.env.EDITABLE_ES_KEY_ID = "editable-key-id";
-    process.env.EDITABLE_ES_KEY_SECRET = "editable-key-secret";
+    process.env.MANAGED_PG_URI = "postgresql://app:managed-uri-password@pg.internal/app";
+    process.env.EDITABLE_API_KEY_ID = "editable-key-id";
+    process.env.EDITABLE_API_KEY_SECRET = "editable-key-secret";
     resetCache();
 
     try {
-      const res = await GET();
+      const res = await withCatalogInPlaceOf(fileCatalog, keyPairCatalog(), () => GET());
       const data = await res.json();
-      const editable = data.connections.find((c: { seedId: string }) => c.seedId === "editable-search");
+      const editable = data.connections.find((c: { seedId: string }) => c.seedId === "editable-keys");
 
       expect(editable.managed).toBe(false);
       expect(editable.apiKeyId).toBe("editable-key-id");
       expect(editable.apiKeySecret).toBe("editable-key-secret");
     } finally {
       process.env.SEED_CONFIG_PATH = origPath;
-      delete process.env.MANAGED_ES_KEY_ID;
-      delete process.env.MANAGED_ES_KEY_SECRET;
+      delete process.env.MANAGED_API_KEY_ID;
+      delete process.env.MANAGED_API_KEY_SECRET;
       delete process.env.MANAGED_PG_PASSWORD;
-      delete process.env.MANAGED_MONGO_URI;
-      delete process.env.EDITABLE_ES_KEY_ID;
-      delete process.env.EDITABLE_ES_KEY_SECRET;
+      delete process.env.MANAGED_PG_URI;
+      delete process.env.EDITABLE_API_KEY_ID;
+      delete process.env.EDITABLE_API_KEY_SECRET;
       resetCache();
+    }
+  });
+
+  // Elasticsearch's API key pair (#3309), on seeds of the engine its own package serves, as boot admits it: a managed
+  // seed hands neither half to the browser and an editable one hands both, whichever classification map stores the
+  // pair as secret.
+  it("hands an Elasticsearch seed's API key pair to a browser only for an editable seed", async () => {
+    const origPath = process.env.SEED_CONFIG_PATH;
+    const dir = mkdtempSync(path.join(tmpdir(), "libredb-seed-keys-"));
+    const file = path.join(dir, "seed-connections.json");
+    const pairOf = () => ({ apiKeyId: `key-id-${randomUUID()}`, apiKeySecret: randomUUID() });
+    const [managedPair, editablePair] = [pairOf(), pairOf()];
+    const logs = { type: "elasticsearch", host: "logs.internal", port: 9200, roles: ["*"] };
+    writeFileSync(
+      file,
+      JSON.stringify({
+        version: "1",
+        connections: [
+          { ...logs, id: "logs-managed", name: "Logs", ...managedPair },
+          { ...logs, id: "logs-editable", name: "Logs editable", managed: false, ...editablePair },
+        ],
+      }),
+    );
+    process.env.SEED_CONFIG_PATH = file;
+    resetCache();
+    try {
+      const keysCatalog = await servingCommittedPackagesWithFunctions("provider-postgres", "provider-elasticsearch");
+      const res = await withCatalogInPlaceOf(fileCatalog, keysCatalog, () => GET());
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      const managed = data.connections.find((c: { seedId: string }) => c.seedId === "logs-managed");
+      const editable = data.connections.find((c: { seedId: string }) => c.seedId === "logs-editable");
+      // Control: both are listed, and what is not a credential still reaches the browser.
+      expect([managed.host, editable.host]).toEqual(["logs.internal", "logs.internal"]);
+      expect(["apiKeyId" in managed, "apiKeySecret" in managed]).toEqual([false, false]);
+      expect(JSON.stringify(managed)).not.toContain(managedPair.apiKeyId);
+      expect(JSON.stringify(managed)).not.toContain(managedPair.apiKeySecret);
+      expect([editable.apiKeyId, editable.apiKeySecret]).toEqual([editablePair.apiKeyId, editablePair.apiKeySecret]);
+    } finally {
+      process.env.SEED_CONFIG_PATH = origPath;
+      resetCache();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -348,9 +454,9 @@ describe("GET /api/connections/managed", () => {
       "valid-config.yaml",
     );
     process.env.TEST_PG_PASSWORD = "pg-pass";
-    process.env.TEST_MYSQL_PASSWORD = "mysql-pass";
-    process.env.TEST_MONGO_URI = "mongodb://host/db";
-    process.env.TEST_REDIS_PASSWORD = "redis-pass";
+    process.env.TEST_ANALYTICS_PASSWORD = "mysql-pass";
+    process.env.TEST_PG_URI = "postgresql://host/db";
+    process.env.TEST_REPLICA_PASSWORD = randomUUID();
     resetCache();
 
     const res = await GET();
@@ -361,9 +467,9 @@ describe("GET /api/connections/managed", () => {
 
     process.env.SEED_CONFIG_PATH = origPath;
     delete process.env.TEST_PG_PASSWORD;
-    delete process.env.TEST_MYSQL_PASSWORD;
-    delete process.env.TEST_MONGO_URI;
-    delete process.env.TEST_REDIS_PASSWORD;
+    delete process.env.TEST_ANALYTICS_PASSWORD;
+    delete process.env.TEST_PG_URI;
+    delete process.env.TEST_REPLICA_PASSWORD;
     resetCache();
   });
 
@@ -386,10 +492,10 @@ describe("GET /api/connections/managed", () => {
     const res = await GET();
     expect(res.status).toBe(200);
     const data = await res.json();
-    const editable = data.connections.find((c: { seedId: string }) => c.seedId === "vault-mysql");
+    const editable = data.connections.find((c: { seedId: string }) => c.seedId === "vault-analytics");
     const locked = data.connections.find((c: { seedId: string }) => c.seedId === "vault-postgres");
 
-    expect(editable.password).toBe("${vault:secret/data/prod/mysql#password}");
+    expect(editable.password).toBe("${vault:secret/data/prod/analytics#password}");
     expect(locked.password).toBeUndefined();
     expect(JSON.stringify(data)).not.toContain("vault-secret");
 
@@ -465,90 +571,54 @@ describe("GET /api/connections/managed", () => {
 
   it("pendingSeeds lists both samples while they copy", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-pending-samples-"));
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(dir, "sample-employees.db");
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(dir, "sample.libredb");
+    // Two bundled packages' declared samples, in the planted order.
+    const planted = plantDeclaredSample(path.join(dir, "artifact"));
+    const second = plantSecondDeclaredSample(path.join(dir, "second-artifact"));
+    process.env[PLANTED_SAMPLE_PATH] = path.join(dir, PLANTED_SAMPLE_FILE);
+    process.env[SECOND_SAMPLE_PATH] = path.join(dir, SECOND_SAMPLE_FILE);
     try {
-      await seedSamples();
-      setSampleSeedState("sqlite-embedded-sample", { phase: "seeding" });
-      setSampleSeedState("libredb-embedded-sample", { phase: "seeding" });
+      await seedSamples({ declared: [planted.declared, second.declared], refused: new Map() }, PLANTED_FIRST_ORDER);
+      setSampleSeedState(PLANTED_SAMPLE_SEED_ID, { phase: "seeding" });
+      setSampleSeedState(SECOND_SAMPLE_SEED_ID, { phase: "seeding" });
       const res = await GET();
       const data = await res.json();
-      expect(data.pendingSeeds).toEqual(["sqlite-embedded-sample", "libredb-embedded-sample"]);
+      expect(data.pendingSeeds).toEqual([PLANTED_SAMPLE_SEED_ID, SECOND_SAMPLE_SEED_ID]);
       expect(data.unavailableSamples).toEqual([]);
     } finally {
       resetSampleSeedStates();
-      delete process.env.SQLITE_EMBEDDED_SAMPLE_PATH;
-      delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
+      delete process.env[PLANTED_SAMPLE_PATH];
+      delete process.env[SECOND_SAMPLE_PATH];
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
   it("answers unavailableSamples for the session's roles", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-unavailable-samples-"));
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(dir, "sample-employees.db");
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(dir, "sample.libredb");
-    // An empty assets directory: both copies fail as asset-missing.
-    const assets = mkdtempSync(path.join(tmpdir(), "libredb-no-assets-"));
-    process.env.SEED_ASSETS_DIR = assets;
+    // Two bundled packages' declared samples: the first offered to administrators only, the second to every role.
+    const planted = plantDeclaredSample(path.join(dir, "artifact"));
+    const second = plantSecondDeclaredSample(path.join(dir, "second-artifact"));
+    process.env[PLANTED_SAMPLE_PATH] = path.join(dir, PLANTED_SAMPLE_FILE);
+    process.env[SECOND_SAMPLE_PATH] = path.join(dir, SECOND_SAMPLE_FILE);
+    // Artifacts without their asset: both copies fail as asset-missing.
+    rmSync(path.join(planted.declared.artifact, "sample", "data.db"));
+    rmSync(path.join(second.declared.artifact, "sample", "data.db"));
     const sentence = unavailableSentence("asset-missing");
     try {
-      await seedSamples();
+      await seedSamples({ declared: [planted.declared, second.declared], refused: new Map() }, PLANTED_FIRST_ORDER);
       const admin = await (await GET()).json();
       expect(admin.unavailableSamples).toEqual([
-        {
-          seedId: "sqlite-embedded-sample",
-          name: "Sample (Employees)",
-          reason: "asset-missing",
-          sentence,
-        },
-        {
-          seedId: "libredb-embedded-sample",
-          name: "Sample (LibreDB)",
-          reason: "asset-missing",
-          sentence,
-        },
+        { seedId: PLANTED_SAMPLE_SEED_ID, name: PLANTED_SAMPLE_NAME, reason: "asset-missing", sentence },
+        { seedId: SECOND_SAMPLE_SEED_ID, name: SECOND_SAMPLE_NAME, reason: "asset-missing", sentence },
       ]);
-      expect(admin.connections.map((c: { seedId: string }) => c.seedId)).not.toContain("sqlite-embedded-sample");
+      expect(admin.connections.map((c: { seedId: string }) => c.seedId)).not.toContain(PLANTED_SAMPLE_SEED_ID);
 
       (getSession as ReturnType<typeof mock>).mockImplementation(() => ({ role: "user", username: "user@test.com" }));
       const user = await (await GET()).json();
-      expect(user.unavailableSamples.map((s: { seedId: string }) => s.seedId)).toEqual(["libredb-embedded-sample"]);
+      expect(user.unavailableSamples.map((s: { seedId: string }) => s.seedId)).toEqual([SECOND_SAMPLE_SEED_ID]);
     } finally {
       resetSampleSeedStates();
-      delete process.env.SQLITE_EMBEDDED_SAMPLE_PATH;
-      delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
-      delete process.env.SEED_ASSETS_DIR;
-      rmSync(dir, { recursive: true, force: true });
-      rmSync(assets, { recursive: true, force: true });
-    }
-  });
-
-  it("answers asset-directory-unset in unavailableSamples for the roles each sample is offered to when SEED_ASSETS_DIR is unset", async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "libredb-unset-assets-"));
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(dir, "sample-employees.db");
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(dir, "sample.libredb");
-    const savedAssets = process.env.SEED_ASSETS_DIR;
-    delete process.env.SEED_ASSETS_DIR;
-    const sentence = unavailableSentence("asset-directory-unset");
-    try {
-      await seedSamples();
-      const admin = await (await GET()).json();
-      expect(admin.unavailableSamples).toEqual([
-        { seedId: "sqlite-embedded-sample", name: "Sample (Employees)", reason: "asset-directory-unset", sentence },
-        { seedId: "libredb-embedded-sample", name: "Sample (LibreDB)", reason: "asset-directory-unset", sentence },
-      ]);
-
-      (getSession as ReturnType<typeof mock>).mockImplementation(() => ({ role: "user", username: "user@test.com" }));
-      const user = await (await GET()).json();
-      expect(user.unavailableSamples).toEqual([
-        { seedId: "libredb-embedded-sample", name: "Sample (LibreDB)", reason: "asset-directory-unset", sentence },
-      ]);
-    } finally {
-      resetSampleSeedStates();
-      delete process.env.SQLITE_EMBEDDED_SAMPLE_PATH;
-      delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
-      if (savedAssets === undefined) delete process.env.SEED_ASSETS_DIR;
-      else process.env.SEED_ASSETS_DIR = savedAssets;
+      delete process.env[PLANTED_SAMPLE_PATH];
+      delete process.env[SECOND_SAMPLE_PATH];
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -557,11 +627,10 @@ describe("GET /api/connections/managed", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-unreadable-sample-"));
     const blocker = path.join(dir, "a-regular-file");
     writeFileSync(blocker, "");
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(blocker, "sample-employees.db");
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
-    process.env.SEED_ASSETS_DIR = path.resolve(__dirname, "../../../seed-assets");
+    const planted = plantDeclaredSample(path.join(dir, "artifact"));
+    process.env[PLANTED_SAMPLE_PATH] = path.join(blocker, PLANTED_SAMPLE_FILE);
     try {
-      await seedSamples();
+      await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
       const admin = await GET();
       expect(admin.status).toBe(200);
       const adminData = await admin.json();
@@ -576,9 +645,7 @@ describe("GET /api/connections/managed", () => {
       expect(userData.unavailableSamples).toEqual([]);
     } finally {
       resetSampleSeedStates();
-      delete process.env.SQLITE_EMBEDDED_SAMPLE_PATH;
-      delete process.env.LIBREDB_EMBEDDED_SAMPLE;
-      delete process.env.SEED_ASSETS_DIR;
+      delete process.env[PLANTED_SAMPLE_PATH];
       rmSync(dir, { recursive: true, force: true });
     }
   });

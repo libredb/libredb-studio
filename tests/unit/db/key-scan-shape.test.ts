@@ -6,9 +6,9 @@ import type { KeyScanOptions, KeyScanPage } from "@/lib/db/types";
  * `keyScanShape`, the one reader of `KeyScanCapability`'s four optional fields (spec 3.4).
  *
  * AN ABSENT FIELD IS TODAY'S WALK. That is the compatibility rule the published interface owes an
- * implementer who declared `keyScan` before the fields existed, and it is why Redis's declaration is
- * not edited: `tests/integration/db/redis-provider.test.ts` pins that it is exactly the two batch
- * sizes, and this file pins what those two sizes read as.
+ * implementer who declared `keyScan` before the fields existed, and it is why a declaration written
+ * before the fields existed is not edited: its provider's own tests pin that it is exactly the two
+ * batch sizes, and this file pins what those two sizes read as.
  */
 describe("keyScanShape()", () => {
   test("reads a declaration with none of the four fields as today's walk", () => {
@@ -28,8 +28,8 @@ describe("keyScanShape()", () => {
     ).toEqual(today);
   });
 
-  test("reads every field etcd declares", () => {
-    const etcd: KeyScanCapability = {
+  test("reads every field of a counted prefix walk", () => {
+    const counted: KeyScanCapability = {
       defaultCount: 500,
       maxCount: 1000,
       separator: "/",
@@ -38,7 +38,7 @@ describe("keyScanShape()", () => {
       totalScope: "walk",
     };
 
-    expect(keyScanShape(etcd)).toEqual({ separator: "/", cursor: "opaque", pattern: "prefix", totalScope: "walk" });
+    expect(keyScanShape(counted)).toEqual({ separator: "/", cursor: "opaque", pattern: "prefix", totalScope: "walk" });
   });
 
   test('reads "none", the scope of an engine that publishes no count', () => {

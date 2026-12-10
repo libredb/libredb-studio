@@ -1,6 +1,6 @@
 /**
- * The lock reader: the one module that decides which packages of the providers directory pass their lock
- * (docs/providers/CONTRACT.md, clauses C-43 and C-91 to C-96). Only modules under `src/lib/provider-host/` import it,
+ * The lock reader: the one module that decides which packages of the providers directory pass their lock.
+ * Only modules under `src/lib/provider-host/` import it,
  * and the packed lock check (`scripts/check-lib-lock.ts`), which reads back in CI the lock the packed npm package's
  * command wrote (`tests/unit/lib/provider-host/providers-lock.test.ts` holds that); the lock command
  * (`scripts/providers-lock.ts`) writes a lock with the same artifact functions and never reads one through this module.
@@ -11,10 +11,9 @@
  * UTF-8 JSON without a byte order mark, or not the format. Otherwise it answers each entry, sorted by name, as a verified
  * package or one refusal, the first of, in this order:
  *
- * 1. `PROVIDER_ID_COLLISION`, read from the lock alone before any file of the package is read: `bundled-engine` when an
- *    engine id is one Studio's bundled catalog serves (`isDatabaseType`), else `bundled-package-name` when a package of
- *    Studio's bundled providers directory (`bundled`, the packages its lock names, verified or refused) has its name,
- *    naming it, so no two admitted packages share a name and a set rule's conflict names only the package that broke
+ * 1. `PROVIDER_ID_COLLISION`, read from the lock alone before any file of the package is read: `bundled-package-name`
+ *    when a package of Studio's bundled providers directory (`bundled`, the packages its lock names, verified or
+ *    refused) has its name, naming it, so no two admitted packages share a name and a set rule's conflict names only the package that broke
  *    it, else `bundled-package` when a package of that directory serves one of its engine ids, naming each, else
  *    `shared-engine` when another entry serves one of its engine ids, every claimant refused and naming the others;
  * 2. the directory `<name>/<version>/`, resolved inside the providers directory by real path (`resolveArtifactDirectory`);
@@ -25,14 +24,13 @@
  *
  * `readBundledProvidersLock(directory)` reads the lock of Studio's bundled providers directory the same way, and also
  * refuses the whole lock as `bundled-lock-grant` by the JSON Pointer of the first entry's `grants`, in the lock's own
- * order, before any package is read: a bundled package's grants are its manifest's (clause M-84).
+ * order, before any package is read: a bundled package's grants are its manifest's.
  *
  * The answer is frozen and built from checked values; the order of the lock's entries changes nothing in it. The digest
  * is computed at every read, and nothing is kept between reads. Nothing here imports or runs a package's code.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isDatabaseType } from "@/lib/db/type-id";
 import {
   type ArtifactFile,
   artifactDigest,
@@ -45,13 +43,7 @@ import {
   walkArtifact,
 } from "./provider-artifact";
 import { lockRefusal, packageRefusal } from "./lock-refusals";
-import {
-  bundledEngineRefusal,
-  type LockRefusal,
-  type PackageName,
-  type PackageRefusal,
-  sharedEngineRefusal,
-} from "./provider-refusals";
+import { type LockRefusal, type PackageName, type PackageRefusal, sharedEngineRefusal } from "./provider-refusals";
 import {
   checkProvidersLock,
   LOCK_BYTE_CAP,
@@ -91,7 +83,7 @@ export interface RefusedPackage {
   readonly version: string;
   /**
    * The engine ids its lock entry names, sorted, which the operator wrote and the lock's format checked: the engines
-   * the server answers as unavailable, naming this refusal's code (docs/providers/CONTRACT.md, clause C-107).
+   * the server answers as unavailable, naming this refusal's code.
    */
   readonly engines: readonly string[];
   readonly refusal: PackageRefusal;
@@ -136,10 +128,6 @@ export interface BundledPackage extends PackageName {
 function collisions(entries: readonly LockEntry[], bundled: readonly BundledPackage[]): Map<string, PackageRefusal> {
   const found = new Map<string, PackageRefusal>();
   for (const entry of entries) {
-    if (entry.engines.some((id) => isDatabaseType(id))) {
-      found.set(entry.name, bundledEngineRefusal(entry));
-      continue;
-    }
     const sameName = bundled.filter((pkg) => pkg.name === entry.name);
     if (sameName.length > 0) {
       found.set(entry.name, sharedEngineRefusal(entry, sameName, "bundled-package-name"));
@@ -212,7 +200,7 @@ export function readProvidersLock(directory: string, bundled: readonly BundledPa
  * The lock of Studio's bundled providers directory `directory` and each package it names, or the refusal of the whole
  * lock: `readProvidersLock(directory, [])`, which also refuses the whole lock as `bundled-lock-grant` at the first
  * entry, in the lock's own order, that holds `grants`, before any package is read, since a bundled package's grants are
- * its manifest's (clause M-84).
+ * its manifest's.
  */
 export function readBundledProvidersLock(directory: string): ProvidersLockRead {
   return readLock(directory, [], true);

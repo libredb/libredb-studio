@@ -53,9 +53,9 @@ export function listEdgeNodes(state: ReadState, groupId: string): Container[] {
 /**
  * Compare two names by code point.
  *
- * `firestore/names.ts` carries the same comparison for the same reason, and the coordination note
- * that produced this rule states it: the default sort is a third order again once percent escaping
- * is involved, so a provider sorts decoded values and escapes afterwards.
+ * The Firestore provider package's `src/names.ts` carries the same comparison for the same reason,
+ * and the coordination note that produced this rule states it: the default sort is a third order
+ * again once percent escaping is involved, so a provider sorts decoded values and escapes afterwards.
  */
 export function compareCodePoints(left: string, right: string): number {
   const a = [...left];

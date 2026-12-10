@@ -20,6 +20,8 @@ mock.module("@/lib/logger", () => ({
 }));
 
 import { resetCache } from "@/lib/seed";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingBundledCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
 import type { KubernetesDiscoveryExport } from "@/lib/seed/kubernetes-discovery-export";
 import {
   getKubernetesDiscoveredConnections,
@@ -29,6 +31,9 @@ import {
   type KubernetesDiscoveryStatus,
 } from "@/lib/seed/kubernetes-discovery-loader";
 import { goldenDatabases, kubernetesExport } from "../../helpers/kubernetes-discovery-fixture";
+
+/** The committed MongoDB and PostgreSQL packages bundled, with their functions, as a deployment serves them. */
+const SERVED = await servingBundledCommittedPackagesWithFunctions("provider-mongodb", "provider-postgres");
 
 const T0 = Date.parse("2026-10-28T08:00:00.000Z");
 const MAX_AGE_MS = 180_000;
@@ -65,6 +70,9 @@ async function ids(): Promise<string[]> {
 
 describe("kubernetes-discovery-loader", () => {
   beforeEach(() => {
+    // The MongoDB Community and the PostgreSQL kinds are declared by their provider packages and mapped by their
+    // functions, as a deployment bundles them.
+    installServerCatalog(SERVED);
     resetKubernetesDiscoveryCache();
     resetCache();
     for (const logger of [debug, info, warn, error]) logger.mockClear();
@@ -78,6 +86,7 @@ describe("kubernetes-discovery-loader", () => {
   });
 
   afterEach(() => {
+    forgetServerCatalog();
     rmSync(dir, { recursive: true, force: true });
     delete process.env.SEED_KUBERNETES_DISCOVERY_PATH;
     delete process.env.SEED_KUBERNETES_DISCOVERY_MAX_AGE_MS;

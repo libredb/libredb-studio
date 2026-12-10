@@ -20,7 +20,8 @@
 
 > 📖 **Full documentation, source, and issues:** <https://github.com/libredb/libredb-studio>
 
-Query **PostgreSQL, MySQL, SQLite, libSQL, DuckDB, Oracle, Db2 LUW, SQL Server, MongoDB, Redis, Couchbase, Firestore, ClickHouse, Apache Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Databend, Snowflake, Apache Spark, Apache Cassandra, Prometheus, InfluxDB, Apache Kafka, MQTT, RabbitMQ, OPC UA, MTConnect, NETCONF, etcd, Neo4j, Milvus, Qdrant, Weaviate, Oxia, S3-compatible object storage and Kubernetes** from your browser, with AI query assistance, RBAC and OIDC SSO.
+Query PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse, Elasticsearch and many more engines from your browser, with AI query assistance, RBAC and OIDC SSO.
+The full list is generated from the provider packages: [Database providers](https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md).
 
 ---
 
@@ -94,13 +95,15 @@ The network route is the one to prefer for a real deployment: put Studio and its
 
 Every one of those tags is published on three bases, and the suffix is appended to the tag it would otherwise be (`0.16.2`, `0.16.2-alpine`, `0.16.2-alpine-slim`; likewise `latest-alpine`, `main-alpine`):
 
-| Suffix | Base | Engines | Use |
-|-----|-------------|-----|-----|
-| none | Debian trixie-slim (glibc) | all, and the only one where Oracle Thick mode can be layered on | the default, and what every example here pulls |
-| `-alpine` | Alpine 3.23 (musl) | all, Oracle Thin only | far fewer OS findings: Trivy 0.73.0 on 2026-09-15 scored the Debian base 3 CRITICAL / 52 HIGH against 0 / 2 for `node:26-alpine` - the newest Debian tag scores the same as ours, so those belong to the distro, not to a stale pin |
-| `-alpine-slim` | Alpine 3.23 with Alpine's own `nodejs` | all except DuckDB | smallest; also drops sharp and runs Alpine's packaged Node rather than the official image's unstripped binary |
+| Suffix | Base | Use |
+|-----|-------------|-----|
+| none | Debian trixie-slim (glibc) | the default, and what every example here pulls |
+| `-alpine` | Alpine 3.23 (musl) | far fewer OS findings: Trivy 0.73.0 on 2026-09-15 scored the Debian base 3 CRITICAL / 52 HIGH against 0 / 2 for `node:26-alpine` - the newest Debian tag scores the same as ours, so those belong to the distro, not to a stale pin |
+| `-alpine-slim` | Alpine 3.23 with Alpine's own `nodejs` | smallest; also drops sharp and runs Alpine's packaged Node rather than the official image's unstripped binary |
 
-`-alpine` is the same product as the default image. `-alpine-slim` is the only variant that trades features for size: opening a DuckDB connection on it answers with a message naming the tags that do ship that driver. Oracle Thick mode needs Oracle Instant Client, which has no musl build, so it stays on the default tag. None of the three carries the application source.
+`-alpine` is the same product as the default image.
+`-alpine-slim` is the only variant that trades features for size, and [the image tag model](https://github.com/libredb/libredb-studio/blob/main/docs/DISTRIBUTION.md#image-tag-model) says what it leaves out.
+None of the three carries the application source.
 
 - **Architectures:** every tag is a multi-arch manifest of `linux/amd64` and `linux/arm64`. The `dev` tags are no longer published, and the last one no longer moves.
 - **Primary registry:** `ghcr.io/libredb/libredb-studio`, where CI publishes with build provenance. This Docker Hub repository is a mirror of the identical multi-arch image; the `libredb` namespace is in the [Docker-Sponsored Open Source](https://www.docker.com/community/open-source/) programme, so `docker pull libredb/libredb-studio` is rate-limit-free and needs no account.
@@ -109,85 +112,8 @@ Every one of those tags is published on three bases, and the suffix is appended 
 
 ## Supported databases
 
-Forty-two external engines share one interface.
-The forty-third row is the embedded LibreDB store: it ships inside the image.
-
-| Database | Driver | Highlights |
-| :--- | :--- | :--- |
-| **PostgreSQL** | `pg` | EXPLAIN plans, transactions, query cancellation, SSL/TLS, SSH tunnel |
-| **MySQL** | `mysql2` | EXPLAIN plans, transactions, `KILL QUERY`, SSL/TLS, SSH tunnel |
-| **Oracle** | `oracledb` (thin) | `FETCH FIRST` pagination, `V$` monitoring, `ANALYZE`, transactions |
-| **Db2 LUW** | `db2-node` | `FETCH FIRST` paging, RUNSTATS and REORG; TLS required |
-| **SQL Server** | `mssql` | `OFFSET FETCH`, `sys.dm_*` DMVs, `DBCC CHECKDB`, Azure SQL auto-detect |
-| **SQLite** | `bun:sqlite` / `node:sqlite` | File-based or in-memory databases; the driver follows the runtime, with a `LIBREDB_SQLITE_DRIVER` override |
-| **libSQL** | none, HTTP | Full SQL IDE over the Hrana protocol against a libSQL server or Turso Cloud; SQLite's dialect across a network, with real per-table bytes from `dbstat` and an auth token instead of a password |
-| **DuckDB** | `@duckdb/node-api` | Full SQL IDE on a DuckDB file or `:memory:` on the server this image runs on: `EXPLAIN (FORMAT JSON)` plans, `duckdb_*` introspection, real per-table bytes, cancellation through `interrupt()`. No slow-query or session panel (DuckDB has none). One process may hold the file |
-| **MongoDB** | `mongodb` | JSON query editor, find/aggregate/insert/update/delete |
-| **Redis** | `ioredis` | Command editor, non-blocking `SCAN` key browser, `INFO` monitoring, per-type command generation |
-| **Couchbase** | none, HTTP | SQL++ query editor, bucket/scope/collection browser, cluster health |
-| **Firestore** | none, REST | Read-only Admin SDK query chain |
-| **ClickHouse** | none, HTTP | Full SQL IDE over the HTTP interface, part/compression sizes, `system.*` monitoring |
-| **Apache Druid** | none, HTTP | SQL IDE over the SQL endpoint, datasource and segment browser |
-| **Elasticsearch** | none, HTTP | SQL IDE over `_sql`, mapping-driven index/field explorer, cluster health with per-index document counts and store sizes |
-| **OpenSearch** | none, HTTP | The same SQL IDE over `_plugins/_sql`, from the same provider module; `LIMIT … OFFSET` paging works here |
-| **Trino** | none, HTTP | Full SQL IDE over the client protocol, every configured catalog in one tree, `EXPLAIN (FORMAT JSON)` plans, `system.runtime` monitoring and query cancellation |
-| **Databend** | none, HTTP | SQL IDE over its own query API, self-hosted or a Databend Cloud warehouse; `system.*` monitoring and `KILL QUERY`. No keys, so no inline row edits |
-| **BigQuery** | none, REST | GoogleSQL; EXPLAIN is a dry run |
-| **Snowflake** | none, REST | SQL API v2 |
-| **Apache Spark** | `@grpc/grpc-js` | Spark Connect 4.1+ |
-| **Apache Cassandra** | `cassandra-driver` (pure JS) | CQL editor over the native protocol, keyspace browser with partition and clustering keys marked, `system_views` monitoring. No row counts or sizes: Cassandra publishes only partition estimates and whole mebibytes, so neither is shown |
-| **Prometheus** | none, HTTP | PromQL editor, metric, rule and target browser |
-| **Apache Kafka** | `@platformatic/kafka` | Topic, group and broker browser, reads by offset or time |
-| **etcd** | `@grpc/grpc-js` | etcdctl command editor, key-prefix browser, guarded value edits |
-| **Neo4j** | `neo4j-driver-lite` | Read-only Cypher editor, label and relationship-type browser |
-| **Milvus** | `@grpc/grpc-js` | Read-only REST v2 request editor, vector search, admin Load and Release |
-| **Qdrant** | none, HTTP | Read-only REST request editor, vector search, collection browser |
-| **Weaviate** | none, HTTP | Read-only REST requests, vector search |
-| **InfluxDB (InfluxQL)** | none, HTTP | Read-only InfluxQL editor, 1.x to 3 |
-| **InfluxDB 3 (SQL)** | none, HTTP | Read-only SQL editor |
-| **Oxia** | `@grpc/grpc-js` | Read-only oxia client commands, shard map, key browser |
-| **S3-compatible object storage** | none, HTTP | Read-only AWS CLI commands, bucket and folder browser, object preview |
-| **Kubernetes** | none, HTTP | Read-only kubectl subset |
-| **MQTT** | `mqtt-packet` | Read-only topic tree browser |
-| **RabbitMQ** | none | Read-only stream reader |
-| **OPC UA** | `node-opcua-client` | Read-only address-space browser; node values and raw history |
-| **LibreDB** | `@libredb/libredb` | The embedded key-value store, for a database with nothing to install |
-
-**No write in the grammar.** Druid, Elasticsearch and OpenSearch have no `UPDATE` and no `CREATE TABLE`, so inline editing and DDL show as unsupported.
-The limit is the engine's: Studio sends what the editor holds, with no read-only mode there.
-Firestore, Prometheus, InfluxDB, Apache Kafka, MQTT, RabbitMQ, OPC UA, MTConnect, Modbus, SNMP, Oxia, S3-compatible object storage and Kubernetes are read-only: Studio calls only read APIs.
-
-### Engines with no provider of their own
-
-Twenty-seven further engines speak the wire protocol of one of the forty-two drivers above: pick that driver in the connection dialog. Each was measured against a real instance, and how much worked is recorded per engine.
-
-| Engine | Connect as | Support |
-| :--- | :--- | :--- |
-| MariaDB · Percona Server for MySQL | `mysql` | Full - both are drop-in builds: all fifteen surfaces answer and the numbers are correct. Percona's `version()` answers a bare 8.4.11-11, so the overview names it from `@@version_comment` |
-| Percona Distribution for PostgreSQL | `postgres` | Full - behaves as PostgreSQL throughout, with correct row counts and sizes, and unlike the MySQL build it names itself in `version()` |
-| ParadeDB | `postgres` | Full - correct numbers, but its nine extensions put 41 objects in the object browser for 2 user tables, and agent plan mode fails on a stock install because 539 non-system columns exceed the grounding capture's ceiling. `version()` names PostgreSQL only |
-| OrioleDB | `postgres` | Full - clean object browser and exact row counts, but its own storage is invisible to PostgreSQL's size functions, so every index reads 0 bytes and the cache hit ratio reads N/A. Nightly images only |
-| TiDB | `mysql` | Full - but a freshly loaded table reads 0 rows and 0 B until TiDB's background statistics catch up, the slow-query panel stays empty, and only a standalone `--store=unistore` server was probed |
-| Vitess | `mysql` | Full. Row counts and sizes are exact, but a running query cannot be cancelled: vtgate refuses `KILL QUERY` and the statement runs to completion. Per-index sizes read 0 bytes, and only an unsharded single-shard keyspace was probed |
-| Citus | `postgres` | Full - but statistics describe the coordinator, so a distributed table's row count and size are wrong rather than missing |
-| TimescaleDB | `postgres` | Full - but the statistics describe the empty parent table, so a hypertable's row count and size are wrong rather than missing, and every chunk shows up in the object browser |
-| YugabyteDB | `postgres` | Full - but row counts and sizes read 0 until you run `ANALYZE`, and index sizes always read 0 bytes |
-| AlloyDB Omni | `postgres` | Full. Row counts and sizes are exact, but `version()` names AlloyDB nowhere, its own `google_ml` tables appear in the object browser, and the slow-query panel stays empty until `pg_stat_statements` is installed |
-| Valkey · DragonflyDB · KeyDB | `redis` | Full |
-| Garnet | `redis` | Full - every Redis surface answers, and the overview names the engine ahead of the compat level, as `Garnet 2.1.5 (Redis 7.4.3)`. Three readings are absences wearing a value: every size shows 0 B, the cache hit ratio shows 100% and max connections reads 0, because Garnet publishes neither `used_memory` nor keyspace counters |
-| FerretDB | `mongodb` | Full - sign in with the backend PostgreSQL credentials |
-| StarRocks | `mysql` | Partial - the editor, object browser, metrics, slow queries and Explain work; the health and session panels do not, because the engine has no `information_schema.PROCESSLIST`. The version reads MySQL 5.1, and row counts, sizes and indexes are empty |
-| Apache Doris | `mysql` | Full - the engine StarRocks forked, and the more trustworthy of the two: every surface answers, counts and sizes are correct, cancel works, and Explain shows the engine's own plan. A freshly loaded table reads 0 for about a minute until its statistics land, no index is ever reported, and a foreign key is accepted but invisible and unenforced |
-| CockroachDB | `postgres` | Partial - editor, metrics, slow queries and sessions work; the object browser and size panels are blank |
-| Apache Cloudberry (incubating) | `postgres` | Partial. Row counts and sizes are correct after `ANALYZE`, but the monitoring dashboard and the table and index statistics all fail on one MPP planner restriction, and a foreign key is read back as though enforced when it is not |
-| OceanBase | `mysql` | Partial - health fails outright because the tenant has no `performance_schema` database at all, every size reads 0 B, and row counts are correct only once `ANALYZE TABLE` has run |
-| SingleStore | `mysql` | Partial - every surface answers, including the five that once failed for reasons that were ours rather than SingleStore's. Row counts and sizes are missing rather than wrong, a 2000-row table reading 0 rows and 0 B, and foreign keys do not exist at all |
-| ScyllaDB | `cassandra` | Partial - the editor and the object browser work in full. ScyllaDB has no `system_views` keyspace, so the overview, health, metrics, session and monitoring panels read empty rather than throw. No version is displayed, and a keyspace on the 2026.2 line needs `NetworkTopologyStrategy` |
-| VictoriaMetrics | `prometheus` | Partial |
-| Redpanda | `kafka` | Full |
-| Materialize · RisingWave | `postgres` | Partial |
-
-Details, probed versions and each caveat: [`docs/providers/README.md`](https://github.com/libredb/libredb-studio/blob/main/docs/providers/README.md).
+Each engine is served by a provider package bundled into the image, and the embedded LibreDB store ships inside it, so a database with nothing to install is one connection away.
+The list of engines, with each one's connection fields, TLS modes, SSH tunnel, write reach and tested versions, and the compatible products that connect through an engine's wire protocol, is generated from those packages: [Database providers](https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md).
 
 ---
 
@@ -196,13 +122,17 @@ Details, probed versions and each caveat: [`docs/providers/README.md`](https://g
 - **Professional SQL IDE** - Monaco editor (VS Code engine), schema-aware autocomplete, multi-tab workspace, Visual EXPLAIN.
 - **Interactive ER diagrams** - real FK edges, cardinality, auto-layout (ELK.js), PNG/SVG export.
 - **Schema diff & migration** - compare snapshots/connections and generate migration SQL.
-- **Read-only DB agent** - state a goal; it cites results. 3 workflows (investigate/optimize/assess), statement/time caps, no writes. **Agent mode executes on PostgreSQL, SQLite, DuckDB, SQL Server, MySQL, Kubernetes, MongoDB, ClickHouse, libSQL, InfluxDB 3 (SQL), Elasticsearch, OpenSearch, Oracle, Db2 LUW, Apache Cassandra, Couchbase, Apache Druid, LibreDB, InfluxDB (InfluxQL), Weaviate, Qdrant, Neo4j, Milvus, Redis, etcd, Oxia, RabbitMQ, Apache Kafka, S3-compatible object storage, Firestore, SNMP, NETCONF, Modbus, Prometheus, OPC UA, MTConnect, MQTT, Sparkplug B and Trino**, each under a read-only boundary. Plan mode runs nothing, grounds all. Standalone image only. [Guide](https://github.com/libredb/libredb-studio/blob/main/docs/AGENT_GUIDE.md) · [Data flow](https://github.com/libredb/libredb-studio/blob/main/docs/AGENT_DATA_FLOW.md).
+- **Read-only DB agent** - state a goal; it cites results.
+  Five workflows (investigate, optimize, assess, operate, analyze), statement and time caps, no writes.
+  Agent mode runs statements only on engines Studio grants agent execution, each under its provider package's read-only boundary; Plan mode runs nothing and grounds every engine.
+  Standalone image only.
+  [Guide](https://github.com/libredb/libredb-studio/blob/main/docs/AGENT_GUIDE.md) · [Data flow](https://github.com/libredb/libredb-studio/blob/main/docs/AGENT_DATA_FLOW.md).
 - **Model-backed helpers** - query safety analysis, EXPLAIN-in-plain-English, AI-generated schema docs, data-profile summaries. Gemini / OpenAI / Ollama / custom; with no `LLM_*` variables, no AI call is made. A key is required for Gemini and OpenAI only: Ollama and a custom endpoint count as configured without one.
 - **Pro data grid** - millions of virtualized rows, inline editing, column filters, pivot table, CSV/JSON export.
 - **Data visualization** - 8 chart types with aggregation and saved-chart dashboards.
 - **Data privacy & masking** - automatic sensitive-column detection, RBAC-enforced masking, export protection.
 - **Auth & SSO** - local email/password or OIDC (Auth0, Keycloak, Okta, Azure AD, Zitadel) with PKCE and role mapping.
-- **DBA toolkit (admin)** - live monitoring dashboard, threshold alerts, full audit trail, and one-click maintenance in each engine's own terms (VACUUM/ANALYZE/REINDEX on PostgreSQL, `OPTIMIZE TABLE` on MySQL, and nothing offered where an engine has no maintenance statement to run).
+- **DBA toolkit (admin)** - live monitoring dashboard, threshold alerts, full audit trail, and one-click maintenance in each engine's own terms, with nothing offered where an engine declares no maintenance statement.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/libredb/libredb-studio/main/public/screenshots/erd-diagram.png" alt="Interactive ER Diagram" width="100%" />

@@ -7,13 +7,12 @@ import { machineColumns } from "@/lib/db/detailed-object";
 import { ExecutionProfileError } from "@/lib/db/errors";
 import {
   engineAuthor,
-  isStudioRefusal,
   providerSentence,
   type ProviderTextScrub,
   type ProviderWords,
   scrubProviderText,
 } from "@/lib/db/operations/provider-text";
-import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import { declaredSessionModel, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { containerDepth, isIndexesUnavailable, relationKindIds } from "@/lib/db/object-kinds";
 import type { Container, DatabaseObject, ObjectDetail } from "@/lib/db/types";
 import { hostCore } from "@/lib/provider-host/instance";
@@ -27,19 +26,10 @@ import {
 import { mcpConnectionUnavailable } from "../availability";
 import type { ManagedConnection } from "@/lib/seed";
 import { metadataReadAnnotations } from "./annotations";
+import { DATABASE_ARGUMENT_DESCRIPTION, McpDatabaseChoiceError, packageDatabaseChoice } from "./database-choice";
 import {
-  DATABASE_ARGUMENT_DESCRIPTION,
-  databaseRequiredAnswer,
-  type McpDatabaseChoice,
-  McpDatabaseChoiceError,
-  packageDatabaseChoice,
-  providerInDatabase,
-} from "./database-choice";
-import {
-  acquireWithinCall,
   MCP_TIMEOUT_BOUNDS_MS,
   metadataTargetWithinCall,
-  mcpObjectTree,
   mcpTargetTree,
   type Raced,
   raceDeadline,
@@ -55,15 +45,12 @@ import {
   mcpTextScrub,
 } from "../context";
 import {
-  engineError,
   engineMessage,
   MCP_CANCELLED_TEXT,
-  MCP_ENGINE_ERROR_PREFIX,
   MCP_NOT_VISIBLE_TEXT,
   MCP_RESULT_CAP_BYTES,
   MCP_UNTRUSTED_NOTICE,
   ownWordsError,
-  ownWordsFailure,
   packageWordsAnswer,
   providerTextError,
   recordOrRefuse,
@@ -85,17 +72,18 @@ import {
  * resolves, before anything is acquired, and the refusal names the statement tool that reads it, which its arm
  * declares (`holdsNoTables`), rather than answering an empty page.
  *
- * On an engine whose record offers execution profiles, a legacy engine's, it acquires under agent-operations, which
+ * On an engine whose record offers execution profiles, it acquires under agent-operations, which
  * sends no statement and so is served on every such engine; an engine's granted agent readings decide only which
  * readings agent mode's `inspect_operations` offers, never this acquisition. On a provider package's engine, whose
- * record offers none, it reads the record's read-only metadata session instead (`metadataTargetWithinCall`, clause
- * C-66), opened through the package's own `open` under the read-only policy that sends no statement, so the package may
- * answer it less than it answers the editor, and refused by name for a connection that configures an agent credential;
- * a database named on the call is refused before that open (`packageDatabaseChoice`), since a package's record offers
- * no catalog session. A failure the package's open raised, and one a tree read of the package's session raised
- * (`recordingRaised`, `raisedByTreeRead`), is answered by the record (`packageFailureAnswer`, clause C-112), logged
+ * record offers none, it reads the record's read-only metadata session instead (`metadataTargetWithinCall`),
+ * opened through the package's own `open` under the read-only policy that sends no statement, so the package may
+ * answer it less than it answers the editor, signed in as the seed's agent credential where the seed sets one;
+ * a database named on the call is refused before that open (`packageDatabaseChoice`), since MCP opens no catalog
+ * session. A failure the package's open raised, and one a tree read of the package's session raised
+ * (`recordingRaised`, `raisedByTreeRead`), is answered by the record (`packageFailureAnswer`), logged
  * once: behind the notice naming the package where its register row grants the package its own words, and in Studio's
- * sentence naming its code otherwise. Every other failure on a package's engine is Studio's own, a session that offers
+ * sentence naming its code otherwise, a refused execution profile behind that notice in this tool's sentence. Every
+ * other failure on a package's engine is Studio's own, a session that offers
  * no `objects.tree` (`FacetNotOfferedError`) or a defect of Studio's host among them, and is answered in Studio's words
  * with its error record, with no notice, no package named and no package log line (`studioFailure`). A package's
  * sentence in a schema answer, an index read's `unavailable`, reaches the client under the same grant
@@ -104,17 +92,16 @@ import {
  * caps count what they leave out instead of adding fake entries.
  *
  * The host core is read before anything else, so a call made before its install throws `HostCoreBootOrderError` by name,
- * with no record written and nothing opened (docs/providers/CONTRACT.md, clause C-82).
+ * with no record written and nothing opened.
  *
  * One deadline, the call's start plus timeout_ms, covers every provider call, and none starts after it, while one
- * already started runs on. The open's scrub, the acquisition or the read-only metadata session's open, and the database
- * choice each run through `raceDeadline`; the acquisition and the read-only metadata session's open also hand the open
- * the call's wait (`acquireWithinCall`, `metadataTargetWithinCall`), so the host's open releases the call at its
- * deadline or when its request leaves (clause C-81), and the choice's catalog session open is bounded by that race
- * alone. Each container listing, each relation kind's listing and each table's description, and the choice's database
- * listing, is a host core tree call on the call's tree (`mcpTargetTree`, clause C-82), under the call's deadline and
- * the request's signal; a read the call stopped waiting for that fails afterwards is logged under `/api/mcp` by its
- * action, kind and code.
+ * already started runs on. The open's scrub and the read-only metadata session's open each run through
+ * `raceDeadline`; the session's open also hands the open the call's wait (`metadataTargetWithinCall`), so the host's
+ * open releases the call at its deadline or when its request leaves. The database choice is made before
+ * any open and calls no provider (`packageDatabaseChoice`). Each container listing, each relation kind's listing and
+ * each table's description is a host core tree call on the call's tree (`mcpTargetTree`), under the
+ * call's deadline and the request's signal; a read the call stopped waiting for that fails afterwards is logged under
+ * `/api/mcp` by its action, kind and code.
  * Foreign keys come from the description the call makes for columns or indexes anyway, so asking for them alone adds
  * a description only where the engine may declare keys.
  * The schema names are what the last container listing `chooseContainer` made answered, so asking for them sends
@@ -233,6 +220,9 @@ class InspectStopped extends Error {
 /** The route MCP's answers and logs name. */
 const MCP_ROUTE = "/api/mcp";
 
+/** The lead of a provider's execution profile refusal, before its own words behind the notice naming it. */
+const PROFILE_REFUSED_LEAD = "inspect_schema cannot run on this connection: ";
+
 /** One provider call of the call, raced against its signal and deadline: its value, its own error, or the stop. */
 type Step = <T>(work: () => Promise<T>) => Promise<T>;
 
@@ -252,15 +242,9 @@ function treeStep(signal: AbortSignal): Step {
   return async (read) => stepOf(await treeReadWithinCall(read, signal));
 }
 
-/** The database choice, its listing's stop thrown as `InspectStopped`. */
-function choiceOf(choice: McpDatabaseChoice): Exclude<McpDatabaseChoice, { readonly kind: "cancelled" | "timeout" }> {
-  if (choice.kind === "cancelled" || choice.kind === "timeout") return stepOf<never>(choice);
-  return choice;
-}
-
 /**
- * The refusal of an engine that holds no table, naming it by its record's display name, a legacy engine's connection
- * form label, and the statement tool that reads it.
+ * The refusal of an engine that holds no table, naming it by its record's display name, and the statement tool that
+ * reads it.
  */
 function tablelessText(engine: EngineRecord, tool: McpStatementTool): string {
   return `${engine.displayName} holds no table for inspect_schema to list. Read this connection with ${tool}.`;
@@ -301,8 +285,9 @@ async function chooseContainer(tree: ObjectTree, schema: string | undefined, ste
 
 /**
  * One table of the page. `declaresForeignKeys` is the provider's editor gate (`ProviderCapabilities.declaresForeignKeys`),
- * read off the provider the call holds, since it is no member of the engine's object model; a provider package's
- * describe answer always carries its foreign keys, so it is true there. `words` is how a provider's sentence in the
+ * read off the provider the call holds, and on a provider package's engine its declared object model's
+ * `declaresForeignKeys`, read off its record: false only where the model states false, as the editor gate
+ * reads an absent claim. `words` is how a provider's sentence in the
  * answer reaches the client (`providerSentence`).
  */
 async function inspectTable(
@@ -411,8 +396,8 @@ function pageResult(
 
 /**
  * The objects the page is read from: every kind the engine declares with the relation role, in
- * declared order, because not every engine has a "table" kind. MongoDB lists collections and
- * views, Redis keyspaces, the search engines indexes, and a LibreDB store holds collections and
+ * declared order, because not every engine has a "table" kind. A document engine lists collections and
+ * views, a key-value engine keyspaces, the search engines indexes, and a LibreDB store holds collections and
  * keyspaces beside its tables. Each object is later described under its own kind. Each kind is its own tree read, all
  * of them concurrent, and the first failure is the listing's.
  */
@@ -479,49 +464,13 @@ type PackageCall =
   | { readonly call: "tree read"; readonly raised: ReadonlyMap<unknown, ObjectRead> };
 
 /**
- * The tree of a connection whose record offers execution profiles: the provider acquired under agent-operations
- * within the call, in the database the call names on a connection that reaches a whole server (#1530), and its object
- * tree within the call (`mcpObjectTree`).
- */
-async function profiledTree(
-  args: InspectSchemaInput,
-  call: McpToolCall,
-  connection: ManagedConnection,
-  deadline: number,
-  step: Step,
-  scrub: ProviderTextScrub,
-  author: string,
-): Promise<CallTree> {
-  const acquired = stepOf(await acquireWithinCall(call, connection, "agent-operations", deadline));
-  // The race bounds the choice's catalog session open, which no tree read reaches; its listing ends at the same
-  // deadline and signal on the host, whichever settles first.
-  const choice = choiceOf(await step(() => providerInDatabase(acquired, args.database, call.signal, deadline)));
-  if (choice.kind === "provider-refused") {
-    return {
-      kind: "answered",
-      result: providerTextError("The database could not be opened: ", choice.error, scrub, author),
-      failure: "mcp_execution_failed",
-    };
-  }
-  // The databases the call could name are database content: behind the notice naming the provider, never spliced
-  // into Studio's sentence.
-  if (choice.kind === "database-required") {
-    return { kind: "answered", result: databaseRequiredAnswer(choice, author), failure: "mcp_execution_failed" };
-  }
-  return {
-    kind: "tree",
-    tree: mcpObjectTree(choice.provider, call.signal, deadline),
-    declaresForeignKeys: choice.provider.getCapabilities().declaresForeignKeys !== false,
-  };
-}
-
-/**
  * The tree of a provider package's connection: the database choice made before any open (`packageDatabaseChoice`), the
  * record's read-only metadata session opened within the call (`metadataTargetWithinCall`), and its object tree within
- * the call (`mcpTargetTree`) over the session's tree recording what it raised. `failing` names the package's call a
- * failure is answered by while each runs.
+ * the call (`mcpTargetTree`) over the session's tree recording what it raised, with whether `engine`'s declared object
+ * model claims foreign keys. `failing` names the package's call a failure is answered by while each runs.
  */
 async function packageTree(
+  engine: EngineRecord,
   args: InspectSchemaInput,
   call: McpToolCall,
   connection: ManagedConnection,
@@ -536,7 +485,7 @@ async function packageTree(
   return {
     kind: "tree",
     tree: mcpTargetTree(recordingRaised(target, raised), call.signal, deadline),
-    declaresForeignKeys: true,
+    declaresForeignKeys: declaredSessionModel(engine)?.declaresForeignKeys !== false,
   };
 }
 
@@ -544,7 +493,9 @@ async function packageTree(
  * The answer to `error`, a failure of `failing`'s call of `engine`'s package, or null for a failure the package's call
  * did not raise or that is Studio's own (`isPackageFailure`): the record's answer (`packageFailureAnswer`, which logs it
  * once), behind the notice naming the package where its register row grants the package its own words, and in
- * Studio's sentence with its error record otherwise.
+ * Studio's sentence with its error record otherwise. A refused execution profile on a granted engine is the package's
+ * own refusal at any call of its session, the open or the tree read, so it reads in this tool's sentence behind the
+ * notice, and never as the database's failure.
  */
 function packageAnswer(
   engine: EngineRecord,
@@ -553,9 +504,12 @@ function packageAnswer(
   scrub: ProviderTextScrub,
   author: string,
 ): ToolResult | null {
-  if (failing === undefined || !isPackageFailure(engine, error)) return null;
+  if (failing === undefined || !isPackageFailure(error)) return null;
   if (failing.call === "tree read" && !raisedByTreeRead(failing.raised, error)) return null;
-  return packageWordsAnswer(engine, packageFailureAnswer(engine, failing.call, error, scrub, MCP_ROUTE), scrub, author);
+  const answered = packageFailureAnswer(engine, failing.call, error, scrub, MCP_ROUTE);
+  if (answered instanceof ExecutionProfileError && engine.grants.ownWords === "scrubbed")
+    return providerTextError(PROFILE_REFUSED_LEAD, answered, scrub, author);
+  return packageWordsAnswer(engine, answered, scrub, author);
 }
 
 export async function inspectSchema(args: InspectSchemaInput, call: McpToolCall): Promise<ToolResult> {
@@ -603,14 +557,12 @@ export async function inspectSchema(args: InspectSchemaInput, call: McpToolCall)
   const engine = servedEngineRecord(connection.type);
   // The listed connection's own values until the open has read Vault; then the open's scrub, over its secrets as
   // resolved, which every provider text this call answers with passes.
-  let scrub = mcpTextScrub(connection, engine);
+  let scrub = mcpTextScrub(connection);
   const author = engineAuthor(engine);
   const failing: { current?: PackageCall } = {};
   try {
     scrub = await step(() => call.context.textScrub(connection));
-    const opened = engine.offers.executionProfiles
-      ? await profiledTree(args, call, connection, deadline, step, scrub, author)
-      : await packageTree(args, call, connection, deadline, failing);
+    const opened = await packageTree(engine, args, call, connection, deadline, failing);
     if (opened.kind === "answered") return finish(opened.result, opened.failure);
     if (call.signal.aborted) return finish(ownWordsError(MCP_CANCELLED_TEXT), "mcp_cancelled");
     const words: ProviderWords = { scrub, ownWords: engine.grants.ownWords, route: MCP_ROUTE };
@@ -637,24 +589,8 @@ export async function inspectSchema(args: InspectSchemaInput, call: McpToolCall)
     if (error instanceof McpDatabaseChoiceError) {
       return finish(ownWordsError(scrubProviderText(scrub, error.message)), "mcp_execution_failed");
     }
-    // On a package's engine, what the package's call did not raise is Studio's own, never the package's or the
-    // database's.
-    if (!engine.offers.executionProfiles) return finish(studioFailure(error, scrub), "mcp_execution_failed");
-    // #1462: the agent-operations profile runs the same role check as agent-read-only
-    // (factory.ts), so a superuser seed refuses here too. A refusal Studio wrote reads in
-    // Studio's words, scrubbed - no notice, no "The database refused or failed the call:"
-    // prefix; one a provider wrote comes behind a notice naming that provider, exactly as
-    // run_read_query answers each.
-    if (error instanceof ExecutionProfileError && !isStudioRefusal(error)) {
-      return finish(
-        providerTextError("inspect_schema cannot run on this connection: ", error, scrub, author),
-        "mcp_execution_failed",
-      );
-    }
-    if (error instanceof ExecutionProfileError) {
-      return finish(ownWordsFailure(scrubProviderText(scrub, error.message), error, scrub), "mcp_execution_failed");
-    }
-    return finish(engineError(MCP_ENGINE_ERROR_PREFIX, error, scrub, author), "mcp_execution_failed");
+    // What the package's call did not raise is Studio's own, never the package's or the database's.
+    return finish(studioFailure(error, scrub), "mcp_execution_failed");
   }
 }
 

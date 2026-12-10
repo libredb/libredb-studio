@@ -132,7 +132,7 @@ const TARGET_ABSENT = "target not in this inventory";
 const TARGET_AMBIGUOUS = "more than one object in this inventory is spelled that way; this run cannot say which";
 
 /**
- * SQLite's parser answers this when `REFERENCES parent` names no column, which is
+ * One shipped engine's parser answers this when `REFERENCES parent` names no column, which is
  * legal and means the parent's primary key. It is a sentinel rather than a column
  * name, so it is rendered as the words it stands for instead of being quoted as an
  * identifier that does not exist.
@@ -145,10 +145,10 @@ const IMPLICIT_PRIMARY_KEY = "(primary key)";
  * A set of names and an `=== name` test was what this did, and it was right only while both
  * sides of the comparison were spelled the same way. They are not: an entry's `name` is its
  * ADDRESS, qualified as far as the object read supplied segments, while `referencedTable` is
- * written by the provider in its own flat dialect — `postgres.ts` strips `public.`,
- * `mssql.ts` strips the object's own schema, `mysql.ts` is always bare. Every same-schema
- * foreign key on PostgreSQL `public`, SQL Server `dbo` and all of MySQL was therefore
- * annotated as pointing outside the inventory it is sitting in.
+ * written by the provider in its own flat dialect: one provider's session strips its default schema, another's
+ * strips the object's own schema, and another's is always bare (each in its provider package's session module).
+ * Every same-schema foreign key in such a default schema, and every one on an engine whose targets are always bare,
+ * was therefore annotated as pointing outside the inventory it is sitting in.
  *
  * So the target is resolved by `resolveInventoryAddress`, which is the same suffix rule
  * `context-snapshot.ts` joins the two readings on, and a spelling two objects answer to is
@@ -168,14 +168,13 @@ function relationsOf(snapshot: AgentContextSnapshot): readonly Relation[] {
     for (const key of table.foreignKeys ?? []) {
       // Resolved FROM the referencing object's own container, which is how the engine
       // itself reads an unqualified target. Without it the ordinary case refused: a bare
-      // key on MySQL `app.orders` pointing at `app.customers` tied with `app_test.customers`
+      // key on `app.orders` pointing at `app.customers` tied with `app_test.customers`
       // at the same rank, and every same-database foreign key on a server holding a second
       // database with the same table in it was annotated as unsayable (#789).
       const resolution = resolveInventoryAddress(snapshot.objects, key.referencedTable, addressContainer(table));
       const to = resolution.kind === "resolved" ? resolution.object.name : key.referencedTable;
-      // Deduplicated on the whole edge: PostgreSQL's catalog read returns a
-      // composite key as the cross product of its sides (#463), so
-      // the same pair can arrive more than once.
+      // Deduplicated on the whole edge: one engine's catalog read returns a
+      // composite key as the cross product of its sides (#463), so the same pair can arrive more than once.
       const identity = JSON.stringify([table.name, key.columnName, to, key.referencedColumn]);
       if (seen.has(identity)) continue;
       seen.add(identity);
@@ -228,7 +227,7 @@ function renderRelation(snapshot: AgentContextSnapshot, relation: Relation, deta
 /**
  * Edges between the same pair of tables, rendered as ONE ambiguous line.
  *
- * PostgreSQL's catalog read returns a composite foreign key as the cross product of
+ * One engine's catalog read returns a composite foreign key as the cross product of
  * its sides (#463): `FOREIGN KEY (x, y) REFERENCES parents(a, b)`
  * arrives as four edges, two of which are false. Rendering them as exact joins would
  * have this block assert `x -> b` — a relation the database does not have, which is
@@ -276,16 +275,16 @@ function groupByPair(relations: readonly Relation[]): readonly (readonly Relatio
  * fact.
  *
  * TWO empty sentences since #414, because an empty relations read means two different
- * things and one sentence could only cover one of them. Grounding reached MongoDB,
- * Redis, LibreDB, Druid, ClickHouse and Couchbase, where a foreign key is not a
- * construct to decline: any sentence about what this schema does or does not declare is
- * wrong there, and the reader is invited to wonder about a schema decision nobody made.
+ * things and one sentence could only cover one of them. Grounding reached document,
+ * key-value and analytics engines, where a foreign key is not a construct to decline: any sentence about what this
+ * schema does or does not declare is wrong there, and the reader is invited to wonder about a schema decision nobody
+ * made.
  *
- * `engineDeclaresForeignKeys` is the run's `declaresForeignKeys` (`AgentEngineCapabilities`: a legacy
- * provider's `ProviderCapabilities.declaresForeignKeys`, and absent for a provider package's engine, whose
- * declaration states none), and it is a capability rather than an engine check for the rule `CLAUDE.md` states: engine
- * behaviour is declared by the provider that has it, and `=== 'mongodb'` outside a
- * provider class is how six of these would have been listed here and the seventh
+ * `engineDeclaresForeignKeys` is the run's `declaresForeignKeys` (`AgentEngineCapabilities`: for a provider package's
+ * engine its object model's
+ * claim, absent where the model states none), and it is a capability rather than an engine check for the rule `CLAUDE.md` states: engine
+ * behaviour is declared by the provider that has it, and a comparison with one type id outside a
+ * provider is how six of these would have been listed here and the seventh
  * forgotten. The flag is optional on the published interface, so this reads `=== false`
  * and an absent value takes the other sentence — the one that claims least, which is
  * the right default for an engine nobody has decided about.
@@ -298,7 +297,7 @@ function groupByPair(relations: readonly Relation[]): readonly (readonly Relatio
  * `SELECT`-only role this repository's own demo script prescribes, and an investigation
  * answered "there are no declared foreign key constraints between tables in the
  * database", confidently, citing a snapshot that genuinely contained nothing. The read
- * is fixed at its source (`composePostgresRelations` reads `pg_constraint`, which needs
+ * is fixed at its source (the engine's relations read takes its constraint catalog, which needs
  * only `USAGE`), and that fix does not reach the general case: ANY role can be narrower
  * than the database, so a zero-row read is not evidence of a zero-key schema and this
  * block no longer offers a reading of one. It states the limit of what was read and

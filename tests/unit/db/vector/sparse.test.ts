@@ -1,10 +1,10 @@
 /**
- * Sparse vectors (vector-family spec 3.3): one in-memory form read from either written form, the index bound as
- * engine data, and both engines' sparse cells normalised to the same form.
+ * Sparse vectors (vector-family spec 3.3): one in-memory form read from either written form, and the index bound as
+ * engine data, over crafted cells. Each engine's captured sparse cells are held by its own unit tests.
  */
 import { describe, expect, test } from "bun:test";
 import { taggedNumber, type TaggedObject } from "@/lib/db/console/tagged-json";
-import type { VectorRefusal, VectorTarget } from "@/lib/db/vector/dense";
+import type { VectorRefusal, VectorTarget } from "@libredb/provider-sdk/vector";
 import {
   checkSparse,
   type SparseVector,
@@ -12,7 +12,7 @@ import {
   sparseFromIndexMap,
   sparseFromIndicesValues,
 } from "@/lib/db/vector/sparse";
-import { expectedCells, SPARSE_INDEX_BOUND, tagged, targetOf } from "../../../helpers/vector-fixtures";
+import { tagged } from "../../../helpers/vector-fixtures";
 
 const sp: VectorTarget = { name: "sp", kind: "sparse", dtype: "float32", dimension: null };
 const map = (value: Record<string, unknown>) => tagged(value) as TaggedObject;
@@ -130,54 +130,5 @@ describe("sparseFromCell", () => {
     ] as const) {
       expect(sparseFromCell(cell, encoding), JSON.stringify(cell)).toBeNull();
     }
-  });
-});
-
-describe("both engines' sparse cells", () => {
-  const milvus = expectedCells("milvus").cells.filter((cell) => cell.kind === "sparse");
-  const qdrant = expectedCells("qdrant").cells.filter((cell) => cell.kind === "sparse");
-
-  test("both fixtures hold sparse cells", () => {
-    expect(milvus.length).toBeGreaterThan(0);
-    expect(qdrant.length).toBeGreaterThan(0);
-  });
-
-  test("normalise to the same {indices, values}, whichever encoding writes them", () => {
-    for (const cell of milvus) {
-      const read = sparseFromCell(cell.cell, "index-map") as SparseVector;
-      expect(read, `${cell.collection} ${cell.field}`).not.toBeNull();
-      expect(sparseFromCell({ indices: read.indices, values: read.values }, "indices-values")).toEqual(read);
-      const field = targetOf("milvus", cell.collection, cell.field);
-      expect(sparseFromIndexMap(field, tagged(cell.cell) as TaggedObject, SPARSE_INDEX_BOUND.milvus)).toEqual(read);
-    }
-    for (const cell of qdrant) {
-      const pair = cell.cell as { indices: number[]; values: number[] };
-      const read = sparseFromCell(pair, "indices-values") as SparseVector;
-      expect(read, `${cell.collection} ${cell.field}`).not.toBeNull();
-      const asMap = Object.fromEntries(read.indices.map((index, position) => [String(index), read.values[position]]));
-      expect(sparseFromCell(asMap, "index-map")).toEqual(read);
-      const field = targetOf("qdrant", cell.collection, cell.field);
-      expect(
-        sparseFromIndicesValues(field, pair.indices.map(tagged), pair.values.map(tagged), SPARSE_INDEX_BOUND.qdrant),
-      ).toEqual(read);
-    }
-  });
-
-  test("Milvus refuses index 4294967295 and Qdrant accepts it, each engine's edge cell inside its own bound", () => {
-    const edge = { indices: [4_294_967_295], values: [1] };
-    expect(checkSparse(sp, edge, SPARSE_INDEX_BOUND.milvus)?.sentence).toBe(
-      'Vector field "sp" (float32, sparse): index 4294967295 is not an integer from 0 to below 4294967295.',
-    );
-    expect(checkSparse(sp, edge, SPARSE_INDEX_BOUND.qdrant)).toBeNull();
-    const milvusEdge = milvus.find((cell) => Object.keys(cell.cell as object).includes("4294967294"));
-    const qdrantEdge = qdrant.find((cell) => (cell.cell as { indices: number[] }).indices.includes(4_294_967_295));
-    expect(milvusEdge).toBeDefined();
-    expect(qdrantEdge).toBeDefined();
-    expect(
-      checkSparse(sp, sparseFromCell(milvusEdge?.cell, "index-map") as SparseVector, SPARSE_INDEX_BOUND.milvus),
-    ).toBeNull();
-    expect(
-      checkSparse(sp, sparseFromCell(qdrantEdge?.cell, "indices-values") as SparseVector, SPARSE_INDEX_BOUND.qdrant),
-    ).toBeNull();
   });
 });

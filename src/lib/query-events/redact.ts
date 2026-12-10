@@ -10,14 +10,15 @@
  * A statement is read the way the engine that runs it reads it, because a wrong reading stores a value as if it
  * were a name:
  *
- * - SQL is read by the span reader every statement reader in Studio shares (`src/lib/sql/spans.ts`), under the
+ * - SQL is read by the span reader every statement reader in Studio shares (the SDK's, re-exported by `src/lib/sql/spans.ts`), under the
  *   engine's grammar in the SQL grammar registry (`src/lib/db/sql-grammar/`), so a literal, a comment and a quoted
  *   name end here where the confirmation gate and the statement splitter end them. A quoted run the reader cannot close, such as one whose
  *   closing quote stands behind a backslash that some sessions read as an escape, runs to the end of the text, so
  *   nothing after its opening quote is kept under either reading.
- * - A MongoDB command is the JSON document the provider parses, and a Redis command is the one command
- *   `readRedisCommandText()` reads for the provider; each engine's reader is bound by the SQL grammar's function
- *   table.
+ * - A document engine's command is the JSON document the provider parses, and a command language's statement is the
+ *   one command its reader reads; each engine's reader is bound by the SQL grammar's function
+ *   table. A package engine granted a command redaction is read by the reader its package's function table exports,
+ *   and keeps nothing of the statement where that reader fails.
  * - Every other engine, and a SQL engine with no grammar of its own, keeps nothing: its statement is stored as
  *   `?`, because a reader guessing where a literal ends can store the literal.
  *
@@ -31,7 +32,7 @@
  *
  * The userinfo of a URI is masked in both modes by the rule the audit log applies to its fields
  * (`redactUriCredentials()` in `src/lib/audit.ts`). The cases are pinned in
- * `tests/fixtures/governance/redaction-vectors.json`.
+ * `tests/fixtures/governance/redaction-vectors.json`, and an engine's own cases in a fixture beside its own tests.
  */
 
 import { createHash } from "node:crypto";
@@ -55,7 +56,7 @@ export interface RedactedStatement {
 
 /**
  * A word written against a literal's opening quote that belongs to the literal: `E'…'`, `N'…'`, `B'…'`, `X'…'` and
- * MySQL's charset introducer `_utf8mb4'…'`. `U&'…'` is a word and a `&`, matched in `pushQuoted()`.
+ * a charset introducer such as `_utf8mb4'…'`. `U&'…'` is a word and a `&`, matched in `pushQuoted()`.
  */
 const LITERAL_PREFIX = /^(?:[ENBX]|_.+)$/i;
 
@@ -66,7 +67,7 @@ const LITERAL_PREFIX = /^(?:[ENBX]|_.+)$/i;
 const PASSWORD_WORDS = /PASSWORD|IDENTIFIED/i;
 
 /**
- * How many tokens MySQL's `SET PASSWORD FOR <account> =` may spend on the account: `'ann'@'%'` and `CURRENT_USER()`
+ * How many tokens a `SET PASSWORD FOR <account> =` may spend on the account: `'ann'@'%'` and `CURRENT_USER()`
  * are three. A bound, so a text of `PASSWORD FOR` repeated is still read in one pass.
  */
 const ACCOUNT_TOKENS = 3;
@@ -95,11 +96,12 @@ function isDigit(ch: string | undefined): boolean {
 
 /**
  * Where the number at `index` ends, or `index` when none starts there: digits, or a point and digits, then every
- * name character and point after them, so `1.5`, `0x1F`, `1_000` and Oracle's `7D` are one number each, plus the
+ * name character and point after them, so `1.5`, `0x1F`, `1_000` and a suffixed `7D` are one number each, plus the
  * sign of an exponent (`1.5e-5`). A digit inside a name never gets here, because the name was read whole first.
  *
- * The number stops where the span reader would open a literal, so `1.q'[x]'` on Oracle ends before the `q` the
- * reader opens an alternate-quoted literal at, and the two never disagree about where the literal starts.
+ * The number stops where the span reader would open a literal, so `1.q'[x]'` in an alternate-quoting dialect ends
+ * before the `q` the reader opens an alternate-quoted literal at, and the two never disagree about where the literal
+ * starts.
  */
 function numberEnd(text: string, index: number, grammar: SqlGrammar): number {
   if (!isDigit(text[index]) && !(text[index] === "." && isDigit(text[index + 1]))) return index;
@@ -175,15 +177,15 @@ function readTokens(text: string, grammar: SqlGrammar): Token[] {
 /**
  * The tokens of a SQL statement that hold a password, as indexes into `tokens`:
  *
- * - the value after `IDENTIFIED BY`, after MySQL's `IDENTIFIED WITH <plugin> BY | AS` and after MariaDB's
- *   `IDENTIFIED VIA <plugin> USING`: a literal, or a bare word, which is how Oracle writes a password
- *   (`IDENTIFIED BY tiger`), with Oracle's `IDENTIFIED BY VALUES '<hash>'` read through to the hash;
+ * - the value after `IDENTIFIED BY`, after `IDENTIFIED WITH <plugin> BY | AS` and after
+ *   `IDENTIFIED VIA <plugin> USING`: a literal, or a bare word, which is how one dialect writes a password
+ *   (`IDENTIFIED BY tiger`), with `IDENTIFIED BY VALUES '<hash>'` read through to the hash;
  * - the literal after a word ending in `PASSWORD` (`PASSWORD`, `OLD_PASSWORD`, `MASTER_PASSWORD`), with an `=` or a
- *   `(` between them or not, and after MySQL's `SET PASSWORD FOR <account> =`;
+ *   `(` between them or not, and after `SET PASSWORD FOR <account> =`;
  * - the old password a `REPLACE` writes right after either.
  *
- * So `CREATE USER x PASSWORD 'p'`, `ALTER ROLE r IDENTIFIED BY p`, SQL Server's `ALTER LOGIN … WITH PASSWORD = N'p'`
- * and an `UPDATE … SET password = 'h'` each hold one, while `SELECT password FROM users`, `PASSWORD NULL` and MySQL's
+ * So `CREATE USER x PASSWORD 'p'`, `ALTER ROLE r IDENTIFIED BY p`, `ALTER LOGIN … WITH PASSWORD = N'p'`
+ * and an `UPDATE … SET password = 'h'` each hold one, while `SELECT password FROM users`, `PASSWORD NULL` and
  * `IDENTIFIED BY RANDOM PASSWORD` hold none. White space and comments between the words are stepped over, and every
  * rule looks a bounded number of tokens ahead, so the read stays linear.
  */
@@ -203,7 +205,7 @@ function passwordTokens(tokens: readonly Token[], text: string): Set<number> {
   };
   const isLiteral = (k: number): boolean => at(k)?.kind === "quoted" || at(k)?.kind === "number";
   const isValue = (k: number): boolean => isLiteral(k) || at(k)?.kind === "word";
-  /** Where MySQL's `SET PASSWORD FOR <account> =` puts its `=`, given where its `FOR` is, or -1. */
+  /** Where a `SET PASSWORD FOR <account> =` puts its `=`, given where its `FOR` is, or -1. */
   const accountEquals = (forAt: number): number => {
     for (let k = forAt + 2; k <= forAt + 1 + ACCOUNT_TOKENS; k++) if (symbolAt(k, "=")) return k;
     return -1;
@@ -224,7 +226,7 @@ function passwordTokens(tokens: readonly Token[], text: string): Set<number> {
       const by = wordAt(next);
       if (by !== "BY" && by !== "AS" && by !== "USING") continue;
       next++;
-      // MySQL 5.7's `IDENTIFIED BY PASSWORD '<hash>'` is read by the PASSWORD rule, and `RANDOM PASSWORD` names none.
+      // The older `IDENTIFIED BY PASSWORD '<hash>'` is read by the PASSWORD rule, and `RANDOM PASSWORD` names none.
       const value = wordAt(next);
       if (value === "PASSWORD" || value === "RANDOM") continue;
       if (value === "VALUES") next++;
@@ -288,7 +290,7 @@ interface StatementReading {
   readonly readsSqlText: boolean;
 }
 
-/** What a call that names no engine reads: the no-connection grammar (`sqlGrammarFor(undefined)`), read as SQL. */
+/** What a call that names no engine reads: the no-connection grammar (`sqlGrammarFor()`), read as SQL. */
 const NO_CONNECTION_READING: StatementReading = Object.freeze({
   grammar: NO_CONNECTION_SQL_GRAMMAR.grammar,
   readsSqlText: NO_CONNECTION_SQL_GRAMMAR.readsSqlText,
@@ -354,8 +356,8 @@ void everyRedactionRead;
  *
  * For SQL, every string, dollar-quoted, alternate-quoted (`q'…'`) and prefixed literal, every number and every comment
  * (`--`, `/* … *\/`, and `#` or `//` where the engine reads one) becomes `?`, names and keywords stay, and white space
- * collapses to single spaces. A MongoDB command keeps its keys, its operation and the collection and database it
- * names, and a Redis command keeps its command name. The userinfo of a URI left in the text as code is masked.
+ * collapses to single spaces. A document engine's command keeps its keys, its operation and the collection and
+ * database it names, and a command keeps its command name. The userinfo of a URI left in the text as code is masked.
  *
  * `statement_fingerprint` is the lowercase hex SHA-256 of the UTF-8 bytes of `statement`, so two runs that differ
  * only in values and white space share it.
@@ -390,12 +392,12 @@ function maskUriRuns(text: string): string {
  * writes, for `queryLog.statementCapture` `full`. Everything else is kept byte for byte, white space included.
  *
  * Masked: the userinfo of every URI, read in each literal and quoted name and in each run between white space
- * elsewhere, so two values never merge into one URI, and a `//` that ClickHouse or Cassandra read as a comment does
+ * elsewhere, so two values never merge into one URI, and a `//` that some engines read as a comment does
  * not cut one in two. In SQL also every password `passwordTokens()` finds, and a quoted run that never closes and
  * names a password, since part of that run is code under the other reading. A comment that closes is kept as written.
  *
- * The engine picks the reading for the reason it does in `redactStatement()`: `#` opens a comment in MySQL and names
- * a temporary table in SQL Server, so the same characters hide a password on one engine and set it on the other.
+ * The engine picks the reading for the reason it does in `redactStatement()`: `#` opens a comment in one dialect and
+ * names a temporary table in another, so the same characters hide a password on one engine and set it on the other.
  * Text that is not SQL is read for its quoted runs under the compatibility default, which is enough to find the URIs
  * in it.
  */

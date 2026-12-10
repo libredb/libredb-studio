@@ -1,5 +1,5 @@
 /**
- * The accessor (docs/providers/CONTRACT.md, clause C-51): how the records the host core answers become Studio's error
+ * The accessor: how the records the host core answers become Studio's error
  * classes, in the calling bundle.
  *
  * Core answers records and constructs no class, so a class a caller tests with `instanceof` is always built here, by
@@ -16,9 +16,8 @@
  * deadline ended, at any wait of the run, is the view's own time refusal, built fresh for the call; every other refusal
  * answers as `refusalError` answers it.
  *
- * Four rows are reached by a session that may offer less than a legacy caller asks for, each refused before the call and
- * answered `not-sent`: three only by a provider package's session, which may offer less than Studio's bridge (clause
- * C-111), and the fourth also by the bridged session of a legacy provider that holds no transaction session. A non-zero
+ * Four rows are reached by a provider package's session that offers less than a caller asks for, each
+ * refused before the call and answered `not-sent`. A non-zero
  * offset the session does not honour is `StudioOffsetRefusal`, Studio's own offset refusal, bound params it does not
  * honour are `FacetNotOfferedError` naming the field, a facet it does not offer is `FacetNotOfferedError` naming the
  * call by its contract name, never a value of the package's, and a statement sent inside a transaction to a session
@@ -26,22 +25,20 @@
  * `console.transaction` in the facet row's sentence.
  *
  * A tree request naming a container level or an object kind the session's object model does not state
- * (`request-level-not-stated`, `request-kind-not-stated`, clause M-89), and a source request naming a kind it does
- * not state, a kind whose source it does not state, or a path deeper than it admits (`request-source-not-stated`,
- * `request-path-not-admitted`, clause C-115), on a package's session or the bridge's, is `StudioObjectModelRefusal`, Studio's own, one sentence per refusal in order and never a value of the request,
+ * (`request-level-not-stated`, `request-kind-not-stated`), and a source request naming a kind it does
+ * not state, a kind whose source it does not state, or a path deeper than it admits (`request-source-not-stated`, `request-path-not-admitted`),
+ * on a package's session, is `StudioObjectModelRefusal`, Studio's own, one sentence per refusal in order and never a value of the request,
  * answered `not-sent`. A record holding such a refusal beside a rule no row reads is the host defect below, naming
  * every refusal it holds.
  *
- * Every other refusal is a defect of Studio's own code: its bridge honours every request field, offers every facet a
- * legacy caller asks for and is sent a scope only where it offers `console.endScope`, and a legacy provider whose
- * execute, cancel, end of scope, tree, source, monitoring panel, pool statistics, health, maintenance run or
- * maintenance preview answer the host core refuses (`checkExecuteAnswer`, `checkCancelAnswer`, `checkEndScopeAnswer`,
- * `checkTreeAnswer`, `checkSourceAnswer`, `checkPanelAnswer`, `checkPoolStatsAnswer`, `checkHealthAnswer`,
- * `checkMaintenanceRunAnswer`, `checkMaintenancePreviewAnswer`) is Studio's own provider. It is a `HostDefectError`
- * naming each refusal's sentence and carrying the refusals, and the errors of the closes that failed after a refused
- * execute answer, answered 500. On a provider package's session a refusal of what the package answered (an execute
- * answer's member, a cancel, end of scope, tree, source, monitoring, health or maintenance answer, a batch, a row) is
- * the package's defect instead, as is a refinement its open answered, which the one
+ * Every other refusal is a `HostDefectError` naming each refusal's sentence and carrying the refusals, and the errors
+ * of the closes that failed after a refused execute answer, answered 500. A refusal of a call Studio made is a defect
+ * of Studio's own code, since the accessor's own calls honour every request field, offer only what the session
+ * declares and send a scope only where it offers `console.endScope`. A refusal of what the package answered (an
+ * execute answer's member, a cancel, end of scope, tree, source, monitoring, health or maintenance answer, a batch, a
+ * row, refused by `checkExecuteAnswer`, `checkCancelAnswer`, `checkEndScopeAnswer`, `checkTreeAnswer`,
+ * `checkSourceAnswer`, `checkPanelAnswer`, `checkPoolStatsAnswer`, `checkHealthAnswer`, `checkMaintenanceRunAnswer`
+ * or `checkMaintenancePreviewAnswer`) is the package's defect, as is a refinement its open answered, which the one
  * open function raises as a `HostDefectError` carrying those refusals (`openEngine` in ./open-engine.ts); every route
  * reads the package's defect from the refusals (`packageFailureAnswer` in src/lib/api/package-errors.ts).
  */
@@ -61,9 +58,9 @@ import type { RefusedRecord } from "@/lib/provider-host/core/console";
 /** The sentence a cancelled query has always been answered with. */
 const QUERY_CANCELLED_SENTENCE = "The query was cancelled.";
 
-/** The words that open the message of a refusal only a defect of Studio's own bridge can cause. */
+/** The words that open the message of a refusal no row of the accessor reads. */
 export const HOST_DEFECT_PREFIX =
-  "Studio's provider bridge made a call the provider host refused, which is a defect of Studio:";
+  "The provider host refused a call to a provider or its answer, a defect of Studio or of the provider package:";
 
 /**
  * The error of a refusal no row of the accessor reads, its message `HOST_DEFECT_PREFIX` and each refusal's sentence.
@@ -91,7 +88,7 @@ export interface CallerView {
 }
 
 /**
- * What the accessor reads of a call whose time refusal is the caller's own (clause C-51): the caller's signal, and the
+ * What the accessor reads of a call whose time refusal is the caller's own: the caller's signal, and the
  * error a call its deadline ended answers, built fresh for each call, whatever wait the stop ended.
  */
 export interface BudgetView {
@@ -152,7 +149,8 @@ function facetNotOffered(name: string): FacetNotOfferedError {
 
 /**
  * The error of a request field or a facet a session does not offer, refused before the call and marked not-sent, or
- * undefined for any other refusal: the three rows of clause C-111, then a statement sent inside a transaction to a
+ * undefined for any other refusal: an `offset` or `params` field the session does not honour, a facet it does not
+ * offer, then a statement sent inside a transaction to a
  * session that does not offer `console.transaction`, answered in the facet row's sentence naming that call. A facet's
  * `name` is the SDK's own call name, `<group>.<call>`, never a value of the package's.
  */

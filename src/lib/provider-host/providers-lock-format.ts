@@ -1,5 +1,5 @@
 /**
- * The providers lock's format, `providers.lock.json` (docs/providers/CONTRACT.md, clause C-91): closed at every level,
+ * The providers lock's format, `providers.lock.json`: closed at every level,
  * capped, and read without walking any value it does not name.
  *
  *     { "lockVersion": 2,
@@ -8,11 +8,11 @@
  * - `name`: an npm package name, `version`: an exact version, `engines`: 1 to 64 distinct engine ids, `entry`: the
  *   package-relative path of its ES module entry, each the form the SDK's manifest schema gives it, so a lock entry
  *   says nothing a package cannot declare; `digest`: `sha256:` and 64 lower-case hex digits (`artifactDigest` in
- *   `./provider-artifact`); `source`: `"local"`, the only source of milestone 1; `imports`: the import record (clause
- *   C-102), each static import of each module file of the package as `{ "from", "specifier" }`, the module file's path
+ *   `./provider-artifact`); `source`: `"local"`, the only source of milestone 1; `imports`: the import record,
+ *   each static import of each module file of the package as `{ "from", "specifier" }`, the module file's path
  *   in the package and the specifier as written, each pair once, at most `LOCK_IMPORT_CAP` pairs. The lock command
  *   records it and the entry's digest covers it, so the record is the package's as much as its files are.
- * - `grants`, optional: the package's grants (clause M-84), a list of 1 to `LOCK_ENGINE_CAP` grants, each
+ * - `grants`, optional: the package's grants, a list of 1 to `LOCK_ENGINE_CAP` grants, each
  *   `{ "engine", "grants", "reasons"? }` for one of the entry's own engine ids, at most one an engine. A grant is read
  *   as the grant register's package row of the entry's own name, version and digest and its engine
  *   (`registerRefusals` of `@libredb/grant-register/parse`, the register's schema and code rules, without the committed
@@ -34,7 +34,7 @@
  * - Any violation refuses the whole lock as `PROVIDER_LOCK_INVALID`, naming the rule (the SDK validator's shape
  *   vocabulary, and for a grant the register's two package code rules) and the JSON pointer of the value, never the
  *   value. One name in two entries is `duplicate`, since the loader's registry
- *   is keyed by name (C-90).
+ *   is keyed by name.
  *
  * This module is pure: it reads no file. The lock reader reads the bytes; the lock command writes the text
  * `serializeProvidersLock` gives, which is the same for the same entries in any order, under the file name
@@ -84,10 +84,10 @@ export const PACKAGE_VERSION_FORM: StringForm = Object.freeze({
   maxLength: 64,
 });
 
-/** An engine id (schema `/$defs/engineId`, manifest clause M-7): its pattern allows at most 32 characters. */
+/** An engine id (the manifest schema's `/$defs/engineId`): its pattern allows at most 32 characters. */
 export const ENGINE_ID_FORM: StringForm = Object.freeze({ pattern: /^[a-z][a-z0-9]{0,31}$/, maxLength: 32 });
 
-/** The package-relative path of the entry module (schema `/$defs/runtime/properties/entry`, clause M-13). */
+/** The package-relative path of the entry module (schema `/$defs/runtime/properties/entry`). */
 export const ENTRY_FORM: StringForm = Object.freeze({
   pattern: /^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.m?js$/,
   maxLength: 256,

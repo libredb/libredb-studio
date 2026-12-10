@@ -275,12 +275,9 @@ Common conventions for every scenario:
 - Since 2026-08-18 that branch carries chart 0.1.36 (appVersion 0.11.0), so the default
   install works zero-config there as it does from the live Helm repo. The scenario still
   only previews catalog presentation - installing from it is S1's job, not this one.
-- **Known and expected:** the card's description line comes from `Chart.yaml`, which now
-  names fourteen engines, while the app-readme still names ten. The ten-engine wording is
-  deliberate and version-scoped — the catalog prose describes a released version and stays
-  at ten until a tag ships Elasticsearch, OpenSearch, Trino and Apache Cassandra — so this mismatch is
-  expected, is tracked in `CATALOG_LISTING.md`, and must NOT be reported as a rendering
-  failure. Record a screenshot/API dump of the card.
+- **Known and expected:** the card's description line comes from `Chart.yaml`, while the app-readme carries the longer catalog text.
+  Both name a few engines and no count, so a difference in wording between them is expected, is described in `CATALOG_LISTING.md`, and must NOT be reported as a rendering failure.
+  Record a screenshot/API dump of the card.
 
 ## Phase 3b - Rancher mode scenarios (R1-R6)
 

@@ -1,6 +1,6 @@
 /**
- * The manifest's TypeScript types are generated from its schema (docs/providers/CONTRACT.md, clause M-2), so the
- * schema is the one statement of the manifest and the types can never say something it does not.
+ * The manifest's TypeScript types are generated from its schema, so the schema is the one statement of the manifest and
+ * the types can never say something it does not.
  *
  * `scripts/generate-manifest-types.ts` reads a closed subset of JSON Schema and refuses any other keyword by name, so
  * a schema change the generator cannot express fails here rather than producing a type that is wider than the schema.
@@ -245,6 +245,19 @@ describe("rendering", () => {
 
     expect(rendered).toContain("  /** The a. */\n  readonly a?: string;\n");
     expect(rendered).toContain('/** A kind. */\nexport type Kind = "k";\n');
+  });
+
+  test("a record's minProperties bound is read and leaves its interface as it is", () => {
+    const record = { type: "object", properties: { a: { type: "string" } }, additionalProperties: false };
+    const bounded = renderManifestTypes(
+      schema({ kind: { $ref: "#/$defs/kind" } }, { kind: { ...record, minProperties: 1 } }),
+    );
+    const unbounded = renderManifestTypes(schema({ kind: { $ref: "#/$defs/kind" } }, { kind: record }));
+    // The two schema texts differ, so their digests do; the types after the digest are the same.
+    const typesOf = (rendered: string) => rendered.slice(rendered.indexOf("export interface Root"));
+
+    expect(typesOf(bounded)).toBe(typesOf(unbounded));
+    expect(bounded).toContain("export interface Kind {\n  readonly a?: string;\n}\n");
   });
 
   test("rendering refuses a keyword it does not read, naming it", () => {

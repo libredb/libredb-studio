@@ -63,7 +63,7 @@
  * direction. Exactly three engines are the former (druid, mongodb, libredb). The third guard's
  * mirror is `noColumnKinds`: a provider with no column-bearing kind can never answer the column
  * set invariant 7's guard asks for, so its expectation says so, and the bulk read then holds every
- * listed kind to an empty answer instead. Exactly two engines are that (oxia, s3).
+ * listed kind to an empty answer instead.
  *
  * Invariant 4 replaced an assertion that `name` equals the last path segment. That is no
  * longer true and must not be: `DatabaseObject.path` addresses, `DatabaseObject.name`
@@ -127,7 +127,7 @@ export interface ObjectSurfaceExpectation {
    * exception and the reason this exists: it publishes five schemas and the server orders
    * them by name, so `containers[0]` is `INFORMATION_SCHEMA` and the contract ran against
    * four system tables while the datasources sat in `druid`. The flat reading is scoped to
-   * `TABLE_SCHEMA = 'druid'` (`druid/introspect.ts`), so the two readings shared no name
+   * `TABLE_SCHEMA = 'druid'` (`packages/provider-druid/src/introspect.ts`), so the two readings shared no name
    * and the join was reported vacuous on a provider whose join is correct.
    *
    * It is not a way out of a red. Every PREFIX of the container named must be one
@@ -168,11 +168,8 @@ export interface ObjectSurfaceExpectation {
    * the ninth at zero certifies that ninth unread.
    *
    * A non-zero is deliberately NOT demanded instead, because legitimate zeros are already
-   * committed here, and the two suites that carry one are the list rather than a digit that
-   * goes stale: Trino counts `materialized_view` at 0, because the compose cluster configures
-   * no Iceberg catalog and only a Hive-metastore-backed one creates a materialized view on 476
-   * (`tests/integration/db/trino-provider.test.ts`), and Druid counts `lookup` and
-   * `system_table` at 0 (`tests/integration/db/druid-provider.test.ts`). So the bar is the
+   * committed here, and a suite that carries one is the list rather than a digit that
+   * goes stale. So the bar is the
    * repository's own grammar for an absence, the one `KindCount` already uses in its
    * `{ unavailable }` arm: an absence that says WHICH absence it is, in the engine's or the
    * fixture's own words.
@@ -185,8 +182,8 @@ export interface ObjectSurfaceExpectation {
    * views disabled" reads like a fact and is FALSE here, because the compose service rewrites
    * both into `cassandra.yaml` precisely so the fixture measures an engine and not a
    * configuration, and the committed expectation counts `materialized_view` at 1 and
-   * `function` at 4 (`tests/integration/db/cassandra-provider.test.ts`,
-   * `docs/providers/cassandra.md`). Check the fixture, then write the sentence.
+   * `function` at 4 (packages/provider-cassandra's `tests/integration/cassandra-provider.test.ts`).
+   * Check the fixture, then write the sentence.
    *
    * "not applicable", "n/a", "none" and "TODO" are verdicts rather than facts, and all four
    * are refused by name, as is a blank one. The helper also asks `listObjects` for the kind,
@@ -217,8 +214,8 @@ export interface ObjectSurfaceExpectation {
   /**
    * This provider declares `hasColumns` on NO kind, so invariant 7's vacuity guard, which wants a
    * listed kind answering a column set, can never be met. The mirror of `noAbstainingKinds`, stated
-   * rather than silent for the same reason. True of exactly two engines: oxia, whose only listed kind,
-   * `shard`, answers `{ details: [] }`, and s3, whose only listed kind, `bucket`, answers the same.
+   * rather than silent for the same reason. A provider whose every listed kind answers `{ details: [] }`
+   * says so with this field.
    * When set, the bulk read holds every listed kind to an empty answer with no truncation, unbounded
    * and with limit 1, and the field is refused by name when any kind the provider declares carries
    * `hasColumns`.
@@ -590,8 +587,8 @@ async function assertBulkColumnRead(
     if (bound === undefined && batch.truncated.reason.includes(callerBoundTruncationReason(batch.truncated.limit))) {
       // The escape hatch the completeness check would otherwise leave open: a provider
       // could answer short on an unbounded call and wave the truncation flag at it. A bound
-      // of its OWN is legitimate there and stays certifiable - redis and libredb walk a
-      // bounded keyspace and say so on an unbounded read - but the CALLER's bound is not,
+      // of its OWN is legitimate there and stays certifiable - a provider that walks a
+      // bounded keyspace says so on an unbounded read - but the CALLER's bound is not,
       // because no caller passed one.
       throw new Error(
         `describeObjects("${kind}") was called with no limit and reported one: "${batch.truncated.reason}"`,
@@ -727,7 +724,7 @@ async function assertNoColumnRead(
  * mirrored in the libSQL fixture) and for the expression column of
  * `CREATE VIEW ... AS SELECT id, total * 2 AS doubled`; Cassandra answers it too, mapping a UDT
  * field whose position has no entry in `field_types` to `type: types[index] ?? ""`
- * (`sql/cassandra/objects.ts`). The renderer agrees: `TreeRow` gates the type slot on
+ * (packages/provider-cassandra's `src/objects.ts`). The renderer agrees: `TreeRow` gates the type slot on
  * `row.column.type !== ""` and draws an empty type as an honest blank. This arm refused all of
  * it until the #789 review, and reached no fixture only because each kind is probed at ONE
  * object: point `sampleObject` at `notes` and a CORRECT provider goes red, told to stop
@@ -1255,11 +1252,11 @@ async function assertSourceSurface(
 }
 
 /**
- * The one language a source part may carry in place of its kind's declared `sourceLanguage` (etcd spec
+ * The one language a source part may carry in place of its kind's declared `sourceLanguage` (#1089
  * 4.4, R13 D11): Monaco's own `plaintext`, for a part whose text is not in the declared language.
  *
- * etcd's `key` kind declares `json` and answers a value that is not JSON as `plaintext`, so a text value
- * is shown as text and never drawn with JSON diagnostics. Exactly one id, so every other part is still
+ * A key kind that declares `json` and answers a value that is not JSON as `plaintext`, so a text value is
+ * shown as text and never drawn with JSON diagnostics. Exactly one id, so every other part is still
  * held to its kind's declaration. `tests/isolated/monaco-language-ids.test.ts` reads it out of the
  * installed editor's core, where Monaco registers it outside the two sets that census reads for the
  * declared languages, and holds this constant to that reading.

@@ -381,11 +381,3 @@ export async function startFakeCluster(): Promise<FakeCluster> {
   cluster.useEnv();
   return cluster;
 }
-
-/** A port nothing listens on: bound once and released. */
-export async function closedPort(): Promise<number> {
-  const server = createNetServer();
-  const port = await listen(server);
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
-}

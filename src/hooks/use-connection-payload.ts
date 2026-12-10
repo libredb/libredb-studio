@@ -69,6 +69,12 @@ export function catalogField(catalog: string | undefined): { catalog?: string } 
  * Whether a field decides WHICH database a connection reaches and as whom, or only
  * how the connection is presented.
  *
+ * Core's fields only: a field an engine declares for itself is no member of `DatabaseConnection`, so it has no row
+ * here. Every such field is read as `resolution`, from the engine's entry in the page's catalog
+ * (`declaredFieldNames` in src/lib/catalog/client-catalog.ts), which each caller of `connectionResolutionKey` and
+ * `resolveAgentRunConnectionId` hands in, except a field its declaration states cosmetic, which that list leaves out,
+ * as this table reads a `cosmetic` row.
+ *
  * `Record<keyof T, ...>` rather than a list of names, for the reason
  * `secret-fields.ts` gives about credentials: a list fails silently. Add a field
  * to `DatabaseConnection`, `SSLConfig` or `SSHTunnelConfig` and these literals stop
@@ -111,20 +117,6 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   database: "resolution",
   schema: "resolution",
   connectionString: "resolution",
-  serviceName: "resolution",
-  instanceName: "resolution",
-  // Which data centre the driver balances against. It decides which NODES a
-  // statement reaches, and a wrong value refuses the connection outright, so two
-  // connections differing only here are not the same connection.
-  localDataCenter: "resolution",
-  // Which database the credentials are checked against. A copy that authenticates
-  // somewhere else is authenticating as a different principal, so it does not resolve
-  // to the same connection.
-  authSource: "resolution",
-  // Which stored credential the server checks the password against: a server may keep a
-  // credential per mechanism (SCRAM does), so a copy that authenticates by another mechanism is
-  // authenticating as a different principal, and it does not resolve to the same connection.
-  saslMechanism: "resolution",
   // The role a run executes as. A copy that carries its own is a different execution
   // profile even when it points at the same database (#328).
   agentUser: "resolution",
@@ -132,59 +124,21 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   // The browser never holds it: the managed listing strips it, and a run resolves the seed's own roots on the server,
   // so an editable copy without it is still the seed.
   agentReadRoots: "cosmetic",
-  // The key ID carries its own role descriptors on the cluster, so two connections
-  // differing only here can see different indices - the same "changes which catalog
-  // it reaches" test `authSource` is classified by above, not an analogy to `user`.
-  // The secret half authenticates but does not itself decide the catalog view.
-  apiKeyId: "resolution",
-  apiKeySecret: "resolution",
-  // Modbus: not a target and not a credential, so the question above does not reach it - the same device
-  // answers, and the protocol authenticates nobody. It is `resolution` because of what reads this key:
-  // `use-provider-metadata`'s `readKey`, the pulse and `SchemaDiff`'s snapshot. A map that changed while
-  // the key did not would leave the previous map's points drawn. And unlike the namespace list, which
-  // filters names the cluster defines, this document DEFINES them: `volts` is one address under one map
-  // and another under the next.
-  registerMap: "resolution",
-  // Whether a Db2 connection may connect with no TLS at all (#786): like every transport field
+  // Whether a connection may connect with no TLS at all (#786): like every transport field
   // below, it decides whether, and how, the connection connects.
   allowInsecureAuth: "resolution",
-  // Which addresses a read may reach and the token may be sent to: two copies differing only here reach different
-  // servers, so they do not resolve to the same connection.
-  dataServers: "resolution",
   // The warehouse a statement runs on (X21): two copies differing only here reach different compute, so a copy
-  // naming another warehouse does not resolve to the seed's connection, the dataServers reasoning.
+  // naming another warehouse does not resolve to the seed's connection.
   warehouse: "resolution",
-  location: "resolution",
-  // Snowflake: the sign-in method, the key and its passphrase decide as whom the connection signs in, as user and
-  // password do, and the role decides what every statement may read and change, so a copy differing in any of them
-  // does not resolve to the seed's connection.
-  authMethod: "resolution",
+  // The key and its passphrase decide as whom the connection signs in, as user and password do, and the role decides
+  // what every statement may read and change, so a copy differing in any of them does not resolve to the seed's
+  // connection.
   privateKey: "resolution",
   privateKeyPassphrase: "resolution",
   role: "resolution",
-  // The region every S3 request is signed for: a copy naming another region signs for another scope and a server
-  // with a region of its own refuses it, so it does not resolve to the seed's connection, the warehouse reasoning.
-  region: "resolution",
-  // Kubernetes: the API path and the TLS server name pick which cluster answers behind one host and port, so a copy
-  // differing in either reaches another cluster; RabbitMQ's Path prefix, the same field, picks the broker the same way.
-  // The namespace list changes only which namespaces the tree draws, so a run may still be started on the seed's id.
+  // The API path picks which cluster answers behind one host and port, so a copy differing in it reaches another
+  // cluster; a broker's path prefix, the same field, picks the broker the same way.
   apiPath: "resolution",
-  tlsServerName: "resolution",
-  // Both decide HOW the server is reached and verified, so a change to either is a different connection.
-  securityMode: "resolution",
-  serverCertificateThumbprint: "resolution",
-  hostKeyFingerprint: "resolution",
-  // Each one changes which channel is opened and which identity it is opened with, and the browser never holds them:
-  // only the operator's seed file sets them, the managed listing strips them, an inline connection that sets one is
-  // refused, and a run on a seed resolves the seed's own on the server. So, as for `agentReadRoots`, an editable copy
-  // saved while the listing still carried them is still the seed.
-  securityPolicyUri: "cosmetic",
-  clientCertificatePath: "cosmetic",
-  clientPrivateKeyPath: "cosmetic",
-  namespaces: "cosmetic",
-  // An AMQP port: the listener a read is sent to, which can be another server than host and port reach, so a copy
-  // differing here does not resolve to the seed's connection.
-  amqpPort: "resolution",
   ssl: "nested",
   sshTunnel: "nested",
 };
@@ -254,23 +208,33 @@ function sameContainer(a: unknown, b: unknown, keys: readonly string[]): boolean
  *
  * Key order follows the tables rather than the object, so two connections carrying the same
  * fields in a different insertion order key the same.
+ *
+ * `declared` is the names of the fields the connection's engine declares for itself (`declaredFieldNames` in
+ * src/lib/catalog/client-catalog.ts), read in that order after core's three groups, and only where it names any, so
+ * the key of a connection of an engine that declares none is core's, byte for byte.
  */
-export function connectionResolutionKey(conn: DatabaseConnection): string {
+export function connectionResolutionKey(conn: DatabaseConnection, declared: readonly string[]): string {
   const fields = (source: unknown, keys: readonly string[]): unknown[] => {
     if (source === undefined || source === null) return [source];
     const record = source as Record<string, unknown>;
     return keys.map((key) => record[key]);
   };
-  return JSON.stringify([
+  const core = [
     fields(conn, CONNECTION_RESOLUTION_KEYS),
     fields(conn.ssl, SSL_RESOLUTION_KEYS),
     fields(conn.sshTunnel, SSH_TUNNEL_RESOLUTION_KEYS),
-  ]);
+  ];
+  return JSON.stringify(declared.length === 0 ? core : [...core, fields(conn, declared)]);
 }
 
-function reachesSameDatabase(conn: DatabaseConnection, served: ManagedConnectionPayload): boolean {
+function reachesSameDatabase(
+  conn: DatabaseConnection,
+  served: ManagedConnectionPayload,
+  declared: readonly string[],
+): boolean {
   return (
     sameFields(conn, served, CONNECTION_RESOLUTION_KEYS) &&
+    sameFields(conn, served, declared) &&
     sameContainer(conn.ssl, served.ssl, SSL_RESOLUTION_KEYS) &&
     sameContainer(conn.sshTunnel, served.sshTunnel, SSH_TUNNEL_RESOLUTION_KEYS)
   );
@@ -292,9 +256,15 @@ function reachesSameDatabase(conn: DatabaseConnection, served: ManagedConnection
  * a zero-config deployment ships: the server WILL resolve `seed:<id>`, but to its own
  * descriptor — so the copy may be started by id exactly while it still matches. Once
  * the user edits it to point somewhere else, starting a run by id would investigate
- * the seed's database and report on it as if it were the one on screen.
+ * the seed's database and report on it as if it were the one on screen. `declared` is the
+ * names of the fields the connection's engine declares for itself, compared as core's
+ * resolution fields are (`connectionResolutionKey`).
  */
-export function resolveAgentRunConnectionId(conn: DatabaseConnection, servedSeeds: ServedSeeds): AgentRunConnection {
+export function resolveAgentRunConnectionId(
+  conn: DatabaseConnection,
+  servedSeeds: ServedSeeds,
+  declared: readonly string[],
+): AgentRunConnection {
   if (!conn.seedId) return { id: null, reason: "browser-only" };
   if (conn.managed) return { id: `seed:${conn.seedId}` };
 
@@ -307,5 +277,7 @@ export function resolveAgentRunConnectionId(conn: DatabaseConnection, servedSeed
   const served = servedSeeds.seeds.find((seed) => seed.seedId === conn.seedId);
   if (served === undefined) return { id: null, reason: "browser-only" };
 
-  return reachesSameDatabase(conn, served) ? { id: `seed:${conn.seedId}` } : { id: null, reason: "browser-only" };
+  return reachesSameDatabase(conn, served, declared)
+    ? { id: `seed:${conn.seedId}` }
+    : { id: null, reason: "browser-only" };
 }

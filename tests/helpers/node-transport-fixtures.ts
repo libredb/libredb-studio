@@ -6,8 +6,7 @@
  * measured on the server side, not assumed from the client's side.
  *
  * The certificates are made with openssl into a temporary directory when a test file asks for them, read into memory,
- * and the directory is removed at once: none is committed, as the etcd handshake tests make theirs
- * (tests/unit/db/etcd/tls-handshake.test.ts).
+ * and the directory is removed at once: none is committed, as a provider's own TLS handshake tests make theirs.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -57,10 +56,12 @@ export interface TransportCertificates {
   readonly local: Pair;
   /** DNS:localhost, signed by `secondCa`. */
   readonly second: Pair;
-  /** DNS:qdrant.test: a tunnel's far end by name. */
+  /** DNS:far-name.test: a tunnel's far end by name. */
   readonly farName: Pair;
   /** IP:10.0.0.5: a tunnel's far end by address. */
   readonly farAddress: Pair;
+  /** DNS:db.far.test: a database server behind an SSH tunnel, by name. */
+  readonly farDatabase: Pair;
   /** DNS:guard.test: the host the guarded-lookup tests dial. */
   readonly guarded: Pair;
   /** A client certificate, for a server that requires one. */
@@ -222,8 +223,9 @@ export function makeCertificates(): TransportCertificates {
       secondCa: secondCa.cert,
       local: make("local", "localhost", server("DNS:localhost, IP:127.0.0.1, IP:::1"), "ca"),
       second: make("second", "localhost", server("DNS:localhost"), "second-ca"),
-      farName: make("far-name", "qdrant.test", server("DNS:qdrant.test"), "ca"),
+      farName: make("far-name", "far-name.test", server("DNS:far-name.test"), "ca"),
       farAddress: make("far-address", "far-address", server("IP:10.0.0.5"), "ca"),
+      farDatabase: make("far-database", "db.far.test", server("DNS:db.far.test"), "ca"),
       guarded: make("guarded", "guard.test", server("DNS:guard.test"), "ca"),
       client: make("client", "reader", ["basicConstraints = CA:FALSE", "extendedKeyUsage = clientAuth"], "ca"),
     };

@@ -24,7 +24,7 @@ below:
 bump commit on main -> all main workflows green -> draft release (hand-written notes)
   -> push bare tag -> release-artifacts: build assets -> verify asset set -> PUBLISH (last)
      -> dispatch npm-publish (--ref tag, NO version input)
-     -> dispatch docker-build-push (--ref tag, publish_latest=true) -> dispatch helm-release (tag ref)
+     -> dispatch docker-build-push (--ref tag, publish_latest=true; false for a release candidate) -> dispatch helm-release (tag ref)
      -> dispatch operator-release (--ref tag)
      -> npm-publish dispatches npx-engine-smoke with the published version
   -> verify the registry rows moved (Phase 6)
@@ -58,8 +58,8 @@ shipped, and was corrected only in chart 0.1.38, whose entire content is that se
 on its own costs a whole chart version, because the #167 gate requires a `version:` bump for any
 packaged-file edit once the current version is released - so **here** is where it is free, since this
 step moves `version:` anyway. The chart `keywords` are the same check: ArtifactHub search matches on
-them, and an engine missing there is an engine nobody finds. Read the engine count from `EXTERNAL_DATABASE_TYPES` in `src/lib/db/compatibility.ts` (the engine catalog minus the embedded
-`libredb`) rather than from any prose, and check the same list in `README.md`, `DOCKERHUB.md` and
+them, and an engine missing there is an engine nobody finds. Read the engine count from the engines of the packages `distribution/bundled-providers.json` lists whose
+`libredb-provider.json` states `location: "external"` (the served engines minus the embedded `libredb`) rather than from any prose, and check the same list in `README.md`, `DOCKERHUB.md` and
 `deploy/rancher/CATALOG_LISTING.md` while you are here. `DOCKERHUB.md` is the one of the three that
 publishes itself: the tag's `sync-dockerhub-description` job pushes it onto the Docker Hub listing, so
 what lands there is whatever this step left on `main`. Confirm that job went green after the tag - a
@@ -82,9 +82,10 @@ Validate before committing:
 
 ```bash
 bun run format && bun run lint && bun run typecheck && bun run knip && bun run test && bun run build
-bun run test:coverage && bun run coverage:check     # 100% is a hard gate
+bun run test:coverage && bun run coverage:check     # hard gate: 99% of the merged report, 90% of each package and of src/
 bun run chart:check                                 # appVersion == package.json, changes-annotation quoting
 bun run readme:check                                # localized READMEs match README.md
+bun run providers:docs:check                        # provider list and README engine blocks match the manifests
 bun run security:check                              # docs/SECURITY.md vs the repository, both directions
 helm lint charts/libredb-studio --strict
 make -C operator bundle && git diff --exit-code operator/   # only AFTER committing, see below
@@ -122,7 +123,7 @@ grep -c 'features.operators.openshift.io/' operator/bundle/manifests/libredb-stu
 grep -A1 'supported: true' operator/bundle/manifests/libredb-studio-operator.clusterserviceversion.yaml   # OwnNamespace only
 ```
 
-The install mode is OwnNamespace and no other (`docs/DISTRIBUTION.md`, "OpenShift operator"), so a CSV that offers AllNamespaces again is a regression, not a refresh.
+The install mode is OwnNamespace and no other (`docs/DISTRIBUTION.md`, "OpenShift operator (OperatorHub)"), so a CSV that offers AllNamespaces again is a regression, not a refresh.
 
 ## Phase 2 - Verify main before tagging
 
@@ -135,7 +136,9 @@ gh run list --limit 6 --json name,status,conclusion,headSha \
 
 Expected: `CI`, `Docker Build and Push`, `Platform Integration Check`, `CodeQL Advanced` and
 `Security Scan` all success, and `Helm Chart Release` success with its publish jobs **skipped** - the
-image gate refuses to publish a chart whose `appVersion` image does not exist yet. A skipped publish
+image gate refuses to publish a chart whose `appVersion` image does not exist yet. For a release
+candidate the skip is for good: the candidate gate in front of the image gate publishes no chart for
+a candidate `appVersion`, and the chain dispatches no chart release for it. A skipped publish
 here is correct, not a failure; confirm it rather than assuming, because a chart published before the
 app leaves the chain nothing to publish and #167 then blocks the retry. `Security Scan` joined this
 list in 0.10.0 and is not a required check, so a red one does not block a merge - but on a release
@@ -154,8 +157,8 @@ conclusion:
 gh run view <docker-run-id> --json jobs --jq '.jobs[] | "\(.name)\t\(.conclusion)"'
 ```
 
-`helm repo add bitnami` (eight workflow sites: `ci.yml` x3, `helm-release.yml` x3, `npm-publish.yml`,
-`operator-release.yml`) fetches a 27 MB index with no retry and flakes with
+`helm repo add bitnami` (nine workflow sites: `ci.yml` x3, `helm-release.yml` x3, `npm-publish.yml`,
+`operator-release.yml`, `package-rehearsal.yml`) fetches a 27 MB index with no retry and flakes with
 `connection reset by peer`. Verify the repo really is reachable, then re-run only the failed job:
 
 ```bash
@@ -163,9 +166,10 @@ curl -sSL -o /dev/null -w '%{http_code}\n' https://charts.bitnami.com/bitnami/in
 gh run rerun <run-id> --failed
 ```
 
-Those eight sites do **not** all pin the same Helm CLI. Seven run Helm 4.1.3; `helm-release.yml`'s
-`lint-test` job stays on Helm 3.16 on purpose, because its two `ct install` runs are the only place
-the chart is installed into a cluster and our users install with Helm 3. The split is enforced by
+Those nine sites do **not** all pin the same Helm CLI. Seven run Helm 4.1.3; `helm-release.yml`'s
+`lint-test` job stays on Helm 3.16 on purpose, because its two `ct install` runs are where a Helm 3
+client installs the chart into a cluster and our users install with Helm 3, and `package-rehearsal.yml`'s
+`chart` job, its copy installing a chosen image tag, stays with it. The split is enforced by
 `tests/unit/helm-pin-matrix.test.ts` in the required test lane - do not unify the odd one out.
 
 ## Phase 3 - Draft release with hand-written notes
@@ -177,6 +181,9 @@ only generates notes when none exists.
 gh release create <version> --draft --target main --title "<version>" --notes-file <notes.md>
 gh release view <version> --json isDraft,tagName,body --jq '{isDraft, tagName, bodyStart: .body[0:80]}'
 ```
+
+For a release candidate (`x.y.z-rc.N`), add `--prerelease` to the create.
+The draft's checkboxes do not decide the published state: the workflow's publish step sets it for both tracks, a candidate as a prerelease that is never Latest and a release as Latest and not a prerelease.
 
 `gh release create --draft` prints an `untagged-<hash>` URL - that is normal for a draft with no tag
 yet, and the release is still addressable as `<version>`.
@@ -233,8 +240,8 @@ skipping, that is an expired credential rather than the designed path.
 
 ```bash
 gh release view <version> --json isDraft,assets --jq '{isDraft, count: (.assets | length)}'
-gh release list --limit 3        # <version> must hold the "Latest" marker, never a chart release
-npm view @libredb/studio version
+gh release list --limit 3        # <version> must hold the "Latest" marker, never a chart release; a candidate is "Pre-release" and Latest stays on the last release
+npm view @libredb/studio dist-tags   # latest is <version>, and next too (tag-next moves it); for a candidate, next is <version> and latest has not moved
 # Three image variants ship per release (#840), and each needs its own check:
 # `latest<suffix>` must resolve to the digest `<version><suffix>` resolves to, or
 # that variant's users sit on an older image while the release reads as complete.
@@ -246,6 +253,9 @@ done
 curl -s https://libredb.org/libredb-studio/index.yaml | grep -c "version: <chart-version>"
 bun run distribution:check      # served-state drift table across channels
 ```
+
+For a release candidate, `latest<suffix>` must NOT resolve to the candidate: the loop above prints DRIFT for all three by design, and each `latest<suffix>` digest must equal the one it had before the tag.
+`distribution:check` measures every row against `package.json`, so while `main` carries a candidate every row of a channel that takes releases only reads DRIFT; compare its `observed` column with a run saved before the tag instead, and no value may have changed.
 
 Reading `distribution:check` after a release - what "clean" looks like:
 
@@ -267,6 +277,7 @@ the thing that catches an image that does not work.
 
 Use `latest`, not `<version>`, and assert it resolves to the version's digest. That is the tag
 almost every user pulls, and pulling it is also the last check that `latest` really moved.
+For a release candidate, `latest` does not move: pull and run `ghcr.io/libredb/libredb-studio:<version>` instead, everywhere below.
 
 ```bash
 docker rmi -f ghcr.io/libredb/libredb-studio:latest 2>/dev/null   # a stale local copy passes every test below
@@ -369,6 +380,7 @@ behaviour rather than on a guess.
 ## Phase 8 - Post-release follow-ups
 
 None of these belong in the bump commit or the chain; each needs the release to exist first.
+A release candidate has none of them: winget, Chocolatey and the AUR skip it, the operator opens no catalog submission, the CapRover fork is not dispatched, and there is no Rancher extension release for it.
 
 | Follow-up | Why it waits |
 |---|---|
@@ -379,7 +391,7 @@ None of these belong in the bump commit or the chain; each needs the release to 
 | **Rancher extension - lockstep PR, released the same day by the owner** | `libredb/libredb-studio-rancher-extension` keeps a byte copy of `tests/fixtures/kubernetes-discovery-golden.json`, and its `Golden Fixture Matches Studio` CI job compares it with the file at the Studio tag named in `tests/unit/fixtures/kubernetes-discovery-golden.source.json`. On every release whose fixture differs from the copy, and on the first release after 1.1.0, open the extension PR (its Part E): set `tag` there to the new bare Studio tag, copy the file from that tag (`git show <version>:tests/fixtures/kubernetes-discovery-golden.json`), and adapt the extension's id and host code and tests until they agree. The 32-hex connection id and the dotted FQDN host `<name>-rw.<ns>.svc.<domain>.` are already in the extension's copy, taken from chart tag `libredb-studio-0.1.113` (extension #11), whose panel keeps the Service name up to `.svc` and checks that Studio's host extends it; the first release after 1.1.0 moves `tag` to a product tag. The extension's own `RELEASING.md` publishes it; that release and this Studio release are the owner's actions, proposed together and made the same day |
 | **OpenShift console plugin - separate release** | The plugin repository cuts its own releases, before the Studio release that pins one (Phase 1). Nothing in the Studio chain publishes it, and a plugin bump with no new pinned digest in the chart and `RELATED_IMAGE_PLUGIN` reaches no user |
 | **AUR - watch only while `live`, do not push by hand** | The `aur` job in `release-artifacts.yml` renders `packaging/aur/PKGBUILD` for the tag, builds and `namcap`s it in an Arch container and pushes it to `ssh://aur@aur.archlinux.org/libredb-studio-bin.git`, after `publish-release` because makepkg downloads the tarballs from the release URL. Confirm it: `curl -s https://aur.archlinux.org/rpc/v5/info/libredb-studio-bin` shows `"Version":"<version>-1"`. The job skips cleanly while the `aur` channel is `pending`, when `AUR_SSH_PRIVATE_KEY` is missing, and for a prerelease tag, so a green job is not by itself proof it pushed; read its log. A red build or `namcap` step is a packaging bug: fix `packaging/aur/` in a PR, then push that fix as a `pkgrel` bump by hand (`packaging/aur/README.md`, Releases). Going live (the manual first push from the `channels@libredb.org` account, `status: live`, the secret) is a one-time step, not a release step |
-| **Chocolatey** | Gated off via `update.ci_enabled` in `distribution/channels.yaml` while the first push sits in community moderation |
+| **Chocolatey - watch only** | The `chocolatey` job in `release-artifacts.yml` pushes the package after publish, for a release only and never a candidate, while `update.ci_enabled` is true in `distribution/channels.yaml` (it is since 2026-08-24). Its push step is non-blocking, so read the step's log for a 403 rather than trusting the job's green |
 
 ## Recovery - what a failure costs
 
@@ -399,10 +411,10 @@ Re-dispatch commands, exactly as the chain issues them:
 
 ```bash
 gh workflow run npm-publish.yml --ref "refs/tags/<version>"                      # NO version input
-gh workflow run docker-build-push.yml --ref "refs/tags/<version>" -f version=<version> -f publish_latest=true
+gh workflow run docker-build-push.yml --ref "refs/tags/<version>" -f version=<version> -f publish_latest=true   # publish_latest=false for a release candidate
 # ...or one variant alone, when the other legs already published (see Recovery):
 gh workflow run docker-build-push.yml --ref "refs/tags/<version>" -f version=<version> -f publish_latest=true -f variant=alpine
-gh workflow run helm-release.yml --ref "refs/tags/<version>"
+gh workflow run helm-release.yml --ref "refs/tags/<version>"                     # never for a release candidate: it publishes no chart, and the run fails
 gh workflow run operator-release.yml --ref "refs/tags/<version>" -f version=<version>
 ```
 
@@ -415,7 +427,7 @@ true on a tag ref.
 | Trap | What happens |
 |---|---|
 | `artifacthub.io/changes` left to `chart:bump` | ArtifactHub shows one generic `Track app release` line as the whole changelog - and on a release flagged `containsSecurityUpdates`, that is the text an operator upgrades or does not upgrade on. Frozen once the chart publishes (#167) |
-| `Chart.yaml`'s `description` left as it was | It names the engines and `chart:bump` never touches it, so it goes stale silently - and it is what Rancher's Apps card and ArtifactHub display. Fixing it later needs a chart version of its own (#167); this release is the free moment. Read the count from `EXTERNAL_DATABASE_TYPES` in `src/lib/db/compatibility.ts`, the engine catalog minus `libredb` |
+| `Chart.yaml`'s `description` left as it was | It names the engines and `chart:bump` never touches it, so it goes stale silently - and it is what Rancher's Apps card and ArtifactHub display. Fixing it later needs a chart version of its own (#167); this release is the free moment. Read the count from the external engines of the packages `distribution/bundled-providers.json` lists, the served engines minus `libredb` |
 | Chart hand-edited AFTER `chart:bump` | `operator/helm-charts/` keeps the pre-edit copy, `chart:check` fails on the mismatch, and `chart:bump` will not re-bump an already-in-sync version to fix it. Edit first, bump last |
 | Chart version already released | Republishing rewrites the released chart's gh-pages index digest and OCI content (#167). `chart:check` blocks it; `force_republish` is the only escape hatch, for an asset-uploaded-but-index-failed run |
 | Unquoted `{}:[],&*#?\|-<>=!%@` in a changes entry | ArtifactHub hard-skips that chart version, permanently |
@@ -423,6 +435,7 @@ true on a tag ref.
 | `gh release create --target <short-sha>` | Rejected ("target_commitish is invalid") - use `--target main` |
 | A `release-artifacts` run reporting `failure` | The release may still have published fine; check `Verify assets and publish release` before assuming otherwise |
 | Reusing a failed release's version after Snap published | Snap store revisions are immutable per version; bump the patch instead |
+| A release candidate (`x.y.z-rc.N`) treated as a release | Only this shape, lower case with N from 1, is a candidate; the tag's guard (`scripts/release-track.mjs`) refuses every other suffix before anything is published. A candidate is a GitHub prerelease, npm `next`, the snap's `candidate` channel and the three version image tags; `latest`, the chart, Homebrew, winget, Chocolatey, the AUR and every catalog stay on the last release. Smoke and verify it by its version, never by `latest` |
 | Renaming or removing the `test` script | `npm-publish.yml` validates with `bun run test`, which is `bun tests/run-tests.ts` (one bun process per test file). Losing that script breaks every release and every re-dispatch |
 | Recreating a draft after a failed run | The hand-written notes are gone with it. Keep the notes file in the scratchpad and re-apply with `gh release edit <version> --notes-file <f>` |
 | Calling the release verified because `distribution:check` is clean | Every row there reads a registry or a catalog. They all go green for an image that boots to a stack trace, because nothing in the chain ever runs the artifact it publishes. Phase 7 is what closes that, and it is the only phase whose failure the users would otherwise find first |

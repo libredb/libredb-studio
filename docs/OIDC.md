@@ -1,11 +1,11 @@
-# OIDC SSO — LibreDB Studio
+# OIDC SSO in LibreDB Studio
 
 LibreDB Studio supports vendor-agnostic OpenID Connect (OIDC) authentication. This document is split into two parts: a **Setup Guide** for operators configuring SSO against a provider, and an **Architecture & Internals** reference for contributors working on the auth subsystem.
 
 For the built-in OAuth server of an OpenShift cluster, which is not an OpenID Connect provider, see [OPENSHIFT.md](OPENSHIFT.md) and `NEXT_PUBLIC_AUTH_PROVIDER=openshift` instead.
 An OpenShift cluster that uses direct external OIDC authentication has no built-in OAuth server, so Studio signs in there with this mode against the cluster's identity provider, without Kubernetes discovery: on a cluster that serves `config.openshift.io/v1`, the Kubernetes access review of an OIDC session denies every request ([OPENSHIFT.md](OPENSHIFT.md#supported-versions)).
 
-LibreDB Studio uses the **Authorization Code Flow with PKCE** (S256). After OIDC authentication, a local JWT session is created — the rest of the app (middleware, hooks, protected routes, RBAC) works identically to local email/password login.
+LibreDB Studio uses the **Authorization Code Flow with PKCE** (S256). After OIDC authentication, a local JWT session is created - the rest of the app (middleware, hooks, protected routes, RBAC) works identically to local email/password login.
 
 ```
 Browser → /api/auth/oidc/login → OIDC Discovery → PKCE + state → redirect to provider
@@ -18,7 +18,7 @@ Browser → Redirect to app (/ or /admin based on role)
 
 ## Table of Contents
 
-- [Part 1 — Setup Guide](#part-1--setup-guide)
+- [Part 1: Setup Guide](#part-1-setup-guide)
   - [Quick Start](#quick-start)
   - [Try it locally with Keycloak](#try-it-locally-with-keycloak)
   - [Provider-Specific Setup](#provider-specific-setup)
@@ -40,7 +40,7 @@ Browser → Redirect to app (/ or /admin based on role)
   - [Security Features](#security-features)
   - [Troubleshooting](#troubleshooting)
   - [Switching Between Auth Modes](#switching-between-auth-modes)
-- [Part 2 — Architecture & Internals](#part-2--architecture--internals)
+- [Part 2: Architecture & Internals](#part-2-architecture--internals)
   - [Design Philosophy](#design-philosophy)
   - [Module Map](#module-map)
   - [Authentication Flows](#authentication-flows)
@@ -56,9 +56,9 @@ Browser → Redirect to app (/ or /admin based on role)
 
 ---
 
-# Part 1 — Setup Guide
+# Part 1: Setup Guide
 
-This part covers configuring SSO for popular identity providers. Most readers only need this part. Contributors working on the auth code should also read [Part 2 — Architecture & Internals](#part-2--architecture--internals).
+This part covers configuring SSO for popular identity providers. Most readers only need this part. Contributors working on the auth code should also read [Part 2: Architecture & Internals](#part-2-architecture--internals).
 
 ## Quick Start
 
@@ -417,11 +417,12 @@ No Studio code is specific to Rancher: it is the ordinary OIDC mode with the val
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `NEXT_PUBLIC_AUTH_PROVIDER` | No | `local` | Auth mode: `local`, `oidc` or `openshift` ([OPENSHIFT.md](OPENSHIFT.md)); any other value stops the server at boot |
-| `OIDC_ISSUER` | When `oidc` | — | Issuer URL (must be `https://` and serve `/.well-known/openid-configuration`) |
-| `OIDC_CLIENT_ID` | When `oidc` | — | OAuth client ID |
-| `OIDC_CLIENT_SECRET` | When `oidc` | — | OAuth client secret |
+| `OIDC_PUBLIC_URL` | No | Request origin | Browser-facing HTTP(S) Studio URL for sign-in and logout, e.g. `https://studio.example.com:8443/tools` for a build with base path `/tools`. Include the build base path if set. Omit credentials, query and fragment. See [Reverse proxy setup](REVERSE_PROXY.md). |
+| `OIDC_ISSUER` | When `oidc` | - | Issuer URL (must be `https://` and serve `/.well-known/openid-configuration`) |
+| `OIDC_CLIENT_ID` | When `oidc` | - | OAuth client ID |
+| `OIDC_CLIENT_SECRET` | When `oidc` | - | OAuth client secret |
 | `OIDC_SCOPE` | No | `openid profile email` | OAuth scopes to request |
-| `OIDC_ROLE_CLAIM` | No | — | Claim path for role extraction (dot-notation supported) |
+| `OIDC_ROLE_CLAIM` | No | - | Claim path for role extraction (dot-notation supported) |
 | `OIDC_ADMIN_ROLES` | No | `admin` | Comma-separated values that map to admin role |
 | `OIDC_USER_ROLES` | No | unset | Comma-separated values that map to user role. Set, an account that holds neither an admin nor a user role is refused at sign-in ([Requiring a role](#requiring-a-role)). Needs `OIDC_ROLE_CLAIM` |
 | `OIDC_ALLOWED_EMAIL_DOMAINS` | No | unset | Comma-separated domains allowed to sign in, read from Google's `hd` claim or from an email the provider marks verified; see [Allowed email domains](#allowed-email-domains) |
@@ -436,7 +437,7 @@ No Studio code is specific to Rancher: it is the ordinary OIDC mode with the val
 ### Allowed email domains
 
 `OIDC_ALLOWED_EMAIL_DOMAINS` admits only accounts whose token speaks for a listed domain: Google's `hd` claim when `OIDC_ISSUER` is Google's, else the domain of an email the provider marks verified.
-A Google token without `hd` is refused rather than read from the email, and a provider that sends no `email_verified` — Entra ID among them — admits nobody through a list.
+A Google token without `hd` is refused rather than read from the email, and a provider that sends no `email_verified` - Entra ID among them - admits nobody through a list.
 Each domain needs its own entry, a subdomain included, and the list applies when a session is issued.
 Any other account is refused before its role is read, with no session and a `login_failure` reason of `oidc_domain_not_allowed`; unset, nothing changes.
 
@@ -751,7 +752,7 @@ With Keycloak:
 
 - The return URL must be registered with the provider, or it rejects the redirect: Auth0 "Allowed Logout URLs", Keycloak "Valid post logout redirect URIs", Azure AD "Front-channel logout URL"
 - Keycloak / Okta / Azure AD: the logout endpoint comes from the provider's own Discovery metadata, so no per-provider configuration is needed on Studio's side
-- If the provider advertises no `end_session_endpoint` (Google, for one), the provider session survives on purpose — Studio clears its own cookie and skips the redirect. Signing in again still prompts, because Studio sends `prompt=login` unless `OIDC_PROMPT` says otherwise
+- If the provider advertises no `end_session_endpoint` (Google, for one), the provider session survives on purpose - Studio clears its own cookie and skips the redirect. Signing in again still prompts, because Studio sends `prompt=login` unless `OIDC_PROMPT` says otherwise
 
 ---
 
@@ -777,20 +778,20 @@ A session minted in `openshift` mode reads as signed out in the other modes, and
 
 ---
 
-# Part 2 — Architecture & Internals
+# Part 2: Architecture & Internals
 
 > Developer reference for the OIDC authentication subsystem in LibreDB Studio.
-> For user-facing setup instructions, see [Part 1 — Setup Guide](#part-1--setup-guide).
+> For user-facing setup instructions, see [Part 1: Setup Guide](#part-1-setup-guide).
 
 ## Design Philosophy
 
 The OIDC subsystem follows three core principles:
 
-1. **Local JWT Session After OIDC** — After OIDC authentication, a standard `auth-token` JWT cookie is created (identical to local login). This means the proxy, `useAuth` hook, RBAC, and all protected routes are completely unaware of OIDC. Zero coupling.
+1. **Local JWT Session After OIDC** - After OIDC authentication, a standard `auth-token` JWT cookie is created (identical to local login). This means the proxy, `useAuth` hook, RBAC, and all protected routes are completely unaware of OIDC. Zero coupling.
 
-2. **Vendor-Agnostic** — No provider-specific SDK (no `@auth0/nextjs-auth0`, no Keycloak adapter). Uses `openid-client` v6 which implements the OIDC spec generically. Provider differences are handled only in two places: role claim path and logout URL format.
+2. **Vendor-Agnostic** - No provider-specific SDK (no `@auth0/nextjs-auth0`, no Keycloak adapter). Uses `openid-client` v6 which implements the OIDC spec generically. Provider differences are handled only in two places: role claim path and logout URL format.
 
-3. **Single Switch** — `NEXT_PUBLIC_AUTH_PROVIDER=local|oidc` is the only toggle. The login page conditionally renders, the logout route conditionally returns a redirect URL, and everything else stays the same.
+3. **Single Switch** - `NEXT_PUBLIC_AUTH_PROVIDER=local|oidc` is the only toggle. The login page conditionally renders, the logout route conditionally returns a redirect URL, and everything else stays the same.
 
 ---
 
@@ -838,7 +839,7 @@ The OIDC subsystem follows three core principles:
 | File | Lines | Responsibility |
 |------|-------|----------------|
 | `src/lib/oidc.ts` | ~230 | Pure OIDC logic: config, discovery, PKCE, token exchange, role mapping, state crypto, logout URL |
-| `src/lib/auth.ts` | ~72 | JWT session: `signJWT`, `verifyJWT`, `login`, `logout`, `getSession` — shared by both auth modes |
+| `src/lib/auth.ts` | ~72 | JWT session: `signJWT`, `verifyJWT`, `login`, `logout`, `getSession` - shared by both auth modes |
 | `src/app/api/auth/oidc/login/route.ts` | ~43 | Login initiation: generate auth URL, set state cookie, redirect |
 | `src/app/api/auth/oidc/callback/route.ts` | ~80 | Callback handler: validate state, exchange code, map role, create session |
 | `src/app/api/auth/logout/route.ts` | ~21 | Logout: clear JWT cookie, optionally return OIDC provider logout URL |
@@ -1038,7 +1039,7 @@ if (cachedConfig && now < cacheExpiry) {
 }
 // Otherwise: fetch /.well-known/openid-configuration, then set cacheExpiry = now + CACHE_TTL
 
-// resetDiscoveryCache() — exposed for testing
+// resetDiscoveryCache() - exposed for testing
 ```
 
 The cache prevents hitting the provider's discovery endpoint on every login. 5-minute TTL balances freshness with performance. The cache is process-level (shared across all requests in the same Next.js server instance).
@@ -1067,9 +1068,9 @@ export async function login(role: Role, username?: string, sessionVersion?: numb
 
 The same decision (`secureCookieDecision()` in `src/lib/auth-cookies.ts`) sets the flag, and with it the `__Host-` name, on the `oidc-state` cookie, so both cookies of the flow always agree. It resolves in this order:
 
-1. `AUTH_COOKIE_SECURE` when set (`on`/`true`/`1` vs `off`/`false`/`0`) — the operator's explicit answer, needed when the browser itself reaches the app over plain HTTP on a non-loopback host (LAN or home server). TLS terminated at an ingress does not need it: the browser still speaks HTTPS. On the Helm chart this is `config.authCookieSecure` (three-state; unset leaves this default in place), added in chart 0.1.52.
+1. `AUTH_COOKIE_SECURE` when set (`on`/`true`/`1` vs `off`/`false`/`0`) - the operator's explicit answer, needed when the browser itself reaches the app over plain HTTP on a non-loopback host (LAN or home server). TLS terminated at an ingress does not need it: the browser still speaks HTTPS. On the Helm chart this is `config.authCookieSecure` (three-state; unset leaves this default in place), added in chart 0.1.52.
 2. Off outside production.
-3. Off for a request that arrived on a loopback host over plain HTTP — WebKitGTK's cookie store discards a `Secure` cookie delivered over HTTP, which would break the desktop shell (issue #232). A proxy that forwarded HTTPS to loopback still gets the flag, via `x-forwarded-proto`.
+3. Off for a request that arrived on a loopback host over plain HTTP - WebKitGTK's cookie store discards a `Secure` cookie delivered over HTTP, which would break the desktop shell (issue #232). A proxy that forwarded HTTPS to loopback still gets the flag, via `x-forwarded-proto`.
 4. On otherwise.
 
 The optional `username` parameter was added for OIDC: local login passes the email, while the OIDC callback resolves it with `oidcUsername()` (`src/lib/oidc-identity.ts`), falling back to `claims.sub`, then the role: the email unless `email_verified` is `false`, else a `preferred_username` without an `@` (so a username is always set regardless of which claims the provider returns, and never one a user could copy from someone else).
@@ -1082,7 +1083,7 @@ Every other caller passes none, so password, passkey and launch sessions sign ex
 The proxy (Next.js 16 middleware) has zero OIDC awareness:
 
 ```typescript
-// Public routes — includes /api/auth/* which covers OIDC routes
+// Public routes - includes /api/auth/* which covers OIDC routes
 const publicPaths = ['/api/auth', '/_next', '/favicon.ico', '/api/db/health'];
 
 // All auth checks use the same session JWT, auth-token or __Host-auth-token by the same decision
@@ -1126,7 +1127,7 @@ The OIDC login flow requires carrying three values from the login route to the c
 On HTTPS the state cookie is `__Host-oidc-state` at `Path=/`; see the [Cookie Security Summary](#cookie-security-summary).
 
 **Why JWT and not a plain cookie?**
-- The state must be tamper-proof — an attacker shouldn't be able to forge a state cookie
+- The state must be tamper-proof - an attacker shouldn't be able to forge a state cookie
 - JWT signing with a key derived from `JWT_SECRET` provides integrity verification without needing server-side storage
 - The key is HMAC-SHA256(`JWT_SECRET`, `libredb.oidc.state.v1`) and the header pins `typ: libredb-oidc-state+jwt`, the same purpose-derived key convention the other non-session tokens follow
 - The 5-minute expiry prevents stale state cookies from accumulating
@@ -1297,25 +1298,25 @@ Provider: Auth0
 Claims:   { "https://libredb.org/roles": ["admin", "viewer"] }
 Config:   OIDC_ROLE_CLAIM=https://libredb.org/roles
           OIDC_ADMIN_ROLES=admin
-Result:   "admin" ✓ (top-level claim read whole; array contains "admin")
+Result:   "admin", a match (top-level claim read whole; array contains "admin")
 
 Provider: Keycloak
 Claims:   { "realm_access": { "roles": ["offline_access", "uma_authorization", "admin"] } }
 Config:   OIDC_ROLE_CLAIM=realm_access.roles
           OIDC_ADMIN_ROLES=admin
-Result:   "admin" ✓ (dot-notation navigates nested object)
+Result:   "admin", a match (dot-notation navigates nested object)
 
 Provider: Zitadel
 Claims:   { "urn:zitadel:iam:org:project:roles": { "admin": { "1234": "acme.zitadel.cloud" } } }
 Config:   OIDC_ROLE_CLAIM=urn:zitadel:iam:org:project:roles
           OIDC_ADMIN_ROLES=admin
-Result:   "admin" ✓ (object claim: its keys are the role names)
+Result:   "admin", a match (object claim: its keys are the role names)
 
 Provider: Okta
 Claims:   { "groups": ["Everyone", "Engineering"] }
 Config:   OIDC_ROLE_CLAIM=groups
           OIDC_ADMIN_ROLES=admin,Admin
-Result:   "user" ✗ (no match in groups array)
+Result:   "user" (no admin role in the groups array)
 
 Provider: Google
 Claims:   { "sub": "123", "email": "user@gmail.com" }
@@ -1375,7 +1376,7 @@ async function buildLogoutUrl(returnTo: string): Promise<string | null> {
     return logoutUrl.toString();
   }
 
-  // Zitadel RP-Initiated Logout — detected via the role claim (urn:zitadel:...)
+  // Zitadel RP-Initiated Logout - detected via the role claim (urn:zitadel:...)
   if (roleClaim.includes('zitadel')) {
     const logoutUrl = new URL('/oidc/v1/end_session', config.issuer);
     logoutUrl.searchParams.set('client_id', config.clientId);
@@ -1392,28 +1393,28 @@ async function buildLogoutUrl(returnTo: string): Promise<string | null> {
 }
 ```
 
-> **Note:** Zitadel is detected by its role-claim URN (`OIDC_ROLE_CLAIM` containing `zitadel`), not by hostname — so its `/oidc/v1/end_session` endpoint is selected automatically when you configure Zitadel roles.
+> **Note:** Zitadel is detected by its role-claim URN (`OIDC_ROLE_CLAIM` containing `zitadel`), not by hostname - so its `/oidc/v1/end_session` endpoint is selected automatically when you configure Zitadel roles.
 
 ### Provider Logout Endpoints
 
 > **What `buildLogoutUrl()` actually implements:** **Auth0** and **Zitadel** retain their existing special cases. Every
 > other issuer uses the `end_session_endpoint` advertised by OIDC Discovery. Providers that do not advertise this
 > metadata complete the local logout without a provider redirect. **Google is a real example of that last
-> case** — its discovery document carries no `end_session_endpoint`, so signing out of Studio deliberately
+> case** - its discovery document carries no `end_session_endpoint`, so signing out of Studio deliberately
 > leaves the Google session alone (the next sign-in still prompts, because Studio always sends `prompt=login`).
 >
 > The request carries `post_logout_redirect_uri` and the `client_id` that `openid-client` adds; it does **not**
 > carry `id_token_hint`, because Studio never persists the ID token. Providers that require `id_token_hint`
-> for RP-initiated logout will reject the redirect — that is the one case the ✅ column below does not cover.
+> for RP-initiated logout will reject the redirect - that is the one case the "Wired?" column below does not cover.
 
 | Provider | Native Endpoint | Return Param | Wired? |
 |----------|-----------------|--------------|--------|
-| **Auth0** | `{issuer}/v2/logout` | `returnTo` | ✅ special-cased |
-| **Zitadel** | `{issuer}/oidc/v1/end_session` (auto-detected via role claim) | `post_logout_redirect_uri` | ✅ special-cased |
-| **Keycloak** | Discovery `end_session_endpoint` (typically `{issuer}/protocol/openid-connect/logout`) | `post_logout_redirect_uri` | ✅ discovery metadata |
-| **Azure AD** | Discovery `end_session_endpoint` (measured: `{login.microsoftonline.com}/common/oauth2/v2.0/logout`) | `post_logout_redirect_uri` | ✅ discovery metadata |
-| **Okta** | Discovery `end_session_endpoint` | `post_logout_redirect_uri` | ⚠️ endpoint is used, not probed against a live tenant — org authorization servers may require `id_token_hint` |
-| **Google** | none advertised | — | ⚠️ local logout only, by design |
+| **Auth0** | `{issuer}/v2/logout` | `returnTo` | Yes, special-cased |
+| **Zitadel** | `{issuer}/oidc/v1/end_session` (auto-detected via role claim) | `post_logout_redirect_uri` | Yes, special-cased |
+| **Keycloak** | Discovery `end_session_endpoint` (typically `{issuer}/protocol/openid-connect/logout`) | `post_logout_redirect_uri` | Yes, discovery metadata |
+| **Azure AD** | Discovery `end_session_endpoint` (measured: `{login.microsoftonline.com}/common/oauth2/v2.0/logout`) | `post_logout_redirect_uri` | Yes, discovery metadata |
+| **Okta** | Discovery `end_session_endpoint` | `post_logout_redirect_uri` | Partly: the endpoint is used, not probed against a live tenant - org authorization servers may require `id_token_hint` |
+| **Google** | none advertised | - | No: local logout only, by design |
 
 ### Extension Point
 
@@ -1511,9 +1512,9 @@ const { discoverProvider, generateAuthUrl, exchangeCode } = await import('@/lib/
 ```
 
 Key testing patterns:
-- **`mock.module()` before dynamic `import()`** — ensures the mock is in place when the module loads
-- **Process env manipulation** — `process.env.OIDC_ISSUER = 'https://...'` in `beforeEach`, restore in `afterEach`
-- **Module-level env reads moved to function body** — `const authProvider = process.env.NEXT_PUBLIC_AUTH_PROVIDER` inside the route handler, not at module scope (for testability)
+- **`mock.module()` before dynamic `import()`** - ensures the mock is in place when the module loads
+- **Process env manipulation** - `process.env.OIDC_ISSUER = 'https://...'` in `beforeEach`, restore in `afterEach`
+- **Module-level env reads moved to function body** - `const authProvider = process.env.NEXT_PUBLIC_AUTH_PROVIDER` inside the route handler, not at module scope (for testability)
 
 ### Test File Map
 
@@ -1540,7 +1541,7 @@ No code changes needed if the provider is OIDC-compliant. Just set the env vars.
 Future SAML support would follow the same pattern:
 1. Create `src/lib/saml.ts` (config, assertion parsing, attribute mapping)
 2. Create `/api/auth/saml/login/route.ts` and `/api/auth/saml/callback/route.ts`
-3. Call `login(role, email)` at the end — same JWT session
+3. Call `login(role, email)` at the end - same JWT session
 4. Add `NEXT_PUBLIC_AUTH_PROVIDER=saml` as a third option
 5. No changes to proxy, hooks, or protected routes
 
@@ -1566,8 +1567,8 @@ The OIDC claims contain `name`, `email`, `picture` etc. To display these:
 | Decision | Rationale | Alternatives Considered |
 |----------|-----------|------------------------|
 | **`openid-client` v6 over `@auth0/nextjs-auth0`** | Vendor-agnostic, same author as `jose` (already in project), zero extra deps | Auth0 SDK locks to one provider; `next-auth` adds 15+ deps and complexity |
-| **Local JWT after OIDC** | Zero coupling — proxy, hooks, and routes don't know about OIDC | Forwarding provider tokens requires token refresh logic in middleware |
-| **PKCE state in JWT cookie** | Stateless — no server-side session store needed | Redis/DB session store adds infrastructure dependency |
+| **Local JWT after OIDC** | Zero coupling - proxy, hooks, and routes don't know about OIDC | Forwarding provider tokens requires token refresh logic in middleware |
+| **PKCE state in JWT cookie** | Stateless - no server-side session store needed | Redis/DB session store adds infrastructure dependency |
 | **5-minute state cookie TTL** | Long enough for slow providers, short enough to limit replay window | Shorter: may fail on slow networks. Longer: increases attack window |
 | **`prompt=login` always** | Prevents confusing auto-login behavior; user expects to choose account | `prompt=consent`: too aggressive. No prompt: users get stuck with one account |
 | **Discovery-based generic logout with Auth0/Zitadel compatibility branches** | Uses the provider-advertised `end_session_endpoint` without changing the existing special integrations | Deriving a logout path from the issuer fails when the issuer contains a path or the provider uses a different endpoint |

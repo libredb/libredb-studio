@@ -1,18 +1,19 @@
 /**
- * The grant register's reader (docs/providers/CONTRACT.md, clauses M-54 and M-84), without the committed register: the
+ * The grant register's reader, without the committed register: the
  * package's root (`./index`) re-exports it and adds the read of `./register.json`, and a module that reads grants from
  * elsewhere, a providers lock's entries among them, imports this one as `@libredb/grant-register/parse` and carries no
  * row of the committed register.
  *
  * A row is keyed by the engine and exactly one of:
  * - `package`: a package's name, version and digest, in the forms of Studio's providers lock, so a new version or
- *   digest of a package has no row until LibreDB reviews it. The digest is the one the lock entry pins (clause C-93),
+ *   digest of a package has no row until LibreDB reviews it. The digest is the one the lock entry pins,
  *   over the package's files as the host walks them, which lists no file mode, so a package version has one digest on
  *   every platform. A row author prints a package's name, version and digest, and each engine's `grammarSha256` and
  *   `languageSha256`, with the repository's key command, `bun run providers:key -- --dir <artifact directory>`. A
  *   package row is never in the committed register; it comes from one place, decided by the directory the package is
- *   admitted from (clause M-84): for a package of Studio's bundled providers directory, each engine's `grants` member
- *   in its own manifest, which boot keys by the verified lock entry's name, version and digest and which
+ *   admitted from: for a package of Studio's bundled providers directory, each engine's `grants` member
+ *   in its own manifest, composed by the provider SDK with each member it leaves out written at its none before this
+ *   reader reads the row, which boot keys by the verified lock entry's name, version and digest and which
  *   tests/unit/db/register-package-row-census.test.ts holds to the digests of the manifest's own grammar and language
  *   data; for an operator's package, its providers lock entry's `grants`, which the lock command writes from an
  *   operator's grants file;
@@ -26,10 +27,14 @@
  * members, `redaction`, `readsSqlText`, `confirmExemptForms` and `decidesAlone`, are reviewed for one grammar, the one
  * whose digest the row's `grammarSha256` states (the SHA-256 of the grammar's canonical text, which the schema's
  * description of the member defines), and grant nothing under any other. A row's `languageSha256` states the digest of
- * the statement language data it reviewed the engine with, or null where it reviewed the engine as stating none, and
+ * the statement language data it reviewed the engine with, together with the console the engine states as data
+ * where it states one, or null where it reviewed the engine as stating none, and
  * for an engine that states such data `statementLanguage`, `decidesAlone` and `readsSqlText: false` are granted only
  * under that digest. `statementLanguage` is a name of the engine id's form, not a list of Studio's languages, so a row
  * may grant a language Studio holds no module for.
+ *
+ * A row's `connectionFieldClasses` grants a class looser than secret to a connection field an engine declares for
+ * itself, by the field's name: `public` or `identity`, each field at most once.
  *
  * The reader validates the register against its schema when it reads it (`./schema-subset`, which compiles no code,
  * so it runs in the browser and the VS Code webview as on the server), then refuses four code rules:
@@ -37,12 +42,12 @@
  *   digest and engine;
  * - `legacy-engine-not-served`: a legacy row of an engine the legacy adapter does not serve. The served set is the
  *   caller's, since this package imports nothing of Studio's;
- * - `package-command-redaction`: a package row granting a `command` redaction, whose reader Studio binds only for an
- *   engine its legacy adapter serves, through its own grammar function table, so a package row grants `sql` or `none`;
  * - `package-language-unreviewed`: a package row granting a statement language other than SQL, `readsSqlText: false`
  *   or `decidesAlone: true` with a null `languageSha256`, so a package engine that states no statement language data
  *   is never granted any of the three. A legacy row is not subject to it: a legacy engine's language is Studio's own
- *   module, reviewed with Studio's code.
+ *   module, reviewed with Studio's code;
+ * - `connection-field-repeated`: a row granting one connection field a class twice, which would leave the field's
+ *   class to the order a reader reads the list in.
  * `registerRefusals` answers every refusal of one read, each its rule, the JSON Pointer of the value and a sentence,
  * naming no value of the register beyond a key's name, and the key for `unknown-key` and `missing-key`;
  * `parseGrantRegister` reports them together in one error, one line each, `<rule> at <JSON Pointer>: <sentence>`. The
@@ -59,8 +64,8 @@ import schema from "./register.schema.json";
 import { schemaRefusals, where } from "./schema-subset";
 
 /**
- * The SQL family's statement language. An engine that speaks it states no statement language data (CONTRACT.md M-85,
- * the SDK's `statement-language-data-sql`), so a null `languageSha256` is the review of a package row granting it.
+ * The SQL family's statement language. An engine that speaks it states no statement language data (the SDK's
+ * `statement-language-data-sql`), so a null `languageSha256` is the review of a package row granting it.
  */
 const SQL_LANGUAGE = "sql";
 
@@ -75,7 +80,8 @@ export type RegisterAgentReading = "sessions" | "slow-queries" | "table-stats" |
 
 /**
  * A statement redaction a row may grant: the schema's `redaction` enum, held equal to it by tests/types.test.ts. A
- * `command` redaction names Studio's command reader of the engine, which only a legacy row may grant.
+ * `command` redaction names the engine's command reader: for a legacy row Studio's own, and for a package row the
+ * function the package's table exports at its SQL text's `redaction.reader`.
  */
 export type RegisterRedaction =
   | { readonly kind: "none" }
@@ -103,7 +109,7 @@ export interface RegisterGrants {
   readonly metadataReadChangesState: boolean;
   readonly agentCredentialRequired: boolean;
   readonly opensLocalFile: boolean;
-  readonly hostPathFields: readonly ("clientCertificatePath" | "clientPrivateKeyPath")[];
+  readonly hostPathFields: readonly string[];
   readonly serverLevelWithoutDatabase: boolean;
   readonly sshTunnel: string | null;
   readonly agentCredential: {
@@ -122,6 +128,17 @@ export interface RegisterGrants {
   readonly decidesAlone: boolean;
   readonly grammarSha256: string | null;
   readonly languageSha256: string | null;
+  readonly connectionFieldClasses: readonly RegisterConnectionFieldClass[];
+  readonly metadataEndpoint: boolean;
+}
+
+/**
+ * The class a row grants one connection field its engine declares for itself: the schema's `connectionFieldClass`,
+ * held equal to it by tests/types.test.ts. `secret` is never listed, since it is what a field no row names is stored as.
+ */
+export interface RegisterConnectionFieldClass {
+  readonly field: string;
+  readonly class: "public" | "identity";
 }
 
 /** A package's key: its name, version and digest, in the providers lock's forms. */
@@ -207,13 +224,19 @@ function readRegister(value: unknown, legacyEngines: readonly string[]): Registe
     if ("legacy" in row && !legacyEngines.includes(row.engine)) {
       refuse("legacy-engine-not-served", `/${index}/engine`, "the legacy adapter serves no engine of this id");
     }
-    if ("package" in row && row.grants.redaction.kind === "command") {
-      refuse(
-        "package-command-redaction",
-        `/${index}/grants/redaction`,
-        "a package row grants no command redaction, since Studio binds a command reader only for an engine its legacy adapter serves",
-      );
-    }
+    const fieldAt = new Map<string, number>();
+    row.grants.connectionFieldClasses.forEach(({ field }, position) => {
+      const first = fieldAt.get(field);
+      const pointer = `/${index}/grants/connectionFieldClasses`;
+      if (first === undefined) fieldAt.set(field, position);
+      else {
+        refuse(
+          "connection-field-repeated",
+          `${pointer}/${position}`,
+          `the row grants this connection field a class at ${pointer}/${first} already`,
+        );
+      }
+    });
     if (
       "package" in row &&
       row.grants.languageSha256 === null &&

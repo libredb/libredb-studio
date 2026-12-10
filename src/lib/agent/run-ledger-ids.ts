@@ -3,28 +3,38 @@
  * statement language the run is written in, the workflow it was opened for, the goal rule it is judged by, and the
  * engine of the connection it was opened on. A header
  * naming one this build does not hold, or holds only as retired, is refused by name when its ledger is read
- * (`AgentRunUnavailableError` in `run-store.ts`), so no record this build folds carries an id it cannot resolve.
+ * (`AgentRunUnavailableError` in `run-store.ts`), so no record this build folds carries an id it cannot resolve; the
+ * one exception is a goal rule a provider package stated and no longer states, read with its verdict withheld (below).
  *
  * What each id is resolved by decides what is checked:
  *  - the language, in every mode, because the planning deliverable and the agent variant are both read from it;
  *  - the workflow, in every mode, because the planning deliverable is read from it; an agent-mode run also reads its
- *    variant, the workflow on the run's language, for its tools, objective and verifier, so that pair must exist;
+ *    variant, the workflow on the run's language, for its tools, objective and verifier, so that pair must exist,
+ *    except for a run whose goal rule is withdrawn (below): a reading's workflow has its variant on a declared language
+ *    only while a curated reading states it, so a package that drops the reading drops the variant with its rule, and
+ *    such a run is read, as one whose rule alone is gone; a drive reads the variant through `requiredVariant`, which
+ *    throws for it;
  *  - the verifier, in agent mode only, because a plan is judged by the planning rule whatever its header names
- *    (`goalFor` in `goal-verifier.ts`);
+ *    (`goalFor` in `goal-verifier.ts`); a rule of Studio's own, or one a provider package's curated reading states,
+ *    resolved from the installed catalog while its language states it (`hasGoalRule`). A verifier no rule resolves in
+ *    the form a curated reading of the run's own declared language and workflow names its rule
+ *    (`namesDeclaredGoalRule`) is a rule its package stated and no longer states: the run is read, with its goal
+ *    verdict withheld (`withheldGoalRule`), so a package update never makes a stored run unavailable; a verifier in any
+ *    other form is refused;
  *  - the engine, in every mode, because tool selection and the curated readings are read from Studio's grant of its
  *    agent readings, its engine record's `grants.agentReadings`; an agent-mode operations run also needs the engine to
  *    offer agent mode at least one reading, since its reading tool would otherwise have nothing to offer, so that pair
  *    is refused the way a workflow with no variant on its language is.
  *
- * An engine is live while the installed server catalog serves its record, a legacy engine's or a provider package's
- * (`serverEngine`), and is read with nothing installed as the legacy engines. One the catalog no longer serves, a
+ * An engine is live while the installed server catalog serves its record, a provider package's
+ * (`serverEngine`); with nothing installed no engine is live. One the catalog no longer serves, a
  * package removed since the run started or a package refused at boot, is refused by name as unknown: its run stays in
  * its ledger as it was, history, and this build opens no new step of it. No engine is retired, so an engine is only
  * ever live or unknown.
  *
  * A statement language is live while the installed server catalog composes it (`servedClientPacks` in
  * `languages/server.ts`): a module language always, a language declared as data while a served record's grant names
- * its data, and with nothing installed the legacy records' languages. One the catalog no longer composes, its package
+ * its data, and with nothing installed the module languages alone. One the catalog no longer composes, its package
  * removed or its row no longer granting it under its data's digest, is refused by name as unknown, its run kept as
  * history; Studio's own retired languages are refused as retired. The variant of an agent-mode run's workflow is read
  * from the same registry.
@@ -33,12 +43,12 @@
  * `DEFAULT_AGENT_WORKFLOW_TYPE`, an absent verifier as the variant's, which the variant check makes resolvable, and an
  * absent engine as a run recorded before the field, offered the six curated readings it was opened with.
  *
- * Server-side: the verifier set is read from the goal rules, which are server modules.
+ * Server-side: the verifier set is read from the goal rules, which are server modules, and from the installed catalog.
  */
 import { servedEngineRecord, serverEngine } from "@/lib/db/server-catalog";
 import { quoteTypeId } from "@/lib/db/type-id";
 import { type AgentStatementLanguageId, agentVariant } from "./agent-manifest";
-import { hasGoalRule, RETIRED_GOAL_VERIFIERS } from "./goal-verifier";
+import { hasGoalRule, namesDeclaredGoalRule, RETIRED_GOAL_VERIFIERS } from "./goal-verifier";
 import { RETIRED_STATEMENT_LANGUAGES, statementFamilyOf } from "./languages/client";
 import { servedClientPacks } from "./languages/server";
 import { AGENT_WORKFLOW_PRESENTS_ANSWER, type AgentRunWorkflowType, DEFAULT_AGENT_WORKFLOW_TYPE } from "./types";
@@ -61,7 +71,7 @@ export interface AgentRunHeaderRefusal {
   /**
    * What is refused, as a noun phrase with every id quoted by `quoteTypeId`: `the statement language "cobol"`, or, for a
    * workflow this build holds but not on the run's language, `the workflow "data-analysis" in the statement language
-   * "rediscli"`, or on the run's engine, `the workflow "operations" on the engine "acme"`. The store's error message and the sentence both name the refusal by it.
+   * "acmecli"`, or on the run's engine, `the workflow "operations" on the engine "acme"`. The store's error message and the sentence both name the refusal by it.
    */
   readonly named: string;
   /** What the run's owner is told. */
@@ -88,8 +98,14 @@ export interface AgentRunHeaderVocabulary {
   /** Whether an agent-mode run of `workflow` on `language` has a variant; asked only of a live language and workflow. */
   readonly hasVariant: (language: string | undefined, workflow: string) => boolean;
   readonly isVerifier: (id: string) => boolean;
+  /**
+   * Whether `verifier` has the form a curated reading of `language`'s `workflow` names its goal rule in; asked only of
+   * a verifier `isVerifier` does not hold, on a live language and workflow, by the workflow check when the pair has no
+   * variant and by the verifier check.
+   */
+  readonly namesDeclaredRule: (verifier: string, language: string | undefined, workflow: string) => boolean;
   readonly retiredVerifiers: ReadonlySet<string>;
-  /** Whether the installed server catalog serves the engine's record, a legacy engine's or a provider package's. */
+  /** Whether the installed server catalog serves the engine's record, a provider package's. */
   readonly isEngine: (id: string) => boolean;
   /**
    * Whether the engine offers agent mode at least one curated reading; asked only of an id `isEngine` holds. Read from
@@ -98,7 +114,10 @@ export interface AgentRunHeaderVocabulary {
   readonly hasReading: (engine: string) => boolean;
 }
 
-/** This build's vocabulary, its languages and their variants read from the installed catalog when it is asked. */
+/**
+ * This build's vocabulary, its languages, their variants and the goal rules curated readings state read from the
+ * installed catalog when it is asked.
+ */
 export const RUN_HEADER_VOCABULARY: AgentRunHeaderVocabulary = Object.freeze({
   isLanguage: (id: string) => Object.hasOwn(servedClientPacks(), id),
   retiredLanguages: RETIRED_STATEMENT_LANGUAGES,
@@ -112,6 +131,7 @@ export const RUN_HEADER_VOCABULARY: AgentRunHeaderVocabulary = Object.freeze({
       servedClientPacks(),
     ) !== undefined,
   isVerifier: hasGoalRule,
+  namesDeclaredRule: namesDeclaredGoalRule,
   retiredVerifiers: RETIRED_GOAL_VERIFIERS,
   isEngine: (id: string) => serverEngine(id).kind === "served",
   hasReading: (engine: string) => servedEngineRecord(engine).grants.agentReadings.length > 0,
@@ -178,8 +198,37 @@ function workflowRefusal(
   const workflow = header.workflowType ?? DEFAULT_AGENT_WORKFLOW_TYPE;
   if (!vocabulary.isWorkflow(workflow)) return refusal("workflowType", "unknown", workflow);
   if (header.mode === "planning" || vocabulary.hasVariant(header.statementLanguage, workflow)) return null;
+  // A reading's variant goes with its rule when a package drops the reading, so a run whose rule is withdrawn is read.
+  if (namesWithdrawnRule(header, vocabulary)) return null;
   const language = statementFamilyOf(header.statementLanguage as AgentStatementLanguageId | undefined);
   return refusal("workflowType", "unknown", workflow, ` in the statement language ${quoteTypeId(language)}`);
+}
+
+/**
+ * Whether `header`'s verifier is a withdrawn rule: one no rule resolves, in the form the run's own declared language and
+ * workflow name a curated reading's rule in (`namesDeclaredRule`), which its package stated and no longer states.
+ */
+function namesWithdrawnRule(header: AgentRunHeaderIds, vocabulary: AgentRunHeaderVocabulary): boolean {
+  const { verifier } = header;
+  if (verifier === undefined || vocabulary.isVerifier(verifier)) return false;
+  return vocabulary.namesDeclaredRule(
+    verifier,
+    header.statementLanguage,
+    header.workflowType ?? DEFAULT_AGENT_WORKFLOW_TYPE,
+  );
+}
+
+/**
+ * The refusal of a verifier no rule resolves, or `null`: also for a withdrawn rule (`namesWithdrawnRule`), which the run
+ * is read without.
+ */
+function verifierRefusal(
+  header: AgentRunHeaderIds,
+  vocabulary: AgentRunHeaderVocabulary,
+): AgentRunHeaderRefusal | null {
+  const { verifier } = header;
+  if (verifier === undefined || vocabulary.isVerifier(verifier) || namesWithdrawnRule(header, vocabulary)) return null;
+  return refusal("verifier", vocabulary.retiredVerifiers.has(verifier) ? "retired" : "unknown", verifier);
 }
 
 /**
@@ -215,9 +264,7 @@ export function runHeaderRefusal(
   return (
     refusalOf("statementLanguage", header.statementLanguage, vocabulary.isLanguage, vocabulary.retiredLanguages) ??
     workflowRefusal(header, vocabulary) ??
-    (header.mode === "planning"
-      ? null
-      : refusalOf("verifier", header.verifier, vocabulary.isVerifier, vocabulary.retiredVerifiers)) ??
+    (header.mode === "planning" ? null : verifierRefusal(header, vocabulary)) ??
     engineRefusal(header, vocabulary)
   );
 }

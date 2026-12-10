@@ -107,7 +107,7 @@ export function MonitoringDashboard({ isEmbedded = false }: MonitoringDashboardP
   }
   const selectedRefusal = selectedConnection === null ? null : engineRefusal(engineCatalog, selectedConnection.type);
   // The panels the connection's engine offers, read from its entry in the served catalog, so the tab bar is right
-  // before the first payload: a legacy engine's facets row, a package's declared panels. Read only for a served
+  // before the first payload: its package's declared panels. Read only for a served
   // engine: the refusal above answers any other.
   const offer =
     selectedConnection !== null && selectedRefusal === null

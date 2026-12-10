@@ -1,15 +1,14 @@
 /**
- * The row and byte budget sentences are written by one shared module and built by every provider through it.
+ * The row and byte budget sentences are written by one shared module, and no other core module writes them.
  *
  * `rowBudgetSentence` and `byteBudgetSentence` in src/lib/db/read-only-budget.ts format the refusal
  * of a result past the row or byte field of a `ReadOnlyStatementBudget`. A reader decides that refusal by its class,
  * but `rowBudgetIn` in src/lib/agent/context-snapshot.ts, and through it the agent's row advice in
- * src/lib/agent/tools.ts, read the two numbers back out of the row sentence. So each provider with a `queryReadOnly`
- * builds its sentence with the shared constructor, and no source file but the shared module writes either opening:
- * a provider that typed the sentence out again could reword it without the readers of its numbers noticing.
+ * src/lib/agent/tools.ts, read the two numbers back out of the row sentence. So no source file under src but the
+ * shared module writes either opening: a module that typed the sentence out again could reword it without the readers
+ * of its numbers noticing. Each provider package raises its own copy of the sentences, held by its own tests.
  *
- * The provider files are read, never edited. The tree scan reads only the TypeScript sources under src, the only
- * files that could write an opening.
+ * The tree scan reads only the TypeScript sources under src, the only core files that could write an opening.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -20,23 +19,13 @@ import {
   ROW_BUDGET_PREFIX,
   rowBudgetSentence,
 } from "@/lib/db/read-only-budget";
-import { censusOf } from "../../../helpers/engine-census";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const REPO = join(import.meta.dir, "../../../..");
 const read = (file: string): string => readFileSync(join(REPO, file), "utf8");
 const SHARED = "src/lib/db/read-only-budget.ts";
 const SHARED_PREFIXES = [ROW_BUDGET_PREFIX, BYTE_BUDGET_PREFIX];
 
-/**
- * Each provider with a `queryReadOnly`, by the files that raise its row or byte refusal: each legacy engine's
- * `budgetSentenceFiles` in its census module (tests/helpers/engine-census/), empty for the rest.
- */
-const SHARED_USERS: readonly (readonly [string, string])[] = legacyEngineIds().flatMap((type) =>
-  censusOf(type).budgetSentenceFiles.map((file) => [type, file] as const),
-);
-
-describe("the budget sentences every provider shares (D367)", () => {
+describe("the budget sentences core shares (D367)", () => {
   test("read the way rowBudgetIn reads them", () => {
     expect(rowBudgetSentence(1001, 1000)).toBe("Read-only execution exceeded the row budget: 1001 rows > 1000 allowed");
     expect(byteBudgetSentence(2000000, 1048576)).toBe(
@@ -60,17 +49,5 @@ describe("the budget sentences every provider shares (D367)", () => {
       .map((file) => `src/${file.replaceAll("\\", "/")}`)
       .filter((file) => read(file).includes(prefix));
     expect(writers).toEqual([SHARED]);
-  });
-
-  test("some legacy engines build a budget refusal, so the walk below reads a populated set", () => {
-    expect(SHARED_USERS.length).toBeGreaterThan(0);
-  });
-
-  test.each(SHARED_USERS)("%s builds its budget refusal with the shared constructor in %s", (_provider, file) => {
-    const source = read(file);
-    expect(source).toMatch(
-      /import \{[^}]*\b(rowBudgetSentence|byteBudgetSentence)\b[^}]*\} from "[^"]*read-only-budget";/,
-    );
-    expect(source).toMatch(/\b(rowBudgetSentence|byteBudgetSentence)\(/);
   });
 });

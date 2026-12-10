@@ -1,7 +1,7 @@
 import type {
   AccountUpdateOptions,
   CredentialEnvelopeState,
-  ServerStorageProvider,
+  SealableStorageProvider,
   StorageCollection,
   StorageData,
   StoredAccount,
@@ -9,17 +9,19 @@ import type {
   StoredCredentialRewriteResult,
 } from "@/lib/storage/types";
 import { AccountWriteConflict } from "@/lib/storage/types";
+import type { DatabaseConnection } from "@/lib/types";
 
 /**
- * A ServerStorageProvider held in memory that keeps each row as a real provider stores it: a user_storage row as the
+ * A SealableStorageProvider held in memory that keeps each row as a real provider stores it: a user_storage row as the
  * JSON text of its collection, per owner and collection, and an account row by email. It records the store's envelope
  * state as a `storage_meta` row would, and `rewriteStoredCredentials` is transactional the way the shipped providers
- * are: a snapshot is taken first and recorded as the backup, and any throw restores it.
+ * are: a snapshot is taken first and recorded as the backup, and any throw restores it. `mergeOverStoredConnections` reads
+ * the stored connection list and writes nothing when its callback throws, as the shipped providers' transaction does.
  *
  * For the decorator, re-seal and security tests, which need the store's behaviour without a database. Passkeys are not
  * modelled: each passkey method throws, by name.
  */
-export class MemoryStorageProvider implements ServerStorageProvider {
+export class MemoryStorageProvider implements SealableStorageProvider {
   /** `${owner}\u0000${collection}` to the stored JSON text. */
   readonly rows = new Map<string, string>();
   readonly accounts = new Map<string, StoredAccount>();
@@ -72,6 +74,15 @@ export class MemoryStorageProvider implements ServerStorageProvider {
     for (const [collection, value] of Object.entries(data)) {
       if (value !== undefined) this.putRow(userId, collection as StorageCollection, JSON.stringify(value));
     }
+  }
+
+  async mergeOverStoredConnections(
+    userId: string,
+    data: Omit<Partial<StorageData>, "connections">,
+    connections: (stored: string | null) => DatabaseConnection[],
+  ): Promise<void> {
+    const written = connections(this.row(userId, "connections") ?? null);
+    await this.mergeData(userId, { ...data, connections: written });
   }
 
   async listAccounts(): Promise<StoredAccount[]> {

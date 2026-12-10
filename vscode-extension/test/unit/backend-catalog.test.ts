@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { engineCatalog } from "../../src/backend/engine-catalog";
+import { committedPackageCatalog } from "../fakes/package-catalog";
 import { BackendCatalog, listsEngine } from "../../src/host/backend-catalog";
 import type { EngineCatalog } from "../../src/protocol";
 
-const CATALOG: EngineCatalog = engineCatalog(LEGACY_ENGINES, ["postgres", "mongodb"]);
+/** Two external engines enabled, PostgreSQL's and DuckDB's, each served from its committed provider package. */
+const CATALOG: EngineCatalog = engineCatalog(committedPackageCatalog("provider-postgres", "provider-duckdb").engines, [
+  "postgres",
+  "duckdb",
+]);
 
 describe("BackendCatalog", () => {
   it("loads once, and loads again after a failed load", async () => {
@@ -87,7 +91,7 @@ describe("BackendCatalog", () => {
 describe("listsEngine", () => {
   it("lists an engine by its exact id only", () => {
     assert.equal(listsEngine(CATALOG, "postgres"), true);
-    assert.equal(listsEngine(CATALOG, "mongodb"), true);
+    assert.equal(listsEngine(CATALOG, "duckdb"), true);
     for (const type of ["Postgres", " postgres", "postgresql", "constructor", "__proto__", "toString", ""]) {
       assert.equal(listsEngine(CATALOG, type), false, JSON.stringify(type));
     }

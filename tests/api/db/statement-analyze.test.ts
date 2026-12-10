@@ -4,48 +4,67 @@
  *
  * The session reader is replaced; the rest is the product's own code. The connection is resolved by the real
  * `resolveServedConnection`, under governance from a granted snapshot and without it from an inline record or the
- * operator's seed file, and the provider is built by the real factory, so every answer below is read off each engine's
- * shipped capabilities. The factory and `resolveServedConnection` are wrapped rather than replaced: the wrapper records what the
- * route handed them, and every provider the factory builds here gets a `connect` that fails the request, so a route
- * that opened a connection could not answer 200. The query event sink and the admission gate are wrapped the same
- * way, so a test can see that the route reaches neither. One test hands the route a provider whose capabilities
- * cannot be read.
+ * operator's seed file. Every engine is a package engine's: PostgreSQL is served by its committed provider package
+ * (#3177), and the stand-in is a planted one (#3182), and the route answers from the record (`recordCapabilities`)
+ * without opening a session. The record's capabilities read and `resolveServedConnection` are wrapped rather than
+ * replaced: each wrapper records what the route handed it. The query event sink and the admission gate are wrapped the same way, so a test can
+ * see that the route reaches neither. Two tests make the record's capabilities read fail.
  *
  * Every expected answer is the one #2204 states for its case, never one computed from the code under test.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import path from "node:path";
 import * as auth from "@/lib/auth";
-import * as actualDb from "@/lib/db";
-import * as actualFactory from "@/lib/db/factory";
-import type { ProviderDeclarations } from "@/lib/db/factory";
 import * as actualResolve from "@/lib/seed/resolve-connection";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
-import type { DatabaseType } from "@/lib/types";
 import { admittedConnection, grantedSnapshot } from "../../helpers/governance/granted-snapshot";
-
-// The real functions, kept before their modules are replaced, so a wrapper never calls itself.
-const realReadProviderDeclarations = actualFactory.readProviderDeclarations;
-const realResolveServedConnection = actualResolve.resolveServedConnection;
+import { standInRecord } from "../../helpers/stand-in-record";
+import { STAND_IN_TYPE, type StandInFields, standInCatalog } from "../../helpers/stand-in-vocabulary";
+import { withEngineRecord } from "../../helpers/package-catalog";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 
 /**
- * Every declarations read the factory answered for a route here: what the route handed it. The read hands back data,
- * never a provider, so nothing the route holds can connect (FND-2 slice 5).
+ * The catalog every case reads: the published one with the planted stand-in engine (`standInCatalog`), so PostgreSQL
+ * is served by its committed provider package (#3177), whose record the route answers from without opening a session,
+ * beside the stand-in, a planted package engine since LibreDB moved into its provider package
+ * (#3182).
  */
-const built: Array<{ args: unknown[] }> = [];
+const fileCatalog = standInCatalog().server;
+beforeAll(() => installServerCatalog(fileCatalog));
+afterAll(forgetServerCatalog);
 
-const readProviderDeclarations = mock(
-  async (...args: Parameters<typeof realReadProviderDeclarations>): Promise<ProviderDeclarations> => {
-    const declarations = await realReadProviderDeclarations(...args);
-    built.push({ args });
-    return declarations;
-  },
-);
-mock.module("@/lib/db", () => ({ ...actualDb, readProviderDeclarations }));
+/**
+ * Installs the file's catalog with the stand-in's record replaced by `standInRecord(fields)`, and answers the function
+ * that installs the file's own catalog again. The record grants a caller whose file access is denied its connections
+ * (`grants.deniedFileAccessRefusal` null), as the legacy LibreDB record that stood in here before #3182 did, so a
+ * governed caller's analysis reaches the row rather than the open check's administrator refusal, which no case here
+ * is about.
+ */
+function installStandInRecord(fields: StandInFields): () => void {
+  forgetServerCatalog();
+  installServerCatalog(
+    withEngineRecord(fileCatalog, STAND_IN_TYPE, () => {
+      const record = standInRecord(fields);
+      return Object.freeze({ ...record, grants: Object.freeze({ ...record.grants, deniedFileAccessRefusal: null }) });
+    }),
+  );
+  return () => {
+    forgetServerCatalog();
+    installServerCatalog(fileCatalog);
+  };
+}
+
+// The real functions, kept before their modules are replaced, so a wrapper never calls itself.
+const realResolveServedConnection = actualResolve.resolveServedConnection;
 
 const resolveServedConnection = mock(realResolveServedConnection);
 mock.module("@/lib/seed/resolve-connection", () => ({ ...actualResolve, resolveServedConnection }));
+
+// A package engine's capabilities, composed from its record, through the real function unless a case makes it fail.
+const realClientCapabilities = { ...(await import("@/lib/db/client-capabilities")) };
+const recordCapabilities = mock(realClientCapabilities.recordCapabilities);
+mock.module("@/lib/db/client-capabilities", () => ({ ...realClientCapabilities, recordCapabilities }));
 
 const realAdmission = { ...(await import("@/lib/query-events/admission")) };
 const admitQueryExecution = mock(realAdmission.admitQueryExecution);
@@ -72,27 +91,22 @@ const ALICE: auth.UserPayload = {
 };
 
 /**
- * A governed connection named after its id, so the etcd one is the `orders-etcd` of case C9. It is a development
+ * A governed connection named after its id, so the stand-in one is the `orders-stand-in` of case C9. It is a development
  * connection: the cases of #2204 predate the production escalation, which describe("the connection's environment")
  * tests on its own.
  */
-const governed = (id: string, type: DatabaseType) =>
+const governed = (id: string, type: string) =>
   admittedConnection(id, { name: id, extra: { type, environment: "development" } });
 const ORDERS_PG = governed("orders-pg", "postgres");
-const ORDERS_ORACLE = governed("orders-oracle", "oracle");
-const ORDERS_REDIS = governed("orders-redis", "redis");
-const ORDERS_ETCD = governed("orders-etcd", "etcd");
+const ORDERS_STAND_IN = governed("orders-stand-in", STAND_IN_TYPE);
 /** Admitted, and granted to nobody. */
 const BILLING_PG = governed("billing-pg", "postgres");
 
-const SNAPSHOT_GRANTS = [ORDERS_PG, ORDERS_ORACLE, ORDERS_REDIS, ORDERS_ETCD].map((connection) => ({
+const SNAPSHOT_GRANTS = [ORDERS_PG, ORDERS_STAND_IN].map((connection) => ({
   subject: ALICE.idpSubject as string,
   connection,
   level: "read" as const,
 }));
-
-/** What `editorExecutionContext` answers for Alice under governance: her own provider, file access denied. */
-const ALICE_EXECUTION = { allowExternalFileAccess: false, owner: "alice-subject", ownerPoolMax: 3 };
 
 const NOT_FOUND_BODY = {
   error: "Connection not found: it does not exist or is not granted to you",
@@ -110,8 +124,25 @@ const RT1_ANSWER = {
   unreadable: false,
   typedConfirmation: null,
 };
-const REDIS_SECOND_COMMAND =
-  'Line 2 holds a second command, which begins with "DEL": each line is one Redis command, and Studio runs one command per run. Select the line to run it, and the editor sends the selection. A command continues onto the next line only inside a quoted argument or an unfinished JSON command.';
+/**
+ * The stand-in record's confirmation reader: it refuses a text of two lines in a sentence that quotes the first word of
+ * the second, as an engine's own reader may quote a word of the text, and refuses nothing else.
+ */
+function refuseSecondLine(text: string): string | undefined {
+  const second = text.split("\n")[1];
+  if (second === undefined) return undefined;
+  return `Line 2 holds a second command, which begins with "${second.split(" ")[0]}"`;
+}
+/**
+ * The stand-in record's typed ask: its row asks about one operation, `wipe`, and asks for the connection's name before
+ * `wipe-all`, a delete of every key (case C9), and nothing else. PostgreSQL's grammar reads `wipe-all` as no write.
+ */
+const WIPE_ALL = "wipe-all";
+const WIPE_ALL_ASK: StandInFields = {
+  operations: new Set(["wipe"]),
+  read: (text) => (text.startsWith("wipe") ? ["wipe"] : []),
+  typedConfirmation: (text) => (text === WIPE_ALL ? { type: "connection-name", targets: ["every key"] } : undefined),
+};
 const TYPED_NAME_MISSING =
   "This statement is confirmed by typing the connection's name, and this connection has no name, so it cannot run.";
 
@@ -140,7 +171,7 @@ const TOUCHED_ENV = [
   "KUBERNETES_ACCESS_REVIEW",
   "SEED_CONFIG_PATH",
   "ADMIN_PG_PASS",
-  "USER_MYSQL_PASS",
+  "USER_ANALYTICS_PASS",
   "SHARED_PG_PASS",
   "BOTH_PG_PASS",
   "LIBREDB_ENABLED_PROVIDERS",
@@ -159,8 +190,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   clearRateLimitState();
-  built.length = 0;
-  readProviderDeclarations.mockClear();
+  recordCapabilities.mockClear();
   resolveServedConnection.mockClear();
   admitQueryExecution.mockClear();
   recordQueryEvent.mockClear();
@@ -187,21 +217,20 @@ afterEach(() => {
 });
 
 describe("POST /api/db/statement/analyze under governance, on the connections granted to the caller", () => {
+  let forgetStandIn: () => void = () => undefined;
   beforeEach(() => {
     process.env.GOVERNANCE_SOURCE = "postgres";
-    recordGovernanceSnapshot(
-      grantedSnapshot([ORDERS_PG, ORDERS_ORACLE, ORDERS_REDIS, ORDERS_ETCD, BILLING_PG], SNAPSHOT_GRANTS),
-    );
+    recordGovernanceSnapshot(grantedSnapshot([ORDERS_PG, ORDERS_STAND_IN, BILLING_PG], SNAPSHOT_GRANTS));
+    // The stand-in's record carries a confirmation reader that refuses, so a refusal is read off an engine's record,
+    // and a typed ask, so a typed confirmation is too.
+    forgetStandIn = installStandInRecord({ ...WIPE_ALL_ASK, refuse: refuseSecondLine });
   });
+  afterEach(() => forgetStandIn());
 
-  // H9: RT1, RT17, W1, C3, C9 and N1, each with the exact body section 5 states for it.
+  // H9: RT1, W1, C3, C9 and N1, each with the exact body section 5 states for it (RT17 below), C9's on the stand-in row's own
+  // text and connection name.
   test.each([
     ["RT1, the caret in the second statement", { connectionId: "seed:orders-pg", text: TWO, ...at(19) }, RT1_ANSWER],
-    [
-      "RT17, an Oracle selection sent without its ;",
-      { connectionId: "seed:orders-oracle", text: "SELECT 1 FROM dual;", ...selected(0, 19) },
-      { decision: "run", statement: "SELECT 1 FROM dual", range: { start: 0, end: 19 }, route: "query" },
-    ],
     [
       "W1, a data-modifying CTE",
       { connectionId: "seed:orders-pg", text: "WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d", ...at(52) },
@@ -215,20 +244,25 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
       },
     ],
     [
-      "C3, a second Redis command",
-      { connectionId: "seed:orders-redis", text: "GET a\nDEL b", ...at(10) },
-      { decision: "refuse", statement: "GET a\nDEL b", range: { start: 0, end: 11 }, refusal: REDIS_SECOND_COMMAND },
+      "a refusal of the engine's confirmation reader",
+      { connectionId: "seed:orders-stand-in", text: "GET a\nDEL b", ...at(10) },
+      {
+        decision: "refuse",
+        statement: "GET a\nDEL b",
+        range: { start: 0, end: 11 },
+        refusal: refuseSecondLine("GET a\nDEL b"),
+      },
     ],
     [
-      "C9, an etcd delete of every key, confirmed by typing the connection's name",
-      { connectionId: "seed:orders-etcd", text: "del '' --prefix", ...at(15) },
+      "C9, a delete of every key the engine's row asks to confirm by typing the connection's name",
+      { connectionId: "seed:orders-stand-in", text: WIPE_ALL, ...at(8) },
       {
         decision: "confirm",
-        statement: "del '' --prefix",
-        range: { start: 0, end: 15 },
+        statement: WIPE_ALL,
+        range: { start: 0, end: 8 },
         route: "query",
         unreadable: false,
-        typedConfirmation: { type: "connection-name", expected: "orders-etcd", targets: ["every key"] },
+        typedConfirmation: { type: "connection-name", expected: "orders-stand-in", targets: ["every key"] },
       },
     ],
     [
@@ -240,18 +274,26 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
     ],
   ])("%s answers 200 with exactly its decision, from a provider it never connects", async (_label, body, expected) => {
     expect(await analyze(body)).toEqual({ status: 200, body: expected, retryAfter: null });
-    expect(built.map(({ args }) => [(args[0] as { id: string }).id, ...args.slice(1)])).toEqual([
-      [body.connectionId, ALICE_EXECUTION],
-    ]);
+    // Every record answers its capabilities with no session: PostgreSQL's and the stand-in's alike, each a package
+    // engine's.
+    expect(recordCapabilities).toHaveBeenCalledTimes(1);
   });
 
-  test("builds the provider once, for the record it resolved, with editorExecutionContext's answer", async () => {
-    expect((await analyze({ connectionId: "seed:orders-pg", text: TWO, ...at(19) })).status).toBe(200);
-
-    expect(readProviderDeclarations).toHaveBeenCalledTimes(1);
-    expect(built).toHaveLength(1);
-    expect(built[0].args[0]).toMatchObject({ id: "seed:orders-pg", type: "postgres", name: "orders-pg" });
-    expect(built[0].args.slice(1)).toEqual([ALICE_EXECUTION]);
+  test("RT17, a selection sent without its ; on an engine whose statements take no terminator answers 200 with exactly its decision", async () => {
+    // No engine Studio bundles declares `statementTerminator: "none"` since Oracle moved into its provider package, so
+    // PostgreSQL's record, served from its provider package since #3177, is read with that one capability planted.
+    recordCapabilities.mockImplementationOnce(
+      (...args: Parameters<typeof realClientCapabilities.recordCapabilities>) => ({
+        ...realClientCapabilities.recordCapabilities(...args),
+        statementTerminator: "none",
+      }),
+    );
+    const body = { connectionId: "seed:orders-pg", text: "SELECT 1 FROM dual;", ...selected(0, 19) };
+    expect(await analyze(body)).toEqual({
+      status: 200,
+      body: { decision: "run", statement: "SELECT 1 FROM dual", range: { start: 0, end: 19 }, route: "query" },
+      retryAfter: null,
+    });
   });
 
   // The text is never trimmed: the range indexes into the text as it was sent, its leading blanks counted.
@@ -286,7 +328,6 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
     "a seed id not granted to the caller answers 404 CONNECTION_NOT_FOUND %s, and builds nothing",
     async (_l, body) => {
       expect(await analyze(body)).toEqual({ status: 404, body: NOT_FOUND_BODY, retryAfter: null });
-      expect(readProviderDeclarations).not.toHaveBeenCalled();
     },
   );
 
@@ -308,7 +349,6 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
     const body = { connectionId: "seed:orders-pg", text: TWO, ...at(19), ...fields };
 
     expect(await analyze(body)).toEqual({ status: 400, body: { error: sentence }, retryAfter: null });
-    expect(readProviderDeclarations).not.toHaveBeenCalled();
   });
 
   // H6: the bound is counted in UTF-16 code units, the unit of the offsets. This text is 1,000,001 units and 1,000,000
@@ -324,7 +364,6 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
       },
       retryAfter: null,
     });
-    expect(readProviderDeclarations).not.toHaveBeenCalled();
   });
 
   // The field checks come before the bound, so a text over it with a field of the wrong type names the field.
@@ -334,7 +373,6 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
     expect(
       await analyze({ connectionId: "seed:orders-pg", text, selection: { start: 0, end: 0 }, cursor: "3" }),
     ).toEqual({ status: 400, body: { error: "cursor must be an integer" }, retryAfter: null });
-    expect(readProviderDeclarations).not.toHaveBeenCalled();
   });
 
   test("a text of exactly 1,000,000 UTF-16 code units is analysed", async () => {
@@ -348,7 +386,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
   });
 
   // H7: offsets the run target cannot honour answer its own sentence, which carries numbers only. The rule needs the
-  // provider's capabilities, so it runs once the provider is built; the provider is still never connected.
+  // engine's capabilities, so it runs once the record's are read; no session is opened.
   test.each([
     [
       "a selection that ends before it starts",
@@ -366,12 +404,12 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
       body: { error: sentence },
       retryAfter: null,
     });
-    expect(built).toHaveLength(1);
+    expect(recordCapabilities).toHaveBeenCalledTimes(1);
   });
 
   // H8.
   test("a type LIBREDB_ENABLED_PROVIDERS leaves out answers 400 CONFIG_ERROR", async () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = "sqlite";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "libredb";
 
     expect(await analyze({ connectionId: "seed:orders-pg", text: TWO, ...at(19) })).toEqual({
       status: 400,
@@ -384,12 +422,11 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
       },
       retryAfter: null,
     });
-    expect(built).toHaveLength(0);
   });
 
   // Only the run target's RangeError is the caller's: any other failure is the server's, answered by createErrorResponse.
-  test("a provider that cannot answer its capabilities answers 500 INTERNAL_ERROR, not 400", async () => {
-    readProviderDeclarations.mockImplementationOnce(async () => {
+  test("a record whose capabilities cannot be read answers 500 INTERNAL_ERROR, not 400", async () => {
+    recordCapabilities.mockImplementationOnce(() => {
       throw new TypeError("capabilities unreadable");
     });
 
@@ -403,7 +440,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
   // A RangeError the run target did not raise is no offset of the caller's: a stack overflow inside an engine's reader
   // is one, and it is the server's, answered and logged as every other failure.
   test("a RangeError that is not the run target's answers 500 INTERNAL_ERROR, not 400", async () => {
-    readProviderDeclarations.mockImplementationOnce(async () => {
+    recordCapabilities.mockImplementationOnce(() => {
       throw new RangeError("Maximum call stack size exceeded.");
     });
     const errorSpy = spyOn(logger, "error");
@@ -419,13 +456,14 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
     }
   });
 
-  // H10: the canary runs. A refusal may quote a word of the text, so one run below makes Redis quote the canary itself.
+  // H10: the canary runs. A refusal may quote a word of the text, so one run below makes the stand-in's confirmation
+  // reader quote the canary itself.
   test("no log line, audit event or query event carries the text, the statement or the refusal", async () => {
     const CANARY = "canary-2204";
     const sql = `SELECT '${CANARY}' FROM t; DELETE FROM t`;
     const note = `SELECT '${CANARY}' FROM t; -- ${CANARY}`;
     const onPg = (fields: Record<string, unknown>) => ({ connectionId: "seed:orders-pg", ...fields });
-    const onRedis = (fields: Record<string, unknown>) => ({ connectionId: "seed:orders-redis", ...fields });
+    const onStandIn = (fields: Record<string, unknown>) => ({ connectionId: "seed:orders-stand-in", ...fields });
     const loggerSpies = (["debug", "info", "warn", "error"] as const).map((method) => spyOn(logger, method));
     const auditBefore = getServerAuditBuffer().getAll().length;
     try {
@@ -433,8 +471,8 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
         [onPg({ text: sql, ...at(3) }), 200, "run"],
         [onPg({ text: sql, ...selected(0, sql.length) }), 200, "confirm"],
         [onPg({ text: note, ...at(note.length) }), 200, "nothing"],
-        [onRedis({ text: `GET a\nDEL ${CANARY}`, ...at(9) }), 200, "refuse"],
-        [onRedis({ text: `GET a\n${CANARY} b`, ...at(9) }), 200, "refuse"],
+        [onStandIn({ text: `GET a\nDEL ${CANARY}`, ...at(9) }), 200, "refuse"],
+        [onStandIn({ text: `GET a\n${CANARY} b`, ...at(9) }), 200, "refuse"],
         [onPg({ text: [CANARY], ...at(0) }), 400, undefined],
         [onPg({ text: sql, selection: CANARY, cursor: 0 }), 400, undefined],
         [onPg({ text: sql, selection: { start: CANARY, end: 0 }, cursor: 0 }), 400, undefined],
@@ -456,8 +494,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
       const said = [...consoleSpies, ...loggerSpies].flatMap((spy) =>
         (spy.mock.calls as unknown[][]).map((args) => args.map(printed).join(" ")),
       );
-      // Not vacuous: the factory announced its providers, and the 404 and the 401 left audit lines.
-      expect(said.some((line) => line.startsWith("[DB] Creating postgres provider"))).toBe(true);
+      // Not vacuous: the 404 and the 401 left audit lines.
       expect(said.filter((line) => line.includes(CANARY))).toEqual([]);
       const audited = getServerAuditBuffer().getAll().slice(auditBefore);
       expect(audited.length).toBeGreaterThan(0);
@@ -486,7 +523,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
     expect(spent.body).toMatchObject({ code: "RATE_LIMITED", statusCode: 429, retryable: true });
     expect(Number(spent.retryAfter)).toBeGreaterThan(0);
     expect(resolveServedConnection).toHaveBeenCalledTimes(3);
-    expect(readProviderDeclarations).toHaveBeenCalledTimes(3);
+    expect(recordCapabilities).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -505,7 +542,6 @@ describe("POST /api/db/statement/analyze without governance", () => {
       retryAfter: null,
     });
     expect(resolveServedConnection).not.toHaveBeenCalled();
-    expect(readProviderDeclarations).not.toHaveBeenCalled();
   });
 
   // H2.
@@ -521,7 +557,7 @@ describe("POST /api/db/statement/analyze without governance", () => {
   test("an error that holds the connection's credential keeps its status and code and holds none of it", async () => {
     const password = crypto.randomUUID();
     const connection = { id: "inline-pg", name: "Inline", type: "postgres", host: "127.0.0.1", port: 1, password };
-    readProviderDeclarations.mockImplementationOnce(async () => {
+    recordCapabilities.mockImplementationOnce(() => {
       throw new DatabaseConfigError(`the file ${password} is not a database`, "postgres");
     });
     const withheld = await analyze({ connection, text: TWO, ...at(19) });
@@ -529,7 +565,7 @@ describe("POST /api/db/statement/analyze without governance", () => {
     expect(withheld.body).toMatchObject({ code: "CONFIG_ERROR", error: withheldErrorMessage("DatabaseConfigError") });
     expect(JSON.stringify(withheld.body)).not.toContain(password);
 
-    readProviderDeclarations.mockImplementationOnce(async () => {
+    recordCapabilities.mockImplementationOnce(() => {
       throw new DatabaseConfigError("the file is not a database", "postgres");
     });
     const clean = await analyze({ connection, text: TWO, ...at(19) });
@@ -552,7 +588,6 @@ describe("POST /api/db/statement/analyze without governance", () => {
       },
       retryAfter: null,
     });
-    expect(readProviderDeclarations).not.toHaveBeenCalled();
   });
 
   // A name that is present and not a string is refused when the connection resolves, as on every route that resolves
@@ -563,14 +598,13 @@ describe("POST /api/db/statement/analyze without governance", () => {
     ["a number", 5],
     ["an object", { first: "orders" }],
   ])("an inline connection whose name is %s answers 400 CONFIG_ERROR, and builds nothing", async (_label, name) => {
-    const connection = { id: "inline-etcd", name, type: "etcd", host: "127.0.0.1", port: 1 };
+    const connection = { id: "inline-stand-in", name, type: STAND_IN_TYPE, host: "127.0.0.1", port: 1 };
 
-    expect(await analyze({ connection, text: "del '' --prefix", ...at(15) })).toEqual({
+    expect(await analyze({ connection, text: WIPE_ALL, ...at(8) })).toEqual({
       status: 400,
       body: { error: "Valid connection configuration is required", code: "CONFIG_ERROR", statusCode: 400 },
       retryAfter: null,
     });
-    expect(readProviderDeclarations).not.toHaveBeenCalled();
   });
 
   // As every route that resolves a caller's connection answers it: a record with no type names no provider to read,
@@ -595,7 +629,6 @@ describe("POST /api/db/statement/analyze without governance", () => {
         },
         retryAfter: null,
       });
-      expect(readProviderDeclarations).not.toHaveBeenCalled();
     },
   );
 
@@ -605,7 +638,7 @@ describe("POST /api/db/statement/analyze without governance", () => {
       KUBERNETES_ACCESS_REVIEW: "on",
       SEED_CONFIG_PATH: path.resolve(import.meta.dir, "../../fixtures/seed-connections/multi-role-config.yaml"),
       ADMIN_PG_PASS: "admin-secret",
-      USER_MYSQL_PASS: "user-secret",
+      USER_ANALYTICS_PASS: "user-secret",
       SHARED_PG_PASS: "shared-secret",
       BOTH_PG_PASS: "both-secret",
     });
@@ -616,10 +649,9 @@ describe("POST /api/db/statement/analyze without governance", () => {
       body: NOT_FOUND_BODY,
       retryAfter: null,
     });
-    expect(readProviderDeclarations).not.toHaveBeenCalled();
   });
 
-  test("answers a tunnelled record's declarations without opening its tunnel (FND-2 slice 5)", async () => {
+  test("answers a tunnelled connection from its record without opening its tunnel (FND-2 slice 5)", async () => {
     const connection = {
       id: "inline-tunnelled",
       name: "tunnelled",
@@ -632,43 +664,28 @@ describe("POST /api/db/statement/analyze without governance", () => {
     const answer = await analyze({ connection, text: TWO, ...at(19) });
 
     expect(answer.status).toBe(200);
-    expect(built).toHaveLength(1);
+    expect(recordCapabilities).toHaveBeenCalledTimes(1);
   });
 
   // C14: the analysis reads the name of the connection the route resolved, here the caller's own inline record.
   test("an inline connection with no name refuses a statement confirmed by typing that name", async () => {
-    const connection = { id: "inline-etcd", name: "", type: "etcd", host: "127.0.0.1", port: 1 };
-
-    expect(await analyze({ connection, text: "del '' --prefix", ...at(15) })).toEqual({
-      status: 200,
-      body: {
-        decision: "refuse",
-        statement: "del '' --prefix",
-        range: { start: 0, end: 15 },
-        refusal: TYPED_NAME_MISSING,
-      },
-      retryAfter: null,
-    });
-    expect(built.map(({ args }) => args.slice(1))).toEqual([[{ allowExternalFileAccess: false }]]);
-  });
-
-  // The etcd lexer places one refusal per character of a line of ; or (, and once took them as the arguments of one
-  // call, so this route answered such a line 500 with the runtime's stack overflow: measured on 2026-11-04 at 650,000
-  // characters here under Bun 1.4.4 (600,000 answered 200) and at 130,000 on the production server under Node 24.22.1
-  // (120,000 answered 200). The parser refuses the text, so the gate asks nothing, and the provider refuses it before
-  // any request.
-  test.each([";", "("])("an etcd line of 1,000,000 %s answers its run decision, not 500", async (char) => {
-    const connection = { id: "inline-etcd", name: "Inline", type: "etcd", host: "127.0.0.1", port: 1 };
-    const text = char.repeat(1_000_000);
-
-    const answer = await analyze({ connection, text, ...at(0) });
-    expect(answer.status).toBe(200);
-    expect(answer.body).toEqual({
-      decision: "run",
-      statement: text,
-      range: { start: 0, end: 1_000_000 },
-      route: "query",
-    });
+    const connection = { id: "inline-stand-in", name: "", type: STAND_IN_TYPE, host: "127.0.0.1", port: 1 };
+    const forgetStandIn = installStandInRecord(WIPE_ALL_ASK);
+    try {
+      expect(await analyze({ connection, text: WIPE_ALL, ...at(8) })).toEqual({
+        status: 200,
+        body: {
+          decision: "refuse",
+          statement: WIPE_ALL,
+          range: { start: 0, end: 8 },
+          refusal: TYPED_NAME_MISSING,
+        },
+        retryAfter: null,
+      });
+    } finally {
+      forgetStandIn();
+    }
+    expect(recordCapabilities).toHaveBeenCalledTimes(1);
   });
 });
 

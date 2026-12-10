@@ -35,6 +35,7 @@ const mockGetPublicOrigin = mock((req: Request) => new URL(req.url).origin);
 
 mock.module("@/lib/oidc", () => ({
   buildLogoutUrl: mockBuildLogoutUrl,
+  readOidcPublicOrigin: () => undefined,
   getPublicOrigin: mockGetPublicOrigin,
   getOIDCConfig: mock(() => ({})),
   discoverProvider: mock(async () => ({})),

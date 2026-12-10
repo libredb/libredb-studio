@@ -34,17 +34,6 @@
       "location": "external",
       "connection": {
         "fields": [],
-        "defaults": {},
-        "seedOnly": null,
-        "refused": [],
-        "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "urlTls": null,
-          "paste": null,
-          "seedCheck": null
-        },
         "tls": {
           "modes": [
             "disable",
@@ -54,32 +43,12 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": false,
           "refusal": "This in-memory engine has no network address, so a connection never runs through an SSH tunnel."
         },
         "hostPathFields": [],
-        "opensLocalFile": true,
-        "serverLevelWithoutDatabase": true,
-        "agentCredential": null,
-        "dialog": {
-          "order": null,
-          "labels": [],
-          "hints": [],
-          "placeholders": [],
-          "placement": [],
-          "options": [],
-          "shownWhen": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
-        "connectBudgetMs": null
+        "opensLocalFile": true
       },
       "facets": {
         "monitoring": {
@@ -90,17 +59,10 @@
           "tables": "not-offered",
           "indexes": "not-offered",
           "storage": "not-offered"
-        },
-        "maintenance": [],
-        "maintenanceSpecs": [],
-        "agentReadings": []
+        }
       },
       "agent": {
-        "statementLanguage": "listget",
-        "overlay": {
-          "dialect": null,
-          "grounding": null
-        }
+        "statementLanguage": "listget"
       },
       "statementLanguageData": {
         "name": "listget",
@@ -108,7 +70,6 @@
           "operations": [],
           "reader": "names-no-operation",
           "decidesAlone": true,
-          "safetyAnalysis": false,
           "maxTextBytes": 64
         },
         "agent": {
@@ -287,33 +248,22 @@
       "editor": {
         "commitKeyword": "COMMIT",
         "consentDeadline": null,
-        "fenceAliases": [],
-        "explainFormat": null,
         "dialect": null,
         "language": {
           "queryLanguage": "sql",
           "monacoId": "sql",
-          "accent": "border-hue-blue/40",
-          "console": false
+          "accent": "border-hue-blue/40"
         }
       },
-      "sqlText": null,
-      "sqlWriting": null,
-      "migrationDdl": null,
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "open",
-        "readsFileAccessPosture": true,
         "deniedFileAccessRefusal": "In-memory key-value fixture connections require an administrator.",
-        "singleWriterFile": false,
         "readRootsRequired": false,
-        "agentCredentialForm": "none",
-        "maskingExemptColumns": null
+        "agentCredentialForm": "none"
       },
       "mcp": {
         "exposable": true,
         "statementRead": true,
-        "metadataReadChangesState": true,
         "agentCredentialRequired": false
       },
       "safeguards": {
@@ -331,8 +281,7 @@
             "reach": "open"
           }
         },
-        "metadataOnly": null,
-        "inlineEditRefusedColumns": null
+        "metadataOnly": null
       },
       "objects": {
         "containerLevels": [],
@@ -344,26 +293,14 @@
             "role": "config",
             "label": "Entry",
             "labelPlural": "Entries",
-            "hasSource": false,
-            "sourceLanguage": null,
-            "hasColumns": false,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
-        "schemaDiffScope": null,
-        "maskedNameKinds": []
+        "schemaDiffScope": null
       }
     }
   ],

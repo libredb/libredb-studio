@@ -14,7 +14,7 @@ export interface ColumnDiff {
    * and preferred by every site that emits a DEFAULT clause. Absent where the provider could
    * not say, and then the generator falls back to `targetDefault`.
    *
-   * The target only: `sourceDefault` is compared and read for a ClickHouse REMOVE keyword,
+   * The target only: `sourceDefault` is compared and read for a REMOVE keyword,
    * and is never interpolated into emitted SQL.
    */
   targetDefaultSql?: string;

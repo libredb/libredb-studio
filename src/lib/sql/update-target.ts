@@ -16,8 +16,8 @@
  *    result may belong to any of them;
  *  - a subquery or a CTE in FROM has no single base table to name;
  *  - a set operation (UNION and its relatives) is two statements' rows in one grid;
- *  - a statement that is not a SELECT at all — an UPDATE, a MongoDB document, a Redis
- *    command — has no base table this reader can speak for.
+ *  - a statement that is not a SELECT at all - an UPDATE, a document, a key-value
+ *    command - has no base table this reader can speak for.
  *
  * Refusing is the point. The caller shows the reason and the user edits the SQL by hand,
  * which is the outcome the old code produced only when its guess failed to parse. The
@@ -34,14 +34,16 @@
  * FROM created_at) FROM orders` refused, because a bare text scan cannot tell a FROM
  * inside a function's arguments from the statement's own.
  *
- * The dialect comes from the caller for the same reason it does everywhere else in this
- * folder (#292): `#` opens a comment on MySQL and is an operator on PostgreSQL, and
- * `[users]` is a quoted name on SQL Server and a subscript elsewhere. The caller holds
- * the connection, so it holds the answer.
+ * The grammar comes from the caller for the same reason it does everywhere else in this
+ * folder (#292): `#` opens a comment in one dialect and is an operator in another, and
+ * `[users]` is a quoted name in one dialect and a subscript elsewhere. The caller holds
+ * the connection, so it hands the grammar row its engine's catalog entry composes
+ * (`sqlTextOf` in src/lib/db/sql-grammar), or null where the entry serves none: then
+ * no statement is read, the target is refused by name and no column is vouched for.
  */
 
-import { sqlGrammarFor } from "@/lib/db/sql-grammar";
-import type { DatabaseType } from "@/lib/types";
+import type { SelectListHead } from "@libredb/provider-sdk/manifest";
+import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import { isBareIdentifier } from "./identifier";
 import { IDENTIFIER_PART, IDENTIFIER_START, readSqlSpan } from "./spans";
 
@@ -68,8 +70,8 @@ interface Piece {
  * Words that end the table reference, so what follows them is not the table or its alias.
  *
  * This list decides where the NAME stops. It deliberately decides nothing else: a word
- * here may still be an ordinary alias on some engine — measured on SQL Server 2022,
- * `limit`, `offset` and `window` all stand as bare aliases — and a reference truncated at
+ * here may still be an ordinary alias on some engine - measured on one shipped engine,
+ * `limit`, `offset` and `window` all stand as bare aliases - and a reference truncated at
  * an alias hides whatever follows it. So the scans that look for a second table run over
  * everything after FROM instead, and this list cannot put a join or a comma out of sight.
  */
@@ -98,12 +100,12 @@ const CLAUSE_KEYWORDS = new Set([
  * Deliberately only these two. Each is reserved in every engine that offers inline row
  * editing, so neither can be a bare alias — and that is the whole requirement, because
  * this set is what the comma scan trusts as an end. `WINDOW` is the near miss that is NOT
- * here: it does carry a comma between window definitions, and SQLite also accepts it as an
+ * here: it does carry a comma between window definitions, and one shipped engine also accepts it as an
  * alias, so trusting it would put `FROM products window, orders` out of sight. A query with
  * two named windows refuses instead, which is the cheap half of that trade.
  *
  * `LIMIT` is the third, and it is not here because the word alone cannot earn it: it is
- * NON-RESERVED on Oracle, so `FROM products limit, orders` really is a table named
+ * NON-RESERVED on one shipped engine, so `FROM products limit, orders` really is a table named
  * `products` aliased `limit` beside a second table. It is admitted by `endsTheCommaScan`
  * below on what follows it instead.
  */
@@ -112,8 +114,8 @@ const LIST_CLAUSES = new Set(["ORDER", "GROUP"]);
 /**
  * Whether a piece ends the region the comma scan reads.
  *
- * `LIMIT 0, 50` is how MySQL and MariaDB spell a page, and SQLite and ClickHouse take the
- * same form. It reads ONE table, and scanning past it found that comma and refused — a
+ * `LIMIT 0, 50` is how a wire-compatible family spells a page, and other engines take the
+ * same form. It reads ONE table, and scanning past it found that comma and refused - a
  * refusal on the everyday paging shape, which the tab-title reader this module replaces
  * got right.
  *
@@ -142,10 +144,10 @@ function endsTheCommaScan(piece: Piece, next: Piece | undefined): boolean {
 /**
  * Words that combine two results into one grid.
  *
- * `EXCEPT` earns a note, and the note is that the worry does not apply here: ClickHouse
- * spells a column exclusion `SELECT * EXCEPT (id) FROM t`, which reads one table — but
- * ClickHouse declares no inline row editing, so that statement never reaches this reader.
- * Measured on DuckDB 1.5.5, which does offer editing, the same text is a parser error; its
+ * `EXCEPT` earns a note, and the note is that the worry does not apply here: one engine
+ * spells a column exclusion `SELECT * EXCEPT (id) FROM t`, which reads one table - but
+ * that engine declares no inline row editing, so that statement never reaches this reader.
+ * Measured on an engine that does offer editing, the same text is a parser error; its
  * exclusion is spelled `EXCLUDE`. So on every engine that can get here, the word means one
  * thing.
  */
@@ -154,8 +156,8 @@ const SET_OPERATORS = new Set(["UNION", "INTERSECT", "EXCEPT"]);
 /**
  * Words that are not the table even though they stand where the table stands.
  *
- * `ONLY` is the one that matters: PostgreSQL's `FROM ONLY products` reads as a table
- * named `ONLY` with `products` as its alias, which is the #881 failure exactly — a real
+ * `ONLY` is the one that matters: the inheritance form `FROM ONLY products` reads as a table
+ * named `ONLY` with `products` as its alias, which is the #881 failure exactly - a real
  * table named by the wrong word. It cannot be told apart from a table genuinely called
  * `only`, so both refuse.
  */
@@ -171,9 +173,8 @@ function refuse(reason: string): UpdateTarget {
  */
 type PieceScan = Piece[] | "unterminated" | "executable-comment" | "split-comment" | "unopened-comment";
 
-function readPieces(sql: string, type?: DatabaseType): PieceScan {
-  const { grammar } = sqlGrammarFor(type);
-  const { updateTarget } = sqlGrammarFor(type);
+function readPieces(sql: string, sqlText: SqlGrammarSpec): PieceScan {
+  const { grammar, updateTarget } = sqlText;
   const pieces: Piece[] = [];
   let depth = 0;
   let i = 0;
@@ -188,34 +189,33 @@ function readPieces(sql: string, type?: DatabaseType): PieceScan {
       // reader that skips it is reading a different statement than the one that will run.
       // There are two spellings and both are live here:
       //
-      //  - `/*! ... */` on MySQL and MariaDB. Measured on MySQL 8.4.11,
+      //  - `/*! ... */` on a wire-compatible family of servers. Measured on one of them,
       //    `SELECT count(*) FROM products /*! , orders */` is a two-table read.
-      //  - `/*M! ... */` on MariaDB only, which reaches this code through the `mysql` type
-      //    id because that is the documented way to connect to a MariaDB server. Measured
-      //    on MariaDB 13.0.2, the same statement written `/*M!` is a two-table read there
-      //    and an ordinary comment on MySQL — and `mariadb-dump` emits the form itself, so
+      //  - `/*M! ... */` on one wire-compatible server only, which reaches this code through
+      //    another engine's type id because that is the documented way to connect to it. Measured
+      //    on one release of it, the same statement written `/*M!` is a two-table read there
+      //    and an ordinary comment on the other server - and that server's dump tool emits the form itself, so
       //    a pasted dump carries it as a matter of course. Lowercase `/*m!` is a plain
       //    comment on both and is left alone.
       //
-      // Refused for every dialect rather than only the two: a `/*!` written for PostgreSQL
+      // Refused for every dialect rather than only the two: a `/*!` written for another engine
       // is a comment that happens to start with an exclamation mark, and refusing it costs
       // a click.
       if (span.kind === "block-comment" && (sql.startsWith("/*!", i) || sql.startsWith("/*M!", i))) {
         return "executable-comment";
       }
-      // PostgreSQL, SQL Server and DuckDB end a `--` comment at a bare carriage return;
-      // MySQL, MariaDB and SQLite do not. Measured: `SELECT orders.note FROM products
-      // -- x\r, orders` reads two tables on the first three and one on the others, so the
-      // span this reader was handed is not the span the engine will read.
+      // Some engines end a `--` comment at a bare carriage return and others do not.
+      // Measured: `SELECT orders.note FROM products -- x\r, orders` reads two tables on the first kind and one on the
+      // other, so the span this reader was handed is not the span the engine will read.
       if (span.kind === "line-comment" && updateTarget.dashCommentNeedsSeparator && sql.startsWith("--", i)) {
-        // The rule is about the DASH form only; `#` opens a comment on MySQL with nothing
+        // The rule is about the DASH form only; `#` opens a comment in its dialect with nothing
         // after it required, and this reader already has that from the grammar.
         //
         // A space or a control character, and nothing else — deliberately NOT `\s`, which
         // is JavaScript's set and is wider than the engine's: it also matches U+00A0,
         // U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF.
-        // Measured on MariaDB 11.8.9, which reaches this reader through the same `mysql`
-        // id, every one of those is an IDENTIFIER character rather than whitespace, so
+        // Measured on one wire-compatible server, every one of those is an IDENTIFIER character
+        // rather than whitespace, so
         // `WHERE qty <> 5--\u00A0zz UNION SELECT … FROM zord` reads both tables while a
         // guard trusting `\s` called it a comment and answered the first.
         const after = sql[i + 2];
@@ -285,8 +285,8 @@ function isWord(piece: Piece | undefined, word: string): boolean {
 /**
  * The words a complete query can start with, on any engine that offers row editing.
  *
- * `PIVOT` and `UNPIVOT` are DuckDB's, and they are why this is a list rather than a test
- * for `SELECT`: measured on DuckDB 1.5.5, `(PIVOT orders ON k USING max(note))` is a
+ * `PIVOT` and `UNPIVOT` are one shipped engine's, and they are why this is a list rather than a test
+ * for `SELECT`: measured on that engine, `(PIVOT orders ON k USING max(note))` is a
  * scalar subquery that answers with the other table's value. `SUMMARIZE`, `DESCRIBE`,
  * `SHOW` and `UNNEST` parse there as well and fail today only on shape, so they are here
  * before they land rather than after.
@@ -298,13 +298,12 @@ const QUERY_OPENERS = new Set(["SELECT", "TABLE", "FROM", "VALUES", "WITH"]);
  *
  * The select list can carry a subquery, and that subquery supplies a column of its own,
  * from its own table, which then sits in the grid beside this statement's. Editing it
- * writes the other table's value into this one — measured on PostgreSQL 16, MySQL 8.4 and
- * DuckDB 1.5.
+ * writes the other table's value into this one - measured on three shipped engines.
  *
  * What tells a subquery from `EXTRACT(YEAR FROM created_at)` is the first thing INSIDE the
  * group: a word a query can start with, or an expression. Reading it that way is also what
- * catches the forms that carry no `SELECT` at all — `(TABLE t)` is a complete query on
- * PostgreSQL and MySQL and `(FROM t)` is one on DuckDB, and a reader looking for the word
+ * catches the forms that carry no `SELECT` at all - `(TABLE t)` is a complete query on
+ * some engines and `(FROM t)` is one on another, and a reader looking for the word
  * `SELECT` sees neither. Nested parens are stepped through, because `((TABLE t))` is the
  * same query wearing another layer.
  *
@@ -315,14 +314,14 @@ const QUERY_OPENERS = new Set(["SELECT", "TABLE", "FROM", "VALUES", "WITH"]);
  * being before the statement's own FROM is the whole question, and that is the bound the
  * loop already has.
  */
-function opensASubquery(pieces: Piece[], fromOffset: number, type?: DatabaseType): boolean {
-  const { extraQueryOpeners } = sqlGrammarFor(type).updateTarget;
+function opensASubquery(pieces: Piece[], fromOffset: number, sqlText: SqlGrammarSpec): boolean {
+  const { extraQueryOpeners } = sqlText.updateTarget;
   const opens = (word: string) => QUERY_OPENERS.has(word) || extraQueryOpeners.has(word);
   for (let i = 0; i < pieces.length; i++) {
     const piece = pieces[i];
     if (piece.start >= fromOffset) break;
     // `[` opens a group the same way `(` does on the engines that read it as a subscript,
-    // and DuckDB spells a list literal with it.
+    // and one engine spells a list literal with it.
     if (piece.kind !== "other" || (piece.text !== "(" && piece.text !== "[")) continue;
     // The first piece inside the group, stepping through any further openers.
     let inner = i + 1;
@@ -331,7 +330,7 @@ function opensASubquery(pieces: Piece[], fromOffset: number, type?: DatabaseType
     if (first?.kind !== "name" || !opens(first.text.toUpperCase())) continue;
     // `SELECT` and `FROM` can only start a query. The rest are ordinary column names on
     // some engine, so they count only where what follows them is what a query needs: a
-    // name for `TABLE`/`WITH` and DuckDB's, a `(` for `VALUES`.
+    // name for `TABLE`/`WITH` and a grammar's `extraQueryOpeners`, a `(` for `VALUES`.
     const word = first.text.toUpperCase();
     if (word === "SELECT" || word === "FROM") return true;
     const next = pieces[inner + 1];
@@ -349,14 +348,115 @@ function opensASubquery(pieces: Piece[], fromOffset: number, type?: DatabaseType
  *
  * The returned `table` is the reference AS THE QUERY SPELLS IT, quoting included: the
  * caller writes it into the UPDATE verbatim. That is what keeps a name the engine only
- * accepts quoted — a mixed-case PostgreSQL table, a lowercase Oracle one — working
+ * accepts quoted - a mixed-case table on a lower-folding engine, a lowercase one on an upper-folding engine - working
  * without this module deciding to quote anything, which would break the opposite case.
  * An unquoted part is validated as a bare identifier first, so nothing but a name can
  * reach the statement.
  *
  * Only the shape is read. The statement is not executed and no part of it other than the
- * table reference is copied anywhere.
+ * table reference is copied anywhere. It is read under `sqlText`, the grammar row of the
+ * connection's engine; null, an engine whose catalog entry serves no grammar, is refused
+ * by name before anything is read.
  */
+/**
+ * Where the select list starts past a TOP clause after `SELECT [ALL | DISTINCT]`, or null where `TOP` stands there in
+ * no form this reader can tell the end of.
+ *
+ * The clause is `TOP <n>` or `TOP (<expression>)`, then an optional `PERCENT`, then an optional `WITH TIES`, and it
+ * says how many rows come back, not where a field comes from: Generate Query writes `SELECT TOP 100` for an engine whose
+ * statement facts bound the rows at the head, and reading `TOP 100` as part of the first item refused every edit of
+ * its rows (#2265). It is read only where the engine's grammar states it (`selectListHeads`), and a manifest states it
+ * only where its grammar reserves the word, a rule of the schema's description that no validator can check:
+ * an engine that reserves no `TOP` reads `SELECT top(x) id FROM t` as a function's value under the alias `id`, which
+ * stepping past as a row count would vouch for as the table's own.
+ *
+ * `<n>` is one unbroken run of digits and points, the reader holding a number as one piece per character. A run
+ * straight into a name (`TOP 1e2 id`, `TOP 5id`) is not a count whose end this reader can tell, so it refuses, as it
+ * does a `TOP` followed by anything else, and a `WITH` not followed by `TIES`.
+ */
+function pastTopClause(top: readonly Piece[], start: number): number | null {
+  if (!isWord(top[start], "TOP")) return start;
+  const isChar = (piece: Piece | undefined, text: string) => piece?.kind === "other" && piece.text === text;
+  let at = start + 1;
+  if (isChar(top[at], "(")) {
+    // The parenthesised count is one `(` and one `)` at this level; its contents are deeper.
+    if (!isChar(top[at + 1], ")")) return null;
+    at += 2;
+  } else {
+    const numeric = (piece: Piece | undefined) => piece?.kind === "other" && /^[0-9.]$/.test(piece.text);
+    let digits = 0;
+    while (numeric(top[at]) && (at === start + 1 || top[at].start === top[at - 1].end)) {
+      if (top[at].text !== ".") digits++;
+      at++;
+    }
+    if (digits === 0) return null;
+    const next = top[at];
+    if (next !== undefined && next.kind !== "other" && next.start === top[at - 1].end) return null;
+  }
+  if (isWord(top[at], "PERCENT")) at++;
+  if (isWord(top[at], "WITH")) {
+    if (!isWord(top[at + 1], "TIES")) return null;
+    at += 2;
+  }
+  return at;
+}
+
+/**
+ * Where a row count at `at` ends, or null where no count starts there: an unsigned integer, one unbroken run of digits
+ * not run straight into a name; a `?`; or one parenthesised run, one `(` and one `)` at this level, its contents deeper.
+ */
+function pastRowCount(top: readonly Piece[], at: number): number | null {
+  const isChar = (piece: Piece | undefined, text: string) => piece?.kind === "other" && piece.text === text;
+  if (isChar(top[at], "?")) return at + 1;
+  if (isChar(top[at], "(")) return isChar(top[at + 1], ")") ? at + 2 : null;
+  const digit = (piece: Piece | undefined) => piece?.kind === "other" && /^[0-9]$/.test(piece.text);
+  let end = at;
+  while (digit(top[end]) && (end === at || top[end].start === top[end - 1].end)) end++;
+  if (end === at) return null;
+  const next = top[end];
+  if (next !== undefined && next.kind !== "other" && next.start === top[end - 1].end) return null;
+  return end;
+}
+
+/**
+ * Where the select list starts past a `FIRST` and `SKIP` clause right after `SELECT`, before any `ALL` or `DISTINCT`
+ * (`SELECT [FIRST <n>] [SKIP <n>] [ALL | DISTINCT] <list>`): `FIRST <n>` then `SKIP <n>`, each optional and in that
+ * order, each count read by `pastRowCount`. A `FIRST` after `DISTINCT` is not the clause, so it is read as the list's.
+ *
+ * Both say how many rows come back, not where a field comes from. Neither word need be reserved where the grammar
+ * states the clause, so a `FIRST` or `SKIP` followed by no count is not the clause: the list starts at it, and the
+ * word is read as an item of the list (`SELECT first, x FROM t`), never stepped past. The answer is never null.
+ */
+function pastFirstSkipClause(top: readonly Piece[], start: number): number {
+  let at = start;
+  for (const word of ["FIRST", "SKIP"]) {
+    if (!isWord(top[at], word)) continue;
+    const past = pastRowCount(top, at + 1);
+    if (past === null) return at;
+    at = past;
+  }
+  return at;
+}
+
+/**
+ * How the reader steps past each clause an engine's grammar states at the head of a select list
+ * (`updateTarget.selectListHeads`): `past` answers where the list starts past it, the start unchanged where the clause
+ * is absent, or null where the clause stands there in no form the reader can tell the end of; `place` says whether
+ * the clause is written before `ALL` or `DISTINCT` or after them, which is a fact of the clause's own grammar.
+ */
+const SELECT_LIST_HEADS: Readonly<
+  Record<
+    SelectListHead,
+    {
+      readonly place: "before-quantifier" | "after-quantifier";
+      readonly past: (top: readonly Piece[], start: number) => number | null;
+    }
+  >
+> = {
+  top: { place: "after-quantifier", past: pastTopClause },
+  "first-skip": { place: "before-quantifier", past: pastFirstSkipClause },
+};
+
 /**
  * Whether `column` reaches the grid straight off the base table, rather than through an
  * expression or a rename.
@@ -366,7 +466,7 @@ function opensASubquery(pieces: Piece[], fromOffset: number, type?: DatabaseType
  * product_id, product_name FROM products` puts 1, 2, 3 in a column called `product_id`;
  * `products` really has a `product_id`; and the `UPDATE ... WHERE product_id = 1` that
  * follows lands on whichever product that is, not on the row anybody was looking at.
- * Measured against PostgreSQL 16: two cells edited, two rows written, neither of them the
+ * Measured against one shipped engine: two cells edited, two rows written, neither of them the
  * ones on screen, and the apply reported both as accepted. `SELECT sku AS product_id`
  * is the same defect spelled shorter.
  *
@@ -375,10 +475,12 @@ function opensASubquery(pieces: Piece[], fromOffset: number, type?: DatabaseType
  * and any `AS` on it has to name the column it already names.
  *
  * Refusing when the shape cannot be read, like everything else here: a key this reader
- * cannot vouch for is one it should not let a write aim with.
+ * cannot vouch for is one it should not let a write aim with. With no grammar (`sqlText`
+ * null) nothing is read, so no column is vouched for.
  */
-export function selectsPlainColumn(sql: string, column: string, type?: DatabaseType): boolean {
-  const pieces = readPieces(sql, type);
+export function selectsPlainColumn(sql: string, column: string, sqlText: SqlGrammarSpec | null): boolean {
+  if (sqlText === null) return false;
+  const pieces = readPieces(sql, sqlText);
   if (typeof pieces === "string") return false;
   const top = pieces.filter((piece) => piece.depth === 0);
 
@@ -386,9 +488,25 @@ export function selectsPlainColumn(sql: string, column: string, type?: DatabaseT
   const from = top.findIndex((piece) => isWord(piece, "FROM"));
   if (select === -1 || from === -1 || from < select) return false;
 
-  // `DISTINCT`, `ALL`, and DuckDB's and PostgreSQL's `DISTINCT ON (...)` sit between the
+  // A clause the engine's grammar states at the list's head, such as `TOP` or `FIRST`, says how many rows come back
+  // as well; one this reader cannot read to its end is refused, like every shape it cannot take apart. Each is read
+  // at the place its grammar writes it, before or after `ALL` or `DISTINCT`.
+  const pastHeads = (place: "before-quantifier" | "after-quantifier", begin: number): number | null => {
+    let at = begin;
+    for (const head of sqlText.updateTarget.selectListHeads) {
+      if (SELECT_LIST_HEADS[head].place !== place) continue;
+      const past = SELECT_LIST_HEADS[head].past(top, at);
+      if (past === null) return null;
+      at = past;
+    }
+    return at;
+  };
+
+  const beforeQuantifier = pastHeads("before-quantifier", select + 1);
+  if (beforeQuantifier === null) return false;
+  // `DISTINCT`, `ALL`, and the `DISTINCT ON (...)` some engines take sit between the
   // keyword and the list. They say how many rows come back, not where a field comes from.
-  let start = select + 1;
+  let start = beforeQuantifier;
   if (isWord(top[start], "ALL") || isWord(top[start], "DISTINCT")) {
     const distinct = isWord(top[start], "DISTINCT");
     start++;
@@ -402,6 +520,9 @@ export function selectsPlainColumn(sql: string, column: string, type?: DatabaseT
       }
     }
   }
+  const afterQuantifier = pastHeads("after-quantifier", start);
+  if (afterQuantifier === null) return false;
+  start = afterQuantifier;
 
   // The select list, split on its own commas. A comma inside parens belongs to a function's
   // arguments, and those pieces are not at this depth to begin with.
@@ -429,7 +550,7 @@ export function selectsPlainColumn(sql: string, column: string, type?: DatabaseT
 
   // The LAST item that produces this name is the one the grid reads. Drivers build a row
   // object keyed by field name, so `SELECT product_id, sku AS product_id` hands over sku's
-  // value under that name - measured on node-postgres - and deciding on the first match
+  // value under that name - measured on one shipped engine's driver - and deciding on the first match
   // would vouch for a column the user never sees.
   let answer = false;
   for (const item of items) {
@@ -472,10 +593,18 @@ export function selectsPlainColumn(sql: string, column: string, type?: DatabaseT
   return answer;
 }
 
-export function resolveUpdateTarget(sql: string, type?: DatabaseType): UpdateTarget {
-  const pieces = readPieces(sql, type);
+/**
+ * The sentence a target is refused with where the caller hands no grammar: the engine's catalog entry serves none, so
+ * no statement of it is read.
+ */
+const NO_GRAMMAR_REASON =
+  "Studio reads this engine's statements with no grammar, so it cannot tell which table this result was read from";
+
+export function resolveUpdateTarget(sql: string, sqlText: SqlGrammarSpec | null): UpdateTarget {
+  if (sqlText === null) return refuse(NO_GRAMMAR_REASON);
+  const pieces = readPieces(sql, sqlText);
   if (pieces === "unterminated") {
-    // Not always "unclosed": a `'a\'` literal is closed on PostgreSQL and open on MySQL,
+    // Not always "unclosed": a `'a\'` literal is closed in one dialect and open in another,
     // and `spans.ts` reports the run as undeterminable rather than taking a side. What is
     // true of both is that this editor cannot find the end of it.
     return refuse("This editor cannot find where a quote or comment in this query ends");
@@ -514,7 +643,7 @@ export function resolveUpdateTarget(sql: string, type?: DatabaseType): UpdateTar
     return refuse("This query builds its own intermediate result, so its rows have no single base table");
   }
   if (isWord(top[0], "FROM")) {
-    // DuckDB lets a query lead with FROM. It is a select statement, so saying it is not
+    // One shipped engine lets a query lead with FROM. It is a select statement, so saying it is not
     // one would be false; this reader simply does not read that shape.
     return refuse("This query is written FROM-first, which this editor cannot read");
   }
@@ -522,7 +651,7 @@ export function resolveUpdateTarget(sql: string, type?: DatabaseType): UpdateTar
     return refuse("Only the rows of a SELECT can be written back, and this is not one");
   }
 
-  const { extraSetOperators } = sqlGrammarFor(type).updateTarget;
+  const { extraSetOperators } = sqlText.updateTarget;
   const setOp = top.findIndex(
     (piece) =>
       piece.kind === "name" &&
@@ -539,13 +668,13 @@ export function resolveUpdateTarget(sql: string, type?: DatabaseType): UpdateTar
 
   // A subquery in the SELECT LIST supplies a column of its own, from its own table, and
   // that column sits in the grid beside this statement's. Editing it writes the other
-  // table's value into this one — measured on PostgreSQL 16 with
+  // table's value into this one - measured on one shipped engine with
   // `SELECT p.id, (SELECT o.note FROM orders o WHERE …) AS note FROM products p`, where
   // `products.note` was overwritten with a value the user typed for `orders`. A subquery
   // in WHERE is a different thing: it filters, it does not supply a column, and it sits
   // AFTER the FROM, which is what tells the two apart.
   const fromOffset = top[fromIndex].start;
-  if (opensASubquery(pieces, fromOffset, type)) {
+  if (opensASubquery(pieces, fromOffset, sqlText)) {
     return refuse("Part of this query reads to this editor as a second query, so its rows may have no single table");
   }
 
@@ -568,12 +697,12 @@ export function resolveUpdateTarget(sql: string, type?: DatabaseType): UpdateTar
   // cheap half of the trade this module makes everywhere — an unnecessary refusal costs a
   // click, and a missed join costs the wrong rows.
   //
-  // `STRAIGHT_JOIN` is MySQL's, and MySQL offers row editing, so the test is the word's
+  // `STRAIGHT_JOIN` is one shipped engine's, and that engine offers row editing, so the test is the word's
   // ENDING rather than the word: a text search for `JOIN` inside it finds no boundary and
   // would let a two-table read through as one.
-  // `CROSS APPLY` and `OUTER APPLY` bring in a second table on SQL Server and Oracle, and
-  // they carry neither a comma nor the word JOIN — so the two scans above would both miss
-  // them. Measured on SQL Server 2022, `SELECT * FROM products limit CROSS APPLY orders o`
+  // `CROSS APPLY` and `OUTER APPLY` bring in a second table on two shipped engines, and
+  // they carry neither a comma nor the word JOIN - so the two scans above would both miss
+  // them. Measured on one of them, `SELECT * FROM products limit CROSS APPLY orders o`
   // reads BOTH tables and answered `products`, and an edit to a cell the second table
   // supplied was written into the first.
   const joinPiece = afterFrom.findIndex(
@@ -588,11 +717,11 @@ export function resolveUpdateTarget(sql: string, type?: DatabaseType): UpdateTar
   }
   // A comma between table references is the other way to read two tables, and it cannot
   // be looked for inside the truncated region: the truncation stops at a CLAUSE word, and
-  // several of those stand perfectly well as a bare ALIAS. Measured on SQLite 3.51,
+  // several of those stand perfectly well as a bare ALIAS. Measured on one shipped engine,
   // `SELECT product_id, orders.note FROM products for, orders` is a legal cross join whose
   // `note` column comes from `orders` — and reading `for` as the FOR clause put the comma
   // out of sight and answered `products`, so an edit to that cell overwrote the wrong
-  // table. MySQL 8.4 does the same with `offset`.
+  // table. Another does the same with `offset`.
   //
   // So the scan runs from FROM up to the first clause that legitimately CONTAINS a list,
   // which `endsTheCommaScan` decides. `ORDER` and `GROUP` are reserved in every engine
@@ -604,7 +733,7 @@ export function resolveUpdateTarget(sql: string, type?: DatabaseType): UpdateTar
   const commaPiece = beforeList.findIndex((piece) => piece.kind === "other" && piece.text === ",");
   if (commaPiece !== -1) {
     // One sentence, for the same reason as the join above: `FROM products for, orders`
-    // really does put its comma inside the FROM list on SQLite, so calling it "outside"
+    // really does put its comma inside the FROM list on that engine, so calling it "outside"
     // was false about that query. "Could separate" is what is true of all of them.
     return refuse("A comma in this query could separate two tables, so the row's table cannot be told apart");
   }
@@ -661,7 +790,7 @@ export function resolveUpdateTarget(sql: string, type?: DatabaseType): UpdateTar
   if (!alias && !aliasWithAs) {
     // The catch-all, and it says what is actually the case: the reference carries more
     // than a name and an alias, and this reader will not guess at the rest. Some of those
-    // shapes name exactly one table — `TABLESAMPLE`, `QUALIFY`, an Oracle dblink — so
+    // shapes name exactly one table - `TABLESAMPLE`, `QUALIFY`, a database link - so
     // claiming they name none would be false about the query in front of the user.
     return refuse("This query describes its table in a way this editor cannot read, so it will not guess");
   }

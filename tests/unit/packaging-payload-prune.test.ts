@@ -1,9 +1,10 @@
 /**
  * Unit test for the standalone payload prune step (issue #124): Next.js
- * output file tracing sweeps the repo root, dragging non-runtime extras
- * (docs/, charts/, e2e/, tests/, CLAUDE.md, bun.lock, fly.toml, deploy
- * manifests) into .next/standalone - and from there into every
- * payload-derived artifact (release tarballs, .deb/.rpm, snap, npx cache).
+ * output file tracing copies into .next/standalone the project files whose
+ * path matches a file read of the server (src/, packages/, bin/, tests/ and
+ * more), and from there into every payload-derived artifact (release
+ * tarballs, .deb/.rpm, snap, npx cache); the root check of
+ * tests/unit/packaging-payload-root.test.ts stops anything the prune misses.
  * Exercises the real `scripts/lib/prune-standalone-payload.sh` as a
  * subprocess against a fixture payload dir - no full `bun run build`
  * needed, since the helper only prunes an already-assembled payload.
@@ -38,20 +39,21 @@ const KEEP_FILES = [
   "public/logo.svg",
   "node_modules/better-sqlite3/package.json",
   "node_modules/@libredb/libredb/package.json",
-  // The DuckDB driver's whole scope, including the per-platform bindings
-  // package: the addon and the libduckdb.so beside it are the payload's
-  // largest single files and the easiest thing for a root-level prune to
-  // sweep away by accident.
-  "node_modules/@duckdb/node-api/package.json",
-  "node_modules/@duckdb/node-bindings-linux-x64/duckdb.node",
+  // The bundled providers directory, with the DuckDB provider package's addon
+  // and the libduckdb.so beside it: the payload's largest single files, which
+  // the payload script writes after this prune, so a later prune run over the
+  // same payload must not sweep them away.
+  "providers/providers.lock.json",
+  "providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/linux-x64-glibc/duckdb.node",
+  "providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/linux-x64-glibc/libduckdb.so",
   // Deny-list names nested inside kept directories are NOT payload-root
   // entries and must survive (the prune is root-only by design).
-  "node_modules/@libredb/libredb/docs/README.md",
+  "node_modules/@libredb/provider-loader/docs/README.md",
   "node_modules/some-pkg/src/index.js",
   "data/.gitkeep",
   "LICENSE",
   "README.md",
-  // The notices for the crates compiled into db2-node's addons (#786); the
+  // The root notices file of the code bundled into the web client; the
   // payload script copies it in after this prune, and a later prune run over
   // the same payload must not take it out again.
   "THIRD_PARTY_NOTICES.txt",

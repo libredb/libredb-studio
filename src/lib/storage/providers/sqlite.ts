@@ -13,7 +13,7 @@ import type {
   PasskeyRegistrationWrite,
   PasskeyRemovalWrite,
   PasskeySignInWrite,
-  ServerStorageProvider,
+  SealableStorageProvider,
   SpentChallenge,
   StorageCollection,
   StorageData,
@@ -35,6 +35,7 @@ import {
   PasskeySignInConflict,
   STORAGE_COLLECTIONS,
 } from "../types";
+import type { DatabaseConnection } from "@/lib/types";
 import type BetterSqlite3 from "better-sqlite3";
 import { logger } from "@/lib/logger";
 import { getStorageSqlitePath } from "@/lib/data-dir";
@@ -71,7 +72,7 @@ const STORE_TABLES = [
   "passkey_spent_challenges",
 ] as const;
 
-export class SQLiteStorageProvider implements ServerStorageProvider {
+export class SQLiteStorageProvider implements SealableStorageProvider {
   private db: BetterSqlite3.Database | null = null;
   private dbPath: string;
 
@@ -251,6 +252,33 @@ export class SQLiteStorageProvider implements ServerStorageProvider {
       }
     });
     tx();
+  }
+
+  /**
+   * `SealableStorageProvider.mergeOverStoredConnections`: one IMMEDIATE transaction, so the write lock is held from the
+   * read of the stored connection list to the commit and no other writer, in this process or another, writes between.
+   */
+  async mergeOverStoredConnections(
+    userId: string,
+    data: Omit<Partial<StorageData>, "connections">,
+    connections: (stored: string | null) => DatabaseConnection[],
+  ): Promise<void> {
+    this.ensureDb();
+    const read = this.db!.prepare("SELECT data FROM user_storage WHERE user_id = ? AND collection = ?");
+    const stmt = this.db!.prepare(`
+      INSERT INTO user_storage (user_id, collection, data, updated_at)
+      VALUES (?, ?, ?, datetime('now'))
+      ON CONFLICT (user_id, collection)
+      DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
+    `);
+    const tx = this.db!.transaction(() => {
+      const row = read.get(userId, "connections") as { data: string } | undefined;
+      const written: Record<string, unknown> = { ...data, connections: connections(row ? row.data : null) };
+      for (const collection of STORAGE_COLLECTIONS) {
+        if (written[collection] !== undefined) stmt.run(userId, collection, JSON.stringify(written[collection]));
+      }
+    });
+    tx.immediate();
   }
 
   async listAccounts(): Promise<StoredAccount[]> {
@@ -542,7 +570,8 @@ export class SQLiteStorageProvider implements ServerStorageProvider {
       rewrite.beforeRetire();
       // Created first, empty, with the store file's own mode, so the copy of every credential is no more readable
       // than the store; `wx` refuses a target that already exists. VACUUM INTO accepts an empty target.
-      fs.closeSync(fs.openSync(backup, "wx", fs.statSync(this.dbPath).mode & 0o777));
+      // turbopackIgnore: an operator's path, not a project file; storageLocation (src/lib/data-dir.ts) says why.
+      fs.closeSync(fs.openSync(/* turbopackIgnore: true */ backup, "wx", fs.statSync(this.dbPath).mode & 0o777));
       const copier = new Database(this.dbPath) as BetterSqlite3.Database;
       try {
         copier.prepare("VACUUM INTO ?").run(backup);

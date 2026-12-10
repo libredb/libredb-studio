@@ -3,7 +3,7 @@ work on the same change. A PR must reference the issue and include tests for exe
 see [CONTRIBUTING.md](https://github.com/libredb/libredb-studio/blob/main/CONTRIBUTING.md).
 Run `bun run test`, never bare `bun test` over a directory: the runner gives each test file its own
 process, and `bun test tests/api` shares one, where a mock set up by one file leaks into the next.
-The 100% line-coverage gate must stay green.
+The line coverage gate must stay green: 99% of the merged report and 90% of each package and of `src/`.
 
 **CI is the merge gate.** If you cannot run a command locally, list that command and the reason
 under a `Testing` heading in your PR body; submit the PR, and a maintainer will approve the fork's

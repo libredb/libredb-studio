@@ -96,7 +96,7 @@ function numberAt(text: string, start: number): NumberSpan | null {
  * byte-for-byte alone.
  *
  * Live-verified on real ingested data: a BIGINT column holding 9007199254740993
- * (2^53 + 1) comes back from a SQL server's HTTP answer as the UNQUOTED JSON
+ * (2^53 + 1) comes back from a SQL engine's HTTP answer as the UNQUOTED JSON
  * number 9007199254740993, and `JSON.parse` turns it into 9007199254740992 with
  * no error whatsoever. The quoted value then reaches the caller as an exact
  * string.

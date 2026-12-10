@@ -3,16 +3,16 @@
  *
  * `JSON.stringify` has no form for the three: it writes each as `null`, with no error,
  * so a value the engine stored arrived in the grid, the exports and the agent's view as
- * SQL NULL. Measured on PostgreSQL 18.6, `SELECT 'NaN'::float8, 'Infinity'::real,
+ * SQL NULL. Measured on one shipped engine, `SELECT 'NaN'::float8, 'Infinity'::real,
  * '-infinity'::timestamptz` answered `null` in all three cells of `/api/db/query`, while
- * psql showed `NaN | Infinity | -infinity`. The drivers are not at fault: `pg-types`
- * reads `float8` with `parseFloat` and an infinite `timestamptz` as the number, and
+ * the engine's own client showed `NaN | Infinity | -infinity`. The drivers are not at fault: a
+ * driver reads a float with `parseFloat` and an infinite timestamp as the number, and
  * every other driver that hands back a JavaScript number does the same.
  *
  * So every surface that serialises rows writes such a number as its word, the way a
  * 64-bit integer already travels as its digits in a string. The words are the ones
- * `String(n)` gives, which is also how PostgreSQL, DuckDB and Milvus spell them, and
- * which PostgreSQL reads back from a quoted literal into a float or a timestamp column.
+ * `String(n)` gives, which is also how several engines spell them, and
+ * which such an engine reads back from a quoted literal into a float or a timestamp column.
  */
 
 export type NonFiniteWord = "NaN" | "Infinity" | "-Infinity";
@@ -31,7 +31,7 @@ function isPlainObject(value: object): value is Record<string, unknown> {
 
 /**
  * `value` with every non-finite number replaced by its word, inside arrays and plain
- * objects at any depth (a `float8[]`, a Mongo sub-document).
+ * objects at any depth (a `float8[]`, a document's sub-document).
  *
  * Nothing is written to `value`, and the same reference comes back when there was
  * nothing to replace, so a result with no such number is walked but never copied; when

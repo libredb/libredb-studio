@@ -1,19 +1,18 @@
 /**
  * The host's reading of what a console execute, cancel and end of scope, an object tree call, an object source call, a
- * monitoring call, a health call and a maintenance call answered (docs/providers/CONTRACT.md, clauses C-48, C-62, C-112
- * and C-115).
+ * monitoring call, a health call and a maintenance call answered.
  *
- * The host passes an execute answer's result list, its first result's columns and row count, its execution time and
- * its warnings on to the caller, so it reads each of them once, here, before it pumps a row: a member that is missing
- * where the SDK requires it, behind an accessor, or not of the SDK's type there is refused by name as
- * `execute-answer-unreadable`, never read as any value. The answer's other members are not read here: the pump reads
- * the first result's rows, a statement sent inside a transaction has its session state read by
+ * The host passes an execute answer's result list, its first result's columns with each column's vector shape, its row
+ * count, its execution time and its warnings on to the caller, so it reads each of them once, here, before it pumps a
+ * row: a member that is missing where the SDK requires it, behind an accessor, or not of the SDK's type there is
+ * refused by name as `execute-answer-unreadable`, never read as any value. The answer's other members are not read
+ * here: the pump reads the first result's rows, a statement sent inside a transaction has its session state read by
  * `checkTransactionStatement`, and every other result is closed unread.
  *
  * The host passes a tree answer on to the caller whole, by reference, so `checkTreeAnswer` reads all of it once, here,
  * against the form its request's action answers: every record and every list closed over the members the SDK's object
  * tree types state, a key outside them refused by name, and a value of another type, more details than the request's
- * limit or `needsConfiguration` where clause C-61 does not allow it refused at its pointer as `tree-answer-unreadable`.
+ * limit or `needsConfiguration` with a `parent` or beside a container refused at its pointer as `tree-answer-unreadable`.
  * Each record's form is declared against its SDK type, one entry per member, so a member added to a tree type fails
  * typecheck here until its form names it, as the frame reader's shapes do.
  *
@@ -38,6 +37,11 @@
  * pointer as `key-scan-answer-unreadable`; a refusal inside `types` points at the record, never at a key, since a key
  * is the engine's data.
  *
+ * The host passes an agent reading's answer on to the run whole, by reference, so `checkAgentReadingAnswer` reads it
+ * once, here, against its closed forms for the reading and its request: rows of one cell for each column, each in the
+ * value codec's domain, a refusal by one of the reading's declared codes, or `over-ceiling`, which rows past the
+ * request's `maxRows` read as too, before any of them is read.
+ *
  * The host passes a cancel's `cancelled` and an end of scope's `openTransaction` on to the caller, so
  * `checkCancelAnswer` and `checkEndScopeAnswer` read each answer once, here, as a closed record of that one member, a
  * boolean and one of `none` and `rolled-back`, each refusing as its own rule, so a malformed outcome is never read as
@@ -61,7 +65,8 @@
  * property whose value is `undefined` reads as absent, in every answer, since the SDK's optional types admit it, and
  * so does a member of another arm of a union in a tree or a source answer; a required member present so is missing.
  */
-import { isPlainRecord, type OwnRead, pointerTo, readOwn } from "./records";
+import { isPlainRecord, type OwnRead, pointerTo, readOwn, valueOf } from "./records";
+import type { ComposedAgentCuratedReading } from "../manifest/compose";
 import type { KeyScanShape } from "../manifest/manifest-types.generated";
 import type { CallRefusal } from "./refusals";
 import { PAGE_MAX_BYTES, utf8Length } from "./results";
@@ -70,7 +75,10 @@ import { encodeValue } from "../values/codec";
 import type {
   ActiveSession,
   ActiveSessionDetails,
+  AgentReadingAnswer,
+  AgentReadingRequest,
   CancelAnswer,
+  Column,
   ColumnSchema,
   Container,
   DatabaseOverview,
@@ -110,6 +118,7 @@ import type {
   TreeListAnswer,
   TreeAnswerOf,
   TreeRequest,
+  VectorColumnShape,
 } from "./types";
 
 /**
@@ -132,14 +141,16 @@ function checked<Answer>(answer: unknown, refusals: readonly CallRefusal[]): Ans
 }
 
 /**
- * The most items each list of an answer may hold, by the member that holds it (clauses C-62 and C-112): a list longer
+ * The most items each list of an answer may hold, by the member that holds it: a list longer
  * than its bound is refused at the list before any of its items is read. A list of a database's containers, objects,
  * details or tables, or a maintenance run's rows, may hold 2^20 items, and every other list, one within an answer, an
  * object or a path, 2^16. A `describeMany` request that sends a `limit` bounds its `details` by that limit instead, and
  * a slow queries or active sessions panel request its list by its `limit`, which `checkMonitoringPanelRequest` holds
  * to at most the bound here, so their bounds here are a health answer's and the most a panel's limit may be.
  * An index's `columns`, of an object or of an index statistics row, takes the bound of `columns`, and the index
- * statistics panel's list the bound of `indexes`.
+ * statistics panel's list the bound of `indexes`, and an object edit outcome's `lost` the bound of `consequences`.
+ * A key scan page's `keys` is bounded by its request's count, and by `keys` here only under a shape whose count is a
+ * hint.
  */
 export const ANSWER_LIST_MAX = Object.freeze({
   results: 65_536,
@@ -162,6 +173,13 @@ export const ANSWER_LIST_MAX = Object.freeze({
   fields: 65_536,
   facts: 65_536,
   provenLoss: 65_536,
+  steps: 65_536,
+  segments: 65_536,
+  arguments: 65_536,
+  trailing: 65_536,
+  session: 65_536,
+  consequences: 65_536,
+  keys: 65_536,
 });
 
 /** The members a warning can have: its message, and its optional code and severity. */
@@ -180,7 +198,8 @@ interface Refusals {
     | "maintenance-preview-answer-unreadable"
     | "cancel-answer-unreadable"
     | "end-scope-answer-unreadable"
-    | "key-scan-answer-unreadable";
+    | "key-scan-answer-unreadable"
+    | "agent-reading-answer-unreadable";
   readonly list: CallRefusal[];
 }
 
@@ -213,6 +232,24 @@ function readAt(target: unknown, key: string, at: string, out: Refusals): OwnRea
   } catch {
     refuse(out, at);
     return undefined;
+  }
+}
+
+/**
+ * Whether `target`, an object that does not own `key`, inherits it: whether any object on its prototype chain owns
+ * `key`, read by descriptor, so no getter is called. A reading that throws, a revoked Proxy or a trap that throws, is
+ * refused at `at`, and false is answered for it.
+ */
+function inheritsAt(target: unknown, key: string, at: string, out: Refusals): boolean {
+  if (typeof target !== "object" || target === null) return false;
+  try {
+    for (let link: unknown = Object.getPrototypeOf(target); link !== null; link = Object.getPrototypeOf(link)) {
+      if (Object.getOwnPropertyDescriptor(link, key) !== undefined) return true;
+    }
+    return false;
+  } catch {
+    refuse(out, at);
+    return false;
   }
 }
 
@@ -323,8 +360,11 @@ const warningForm: Form = guarded((warning, pointer, out) => {
 /**
  * The first result's columns, a list that can key a row (`listForm`, bounded by `ANSWER_LIST_MAX.columns`): a column
  * that is no object, or whose name is missing, an accessor, not text or empty, refused at the name's pointer, and a
- * name an earlier column of the result already has, refused at the later column's name. A fresh form for each answer,
- * since it holds the names it has read.
+ * name an earlier column of the result already has, refused at the later column's name. A column whose name is read
+ * then has its vector shape read: an accessor refused at its pointer, an own data value other than `undefined` read as
+ * `vectorShapeForm`, and a vector the column does not own but inherits (`inheritsAt`) refused at its pointer, since a
+ * reader of `column.vector` would find a shape this form never read. A fresh form for each answer, since it holds the
+ * names it has read.
  */
 function columnListForm(): Form {
   const seen = new Set<string>();
@@ -337,6 +377,15 @@ function columnListForm(): Form {
       return;
     }
     seen.add(name.value);
+    const vectorAt = pointerTo(pointer, "vector");
+    const vector = readAt(value, "vector", vectorAt, out);
+    if (vector === undefined) return;
+    if (vector.kind === "absent") {
+      if (inheritsAt(value, "vector", vectorAt, out)) refuse(out, vectorAt);
+      return;
+    }
+    if (vector.kind === "accessor") refuse(out, vectorAt);
+    else if (vector.value !== undefined) vectorShapeForm(vector.value, vectorAt, out);
   };
   return listForm(column, ANSWER_LIST_MAX.columns, false);
 }
@@ -344,9 +393,11 @@ function columnListForm(): Form {
 /**
  * The result list at `pointer`: an own data array, refused at the list otherwise, whose length is read once
  * (`lengthOf`) and refused at the list where it is no count or past `ANSWER_LIST_MAX.results`. Only its first result
- * is read, as an own data element: its columns (`columnListForm`), and an own row count that is an accessor or not a
- * count. A row count it does not have is not refused: a provider gives one only where its engine answered it. A first
- * result that is no object, a hole or an accessor, has no columns. No later result is read.
+ * is read, as an own data element: its columns (`columnListForm`), an own row count that is an accessor or not a
+ * count, and its statement of sparse rows, refused when it is an accessor, an own data value other than `true` and
+ * `undefined`, or inherited, since a reader of `source.sparseRows` would find a statement this form never read. A row
+ * count or a statement it does not have is not refused: a provider gives one only where its engine answered it. A
+ * first result that is no object, a hole or an accessor, has no columns. No later result is read.
  */
 const resultsForm: Form = guarded((value, pointer, out) => {
   if (!Array.isArray(value)) {
@@ -378,6 +429,14 @@ const resultsForm: Form = guarded((value, pointer, out) => {
       (rowCount.kind === "data" && rowCount.value !== undefined && !isCount(rowCount.value)))
   ) {
     refuse(out, rowCountAt);
+  }
+  const sparseAt = pointerTo(pointerTo(pointer, 0), "sparseRows");
+  const sparse = readAt(source, "sparseRows", sparseAt, out);
+  if (sparse === undefined) return;
+  if (sparse.kind === "absent") {
+    if (inheritsAt(source, "sparseRows", sparseAt, out)) refuse(out, sparseAt);
+  } else if (sparse.kind === "accessor" || (sparse.value !== undefined && sparse.value !== true)) {
+    refuse(out, sparseAt);
   }
 });
 
@@ -516,6 +575,56 @@ function closedForm(members: Members, absentKeys: readonly string[]): Form {
 function recordForm<T>(shape: AnswerShape<T>): Form {
   return closedForm(shape, []);
 }
+
+/** A column's vector kinds, element types and sparse cell encodings: the vocabularies of the SDK's `VectorColumnShape`. */
+const VECTOR_KINDS = Object.freeze<Record<VectorColumnShape["kind"], true>>({ dense: true, sparse: true, multi: true });
+const VECTOR_DTYPES = Object.freeze<Record<VectorColumnShape["dtype"], true>>({
+  float32: true,
+  float64: true,
+  float16: true,
+  bfloat16: true,
+  int8: true,
+  uint8: true,
+  binary: true,
+});
+const SPARSE_ENCODINGS = Object.freeze<Record<NonNullable<VectorColumnShape["sparseEncoding"]>, true>>({
+  "index-map": true,
+  "indices-values": true,
+});
+
+/** Null, or a count (`isCount`). */
+const nullOrCountForm: Form = (value, pointer, out) => {
+  if (value !== null && !isCount(value)) refuse(out, pointer);
+};
+
+/**
+ * A column's vector shape, the SDK's `VectorColumnShape` closed (`recordForm`): its kind, element type and sparse
+ * encoding each one of its vocabulary's words, and its dimension null or a count. A shape whose record is read with no
+ * refusal is then held to its pairing: a sparse column states its encoding, refused at `sparseEncoding` where it does
+ * not, and a dense or multi column states none, refused there where it does. Each member is read once, so the pairing
+ * reads the values the record's forms read.
+ */
+const vectorShapeForm: Form = guarded((value, pointer, out) => {
+  let kind: unknown;
+  let sparseEncoding: unknown;
+  const before = out.list.length;
+  const kindForm = wordForm(VECTOR_KINDS);
+  const encodingForm = wordForm(SPARSE_ENCODINGS);
+  recordForm<VectorColumnShape>({
+    kind: required((read, at, into) => {
+      kind = read;
+      kindForm(read, at, into);
+    }),
+    dtype: required(wordForm(VECTOR_DTYPES)),
+    dimension: required(nullOrCountForm),
+    sparseEncoding: optional((read, at, into) => {
+      sparseEncoding = read;
+      encodingForm(read, at, into);
+    }),
+  })(value, pointer, out);
+  if (out.list.length !== before) return;
+  if ((kind === "sparse") !== (sparseEncoding !== undefined)) refuse(out, pointerTo(pointer, "sparseEncoding"));
+});
 
 /**
  * A record of one of the closed forms of a union's arms, chosen by the first of `arms` whose key the record has as its
@@ -667,13 +776,13 @@ const truncatedForm = recordForm<NonNullable<ObjectDetailBatch["truncated"]>>({
 });
 
 /**
- * Every way `answer`, what an `objects.tree` call answered `request`, is not its action's form (clause C-62), as
+ * Every way `answer`, what an `objects.tree` call answered `request`, is not its action's form, as
  * `tree-answer-unreadable` at a pointer into the answer: a `containers` request answers `TreeContainersAnswer`, a
  * `count` request `TreeCountAnswer`, a `list` request `TreeListAnswer`, a `describe` request `TreeDescribeAnswer` and a
  * `describeMany` request `ObjectDetailBatch`, each record and each list closed over the members the SDK's object tree
  * types state, every count a non-negative safe integer, and every list at most its bound long: a `describeMany`
  * request's `limit` for its details where it sends one, and its member's `ANSWER_LIST_MAX` otherwise. It also refuses
- * `needsConfiguration` sent with a `parent` or beside a container (clause C-61), from the sentence and the container
+ * `needsConfiguration` sent with a `parent` or beside a container, from the sentence and the container
  * list's length its forms read, so every member is read once. An optional member present as an own `undefined` reads
  * as absent, as does a member of another arm of a union; a getter is refused, never called, an inherited property is
  * never read, and no refusal carries a value. A reading that throws, a revoked Proxy or a trap that throws, is refused
@@ -861,8 +970,7 @@ function echoedPathForm(expected: readonly string[]): Form {
 }
 
 /**
- * Every way `answer`, what an `objects.source` call answered `request`, is not the SDK's closed source document
- * (clause C-115), as `source-answer-unreadable` at a pointer into the answer: a plain record of exactly `path`, the
+ * Every way `answer`, what an `objects.source` call answered `request`, is not the SDK's closed source document, as `source-answer-unreadable` at a pointer into the answer: a plain record of exactly `path`, the
  * request's path segment by segment (`echoedPathForm`), `kind`, the request's kind, and `parts` (`partListForm`). An
  * optional member present as an own `undefined` reads as absent, as does a member of another form of a part; a getter
  * is refused, never called, an inherited property is never read, and no refusal carries a value. A reading that
@@ -1071,7 +1179,7 @@ function panelAnswerForm(request: MonitoringPanelRequest): Form {
 }
 
 /**
- * `answer`, what a `monitoring.panel` call answered `request`, read against its panel's form (clause C-112): the
+ * `answer`, what a `monitoring.panel` call answered `request`, read against its panel's form: the
  * answer itself, typed as the SDK's `MonitoringPanelAnswer`, where nothing is refused, and its refusals as
  * `panel-answer-unreadable` otherwise: a plain record whose one key is the request's panel, another key named, holding
  * that panel's member closed over the SDK's monitoring types, every count a non-negative safe integer, every time,
@@ -1268,15 +1376,36 @@ export function checkEndScopeAnswer(answer: unknown): AnswerCheck<EndScopeAnswer
   return checked(answer, out.list);
 }
 
-/** The cursor spellings a key scan shape states: decimal, one or more ASCII digits. */
-const KEY_SCAN_CURSORS: Readonly<Record<KeyScanShape["cursor"], RegExp>> = Object.freeze({ decimal: /^[0-9]+$/ });
+/**
+ * The most characters an opaque key scan cursor holds: 2^17, which is 128 KiB of ASCII on the wire, so a package can
+ * refuse to write a cursor Studio would refuse. It can be raised later, never lowered.
+ */
+export const KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH = 131_072;
+
+/**
+ * The cursor spellings a key scan shape states, each one reading of a string. `decimal`: one or more ASCII digits.
+ * `opaque`: 1 to `KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH` characters, each of `A-Z`, `a-z`, `0-9`, `_`, `-` and `:` (the
+ * base64url alphabet and a field separator), its length read before its characters, which one anchored class reads.
+ * Under both, `"0"` starts a walk and ends one.
+ *
+ * Studio reads an opaque cursor no further than this: it never parses, trims, normalises or re-encodes it, and the
+ * cursor a page answers is sent back byte for byte as the next request's. It crosses the browser on the way, so the
+ * package reads a returned cursor as untrusted input: it parses it itself, refuses one it did not write, takes the
+ * walk's scope from the request's pattern on every page and never from the cursor, applies its own rules of which keys
+ * it shows to every page whatever the cursor names, and never answers `"0"` for anything but the end of the walk.
+ */
+const KEY_SCAN_CURSORS: Readonly<Record<KeyScanShape["cursor"], (cursor: string) => boolean>> = Object.freeze({
+  decimal: (cursor: string) => /^[0-9]+$/.test(cursor),
+  opaque: (cursor: string) => cursor.length <= KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH && /^[A-Za-z0-9_:-]+$/.test(cursor),
+});
 
 /**
  * Whether `cursor` is a cursor in `shape`'s spelling (`KEY_SCAN_CURSORS`), the one reading of a key scan cursor that
- * `checkKeyScanRequest` and `checkKeyScanAnswer` share.
+ * `checkKeyScanRequest` and `checkKeyScanAnswer` share, and that a caller of the session reads to refuse a cursor in
+ * its own words before the call.
  */
 export function isKeyScanCursor(shape: KeyScanShape, cursor: unknown): cursor is string {
-  return typeof cursor === "string" && KEY_SCAN_CURSORS[shape.cursor].test(cursor);
+  return typeof cursor === "string" && KEY_SCAN_CURSORS[shape.cursor](cursor);
 }
 
 /** The most UTF-16 code units a key's descriptor holds: a short word for a cell, such as a type or a time left. */
@@ -1293,17 +1422,25 @@ const READ_OUTCOME_SCOPES: Readonly<Record<NonNullable<KeyScanAnswer["readOutcom
 
 /**
  * Every way `answer`, what an `objects.keyScan` call answered `request` under `shape`, the key scan shape of the
- * session's engine (clause C-117), is not readable, as `key-scan-answer-unreadable` at a pointer into the answer: a
- * closed record of the SDK's `KeyScanAnswer`; `keys` a list of at most the request's count, each filled, well-formed
- * text no earlier key is, beginning with the request's pattern where one was sent; `cursor` in the shape's spelling
+ * session's engine, is not readable, as `key-scan-answer-unreadable` at a pointer into the answer: a
+ * closed record of the SDK's `KeyScanAnswer`; `keys` a list of at most the request's count, or under the shape's
+ * `count: "hint"` at most `ANSWER_LIST_MAX.keys`, each filled, well-formed text no earlier key is, beginning with the
+ * request's pattern where one was sent under the shape's `prefix` pattern (under `glob` the engine matched, and the
+ * host does not hold a key to the pattern); `cursor` in the shape's spelling
  * (`isKeyScanCursor`); `types` a plain record whose every own key is an answered key and every value, an own data
  * property, filled, well-formed text of at most `KEY_DESCRIPTOR_LIMIT` code units holding no control character, any
  * refusal of it pointed at `/types`, never at a key, and its keys held to the answered ones only where every key was
- * read; `total` 0 under the shape's `none`; `skipped` a positive count and
+ * read; `total` 0 under the shape's `none` and a count under `database` and `walk`; `clustered` an optional boolean
+ * under `database`, and a member a page under any other total cannot have, refused by name; `skipped` a positive count and
  * a sentence; `readOutcome` a scope of `incomplete` or `unknown`, a sentence and at most `ANSWER_LIST_MAX.provenLoss`
- * sentences; and the UTF-8 bytes of every text read, keys, descriptors and sentences, at most `PAGE_MAX_BYTES`,
- * refused at the answer. A getter is refused, never called, an inherited property is never read, and no refusal
- * carries a value. A reading that throws is refused at the pointer being read, so this never throws.
+ * sentences; and the UTF-8 bytes of every text read, keys, descriptors, folders and sentences, at most
+ * `PAGE_MAX_BYTES`, refused at the answer. A page of a walk of keys has no `prefixes`, refused by name. A page of a
+ * request that asks for a level is held to that level, with `p` the request's pattern or `""` and `s` the shape's
+ * separator: each key also holds no `s` after `p` (a key equal to `p` is a folder marker); `prefixes` is a list of at
+ * most the request's count, each well-formed text no earlier folder is, beginning with `p` and ending at the first `s`
+ * found from the end of `p`; and keys and folders together are at most the request's count, refused at the answer. A
+ * row may be both a key and a folder. A getter is refused, never called, an inherited property is never read, and no
+ * refusal carries a value. A reading that throws is refused at the pointer being read, so this never throws.
  */
 function keyScanAnswerRefusals(request: KeyScanRequest, shape: KeyScanShape, answer: unknown): readonly CallRefusal[] {
   const out: Refusals = { rule: "key-scan-answer-unreadable", list: [] };
@@ -1314,18 +1451,42 @@ function keyScanAnswerRefusals(request: KeyScanRequest, shape: KeyScanShape, ans
     bytes += utf8Length(text);
   };
   const pattern = request.pattern ?? "";
+  const level = request.level === true;
+  const { separator } = shape;
+  const prefixed = shape.pattern === "prefix";
   const keyForm: Form = (value, pointer, into) => {
     if (
       typeof value !== "string" ||
       value === "" ||
       !value.isWellFormed() ||
-      !value.startsWith(pattern) ||
+      (prefixed && !value.startsWith(pattern)) ||
+      (level && value.slice(pattern.length).includes(separator)) ||
       answered.has(value)
     ) {
       refuse(into, pointer);
       return;
     }
     answered.add(value);
+    measured(value);
+  };
+  const folders = new Set<string>();
+  /** Whether `folder` ends at the first separator found from the end of the pattern, so it is one level deeper. */
+  const oneLevelDeeper = (folder: string): boolean => {
+    const first = folder.indexOf(separator, pattern.length);
+    return first !== -1 && first === folder.length - separator.length;
+  };
+  const prefixForm: Form = (value, pointer, into) => {
+    if (
+      typeof value !== "string" ||
+      !value.isWellFormed() ||
+      !value.startsWith(pattern) ||
+      !oneLevelDeeper(value) ||
+      folders.has(value)
+    ) {
+      refuse(into, pointer);
+      return;
+    }
+    folders.add(value);
     measured(value);
   };
   // Whether `types` was refused, so the later check of its keys against the answered keys refuses it once at most.
@@ -1368,13 +1529,15 @@ function keyScanAnswerRefusals(request: KeyScanRequest, shape: KeyScanShape, ans
     if (!isSentence(value)) refuse(into, pointer);
     else measured(value);
   };
-  recordForm<KeyScanAnswer>({
-    keys: required(listForm(keyForm, request.count, true)),
+  const members: AnswerShape<KeyScanAnswer> = {
+    keys: required(listForm(keyForm, shape.count === "hint" ? ANSWER_LIST_MAX.keys : request.count, true)),
+    prefixes: optional(listForm(prefixForm, request.count, true)),
     cursor: required((value, pointer, into) => {
       if (!isKeyScanCursor(shape, value)) refuse(into, pointer);
     }),
     types: required(typesForm),
-    total: required(exactlyForm(0)),
+    total: required(shape.totalScope === "none" ? exactlyForm(0) : countForm),
+    clustered: optional(flagForm),
     skipped: optional(
       recordForm<NonNullable<KeyScanAnswer["skipped"]>>({
         count: required((value, pointer, into) => {
@@ -1390,7 +1553,13 @@ function keyScanAnswerRefusals(request: KeyScanRequest, shape: KeyScanShape, ans
         provenLoss: optional(listForm(measuredSentence, ANSWER_LIST_MAX.provenLoss, true)),
       }),
     ),
-  })(answer, "", out);
+  };
+  // A level page states its folders; a page of the walk of keys has none, so `prefixes` is a member it cannot have.
+  // Only a total that counts the database is qualified by `clustered`, so a page under any other cannot have it.
+  const { prefixes, clustered, ...keyPage } = members;
+  const counted = shape.totalScope === "database" ? { ...keyPage, clustered } : keyPage;
+  closedForm(level ? { ...counted, prefixes: required(prefixes.optional) } : counted, [])(answer, "", out);
+  if (level && answered.size + folders.size > request.count) refuse(out, "");
   // A descriptor's key is held to the answered keys only where every key was read, since a refused key is not answered.
   const keysRead = !out.list.some(({ pointer }) => pointer === "/keys" || pointer.startsWith("/keys/"));
   if (keysRead && !typesRefused && described.some((key) => !answered.has(key))) refuse(out, "/types");
@@ -1409,4 +1578,166 @@ export function checkKeyScanAnswer(
   answer: unknown,
 ): AnswerCheck<KeyScanAnswer> {
   return checked(answer, keyScanAnswerRefusals(request, shape, answer));
+}
+
+/**
+ * The most columns an agent reading answers: room for a curated reading's own result, whose columns its package fixes,
+ * far past the widest one written so far.
+ */
+export const AGENT_READING_COLUMNS_MAX = 256;
+
+/** The kinds of an agent reading answer, the SDK's `AgentReadingAnswer` arms. */
+const AGENT_READING_KINDS = Object.freeze<Record<AgentReadingAnswer["kind"], true>>({
+  rows: true,
+  refused: true,
+  "over-ceiling": true,
+});
+
+/** An agent reading answer that holds more rows than its request's `maxRows`, as Studio reads one: frozen. */
+const OVER_CEILING: AgentReadingAnswer = Object.freeze({ kind: "over-ceiling" });
+
+/**
+ * An agent reading answer's columns, a closed list of at most `AGENT_READING_COLUMNS_MAX` (`listForm`), each the SDK's
+ * `Column` closed: a name that is text, not empty and no earlier column's, refused at the name's pointer otherwise; a
+ * type that is text; a vector shape read as `vectorShapeForm`. `counted` is told the list's length within its bound. A
+ * fresh form for each answer, since it holds the names it has read.
+ */
+function readingColumnsForm(counted: (length: number) => void): Form {
+  const seen = new Set<string>();
+  const column = recordForm<Column>({
+    name: required((value, pointer, out) => {
+      if (typeof value !== "string" || value === "" || seen.has(value)) refuse(out, pointer);
+      else seen.add(value);
+    }),
+    type: optional(textForm),
+    vector: optional(vectorShapeForm),
+  });
+  return listForm(column, AGENT_READING_COLUMNS_MAX, true, counted);
+}
+
+/**
+ * An agent reading answer's row: an own data array, refused at its pointer otherwise, of exactly `columns` cells, its
+ * length read once and refused at the row where it is no count or another number, before any cell is read; then each
+ * cell in order, a hole or an accessor refused at its index, and a value the value codec refuses (`encodeValue`, the
+ * codec's own definition of its domain) refused there; and no own key but its indexes and `length`, any other refused
+ * by name.
+ */
+function readingRowForm(columns: number): Form {
+  return guarded((value, pointer, out) => {
+    if (!Array.isArray(value)) {
+      refuse(out, pointer);
+      return;
+    }
+    const cells: readonly unknown[] = value;
+    const length = lengthOf(cells, pointer, out);
+    if (length === undefined) return;
+    if (length !== columns) {
+      refuse(out, pointer);
+      return;
+    }
+    for (let index = 0; index < length; index++) {
+      const at = pointerTo(pointer, index);
+      const read = readAt(cells, String(index), at, out);
+      if (read === undefined) continue;
+      if (read.kind !== "data") {
+        refuse(out, at);
+        continue;
+      }
+      try {
+        encodeValue(read.value);
+      } catch {
+        refuse(out, at);
+      }
+    }
+    for (const key of Object.getOwnPropertyNames(cells)) {
+      if (key !== "length" && !isIndexOf(key, length)) refuse(out, pointerTo(pointer, key), key);
+    }
+  });
+}
+
+/**
+ * `answer`, what an `agent.reading` call answered for `request`, a request of the curated reading `reading`, read as
+ * the SDK's `AgentReadingAnswer` closed, as `agent-reading-answer-unreadable` at a pointer into the answer: a plain
+ * record, refused at the top level otherwise; its own data `kind` one of the three, refused at `/kind` otherwise, with
+ * nothing more read; then the record closed over its arm's members. `refused`: a `code` one of the codes the reading's
+ * refusals state, compared by equality so an inherited name is none. `rows`: its columns (`readingColumnsForm`), and,
+ * where they were read with no refusal, its rows, an own data array whose length is read once and refused at `/rows`
+ * where it is no count; a length past the request's `maxRows` is no refusal but the reading's `over-ceiling`, answered
+ * as Studio's own frozen copy before any row is read, so a package may answer more rows than asked and its rows are
+ * never read; within it, each row in order (`readingRowForm`, one cell for each column), the first hole refused at its
+ * index and ending the list, and no own key but its indexes and `length`. Otherwise the answer itself, by reference,
+ * where nothing is refused, and its refusals where any is. Never throws.
+ */
+export function checkAgentReadingAnswer(
+  reading: ComposedAgentCuratedReading,
+  request: AgentReadingRequest,
+  answer: unknown,
+): AnswerCheck<AgentReadingAnswer> {
+  const out: Refusals = { rule: "agent-reading-answer-unreadable", list: [] };
+  if (!isPlainRecord(answer)) {
+    refuse(out, "");
+    return checked(answer, out.list);
+  }
+  const kindRead = readAt(answer, "kind", "/kind", out);
+  if (kindRead === undefined) return checked(answer, out.list);
+  const kind = valueOf(kindRead);
+  if (kindRead.kind !== "data" || typeof kind !== "string" || !Object.hasOwn(AGENT_READING_KINDS, kind)) {
+    refuse(out, "/kind");
+    return checked(answer, out.list);
+  }
+  if (kind === "over-ceiling") {
+    recordForm<Extract<AgentReadingAnswer, { kind: "over-ceiling" }>>({ kind: required(exactlyForm(kind)) })(
+      answer,
+      "",
+      out,
+    );
+    return checked(answer, out.list);
+  }
+  if (kind === "refused") {
+    recordForm<Extract<AgentReadingAnswer, { kind: "refused" }>>({
+      kind: required(exactlyForm(kind)),
+      code: required((value, pointer, into) => {
+        if (!reading.refusals.some(({ code }) => code === value)) refuse(into, pointer);
+      }),
+    })(answer, "", out);
+    return checked(answer, out.list);
+  }
+  let columns: number | undefined;
+  let rows: { readonly value: unknown } | undefined;
+  recordForm<Extract<AgentReadingAnswer, { kind: "rows" }>>({
+    kind: required(exactlyForm(kind)),
+    columns: required(
+      readingColumnsForm((length) => {
+        columns = length;
+      }),
+    ),
+    rows: required((value) => {
+      rows = { value };
+    }),
+  })(answer, "", out);
+  if (out.list.length > 0 || columns === undefined || rows === undefined) return checked(answer, out.list);
+  if (!Array.isArray(rows.value)) {
+    refuse(out, "/rows");
+    return checked(answer, out.list);
+  }
+  const list: readonly unknown[] = rows.value;
+  const length = lengthOf(list, "/rows", out);
+  if (length === undefined) return checked(answer, out.list);
+  if (length > request.maxRows) return { kind: "read", answer: OVER_CEILING };
+  const row = readingRowForm(columns);
+  for (let index = 0; index < length; index++) {
+    const at = pointerTo("/rows", index);
+    const read = readAt(list, String(index), at, out);
+    if (read === undefined) continue;
+    if (read.kind === "absent") {
+      refuse(out, at);
+      break;
+    }
+    if (read.kind === "data") row(read.value, at, out);
+    else refuse(out, at);
+  }
+  for (const key of Object.getOwnPropertyNames(list)) {
+    if (key !== "length" && !isIndexOf(key, length)) refuse(out, pointerTo("/rows", key), key);
+  }
+  return checked(answer, out.list);
 }

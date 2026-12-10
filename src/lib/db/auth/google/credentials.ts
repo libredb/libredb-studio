@@ -11,7 +11,7 @@
  */
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { type HttpOrigin, validateHost, validatePort } from "@/lib/db/http/endpoint";
-import type { DatabaseConnection, DatabaseType, WithLiteralSeedFile } from "@/lib/types";
+import type { DatabaseConnection, WithLiteralSeedFile } from "@/lib/types";
 import { type AuthEnv, admitServerIdentity, type ServerIdentityGate } from "../server-identity-gate";
 
 /** The kinds a credential text can be. */
@@ -51,7 +51,7 @@ export interface GoogleCredentialIo {
 
 /** What the provider decides: its label on every error, the kinds it accepts, its quota-project rule, its gate. */
 export interface GoogleCredentialRules<K extends GooglePastedKind> {
-  readonly provider: DatabaseType | undefined;
+  readonly provider: string | undefined;
   /** Required and non-empty, no default: a kind not listed is refused even when this module parses it. */
   readonly accepts: readonly [K, ...K[]];
   readonly quotaProjectRefusal: (id: string) => string | null;
@@ -256,7 +256,7 @@ function wellKnownPath(io: GoogleCredentialIo): string | null {
  * The metadata server's address from GCE_METADATA_HOST or its default, validated; the scheme is always http. The
  * provider labels the refusal, as every other error of this module is labelled.
  */
-export function parseMetadataHost(value: string, provider?: DatabaseType): HttpOrigin {
+export function parseMetadataHost(value: string, provider?: string): HttpOrigin {
   const match = METADATA_HOST.exec(value);
   if (match === null) throw new DatabaseConfigError(S.metadataHost, provider);
   try {

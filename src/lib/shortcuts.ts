@@ -15,8 +15,7 @@ export interface ShortcutGroup {
  *
  * `SHORTCUTS`/`shortcutLabel` from `@/lib/keyboard-shortcuts` cover every binding that also
  * feeds a Monaco keybinding or a `matchesShortcut` check — importing their labels here rather
- * than retyping them is what keeps this list from drifting the way `docs/FEATURES.md` no
- * longer can (`bun run shortcuts:sync` covers that file, not this one, hence this import).
+ * than retyping them is what keeps this list from drifting from the registry.
  *
  * The rows below that are NOT drawn from `SHORTCUTS` (`?` itself, tab-strip arrow navigation,
  * the data profiler's Escape) are display-only: none of them is a Monaco command, so folding

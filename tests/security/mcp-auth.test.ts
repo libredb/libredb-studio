@@ -7,7 +7,8 @@
  * proxy() here; the route's own half of the boundary is below it. Every request carries an
  * explicit Host and HOSTNAME is fixed, as csrf-origin.test.ts builds requests.
  */
-import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test, beforeAll } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test, beforeAll } from "bun:test";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -17,7 +18,6 @@ import * as route from "@/app/api/mcp/route";
 import { AGENT_DRIVE_HEADER, AGENT_DRIVE_PATH, mintAgentDriveToken } from "@/lib/agent/drive-token";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { signJWT } from "@/lib/auth";
-import { SQLiteProvider } from "@/lib/db/providers/sql/sqlite";
 import { logger } from "@/lib/logger";
 import * as runtimeSettings from "@/lib/governance/settings";
 import { validateSettings } from "@/lib/governance/settings";
@@ -28,18 +28,32 @@ import { MCP_ENABLED_ENV, MCP_ENABLED_INVALID_MESSAGE } from "@/lib/mcp/config";
 import { config, proxy } from "@/proxy";
 import { withBasePathEnv } from "../helpers/base-path";
 import { grantedSnapshot } from "../helpers/governance/granted-snapshot";
-import {
-  countMethod,
-  createSqliteFile,
-  pinMcpTestEnvironment,
-  resetMcpTestState,
-  writeSeedFile,
-} from "../helpers/mcp-fixtures";
+import { countMethod, pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../helpers/mcp-fixtures";
 import { legacyPost, readJsonRpc, routeServe } from "../helpers/mcp-harness";
 import { mintTestToken, useMcpChannel } from "../helpers/mcp-token";
 import { mcpRequest, permissionDeniedLines } from "./helpers/mcp-requests";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import {
+  openedPackageStandIn,
+  FakePackageProvider,
+  fakePackageCatalog,
+  PACKAGE_STAND_IN,
+  resetFakePackage,
+} from "../helpers/fake-package-provider";
+
+beforeAll(async () => installServerCatalog(await fakePackageCatalog()));
+afterAll(forgetServerCatalog);
+
+/** The fake's read answers one row; a case that reads rows reads these. */
+beforeEach(() => {
+  FakePackageProvider.answer = () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 });
+});
+afterEach(resetFakePackage);
+
+test("the provider the factory built is the fake", async () => {
+  expect(await openedPackageStandIn()).toBeInstanceOf(FakePackageProvider);
+});
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -311,7 +325,9 @@ function runQueryRequest(headers: Record<string, string> = {}): NextRequest {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "run_read_query", arguments: { connection_id: "seed:shop", sql: "SELECT id FROM users" } },
+        // LibreDB's statement tool, which its package declares: the package stand-in's engine, served with the fake
+        // package session.
+        params: { name: "run_libredb_read", arguments: { connection_id: "seed:shop", statement: "get users:1" } },
       },
       { headers },
     ),
@@ -535,8 +551,7 @@ describe("no identity, no work", () => {
   const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-auth-"));
 
   beforeEach(() => {
-    createSqliteFile(join(dir, "shop.db"), ["CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY)"]);
-    writeSeedFile(dir, [{ id: "shop", type: "sqlite", database: join(dir, "shop.db") }]);
+    writeSeedFile(dir, [{ id: "shop", type: PACKAGE_STAND_IN.type, database: "shop" }]);
   });
 
   afterEach(async () => {
@@ -554,7 +569,7 @@ describe("no identity, no work", () => {
     restoreChannel();
     restoreChannel = useMcpChannel({ enabled });
     const cookie = await signJWT({ username: "alice", role: "admin" });
-    const connects = countMethod(SQLiteProvider.prototype, "connect");
+    const connects = countMethod(FakePackageProvider.prototype, "connect");
     try {
       const refused: Record<string, string>[] = [
         {},
@@ -572,7 +587,7 @@ describe("no identity, no work", () => {
   });
 
   test("the control: with MCP on, a valid token constructs one, so the count above can fail", async () => {
-    const connects = countMethod(SQLiteProvider.prototype, "connect");
+    const connects = countMethod(FakePackageProvider.prototype, "connect");
     try {
       await readJsonRpc(await route.POST(runQueryRequest({ authorization: `Bearer ${await mintTestToken()}` })));
       expect(connects.calls).toBe(1);

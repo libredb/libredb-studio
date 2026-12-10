@@ -15,15 +15,18 @@
  *
  * The plugin also carries what a listing in Anthropic's plugin directory reads from the plugin folder alone: a README
  * of at least 40 words outside code blocks whose Privacy section is the plugin's privacy statement, Studio's own app
- * icon, and https documentation, support and privacy links inside this repository.
+ * icon, and https documentation, support and privacy links inside this repository. The plugin's homepage is this
+ * repository and its documentation its own README, which links Studio's MCP guide, docs/MCP.md, as the skill does; no
+ * file of the plugin links a Studio document the repository does not hold, and every HTTP status the skill names is a
+ * row of that guide's Troubleshooting table.
  */
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { getDBConfig } from "@/lib/db-ui-config";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { MCP_TOKEN_ENV_NAME, mcpClientConfigs } from "@/lib/mcp/client-config";
 import { MCP_CONNECTIONS_UNREADABLE_TEXT } from "@/lib/mcp/context";
 import { MCP_ENGINE_ERROR_PREFIX, MCP_RESULT_CAP_BYTES, providerTextNotice } from "@/lib/mcp/output";
@@ -33,7 +36,14 @@ import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../h
 import { handlerServe, legacyPost, readJsonRpc } from "../../helpers/mcp-harness";
 import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
 import { registeredMcpToolNames } from "../../helpers/mcp-tool-names";
-import { namedLabels } from "../../helpers/repo-text-scope";
+import { namedLabels, trackedFiles } from "../../helpers/repo-text-scope";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 pinMcpTestEnvironment();
 
@@ -47,7 +57,6 @@ const PLUGIN_FILE = `${PLUGIN_DIR}/.claude-plugin/plugin.json`;
 const SKILL_DIR = `${PLUGIN_DIR}/skills/libredb-studio`;
 const SKILL_FILE = `${SKILL_DIR}/SKILL.md`;
 const README_FILE = `${PLUGIN_DIR}/README.md`;
-const GUIDE_URL = "https://github.com/libredb/libredb-studio/blob/main/docs/MCP.md";
 /** Studio's app icon, which the plugin's icon copies byte for byte. */
 const APP_ICON_FILE = "public/web-app-icon-512x512.png";
 /** This repository's GitHub address, from package.json. */
@@ -57,7 +66,11 @@ const REPOSITORY_URL = (json("package.json").repository as { url: string }).url;
 const STANDARD_FIELDS = ["name", "description", "license", "compatibility", "metadata", "allowed-tools"];
 /** Code the skill may hold that is no tool name and no schema key: the method, the error code and the seed key. */
 const NAMED_IN_CODE = ["tools/list", "-32603", "mcp: true"];
-const LABELS = SHIPPED_DATABASE_TYPES.map((type) => getDBConfig(type).label);
+/** The display names of the published catalog's engines, every one served by a provider package. */
+const LABELS = nonEmptySubjects(
+  "the published catalog's engines",
+  [...publishedServerCatalog().engines.values()].map(({ displayName }) => displayName),
+);
 
 const SKILL = read(SKILL_FILE);
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n/.exec(SKILL);
@@ -125,15 +138,6 @@ const headingAnchor = (heading: string): string =>
     .toLowerCase()
     .replace(/[^a-z0-9 -]/g, "")
     .replace(/ /g, "-");
-
-/** The fenced block that follows the line `lead` in `text`, without its fences. */
-function fencedAfter(text: string, lead: string): string {
-  const lines = text.split("\n");
-  const at = lines.indexOf(lead);
-  const open = lines.findIndex((line, index) => index > at && line.startsWith("```"));
-  const close = lines.findIndex((line, index) => index > open && line.startsWith("```"));
-  return at === -1 || open === -1 || close === -1 ? "" : lines.slice(open + 1, close).join("\n");
-}
 
 /** Every file under a directory, relative to it, sorted. */
 function filesUnder(relative: string): string[] {
@@ -281,10 +285,13 @@ describe("the skill's text", () => {
 
   test("names only HTTP statuses that docs/MCP.md's Troubleshooting table explains", () => {
     const guide = read("docs/MCP.md");
+    const table = guide.split("\n## Troubleshooting\n")[1]?.split(/\n## /)[0] ?? "";
     const statuses = [...new Set([...BODY.matchAll(/\b([45]\d\d)\b/g)].map((match) => match[1]))];
     expect(statuses.length).toBeGreaterThan(0);
-    for (const status of statuses) expect(guide).toContain(`\n| ${status} |`);
-    expect(guide).toContain("\n| 200 `-32603` |");
+    for (const status of statuses) expect(table).toContain(`\n| ${status} |`);
+    // The redirect and the JSON-RPC error the skill names without a status number have their rows too.
+    expect(table).toContain("\n| 307 |");
+    expect(table).toContain("\n| 200 `-32603` |");
   });
 
   test("lays a 401 on the token or the configured address, and a 404 on MCP being off or the address not being its MCP address", () => {
@@ -307,10 +314,17 @@ describe("the skill's text", () => {
     expect(lines[redirect - 1]).toStartWith("A 404 means ");
   });
 
-  test("links Studio's MCP guide, which is the plugin's homepage", () => {
-    expect(SKILL).toContain(`](${GUIDE_URL})`);
-    expect(json(PLUGIN_FILE).homepage).toBe(GUIDE_URL);
-    expect(existsSync(path.join(ROOT, new URL(GUIDE_URL).pathname.split("/blob/main/")[1] ?? ""))).toBe(true);
+  test("the skill and the README link no Studio document the repository does not hold", () => {
+    const tracked = new Set(trackedFiles(ROOT));
+    const inRepository = `${REPOSITORY_URL}/blob/main/`;
+    const linked = [PLUGIN_FILE, README_FILE, SKILL_FILE].flatMap((file) =>
+      [...read(file).matchAll(/https:\/\/[^\s)>\]"'`]+/g)]
+        .map((match) => match[0])
+        .filter((address) => address.startsWith(inRepository))
+        .map((address) => ({ file, path: decodeURIComponent(address.slice(inRepository.length).split(/[#?]/, 1)[0]) })),
+    );
+    expect(linked.length).toBeGreaterThan(0);
+    expect(linked.filter((link) => !tracked.has(link.path))).toEqual([]);
   });
 });
 
@@ -416,15 +430,16 @@ describe("the plugin's directory listing", () => {
     expect(plugin.termsOfServiceUrl).toBeUndefined();
   });
 
-  test("points its documentation at docs/MCP.md's Plugin and skill section and its privacy policy at the README's Privacy section", () => {
-    const target = (key: string, heading: string, file: string): void => {
-      const url = new URL(String(plugin[key]));
-      expect(`${url.origin}${url.pathname}`).toBe(`${REPOSITORY_URL}/blob/main/${file}`);
-      expect(url.hash).toBe(`#${headingAnchor(heading)}`);
-      expect(read(file).split("\n")).toContain(`## ${heading}`);
-    };
-    target("documentationUrl", "Plugin and skill", "docs/MCP.md");
-    target("privacyPolicyUrl", "Privacy", README_FILE);
+  test("the plugin's homepage is this repository and its documentation is its own README", () => {
+    expect(plugin.homepage).toBe(REPOSITORY_URL);
+    expect(plugin.documentationUrl).toBe(`${REPOSITORY_URL}/blob/main/${README_FILE}`);
+  });
+
+  test("points its privacy policy at the README's Privacy section", () => {
+    const url = new URL(String(plugin.privacyPolicyUrl));
+    expect(`${url.origin}${url.pathname}`).toBe(`${REPOSITORY_URL}/blob/main/${README_FILE}`);
+    expect(url.hash).toBe(`#${headingAnchor("Privacy")}`);
+    expect(readme().split("\n")).toContain("## Privacy");
   });
 
   test("shows Studio's app icon: a square PNG of 512 to 2048 px a side, under 2 MB, at a ./ path inside the plugin", () => {
@@ -484,29 +499,10 @@ describe("the plugin's directory listing", () => {
     expect(readme().replaceAll("runs no model for MCP", "")).not.toContain("runs no model");
   });
 
-  test("points each need at the section of Studio's MCP guide that explains it", () => {
-    expect(readme().split("\n")).toContain(
-      `Studio's MCP guide explains both, in [Enabling it](${GUIDE_URL}#enabling-it) and [Getting a token](${GUIDE_URL}#getting-a-token), and its [Plugin and skill](${GUIDE_URL}#plugin-and-skill) section explains how to install the plugin from a shell.`,
-    );
-    const guide = read("docs/MCP.md").split("\n");
-    const anchors = [...readme().matchAll(/\]\(([^)]*)\)/g)]
-      .map((match) => match[1] ?? "")
-      .filter((destination) => destination.startsWith(`${GUIDE_URL}#`))
-      .map((destination) => destination.slice(GUIDE_URL.length + 1));
-    expect(anchors.length).toBeGreaterThan(0);
-    const headingAnchors = guide
-      .filter((line) => /^#{2,3} /.test(line))
-      .map((line) => headingAnchor(line.replace(/^#+ /, "")));
-    for (const anchor of anchors) expect(headingAnchors).toContain(anchor);
-  });
-
-  test("claims for its example prompts only the connections they need, and for Troubleshooting only what it covers", () => {
+  test("claims for its example prompts only the connections they need", () => {
     const lines = readme().split("\n");
     expect(lines).toContain(
       "Each of these works on a connection opted in to MCP that holds tables and takes statements:",
-    );
-    expect(lines).toContain(
-      `The [Troubleshooting](${GUIDE_URL}#troubleshooting) section of Studio's MCP guide explains the statuses a client gets when the address, the token or the server's setup is wrong.`,
     );
     expect(readme()).not.toMatch(/\bany Studio\b/);
     expect(readme()).not.toMatch(/\beach answer\b/);
@@ -524,12 +520,6 @@ describe("the plugin's directory listing", () => {
     for (const option of Object.values(plugin.userConfig as Record<string, Record<string, unknown>>)) {
       expect(option.default).toBeUndefined();
     }
-  });
-
-  test("installs with the in-session lines docs/MCP.md gives", () => {
-    const lines = fencedAfter(readme(), "In a Claude Code session:");
-    expect(lines).toContain("/plugin install ");
-    expect(lines).toBe(fencedAfter(read("docs/MCP.md"), "In a Claude Code session:"));
   });
 
   test("gives three example prompts", () => {

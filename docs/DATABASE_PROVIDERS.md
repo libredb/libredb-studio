@@ -1,698 +1,1309 @@
-# Database Provider Architecture
-
-This document describes the modular database provider architecture implemented using the Strategy Pattern. It serves both as the **architecture overview** and as a step-by-step tutorial for [adding a new database provider](#adding-a-new-provider).
-
-> **Per-provider detail lives in [`docs/providers/`](./providers/README.md).** Each provider has its
-> own prime reference (`docs/providers/<type-id>.md`) covering connection, query format, schema,
-> monitoring, maintenance, capabilities, error handling, testing, and known limitations. This
-> document is the cross-cutting **architecture + authoring** companion to those per-provider docs.
-
-## Overview
-
-The database abstraction layer (`src/lib/db/`) provides a unified interface for multiple database types while maintaining type safety, connection pooling, and consistent error handling. Each database type is a self-contained provider class. Adding a new one requires **no changes** to routes, components, or existing providers.
-
-## Architecture
-
-```
-src/lib/db/
-├── index.ts                    # Public exports
-├── types.ts                    # Interfaces & Types
-├── errors.ts                   # Custom error classes
-├── map-database-error.ts       # mapDatabaseError(): native driver errors onto those classes
-├── factory.ts                  # Provider Factory
-├── base-provider.ts            # Abstract base class
-├── graph/                      # The graph layer (pure core shipped to the browser; bolt/ and the base server only)
-│   ├── cypher/                 #   lexer, statements, quote, read-policy, generators
-│   ├── bolt/                   #   GraphClient seam, uri, bolt-client (the one neo4j-driver-lite client), record-values
-│   ├── objects.ts, values.ts, profile.ts # kinds and path segments, graph JSON forms, policy profile types
-│   └── graph-base-provider.ts  #   GraphBaseProvider: policy, statement gate, READ session, object surface
-├── providers/
-│   ├── sql/                    # SQL Database Providers
-│   │   ├── sql-base.ts         # SQL-specific base class
-│   │   ├── postgres.ts         # PostgreSQL Strategy
-│   │   ├── mysql.ts            # MySQL Strategy
-│   │   ├── sqlite.ts           # SQLite Strategy
-│   │   ├── sqlite-driver.ts    # SQLite runtime driver adapter (bun:sqlite | node:sqlite)
-│   │   ├── libsql/             # libSQL Strategy (SQLite's dialect over the Hrana protocol, no driver)
-│   │   │   ├── index.ts        #   LibSQLProvider
-│   │   │   ├── transport.ts    #   LibSQLTransport seam + neutral result types
-│   │   │   ├── hrana-transport.ts # The one HTTP implementation (fetch); POST /v2/pipeline
-│   │   │   └── introspect.ts   #   sqlite_master + pragma_* + dbstat -> schema and sizes
-│   │   ├── duckdb/             # DuckDB Strategy (embedded analytical engine, native N-API driver)
-│   │   │   ├── index.ts        #   DuckDBProvider
-│   │   │   ├── client.ts       #   The one file that imports @duckdb/node-api (instance, connection, interrupt)
-│   │   │   ├── introspect.ts   #   duckdb_* table functions + pragma_storage_info -> schema, sizes, health
-│   │   │   └── values.ts       #   result -> QueryResult and DuckDB type text -> the product's own names
-│   │   ├── oracle/index.ts     # Oracle Strategy
-│   │   ├── db2/                # Db2 LUW Strategy (DRDA through db2-node, a native N-API driver)
-│   │   │   ├── index.ts        #   Db2Provider
-│   │   │   ├── driver.ts       #   The one file that imports db2-node
-│   │   │   ├── connection.ts   #   Target, TLS options and the CA temp file
-│   │   │   ├── catalog.ts      #   Every SYSCAT statement the provider sends
-│   │   │   └── objects.ts      #   Catalog rows -> the object surface
-│   │   ├── mssql.ts            # SQL Server Strategy
-│   │   ├── clickhouse/         # ClickHouse Strategy (SQL over HTTP, no driver)
-│   │   │   ├── index.ts        #   ClickHouseProvider
-│   │   │   ├── transport.ts    #   ClickHouseTransport seam + neutral result types
-│   │   │   ├── http-transport.ts # The one HTTP implementation (fetch)
-│   │   │   └── introspect.ts   #   system.* catalogs (databases/tables/columns/data_skipping_indices)
-│   │   ├── druid/              # Apache Druid Strategy (SQL over POST /druid/v2/sql, no driver)
-│   │   │   ├── index.ts        #   DruidProvider
-│   │   │   ├── transport.ts    #   DruidTransport seam + neutral result types + error categories
-│   │   │   ├── http-transport.ts # The one HTTP implementation (fetch)
-│   │   │   └── introspect.ts   #   INFORMATION_SCHEMA datasources + sys.servers/segments/tasks
-│   │   ├── search/             # Elasticsearch + OpenSearch Strategy (SQL over HTTP, no driver)
-│   │   │   ├── index.ts        #   ElasticsearchProvider, OpenSearchProvider (two ids, one module)
-│   │   │   ├── transport.ts    #   SearchTransport seam + neutral result types + error categories
-│   │   │   ├── http-transport.ts # The one HTTP implementation (fetch); the dialect table lives here
-│   │   │   └── introspect.ts   #   _cat/indices + _mapping -> tables and columns
-│   │   ├── cassandra/          # Apache Cassandra Strategy (CQL over the native protocol)
-│   │   │   ├── index.ts        #   CassandraProvider
-│   │   │   ├── transport.ts    #   CassandraTransport seam + neutral result + fault categories
-│   │   │   ├── driver-transport.ts # The one file that imports cassandra-driver
-│   │   │   └── introspect.ts   #   system_schema + system_views -> schema and monitoring
-│   │   ├── trino/              # Trino Strategy (SQL over the client protocol, no driver)
-│   │   │   ├── index.ts        #   TrinoProvider
-│   │   │   ├── transport.ts    #   TrinoTransport seam + error categories + the dialect descriptor
-│   │   │   ├── http-transport.ts # The one HTTP implementation (fetch); the nextUri page loop
-│   │   │   └── introspect.ts   #   information_schema tree + system.runtime/metadata + jmx monitoring
-│   │   └── databend/           # Databend Strategy (SQL over POST /v1/query, no driver)
-│   │       ├── index.ts        #   DatabendProvider
-│   │       ├── transport.ts    #   DatabendTransport seam + neutral outcome types
-│   │       ├── http-transport.ts # The one HTTP implementation (shared node:http(s) transport); the page loop
-│   │       ├── auth-latch.ts   #   A refused sign-in is not sent again by this process for 15 minutes
-│   │       ├── objects.ts      #   system.tables tree + SHOW CREATE source
-│   │       └── introspect.ts   #   system.* monitoring, sessions and the kill (decode.ts, errors.ts, ... session.ts)
-│   ├── document/               # Document Database Providers
-│   │   ├── mongodb/            # MongoDB Strategy (index.ts, values.ts, extended-json.ts, envelope.ts, agent-boundary.ts, agent-read.ts)
-│   │   └── couchbase/          # Couchbase Strategy (SQL++ over REST, no driver)
-│   │       ├── index.ts        #   CouchbaseProvider
-│   │       ├── transport.ts    #   CouchbaseTransport seam + neutral result types
-│   │       ├── http-transport.ts #  Query REST + management REST (the one implementation)
-│   │       ├── keyspace.ts     #   display name <-> backtick-quoted keyspace path
-│   │       └── introspect.ts   #   system:* catalogs + INFER
-│   ├── keyvalue/               # Key-Value Providers
-│   │   ├── redis.ts            # Redis Strategy
-│   │   ├── etcd/               # etcd Strategy (client.ts, grpc-client.ts, lexer.ts, commands.ts, objects.ts, ... index.ts)
-│   │   └── oxia/               # Oxia Strategy (client.ts, grpc-client.ts, routing.ts, walks.ts, ... index.ts)
-│   ├── timeseries/             # Time-Series Providers
-│   │   ├── prometheus/         # Prometheus Strategy (PromQL over the Prometheus HTTP API, no driver)
-│   │       ├── index.ts        #   PrometheusProvider: lifecycle and composition only
-│   │       ├── transport.ts    #   PrometheusTransport seam + neutral result types + error categories
-│   │       ├── request.ts      #   fetch or node:https; byte cap, AbortSignal, no redirects
-│   │       ├── http-transport.ts # The one HTTP implementation; every endpoint's exact parameters
-│   │       ├── promql.ts       #   the one builder for every PromQL fragment written from a name
-│   │       ├── results.ts      #   query data -> rows and fields
-│   │       ├── objects.ts      #   kinds and the object surface: metrics, rules, scrape targets
-│   │       ├── monitoring.ts   #   buildinfo, runtimeinfo, flags, TSDB status -> monitoring
-│   │       ├── errors.ts       #   transport error category -> the repository's error classes
-│   │       └── concurrency.ts  #   the per-connection limit on in-flight queries
-│   │   └── influxdb/           # InfluxDB Strategies: influxdb (InfluxQL over the v1 /query API) and influxdb3 (SQL over /api/v3/query_sql)
-│   │       ├── index.ts        #   the two provider classes and nothing else
-│   │       ├── influxql-provider.ts # InfluxDBProvider: every line, 1.x, 2.x and 3.x, read-only
-│   │       ├── sql-provider.ts #   InfluxDB3Provider: InfluxDB 3 Core and Enterprise, read-only, one session database
-│   │       ├── connection-options.ts # endpoint, the one Authorization header, TLS, the plaintext consent, bounds
-│   │       ├── routes.ts       #   the two closed route tables: every method, path and key that can be sent
-│   │       ├── client.ts       #   the route-table client over the shared node transport
-│   │       ├── versions.ts     #   the reported version and the per-generation table
-│   │       ├── run-database.ts #   the database a run reads, and the _internal rule
-│   │       ├── influxql-quote.ts, influxql-generators.ts # browser-safe InfluxQL quoting and generators
-│   │       ├── sql-policy.ts   #   the influxdb3 read policy under the DataFusion grammar row
-│   │       ├── influxql-results.ts, sql-results.ts # answers -> rows and fields
-│   │       ├── influxql-objects.ts, sql-objects.ts # kinds and the object surface of each type
-│   │       ├── monitoring.ts   #   /ping and /health -> the monitoring overview
-│   │       ├── errors.ts       #   every measured failure -> the repository's error classes
-│   │       └── labels.ts       #   the two label sets
-│   ├── stream/                 # Stream Providers
-│   │   ├── kafka/              # Kafka Strategy (JSON read requests over the Kafka protocol, @platformatic/kafka)
-│   │   │   ├── index.ts        #   KafkaProvider: lifecycle and composition only
-│   │   │   ├── client.ts       #   KafkaReadClient seam (read methods only) + KafkaError categories
-│   │   │   ├── platformatic-client.ts # The only file that imports @platformatic/kafka
-│   │   │   ├── connection-options.ts #  bootstrap address, tls and sasl, validated first
-│   │   │   ├── request.ts      #   the editor JSON -> a read request
-│   │   │   ├── read.ts         #   start offsets and the bounded fetch loop
-│   │   │   ├── decode.ts       #   key, value and header decoding
-│   │   │   ├── results.ts      #   decoded records -> rows and fields
-│   │   │   ├── groups.ts       #   consumer groups and lag
-│   │   │   ├── objects.ts      #   kinds and the object surface: topics, groups, brokers
-│   │   │   ├── monitoring.ts   #   metadata, configs, log dirs -> monitoring
-│   │   │   └── errors.ts       #   KafkaError category -> the repository's error classes
-│   │   └── rabbitmq/           # RabbitMQ Strategy (JSON stream reads over its own AMQP 0-9-1 client; management HTTP API)
-│   │       ├── index.ts        #   RabbitMQProvider: lifecycle, seams and composition
-│   │       ├── management/     #   the closed GET route table, byte caps, depth check, typed decoders
-│   │       ├── amqp/           #   the read client: codec, field tables, frame reader, connection, read loop, dial
-│   │       ├── request.ts, read.ts, results.ts, render.ts # the read request, the read path, rows and rendering
-│   │       └── errors.ts       #   every sentence and the one error boundary
-│   ├── graph/                  # Graph Providers, on the graph layer above
-│   │   └── neo4j/              # Neo4j Strategy (read-only Cypher over Bolt)
-│   │       ├── index.ts        #   Neo4jProvider: declarations, version read and monitoring delegation
-│   │       ├── profile.ts      #   NEO4J_POLICY_PROFILE: every list of the read policy (browser-safe)
-│   │       ├── statement-gate.ts #  EXPLAIN classification before a statement runs
-│   │       ├── catalog.ts      #   home database, kind listings, property and index reads
-│   │       ├── monitoring-reads.ts, monitoring.ts # the monitoring statements and their shaping
-│   │       ├── errors.ts       #   GraphClientError category -> the repository's error classes
-│   │       └── labels.ts       #   labels, and the plan-mode statement language
-│   ├── vector/                 # Vector Providers
-│   │   ├── milvus/             # Milvus Strategy (Milvus REST v2 requests run over its own gRPC client)
-│   │   ├── qdrant/             # Qdrant Strategy (read-only REST over the shared node transport)
-│   │   └── weaviate/           # Weaviate Strategy (read-only REST, GraphQL below 1.39.7, over the shared node transport)
-│   ├── objectstore/            # Object Storage Providers
-│   │   └── s3/                 # S3 Strategy (read-only REST over the shared byte transport, Studio's own SigV4, AWS CLI read commands)
-│   ├── platform/               # Platform Providers
-│   │   └── kubernetes/         # Kubernetes Strategy (kubectl read commands over the API server's REST API, read-only)
-│   └── embedded/               # Embedded (in-process) Providers
-│       └── libredb.ts          # LibreDB Strategy
-└── utils/
-    ├── pool-manager.ts         # Connection pool utilities
-    └── query-limiter.ts        # SELECT auto-LIMIT (analyzeQuery/applyQueryLimit)
-```
-
-## Provider Hierarchy
-
-```
-BaseDatabaseProvider (abstract)
-├── SQLBaseProvider (abstract) ─────────────┐
-│   ├── PostgresProvider                    │
-│   ├── MySQLProvider                       │ SQL Databases
-│   ├── SQLiteProvider                      │ (shared SQL utilities)
-│   ├── LibSQLProvider                      │
-│   ├── DuckDBProvider                      │
-│   ├── OracleProvider                      │
-│   ├── Db2Provider                         │
-│   ├── MSSQLProvider                       │
-│   ├── ClickHouseProvider                  │
-│   ├── DruidProvider                       │
-│   ├── ElasticsearchProvider               │
-│   ├── OpenSearchProvider                  │
-│   ├── TrinoProvider                       │
-│   ├── CassandraProvider                   │
-│   ├── DatabendProvider                    │ (SQL over HTTP)
-│   └── InfluxDB3Provider                   │ (InfluxDB 3 SQL over HTTP, read-only)
-├── MongoDBProvider ────────────────────────┤ Document Database
-├── CouchbaseProvider ──────────────────────┤ Document Database (SQL++ over REST)
-├── RedisProvider ──────────────────────────┤ Key-Value Store
-├── PrometheusProvider ─────────────────────┤ Time series (PromQL over HTTP)
-├── InfluxDBProvider ───────────────────────┤ Time series (InfluxQL over HTTP, read-only)
-├── KafkaProvider ──────────────────────────┤ Stream (JSON read requests over the Kafka protocol)
-├── RabbitMQProvider ───────────────────────┤ Stream (JSON stream read requests over AMQP 0-9-1, read-only)
-├── EtcdProvider ───────────────────────────┤ Key-Value Store (etcdctl commands over gRPC)
-├── OxiaProvider ───────────────────────────┤ Key-Value Store (oxia client read commands over gRPC)
-├── GraphBaseProvider (abstract)
-│   └── Neo4jProvider ──────────────────────┤ Graph (read-only Cypher over Bolt)
-├── MilvusProvider ─────────────────────────┤ Vector (Milvus REST v2 requests over gRPC)
-├── QdrantProvider ─────────────────────────┤ Vector (Qdrant REST requests, read-only)
-├── WeaviateProvider ───────────────────────┤ Vector (Weaviate REST requests, read-only)
-├── S3Provider ─────────────────────────────┤ Object storage (AWS CLI read commands over the S3 REST API, read-only)
-├── KubernetesProvider ─────────────────────┤ Platform (kubectl read commands over HTTP, read-only)
-└── LibreDBProvider ────────────────────────┘ Embedded (key-value)
-```
-
-`SQLBaseProvider` provides SQL-specific helpers (LIMIT injection, identifier escaping). Non-SQL databases like MongoDB, Redis, and LibreDB extend `BaseDatabaseProvider` directly. LibreDB is embedded (opened in-process from a file, like SQLite) but, having no SQL, it is a key-value-style provider rather than a SQL one.
-
-Neo4j extends `GraphBaseProvider`, which extends `BaseDatabaseProvider` and runs the query path every graph engine shares; the engine supplies a profile. See [providers/neo4j.md](./providers/neo4j.md).
-
-Couchbase is the one provider that speaks a SQL dialect (SQL++) without extending `SQLBaseProvider`: SQL++ quotes identifiers with doubled backticks, which `escapeIdentifier()` produces for no existing type, so it owns its quoting and expresses its SQL-ness through `queryLanguage: 'sql'` in the capabilities instead. See [providers/couchbase.md](./providers/couchbase.md).
-
-Cassandra is the counter-example to the whole HTTP/driver framing: it needs a driver (a binary
-protocol over TCP) and still extends `SQLBaseProvider`, because the base class is about statement
-TEXT and CQL agrees with it on identifier quoting and on `LIMIT n`. Its `prepareQuery()` override
-carries three dialect traps rather than one - no `OFFSET` at all, `ALLOW FILTERING` must stay last,
-and a line comment must be closed by a newline (CQL has `//` as well as `--`) - and the seam behind
-it is a driver adapter rather than an HTTP one. See [providers/cassandra.md](./providers/cassandra.md).
-
-Being driver-free and reached over HTTP is not what decides the base class. `ClickHouseProvider`, `DruidProvider` and `TrinoProvider` add no driver either, and all three extend `SQLBaseProvider`: double-quoted identifiers are correct in each dialect, so identifier escaping is inherited rather than rewritten. A placeholder helper is not inherited either — `SQLBaseProvider` no longer has one (#304 removed it). Two of them override only `prepareQuery()`, and for opposite reasons. Druid rejects `OFFSET n LIMIT m` — a statement that already ends in an `OFFSET` is therefore sent unlimited instead of being rewritten into a syntax error. Trino rejects the other order: its grammar is `[ OFFSET count ] [ LIMIT count ]`, so measured on 476 `... LIMIT 3 OFFSET 1` answers `mismatched input 'OFFSET'` while the transposed form returns the rows, and the override transposes what the shared limiter emitted rather than rewriting the statement. See [providers/clickhouse.md](./providers/clickhouse.md), [providers/druid.md](./providers/druid.md) and [providers/trino.md](./providers/trino.md).
-
-`DatabendProvider` is a fourth and overrides no `prepareQuery()` at all: `LIMIT n OFFSET m` is native, so the shared limiter's clauses run as written under the Databend grammar row, and its capabilities declare every name quoted in backticks (`identifierQuoting: "backtick-always"`). See [providers/databend.md](./providers/databend.md).
-
-The search providers are the same pattern with one twist: **two type-ids, one module.** `ElasticsearchProvider` and `OpenSearchProvider` are thin subclasses of an internal base in `providers/sql/search/`, because measured against live servers the two products differ only in wire detail (endpoint path, envelope keys, fault names — one row each in the transport's dialect table) and in exactly one thing above the wire. That one thing is `OFFSET`: `LIMIT 2 OFFSET 1` is HTTP 200 on OpenSearch 3.8.0 and HTTP 400 `parsing_exception` on Elasticsearch 9.1.4, so `prepareQuery()` is overridden to **refuse** the second page on Elasticsearch rather than send a clause the grammar has no rule for, or silently drop it and hand the editor page one to append as if it were page two. The difference is declared as a per-product trait, never asked as `this.dialect === …` — the same rule `CLAUDE.md` states for `=== 'mongodb'`. See [providers/elasticsearch.md](./providers/elasticsearch.md) and [providers/opensearch.md](./providers/opensearch.md).
-
-The `SQLiteProvider` loads its embedded driver at runtime through `sqlite-driver.ts`: `bun:sqlite` under Bun, `node:sqlite` under plain Node (Node >= 24 built-in). Set `LIBREDB_SQLITE_DRIVER=bun|node` to force a driver. `better-sqlite3` is **not** used by the DB provider — it is only the SQLite driver for the storage layer (`src/lib/storage/`).
-
-**Key files:**
-
-| File | Purpose |
-|------|---------|
-| `src/lib/types.ts` | `DatabaseType` union, `DatabaseConnection` interface |
-| `src/lib/db/types.ts` | `DatabaseProvider` interface, `ProviderCapabilities`, `ProviderLabels` |
-| `src/lib/db/base-provider.ts` | Abstract base class with default implementations |
-| `src/lib/db/providers/sql/sql-base.ts` | SQL-specific base (extend this for SQL databases) |
-| `src/lib/db/factory.ts` | Provider creation + caching |
-| `src/lib/db/connection-form.ts` | Labels, ports, form fields and hints per database type, composed from each engine's declaration |
-| `src/lib/db-ui-config.ts` | Icons and colors per database type |
-
-**How it flows:**
-
-```
-Frontend                          Backend
-────────                          ───────
-ConnectionModal                   /api/db/provider-meta
-  → selects DB type                 → getOrCreateProvider(conn)
-  → form fields from                → provider.getCapabilities()
-    connection-form.ts              → provider.getLabels()
-    (the declarations' projection)
-                                    → returns { capabilities, labels }
-useProviderMetadata hook  ←─────
-  → capabilities, labels
-
-Studio.tsx
-  → passes metadata to all components
-  → components use labels for text, capabilities for feature flags
-
-QueryEditor                      /api/db/query
-  → user writes query              → editorTarget(conn, record)
-  → Ctrl+Enter                     → provider.prepareQuery(sql, opts)
-                                   → provider.query(prepared.query)
-                                   → returns rows + pagination
-```
-
-## Supported Databases
-
-Forty-three type-ids are supported by forty-one provider modules: two pairs share one, `elasticsearch` and `opensearch` in `providers/sql/search/`, and `influxdb` and `influxdb3` in `providers/timeseries/influxdb/`.
-The count is derived from the engine catalog, `SHIPPED_DATABASE_TYPES` in
-[`src/lib/db/compatibility.ts`](../src/lib/db/compatibility.ts), projected from the engine declarations, rather than written here twice - and
-the TABLE under it has to be checked by hand, which is the lesson a review left here: the numeral was
-swept to thirty-three while the table stayed thirty rows, missing BigQuery, MQTT and OPC UA, so a
-reader following this page was never told two shipped engines existed. For
-the per-provider reference (driver, pooling, query format,
-monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./providers/README.md)**:
-
-| Provider | type-id | Family | Reference |
-|----------|---------|--------|-----------|
-| PostgreSQL | `postgres` | SQL | [providers/postgres.md](./providers/postgres.md) |
-| MySQL | `mysql` | SQL | [providers/mysql.md](./providers/mysql.md) |
-| Oracle | `oracle` | SQL | [providers/oracle.md](./providers/oracle.md) |
-| Db2 LUW | `db2` | SQL | [providers/db2.md](./providers/db2.md) |
-| Microsoft SQL Server | `mssql` | SQL | [providers/mssql.md](./providers/mssql.md) |
-| SQLite | `sqlite` | SQL (embedded) | [providers/sqlite.md](./providers/sqlite.md) |
-| libSQL | `libsql` | SQL (SQLite over a network) | [providers/libsql.md](./providers/libsql.md) |
-| DuckDB | `duckdb` | SQL (embedded, analytical) | [providers/duckdb.md](./providers/duckdb.md) |
-| Redis | `redis` | Key-Value | [providers/redis.md](./providers/redis.md) |
-| MongoDB | `mongodb` | Document | [providers/mongodb.md](./providers/mongodb.md) |
-| Couchbase | `couchbase` | Document (SQL++) | [providers/couchbase.md](./providers/couchbase.md) |
-| Google Cloud Firestore | `firestore` | Document (the Admin SDK query chain, read-only) | [providers/firestore.md](./providers/firestore.md) |
-| ClickHouse | `clickhouse` | SQL | [providers/clickhouse.md](./providers/clickhouse.md) |
-| Apache Druid | `druid` | SQL (analytics, over HTTP) | [providers/druid.md](./providers/druid.md) |
-| Elasticsearch | `elasticsearch` | Search (SQL) | [providers/elasticsearch.md](./providers/elasticsearch.md) |
-| OpenSearch | `opensearch` | Search (SQL) | [providers/opensearch.md](./providers/opensearch.md) |
-| Trino | `trino` | SQL (federated query engine) | [providers/trino.md](./providers/trino.md) |
-| Snowflake | `snowflake` | SQL (analytics, the SQL API v2 over HTTP) | [providers/snowflake.md](./providers/snowflake.md) |
-| Apache Spark | `spark` | SQL (analytics, Spark Connect over gRPC) | [providers/spark.md](./providers/spark.md) |
-| Apache Cassandra | `cassandra` | SQL-shaped (CQL, wide-column) | [providers/cassandra.md](./providers/cassandra.md) |
-| Databend | `databend` | SQL (analytics, over HTTP) | [providers/databend.md](./providers/databend.md) |
-| Prometheus | `prometheus` | Time series (PromQL over HTTP, read-only) | [providers/prometheus.md](./providers/prometheus.md) |
-| InfluxDB (InfluxQL) | `influxdb` | Time series (InfluxQL over HTTP, read-only) | [providers/influxdb.md](./providers/influxdb.md) |
-| InfluxDB 3 (SQL) | `influxdb3` | Time series (SQL, Apache DataFusion, read-only) | [providers/influxdb3.md](./providers/influxdb3.md) |
-| Apache Kafka | `kafka` | Stream (JSON read requests over the Kafka protocol, read-only) | [packages/provider-kafka/docs/kafka.md](../packages/provider-kafka/docs/kafka.md) |
-| RabbitMQ | `rabbitmq` | Stream (JSON stream read requests over AMQP 0-9-1, read-only) | [providers/rabbitmq.md](./providers/rabbitmq.md) |
-| etcd | `etcd` | Key-Value (etcdctl commands over gRPC) | [providers/etcd.md](./providers/etcd.md) |
-| Neo4j | `neo4j` | Graph (Cypher over Bolt, read-only) | [providers/neo4j.md](./providers/neo4j.md) |
-| Milvus | `milvus` | Vector (Milvus REST v2 requests over gRPC) | [providers/milvus.md](./providers/milvus.md) |
-| Qdrant | `qdrant` | Vector (Qdrant REST requests, read-only) | [providers/qdrant.md](./providers/qdrant.md) |
-| Weaviate | `weaviate` | Vector (Weaviate REST requests, read-only) | [providers/weaviate.md](./providers/weaviate.md) |
-| Oxia | `oxia` | Key-Value (oxia client read commands over gRPC, read-only) | [providers/oxia.md](./providers/oxia.md) |
-| S3-compatible object storage | `s3` | Object storage (AWS CLI read commands over the S3 REST API, read-only) | [providers/s3.md](./providers/s3.md) |
-| Kubernetes | `kubernetes` | Platform (kubectl read commands over the API server's REST API, read-only) | [providers/kubernetes.md](./providers/kubernetes.md) |
-| BigQuery | `bigquery` | SQL (analytics, GoogleSQL over REST) | [providers/bigquery.md](./providers/bigquery.md) |
-| MQTT | `mqtt` | Key-Value (broker topics over MQTT, read-only) | [packages/provider-mqtt/docs/mqtt.md](../packages/provider-mqtt/docs/mqtt.md) |
-| OPC UA | `opcua` | Industrial (an address space over `opc.tcp`, read-only) | [providers/opcua.md](./providers/opcua.md) |
-| MTConnect | `mtconnect` | Industrial (an agent over HTTP, read-only) | [providers/mtconnect.md](./providers/mtconnect.md) |
-| Modbus | `modbus` | Industrial (a device or a gateway over TCP, read-only) | [providers/modbus.md](./providers/modbus.md) |
-| NETCONF | `netconf` | Network (a device's YANG datastores over NETCONF on SSH, read-only) | [providers/netconf.md](./providers/netconf.md) |
-| SNMP | `snmp` | Device (managed objects over UDP, read-only) | [providers/snmp.md](./providers/snmp.md) |
-| Sparkplug B | `sparkplug` | Industrial (one MQTT broker, read-only) | [packages/provider-sparkplug/docs/sparkplug.md](../packages/provider-sparkplug/docs/sparkplug.md) |
-| LibreDB | `libredb` | Embedded (key-value) | [providers/libredb.md](./providers/libredb.md) |
-
-## Write reach
-
-What a Studio user can change on each engine through Studio, and what stops it, is Studio's grant of each engine's `policy.writeReach` claim, in [`src/lib/db/claim-grants.ts`](../src/lib/db/claim-grants.ts).
-It is a fact about Studio's code, not about the engine, the deployment or the role a connection signs in as: a PostgreSQL connection whose role holds only `SELECT` is still `open`, because the boundary there is the database role ([GOVERNANCE.md](./GOVERNANCE.md)).
-
-A write path is a Studio server route that can send the engine a request that changes stored data, schema or server state.
-There are four:
-
-- `editor`: `POST /api/db/query` and `POST /api/db/multi-query`, which every surface that builds a statement and runs it reaches too: inline row edit, Import, Generate Test Data and Create Table.
-- `objectEdit`: `POST /api/db/objects/edit-apply`, through a provider's `buildObjectEdit` and `applyObjectEdit`.
-- `maintenance`: `POST /api/db/maintenance`, admin only, through `supportsMaintenance` and `maintenanceOperations`; an operation that changes server state is a write, a session `kill` and Milvus Load and Release included.
-- `transaction`: `POST /api/db/transaction`, offered wherever a provider has the transaction methods.
-
-Schema Diff migration DDL is shown and copied, never run; plan mode drafts and never runs; and the agent and MCP open every handle read-only under their own boundary, `queryReadOnly`, which this record does not describe.
-The destructive-statement confirmation, in the browser and on the run routes, is not a gate: Proceed, or the confirmation token the server issues, gets past it.
-
-Each engine takes one of three values:
-
-- `none`: on every path the provider has no code that can send a write, whatever the connection's `readOnly` says. The editor path names a structural proof: a closed route or command table, a request encoder with no write function, or a statement policy that refuses every non-read before any request. An engine whose only refusal is its own grammar is not `none`.
-- `guarded`: the provider has at least one write path, and a named gate refuses every one of them before any request while read-only mode holds, set on the connection, on the seed, or by an agent execution profile.
-- `open`: at least one path sends a write that no Studio gate refuses.
-
-A seed and a connection may set `readOnly: true` wherever the value is not `open`, and it is refused on every `open` engine at load and before anything is built or dialled.
-On a `none` engine the flag changes no write, and the connection form shows a fixed Read-only label instead of a checkbox.
-A read-only seed still needs a managed connection and a credential its type does not mark unsafe, on every engine that takes the flag ([SECURITY.md](./SECURITY.md) row 3.8).
-`tests/unit/db/write-reach-docs.test.ts` holds this table equal to the record and to every gate and proof symbol a provider declares.
-
-| Provider | type-id | Write reach | Paths, and the gate or proof |
-|----------|---------|-------------|------------------------------|
-| PostgreSQL | `postgres` | open | editor, with inline edit, Import, test data and Create Table; object edit of functions and procedures; maintenance (vacuum, analyze, reindex, kill); transactions |
-| MySQL | `mysql` | open | editor, with inline edit, Import, test data and Create Table; maintenance (analyze, optimize, check, kill); transactions |
-| Oracle | `oracle` | open | editor, with inline edit, Import, test data and Create Table; maintenance (analyze, optimize, kill); transactions |
-| Db2 LUW | `db2` | open | editor, with inline edit, Import and test data; maintenance (analyze, optimize); transactions |
-| Microsoft SQL Server | `mssql` | open | editor, with inline edit, Import, test data and Create Table; maintenance (analyze, check, optimize, kill); transactions |
-| SQLite | `sqlite` | open | editor, with inline edit, Import, test data and Create Table; maintenance (vacuum, analyze, reindex, check) |
-| libSQL | `libsql` | open | editor, with inline edit, Import, test data and Create Table; maintenance (reindex, check) |
-| DuckDB | `duckdb` | open | editor, with inline edit, Import, test data and Create Table; maintenance (vacuum, analyze, optimize) |
-| Redis | `redis` | open | editor; object edit of functions; maintenance (analyze) |
-| MongoDB | `mongodb` | open | editor write operations, with Import and test data; maintenance (vacuum, analyze, check, kill) |
-| Couchbase | `couchbase` | open | editor, with Import; maintenance (analyze, reindex, kill) |
-| Google Cloud Firestore | `firestore` | none | editor: `buildRequest` builds only the read requests of a closed table; no other path |
-| ClickHouse | `clickhouse` | open | editor; maintenance (optimize, analyze, kill) |
-| Apache Druid | `druid` | open | editor: Studio sends the statement the editor holds; Druid SQL refuses a write, which is the engine's boundary, not Studio's |
-| Elasticsearch | `elasticsearch` | open | editor: Studio sends the statement the editor holds; the SQL grammar has no write, which is the engine's boundary, not Studio's |
-| OpenSearch | `opensearch` | open | editor: as Elasticsearch, and the grammar's `DELETE` is switched on or off by a cluster setting |
-| Trino | `trino` | open | editor, with Import and Create Table; object edit of functions; maintenance (kill) |
-| Snowflake | `snowflake` | open | editor |
-| Apache Spark | `spark` | open | editor |
-| Apache Cassandra | `cassandra` | open | editor, with Import |
-| Databend | `databend` | open | editor; maintenance (kill) |
-| Prometheus | `prometheus` | none | editor: `PATHS` is the closed endpoint table the transport requests, with no admin, remote-write, OTLP or lifecycle endpoint; no other path |
-| InfluxDB (InfluxQL) | `influxdb` | none | editor: `evaluateInfluxql` refuses every statement that is not one read before any request; no other path |
-| InfluxDB 3 (SQL) | `influxdb3` | none | editor: `evaluateInfluxSql` refuses every statement that does not lead with a read keyword before any request; no other path |
-| Apache Kafka | `kafka` | none | editor: `KAFKA_READ_APIS` is the client's API key set, every one a read, with no produce, topic, config, offset-commit or group-membership API, and `parseReadRequest` admits a read request only; no other path |
-| RabbitMQ | `rabbitmq` | none | editor: `isAllowedOutbound` admits no publish and no queue or exchange method on the AMQP connection, and the management routes are reads; no other path |
-| etcd | `etcd` | guarded | editor: `refuseBeforeSend` refuses `put`, `del` and `lease revoke`; object edit and maintenance (compact, defragment, disarm): `refuseReadOnly`; no transaction path |
-| Neo4j | `neo4j` | none | editor: `checkCypherRead` refuses every statement that is not a read before any request; no other path |
-| Milvus | `milvus` | guarded | editor: `MILVUS_ROUTES`, a closed table of read routes; maintenance (Load, Release): `refuseReadOnly`; no object edit or transaction path |
-| Qdrant | `qdrant` | none | editor: `QDRANT_ROUTES`, a closed table of read routes; no other path |
-| Weaviate | `weaviate` | none | editor: `WEAVIATE_ROUTES`, a closed table of read routes; no other path |
-| Oxia | `oxia` | none | editor: `allowlistedServices`, the read methods and the health check the gRPC client takes its methods from; no other path |
-| S3-compatible object storage | `s3` | none | editor: `S3_COMMAND_TABLE`, a closed table of read commands sent as GET and HEAD; no other path |
-| Kubernetes | `kubernetes` | none | editor: `admitRequest` admits GET and the three self reviews only, before any socket; no other path |
-| BigQuery | `bigquery` | open | editor |
-| MQTT | `mqtt` | none | editor: `guardOutboundPacket` admits no PUBLISH, and the encoder has no function that writes one; no other path |
-| OPC UA | `opcua` | none | editor: `readRequest` reads the editor text into a read request, and the client names eight services, none of which writes; no other path |
-| MTConnect | `mtconnect` | none | editor: `MTC_ROUTES`, a closed table of GET routes; no other path |
-| Modbus | `modbus` | none | editor: `assertOutboundAllowed` admits only four read function codes and device identification on every outbound frame; no other path |
-| NETCONF | `netconf` | none | editor: `buildRpc` builds four read bodies and `<close-session>`, and no `<edit-config>`; no other path |
-| SNMP | `snmp` | none | editor: `parseStatement` reads four read commands, and the valve refuses a Set PDU; no other path |
-| Sparkplug B | `sparkplug` | none | editor: `PACKET`, the encoder's packet set, holds no PUBLISH, and its CONNECT takes no will; no other path |
-| LibreDB | `libredb` | open | editor: `put` and `delete`, which no gate refuses on a connection |
-
-## Core Interface
-
-```typescript
-interface DatabaseProvider {
-  readonly type: DatabaseType;
-  readonly config: DatabaseConnection;
-
-  // Connection lifecycle
-  connect(): Promise<void>;
-  disconnect(): Promise<void>;
-  isConnected(): boolean;
-
-  // Query execution
-  query(sql: string, params?: unknown[]): Promise<QueryResult>;
-
-  // The object surface: containers, counts, listings, and one object's or a whole
-  // folder's columns, indexes and foreign keys
-  listContainers(parent?: readonly string[]): Promise<Container[]>;
-  countObjects(container: readonly string[]): Promise<Record<string, KindCount>>;
-  listObjects(container: readonly string[], kind: string): Promise<DatabaseObject[]>;
-  describeObject(path: readonly string[], kind: string): Promise<ObjectDetail>;
-  describeObjects(container: readonly string[], kind: string, limit?: number): Promise<ObjectDetailBatch>;
-
-  // Health & monitoring
-  getHealth(): Promise<HealthInfo>;
-
-  // Maintenance operations
-  runMaintenance(type: MaintenanceOperation, target?: string, container?: string): Promise<MaintenanceResult>;
-
-  // Validation
-  validate(): void;
-}
-```
-
-## Usage
-
-### Basic Usage (Recommended)
-
-```typescript
-import { getOrCreateProvider } from '@/lib/db';
-
-// SQL Database
-const sqlConnection = {
-  id: 'my-postgres',
-  name: 'Production DB',
-  type: 'postgres',
-  host: 'localhost',
-  port: 5432,
-  database: 'mydb',
-  user: 'admin',
-  password: 'secret',
-  createdAt: new Date(),
-};
-
-const sqlProvider = await getOrCreateProvider(sqlConnection);
-const result = await sqlProvider.query('SELECT * FROM users LIMIT 10');
-
-// MongoDB
-const mongoConnection = {
-  id: 'my-mongo',
-  name: 'MongoDB Atlas',
-  type: 'mongodb',
-  connectionString: 'mongodb+srv://user:pass@cluster.mongodb.net/mydb',
-  createdAt: new Date(),
-};
-
-const mongoProvider = await getOrCreateProvider(mongoConnection);
-const docs = await mongoProvider.query(JSON.stringify({
-  collection: 'users',
-  operation: 'find',
-  filter: { age: { $gt: 18 } },
-  options: { limit: 10 }
-}));
-```
-
-### Direct Provider Creation
-
-```typescript
-import { createDatabaseProvider } from '@/lib/db/factory';
-
-const provider = await createDatabaseProvider(connection, {
-  pool: { min: 2, max: 10 },
-  queryTimeout: 30000,
-});
-
-await provider.connect();
-const schemas = await provider.listContainers();
-const tables = await provider.listObjects(['public'], 'table');
-const { details } = await provider.describeObjects(['public'], 'table');
-await provider.disconnect();
-```
-
-`createDatabaseProvider` opens no SSH tunnel.
-To reach a database through one, build, connect, use and disconnect the provider inside the callback of `withOneShotTunnel`, which closes its tunnel when the callback returns, or use `getOrCreateProvider`, which opens one for the provider it caches.
-Both open a tunnel exactly when Studio's decision about the connection's `sshTunnel` says so ([SSH tunnels](./providers/README.md#ssh-tunnels-bastion-host-key-verification)): its `enabled` is `true` and the connection names a `host` and a `port`.
-A tunnel that is on is refused with a `DatabaseConfigError` before anything is dialled when it is malformed, when the engine takes no tunnel (Studio's grant of its tunnel claim, the engine record's `grants.sshTunnel`, its legacy row of the grant register for every engine Studio ships), or when the connection names no `host` and `port` to forward to, such as a connection-string record.
-Without either, `createDatabaseProvider` refuses a connection whose `sshTunnel` is on and was not opened, with a `DatabaseConfigError` that says to build the provider inside `withOneShotTunnel` or get it from `getOrCreateProvider`, and builds nothing, so no provider connects to the record's own `host` and `port` past the tunnel the connection asked for.
-It also refuses a tunnel's far end (`TUNNEL_FAR_END`) handed over on a connection whose tunnel is not on.
-Before this rule, most engines connected to the record's own address with no error; an embedder that built a tunnelled connection's provider directly now gets the refusal instead.
-The provider `createDatabaseProvider` returns is built from a copy of the connection without `sshTunnel`, with the tunnel's route under `TUNNEL_ROUTE`; the tunnel's fields, its secrets included, stay in the record the caller passed, so `provider.config` is not that record whenever it carries an `sshTunnel` object, and `provider.config.sshTunnel` is `undefined`.
-An embedder that read `provider.config.sshTunnel` reads the connection it passed instead.
-A copy loses a field defined on the prototype or as not enumerable, and reads an own getter once, so a connection with an `sshTunnel`, and the tunnel itself, must be plain data, as parsed JSON is.
-A non-object `sshTunnel`, a class instance, a getter or a field that is not enumerable is refused with a `DatabaseConfigError` and nothing is built, by `createDatabaseProvider` and by `getOrCreateProvider`, `acquireExecutionProfileProvider` and `withOneShotTunnel` before they dial the tunnel.
-
-`provider.config` is always a new object, never the connection passed in, so a later change to that connection does not reach a built provider.
-It holds only the fields the engine declares (`providerFields` in `src/lib/db/provider-connection.ts`): its connection fields, its seed-only fields, `connectionString` where the engine accepts one, `ssl` where the engine takes the TLS panel, `host` and `port` where it takes an SSH tunnel, and Studio's own `id`, `name`, `type`, `queryTimeout`, `readOnly`, `managed` and `seedId`.
-So it carries no `agentUser`, `agentPassword`, `createdAt`, `color`, `environment`, `group` or `skipObjectScan`, no field of another engine such as `schema` on a PostgreSQL connection or `database` on Kafka, and no symbol key of the embedder's own.
-A field the engine does not declare is dropped, never refused, except a field the engine refuses by name.
-A connection that sets a field its engine does not take and refuses by name (each engine's declared `connection.refused`, read as `REFUSED_CONNECTION_FIELDS` in `src/lib/db/connection-fields.ts`: `user` on Qdrant, Weaviate, InfluxDB 3, Oxia, Apache Spark and Kubernetes; `database`, `namespaces` and `tlsServerName` on RabbitMQ; `apiKeyId` and `apiKeySecret` on OpenSearch) is refused before the provider is built, by `createDatabaseProvider` and `getOrCreateProvider`, with a `DatabaseConfigError` carrying the field's sentence from that row, so no provider receives a field its engine refuses.
-Such a field counts as set whatever its value but `undefined`, `null` and `""`: a value that is not text answers the field's sentence, and an OpenSearch API key half of only spaces is refused.
-`provider.config` holds none of those fields.
-Every connection must be plain data, with or without a tunnel: a class instance, an inherited field, an accessor or a field that is not enumerable is refused with a `DatabaseConfigError` and nothing is built.
-An MSSQL connection that names only a connection string is refused by name, because SQL Server builds from its host and database fields.
-A connection without a secret its engine declares required (today Snowflake's private key under Key pair and its access token under a programmatic access token) is refused with a `DatabaseConfigError` carrying the dialog's sentence for it, before the provider is built, when that secret is absent, not text or only whitespace; before, the provider was built and `connect()` refused.
-Every error raised while the provider is built answers `outcome` `not-sent`, on the error and in every route body built from it.
-A provider carries no protected `getSafeConfig` or `getConnectionInfo` helper; no exported type declared either.
-
-`createDatabaseProvider`, `getOrCreateProvider`, `acquireExecutionProfileProvider` and `withOneShotTunnel` take the process's egress decision before they look in a cache, dial a tunnel or build a provider.
-The first call reads `DB_HTTP_BLOCK_PRIVATE_HOSTS`, logs which way it decided and whether that is the default in one info line, which a `LOG_LEVEL` of `warn` or `error` hides, and keeps the decision for the life of the process, so set the variable before the first call: a later change takes effect when the process restarts.
-A value other than `true`, `on`, `1`, `false`, `off`, `0` or empty (trimmed, any case) is refused with a `DatabaseConfigError` naming the variable, on that call and every later one, and nothing is built.
-A standalone Studio takes the decision at boot instead, and refuses to start on such a value.
-Every provider but Spark is built with that decision, and Spark passes no guard, so no provider reads the variable itself.
-
-A Db2 provider is built with the CA certificates of the file `NODE_EXTRA_CA_CERTS` names, since its TLS library, unlike Node.js's, does not read that variable.
-The first Db2 build of a process reads the file and keeps its certificates for the life of the process, logging how many in one info line, which a `LOG_LEVEL` of `warn` or `error` hides, so set the variable before the first call: a later change takes effect when the process restarts, as it does for Node.js itself.
-A file that is missing, unreadable, empty, holds a block under the legacy `X509 CERTIFICATE` label, holds no certificate block or leaves one unclosed is refused with a `DatabaseConfigError` naming the variable, on that Db2 build and every later one, and nothing is built; other engines are built as before.
-A standalone Studio reads the file at boot instead, and refuses to start on such a file.
-
-`createDatabaseProvider` decides the file a SQLite, DuckDB or LibreDB connection names before it builds the provider: a relative path is resolved against the working directory of that call, a path with a NUL byte, one of Studio's own storage files, a path the reserved check cannot read and a SQLite connection string that names no file after `file:` are refused with a `DatabaseConfigError` and nothing is built, and the provider opens the absolute path; `provider.config.database` stays as passed.
-A path whose resolution follows more than 40 symbolic links is one the reserved check cannot read, refused with `ELOOP` as its reason.
-An OPC UA connection's `clientCertificatePath` and `clientPrivateKeyPath` are admitted the same way, each refusal starting with the field's name, and the provider reads the absolute paths the factory admitted; the fields stay as passed, and a provider built without the factory refuses a connection that sets either one.
-The first call of a process, whatever engine it builds, takes Studio's storage location from `STORAGE_SQLITE_PATH` and the working directory, logs it once at info and keeps it for the life of the process.
-
-### DuckDB file access and the execution context
-
-Both factories take a third argument, a server-side execution context.
-`createDatabaseProvider` takes only a plain-data context, as an object literal or parsed JSON is: a class instance, a getter, an inherited field or a field that is not enumerable is refused with a `DatabaseConfigError` and nothing is built, because the provider receives a copy of it.
-`getOrCreateProvider` reads only the context's fields, so it does not refuse such an object.
-Several providers read its `readOnly` field, but only DuckDB reads its `allowExternalFileAccess` field.
-Without it, a DuckDB handle opens with `enable_external_access: 'false'`: a statement that reads or writes a file or reaches the network (`read_csv`, `COPY`, `ATTACH` of a file, `INSTALL`) is refused outside the handle's private temp directory and its database's own file names ([section 3.16 of the DuckDB page](providers/duckdb.md)), while the database the connection names stays writable.
-That default is fail-closed on purpose, and it changed what a call without the argument does: before it, every DuckDB handle had that reach.
-An embedder of `@libredb/studio/providers` that needs it back passes `{ allowExternalFileAccess: true }`, and should do so only where whoever writes the statements may read the server's files:
-
-```typescript
-import { createDatabaseProvider, getOrCreateProvider } from '@libredb/studio/providers';
-import type { EditorExecutionContext } from '@libredb/studio/types';
-
-const fullReach: EditorExecutionContext = { allowExternalFileAccess: true };
-const cached = await getOrCreateProvider(duckdbConnection, {}, fullReach);
-const uncached = await createDatabaseProvider(duckdbConnection, {}, fullReach);
-```
-
-`getOrCreateProvider` takes only this posture and refuses a `readOnly` in it, because its cache holds writable providers.
-Studio's own routes derive the posture from the session and the connection; [providers/duckdb.md](./providers/duckdb.md) section 3.16 has the rule.
-
-## Non-SQL Query Formats
-
-The non-SQL providers take a query that is not SQL, in the format each bullet below names. The full format, operation list, and worked 
-examples live in their prime docs:
-
-- **MongoDB** (MQL — `{collection, operation, filter, pipeline, update, documents, options}`):
-  [providers/mongodb.md](./providers/mongodb.md).
-- **Redis** (plain command or `{command, args}`): [providers/redis.md](./providers/redis.md).
-- **Prometheus** (a PromQL expression): [providers/prometheus.md](./providers/prometheus.md).
-- **InfluxDB (InfluxQL)** (one read-only InfluxQL statement): [providers/influxdb.md](./providers/influxdb.md).
-- **Apache Kafka** (a JSON read request): [packages/provider-kafka/docs/kafka.md](../packages/provider-kafka/docs/kafka.md).
-- **RabbitMQ** (a JSON stream read request): [providers/rabbitmq.md](./providers/rabbitmq.md).
-- **etcd** (one etcdctl command): [providers/etcd.md](./providers/etcd.md).
-- **Neo4j** (one read-only Cypher statement): [providers/neo4j.md](./providers/neo4j.md).
-- **Milvus** (one Milvus REST v2 request): [providers/milvus.md](./providers/milvus.md).
-- **Qdrant** (one Qdrant REST request): [providers/qdrant.md](./providers/qdrant.md).
-- **Weaviate** (one Weaviate REST request): [providers/weaviate.md](./providers/weaviate.md).
-- **LibreDB** (one command: `get`, `put`, `delete`, `prefix` or `range`): [providers/libredb.md](./providers/libredb.md).
-- **Oxia** (one oxia client read command): [providers/oxia.md](./providers/oxia.md).
-- **S3-compatible object storage** (one AWS CLI read command, or Studio's own `preview`): [providers/s3.md](./providers/s3.md).
-- **Kubernetes** (one kubectl read command): [providers/kubernetes.md](./providers/kubernetes.md).
-
-Couchbase is deliberately **not** in that list: SQL++ is a SQL dialect, so a Couchbase connection
-takes ordinary SQL in the `sql` field and inherits the SQL editor and the shared limiter.
-Its keyspaces are backtick-quoted three-part paths (`` `bucket`.`scope`.`collection` ``) — see
-[providers/couchbase.md](./providers/couchbase.md).
-InfluxDB 3 (SQL) is not in it either: its statement is SQL in the `sql` field, read under the Apache DataFusion grammar row, see [providers/influxdb3.md](./providers/influxdb3.md).
-
-## Configuration
-
-### Pool Configuration
-
-```typescript
-interface PoolConfig {
-  min: number;          // Minimum connections (default: 2)
-  max: number;          // Maximum connections (default: 10)
-  idleTimeout: number;  // Close idle after ms (default: 30000)
-  acquireTimeout: number; // Wait timeout ms (default: 60000)
-}
-```
-
-### Query Timeout
-
-Default query timeout is 60 seconds (60000ms). Configure per-provider:
-
-```typescript
-const provider = await createDatabaseProvider(connection, {
-  queryTimeout: 30000, // 30 seconds
-});
-```
-
-## Error Handling
-
-Custom error classes provide detailed error information:
-
-```typescript
-import {
-  DatabaseError,
-  ConnectionError,
-  QueryError,
-  TimeoutError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-} from '@/lib/db/errors';
-
-try {
-  await provider.query(sql);
-} catch (error) {
-  if (isConnectionError(error)) {
-    console.log(`Connection failed to ${error.host}:${error.port}`);
-  } else if (isQueryError(error)) {
-    console.log(`Query error: ${error.message}, SQL: ${error.sql}`);
-  } else if (isDatabaseError(error)) {
-    console.log(`Database error: ${error.code}`);
-  }
-}
-```
-
-### Error Hierarchy
-
-```
-DatabaseError (base)
-├── DatabaseConfigError    - Configuration errors
-│   └── UnknownProviderError - The connection's type is absent, not text, or names no provider (code PROVIDER_UNKNOWN)
-├── ConnectionError        - Connection failures
-├── AuthenticationError    - Invalid credentials
-├── PermissionDeniedError  - A privilege the credential lacks
-├── PoolExhaustedError     - No available connections
-├── QueryError             - SQL/MQL syntax/execution errors
-├── TimeoutError           - Query/connection timeouts
-└── QueryCancelledError    - Query cancelled by the user
-```
-
-## Provider-Specific Features
-
-Provider-specific behaviour — pooling model, SSL/encryption, pagination, monitoring sources,
-maintenance operations, and known limitations — is documented per provider under
-[`docs/providers/`](./providers/README.md). Start there for anything specific to PostgreSQL, MySQL,
-Oracle, Db2 LUW, SQL Server, SQLite, libSQL, DuckDB, Redis, MongoDB, Couchbase, Firestore, ClickHouse, Apache Druid,
-Elasticsearch, OpenSearch, Trino, BigQuery, Snowflake, Apache Spark, Apache Cassandra, Prometheus, InfluxDB (InfluxQL), InfluxDB 3 (SQL),
-Apache Kafka, MQTT, RabbitMQ, OPC UA, etcd, Neo4j, Milvus, Qdrant, Weaviate, Oxia, Databend, S3-compatible object storage, Kubernetes, or LibreDB.
-
-Not every provider has every feature, and the docs record the absences rather than glossing over
-them. Druid is the sharpest case: its SQL has no `UPDATE`, no `DELETE` and no `CREATE TABLE`, no
-maintenance operation is reachable from SQL, it has no user-defined indexes and no foreign keys, and
-it keeps no query log — so it declares no `createTable`, `supportsMaintenance` is `false`, and
-`getIndexStats()`, `getSlowQueries()` and `getPerformanceMetrics()` return empty or zeroed values
-that are the truth about the engine rather than a fallback.
-
-The search providers are the same shape and go one step further: `supportsExplain` is `false` too,
-because neither product's SQL endpoint returns a plan this repo can render, so the Explain button and
-tab are hidden rather than degraded. `getSlowQueries()`, `getActiveSessions()`, `getIndexStats()` and
-`getPerformanceMetrics()` are all deliberately empty — the slow log is a file on the node, a request
-is not a session, every mapped field is indexed so no secondary-index object exists to describe, and
-the cache counters live in stats APIs outside the transport seam. `getPerformanceMetrics()` returning
-`{}` rather than zeroes is load-bearing: `DEFAULT_THRESHOLDS` scores `cacheHitRatio` with
-`direction: "below"`, so a "neutral" 0 would paint a critical cache fault on every healthy cluster,
-while an absent ratio reads as healthy.
-
-Trino states its absences from a different direction: it is a query **engine**, so what it cannot
-report is not missing but owned by somebody else. It stores nothing, so `databaseSize` is the string
-`"N/A"` and the storage panel lists the *catalogs* with their connectors instead of bytes. Its
-`information_schema` holds eight views and neither `table_constraints` nor `key_column_usage`
-(measured), so no connector can declare a key through it — `declaresForeignKeys` and
-`supportsInlineRowEdit` are both `false`, and `getIndexStats()` returns `[]` without sending a
-statement at all. `getPerformanceMetrics()` reports `queriesPerSecond` and omits every other field
-for the same reason the search providers omit theirs: there are no transactions, no buffer pool, no
-locks and no checkpoints to measure. The one operation it can genuinely perform is `kill`, verified
-end to end. See [providers/trino.md](./providers/trino.md).
-
-## Security Considerations
-
-- Parameterized queries prevent SQL injection
-- MongoDB queries are JSON-parsed, preventing injection
-- Connection credentials are never logged
-- Pool connections are properly cleaned up
-- SSL is auto-enabled for known cloud providers
-
-## Performance Notes
-
-- Connection pooling provides 5-10x speedup for repeated queries
-- A cached provider idle for 30 minutes is closed, checked every 5 minutes, except one whose `hasRunsInFlight()` answers true, which the next sweep checks again.
-- Query timeouts prevent runaway queries
-- Schema queries are optimized with LIMIT clauses
-- MongoDB uses estimated document counts for performance
+# Database providers
+
+<!-- Generated by `bun run providers:docs` from the manifests of the bundled provider packages: edit a manifest, never this text. -->
+
+Every engine of the provider packages Studio bundles, as each package's `libredb-provider.json` declares it.
+The packages are the ones `distribution/bundled-providers.json` lists.
+This list holds 44 engines from 42 packages.
+A member a manifest leaves out is shown at the value Studio reads its absence as.
+Write reach, the two MCP rows and the agent credential form are the manifest's claims: Studio grants each only as far as the engine's grant allows.
+Write reach `none` means no code of the provider can send a write, `guarded` that every write path is refused while a connection's read-only mode holds, and `open` that at least one path sends a write no Studio gate refuses.
+
+## Apache Cassandra
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `cassandra` |
+| Package | [`@libredb/provider-cassandra`](../packages/provider-cassandra) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `localDataCenter` |
+| Default host | none |
+| Default port | 9042 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | not offered: Apache Cassandra does not run through an SSH tunnel: the tunnel forwards one address, and the driver reaches every other node of the ring at the address that node advertises. Connect to the cluster directly, or turn the tunnel off. |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Apache Cassandra | 5.0.9 | 5.0.9 |
+| ScyllaDB | 2026.2.4, 2025.1.14 | 2026.2.4, 2025.1.14 |
+
+Notes on Apache Cassandra:
+
+- Reached over the native protocol (port 9042) through cassandra-driver 4.10.0.
+
+Notes on ScyllaDB:
+
+- Probed as ScyllaDB 2026.2.4 and 2025.1.14 on a single-node container: both lines behaved identically on every surface, including the verbatim refusal the 2026-08-24 fix keys on, and only 2026.2.4 was re-probed after that fix.
+- The version shown is Apache Cassandra 3.0.8, the compatibility number system.local publishes, not ScyllaDB's own, which lives in system.versions where the provider does not look; uptime is real, since gossip_generation answers.
+- Every surface answers, five of them empty: the connection count, the cache hit ratio and the active-session list read Cassandra's system_views tables, which ScyllaDB lacks, and degrade as a denied grant does; row counts and sizes read N/A, as on Cassandra.
+- Connections reads 0 rather than N/A on the monitoring dashboard, the one number the server did not measure: the overview has no field for not published, so a build with no system_views keyspace reports the same 0 a role denied the read does.
+- Before 2026-08-24 the overview, health, performance, active-session and monitoring reads threw, and Test Connection with them, so a ScyllaDB connection could not be created in the dialog and had to arrive as a seeded or admin-managed one.
+- The SQL editor and the object browser work in full: statements run, all 18 CQL types read back byte-identically to Apache Cassandra 5.0.9, and errors class as on Cassandra by the driver's error code, though the wording differs (unconfigured table).
+- The object browser lists one extra object per secondary index: ScyllaDB backs an index with a materialized view, so customers_country_idx_index appears in system_schema.views and the tree, while the Tables count reads system_schema.tables (4 objects against 3).
+- Creating a keyspace needs NetworkTopologyStrategy on the 2026.2 line: SimpleStrategy is refused with "SimpleStrategy doesn't support tablet replication", so the setup recipe in the Cassandra provider doc does not run unchanged.
+
+## Apache Druid
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `druid` |
+| Package | [`@libredb/provider-druid`](../packages/provider-druid) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password` |
+| Default host | none |
+| Default port | 8888 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Apache Druid | 37.0.0 | 37.0.0 |
+
+Notes on Apache Druid:
+
+- Reached over the SQL endpoint /druid/v2/sql of the Router or the Broker; Avatica JDBC is not used.
+
+## Apache Kafka
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `kafka` |
+| Package | [`@libredb/provider-kafka`](../packages/provider-kafka) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `saslMechanism`, `user`, `password` |
+| Default host | none |
+| Default port | 9092 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | not offered: Kafka does not run through an SSH tunnel: the tunnel forwards one address, and a Kafka client reads from every broker the cluster advertises, at the address the broker advertises. Connect to the brokers directly. |
+| Write reach | `none` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Apache Kafka | 4.3.1 | 4.3.1 (`apache/kafka`) |
+| Redpanda | 26.2.2 | 26.2.2 (`redpandadata/redpanda`) |
+
+Notes on Redpanda:
+
+- Max connections reads 0, no limit published: Redpanda's DescribeConfigs answer for a broker holds no max.connections, and it keeps its connection limits in its cluster configuration, which the Kafka protocol does not read.
+- A broker's Source tab lists nine configs where Apache Kafka 4.3.1 lists 340: Redpanda answers DescribeConfigs for a broker with those nine entries only.
+- The Storage tab shows no usage percentage: Redpanda's DescribeLogDirs answer carries no total or usable bytes for its data directory, so only the size is shown.
+- Every consumer group reads as classic, which on Redpanda is always right: it answers ListGroups up to v4, which carries no group type, and it has no KIP-848 consumer group protocol at all.
+
+## Apache Spark
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `spark` |
+| Package | [`@libredb/provider-spark`](../packages/provider-spark) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `password`, `database`, `schema` |
+| Default host | none |
+| Default port | 15002 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Apache Spark | 4.1.3 to 4.2.0 | 4.1.3 (`apache/spark`), 4.2.0 (`apache/spark`) |
+
+Notes on Apache Spark:
+
+- Reached over Spark Connect, gRPC with Arrow results; the Thrift JDBC server is not used.
+
+## BigQuery
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `bigquery` |
+| Package | [`@libredb/provider-bigquery`](../packages/provider-bigquery) |
+| Location | `external` |
+| Connection fields | `database`, `schema`, `password`, `location` |
+| Default host | none |
+| Default port | none |
+| TLS modes | none |
+| SSH tunnel | not offered: BigQuery does not run through an SSH tunnel: every request goes over HTTPS to Google's API hosts, and a tunnel forwards one address of the several the provider reaches. Turn the tunnel off. |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | No |
+| Agent credential form | `service-account-key` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| BigQuery | hosted service, measured 2026-10-13 | v2 |
+
+Notes on BigQuery:
+
+- Reached over the BigQuery REST API v2 at bigquery.googleapis.com; the captures were recorded in the EU multi-region and europe-west3.
+
+## ClickHouse
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `clickhouse` |
+| Package | [`@libredb/provider-clickhouse`](../packages/provider-clickhouse) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString` |
+| Default host | none |
+| Default port | 8123 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| ClickHouse | 26.7.1.1315 | 26.7.1.1315 |
+
+Notes on ClickHouse:
+
+- Reached over the HTTP interface (port 8123, 8443 for HTTPS); the native protocol is not used.
+
+## Couchbase
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `couchbase` |
+| Package | [`@libredb/provider-couchbase`](../packages/provider-couchbase) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString` |
+| Default host | none |
+| Default port | 8091 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | not offered: Couchbase does not run through an SSH tunnel: the tunnel forwards one port, and queries go to the query service, on another port, at the address the cluster's node map advertises. Turn the tunnel off. |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Couchbase | 8.0.2 | 8.0.2 |
+
+Notes on Couchbase:
+
+- Reached over the cluster management REST API (port 8091, 18091 for TLS) and the query service it advertises; the binary key-value protocol is not used.
+
+## Databend
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `databend` |
+| Package | [`@libredb/provider-databend`](../packages/provider-databend) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `warehouse`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 8000 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Databend | 1.2.951-nightly | 1.2.951-nightly |
+
+Notes on Databend:
+
+- Reached over the HTTP query API, /v1/query on port 8000 self-hosted and 443 on Databend Cloud; the MySQL-wire and Flight SQL handlers are not used.
+
+## Db2 LUW
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `db2` |
+| Package | [`@libredb/provider-db2`](../packages/provider-db2) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 50000 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Db2 LUW | 12.1.0.0 | 12.1.0.0 |
+
+Notes on Db2 LUW:
+
+- Db2 LUW 12.1, the icr.io/db2_community/db2 image Studio's database-compose.yml names, measured at 12.1.0.0 through db2-node 1.0.25.
+
+## DuckDB
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `duckdb` |
+| Package | [`@libredb/provider-duckdb`](../packages/provider-duckdb) |
+| Location | `external` |
+| Connection fields | `database` |
+| Default host | none |
+| Default port | none |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | not offered: DuckDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again. |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| DuckDB | 1.5.5 | 1.5.5 |
+
+## Elasticsearch
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `elasticsearch` |
+| Package | [`@libredb/provider-elasticsearch`](../packages/provider-elasticsearch) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `apiKeyId`, `apiKeySecret` |
+| Default host | none |
+| Default port | 9200 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Elasticsearch | 9.1.4 | 9.1.4 |
+
+Notes on Elasticsearch:
+
+- Reached over the SQL endpoint (POST /_sql) alone; the JSON query DSL, aggregation bodies and ES|QL are not used.
+
+## etcd
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `etcd` |
+| Package | [`@libredb/provider-etcd`](../packages/provider-etcd) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password` |
+| Default host | none |
+| Default port | 2379 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `guarded` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| etcd | 3.7.2 | 3.7.2 (`gcr.io/etcd-development/etcd`) |
+
+## Firebird
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `firebird` |
+| Package | [`@libredb/provider-firebird`](../packages/provider-firebird) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `database`, `user`, `password`, `role`, `charset` |
+| Default host | none |
+| Default port | 3050 |
+| TLS modes | none |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Firebird | 5.0.4 | 5.0.4 |
+
+Notes on Firebird:
+
+- Firebird 5.0.4, the firebirdsql/firebird image, through node-firebird 2.21.0 over the wire protocol.
+
+## Firestore
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `firestore` |
+| Package | [`@libredb/provider-firestore`](../packages/provider-firestore) |
+| Location | `external` |
+| Connection fields | `database`, `schema`, `password` |
+| Default host | none |
+| Default port | none |
+| TLS modes | none |
+| SSH tunnel | not offered: Firestore does not run through an SSH tunnel: every request goes over TLS to Google's API hosts, and a tunnel forwards one address of the several the provider reaches. Turn the tunnel off. |
+| Write reach | `none` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Firestore | 1.22.0 | 1.22.0 |
+
+Notes on Firestore:
+
+- 1.22.0 is the cloud-firestore-emulator the package's captures were recorded from; Google's hosted Firestore, which has no version of its own, answers the same Native mode REST API.
+- A database in Datastore mode is refused on connect.
+
+## InfluxDB (InfluxQL)
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `influxdb` |
+| Package | [`@libredb/provider-influxdb`](../packages/provider-influxdb) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 8086 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| InfluxDB (InfluxQL) | 1.13.1, 2.9.1 | 1.13.1 (`influxdb`), 2.9.1 (`influxdb`) |
+
+## InfluxDB 3 (SQL)
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `influxdb3` |
+| Package | [`@libredb/provider-influxdb`](../packages/provider-influxdb) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `password`, `database`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 8181 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `token` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| InfluxDB 3 (SQL) | 3.12.0 | 3.12.0 (`influxdb`) |
+
+## Kubernetes
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `kubernetes` |
+| Package | [`@libredb/provider-kubernetes`](../packages/provider-kubernetes) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `password`, `database`, `namespaces`, `apiPath`, `tlsServerName` |
+| Default host | none |
+| Default port | 6443 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `token` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Kubernetes | v1.29.15, v1.30.14, v1.35.5 | v1.29.15, v1.30.14, v1.35.5 |
+
+## LibreDB
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `libredb` |
+| Package | [`@libredb/provider-libredb`](../packages/provider-libredb) |
+| Location | `embedded` |
+| Connection fields | `database` |
+| Default host | none |
+| Default port | none |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | not offered: LibreDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again. |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `none` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| LibreDB | 0.2.2 | 0.2.2 |
+
+## libSQL
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `libsql` |
+| Package | [`@libredb/provider-libsql`](../packages/provider-libsql) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `connectionString` |
+| Default host | none |
+| Default port | 8080 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `token` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| libSQL | 0.24.33 | 0.24.33 (`ghcr.io/tursodatabase/libsql-server`) |
+
+Notes on libSQL:
+
+- Turso Cloud serves the same Hrana protocol and is reached with a libsql:// URL and the database's token.
+
+## Milvus
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `milvus` |
+| Package | [`@libredb/provider-milvus`](../packages/provider-milvus) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database` |
+| Default host | none |
+| Default port | 19530 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `guarded` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Milvus | 3.0.2 | 3.0.2 (`milvusdb/milvus`) |
+
+Notes on Milvus:
+
+- A query that names orderByFields is refused by name on a server before Milvus 3.0, before anything is sent.
+
+## Modbus
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `modbus` |
+| Package | [`@libredb/provider-modbus`](../packages/provider-modbus) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `registerMap` |
+| Default host | none |
+| Default port | 502 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Modbus | 2.3.0 | 2.3.0 (`oitc/modbus-server`) |
+
+Notes on Modbus:
+
+- The pinned fixture serves several clients at once; the single-client lockout the agent's pacing answers was measured on a libmodbus device built for the agent boundary capture.
+
+## MongoDB
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `mongodb` |
+| Package | [`@libredb/provider-mongodb`](../packages/provider-mongodb) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString`, `authSource` |
+| Default host | none |
+| Default port | 27017 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| MongoDB | 9.0.4, 8.3.11, 7.0.43 | 9.0.4, 8.3.11, 7.0.43 |
+| FerretDB | 2.7.0 | 2.7.0 |
+
+Notes on FerretDB:
+
+- Probed as FerretDB 2.7.0, which advertises the MongoDB 7.0.77 wire.
+- Sign in with the credentials of FerretDB's PostgreSQL backend; authMechanism=PLAIN is rejected.
+- The version shown is the MongoDB wire version FerretDB advertises, not its own build number.
+- FerretDB needs its own PostgreSQL backend, so it is a two-container deployment rather than one image.
+
+## MQTT
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `mqtt` |
+| Package | [`@libredb/provider-mqtt`](../packages/provider-mqtt) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 1883 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Eclipse Mosquitto | 2.1.2 | 2.1.2 (`eclipse-mosquitto`) |
+| EMQX | 5.8.9 | 5.8.9 (`emqx/emqx`) |
+
+Notes on EMQX:
+
+- The default filter # reads nothing on a stock EMQX: its acl.conf denies a subscription to #, +/# and $SYS/# from every address, so the broker answers SUBACK 135 and the Keys panel says the subscription was refused; a branch such as sensors/# is granted and reads.
+
+## MTConnect
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `mtconnect` |
+| Package | [`@libredb/provider-mtconnect`](../packages/provider-mtconnect) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `apiPath` |
+| Default host | none |
+| Default port | 5000 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| MTConnect | 2.8.0.4 | 2.8.0.4 (`mtconnect/agent`) |
+
+Notes on MTConnect:
+
+- The tests also replay captures of the MTConnect Institute's public demo agent at 2.8.0.3.
+
+## MySQL
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `mysql` |
+| Package | [`@libredb/provider-mysql`](../packages/provider-mysql) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString` |
+| Default host | none |
+| Default port | 3306 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| MySQL | 26.7.0 | 26.7.0 |
+| MariaDB | 12.3.2-MariaDB-ubu2404 | 12.3.2-MariaDB-ubu2404 |
+| Percona Server for MySQL | 8.4.11-11 | 8.4.11-11 |
+| TiDB | 8.5.1 | 8.5.1 |
+| StarRocks | 3.3.22-753696f | 3.3.22-753696f |
+| Apache Doris | 4.1.3-rc02-7126cf65d96 | 4.1.3-rc02-7126cf65d96 |
+| Vitess | 24.0.2 | 24.0.2 |
+| OceanBase | 4.4.2.1 | 4.4.2.1 |
+| SingleStore | 9.1.1 | 9.1.1 |
+
+Notes on MySQL:
+
+- MySQL, the mysql:latest image Studio's database-compose.yml names, measured at 26.7.0.
+
+Notes on MariaDB:
+
+- The version shown is MariaDB's full build string, including its OS suffix, not a MySQL-style number.
+- performance_schema ships OFF (@@performance_schema = 0), so the cache-hit, queries-per-second and buffer-pool figures are absent and the slow-query list is empty until the server is started with performance_schema=ON.
+- Everything the schema tree, sizes, sessions and EXPLAIN need comes from information_schema and is unaffected by performance_schema being off.
+- Verified on MariaDB 12.3 only; the 10.x information_schema surface was not probed.
+
+Notes on Percona Server for MySQL:
+
+- Behaves as MySQL throughout: all fifteen surfaces answer, row counts and sizes are correct (2000 rows read as 2000, 114688 bytes as 114688), indexes and a foreign key are read back, and Analyze, Optimize and Check all succeed.
+- version() answers a bare 8.4.11-11 and the product name lives only in @@version_comment (Percona Server (GPL), Release 11), so the overview reads that comment and names the server Percona Server 8.4.11-11.
+
+Notes on TiDB:
+
+- Probed as TiDB v8.5.1, whose version() reports 8.0.11-TiDB-v8.5.1, on a standalone --store=unistore server only; a PD + TiKV deployment was not probed.
+- A freshly loaded table reads 0 rows and 0 B until TiDB's own background statistics collection catches up; the numbers correct themselves with no ANALYZE.
+- Max connections reads 0, because TiDB's max_connections defaults to 0 meaning unlimited, and the connection count beside it reads not published: TiDB answers SHOW STATUS with 13 rows and none of them is Threads_connected (wire, 2026-09-06).
+- The slow-query panel is always empty: TiDB keeps its slow log in information_schema.SLOW_QUERY, not in the performance_schema view the provider reads.
+- Storage stats list a phantom InnoDB entry at ibdata1:12M:autoextend, which is a MySQL default echoed back by a server that has no InnoDB.
+- TiDB rejects EXPLAIN FORMAT='json' outright, so the Explain panel shows that refusal; a plain EXPLAIN in the editor answers TiDB's own operator tree, with estRows as the row estimate.
+- Of the maintenance actions only Analyze is offered: TiDB answers OPTIMIZE TABLE with 8200 OPTIMIZE TABLE is not supported and does not parse CHECK TABLE, and the provider asks at connect which of the three it has (measured on v8.5.8, 2026-10-04).
+
+Notes on StarRocks:
+
+- Probed as StarRocks 3.3.22-753696f. The version shown is MySQL 5.1: version() returns a fictitious compatibility number, and the real build is only in current_version(), which the provider does not call.
+- The overview publishes no uptime and no connection count: StarRocks answers a bare SHOW STATUS and SHOW VARIABLES LIKE 'max_connections' with zero rows, so both read N/A, not published (browser, 2026-09-06).
+- The health request and the active-session panel are unavailable: StarRocks has no information_schema.PROCESSLIST. Every other panel is read on its own, so overview, performance, slow queries, tables, indexes and storage still answer.
+- A fresh table's row count reads 0 until StarRocks' background statistics collector catches up (a 5-row table read 0 for 45s on 4.1.4 and about 4.5 minutes on 3.3.22, 2026-09-16); sizes follow the same delay, the NULL INDEX_LENGTH StarRocks answers read as 0.
+- No index information at all: StarRocks exposes no secondary-index catalog, so the object browser and the index panel show none.
+- A parameter cannot sit in the LIMIT position under the binary prepared protocol (using parameter(?) as limit or offset not supported, 2026-09-22), as on Doris, of which StarRocks is a fork; the object browser's bulk read writes its bound into the statement.
+- StarRocks does not parse EXPLAIN FORMAT='json', so the Explain panel shows that refusal; a plain EXPLAIN in the editor answers StarRocks's own text plan.
+- Inline row edit saves: StarRocks refuses to prepare an UPDATE, INSERT or DELETE with errno 1295 before anything runs, so such a statement is sent once more as text with its values written in (measured on 4.1.6 and 3.3.22, 2026-10-09).
+
+Notes on Apache Doris:
+
+- Probed as Apache Doris 4.1.3-rc02-7126cf65d96, whose version() reports 5.7.99.
+- The overview publishes no uptime and no connection count: Doris answers a bare SHOW STATUS and SHOW VARIABLES LIKE 'max_connections' with zero rows, so both read N/A, not published (browser, 2026-09-06).
+- No index information at all: information_schema.statistics is empty on Doris, so the index panel and the object browser report none however many keys a table declares.
+- A declared foreign key is invisible and unenforced: Doris lists it in SHOW CONSTRAINTS but leaves information_schema.KEY_COLUMN_USAGE empty, so the ER diagram draws no relationship, and an orphan row inserts, the constraint being a planner hint there.
+- Optimize and Check are unavailable: neither statement exists in the Doris grammar. Analyze works.
+- A parameter cannot sit in the LIMIT position under the binary prepared protocol: LIMIT ? fails with 'mismatched input LIMIT expecting {<EOF>, ;}' where a literal LIMIT runs (mysql2, 2026-09-22), so the object browser's bulk read writes its bound into the statement.
+- Row counts and sizes are correct but late: a table read 0 rows and 0 B right after a 2000-row insert and the true 2000 rows and 10187 bytes about a minute later, an ANALYZE in between changing nothing.
+- A UNIQUE KEY table declares no primary key: information_schema reports COLUMN_KEY as UNI rather than PRI, so the object browser marks no column primary.
+
+Notes on Vitess:
+
+- Probed as Vitess 24.0.2 (8.0.43-Vitess) on an unsharded single-shard keyspace only (show vitess_shards returns probe/0); nothing is measured about a sharded keyspace.
+- Cancelling a running query does nothing: vtgate refuses KILL QUERY with VT07001 and the statement runs to completion, so a 5 second SLEEP still took its full 5003 ms after the cancel.
+- Table and index statistics name the physical shard database (vt_probe_0), not the keyspace the connection points at.
+- Per-index sizes always read 0 bytes: the size query matches information_schema.INNODB_TABLES.NAME against '<database>/%', and Vitess names the InnoDB table after the shard database, so on a keyspace called probe nothing matches.
+- Setting a session variable can fail where reading it works: SET @@cte_max_recursion_depth is rejected with VT05006 unknown system variable, while SELECT @@cte_max_recursion_depth answers 1000.
+- Check Table is not offered: vtgate does not parse CHECK TABLE, and the provider asks at connect which of the three maintenance verbs the server has, so Analyze and Optimize are drawn (measured on 24.0.4, 2026-10-04).
+- No permission-error class could be measured: vttestserver accepts any username with any password and grants it full rights, and CREATE USER is a vtgate parse error, so no restricted role could be created to test with.
+
+Notes on OceanBase:
+
+- Probed as OceanBase CE 4.4.2.1 (version() 5.7.25-OceanBase_CE-v4.4.2.1) on the oceanbase/oceanbase-ce:4.4.2-lts image with MODE=mini only. Fourteen of the fifteen surfaces return without throwing, and twelve of them do their job.
+- Health fails: the tenant has no performance_schema database (ERROR 1049 Unknown database 'performance_schema'). So the header badge reads Slow rather than Online, which is not latency: the badge says whether the health request succeeded.
+- Every size reads 0 B (table, index, database, storage): OceanBase reports DATA_LENGTH and INDEX_LENGTH 0, so performance metrics and storage stats are answered but useless, and the overview, table and index statistics carry zero sizes beside real rows.
+- Storage stats list a phantom InnoDB row at ibdata1:12M:autoextend whose size reads N/A: OceanBase fakes innodb_data_file_path for compatibility and there is no such file. The slow-query panel reads 0 rows, an honest empty.
+- Row counts are correct once ANALYZE TABLE has run (2000 reported for 2000 real), and it must be the MySQL-mode statement: the Oracle-mode ANALYZE TABLE t COMPUTE STATISTICS is rejected with ERROR 1235.
+- The object browser is clean, 2 objects for 2 user tables: it scopes to TABLE_SCHEMA and TABLE_TYPE = 'BASE TABLE', and OceanBase's own 860 + 70 + 18 catalog objects are all SYSTEM TABLE or SYSTEM VIEW.
+- A foreign key is read back and enforced (an orphan insert is refused with ERROR 1452), but no backing index is created for one, so index counts differ from MySQL's. Cancel stops a running query, and Explain describes without executing.
+- Sign in to the business tenant, not sys: MODE=mini creates a user tenant named test, so the login is root@test, and sys exposes nine databases, Oracle-mode ones included (LBACSYS, ORAAUDITOR, SYS, ocs, sys_external_tbs), the user tenant lacks.
+
+Notes on SingleStore:
+
+- Probed as SingleStoreDB 9.1.1 on the ghcr.io/singlestore-labs/singlestoredb-dev:0.2.82 image, which needs no licence key: it self-licenses as the Developer Image edition with only ROOT_PASSWORD set.
+- The version shown is MySQL 5.7.32, the wire version SingleStore advertises, rather than SingleStoreDB 9.1.1.
+- Test Connection, health, the overview and the monitoring dashboard answer since every parameterless statement moved to MySQL's text protocol (2026-08-24); before that SingleStore refused each as not supported in the prepared statement protocol.
+- EXPLAIN FORMAT=JSON is a parse error here, so the Explain panel shows that refusal; a plain EXPLAIN in the editor answers SingleStore's own text plan.
+- Row counts and sizes are missing, not wrong: information_schema.TABLES stays zeroed (a 2000-row, 77046-byte table reads 0 and 0 B), the real numbers living in SHOW TABLE STATUS, OPTIMIZER_STATISTICS.ROW_COUNT and the plan's est_table_rows; ANALYZE changes nothing.
+- The index panel lists 4 rows for 2 tables against MySQL's 2: SingleStore creates a shard key on every table and reports it as an index named __SHARDKEY with indexType SHARD, beside PRIMARY.
+- Foreign keys do not exist: ADD FOREIGN KEY fails with ERROR 2752, and with SET GLOBAL ignore_foreign_keys = ON an inline foreign key in a CREATE TABLE is silently stripped, so a user could believe they have a key they do not.
+- Of the maintenance actions Analyze works; Optimize and Check fail with the prepared-statement error. Permission errors are MySQL's, with the server's own text intact, and a SELECT-only role's table list shows only the granted table.
+
+## Neo4j
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `neo4j` |
+| Package | [`@libredb/provider-neo4j`](../packages/provider-neo4j) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database` |
+| Default host | none |
+| Default port | 7687 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Neo4j | 5.26.31 | 5.26.31 (`neo4j`) |
+
+## NETCONF
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `netconf` |
+| Package | [`@libredb/provider-netconf`](../packages/provider-netconf) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `privateKey`, `privateKeyPassphrase`, `hostKeyFingerprint` |
+| Default host | none |
+| Default port | 830 |
+| TLS modes | none |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| NETCONF | 1.0, 1.1 | 1.1 |
+
+Notes on NETCONF:
+
+- Tested against Netopeer2 2.8.7 with libnetconf2 4.4.10, libyang 5.8.6 and sysrepo 5.1.0, an image the fixture builds from those four source tarballs, each verified by its SHA-256.
+
+## OPC UA
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `opcua` |
+| Package | [`@libredb/provider-opcua`](../packages/provider-opcua) |
+| Location | `external` |
+| Connection fields | `host`, `user`, `password`, `securityMode`, `serverCertificateThumbprint`, `securityPolicyUri`, `clientCertificatePath`, `clientPrivateKeyPath` |
+| Default host | none |
+| Default port | 4840 |
+| TLS modes | none |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| OPC UA | 2.15.10 | 2.15.10 (`mcr.microsoft.com/iotedge/opc-plc`) |
+
+## OpenSearch
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `opensearch` |
+| Package | [`@libredb/provider-elasticsearch`](../packages/provider-elasticsearch) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password` |
+| Default host | none |
+| Default port | 9200 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| OpenSearch | 3.8.0 | 3.8.0 |
+
+Notes on OpenSearch:
+
+- Reached over the SQL plugin's endpoint (POST /_plugins/_sql) alone; the JSON query DSL, aggregation bodies and PPL are not used.
+
+## Oracle
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `oracle` |
+| Package | [`@libredb/provider-oracle`](../packages/provider-oracle) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString`, `serviceName` |
+| Default host | none |
+| Default port | 1521 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Oracle | 23.26.3.0.0 | 23.26.3.0.0 |
+
+Notes on Oracle:
+
+- Oracle AI Database 26ai Free (the gvenzl/oracle-free image), measured at 23.26.3.0.0 through node-oracledb 26.0.0 in Thin mode.
+
+## Oxia
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `oxia` |
+| Package | [`@libredb/provider-oxia`](../packages/provider-oxia) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `password`, `database`, `dataServers`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 6648 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Oxia | 0.16.10, 0.17.1 | 0.16.10 (`oxia/oxia`), 0.17.1 (`oxia/oxia`) |
+
+## PostgreSQL
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `postgres` |
+| Package | [`@libredb/provider-postgres`](../packages/provider-postgres) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString` |
+| Default host | none |
+| Default port | 5432 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| PostgreSQL | 18.4 | 18.4 |
+| Citus | 14.1-1 | 14.1-1 |
+| CockroachDB | 26.2.6 | 26.2.6 |
+| Materialize | 26.40.0 | 26.40.0 |
+| RisingWave | 3.0.4 | 3.0.4 |
+| OrioleDB | beta16 | beta16 |
+| TimescaleDB | 2.29.2 | 2.29.2 |
+| YugabyteDB | 2.25.2.0-b0 | 2.25.2.0-b0 |
+| Apache Cloudberry (incubating) | 2.1.0-incubating | 2.1.0-incubating |
+| AlloyDB Omni | 17.9.0 | 17.9.0 |
+| ParadeDB | 0.25.4 | 0.25.4 |
+| Percona Distribution for PostgreSQL | 18.6.1 | 18.6.1 |
+
+Notes on PostgreSQL:
+
+- PostgreSQL, the postgres:18 image Studio's database-compose.yml names, measured at 18.4 (Debian 18.4-1.pgdg13+1).
+
+Notes on Citus:
+
+- Probed as citus 14.1-1 on PostgreSQL 18.4.
+- Row counts and sizes for a distributed table are wrong rather than missing: PostgreSQL statistics describe only the empty coordinator parent, not the shards.
+- The citus_tables and citus_schemas views appear in the object browser alongside your own tables.
+
+Notes on CockroachDB:
+
+- Probed as CockroachDB CCL v26.2.6. The object browser lists real tables (empty before #38680): without the pg_total_relation_size() builtin the size falls back to an unmeasured 0 bytes instead of failing. Foreign keys and indexes work.
+- The overview loads with connections, size and uptime marked unavailable rather than failing: pg_postmaster_start_time(), pg_size_pretty() and pg_tablespace_location() do not exist there.
+- Table and index counts are the user's own: crdb_internal objects reach pg_tables though information_schema hides them, so CockroachDB's four system schemas are excluded; before, the overview counted 98 tables (93 crdb_internal, 3 pg_extension) for the 2 the browser listed.
+- Performance metrics, slow queries and active sessions work: the pg_stat_* views CockroachDB provides are enough for them.
+- The Explain panel shows CockroachDB's refusal: it rejects PostgreSQL's parenthesised options (JSON is legal there only beside DISTSQL, answering a processor diagram), and this package sends every server PostgreSQL's parenthesised JSON form.
+- Maintenance offers Analyze on one table and nothing else: CockroachDB has no VACUUM, no REINDEX and no whole-database ANALYZE (each 42601), and the provider asks at connect which of them the grammar has; measured on v26.3.2 on 2026-10-04 (#1387).
+- Monitoring > Tables and Storage and the Operations table list work: the size builtins take pg_stat_user_tables.relid (#1436), and as that view is empty here the read falls back to pg_class (#1540). On v26.3.2 (2026-10-05) every figure is absent: reltuples and the size functions answer NULL.
+- The Source tab shows a routine's definition with no Edit control: the edit's guard needs PERFORM inside a DO block (0A000 here) and pg_proc.xmin (42703 here), so the provider asks at connect whether the guard runs and offers no edit where it does not; measured on v26.3.2 on 2026-10-08 (#1437).
+
+Notes on Materialize:
+
+- Probed as Materialize 26.40.0, which advertises PostgreSQL 9.5.
+- The object browser lists tables and columns (#38680): its reads avoid the MATERIALIZED CTE hint, pg_total_relation_size(), json_agg() and information_schema.constraint_column_usage, which Materialize lacks (v26.44.1, 2026-10-24). An index made with CREATE INDEX reads with its columns.
+- Foreign keys and primary keys are empty because Materialize has neither: CREATE TABLE refuses both, and pg_constraint holds no row for a user table.
+- Monitoring loads with every statistic unavailable rather than erroring: there is no pg statistics catalog and no size function. The Tables breakdown and the Storage tablespaces and largest tables show Materialize's own sentence under "This engine does not publish this".
+- Materialized views are listed beside tables with their columns: Materialize reports them as table_type MATERIALIZED VIEW, and a browser listing only BASE TABLE hid them. A source created from a load generator is listed under Tables, as pg_class reports it as a table.
+- The Explain panel shows Materialize's refusal: it has no rule for EXPLAIN's parenthesised options and no EXPLAIN ANALYZE, and this package sends every server PostgreSQL's parenthesised JSON form. A plain EXPLAIN in the editor answers the physical plan with relations, join strategy and filters.
+- Row counts are blank rather than zero: pg_class.reltuples answers -1, PostgreSQL's never-counted sentinel, for tables, views and materialized views alike, so no badge is drawn where a three-row table once read 0.
+- The Functions and Procedures folders show column "p.prokind" does not exist (SQLSTATE XX000) and do not open; every other folder works (v26.44.1, 2026-10-04). Object search, the object inventory and the agent's inventory grounding fail there (D226).
+
+Notes on RisingWave:
+
+- Probed as RisingWave 3.0.4, which advertises PostgreSQL 13.14.0. The object browser lists tables and materialized views since the listing dropped pg_class.reltuples, a column RisingWave lacks and reports as missing FROM-clause entry for table c.
+- Row counts and sizes are blank rather than zero: neither pg_class.reltuples nor pg_total_relation_size() exists, and an unmeasured number is shown as absent rather than as 0.
+- Monitoring loads with most statistics unavailable. Slow queries and active sessions stay empty, as RisingWave rejects a parameterised LIMIT. pg_stat_user_tables exists with a row per table, relid included; pg_stat_all_tables does not.
+- Monitoring > Tables lists real table and index sizes: pg_table_size(relid) and pg_indexes_size(relid) answer and are formatted in-process, while pg_size_pretty() and pg_total_relation_size() do not bind, so the total reads N/A (3.1.0, 2026-10-04, #1436).
+- Expanding a table, view or materialized view shows its columns in order (2026-09-24, #1075): the reads use jsonb, as RisingWave has no json type, and a LATERAL join for an index's columns, as it refuses a subquery inside an aggregate.
+- Nullability and defaults are absent from its catalog: pg_attribute answers attnotnull false for every column, so NOT NULL and primary key columns read nullable (D119), and pg_attrdef is empty, so no column shows a default.
+- Foreign keys are empty because RisingWave refuses REFERENCES. The primary key is listed as an index named after its table, and an index lists every column pg_index.indkey names: its key columns, then every column it carries, the primary key among them.
+- No maintenance is offered: RisingWave has no VACUUM, ANALYZE or REINDEX in PostgreSQL's form, and its BEGIN opens no transaction, so the connect probe asks nothing and offers none; measured on 3.1.0 on 2026-10-04 (#1387).
+
+Notes on OrioleDB:
+
+- Probed as OrioleDB beta 16 on PostgreSQL 18.4, the nightly of 2026-08-24: the project publishes nightly images only, so version() names OrioleDB with the build hash and date.
+- All fifteen surfaces answer, the object browser is clean (2 objects for 2 user tables) and row counts are exact - 2000 read as 2000 - with a foreign key and its indexes read back.
+- Every index reads 0 bytes in the object browser and the table statistics: an OrioleDB table keeps its indexes in its own storage and pg_indexes_size() returns 0 for it, the same shape as YugabyteDB's DocDB.
+- The cache hit ratio is absent rather than wrong: OrioleDB has its own buffer manager, so pg_statio_user_tables stays at 0 hits and 0 reads and the panel reads N/A.
+
+Notes on TimescaleDB:
+
+- Probed as TimescaleDB 2.29.2 on PostgreSQL 17.11.
+- Hypertable row counts and sizes are wrong rather than missing: statistics describe the empty parent, not the chunks. On a 31-chunk hypertable pg_total_relation_size() answered 24576 bytes against hypertable_size()'s 2498560, about a hundredfold understatement.
+- The object browser lists only user tables: TimescaleDB's seven schemas are excluded, so a database whose one hypertable had 31 chunks went from 61 objects to 2 (34 from _timescaledb_internal, 22 from _timescaledb_catalog, 3 from _timescaledb_cache).
+- The overview shows the PostgreSQL version, not the TimescaleDB extension version.
+- The agent grounds a stock install: the column capture is one row per table, so the extension's catalogs no longer overflow the 200-row budget. With real hypertable data every chunk still appears as its own table in the inventory.
+
+Notes on YugabyteDB:
+
+- Probed as YugabyteDB 2.25.2.0-b0, which advertises PostgreSQL 15.12.
+- Row counts and sizes read 0 until someone runs ANALYZE on the table, so a full database can look empty in the object browser.
+- Index sizes always read 0 bytes, before and after ANALYZE: index storage lives in DocDB, where pg_relation_size() cannot see it.
+- The overview's database size reads 0 bytes even with populated tables.
+- Index types read lsm rather than btree - that is YugabyteDB's real storage, not a misreading.
+- Reindex is not offered: YugabyteDB refuses REINDEX (0A000), and the provider asks at connect. Vacuum is offered, and its result quotes the server's NOTICE that VACUUM is a no-op there; measured on 2026.1.2.0 on 2026-10-04 (#1387).
+
+Notes on Apache Cloudberry (incubating):
+
+- Probed as Apache Cloudberry 2.1.0-incubating (PostgreSQL 14.4) on a third-party image, woblerr/cloudberry:2.1.0-incubating: Apache publishes build images only.
+- The Tables tab's breakdown and the Storage tab's largest tables fail with "query plan with multiple segworker groups is not supported", the MPP planner's restriction; the overview and performance tabs answer. pg_stat_user_tables is readable, so another statement could succeed.
+- Each failing panel says "This database could not answer this panel" with the planner's own sentence under it, so the restriction is not presented as a connection fault.
+- Row counts and sizes read after ANALYZE are correct - 2000 rows for 2000 and 576 KB for 589824 bytes; before ANALYZE was not probed.
+- The object browser lists only user tables: pg_ext_aux (the PAX tables pg_pax_fastsequence and pg_pax_tables), gp_toolkit, pg_aoseg and pg_bitmapindex are excluded, 4 objects becoming 2. The docs omit pg_ext_aux, excluded on measurement.
+- A foreign key is read back as if enforced but is not: Cloudberry accepts ADD CONSTRAINT with a warning that referential integrity constraints are not supported, and an orphan insert succeeds.
+- The overview's database size reads 62 MB against roughly 900 KB of user tables, which is catalog and segment overhead rather than your data.
+- The agent needs a least-privilege agent role to ground a run: the cluster's own gpadmin is refused, as the execution profile reads it as too broad. With that role the capture succeeds.
+
+Notes on AlloyDB Omni:
+
+- Probed on the AlloyDB Omni 17.9.0 image only; 15.x and 16.x were not. version() reports only PostgreSQL 17.9 on x86_64-pc-linux-gnu, so the product shows only in the alloydb.* settings and the image tag.
+- Row counts and sizes are exact: 2000 rows read as 2000, and 270336 total bytes as 270336 (180224 table plus 90112 index). Foreign keys are both read back and enforced.
+- The browser lists only user tables, excluding schemas an extension owns (pg_depend: google_ml and ai, where a name list caught one): 10 objects became 2. Google's docs never name the google_ml_integration extension's schema; a user's own schema is never extension-owned.
+- Outside the system schemas the image holds 70 objects for 2 user tables: 49 extension views in public (g_columnar_* x27, google_db_advisor_* x18 and four more), 4 in ai and 11 in google_ml, hidden only by the table_type = 'BASE TABLE' filter.
+- The eight google_ml tables are readable by a role with no grants: a LOGIN role with only CONNECT, ALL revoked on public, still lists them and counts 15 rows in google_ml.supported_vertex_models.
+- The slow-query panel is always empty and health says why: pg_stat_statements ships with the image but is not installed, reported as "pg_stat_statements extension not enabled".
+- The columnar engine is off by default and turning it on needs ALTER SYSTEM plus a restart, not a reload. With it on, the on-disk sizes stay exact but do not count the columnar copy.
+- The agent needs a least-privilege agent role: the image's postgres superuser is refused, as the execution profile reads it as too broad. With that role the capture succeeds, over an inventory of 69 objects of which 2 are the user's.
+
+Notes on ParadeDB:
+
+- Probed as ParadeDB 0.25.4 on PostgreSQL 18.6. version() names PostgreSQL only, so the version panel cannot tell it apart from a stock PostgreSQL 18.6; the release is in the image tag.
+- All fifteen surfaces answer and the numbers are correct, but the object browser lists 41 objects for 2 user tables and 74 indexes: ParadeDB ships nine extensions, and PostGIS, its tiger geocoder, pg_ivm and paradedb's own tables are all in there.
+- Agent plan mode works: the capture reads what the role can see, 168 columns for an unprivileged role against a superuser's 539 (the tiger geocoder's 425 hidden), so it stays under its 200-row ceiling and a plan grounded on 21 tables.
+- Connect as a least-privilege role, not as a superuser: the execution profile refuses a superuser outright, on any PostgreSQL.
+
+Notes on Percona Distribution for PostgreSQL:
+
+- Probed as Percona Server for PostgreSQL 18.6.1 on PostgreSQL 18.6.
+- Behaves as PostgreSQL throughout: all fifteen surfaces answer, row counts and sizes are correct (2000 rows read as 2000, 131072 bytes as 131072), and a foreign key is read back with its indexes.
+- The version panel names Percona: version() answers PostgreSQL 18.6 - Percona Server for PostgreSQL 18.6.1, so there is nothing to mistake for stock PostgreSQL.
+- Slow queries are empty until pg_stat_statements is enabled, which is stock PostgreSQL behaviour and not a Percona property.
+
+## Prometheus
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `prometheus` |
+| Package | [`@libredb/provider-prometheus`](../packages/provider-prometheus) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password` |
+| Default host | none |
+| Default port | 9090 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Prometheus | 3.13.3 | 3.13.3 (`prom/prometheus`) |
+| VictoriaMetrics | 1.152.0 | 1.152.0 (`victoriametrics/victoria-metrics`) |
+
+Notes on VictoriaMetrics:
+
+- The monitoring Overview and Storage tabs and the Scrape pools folder (count unavailable) fail: VictoriaMetrics answers /api/v1/status/runtimeinfo, /api/v1/status/flags and /api/v1/scrape_pools with HTTP 400 'unsupported path requested', shown as a path not served, not a server out of reach.
+- A metric's Source tab shows its type and help and no unit: VictoriaMetrics' /api/v1/metadata entries carry no unit, and the provider leaves it out rather than inventing an empty one.
+- A target's Source tab has no scrapeInterval or scrapeTimeout: VictoriaMetrics' /api/v1/targets entries carry neither, and keep them as __scrape_interval__ and __scrape_timeout__ among the discovered labels, which the tab shows.
+- A target VictoriaMetrics has not scraped yet reads as down: VictoriaMetrics reports it with health down, no error and a last scrape of 1970-01-01T00:00:00Z, where Prometheus reports health unknown.
+- The Rule groups, Recording rules and Alerting rules folders are empty: a single-node server evaluates no rules, so its /api/v1/rules answered no group, and it answers that path from vmalert only when it is started with -vmalert.proxyURL.
+- A string expression such as "libredb" returns no rows: VictoriaMetrics answers it with an empty vector, where Prometheus answers a string.
+- A subquery's points are counted back from its evaluation time, both ends of its window kept: avg_over_time(up[5m])[30m:1m] answered 31 points ending at that time, where Prometheus 3.13.3 answers 30 on whole minutes.
+- PromQL infos and warnings do not appear beside a result: VictoriaMetrics answered rate(up[5m]) with no notice where Prometheus 3.13.3 attaches 'PromQL info: metric might not be a counter', and it sent none with any other answer measured.
+
+## Qdrant
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `qdrant` |
+| Package | [`@libredb/provider-qdrant`](../packages/provider-qdrant) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `password` |
+| Default host | none |
+| Default port | 6333 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `token` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Qdrant | 1.19.1 | 1.19.1 (`ghcr.io/qdrant/qdrant/qdrant`) |
+
+Notes on Qdrant:
+
+- A request that names a key or a value a version gate holds is refused by name on a server older than that gate, before anything is sent.
+
+## RabbitMQ
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `rabbitmq` |
+| Package | [`@libredb/provider-rabbitmq`](../packages/provider-rabbitmq) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `amqpPort`, `apiPath`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 15672 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | not offered: RabbitMQ connections cannot use an SSH tunnel: one tunnel carries one port, and the management API and AMQP use two. |
+| Write reach | `none` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| RabbitMQ | 4.2.9, 4.3.6 | 4.3.6 (`rabbitmq`), 4.2.9 (`rabbitmq`) |
+
+Notes on RabbitMQ:
+
+- An open refuses a broker below 4.2, the floor the legacy provider held.
+
+## Redis
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `redis` |
+| Package | [`@libredb/provider-redis`](../packages/provider-redis) |
+| Location | `external` |
+| Connection fields | `topology`, `host`, `port`, `masterName`, `sentinelNodes`, `sentinelUser`, `sentinelPassword`, `user`, `password`, `database` |
+| Default host | none |
+| Default port | 6379 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Redis | 8.10.2 | 8.10.2 |
+| Valkey | 9.1.1 | 9.1.1 |
+| DragonflyDB | df-v1.40.1 | df-v1.40.1 |
+| KeyDB | 6.3.4 | 6.3.4 |
+| Garnet | 2.1.5 | 2.1.5 |
+
+Notes on DragonflyDB:
+
+- Every active session's user reads default, whatever ACL user authenticated: Dragonfly's CLIENT LIST publishes no user= field at all.
+- Every active session reads idle with state N: Dragonfly's CLIENT LIST carries no cmd= or flags= field.
+
+Notes on KeyDB:
+
+- KeyDB publishes no version field of its own, so the overview cannot be told apart from a Redis 6 server.
+- An active session's command can appear without its subcommand ("client" rather than "client|list").
+
+Notes on Garnet:
+
+- Probed as Garnet 2.1.5, which advertises Redis 7.4.3.
+- Every size reads 0 B: Garnet's INFO publishes no used_memory field at all, so the database size and the memory storage panel are a derived zero rather than a measurement.
+- The cache hit ratio reads 100%: Garnet publishes neither keyspace_hits nor keyspace_misses, and 100 is the fallback both counters being absent produces.
+- Max connections reads 0: Garnet's INFO publishes no client-limit field at all, unlike Dragonfly, which publishes one under the underscored max_clients.
+- Connected clients reads 0 even with a client attached, because Garnet's connected_clients stays 0; the session list itself is correct and shows the connection.
+- Key prefixes group as expected: 71 keys across user:*, session:* and queue:* were read back as three patterns.
+
+## S3-compatible object storage
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `s3` |
+| Package | [`@libredb/provider-s3`](../packages/provider-s3) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `region`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 9000 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `dedicated-user` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| S3-compatible object storage | RELEASE.2025-10-15T17-29-55Z, RELEASE.2026-09-16T00-00-00Z, 2.4.1, 1.0.1 | RELEASE.2025-10-15T17-29-55Z, RELEASE.2026-09-16T00-00-00Z (`pgsty/silo`), 2.4.1 (`dxflrs/garage`), 1.0.1 (`rustfs/rustfs`) |
+
+## SNMP
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `snmp` |
+| Package | [`@libredb/provider-snmp`](../packages/provider-snmp) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `password`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 161 |
+| TLS modes | none |
+| SSH tunnel | not offered: SNMP does not run through an SSH tunnel: the tunnel forwards TCP, and SNMP reads travel as UDP datagrams. Turn the tunnel off. |
+| Write reach | `none` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| SNMP | 5.9.4 | 5.9.4 |
+
+Notes on SNMP:
+
+- Tested against Net-SNMP snmpd 5.9.4+dfsg-2+deb13u1 on debian:trixie-slim pinned by digest sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f, an image the fixture builds.
+
+## Snowflake
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `snowflake` |
+| Package | [`@libredb/provider-snowflake`](../packages/provider-snowflake) |
+| Location | `external` |
+| Connection fields | `host`, `user`, `authMethod`, `privateKey`, `privateKeyPassphrase`, `password`, `warehouse`, `database`, `schema`, `role` |
+| Default host | `` |
+| Default port | none |
+| TLS modes | none |
+| SSH tunnel | not offered: Snowflake does not run through an SSH tunnel: the driver reaches the account's Snowflake hosts over HTTPS, and a tunnel forwards one address. Turn the tunnel off. |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Snowflake | hosted service, measured 2026-10-12 | 10.37.100 |
+
+Notes on Snowflake:
+
+- Reached over the SQL API v2 at the account's host under snowflakecomputing.com or snowflakecomputing.cn on port 443, signed in with a key-pair JWT or a programmatic access token; the captures were recorded on an Enterprise trial account in AWS EU_CENTRAL_2.
+
+## Sparkplug B
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `sparkplug` |
+| Package | [`@libredb/provider-sparkplug`](../packages/provider-sparkplug) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `database` |
+| Default host | none |
+| Default port | 1883 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Sparkplug B | 3.0.0 | 3.0.0 (`eclipse-mosquitto`), 3.0.0 (`emqx/emqx`) |
+
+## SQL Server
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `mssql` |
+| Package | [`@libredb/provider-mssql`](../packages/provider-mssql) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `instanceName` |
+| Default host | none |
+| Default port | 1433 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| SQL Server | 16.0.4265.3 | 16.0.4265.3 |
+
+Notes on SQL Server:
+
+- SQL Server 2022, the mcr.microsoft.com/mssql/server:2022-latest image Studio's database-compose.yml names, measured at 16.0.4265.3 (CU26).
+
+## SQLite
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `sqlite` |
+| Package | [`@libredb/provider-sqlite`](../packages/provider-sqlite) |
+| Location | `external` |
+| Connection fields | `database` |
+| Default host | none |
+| Default port | none |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | not offered: SQLite opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again. |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| SQLite | 3.53.4 | 3.53.4 |
+
+Notes on SQLite:
+
+- The SQLite library is the one node:sqlite carries in the runtime that serves Studio: 3.53.4 in Node v24.22.1 and in Bun 1.4.4.
+
+## Trino
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `trino` |
+| Package | [`@libredb/provider-trino`](../packages/provider-trino) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `schema` |
+| Default host | none |
+| Default port | 8080 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `open` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Trino | 476 | 476 |
+
+Notes on Trino:
+
+- Reached over the client REST protocol, /v1/statement and /v1/query; the JDBC driver is not used.
+
+## Weaviate
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `weaviate` |
+| Package | [`@libredb/provider-weaviate`](../packages/provider-weaviate) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `password` |
+| Default host | none |
+| Default port | 8080 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | Yes |
+| Statements run by MCP clients | Yes |
+| Agent credential form | `token` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Weaviate | 1.37.4, 1.38.22, 1.40.2 | 1.40.2 (`cr.weaviate.io/semitechnologies/weaviate`), 1.38.22 (`cr.weaviate.io/semitechnologies/weaviate`), 1.37.4 (`cr.weaviate.io/semitechnologies/weaviate`) |
+
+Notes on Weaviate:
+
+- An open of a server older than 1.37 answers the below-floor caution: nothing below that line is tested.

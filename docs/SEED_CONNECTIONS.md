@@ -1,6 +1,6 @@
-# Seed Connections — Pre-Configured Database Connections
+# Seed connections
 
-Seed Connections let administrators pre-configure database connections via a YAML or JSON file. Users see these connections immediately after login — no manual setup required.
+Seed Connections let administrators pre-configure database connections via a YAML or JSON file. Users see these connections immediately after they sign in, with no manual setup.
 
 **Use cases:**
 - Platform/SaaS: provision databases for all users on signup
@@ -37,7 +37,7 @@ docker run \
   ghcr.io/libredb/libredb-studio:latest
 ```
 
-**3.** Login — the connection appears in the sidebar with a lock icon.
+**3.** Sign in: the connection appears in the sidebar with a lock icon.
 
 ---
 
@@ -71,7 +71,7 @@ The one schema error that refuses only its own entry is a type that has the shap
 
 A seed entry can name a type this Studio has no provider for: an engine a newer Studio ships, or one not installed here.
 This applies to a type that is text, is not exactly a type id, names no engine an admitted provider package serves, and has the shape a type id can take: at most 64 ASCII letters, digits, `.`, `_`, `-` and spaces.
-An entry whose type is an engine an admitted provider package serves is a connection like any other: it is checked by the fields, field rules and grants of its engine's record, a field its package does not declare is refused by name, and it resolves and opens through its package.
+An entry whose type is an engine an admitted provider package serves is a connection like any other: it is checked by the fields, field rules and grants of its engine's record, a field its package does not declare is refused by name, save `connectionString` where its engine's record accepts a connection string and opens a local file, since the string then names that file, and it resolves and opens through its package.
 A type that is missing, empty or not text names no provider anywhere and still fails the whole file, as any invalid field does.
 So does text of any other shape, a connection URL put in `type` by mistake say, because the type of an unavailable entry is repeated as written wherever the entry is listed; the error names `connections.<n>.type` and never quotes the value.
 
@@ -83,9 +83,19 @@ A repeated id, a custom role and the role rules apply to it as to any entry.
 The entry is listed by `GET /api/connections/managed` for the roles it names, after the file's other connections and before discovered connections, with its type as written, `managed: true` whatever the file says, and none of the fields above.
 The studio shows it Unavailable with the reason, as [STORAGE.md](./STORAGE.md#connections-whose-type-this-studio-has-no-provider-for) describes for a stored connection, and with the lock a managed connection gets.
 No route opens it: every request that names its `seed:` id is answered `400 PROVIDER_UNKNOWN` with the sentence that quotes its type, such as `No provider for the connection type "acmefoo" is installed in this LibreDB Studio.`, after the role check, so a caller its roles exclude gets the same answer as for any seed: 403, or 404 with the Kubernetes access review on.
-With `mcp: true`, MCP lists it with `unavailable` set to that sentence, and every MCP tool refuses it with that sentence ([MCP.md](./MCP.md)).
+With `mcp: true`, MCP lists it with `unavailable` set to that sentence, and every MCP tool refuses it with that sentence.
 Each read of the file logs it once at warn, `Seed connection listed as unavailable: no provider for its type`, with its id, the file and the quoted type, and the [Seed sources card](#diagnostics) lists it with the reason.
 A discovered connection whose id it declares is dropped, as for any operator entry.
+
+```yaml
+version: "1"
+connections:
+  - id: "events"
+    name: "Events"
+    type: "acmefoo"           # no admitted provider package serves this type
+    host: "events.internal"   # neither checked nor listed while the type has no provider
+    roles: ["admin"]
+```
 
 Release 1.3.0 refused the whole file for such an entry.
 
@@ -103,87 +113,14 @@ The operator sources are read together at most once per `SEED_CACHE_TTL_MS` (def
 A read that fails is never cached: the next request reads again.
 Tests clear the cache, and every source's own state, with `resetCache()` from `@/lib/seed`.
 
-### The connection string refusal
+### A field its engine does not declare
 
-A connection that sets `connectionString` on a type whose provider does not read it is refused when the file loads, and the whole file fails with `Seed connection "<id>" sets connectionString, which the <type> provider does not read: move the value into host, port, user, password and database`.
-Earlier versions accepted such a file and the provider ignored the string, so the connection opened whatever the other fields said; a file that relied on that no longer loads.
-An mssql seed that carried only a `connectionString`, for example, loaded and opened `localhost`, and is now refused.
-The types whose provider reads it are clickhouse, couchbase, db2, libsql, mongodb, mysql, oracle, postgres and sqlite.
-sqlite reads it as the database file path, with a `file:` prefix removed, although its provider's capability flag says it does not ([docs/providers/sqlite.md](./providers/sqlite.md)).
-mssql does not read it, although its provider's capability flag says it does: the flag covers the connection form, which splits a pasted URI into fields, and the provider builds from those fields only ([docs/providers/mssql.md](./providers/mssql.md#44-connection-string-nuance)).
-The 34 that refuse it are bigquery, cassandra, databend, druid, duckdb, elasticsearch, etcd, firestore, influxdb, influxdb3, kafka, kubernetes, libredb, milvus, modbus, mqtt, mssql, mtconnect, neo4j, netconf, opcua, opensearch, oxia, prometheus, qdrant, rabbitmq, redis, s3, snmp, snowflake, spark, sparkplug, trino and weaviate.
-To fix a refused file, move the value into `host`, `port`, `user`, `password` and `database`, and remove `connectionString`.
-
-### A Firestore connection
-
-A Firestore seed names the project in `database` and, optionally, a named database in `schema`; `password` holds a service-account key, an authorized-user file or an access token, or stays empty to use the server's own Google identity ([providers/firestore.md](providers/firestore.md)).
-
-```yaml
-version: "1"
-
-connections:
-  - id: "firestore-production"
-    name: "Firestore production"
-    type: "firestore"
-    database: "acme-prod"            # project id
-    schema: "orders"                 # optional; empty means (default)
-    # No password: the server's own identity. Needs FIRESTORE_SERVER_CREDENTIALS=true on the server.
-    roles: ["admin"]
-    managed: true
-```
-
-A Firestore connection takes no `connectionString` and is refused if it carries one.
-
-### A Snowflake connection
-
-A Snowflake seed names the account in `host` and the role every statement runs as in `role`, and carries one credential: a key pair (`authMethod: "keypair"`, the key's PEM text in `privateKey` and, for an encrypted key, `privateKeyPassphrase`) or a programmatic access token (`authMethod: "pat"`, the token in `password`) ([providers/snowflake.md](providers/snowflake.md)).
-Each of the four fields takes an `${ENV}` reference, so no key or token is written in the file.
-
-```yaml
-version: "1"
-
-connections:
-  - id: "snowflake-analytics"
-    name: "Snowflake analytics"
-    type: "snowflake"
-    host: "myorg-myaccount"          # account identifier, or its https URL
-    user: "STUDIO_SVC"               # the login name
-    authMethod: "keypair"
-    privateKey: "${SNOWFLAKE_PRIVATE_KEY}"
-    privateKeyPassphrase: "${SNOWFLAKE_KEY_PASSPHRASE}"   # only for an encrypted key
-    # For a token instead: authMethod: "pat" and password: "${SNOWFLAKE_PAT}"
-    warehouse: "STUDIO_WH"           # optional; empty means the user's default
-    database: "ANALYTICS"            # optional
-    role: "STUDIO_RO"
-    roles: ["admin", "user"]
-    mcp: true                        # optional: offer it to MCP clients
-```
-
-A Snowflake connection takes no `connectionString` and is refused if it carries one.
-It is also held at load to the checks Studio makes before it opens one: an account the Account field refuses (a URL of another host, an account URL with a path, a query, a port other than 443 or userinfo, an IP address), a missing `user` or `role`, an `authMethod` other than `keypair` and `pat`, and no `privateKey` for a key pair or no `password` for a token each refuse the file, as `Seed connection "<id>": <field> is refused: <sentence>`, naming the field and never its value.
-A field holding a `${ENV}` or `${vault:...}` reference is not judged at load, since it is resolved after the file is read; an absent `authMethod` reads as `keypair`.
-
-### An Apache Spark connection
-
-An Apache Spark seed names the Spark Connect server, or the TLS proxy in front of it, in `host` and `port`, and carries the bearer token in `password`, written as an `${ENV}` reference ([providers/spark.md](providers/spark.md)).
-
-```yaml
-connections:
-  - id: "spark-lakehouse"
-    name: "Spark lakehouse"
-    type: "spark"
-    host: "spark-proxy.internal"     # a TLS proxy in front of Spark Connect
-    port: 443
-    password: "${SPARK_TOKEN}"
-    database: "spark_catalog"        # the catalog
-    schema: "studio"                 # the namespace
-    ssl:
-      mode: "verify-full"
-    roles: ["admin", "user"]
-```
-
-The token travels only over TLS, through an SSH tunnel or to a loopback host: Spark Connect has no TLS of its own, so a remote server is reached through a TLS proxy in front of it, and a seed that sends the token to any other host without TLS is refused when it connects.
-No `user` field and no `readOnly`: Spark Connect takes a bearer token, and Spark has no read-only session, so a seed that sets `readOnly: true` is refused at load.
+A seed connection may write the members every entry has, listed under [Field Reference](#field-reference), and the connection fields its engine's provider package declares.
+The connection fields of each bundled engine are the "Connection fields" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md), and what each field means is stated by the provider package's own document.
+Any other key is refused when the file loads, and the whole file fails with `Seed connection "<id>": <key> is refused: the <type> engine's provider package declares no such connection field, so its provider would never read it. Remove <key> from this connection.`
+`connectionString` is refused the same way on an engine whose package does not declare it, except on an engine that accepts a connection string and opens a local file, where the string names that file.
+An entry is also held to its engine's field rules and to the choices its engine declares for a select field, as the connection dialog is, and a package may run a seed check of its own when the file loads.
+Each refusal names the connection and the field, and never the value.
 
 ### Diagnostics
 
@@ -203,7 +140,7 @@ The config file is YAML (`.yaml`, `.yml`) or JSON (`.json`). Format is auto-dete
 ```yaml
 version: "1"
 
-defaults:                    # Optional — merges managed/environment/ssl only
+defaults:                    # Optional: merges managed, environment and ssl only
   managed: true
   environment: production
   ssl:
@@ -213,8 +150,8 @@ defaults:                    # Optional — merges managed/environment/ssl only
 connections:
   - id: "analytics-pg"       # Required, unique, lowercase slug [a-z0-9-]
     name: "Analytics DB"      # Required, display name in UI
-    type: postgres            # Required: postgres|mysql|sqlite|libsql|duckdb|mongodb|redis|oracle|db2|mssql|libredb|couchbase|firestore|clickhouse|druid|elasticsearch|opensearch|trino|bigquery|snowflake|spark|cassandra|prometheus|kafka|mqtt|rabbitmq|opcua|mtconnect|modbus|netconf|snmp|sparkplug|etcd|neo4j|milvus|qdrant|weaviate|influxdb|influxdb3|oxia|databend|s3|kubernetes
-    host: "${PG_HOST}"
+    type: postgres            # Required: the type id of an engine (docs/DATABASE_PROVIDERS.md)
+    host: "${PG_HOST}"        # host to password: connection fields this engine declares
     port: 5432
     database: analytics
     user: "${PG_USER}"
@@ -227,22 +164,6 @@ connections:
     ssl:
       mode: require
       rejectUnauthorized: true
-    # serviceName: "ORCL"     # Oracle only
-    # instanceName: "MSSQL$"  # SQL Server only
-    # localDataCenter: "datacenter1"  # Cassandra only - REQUIRED there
-    # authSource: "admin"     # MongoDB only - the database the user was created in
-    # allowInsecureAuth: true # Db2 example - accept a password sent without TLS
-    # saslMechanism: SCRAM-SHA-512  # Kafka only - PLAIN|SCRAM-SHA-256|SCRAM-SHA-512, a literal name
-
-  - id: "dev-pg-server"
-    name: "Shared dev PostgreSQL"
-    type: postgres
-    host: "${PG_DEV_HOST}"
-    port: 5432
-    database: ""              # Empty: every database this role can CONNECT to (providers/postgres.md 4.1.1)
-    user: "${PG_DEV_USER}"
-    password: "${PG_DEV_PASSWORD}"
-    roles: ["*"]
 
   - id: "dev-mysql"
     name: "Dev MySQL"
@@ -255,196 +176,37 @@ connections:
     roles: ["*"]              # Everyone can see this
     managed: false            # User gets an editable copy
     environment: development
-
-  - id: "events-druid"
-    name: "Druid Events"
-    type: druid
-    host: "${DRUID_HOST}"
-    port: 8888                # Router. The Broker's 8082 serves the same endpoint
-    roles: ["*"]
-    environment: production
-    # No `database`: Druid reports exactly one catalog, always `druid`, so there is
-    # nothing to select. No `connectionString` either - its HTTP SQL API has no URI
-    # convention, so host and port are the whole address.
-    # user/password are optional and only reach a cluster running druid-basic-security.
-
-  - id: "lake-trino"
-    name: "Trino Lakehouse"
-    type: trino
-    host: "${TRINO_HOST}"
-    port: 8080                # The client protocol and the web UI share this port
-    database: hive            # The CATALOG, not a database. Pins what the tree shows;
-                              # a fully qualified name still reaches any other catalog.
-    schema: default            # The session schema for unqualified table names. Without it,
-                               # qualify names as schema.table in every statement.
-    user: "${TRINO_USER}"
-    roles: ["*"]
-    environment: production
-    # A `password` here would need `ssl.mode` set as well: the coordinator answers
-    # 401 "Password not allowed for insecure authentication" over plain HTTP, even
-    # with authentication switched off, so a password without TLS breaks a
-    # connection that works without one.
-    # No `connectionString`: jdbc:trino:// is not a form this build parses.
-
-  - id: "events-ring"
-    name: "Cassandra Ring"
-    type: cassandra
-    host: "${CASSANDRA_HOST}"
-    port: 9042                     # The native protocol
-    database: events               # The KEYSPACE, pinned for the session. Without it an
-                                   # unqualified table name resolves to nothing.
-    localDataCenter: datacenter1   # REQUIRED: the driver refuses to connect without it,
-                                   # and a stock single-node install reports datacenter1.
-    user: "${CASSANDRA_USER}"
-    roles: ["*"]
-    environment: production
-    # No `connectionString`: no URI convention carries localDataCenter, so a pasted
-    # one would produce a connection that cannot open.
-
-  - id: "metrics-prom"
-    name: "Prometheus Metrics"
-    type: prometheus
-    host: "${PROMETHEUS_HOST}"
-    port: 9090                # The HTTP API and the web UI share this port
-    roles: ["*"]
-    environment: production
-    # No `database`: one Prometheus server is one TSDB, so there is nothing to select.
-    # No `connectionString` either: http:// and https:// already parse as ClickHouse.
-    # user/password are optional. Both set send Basic auth (Grafana Cloud's scheme,
-    # though its query API sits under a path prefix this version cannot reach); a
-    # password alone is sent as a bearer token, for a token-guarded proxy. Over plain
-    # HTTP either one is readable on the wire, so set `ssl` for a server across a
-    # network you do not control.
-
-  - id: "metrics-influx"
-    name: "InfluxDB Metrics"
-    type: influxdb
-    host: "${INFLUX_HOST}"
-    port: 8086                # The v1 /query API of 1.x and 2.x; a 3.x server answers it on 8181
-    database: telegraf        # Optional: a statement that names its database reads that one
-    user: "reader"            # A 1.x user granted READ on the database
-    password: "${INFLUX_READER_PASSWORD}"
-    ssl:
-      mode: verify-full
-    roles: ["*"]
-    environment: production
-    managed: true
-    readOnly: true
-    # On 2.x leave `user` out and put a read token for the bucket in `password`:
-    # a password with no user is sent as a token. Without TLS to a host that is not
-    # loopback the connection is refused unless it sets `allowInsecureAuth: true`.
-    # No `connectionString`: http:// and https:// already parse as ClickHouse.
-
-  - id: "metrics-influx3"
-    name: "InfluxDB 3 Metrics"
-    type: influxdb3
-    host: "${INFLUXDB3_HOST}"
-    port: 8181
-    database: telegraf        # One connection reads one database
-    password: "${INFLUXDB3_TOKEN}"   # Sent as a bearer token; this type takes no `user`
-    ssl:
-      mode: verify-full
-    roles: ["*"]
-    environment: production
-    managed: true
-    readOnly: true
-    # On InfluxDB 3 Core every token is an admin token, so read-only is a property
-    # of what Studio sends, never of the token.
-
-  - id: "events-kafka"
-    name: "Kafka Events"
-    type: kafka
-    host: "${KAFKA_HOST}"      # One bootstrap broker; the client learns the rest from it
-    port: 9093
-    saslMechanism: SCRAM-SHA-512   # A literal: PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512
-    user: "${KAFKA_USER}"
-    password: "${KAFKA_PASSWORD}"
-    roles: ["*"]
-    environment: production
-    ssl:
-      mode: verify-full        # SASL over plaintext is refused, and verify-full keeps the
-                               # credentials to brokers the CA vouches for
-    # No `database`: one connection is one cluster, so there is nothing to select.
-    # No `connectionString` and no `sshTunnel`: a Kafka client reaches every broker at
-    # the address the broker advertises, which a tunnel to one address does not carry.
-
-  - id: "edge-libsql"
-    name: "Edge libSQL"
-    type: libsql
-    host: "${LIBSQL_HOST}"
-    port: 8080                # sqld's HTTP port
-    user: "${LIBSQL_USER}"
-    password: "${LIBSQL_PASSWORD}"
-    roles: ["*"]
-    environment: production
-    # A `user` sends `user` and `password` as HTTP Basic, the pair a self-hosted sqld
-    # started with SQLD_HTTP_AUTH="basic:<base64(user:password)>" checks. Leave `user`
-    # out to send `password` as a bearer token, which Turso Cloud and a sqld checking
-    # JWTs read. No `database`: the database is the host. No `connectionString`: a
-    # libsql:// URL means TLS and a token, and a `user` beside it is ignored.
 ```
 
 ### Field Reference
 
 | Field | Required | Default | Description |
 |-------|----------|---------|-------------|
-| `version` | Yes | — | Must be `"1"` |
-| `defaults` | No | - | Supplies `managed`, `environment` and `ssl` where a connection omits them. No other field is merged, and `mcp`, `readOnly`, `agentUser`, `agentPassword` and `agentReadRoots` are refused here (see [MCP opt-in](#mcp-opt-in), [An agent credential](#an-agent-credential) and [An OPC UA connection's read roots](#an-opc-ua-connections-read-roots)) |
+| `version` | Yes | none | Must be `"1"` |
+| `defaults` | No | none | Supplies `managed`, `environment` and `ssl` where a connection omits them. No other field is merged, and `mcp`, `readOnly`, `agentUser`, `agentPassword` and `agentReadRoots` are refused here (see [MCP opt-in](#mcp-opt-in), [An agent credential](#an-agent-credential) and [Read roots](#read-roots)) |
 | `defaults.managed` | No | `true` | Default managed state |
-| `defaults.environment` | No | — | Default environment label |
-| `defaults.ssl` | No | — | Default SSL config |
-| `connections` | Yes | — | Array of connection definitions (min 1) |
-| `connections[].id` | Yes | — | Unique slug: `[a-z0-9-]+`, max 64 chars |
-| `connections[].name` | Yes | — | Display name, max 128 chars |
-| `connections[].type` | Yes | - | Database type, or the id of an engine an admitted provider package serves, where a type this Studio has no provider for lists the entry as unavailable ([A connection whose type this Studio has no provider for](#a-connection-whose-type-this-studio-has-no-provider-for)): `postgres`, `mysql`, `sqlite`, `libsql`, `duckdb`, `mongodb`, `redis`, `oracle`, `db2`, `mssql`, `libredb`, `couchbase`, `firestore`, `clickhouse`, `druid`, `elasticsearch`, `opensearch`, `trino`, `bigquery`, `snowflake`, `spark`, `cassandra`, `prometheus`, `kafka`, `mqtt`, `rabbitmq`, `opcua`, `mtconnect`, `modbus`, `netconf`, `snmp`, `sparkplug`, `etcd`, `neo4j`, `milvus`, `qdrant`, `weaviate`, `influxdb`, `influxdb3`, `oxia`, `databend`, `s3`, `kubernetes` |
-| `connections[].host` | No | — | Hostname or IP |
-| `connections[].port` | No | — | Port number (1-65535) |
-| `connections[].database` | No | — | Database name (Couchbase: the bucket. Druid has one catalog and ignores it. Trino: the **catalog**. S3: the optional pinned bucket. PostgreSQL: empty reaches the whole server, every database the role can CONNECT to) |
-| `connections[].schema` | No | — | Trino session schema, used to resolve unqualified table names inside the configured catalog |
-| `connections[].skipObjectScan` | No | absent | `true` reads no catalog when the connection opens, so the editor is usable immediately and the object tree offers a load action instead of scanning. Useful for large catalogs, including managed connections whose settings cannot be edited in the UI |
-| `connections[].user` | No | — | Username (S3: the access key ID) |
-| `connections[].password` | No | — | Password (use `${ENV_VAR}` syntax; S3: the secret access key) |
-| `connections[].apiKeyId` | No | - | Elasticsearch only (#708): the API key's id, paired with `apiKeySecret` and preferred over `user` and `password` when both are set; every other engine refuses the pair when the file loads. Resolved like `password` |
-| `connections[].apiKeySecret` | No | - | Elasticsearch only (#708): the API key's secret, paired with `apiKeyId`; use `${ENV_VAR}` syntax |
-| `connections[].ssl.caCert` | No | absent | The CA certificate as PEM, or a `${ENV_VAR}` or `${vault:...}` reference that resolves to it, so a Kubernetes Secret can carry it into the environment ([providers/etcd.md](providers/etcd.md), section 12) |
+| `defaults.environment` | No | none | Default environment label |
+| `defaults.ssl` | No | none | Default SSL config |
+| `connections` | Yes | none | Array of connection definitions (min 1) |
+| `connections[].id` | Yes | none | Unique slug: `[a-z0-9-]+`, max 64 chars |
+| `connections[].name` | Yes | none | Display name, max 128 chars |
+| `connections[].type` | Yes | none | The type id of an engine an admitted provider package serves, as [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md) lists them for the bundled packages; a type shaped as a type id that names no provider lists the entry as unavailable ([A connection whose type this Studio has no provider for](#a-connection-whose-type-this-studio-has-no-provider-for)) |
+| `connections[].roles` | Yes | none | Access control: `["*"]`, `["admin"]`, `["user"]`, `["admin", "user"]`, or custom roles starting with `OIDC_ROLE_PREFIX` when OIDC is enabled |
+| `connections[].managed` | No | from defaults | `true` = admin-controlled: not editable in the UI, its secrets stay on the server; `false` = an editable copy for the user |
+| `connections[].readOnly` | No | absent | `true` refuses every write, value edit and maintenance operation on the connection, on an engine whose write reach is `guarded` or `none`; every engine whose write reach is `open` refuses `readOnly: true` when the file loads, naming the type and the field. Refused with `managed` false, on the connection or through `defaults.managed`, because an editable copy carries the credentials into the browser. A literal boolean: a `${ENV}` reference is refused |
+| `connections[].environment` | No | from defaults | Environment badge |
+| `connections[].group` | No | none | Group label |
+| `connections[].color` | No | none | Hex color for badge (e.g., `#10B981`) |
+| `connections[].ssl` | No | from defaults | TLS settings: `mode` (`disable`, `require`, `verify-system`, `verify-ca` or `verify-full`), `rejectUnauthorized` and the three below. The provider is handed them only in a mode its engine lists, the "TLS modes" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md) |
+| `connections[].ssl.caCert` | No | absent | The CA certificate as PEM, or a `${ENV_VAR}` or `${vault:...}` reference that resolves to it, so a Kubernetes Secret can carry it into the environment |
 | `connections[].ssl.clientCert` | No | absent | The client certificate as PEM, or a reference, resolved like `password` |
 | `connections[].ssl.clientKey` | No | absent | The client key as PEM, or a reference; an unset reference skips the connection naming `ssl.clientKey`. Never inline a private key in a ConfigMap |
-| `connections[].connectionString` | No | - | Full connection string (use `${ENV_VAR}`). Read only by postgres, mysql, sqlite (as the database file path), libsql, oracle, db2, clickhouse, mongodb and couchbase; every other type, mssql included, refuses it when the file loads, naming the connection and the type ([The connection string refusal](#the-connection-string-refusal)) |
-| `connections[].roles` | Yes | — | Access control: `["*"]`, `["admin"]`, `["user"]`, `["admin", "user"]`, or custom roles starting with `OIDC_ROLE_PREFIX` when OIDC is enabled |
-| `connections[].managed` | No | from defaults | `true` = admin-controlled: not editable in the UI, its secrets stay on the server; `false` = an editable copy for the user |
-| `connections[].readOnly` | No | absent | `true` refuses every write, value edit and maintenance operation on the connection, on an engine whose write reach is `guarded` or `none` ([write reach](DATABASE_PROVIDERS.md#write-reach)); every engine whose write reach is `open` refuses `readOnly: true` when the file loads, naming the type and the field. Refused with `managed` false, on the connection or through `defaults.managed`, because an editable copy carries the credentials into the browser. A literal boolean: a `${ENV}` reference is refused |
-| `connections[].environment` | No | from defaults | Environment badge |
-| `connections[].group` | No | — | Group label |
-| `connections[].color` | No | — | Hex color for badge (e.g., `#10B981`) |
-| `connections[].ssl` | No | from defaults | SSL configuration |
-| `connections[].serviceName` | No | — | Oracle service name |
-| `connections[].instanceName` | No | — | SQL Server instance name |
-| `connections[].localDataCenter` | No¹ | — | Cassandra local data centre (`datacenter1`). ¹Optional in the schema because no other engine has it, and **required by the Cassandra provider**: the driver refuses to connect without one |
-| `connections[].saslMechanism` | No | - | Kafka: `PLAIN`, `SCRAM-SHA-256` or `SCRAM-SHA-512`, absent meaning none; `user` and `password` are sent only with a mechanism, and only over TLS. It takes a literal name: it is neither a credential nor an address, so a `${ENV}` or `${vault:...}` reference in it is refused when the file loads, naming the field, because the file is validated before any reference is resolved |
-| `connections[].allowInsecureAuth` | No | absent | Db2, both InfluxDB types, Oxia, Databend, S3, MQTT, RabbitMQ and SNMP (#786): `true` accepts that a connection with no TLS sends its password to the server in cleartext, which the Db2 provider otherwise refuses when the connection opens ([providers/db2.md](providers/db2.md)), and that an InfluxDB connection sends its password or token without TLS to a host that is not loopback, which both InfluxDB providers otherwise refuse before any socket ([providers/influxdb.md](providers/influxdb.md), [providers/influxdb3.md](providers/influxdb3.md)), and that an Oxia connection sends its token in cleartext, which the Oxia provider otherwise refuses when the connection opens ([providers/oxia.md](providers/oxia.md), section 4.6, where a token to this machine or through an SSH tunnel needs no tick), and that a Databend connection sends its password without TLS to a host that is not loopback, which the Databend provider otherwise refuses when the connection opens, and that an S3 connection reaches a host that is not loopback over plain HTTP, signed or not, which the S3 provider otherwise refuses when the connection opens ([providers/s3.md](providers/s3.md)), and that an MQTT connection carries its username and password in the CONNECT packet in cleartext, which the MQTT provider sends over whatever transport the SSL mode selects, refusing nothing of its own ([packages/provider-mqtt/docs/mqtt.md](../packages/provider-mqtt/docs/mqtt.md)), and that a RabbitMQ connection sends its password without TLS to a host that is not this machine, on the management API and the AMQP port both, which the RabbitMQ provider otherwise refuses when the connection opens; a signed request sent that way is replayable while the server's clock window lasts. Set `ssl` instead wherever the server offers TLS. Every other engine ignores it. A literal boolean: a `${ENV}` reference fails the whole file |
-| `connections[].dataServers` | No | absent | Oxia only: the public addresses of a cluster's data servers, as `host:port` entries separated by commas or whitespace, at most 64. Exact entries only, never a pattern. A `${ENV}` or `${vault:...}` reference is resolved, as in `host`. Not a secret: it is listed with the connection, and the token it receives is not. Refused together with an SSH tunnel |
-| `connections[].location` | No | absent | BigQuery only: where jobs run, e.g. `EU` or `europe-west3`. Absent, the provider takes the default dataset's location, else the one most datasets share ([providers/bigquery.md](providers/bigquery.md)). Not a secret |
-| `connections[].warehouse` | No | absent | Databend and Snowflake: the warehouse statements run on. Databend sends it as the `X-DATABEND-WAREHOUSE` header; Databend Cloud requires one (the `warehouse=` value of its DSN) and resumes a suspended warehouse on the first statement, billing while it runs, so with one set Studio sends the connection no background health checks ([providers/databend.md](providers/databend.md)). Snowflake sends it as the `warehouse` field of every request body; it is optional there, and empty means the user's default warehouse. A `${ENV}` or `${vault:...}` reference is resolved, as in `host`. Not a secret |
-| `connections[].authMethod` | No | `keypair` | Snowflake only: `keypair` signs a JWT with `privateKey`, `pat` sends the programmatic access token in `password`. |
-| `connections[].privateKey` | No¹ | absent | Snowflake only: the PEM private key's contents, PKCS#8 or PKCS#1, encrypted or not; never a path. ¹Required under `keypair`. A secret: write `${ENV}` or a Vault reference. |
-| `connections[].privateKeyPassphrase` | No | absent | Snowflake only: the passphrase of an encrypted `privateKey`. A secret. |
-| `connections[].role` | No¹ | absent | Snowflake only: the role every statement runs as, sent on every request. ¹Required by the Snowflake provider. |
-| `connections[].region` | No | absent | S3-compatible object storage only: the region every request is signed for; absent means `us-east-1`. Garage refuses any region but its s3_region; a MinIO or Silo started with a site region refuses bucket and object reads signed for another ([providers/s3.md](providers/s3.md)). A `${ENV}` or `${vault:...}` reference is resolved, as in `host`. A region name, neither a credential nor an address; not a secret |
-| `connections[].namespaces` | No | absent | Kubernetes only: the namespaces the tree lists, DNS-1123 labels separated by commas or spaces; when set, no namespace list is read, and a `database` (the Default namespace) outside the list is refused at connect. |
-| `connections[].apiPath` | No | absent | Kubernetes and RabbitMQ, each with its own rule. Kubernetes: a path every request goes under, such as Rancher's `/k8s/clusters/<cluster id>`; no segment may be `api`, `apis`, `proxy`, `namespaces`, `nodes`, `services`, `pods`, `openapi` or `version`. RabbitMQ (Path prefix): the management API's path, such as `/rabbitmq`; a plain path with no `%`, `?` or `#`, no empty, `.` or `..` segment, and no segment `api`. |
-| `connections[].tlsServerName` | No | absent | Kubernetes only: the name the API server's certificate is checked against and sent as SNI, a kubeconfig's `tls-server-name`. |
-| `connections[].amqpPort` | No | absent | An AMQP 0-9-1 port as a quoted string of digits, such as `"5672"`; an unquoted number is refused, naming the field. RabbitMQ only: the AMQP port of stream reads; absent or empty means browse only. |
-| `connections[].securityMode` | No | absent | OPC UA only: `None`, `Sign` or `SignAndEncrypt`, the server's own words. A literal: it is neither a credential nor an address, so a `${ENV}` or `${vault:...}` reference in it is refused when the file loads, naming the field. A mode the server does not offer is refused at connect rather than quietly weakened |
-| `connections[].serverCertificateThumbprint` | No | absent | OPC UA only: the SHA-256 thumbprint the server's certificate must present, 64 hexadecimal characters (colons and spaces are ignored), which is `openssl x509 -fingerprint -sha256`. Without it, the trust list decides, and the library's default trusts a server on first sight and keeps trusting a replacement certificate after that server is rebuilt. Not a secret: the server publishes it |
-| `connections[].hostKeyFingerprint` | No | absent | NETCONF only: the device's SSH host key pin, `SHA256:` and base64 as `ssh-keygen -lf` prints it. The provider refuses an empty pin, so a NETCONF seed without one never opens. Not a secret: the device publishes its host key, so it is a literal and never resolved from a reference |
-| `connections[].registerMap` | No | absent | Modbus only: the register map, the JSON document the provider parses (a list of points, each naming a unit, a table, a zero-based PDU address and a type), kept byte for byte. Without it a Modbus seed lists no point and has none to read by name, which says nothing about what the device holds ([providers/modbus.md](providers/modbus.md), section 3.2). Not a secret: Modbus TCP defines no authentication, so it is a literal and never resolved from a reference |
-| `connections[].securityPolicyUri` | No | absent | OPC UA only: the policy to insist on, such as `http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256`. An endpoint is a mode **and** a policy, so naming one narrows the choice to that pair and is refused when the server offers no such pair. Never listed by `GET /api/connections/managed`, and refused on a connection supplied inline |
-| `connections[].clientCertificatePath` / `connections[].clientPrivateKeyPath` | No | absent | OPC UA only: the client certificate and private key to present, as paths on the host that runs Studio, supplied together or not at all. A server holding a trust list of its own has to be given a STABLE client identity before it will accept a secured channel, which is what a mounted pair is for; absent, the library generates one under the PKI root (`LIBREDB_OPCUA_PKI_ROOT`), which is stable for as long as that directory is. Paths and never keys: the private key stays in the file. Each path is resolved against the working directory when the provider is built and refused by name when it names one of Studio's own storage files. Never listed by `GET /api/connections/managed`, and refused on a connection supplied inline |
-| `connections[].authSource` | No | - | MongoDB: the database its credentials live in (`admin` in the ordinary deployment). Without it the driver checks the user against the database being opened, which reports a credentials error. A seed for MongoDB agent mode names the read user's own database here: [the agent's user](providers/mongodb.md#setting-up-the-agents-user) has the whole entry |
-| `connections[].mcp` | No | absent | `true` makes the connection visible to MCP clients whose token's role the connection's `roles` admit ([docs/MCP.md](MCP.md)). Anything but a boolean fails the whole file. A Firestore, Modbus, NETCONF or Oxia connection refuses `mcp: true` when the file loads: MCP is not offered for it. An S3 connection with `mcp: true` and no agent credential is refused too, since MCP reads S3 only under an agent read key of its own ([An agent credential](#an-agent-credential)), and so is an OPC UA connection with `mcp: true` and no `agentReadRoots`, since MCP reads OPC UA only beneath read roots its seed declares ([An OPC UA connection's read roots](#an-opc-ua-connections-read-roots)). An etcd connection with `mcp: true` whose effective MCP principal is `root`, its `agentUser` where it sets one and its `user` otherwise, is refused too, since MCP reads etcd only under a user the server proves reads only ([providers/etcd.md](providers/etcd.md), section 15.7) |
-| `connections[].agentUser` | No | absent | The principal every agent execution profile and every MCP call on this connection signs in as, on an engine Studio bundles, in the engine's own user field: a database role, an etcd user, an S3 access key ID. Set with `agentPassword` on an engine that takes a user and a password, and never on one that takes the agent's secret alone. Resolved like `user`. Public, as `user` is ([An agent credential](#an-agent-credential)) |
-| `connections[].agentPassword` | No | absent | That principal's secret, or on an engine that takes the agent's secret alone the whole credential: a bearer token, a service-account key JSON. Resolved like `password`, and stripped from `GET /api/connections/managed` as `password` is. Only on a managed connection, and never in `defaults` ([An agent credential](#an-agent-credential)) |
-| `connections[].agentReadRoots` | No | absent | OPC UA only: a list of 1 to 32 node ids, each written with its namespace URI (`nsu=<uri>;s=<name>`), beneath which agent mode and MCP read. A literal, never resolved from a reference; on a managed or an unmanaged connection, never in `defaults`, and stripped from `GET /api/connections/managed` ([An OPC UA connection's read roots](#an-opc-ua-connections-read-roots)) |
+| `connections[].skipObjectScan` | No | absent | `true` reads no catalog when the connection opens, so the editor is usable immediately and the object tree offers a load action instead of scanning. Useful for large catalogs, including managed connections whose settings cannot be edited in the UI |
+| `connections[].mcp` | No | absent | `true` makes the connection visible to MCP clients whose token's role the connection's `roles` admit ([MCP opt-in](#mcp-opt-in)). Anything but a boolean fails the whole file |
+| `connections[].agentUser` | No | absent | The principal every agent execution profile and every MCP call on this connection signs in as, in the engine's own user field. Set with `agentPassword` on an engine that takes a user and a password, and never on one that takes the agent's secret alone. Resolved like `user`. Public, as `user` is ([An agent credential](#an-agent-credential)) |
+| `connections[].agentPassword` | No | absent | That principal's secret, or on an engine that takes the agent's secret alone the whole credential, such as a token or a service-account key JSON. Resolved like `password`, and stripped from `GET /api/connections/managed` as `password` is. Only on a managed connection, and never in `defaults` ([An agent credential](#an-agent-credential)) |
+| `connections[].agentReadRoots` | No | absent | On an engine whose grant holds agent mode and MCP to read roots: the roots beneath which they read. A literal, never resolved from a reference; never in `defaults`, and stripped from `GET /api/connections/managed` ([Read roots](#read-roots)) |
+| Every other field | No | none | A connection field the engine's provider package declares, such as `host`, `port`, `database`, `user`, `password` or `connectionString`: the "Connection fields" row of its engine in [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md). A field its engine does not declare is refused ([A field its engine does not declare](#a-field-its-engine-does-not-declare)) |
 
 ### MCP opt-in
 
@@ -454,22 +216,26 @@ The built-in sample connections never carry it, so they are never visible to an 
 A value that is not a boolean fails the whole file, as any invalid field does: `GET /api/connections/managed` then answers 500 with its named reason, and every MCP tool answers that the connection configuration could not be read.
 With no seed file, or with no entry that opts in for the token's role, `list_connections` answers an empty list.
 
+Whether MCP may use an engine is Studio's grant of its package's claim, the "Exposed to MCP clients" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md).
+`mcp: true` on an engine Studio does not offer to MCP loads with the file, `list_connections` lists the connection as unavailable with the sentence `This connection is not available to MCP: LibreDB Studio does not offer its engine to MCP clients, so an operator removes mcp from this seed.`, and no MCP tool opens it.
+On an engine whose grant lets MCP read only under an agent credential of the seed's own, or only beneath read roots, an MCP tool refuses a connection that lacks them when it opens it.
+
 ### An agent credential
 
 A seed connection may carry an agent credential of its own, `agentUser` and `agentPassword`, beside its own `user` and `password`.
 Every agent execution profile on the connection, the read-only one, the operations one and the hand-over one, and every MCP call on it then signs in as the agent credential; the editor, the tree and the monitoring panels keep the connection's own login.
-A connection without one runs its agent and MCP calls under its own login, as before.
-A provider package's engine takes no agent credential: its sessions open through its package with the connection's own login, so an agent run and an MCP statement tool call on a connection of it that configures one are refused by name, `AGENT_CREDENTIAL_NOT_TAKEN`.
-So the agent can run as a least-privileged principal while the connection keeps a wider one, which is what an engine's read-only proof asks for (each provider doc says what its proof admits).
+The reads run on the package's two read-only sessions, the statement session and the metadata session, which open as the agent credential in the form the engine's grant takes, and refuse by name, before the package opens, one the grant does not take, one beside a connection string, and one with a half the engine declares no field for.
+A connection without one runs its agent and MCP calls under its own login.
+So the agent can run as a least-privileged principal while the connection keeps a wider one, which is what an engine's read-only proof asks for (the provider package's own document says what its proof admits).
 
-Which fields a seed of each engine takes is Studio's grant of the engine's `connection.agentCredential` claim, the engine record's `grants.agentCredential`, for every engine Studio ships its legacy row of the grant register in `packages/grant-register/src/register.json`, which follows each provider's declared form (`AgentCredentialForm` in `src/lib/db/types.ts`):
+Which fields a seed of an engine takes is Studio's grant of the engine's `connection.agentCredential` claim, the "Agent credential form" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md):
 
-- `agentUser` and `agentPassword` together: `postgres`, `mysql`, `mongodb`, `redis`, `oracle`, `db2`, `mssql`, `couchbase`, `clickhouse`, `druid`, `elasticsearch`, `opensearch`, `trino`, `cassandra`, `prometheus`, `kafka`, `etcd`, `neo4j`, `milvus`, `influxdb`, `databend`, `mqtt`, `rabbitmq`, `opcua`, `netconf`.
-- `agentUser` and `agentPassword` together, with an `agentUser` other than `user`: `s3`, whose agent key is an access key ID and secret of its own, since an agent key ID equal to the connection's names the same key.
-- `agentPassword` alone, the agent's token or key: `libsql`, `qdrant`, `weaviate`, `influxdb3`, `kubernetes`, and `bigquery`, which takes a service-account key JSON.
-- Neither: `sqlite`, `duckdb`, `oxia`, `snowflake`, `spark`, `firestore`, `mtconnect`, `modbus`, `snmp`, `sparkplug`, `libredb`, since the engine has no user or no secret field for an agent to sign in with, or, on Snowflake, an agent user and password would narrow no privilege.
+- `pair`: `agentUser` and `agentPassword` together.
+- `dedicated-user`: `agentUser` and `agentPassword` together, with an `agentUser` other than the connection's own `user`.
+- `token` or `service-account-key`: `agentPassword` alone, the agent's token or key.
+- `none`: neither, since the engine has no user or secret field for an agent to sign in with.
 
-MCP reads under the agent credential on every engine it offers; on `netconf`, which MCP does not offer, it narrows agent runs only, and on `druid`, `trino`, `prometheus`, `influxdb`, `databend` and `bigquery`, which have no MCP statement tool, it narrows `inspect_schema` and agent runs.
+MCP reads under the agent credential on every engine it offers.
 
 ```yaml
 version: "1"
@@ -494,29 +260,30 @@ The load refuses, naming the connection and the field and never the value:
 
 - either field on an engine that takes neither, and `agentUser` on an engine that takes the agent's secret alone;
 - one half of a user and password, an empty string counting as absent;
-- an `agentUser` that names the connection's own `user`, compared without case or surrounding space, on an engine that takes only an agent user of its own (S3);
+- an `agentUser` that names the connection's own `user`, compared without case or surrounding space, on an engine that takes only an agent user of its own;
 - either field beside `connectionString`, which the provider would sign the agent in with instead;
-- either field beside a field the provider signs in with in preference to a user and password, `apiKeyId` or `apiKeySecret` on Elasticsearch;
-- an agent secret beside a literal `user` on an engine that keeps the connection's user beside the agent's secret (libSQL, whose transport would send both, which has no read-only form);
-- an agent user and password that are a published default, such as RabbitMQ's `guest` and `guest`;
+- either field beside a field the engine's grant names as one its provider signs in with in preference to a user and password;
+- an agent secret beside a literal `user` on an engine that takes the agent's secret alone and keeps the connection's user beside it, which has no read-only form;
+- an agent user and password that are a published default the engine declares;
 - either field on a connection whose effective `managed` is false, because an unmanaged seed is copied into the browser of every user its roles admit with its credentials, and Duplicate turns that copy into a connection of the user's own;
 - either field in `defaults`, because a default would hand one principal to every later connection of the file.
 
-On S3, MCP reads only under the agent credential: an S3 connection with `mcp: true` and no `agentUser` and `agentPassword` is refused at load, naming `mcp`, and a connection that reaches MCP without one past the load is refused when a tool opens it, so MCP never reads S3 under the connection's own key ([providers/s3.md](providers/s3.md), section 15.7).
 A refused entry fails the whole file, as any invalid field does, so one such entry takes every connection of that file off the list until it is fixed.
 A reference is unknown at load, so a field written as one passes there, and the factory checks the resolved credential against the engine's form when the connection opens, before it connects.
 One limit of the resolved value: an `agentPassword` whose text before the first colon is `v` and digits, such as `v2:x`, is read as a storage envelope and refused at open with `AGENT_CREDENTIAL_UNRESOLVABLE` without being opened, because a value the server store sealed opens only in that store, for the record and field it was sealed for; the same text as `password` opens.
 
-### An OPC UA connection's read roots
+### Read roots
 
-An OPC UA seed connection may declare read roots, `agentReadRoots`: the node ids beneath which agent mode and MCP read.
+On an engine whose grant holds agent mode and MCP to read roots, a seed connection declares them in `agentReadRoots`: the node ids or paths beneath which agent mode and MCP read.
 
 ```yaml
+version: "1"
 connections:
   - id: plant-a
     name: Plant A
     type: opcua
     host: opc.tcp://plc.plant-a.internal:4840/
+    roles: ["admin"]
     agentUser: "${PLANT_A_AGENT_USER}"
     agentPassword: "${PLANT_A_AGENT_PASSWORD}"
     agentReadRoots:
@@ -524,38 +291,23 @@ connections:
       - "i=2256"
 ```
 
-Each root is one node id in the console's string form, with its namespace written by URI and never by index, since a namespace index is a position in the server's NamespaceArray that a server restart can move.
-In namespace 0 a root is one of a fixed table of standard nodes that describe the server's state and limits: `Server.ServerStatus` (`i=2256`), `Server.ServerCapabilities.OperationLimits` (`i=11704`), `Server.ServerDiagnostics.ServerDiagnosticsSummary` (`i=2275`), `Server.NamespaceArray` (`i=2255`), `Server.ServerArray` (`i=2254`), `Server.ServiceLevel` (`i=2267`) and `Server.Auditing` (`i=2994`), written `i=<n>`, `ns=0;i=<n>` or with the OPC Foundation URI.
-
-The file is refused when it loads, naming the connection, the field and the element's index, for:
-
-- a value that is not a list of strings, an empty list, or more than 32 roots;
-- an element longer than 512 characters;
-- a `${ENV}` or `${vault:...}` reference, since a read root is neither a credential nor an address;
-- an element that is not a node id, or whose identifier does not decode;
-- a namespace written by index (`ns=3;...`, or `nsu=...;ns=3;...`);
-- an element in the OPC Foundation diagnostics namespace (`http://opcfoundation.org/UA/Diagnostics`);
-- a namespace-0 node outside the table above, the Objects folder and the Server object among them;
-- two elements that name one node;
-- the field on a connection of another type, or in `defaults`.
-
-A root beneath another root is not refused, since that is the server's to say.
-Whether a root is on the server is decided on every read's own session, never from the file.
+Studio holds the list to one form when the file loads: 1 to 64 texts, each of 1 to 1024 characters and not only white space.
+Any other value fails the whole file, naming the field and the rule and never a root.
+What a root names, and the grammar it is written in, is the engine's own: its provider package may check the roots further when the file loads, and its own document states the grammar.
+The load also refuses the field on an engine whose grant reads no read roots, and in `defaults`, and a `${ENV}` or `${vault:...}` reference in it is never resolved.
 
 Read roots are kept from the browser: `GET /api/connections/managed` never lists them, so a Duplicate never copies them into a connection of the user's own, and an agent run on the editable copy of an unmanaged seed resolves the seed's own roots on the server.
 A connection a browser or an API client supplies inline that carries `agentReadRoots` is refused with 400, since only the operator's seed file declares what agent mode and MCP read.
-The same holds for OPC UA's `securityPolicyUri`, `clientCertificatePath` and `clientPrivateKeyPath`: `GET /api/connections/managed` never lists them, and a connection supplied inline that carries one is refused with 400 naming the field.
-A governed connection carries none: the control plane's definition has no such key, so a governed OPC UA connection runs no agent read and is never opted in to MCP.
+A governed connection carries none: the control plane's definition has no such key, so a governed connection of such an engine runs no agent read and is never opted in to MCP.
 
-What the roots bound: every agent read and every MCP read on the connection answers only nodes proved beneath them, on the read's own session, and every other node id answers as one the server does not hold, with nothing sent for it ([providers/opcua.md](providers/opcua.md#143-what-agent-mode-reads-the-read-roots)).
-An agent run on a statement-sending workflow is refused at Start on an OPC UA seed without roots, and `mcp: true` without them is refused when the file loads; the editor, plan mode and the operations workflow never read them.
+What the roots bound is the engine's: its provider package answers every agent and MCP read only beneath them, on the read's own session.
+A session that is not read-only, such as the editor's, is never handed them, and a read-only session that sends statements on a connection without roots is refused before anything is sent.
 The roots are read once per drive: a run resolves its connection when it is driven, so an operator who narrows a root mid-run is obeyed from the run's next drive, and MCP reads a changed file after the seed cache's time to live, `SEED_CACHE_TTL_MS`.
-Inside a root the operator vouches for the subtree: the standard identity properties (a condition's `ClientUserId`, a DI device's `Lock` with `LockingClient` and `LockingUser`) are never answered, but a vendor's own identity or credential node that no table names is, so declare the folders that hold the process data rather than a device's whole tree.
 
 ### A read-only cluster for everyone
 
-`readOnly: true` makes a connection refuse every write, value edit and maintenance operation before any request, on an engine whose write reach is `guarded` or `none` in the [write reach](DATABASE_PROVIDERS.md#write-reach) table; on a `none` engine there is no write to refuse, and the flag loads so that a file marking every seed read-only still loads.
-The providers of etcd, Neo4j, Milvus, Qdrant, Weaviate, both InfluxDB types, Oxia, S3 and Kubernetes keep it ([providers/etcd.md](providers/etcd.md), section 3.4, the Neo4j recipe below, [providers/milvus.md](providers/milvus.md) and [providers/qdrant.md](providers/qdrant.md), section 3.4 of each, [providers/weaviate.md](providers/weaviate.md), section 3.5, the InfluxDB recipes above, [providers/oxia.md](providers/oxia.md), section 3.5, [providers/s3.md](providers/s3.md), section 3.5, and [providers/kubernetes.md](providers/kubernetes.md), section 9), and on every engine whose write reach is `open` the file is refused at load, with a sentence naming the type and the field.
+`readOnly: true` makes a connection refuse every write, value edit and maintenance operation before any request, on an engine whose write reach is `guarded` or `none`; on a `none` engine there is no write to refuse, and the flag loads so that a file marking every seed read-only still loads.
+Each engine's write reach is the "Write reach" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md), and on every engine whose write reach is `open` the file is refused at load, with a sentence naming the type and the field.
 The recipe is two seeds of one cluster: one every role reaches, read-only, and one for the people who may write.
 
 ```yaml
@@ -591,52 +343,17 @@ connections:
 `managed: true` is written out on both, although it is the default, because a connection's own value overrides a file-wide `defaults.managed: false`.
 The load refuses `readOnly: true` on a connection that is not managed: an unmanaged seed is copied into the browser of every user its roles admit, with its password and TLS client key, and Duplicate turns that copy into a connection of the user's own whose `readOnly` can be cleared.
 `readOnly` is set per connection and never in `defaults`, which the load refuses, so a later connection in the file never inherits it.
-The mode is a boundary only where etcd authenticates the client with a secret only the seeds hold, a password or a client certificate: on an etcd that authenticates nobody, a `user` who knows the address can reach it with a connection of their own.
+The mode is a boundary only where the server authenticates the client with a secret only the seeds hold, a password or a client certificate: on a server that authenticates nobody, a user who knows the address can reach it with a connection of their own.
 A read-only connection shows a Read-only marker beside its name in the sidebar and in the editor header.
 
-A connection type can declare credentials that would make a read-only seed a promise nobody keeps: a published default user and password, or, where the engine accepts a connection with no secret, no password at all.
-Milvus declares both: its documented default `root` pair, and no password ([providers/milvus.md](providers/milvus.md), section 4.2).
-A Milvus seed's read-only mode is a boundary only when the server has authorization enabled, which is not Milvus's default.
-Qdrant declares the second: a read-only Qdrant seed with no key is refused, because a Qdrant server without a key accepts any key or none ([providers/qdrant.md](providers/qdrant.md), section 4.2).
-Give a read-only Qdrant seed the server's read-only key or a read-scoped JWT, through a reference such as `password: "${QDRANT_READ_ONLY_KEY}"`.
-Weaviate declares the same: a read-only Weaviate seed with no key is refused, because a server with anonymous access on, its default, grants a request with no key every write ([providers/weaviate.md](providers/weaviate.md), section 3.5).
-Give it the key of a database user with the built-in `viewer` role, through a reference such as `password: "${WEAVIATE_VIEWER_KEY}"`.
-Both InfluxDB types declare the second too: an InfluxDB 1.x server with authentication off, its default, and an InfluxDB 3 server started with `--without-auth` accept any credential or none, so a read-only InfluxDB seed with no password or token is refused.
-Give a read-only `influxdb` seed a 1.x user granted READ, or a 2.x read token for the bucket, through a reference such as `password: "${INFLUX_READER_PASSWORD}"`, and a read-only `influxdb3` seed a token through a reference such as `password: "${INFLUXDB3_TOKEN}"`.
-On a type that does, the seed loader refuses a `readOnly: true` connection whose credential matches, in two stages: load refuses what the file shows; resolution refuses the rest.
+A provider package can declare credentials that would make a read-only seed a promise nobody keeps: a published default user and password, or, where the engine accepts a connection with no secret, no password at all.
+Which ones an engine declares is stated by its provider package's own document.
+On such an engine the seed loader refuses a `readOnly: true` connection whose credential matches, in two stages: load refuses what the file shows; resolution refuses the rest.
 At load, a literal `user` and `password` that match, or an absent or empty `password`, fail the whole file with an error that names the connection and the `password` field and never repeats the value.
 An absent or empty `password` fails the file whatever the `user` holds, a reference included.
 A `${ENV}` or `${vault:...}` reference cannot be read at load, so a pair with a reference in either field passes there; once it resolves, the type's provider refuses the connection before anything is dialled if the resolved credential matches or is empty.
 A value shaped like `${...}` that the resolver does not resolve, such as `${lower}`, is a literal and is checked as one.
 An empty `user` with a password of the form `user:password` is read as that pair, so a token that carries a default credential is refused too.
-
-### A read-only Neo4j graph
-
-A Neo4j connection is read-only whatever `readOnly` says, because its provider refuses every write before it is sent ([providers/neo4j.md](providers/neo4j.md), section 3.1), so `readOnly: true` loads on a managed Neo4j seed and states what the connection does.
-One seed every role reaches is enough, and `mcp: true` lets an MCP client list the connection, inspect its schema and read it with `run_cypher_read`.
-
-```yaml
-version: "1"
-connections:
-  - id: "graph"
-    name: "Graph"
-    type: neo4j
-    host: neo4j.internal
-    port: 7687
-    database: neo4j
-    user: "reader"
-    password: "${NEO4J_READER_PASSWORD}"
-    ssl:
-      mode: verify-full
-      caCert: "${NEO4J_CA}"
-    roles: ["*"]
-    managed: true
-    readOnly: true
-    mcp: true
-```
-
-Leave `database` out to read the user's home database; another database is another connection.
-`verify-full` and `verify-ca` both check the host name, and through an SSH tunnel a verifying mode is refused, so use `require` with verification off there ([providers/neo4j.md](providers/neo4j.md), section 4.5).
 
 ---
 
@@ -660,7 +377,7 @@ connections:
 4. A literal `password` or `agentPassword` is used as written and logs a warning once per connection and field, naming the field.
 5. With `SEED_LITERAL_VALUES=true`, steps 2 to 4 do not happen: every value is used as written (see [Literal values written by a platform](#literal-values-written-by-a-platform))
 
-**Resolvable fields:** `password`, `connectionString`, `user`, `host`, `database`, `dataServers`, `warehouse`, `region`, `apiPath`, `tlsServerName`, `amqpPort`, `authMethod`, `privateKey`, `privateKeyPassphrase`, `role`, `apiKeyId`, `apiKeySecret`, `agentUser`, `agentPassword`, and the TLS material under `ssl`: `ssl.caCert`, `ssl.clientCert` and `ssl.clientKey`.
+**Resolvable fields:** `password`, `connectionString`, `user`, `host`, `database`, `warehouse`, `apiPath`, `privateKey`, `privateKeyPassphrase`, `role`, `agentUser`, `agentPassword`, the TLS material under `ssl`: `ssl.caCert`, `ssl.clientCert` and `ssl.clientKey`, and each field the connection's engine declares resolvable for itself.
 
 ### Literal values written by a platform
 
@@ -679,7 +396,7 @@ Resolving a reference in such a file would hand Studio's own environment to whoe
 A platform user who names a database user `${JWT_SECRET}` would have Studio send its session signing secret, as that user name, to a database the platform user runs, and read it back from that database's log.
 With the secret, that user could sign a Studio admin session.
 Literal mode removes the resolution itself, so no value a platform user controls can make Studio read its environment or its Vault, including a value the platform failed to filter out.
-In such a file a connection with an empty password never signs in with the server's own cloud identity: BigQuery and Firestore refuse it even when `BIGQUERY_SERVER_CREDENTIALS` or `FIRESTORE_SERVER_CREDENTIALS` is `true`, because the empty field is a platform user's choice, not the operator's grant ([providers/bigquery.md](providers/bigquery.md), [providers/firestore.md](providers/firestore.md)).
+In such a file a connection with an empty password never signs in with the server's own cloud identity, even where the engine's opt-in for that identity is on, because the empty field is a platform user's choice, not the operator's grant.
 
 Turn the mode on only for a file in which every value is meant literally: a file written by hand that relies on `${ENV_VAR}` or `${vault:...}` references stops resolving them.
 Keep such a file `managed: true`, the default, so its passwords stay on the server, and mount it read-only from a directory other users on the host cannot enter.
@@ -699,15 +416,15 @@ The part before `#` is the KV v2 path (`<mount>/data/<name>`) and the part after
 
 **Quote the value.** YAML reads an unquoted `#` as the start of a comment, so `password: ${vault:secret/data/prod/postgres#password}` sets the password to the literal text `${vault:secret/data/prod/postgres` and drops the key. The quotes above are not optional.
 
-Whole-value match only, exactly like `${ENV_VAR}`: no partial interpolation, no concatenation, and the same resolvable fields (`password`, `connectionString`, `user`, `host`, `database`, `dataServers`, `warehouse`, `region`, `apiPath`, `tlsServerName`, `amqpPort`, `authMethod`, `privateKey`, `privateKeyPassphrase`, `role`, `apiKeyId`, `apiKeySecret`, `agentUser`, `agentPassword`, `ssl.caCert`, `ssl.clientCert`, `ssl.clientKey`).
+Whole-value match only, exactly like `${ENV_VAR}`: no partial interpolation, no concatenation, and the same [resolvable fields](#credential-management).
 A reference with no `#key` fails when the connection is opened.
 
 A Vault reference is read lazily, one connection at a time:
 
-1. Listing connections (`GET /api/connections/managed`) makes **zero** Vault requests. The reference is handed back unresolved, and for a `managed: false` connection it is the reference — not a secret — that reaches the browser.
+1. Listing connections (`GET /api/connections/managed`) makes **zero** Vault requests. The reference is handed back unresolved, and for a `managed: false` connection it is the reference, not a secret, that reaches the browser.
 2. Opening a connection reads the referenced path once, then caches the result per path for `VAULT_CACHE_TTL_MS` (default 60000). A second connection to the same path within that TTL makes no request.
-   An MCP tool reads it the same way when it opens an opted-in connection ([MCP.md](MCP.md)), and `list_connections` reads none.
-3. A failure — Vault unreachable, the path or key missing, the token refused — fails that one connection with an explicit error. There is no fallback to an empty password, no retry loop and no fallback to an environment variable, and the failure never affects the boot or another connection.
+   An MCP tool reads it the same way when it opens an opted-in connection, and `list_connections` reads none.
+3. A failure (Vault unreachable, the path or key missing, the token refused) fails that one connection with an explicit error. There is no fallback to an empty password, no retry loop and no fallback to an environment variable, and the failure never affects the boot or another connection.
    On MCP the tool's answer names the connection and says its secret reference could not be read from Vault; the cause goes to the server log only, because it may quote the reference.
 4. The resolved value is never logged, never written to an error message and never reaches the audit log. The reference string may be logged; it is not a secret.
 
@@ -715,23 +432,23 @@ A Vault reference is read lazily, one connection at a time:
 
 #### Vault Environment Variables
 
-Vault credentials come from the environment, never from the seed file — a seed file that could carry a token would make the product hold a new secret, which is the thing this feature exists to avoid.
+Vault credentials come from the environment, never from the seed file: a seed file that could carry a token would make the product hold a new secret, which is the thing this feature exists to avoid.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `VAULT_ADDR` | — | Vault address with scheme and port (`http://vault.vault.svc:8200`). Required for the scheme to work |
-| `VAULT_TOKEN` | — | Static token. Takes precedence over `VAULT_ROLE` when both are set |
-| `VAULT_ROLE` | — | Kubernetes auth role, used when `VAULT_TOKEN` is unset. The login token's lease is tracked and refreshed before it lapses |
+| `VAULT_ADDR` | none | Vault address with scheme and port (`http://vault.vault.svc:8200`). Required for the scheme to work |
+| `VAULT_TOKEN` | none | Static token. Takes precedence over `VAULT_ROLE` when both are set |
+| `VAULT_ROLE` | none | Kubernetes auth role, used when `VAULT_TOKEN` is unset. The login token's lease is tracked and refreshed before it lapses |
 | `VAULT_K8S_TOKEN_PATH` | `/var/run/secrets/kubernetes.io/serviceaccount/token` | Projected service account token presented to the Kubernetes login |
 | `VAULT_K8S_AUTH_PATH` | `kubernetes` | Mount path of the Kubernetes auth method; the login goes to `<VAULT_ADDR>/v1/auth/<path>/login`. Set it when the method is mounted elsewhere, such as one mount per cluster on a shared Vault. Leading and trailing slashes are ignored |
-| `VAULT_NAMESPACE` | — | Vault Enterprise namespace, sent as `X-Vault-Namespace` when set |
+| `VAULT_NAMESPACE` | none | Vault Enterprise namespace, sent as `X-Vault-Namespace` when set |
 | `VAULT_CACHE_TTL_MS` | `60000` | How long a read secret is cached |
 
 Every one of these is optional. With none of them set, and no `${vault:...}` reference in the seed file, the application boots and behaves exactly as it does without this feature: no startup probe, no reachability check and no warning about Vault. A reference used without `VAULT_ADDR` fails with a message naming the missing variable.
 
 #### Secret Rotation
 
-A rotated secret becomes visible within `VAULT_CACHE_TTL_MS` (the secret cache) plus `SEED_CACHE_TTL_MS` (the parsed seed file cache) — 120 seconds with both defaults. No restart and no seed file change: the reference stays the same and only the value behind it moves.
+A rotated secret becomes visible within `VAULT_CACHE_TTL_MS` (the secret cache) plus `SEED_CACHE_TTL_MS` (the parsed seed file cache), 120 seconds with both defaults. No restart and no seed file change: the reference stays the same and only the value behind it moves.
 
 #### Demo Stack
 
@@ -741,7 +458,7 @@ A rotated secret becomes visible within `VAULT_CACHE_TTL_MS` (the secret cache) 
 docker compose -f docker-compose.vault-demo.yml up
 ```
 
-That Vault is dev mode: in memory, unsealed, root token, no TLS, no policies and no audit device. It is for development and demonstration only and is not a production configuration — a real deployment should follow HashiCorp's [production hardening guide](https://developer.hashicorp.com/vault/tutorials/operations/production-hardening).
+That Vault is dev mode: in memory, unsealed, root token, no TLS, no policies and no audit device. It is for development and demonstration only and is not a production configuration: a real deployment should follow HashiCorp's [production hardening guide](https://developer.hashicorp.com/vault/tutorials/operations/production-hardening).
 
 To see the payoff rather than a connection that merely works, rotate the secret and watch the connection pick it up:
 
@@ -757,7 +474,7 @@ docker compose -f docker-compose.vault-demo.yml exec -T postgres \
 #    the new password, and no container was restarted.
 ```
 
-In a real deployment the policy is one read on one path — `path "secret/data/prod/postgres" { capabilities = ["read"] }` — and the Kubernetes auth role binds that policy to the pod's service account. Prefer `VAULT_ROLE` to `VAULT_TOKEN`, so the credential is a lease rather than something long-lived.
+In a real deployment the policy is one read on one path, `path "secret/data/prod/postgres" { capabilities = ["read"] }`, and the Kubernetes auth role binds that policy to the pod's service account. Prefer `VAULT_ROLE` to `VAULT_TOKEN`, so the credential is a lease rather than something long-lived.
 
 With the Helm chart, the pod mounts its service account token only when `serviceAccount.automountServiceAccountToken` is `true`, and it defaults to `false`: set it, or project a token through `extraVolumes` and `extraVolumeMounts` and point `VAULT_K8S_TOKEN_PATH` at it.
 
@@ -805,7 +522,7 @@ Each connection has a `roles` field that controls which users can see it:
 | `roles: ["admin", "user"]` | Both (same as `["*"]`) |
 | `roles: ["team:analytics"]` | Users holding the custom role `team:analytics` (an admin sees it only if the seed lists `admin` or `*`) |
 
-Roles are matched against the JWT session's `role` field as well as any custom `claimRoles` extracted from the OIDC role claim. The roles are extracted server-side from the authenticated JWT session — never from client input. Studio enforces exact role matching without an implicit admin bypass: operators who expect administrators to see every connection should list `["user", "admin"]` or `["*"]`.
+Roles are matched against the JWT session's `role` field as well as any custom `claimRoles` extracted from the OIDC role claim. The roles are extracted server-side from the authenticated JWT session, never from client input. Studio enforces exact role matching without an implicit admin bypass: operators who expect administrators to see every connection should list `["user", "admin"]` or `["*"]`.
 
 ### Custom Seed Roles (OIDC)
 
@@ -842,7 +559,7 @@ with connection.roles projected to only include roles the caller holds
 
 - Connection appears with a **lock icon** in the sidebar
 - Users **cannot edit or delete** it
-- Credentials are **never sent to the client** — server resolves them at query time
+- Credentials are **never sent to the client**: the server resolves them at query time
 - If admin updates the config (e.g., password rotation), all users get the new credentials automatically
 - Best for: production databases, shared resources
 
@@ -851,7 +568,7 @@ with connection.roles projected to only include roles the caller holds
 - An entry whose type names no provider this Studio has is listed managed whatever this field says, and never copied ([A connection whose type this Studio has no provider for](#a-connection-whose-type-this-studio-has-no-provider-for)); a user who deleted their copy of it does not see it again while its type names no provider
 - On first load, the connection is **copied to the user's local storage** with credentials
 - User **can edit or delete** their copy
-- Once copied, the connection belongs to the user — admin changes to the seed config won't affect existing copies
+- Once copied, the connection belongs to the user: admin changes to the seed config won't affect existing copies
 - If the user deletes their copy, the seed ID is recorded in a local "dismissed" list and the connection is **not** re-imported on subsequent loads (see [Dismissed Seeds](#dismissed-seeds) below)
 - Best for: development databases, sandbox environments
 
@@ -864,11 +581,11 @@ with connection.roles projected to only include roles the caller holds
 | Password rotation | Automatic | User must re-import |
 | Admin removes from config | Disappears for all | User copy remains |
 | Server-side credential resolution | Yes | No (user has local copy) |
-| User deletes their copy | N/A (locked) | Dismissed permanently — will not reappear |
+| User deletes their copy | N/A (locked) | Dismissed permanently, will not reappear |
 
 ### Dismissed Seeds
 
-Deleting a `managed: false` connection from the sidebar does not simply remove it — the client records the seed's `id` in a local `dismissed_seeds` list (synced through the same write-through storage as connections). On every subsequent load, `dismissed_seeds` is checked before re-importing `managed: false` connections from `/api/connections/managed`, so a deleted seed connection stays gone even after the admin's config is untouched. There is currently no UI to un-dismiss a seed; the only way to bring it back is to clear the `dismissed_seeds` entry from local storage (see [Troubleshooting](#troubleshooting)).
+Deleting a `managed: false` connection from the sidebar does not simply remove it: the client records the seed's `id` in a local `dismissed_seeds` list (synced through the same write-through storage as connections). On every subsequent load, `dismissed_seeds` is checked before re-importing `managed: false` connections from `/api/connections/managed`, so a deleted seed connection stays gone even after the admin's config is untouched. There is currently no UI to un-dismiss a seed; the only way to bring it back is to clear the `dismissed_seeds` entry from local storage (see [Troubleshooting](#troubleshooting)).
 
 ---
 
@@ -883,7 +600,7 @@ In [governance mode](#governance-mode) custom connections are off whatever the v
 The Helm chart writes the variable from `config.allowCustomConnections`: unset writes nothing, and `false` or `true` writes that value.
 
 Switch it off where Studio shares a network with services its users must not reach, such as a platform's overlay network or a cluster namespace: with custom connections on, any account that can sign in can connect to any host and port that network reaches.
-The switch limits the connections Studio itself opens, not what a seeded engine can reach on its own, for example through Postgres `dblink` or `postgres_fdw`, ClickHouse `remote()` or `url()`, MySQL `FEDERATED` tables or the brokers a Kafka cluster advertises, so grant a seed's account only what its users may reach from that engine.
+The switch limits the connections Studio itself opens, not what a seeded engine can reach on its own, for example through a foreign data wrapper, a federated table or the brokers a cluster advertises, so grant a seed's account only what its users may reach from that engine.
 
 Switched off, every route that builds a database provider refuses a connection the request supplies, before any provider is built, with `403` and `{ "error": "Custom connections are disabled on this server", "code": "CUSTOM_CONNECTIONS_DISABLED", "statusCode": 403 }`.
 The code tells this refusal apart from the role check's, which is also a `403` and carries `AUTH_ERROR`.
@@ -914,8 +631,8 @@ The config file is **cached in memory** with a TTL (default 60 seconds). When th
 3. Updated credentials take effect immediately (for `managed: true`)
 4. **No restart required**
 
-On a DuckDB seed, a `roles` change that moves the seed between admins only and a non-admin role changes the file-access posture its one handle opens under (section 3.16 of [`docs/providers/duckdb.md`](./providers/duckdb.md)).
-The first request after the re-read then closes the open handle and opens a new one: a statement still running on the old handle does not complete, and its session state (temporary tables, `SET` values) is lost.
+A `roles` change that moves a seed between admins only and a non-admin role changes the file-access posture its sessions open under.
+On an engine that keeps one handle per file, the first request after the re-read then closes the open handle and opens a new one: a statement still running on the old handle does not complete, and its session state (temporary tables, `SET` values) is lost.
 It happens once per such edit.
 
 ### Tuning the Cache TTL
@@ -924,10 +641,10 @@ It happens once per such edit.
 # Default: 60 seconds
 SEED_CACHE_TTL_MS=60000
 
-# Faster refresh (5 seconds) — useful during development
+# Faster refresh (5 seconds), useful during development
 SEED_CACHE_TTL_MS=5000
 
-# Slower refresh (5 minutes) — production with infrequent changes
+# Slower refresh (5 minutes), production with infrequent changes
 SEED_CACHE_TTL_MS=300000
 ```
 
@@ -992,7 +709,7 @@ services:
 
 ### Kubernetes (Helm)
 
-**Option A — Inline config in values.yaml:**
+**Option A: inline config in values.yaml:**
 
 ```yaml
 seedConnections:
@@ -1027,7 +744,7 @@ extraEnvFrom:
       name: seed-db-credentials
 ```
 
-**Option B — External ConfigMap:**
+**Option B: external ConfigMap:**
 
 ```yaml
 seedConnections:
@@ -1111,7 +828,7 @@ Every `DISCOVERY_INTERVAL_MS` (10 seconds by default) it:
 
 1. picks the network whose name equals `DISCOVERY_NETWORK` exactly, because Docker's name filter matches substrings;
 2. keeps the services attached to that network, except CapRover's own (`captain-` prefix), Studio's own image, and the app names listed in `DISCOVERY_EXCLUDE`;
-3. records for each the service id and name, the app name (the name without `srv-captain--`), the host alias on that network (`srv-captain--<app>`, or the service name for legacy and alias-less apps), the image, the task counts and the allow-listed environment keys below;
+3. records for each the service id and name, the app name (the name without `srv-captain--`), the host alias on that network (`srv-captain--<app>`, or the service name for legacy and alias-less apps), the image, the task counts and the forwarded environment keys below;
 4. records the app names it left out because of `DISCOVERY_EXCLUDE` in the export's `excluded` list, sorted and at most 500, with nothing else about those apps;
 5. writes the export atomically: a temporary file opened with `O_CREAT | O_EXCL | O_NOFOLLOW` and mode 0600, given to `DISCOVERY_FILE_UID:DISCOVERY_FILE_GID` (1001:1001 by default), synced, then renamed over `DISCOVERY_OUTPUT`.
 
@@ -1128,59 +845,29 @@ Its variables are listed in `.env.example` under "Platform Discovery Exporter".
 A value outside its range, or one that is not a whole number, stops the exporter at start, before its first scan, with `<NAME> must be an integer of at least <minimum>, got "<value>"` or `<NAME> must be an integer of at most <maximum>, got "<value>"` in its log.
 
 Every service on the network that is not excluded is listed with its name, host, image and task counts, database or not; only the environment is filtered.
-The environment allow-list is exactly these ten keys, case-sensitive: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `MYSQL_ROOT_PASSWORD`, `MONGO_INITDB_ROOT_USERNAME`, `MONGO_INITDB_ROOT_PASSWORD`, `REDIS_PASSWORD`, `VALKEY_EXTRA_FLAGS`, `KEYDB_PASSWORD`, `DFLY_requirepass`.
-`DFLY_requirepass` is mixed case because that is Dragonfly's own spelling.
-The list lives once, as `ENV_ALLOW_LIST` in `docker/discover.mjs`, and a unit test fails when a key Studio reads is missing from it.
-Every service in the export also carries `requirepassEnv`, which only the Redis detection and mapping read.
-It is the name of the allow-listed variable that a `--requirepass $NAME` in the service's command refers to, or null when there is none, and never the command itself.
+The exporter forwards only the environment keys the bundled provider packages declare for container discovery (each engine's `discovery.envKeys`), matched case-sensitively.
+It reads them at start from the manifests of the image's bundled providers directory, which `LIBREDB_BUNDLED_PROVIDERS_DIR` names and the images set, and never from the operator's providers directory.
+A declaration that fails the exporter's checks stops it at start with a line naming the package, the engine and the member.
+Every service in the export also carries `requirepassEnv`: where a package declares the command flag a password is passed after (`discovery.commandPasswordFlag`), the name of the forwarded variable the service's command passes after that flag, else null, and never the command itself.
 
 ### Engine detection
 
-Studio parses the image repository (digest, tag, registry host and a leading `library/` removed) and matches it:
+Each bundled provider package states in its manifest how its engine's containers are recognised (`discovery` on an engine): the image repositories of each variant, with its label, and the environment key that recognises a variant in an image CapRover built itself.
+Studio parses the image repository (digest, tag, registry host and a leading `library/` removed) and matches it against those declarations, in catalog order.
+An image CapRover built itself (its last path segment starts with `img-captain-`) is matched by its environment instead.
+A service two engines both claim, by image or by environment, is skipped with a reason naming both engines, so no package takes another engine's services.
+Which images and keys an engine declares is stated by its provider package's own document.
 
-| Repository | Studio type | Label |
-|------------|-------------|-------|
-| `postgres`, `postgis/postgis`, `timescale/timescaledb`, `timescale/timescaledb-ha`, `pgvector/pgvector` | `postgres` | PostgreSQL |
-| `mysql` | `mysql` | MySQL |
-| `mariadb` | `mysql` | MariaDB |
-| `percona`, `percona/percona-server` | `mysql` | Percona |
-| `mongo` | `mongodb` | MongoDB |
-| `redis` | `redis` | Redis |
-| `valkey/valkey` | `redis` | Valkey |
-| `eqalpha/keydb` | `redis` | KeyDB |
-| `dragonflydb/dragonfly` | `redis` | Dragonfly |
-
-An image CapRover built itself (its last path segment starts with `img-captain-`, as the mariadb and keydb templates produce) is matched by its environment instead:
-
-| Key present | Studio type | Label |
-|-------------|-------------|-------|
-| `MYSQL_ROOT_PASSWORD` | `mysql` | MySQL-compatible |
-| `KEYDB_PASSWORD` | `redis` | KeyDB |
-| `POSTGRES_PASSWORD` | `postgres` | PostgreSQL |
-| `MONGO_INITDB_ROOT_PASSWORD` | `mongodb` | MongoDB |
-| `REDIS_PASSWORD`, with a `requirepassEnv` | `redis` | Redis |
-
-Many apps CapRover builds carry these keys without being a database, so an environment match is listed only when a TCP connection to its port opens within 1 second.
+Many apps CapRover builds carry such keys without being a database, so an environment match is listed only when a TCP connection to its port opens within 1 second.
 A successful probe is cached for 30 seconds, a failed one is not cached, and at most 16 probes run at once.
 A repository match is never probed: a stopped database stays listed and shows its connection error when opened.
 Any other image is ignored and is not reported as skipped.
 
 ### Credential mapping
 
-| Type | Port | User | Password | Database | Extra |
-|------|------|------|----------|----------|-------|
-| `postgres` | 5432 | `POSTGRES_USER`, else `postgres` | `POSTGRES_PASSWORD`, required | `POSTGRES_DB`, else the user | none |
-| `mysql` | 3306 | `root` | `MYSQL_ROOT_PASSWORD`, required | `mysql` | none |
-| `mongodb` | 27017 | `MONGO_INITDB_ROOT_USERNAME`, required | `MONGO_INITDB_ROOT_PASSWORD`, required | none | `authSource: admin` |
-| `redis` (Redis) | 6379 | none | the variable `requirepassEnv` names, else none | `0` | none |
-| `redis` (Valkey) | 6379 | none | the token after `--requirepass` in `VALKEY_EXTRA_FLAGS`, as written, quotes included, else none | `0` | none |
-| `redis` (KeyDB) | 6379 | none | `KEYDB_PASSWORD`, else none | `0` | none |
-| `redis` (Dragonfly) | 6379 | none | `DFLY_requirepass`, else none | `0` | none |
-
+The matched engine's package builds the connection's fields from the service's environment through a function of its own, handed only the environment keys that engine declares.
 The host is always the exporter's host for that service and must match `^[a-z0-9]([a-z0-9-]{0,251}[a-z0-9])?$`; a service whose host does not is skipped with a reason.
-A missing required field skips the service with a reason.
-The official redis image ignores `REDIS_PASSWORD` on its own, and the redis one-click template makes it effective through `--requirepass $REDIS_PASSWORD` in its command, which is why the password comes through `requirepassEnv`.
-The official valkey image passes `VALKEY_EXTRA_FLAGS` to the server unquoted, so quote characters around the `--requirepass` value are part of the password it enforces, and a value with a blank in it cannot be set at all; Studio therefore takes the token as written.
+A value the package needs that the environment lacks skips the service with a reason naming the key.
 Credentials are a snapshot of the environment CapRover set: a password changed later inside the database makes the connection fail with an authentication error.
 
 ### What every discovered connection gets
@@ -1203,8 +890,7 @@ The marker that does this is set by the discovery source, not derived from the i
 - An app named in the export's `excluded` list (the "Apps to skip" field, `DISCOVERY_EXCLUDE`) is never listed and, while Studio serves fresh data, is reported as skipped, with the reason "listed in Apps to skip".
 - Each discovered connection is validated on its own with the seed schema; an invalid one is skipped with its reason and the others are listed.
 - Discovered connections go through the same role filter as file seeds, so a standard user receives none of them, and naming a discovered id answers the same 404 as an unknown id.
-  A standard user cannot read the export file through DuckDB either: a non-admin DuckDB handle opens with statement-level file access closed (section 3.16 of [`docs/providers/duckdb.md`](./providers/duckdb.md), control 3.17 in [`docs/SECURITY.md`](./SECURITY.md)), and the export is JSON, which DuckDB refuses to open as a database.
-  An admin's own DuckDB connection can still read it (section 14.3 of [`docs/providers/duckdb.md`](./providers/duckdb.md)), so the admin login holds every discovered database's password.
+  An admin's connection of an engine that reads files on Studio's host can read the export file, so the admin login holds every discovered database's password.
 - No discovery failure reaches the managed list: every error is caught inside the source, so file seeds and samples are listed as before.
 
 ### Freshness and state
@@ -1251,7 +937,7 @@ After its first successful load, an open tab refetches the managed list every `m
 The 5000 is the floor `NEXT_PUBLIC_MANAGED_REFRESH_FLOOR_MS`, which is inlined at build time (see [Environment Variables](#environment-variables)).
 An install that keeps the default `SEED_CACHE_TTL_MS` of 60000 therefore refreshes an open tab once a minute, while the auto-connect template sets 5000, so its tabs refresh every 5 seconds.
 With the template's values a database appears or disappears in an open tab within about 20 seconds of the change in CapRover: the exporter scans every 10 seconds, Studio re-reads the export at most every 5, and the tab refreshes every 5.
-The template's end text says about 30 seconds, which also covers a database that is still starting: an image CapRover built itself, as the MariaDB and KeyDB templates produce, is listed only once its database accepts connections.
+The template's end text says about 30 seconds, which also covers a database that is still starting: an image CapRover built itself is listed only once its database accepts connections.
 The active connection stays open while its id is still listed; when it is withdrawn, the first remaining connection the sidebar lists becomes active and Studio says so once.
 With `ALLOW_CUSTOM_CONNECTIONS` off that is never one of the user's own connections, which stay hidden (see [Custom Connections](#custom-connections)).
 Pages that use the lighter connection list (the admin Overview and Operations tabs, Schema Diff and Monitoring) refresh it with the same cadence and focus and visibility triggers as the editor, without a page reload.
@@ -1260,9 +946,9 @@ Pages that use the lighter connection list (the admin Overview and Operations ta
 
 ## Platform discovery (Kubernetes)
 
-Studio can list the databases of four Kubernetes operators as managed connections, with no seed file and no typed password: CloudNativePG `Cluster`s, EDB Postgres for Kubernetes `Cluster`s, Crunchy PGO `PostgresCluster`s (`v1beta1`) and MongoDB Community `MongoDBCommunity` resources.
-CloudNativePG is discovered by default, and each other kind is opted in through `KUBERNETES_DISCOVERY_KINDS` (`discovery.kubernetes.kinds` in the chart), because a kind whose CRD the cluster does not serve withdraws every discovered namespace.
-The EDB row was checked against the contract and its tests, not against a live EDB cluster.
+Studio can list the databases that Kubernetes operators run as managed connections, with no seed file and no typed password.
+The kinds of resource it reads are declared by the bundled provider packages (`resourceDiscovery` on an engine in its manifest); a package of the operator's providers directory declares none that is read.
+`KUBERNETES_DISCOVERY_KINDS` (`discovery.kubernetes.kinds` in the chart) names the kinds to discover by their slugs, and unset it discovers the default kind, `cnpg`, because a kind whose CRD the cluster does not serve withdraws every discovered namespace.
 An exporter with a ServiceAccount of its own reads each database's credential Secret in the namespaces a cluster owner opted in, and writes them into one Secret, which the kubelet projects into Studio's pod as a file.
 Studio's own pod never holds a token that can read a database Secret.
 It is off unless `SEED_KUBERNETES_DISCOVERY_PATH` is set, and always off in [governance mode](#governance-mode).
@@ -1274,27 +960,28 @@ The Helm chart renders the exporter, its RBAC, the export Secret and Studio's mo
 `docker/discover-kubernetes.mjs` ships in every image as `/usr/local/lib/libredb-studio/discover-kubernetes.mjs`, owned by root.
 Run it from the same image version as Studio, as a Deployment of its own with one replica, the command `["node", "/usr/local/lib/libredb-studio/discover-kubernetes.mjs"]` and a ServiceAccount of its own, whose token it reads from the default path, or from `KUBERNETES_DISCOVERY_TOKEN_PATH` and `KUBERNETES_DISCOVERY_CA_PATH` when a projected volume mounts them elsewhere.
 It has no dependency and no listening port, writes nothing to its filesystem, and runs as any non-root user.
+It builds its rows at start from the kinds the image's bundled provider packages declare, read from the bundled providers directory `LIBREDB_BUNDLED_PROVIDERS_DIR` names.
 
 Every `KUBERNETES_DISCOVERY_INTERVAL_MS` (30 seconds by default) it:
 
-1. lists each kind of `KUBERNETES_DISCOVERY_KINDS` (`cnpg` alone by default; `edbpg`, `pgo`, `mongo`) in each namespace of `KUBERNETES_DISCOVERY_NAMESPACES`, 10 per page, so a full page of the largest objects etcd keeps by default, 1.5 MiB each, stays under its 16 MiB bound on an answer;
-2. turns each listed resource into rows: one per CloudNativePG or EDB Cluster, one per user of a PGO PostgresCluster (its default user, named after the cluster, when `spec.users` is absent or empty), and one per user of a MongoDBCommunity;
-3. checks each row in the order below, getting the row's Service and then its credential Secret by the names [the contract](#the-discovery-contract) gives them only when every earlier check passed;
-4. keeps the row's kept keys of the Secret, decoded, and of the resource only the fields the contract reads;
+1. lists each kind of `KUBERNETES_DISCOVERY_KINDS` in each namespace of `KUBERNETES_DISCOVERY_NAMESPACES`, 10 per page, so a full page of the largest objects etcd keeps by default, 1.5 MiB each, stays under its 16 MiB bound on an answer;
+2. turns each listed resource into rows: one per resource, or one per database user for a kind that declares its users;
+3. checks each row in the order below, getting the row's Service and then its credential Secret by the names its kind declares only when every earlier check passed;
+4. keeps the row's kept keys of the Secret, decoded, and of the resource only the fields its kind declares;
 5. writes one export into the Secret `KUBERNETES_DISCOVERY_EXPORT_SECRET` names, under the key `export.json`, at format version 2: it reads that Secret, replaces only its data, keeps its labels, annotations and type, and updates it with the resourceVersion it read as the precondition, so a write that crosses another one is refused, read again and retried once.
 
 The checks of one row, the first failure deciding its problem:
 
 1. its names: a resource, user, database or Secret name Studio would refuse leaves the row out, counted, and no request is built from it;
-2. `unsupported_name`: a MongoDB user without `connectionStringSecretName` whose `<name>-<db>-<user>` the operator would have to normalize, and `other_namespace`: a MongoDB user whose connection string Secret is in another namespace;
-3. `no_database`: a PGO user that lists no database, whose Secret has no `dbname`;
+2. `unsupported_name`: a user whose Secret name the kind's operator would have to normalize, and `other_namespace`: a user whose Secret is in another namespace;
+3. `no_database`: a user that lists no database, on a kind that reads a user's databases;
 4. `reserved_name`: a Secret name reserved for an operator's key material or internal credentials, never requested, with the listed resource that reserves it when a spec does ([reserved names](#reserved-secret-names));
 5. `service_invalid_name`: a Service name that is not a DNS-1035 label, so no such Service can exist;
-6. the row's Service, got once per scan: `service_forbidden` on a 403, `service_not_found` on a 404, `service_external_name` for an ExternalName Service, and `service_not_controlled` for a Service with no selector that the row's resource does not control (an ownerReference with `controller: true` and the resource's UID, kind and API group), which Crunchy PGO's primary Service is;
+6. the row's Service, got once per scan: `service_forbidden` on a 403, `service_not_found` on a 404, `service_external_name` for an ExternalName Service, and `service_not_controlled` for a Service with no selector that the row's resource does not control (an ownerReference with `controller: true` and the resource's UID, kind and API group);
 7. the credential Secret: `forbidden` on a 403, `not_found` on a 404;
 8. `wrong_type`: the Secret is not of its row's type;
 9. `not_owned`: the Secret is not tied to the resource;
-10. `unexpected_key`: the Secret holds a key outside its row's measured set, which is never named, because whoever edits the Secret chooses it;
+10. `unexpected_key`: the Secret holds a key outside its row's declared set, which is never named, because whoever edits the Secret chooses it;
 11. `missing_key`: a key the row requires is absent or empty, named;
 12. `invalid_value`: a kept value is over 1024 bytes or not UTF-8 text, named by its key.
 
@@ -1312,8 +999,8 @@ metadata:
   name: libredb-studio-discovery
   namespace: team-a
 rules:
-  # One list rule per kind of KUBERNETES_DISCOVERY_KINDS: postgresql.k8s.enterprisedb.io/clusters for edbpg,
-  # postgres-operator.crunchydata.com/postgresclusters for pgo, mongodbcommunity.mongodb.com/mongodbcommunity for mongo.
+  # One list rule per kind of KUBERNETES_DISCOVERY_KINDS, for the API group and resource its package declares;
+  # the default kind, cnpg, here.
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["clusters"]
     verbs: ["list"]
@@ -1340,43 +1027,33 @@ rules:
 It needs no `watch`, and no `list` on Secrets or Services.
 Studio mounts the export Secret read-only and points `SEED_KUBERNETES_DISCOVERY_PATH` at the `export.json` file in that mount.
 
-A Secret is exported only when it is of its row's type and belongs to its resource.
-For CloudNativePG and EDB, a `kubernetes.io/basic-auth` Secret tied to the Cluster, by an ownerReference to the Cluster's UID or the cluster label the operator writes (`cnpg.io/cluster=<name>`, or `k8s.enterprisedb.io/cluster=<name>` for EDB), belongs to it, and the `<name>-app` Secret must be tied that way.
-A Secret named by `.spec.bootstrap.initdb.secret.name` that is tied to nothing at all, with no ownerReference and no cluster label, also belongs to it, and it too must be of type `kubernetes.io/basic-auth`, as CloudNativePG requires.
-For Crunchy PGO and MongoDB Community, the Opaque Secret must carry an ownerReference to the resource's UID, as both operators write it.
-Any other Secret does not belong, another Cluster's `<name>-app` among them, which is owned by that Cluster.
+A Secret is exported only when it is of its row's type and belongs to its resource: it carries an ownerReference to the resource's UID or the owner label its kind declares, or, for a Secret the resource's author supplies, it is tied to nothing at all.
+Any other Secret does not belong, another resource's Secret among them.
 Whoever may create a resource in a discovered namespace chooses the Service Studio sends its credentials to, so without this rule a resource could name another workload's Secret and have its credentials sent to a server of their choosing.
 A Secret that fails the rule is exported as `wrong_type` or `not_owned`, without its values, and the connection of a Secret that passes always names the Secret the exporter read, which is the one the access review asks about.
 
 #### Reserved Secret names
 
-RBAC cannot narrow `get secrets` by name, and resource editors choose part of every per-user Secret name, so the exporter never requests a Secret whose name is reserved for an operator's key material or internal credentials, whatever the resource says:
-
-- every Secret that one of these spec fields of a resource listed in the namespace names, whichever resource asks for it: a CloudNativePG or EDB Cluster's `spec.certificates` (`serverCASecret`, `serverTLSSecret`, `replicationTLSSecret`, `clientCASecret`), `spec.superuserSecret.name` and each `spec.managed.roles[].passwordSecret.name`, a PGO PostgresCluster's `spec.customTLSSecret.name` and `spec.customReplicationTLSSecret.name`, and a MongoDBCommunity's `spec.security.tls.certificateKeySecretRef.name`, `spec.security.tls.caCertificateSecretRef.name` and `spec.security.authentication.agentCertificateSecretRef.name`;
-- `pgo-root-cacert`;
-- every name ending in `-ca`, `-server`, `-replication`, `-superuser`, `-pooler`, `-cluster-cert`, `-replication-cert`, `-certs`, `-pgbackrest`, `-pgbouncer`, `-monitoring`, `-pguser`, `-keyfile`, `-agent-password`, `-config`, `-scram-credentials`, `-ca-certificate`, `-server-certificate-key`, `-prometheus-certificate-key` or `-pem`, which cover a Cluster's own `<name>-ca`, `<name>-server`, `<name>-replication` and `<name>-superuser`.
-
-Only those spec fields reserve a name: a Secret that any other field names, such as a Cluster's `spec.externalClusters`, LDAP or backup credentials, a PGO PostgresCluster's pgBouncer TLS or pgBackRest configuration Secrets, or a MongoDB user's `passwordSecretRef`, is not reserved, and an untied `kubernetes.io/basic-auth` one passes the ownership rule above, which is a [known limit](./SECURITY.md#known-limits).
-Only the kinds of `KUBERNETES_DISCOVERY_KINDS` are listed, so only their resources reserve: discover every operator kind that runs in a discovered namespace, because a resource of a kind left out, such as a MongoDBCommunity in a namespace discovered for `cnpg` alone, reserves nothing there.
-No default name (`<name>-app`, `<name>-pguser-<user>`, `<name>-<db>-<user>`) ends in one of these unless the resource's editor chose a resource, user or database name that makes it so, which is what the rule stops; an initdb Secret you name yourself must avoid them too.
-A PGO PostgresCluster without `spec.users` gets PGO's default user, named after the cluster, whose Secret `<name>-pguser-<name>` ends in `-<name>`, so a cluster named after a reserved suffix without its hyphen, such as `monitoring`, or whose name ends in one, such as `-monitoring`, `-pguser`, `-pooler` or `-pem`, is refused as `reserved_name`.
-To discover such a database, list a user in `spec.users` whose name ends in no reserved suffix; for a MongoDB user whose `<name>-<db>-<user>` ends in one, set `connectionStringSecretName` to a name that does not.
+RBAC cannot narrow `get secrets` by name, and resource editors choose part of every per-user Secret name, so the exporter never requests a Secret whose name is reserved for an operator's key material or internal credentials, whatever the resource says.
+Each kind declares the names it reserves: the spec fields of its resources that name such a Secret, whole names, and name suffixes.
+The exporter reserves the union over every kind it discovers, so a resource of one kind reserves the Secrets its spec names for every row of its namespace.
+Only the declared spec fields reserve a name: a Secret that any other field names, and that is tied to nothing, passes the ownership rule above, which is a [known limit](./SECURITY.md#known-limits).
+Only the kinds of `KUBERNETES_DISCOVERY_KINDS` are listed, so only their resources reserve: discover every operator kind that runs in a discovered namespace, because a resource of a kind left out reserves nothing there.
+A default Secret name ends in no reserved suffix unless the resource's editor chose a resource, user or database name that makes it so, which is what the rule stops; a Secret you name yourself must avoid them too.
 The exporter lists every page of every kind in a namespace before it requests any Secret there, so list order decides nothing, and a resource left out for its names, or past the database bound, still reserves the Secrets its spec names.
 So an editor of any listed resource can withdraw another row of its namespace by naming that row's credential Secret in one of these fields.
 The row fails closed: it is refused as `reserved_name` and its Secret is never requested, and its reason names the kind, namespace and name of the first listed resource that reserves the name, so an admin can find it.
 A namespace whose listed resources name more than 4096 distinct Secrets in these fields is withdrawn as `limit_exceeded`, because its editors decide how many they name, and once a namespace is listed the exporter keeps only the reserved names its kept rows' Secrets have, so what it holds until it reads the Secrets does not grow with them.
 
-A 403 on a namespace's list, where the exporter's Role is missing, and a 404, where the CloudNativePG CRD is not installed, are answers about that namespace: its databases are withdrawn, the export says why, and the other namespaces are exported.
+A 403 on a namespace's list, where the exporter's Role is missing, and a 404, where the kind's CRD is not installed, are answers about that namespace: its databases are withdrawn, the export says why, and the other namespaces are exported.
 So are a list page over 16 MiB, a list that does not end within 100 pages, which more than 1000 resources of one kind (100 pages of 10) make, and resources that name more than 4096 reserved Secrets, all `limit_exceeded`, because a namespace's editors decide how many and how large its resources are.
 A namespace that fails on a later page loses what its earlier pages found too.
 Any other failure fails the whole scan: an unreachable API server, a 401, a 5xx or an answer that is not a list.
 The export then keeps the namespaces, databases and `generatedAt` of the last good scan and updates only the status and `checkedAt`, as the CapRover exporter does.
 A row refused by a check above is exported with its problem and without a value.
-A resource whose name, namespace or initdb Secret name is not a Kubernetes name is left out, and no request is built from it.
-So is a Cluster whose `.spec.bootstrap.initdb.database` is not 1 to 63 characters, PostgreSQL's bound on a name, because Studio's schema would refuse the whole export for it, and leaving the field out would connect to another database.
-A PGO user whose name is not `^[A-Za-z0-9_.@+-]{1,63}$` and an RFC 1123 label, a MongoDB user whose name is not `^[A-Za-z0-9_.@+-]{1,63}$`, a MongoDB database or role database that is not `^[A-Za-z0-9_-]{1,63}$`, and every user of a MongoDBCommunity whose `spec.statefulSet.spec.serviceName` is not a DNS-1035 label are left out the same way; a MongoDB user keeps its first 64 roles.
+A resource whose name or namespace is not a Kubernetes name is left out, and no request is built from it, and so is a row whose user name, or a field its kind keeps, is outside that field's declared class.
 Past 500 databases, or past 983040 bytes of export (a Secret holds at most 1 MiB), the namespaces share the bound fairly and the status is `limit_exceeded`.
-Each namespace keeps its databases in list order up to its share, and a namespace that needs less than an equal share leaves the rest to the others, so the editors of one namespace cannot push another namespace's databases out of the export by creating Clusters.
+Each namespace keeps its databases in list order up to its share, and a namespace that needs less than an equal share leaves the rest to the others, so the editors of one namespace cannot push another namespace's databases out of the export by creating resources.
 Only the databases within a share have their Secret read, though every page of a namespace is still listed, because a resource past the bound still reserves its Secrets.
 It reads its token and CA files again for every request, so a rotated projected token is used at once, and it refuses a CA file that holds no certificate before any connection.
 It never logs a value: its log has one summary line per changed scan outcome, and the API server's own message for a refusal.
@@ -1385,42 +1062,26 @@ A value it cannot honour stops it at start with exit code 2 and a line naming th
 
 ### The discovery contract
 
-| | CloudNativePG (`cnpg`) and EDB (`edbpg`) | Crunchy PGO (`pgo`) | MongoDB Community (`mongo`) |
-|-|-|-|-|
-| Resource | `postgresql.cnpg.io/v1` and `postgresql.k8s.enterprisedb.io/v1` `Cluster` | `postgres-operator.crunchydata.com/v1beta1` `PostgresCluster` | `mongodbcommunity.mongodb.com/v1` `MongoDBCommunity` |
-| Rows | one per Cluster | one per `spec.users` entry, or the default user `<name>` | one per `spec.users` entry |
-| Credential Secret | `.spec.bootstrap.initdb.secret.name`, else `<name>-app`, `kubernetes.io/basic-auth` | `<name>-pguser-<user>`, Opaque | the user's `connectionStringSecretName`, else `<name>-<db>-<user>`, Opaque |
-| Service checked | `<name>-rw` | `<name>-primary` | `spec.statefulSet.spec.serviceName`, else `<name>-svc` |
-| Keys allowed | `dbname`, `fqdn-jdbc-uri`, `fqdn-uri`, `host`, `jdbc-uri`, `password`, `pgpass`, `port`, `uri`, `user`, `username` | `dbname`, `host`, `jdbc-uri`, `password`, `port`, `uri`, `user`, `verifier` and the four `pgbouncer-*` keys | `connectionString.standard`, `connectionString.standardSrv`, `password`, `username` |
-| Keys kept | `username`, `password`, `dbname`, `port` | `user`, `password`, `host`, `port`, `dbname` | `connectionString.standard`, `username`, `password` |
-| user, password | `username`, `password` | `user`, which must be the row's user, `password` | `username`, which must be the row's user, `password` |
-| database | `dbname`; with an initdb Secret `.spec.bootstrap.initdb.database`, else `app` | `dbname` | the user's first role database that is not `admin`, else the user's `db` |
-| port | `port`; with an initdb Secret 5432 | `port` | the first host's port, else 27017 |
-| host | `<name>-rw.<namespace>.svc.<cluster domain>.` | `<name>-primary.<namespace>.svc.<cluster domain>.`, once the Secret's `host` equals `<name>-primary.<namespace>.svc` or that in the cluster domain | `<name>-<n>.<service>.<namespace>.svc.<cluster domain>.` of the connection string's first host, once every host is such a pod record, short or in the cluster domain |
-| authSource | none | none | the user's `db`, `admin` by default |
-| TLS | `require` | `require` | `require` when `spec.security.tls.enabled` is true, else `disable` |
+Each kind is its package's declaration: the API resource listed, whether a resource gives one row or one row per database user, the credential Secret's name, type, allowed keys and kept keys, the Service a row dials, the resource fields the export keeps, the Secret names it reserves, the row's TLS mode, and the function of its own that builds a row's connection fields.
+Which kinds the bundled packages declare, and what each one reads, is stated by each provider package's own document.
+Studio serves only the kinds of packages its distribution bundles, and a kind two engines declare is served by neither, with both engines named.
 
-Every field the table takes from a Secret is required, and a database whose Secret lacks one is skipped with its reason.
-The host is always built from the resource's names, never copied from a Secret, because Studio runs in a namespace of its own and a Secret's host is either a short name or text the Secret's editor chose; a PGO or MongoDB Secret whose host differs from the computed one is skipped.
-A MongoDB connection is built from these fields, never from the connection string, so none of the options the operator appends from the resource reaches the driver, and a `mongodb+srv://` string is refused.
-The driver still follows the replica set members the server advertises, by the names the server gives, which [docs/SECURITY.md](./SECURITY.md) row 3.34 describes.
+Every field a row takes from its Secret is required, and a database whose Secret lacks one is skipped with its reason.
+The host is always built from the resource's names under the Service the exporter checked, never copied from a Secret, because Studio runs in a namespace of its own and a Secret's host is either a short name or text the Secret's editor chose.
 Discovered hosts are fully qualified names with a trailing dot, so the pod's DNS search path never applies.
 A resource whose name has a dot, or whose host would be over 253 characters or have a label that is not 1 to 63 characters, is skipped with a reason that names the field.
 The cluster domain is `SEED_KUBERNETES_DISCOVERY_CLUSTER_DOMAIN`, which the Studio server reads, `cluster.local` by default; set it when the cluster's kubelets run with another `--cluster-domain`, with the Helm chart through `discovery.kubernetes.clusterDomain`, because the chart refuses an `extraEnv` entry named `SEED_KUBERNETES_DISCOVERY*`.
 While it is not a DNS name, Studio lists no Kubernetes-discovered database and reports each one as skipped, with a reason that names the variable.
 A value whose first label is `svc`, such as `svc.cluster.local`, is refused the same way, because every host already carries that label: name the cluster domain itself, such as `cluster.local`.
-The PostgreSQL operators serve TLS with CAs of their own, whose Secrets also hold the CAs' private keys, so the exporter never reads them, and Studio connects with `ssl: { mode: "require" }`, which encrypts without verifying the server's certificate; Crunchy PGO refuses a connection without TLS.
-MongoDB Community serves no TLS unless the resource enables it, so a MongoDB row follows the resource, and its traffic crosses the cluster network in clear until then.
-The table is data in three places that must agree: the exporter, Studio's mapping in `src/lib/seed/kubernetes-discovery-contract.ts`, and the LibreDB Rancher extension, which builds the link that opens a CloudNativePG database.
-The golden fixture `tests/fixtures/kubernetes-discovery-golden.json` pins the three together, and the extension copies it from a released Studio tag.
+The exporter and Studio read the same declarations, and `tests/unit/seed/resource-discovery-two-readers.test.ts` holds the two readers to one reading.
+The LibreDB Rancher extension builds the link that opens a connection from the resource alone; the golden fixture `tests/fixtures/kubernetes-discovery-golden.json` pins the mapping, the exporter and the extension together, and the extension copies it from a released Studio tag.
 
 ### What every Kubernetes-discovered connection gets
 
-- id `k8s-<kind>-` followed by the first 32 hex characters of sha256 of its key, `<namespace>/<name>`, or `<namespace>/<name>/<user>` for a PGO or MongoDB user; name `<key> (<operator>)`, such as `team-a/orders (CloudNativePG)` or `team-b/analytics/analyst (Crunchy PGO)`; group `<namespace>`; one Studio serves one cluster, so the cluster is not part of the id, and a CloudNativePG and an EDB Cluster of one name get different ids;
-- ids of 12 hex characters, which only images built from `main` before this change gave (no application release up to 1.1.0 carries Kubernetes discovery), are not kept as aliases: a link that names one answers like an unknown id;
+- id `k8s-<slug>-` followed by the first 32 hex characters of sha256 of its key, `<namespace>/<name>`, or `<namespace>/<name>/<user>` for a kind that gives one row per user; name `<key> (<label>)`, its kind's label; group `<namespace>`; one Studio serves one cluster, so the cluster is not part of the id, and two kinds' resources of one name get different ids;
 - when the name would be over the seed schema's 128 characters, the start of the key is cut to `…`, keeping the resource's name and user at its end, and the group still shows the namespace whole;
 - the link `/?connection=seed%3A<id>` opens it ([Linking to a Connection](#linking-to-a-connection));
-- its row's TLS mode (`require` for every PostgreSQL row), and for MongoDB its `authSource`, `managed: true`, no `mcp`, no `readOnly` and no `connectionString`, all set in code and never read from the export;
+- its kind's TLS mode and the fields its package's function built, `managed: true`, no `mcp`, no `readOnly` and no `connectionString`, all set in code and never read from the export;
 - while `KUBERNETES_ACCESS_REVIEW` is on, a role reserved for the review, which no seed file, session or claim role can hold and the role filter never selects, so the review is its only gate and the browser sees no role for it; `admin` while it is off; read from the switch on every request;
 - the Secret its credentials came from, which the review asks about, and the literal marker, so a value written as `${NAME}` or `${vault:...}` is used as written, as for CapRover; `GET /api/connections/managed` strips both markers and the reserved role.
 
@@ -1429,7 +1090,6 @@ The golden fixture `tests/fixtures/kubernetes-discovery-golden.json` pins the th
 The managed list holds the seed-file connections, then CapRover's, then the Kubernetes ones, then the built-in samples.
 A Kubernetes id that an operator source declares is dropped and reported as skipped, with the reason "id taken by the seed file".
 Two discovered rows that map to one id are both left out, with the reason "id shared with another discovered database, so both are left out", because list order, which the namespaces' editors control, would otherwise pick the winner.
-A MongoDB row's key names its user but not the database the user authenticates against, so two users of one name in two databases of one MongoDBCommunity map to one id and are both left out this way.
 Naming a Kubernetes-discovered id the caller may not open answers the same 404 as an unknown id.
 
 ### Kubernetes freshness and state
@@ -1449,20 +1109,6 @@ A write the exporter cannot make, to an export Secret that is missing or that it
 
 `GET /api/admin/discovery` reports this source under `kubernetesDiscovery`, and the admin Overview page shows it in a card of its own beside CapRover's: the state and its message, the last successful scan, the exporter's error, each namespace with the reason it could not be read, the connected databases, and the skipped ones with their reasons.
 Neither carries a host or a Secret value.
-
-### Upgrading CloudNativePG discovery
-
-An installation that discovered CloudNativePG Clusters with an image built from `main` before this change can see some of them refused after the upgrade, each reported as skipped with its reason:
-
-- an initdb Secret whose name ends in a reserved suffix, or that a reserved spec field of any resource listed in its namespace names, such as another Cluster's `spec.superuserSecret.name` or a managed role's `passwordSecret.name`, its own Cluster's included, is refused as `reserved_name` and never requested ([reserved names](#reserved-secret-names));
-- a credential Secret that is not of type `kubernetes.io/basic-auth` is refused as `wrong_type`, also when the Cluster owns or labels it, which an initdb Secret made by hand can be;
-- a credential Secret that holds a key outside CloudNativePG's measured set, the "Keys allowed" row of [the contract](#the-discovery-contract), is refused as `unexpected_key`;
-- a Cluster whose `<name>-rw` Service is missing, is an ExternalName, or has no selector and is not controlled by the Cluster is refused before its Secret is read, and the exporter now needs `get` on Services in each discovered namespace, which the Helm chart grants;
-- the exporter lists every page of each discovered namespace, so a namespace with more than 1000 resources of one kind (100 pages of 10) is withdrawn even when its first pages already filled the 500-database bound.
-
-An installation that also opts in `pgo` sees a PostgresCluster without `spec.users` refused as `reserved_name` when its name is a reserved suffix without its hyphen, such as `monitoring`, or ends in one, such as `-monitoring`, `-pguser`, `-pooler` or `-pem`, because its default user's Secret `<name>-pguser-<name>` then ends in that suffix; list a user in `spec.users` instead ([reserved names](#reserved-secret-names)).
-
-The ids also change from 12 to 32 hex characters, and the export moves to format version 2, both described above.
 
 ---
 
@@ -1532,7 +1178,7 @@ Once its subject signs in again, an OIDC session minted before the review was sw
 MCP and the agent stay off while the review is on, whatever `LIBREDB_MCP_ENABLED`, `LIBREDB_AGENT_ENABLED` and the AI configuration say: an MCP token and an agent run carry no groups record, so no review could decide what they open.
 `GET /api/agent/config` answers `ACCESS_REVIEW_HOLD`.
 
-The built-in LibreDB sample is neither created nor listed while the review is on, unless `LIBREDB_EMBEDDED_SAMPLE` is exactly `true` ([Built-in Sample Connections](#built-in-sample-connections)).
+A built-in sample offered to any role but admin is neither created nor listed while the review is on, unless its `<ENGINE>_EMBEDDED_SAMPLE` is exactly `true` ([Built-in Sample Connections](#built-in-sample-connections)).
 It names no Secret, so no review gates it, and every signed-in person would see it.
 
 ### Boot checks
@@ -1565,7 +1211,7 @@ openshift sign-in mode refuses two more things, listed under [On OpenShift](#on-
 | `KUBERNETES_ACCESS_REVIEW_ADMIN_LIBREDBSTUDIO` | Studio's own LibreDBStudio resource as `<namespace>/<name>`, for an operator install | none |
 | `KUBERNETES_ACCESS_REVIEW_SIGN_IN` | The review a person must pass to sign in, as `kubectl auth can-i` takes it | `list navlinks.ui.cattle.io` |
 
-Studio authenticates its reviews with its pod's ServiceAccount token and uses that token for nothing else; the Kubernetes database provider never reads it.
+Studio authenticates its reviews with its pod's ServiceAccount token and uses that token for nothing else.
 The ServiceAccount needs one right, `create` on `subjectaccessreviews`:
 
 ```yaml
@@ -1643,7 +1289,7 @@ With `NEXT_PUBLIC_AUTH_PROVIDER=openshift` ([OPENSHIFT.md](./OPENSHIFT.md)) the 
 - `KUBERNETES_ACCESS_REVIEW_SIGN_IN` is optional and unset by default: OpenShift has no resource every intended Studio user holds, and every reviewed connection is reviewed per request anyway.
   When it is set, a sign-in its review does not allow, a failed review included, is refused with `openshift_no_access`.
 - With `SEED_CACHE_TTL_MS` unset, an open tab refreshes the list every 10 seconds, so a removed RoleBinding leaves the list within about 25 seconds: the 15-second cache plus one refresh.
-- MCP, the agent and password sign-in stay off, and the built-in sample is hidden unless `LIBREDB_EMBEDDED_SAMPLE` is exactly `true`, as with the review on in OIDC mode.
+- MCP, the agent and password sign-in stay off, and a built-in sample offered to any role but admin is hidden unless its switch is exactly `true`, as with the review on in OIDC mode.
 
 On top of the checks above, the server refuses to boot in this mode when `KUBERNETES_ACCESS_REVIEW` is set to `off`, `false` or `0` (empty counts as unset), or when `KUBERNETES_ACCESS_REVIEW_API_URL`, `KUBERNETES_ACCESS_REVIEW_TOKEN_PATH` or `KUBERNETES_ACCESS_REVIEW_CA_PATH` is set, because those configure the ServiceAccount review only.
 The 900-second session bound does not apply: every gated request is reviewed with the live token, and the session lasts as openshift sign-in sets it.
@@ -1668,9 +1314,9 @@ In OIDC sign-in mode the ServiceAccount review refuses to run on OpenShift: befo
 | `SEED_CONFIG_PATH` set explicitly to a file that does not exist | App runs normally, no seed connections. The same once-per-path warning is logged, and the Seed sources card shows "Not found" with the path. |
 | Config file unreadable (for example the path is a directory) | Endpoint returns a generic 500 with `reason: "seed-config-unreadable"`; the Seed sources card shows Failed with code `unreadable`. |
 | `Failed to parse seed config at <path>: TAG_RESOLVE_FAILED at line L, column C` | A value YAML reads as a tag: it starts with `!`, or carries a tag such as `!!int` on text. Quote the value. Studio refuses the file as `unparseable` instead of loading the value as empty or as other text, and never prints the line; earlier versions loaded such a file with the value changed. |
-| `connectionString` on a type whose provider does not read it | The whole file fails like any invalid config, and the error names the connection and the type ([The connection string refusal](#the-connection-string-refusal)). |
+| A field the connection's engine does not declare, `connectionString` included | The whole file fails like any invalid config, and the error names the connection, the field and the type ([A field its engine does not declare](#a-field-its-engine-does-not-declare)). |
 | A connection whose type is text shaped as a type id and names no provider this Studio has | That connection is listed as unavailable, with the reason, and every route that names it answers `400 PROVIDER_UNKNOWN`. The other connections load. ([A connection whose type this Studio has no provider for](#a-connection-whose-type-this-studio-has-no-provider-for)) |
-| A connection whose type is missing, empty or not text, or text not shaped as a type id | The whole file fails like any invalid config, and the error names `connections.<n>.type` and lists every type id, without quoting the value. |
+| A connection whose type is missing, empty or not text, or text not shaped as a type id | The whole file fails like any invalid config, and the error names `connections.<n>.type` and says what a type id is, without quoting the value. |
 | Two connections with the same id in the seed file | The whole file fails like any invalid config, and the error names the repeated id, for example `connections.1.id: Connection id "pg" is declared more than once`. |
 | Two operator sources declaring the same id | The whole list fails, and the error names the id and both origins. |
 | Invalid YAML/JSON | `GET /api/connections/managed` returns a generic 500 with `reason: "seed-config-unreadable"` and logs the details server-side. `GET /api/admin/seed-sources` returns the parse message to an admin, and the Seed sources card shows it with code `unparseable`; a YAML error names its code and, where the parser has one, its line and column, and a JSON error says the file is not valid JSON; neither quotes a value. |
@@ -1678,10 +1324,7 @@ In OIDC sign-in mode the ServiceAccount review refuses to run on OpenShift: befo
 | `mcp` that is not a boolean, or `mcp` in `defaults` | The whole file fails like any invalid config; every MCP tool answers that the connection configuration could not be read |
 | `readOnly: true` on a connection whose type's write reach is `open`, on a connection whose effective `managed` is false, or `readOnly` in `defaults` | The whole file fails like any invalid config, and the error names the connection, the field and the reason |
 | `readOnly: true` on a connection whose literal credential matches a default its type declares, or with no password where its type declares it accepts none | The whole file fails like any invalid config, and the error names the connection and `password`, never the value; a `${ENV}` or `${vault:...}` reference is checked once it resolves, and the connection is refused before anything is dialled |
-| `mcp: true` on a Firestore, Modbus, NETCONF or Oxia connection | The whole file fails like any invalid config, and the error names `mcp` and the type, such as `oxia` or `netconf` |
-| `mcp: true` on an OPC UA connection with no `agentReadRoots` | The whole file fails like any invalid config, and the error names `mcp` and says to add `agentReadRoots` |
-| `mcp: true` on an S3 connection with no `agentUser` and `agentPassword` | The whole file fails like any invalid config, and the error names the connection, `mcp` and the type |
-| `mcp: true` on an etcd connection whose `user` is `root` | The whole file fails like any invalid config, and the error names the connection and `user` |
+| `mcp: true` on an engine Studio does not offer to MCP | The file loads; MCP lists the connection as unavailable and opens it with no tool ([MCP opt-in](#mcp-opt-in)) |
 | Unrecognized `version` | Endpoint returns 500. Future versions require code update. |
 | `${ENV_VAR}` not defined | That connection is **skipped**. Others work normally. Error logged, and the Seed sources card lists the skip with the variable; the endpoint's record also names the field. |
 | `${vault:...}` reference, Vault unreachable / path or key missing / token refused | The connection fails with an explicit error **when it is opened**. Listing connections is unaffected, and so is every other connection. |
@@ -1720,8 +1363,8 @@ Discovered connections are validated one by one, and a bad one never fails the l
 
 ### Credential Protection
 
-- `managed: true` connections: credentials **never reach the client**. The API strips every field `src/lib/storage/secret-fields.ts` classifies as secret, which on a seed means `password`, `connectionString`, the Elasticsearch `apiKeyId` and `apiKeySecret` pair, and `ssl.clientKey`. Certificates (`ssl.caCert`, `ssl.clientCert`) are public and still reach it. Server resolves credentials at query execution time.
-- That covers what the API returns, not what an engine answers a statement with. A managed Redis seed that authenticates with `requirepass` answers `CONFIG GET requirepass` with the password, so give a managed seed a least-privilege credential, for Redis an ACL user without `+config`.
+- `managed: true` connections: credentials **never reach the client**. The API strips every field `src/lib/storage/secret-fields.ts` classifies as secret, which on a seed means `password`, `connectionString`, `privateKey`, `privateKeyPassphrase`, `agentPassword`, `ssl.clientKey`, and each field a provider package's engine declares as secret or Studio's grant leaves secret. Certificates (`ssl.caCert`, `ssl.clientCert`) are public and still reach it. Server resolves credentials at query execution time.
+- That covers what the API returns, not what an engine answers a statement with. An engine whose server reveals its own configuration to a statement can answer one with the password the seed signs in with, so give a managed seed a least-privilege credential that cannot read the server's configuration.
 - Config file should be mounted **read-only** (`:ro` in Docker, `readOnly: true` in Kubernetes).
 - Use `${ENV_VAR}` for the secrets of a file you write by hand.
   Plaintext passwords trigger a warning log.
@@ -1729,7 +1372,7 @@ Discovered connections are validated one by one, and a bad one never fails the l
 
 ### Role Enforcement
 
-- User role is extracted from the JWT session **server-side** — never from client headers or request params.
+- User role is extracted from the JWT session **server-side**, never from client headers or request params.
 - Every database operation (query, schema, health check, etc.) goes through `resolveServedConnection()`, which verifies role access before returning credentials.
 - Role check failures return 403 with no credential information.
 - While `ALLOW_CUSTOM_CONNECTIONS` is off, `resolveServedConnection()` also refuses a connection supplied in the request with 403, so only seeds reach a provider (see [Custom Connections](#custom-connections)).
@@ -1741,7 +1384,7 @@ Discovered connections are validated one by one, and a bad one never fails the l
 - A successful resolution logs at `debug` level with `route`, `connectionId`, and `user`.
 - A denied lookup (connection exists but the caller's role isn't in `roles`) logs at `warn` level with `route`, `connectionId`, `user`, and `role`, before the 403 is returned.
 
-This is the standard application logger (`src/lib/logger.ts`), not a persisted audit-log entry — there is currently no dedicated `managed_connection` audit-ring-buffer event wired up for seed connections, despite that event type existing in `src/lib/audit.ts`'s `AuditEventType` union.
+This is the standard application logger (`src/lib/logger.ts`), not a persisted audit-log entry: there is currently no dedicated `managed_connection` audit-ring-buffer event wired up for seed connections, despite that event type existing in `src/lib/audit.ts`'s `AuditEventType` union.
 
 ---
 
@@ -1752,7 +1395,7 @@ This is the standard application logger (`src/lib/logger.ts`), not a persisted a
 | `SEED_CONFIG_PATH` | `/app/config/seed-connections.yaml` | Path to config file |
 | `SEED_CACHE_TTL_MS` | `60000` | Cache TTL in milliseconds |
 | `ALLOW_CUSTOM_CONNECTIONS` | `true` | `false`, `0`, `off` or `no` refuses every connection that is not a seed, and so does any unrecognised value; see [Custom Connections](#custom-connections) |
-| `SEED_LITERAL_VALUES` | unset | `true`, `1`, `on` or `yes` (trimmed, any case) reads every seed value as written: no `${ENV_VAR}` or `${vault:...}` reference is resolved and the plaintext-password warning is not logged, and a keyless BigQuery or Firestore row never uses the server's own Google identity. `false`, `0`, `off`, `no` or empty keep references resolved, and so does any other value, with one warning ([Literal values written by a platform](#literal-values-written-by-a-platform)) |
+| `SEED_LITERAL_VALUES` | unset | `true`, `1`, `on` or `yes` (trimmed, any case) reads every seed value as written: no `${ENV_VAR}` or `${vault:...}` reference is resolved, the plaintext-password warning is not logged, and a row with no password never uses the server's own cloud identity. `false`, `0`, `off`, `no` or empty keep references resolved, and so does any other value, with one warning ([Literal values written by a platform](#literal-values-written-by-a-platform)) |
 | `SEED_DISCOVERY_PATH` | unset (off) | Path of the discovery export file inside the Studio container; see [Platform discovery (CapRover)](#platform-discovery-caprover) |
 | `SEED_DISCOVERY_MAX_AGE_MS` | `60000` | Age of the export's `generatedAt` after which discovered connections are withdrawn; keep it well above the exporter's `DISCOVERY_INTERVAL_MS` (10000 by default) |
 | `SEED_KUBERNETES_DISCOVERY_PATH` | unset (off) | Path of the Kubernetes discovery export file, the `export.json` of the mounted export Secret; see [Platform discovery (Kubernetes)](#platform-discovery-kubernetes) |
@@ -1765,77 +1408,83 @@ The exporter's own variables (`DISCOVERY_*` and `DOCKER_SOCKET`) are read by `do
 The Kubernetes exporter's (`KUBERNETES_DISCOVERY_*`) are read by `docker/discover-kubernetes.mjs` only, and are listed there too.
 `NEXT_PUBLIC_MANAGED_REFRESH_FLOOR_MS` is inlined at build time like `NEXT_PUBLIC_MANAGED_POLL_MS` (see [Built-in Sample Connections](#built-in-sample-connections)), so it is not in `.env.example` and setting it on a running container has no effect.
 
-These are unrelated to the built-in sample connections described below, which use their own `LIBREDB_EMBEDDED_SAMPLE`, `SQLITE_EMBEDDED_SAMPLE`, their `_PATH` overrides and `SEED_ASSETS_DIR`.
+These are unrelated to the built-in sample connections described below, which use their own `<ENGINE>_EMBEDDED_SAMPLE` switches and their `_PATH` overrides.
 
 ---
 
 ## Built-in Sample Connections
 
-Standalone deployments also get two built-in sample connections.
-None of this has any effect when embedded in libredb-platform: it is not part of the published `@libredb/studio` package surface.
-The samples are one table, `SAMPLES` in `src/lib/seed/samples.ts`, listed in its order:
+Standalone deployments also get built-in sample connections; none of this is part of the published `@libredb/studio` package surface.
 
-- **Sample (Employees)**, a SQLite database: the employees sample from [bytebase/employee-sample-database](https://github.com/bytebase/employee-sample-database) `dataset_small`, originally [datacharmer/test_db](https://github.com/datacharmer/test_db) (see `seed-assets/sqlite/ATTRIBUTION.md`), copied to `<data dir>/sample-employees.db`.
-- **Sample (LibreDB)**, a LibreDB database with a `users` table, an `articles` document collection and two key-value entries, one per LibreDB lens, copied to `<data dir>/sample.libredb`.
+### A sample a provider package declares
 
-The SQLite sample is listed first, because a client with no saved active connection opens the first one listed, and the SQLite sample offers every agent workflow.
-An operator's own seed connections are listed before both.
+A sample is declared by a provider package Studio's distribution bundles, as the `sample` member of its engine in the package's manifest: the listed `name`, the copy's `fileName`, the `asset` path inside the package's artifact, its `sha256` digest and its size in `bytes`.
+Studio states no sample of its own, and reads the member only from a package of its bundled providers directory, never from a package of the operator's providers directory.
+The schema refuses an `asset` or a `fileName` that leaves its directory, by member and never by value, and a sample on an engine that does not open a local file by its `database` field; such a manifest is refused like any other, so its package is refused.
+The samples are listed in the order `distribution/sample-order.json` states; a sample whose engine it does not list follows the listed ones.
+An operator's own seed connections are listed before every sample.
+
+The member names no variable, role, seed id or order:
+
+- the seed id is `<engine id>-embedded-sample`, so the connection id is `seed:<engine id>-embedded-sample`;
+- the switch is `<ENGINE>_EMBEDDED_SAMPLE` and the path override `<ENGINE>_EMBEDDED_SAMPLE_PATH`, `<ENGINE>` being the engine id in upper case;
+- the roles follow Studio's grant of the engine's denied file-access refusal: `["admin"]` where the engine refuses a handle under a denied file-access posture, `["*"]` otherwise;
+- the order is `distribution/sample-order.json`'s.
 
 ### How a sample is created
 
-Each sample is a committed file in the seed assets directory, `SEED_ASSETS_DIR`.
-Every launcher sets it to the `seed-assets` directory its payload ships beside `server.js`, and in a source checkout `bun dev` and `bun start` set it to the checkout's own ([DISTRIBUTION.md](DISTRIBUTION.md#built-in-sample-assets)).
-The server never takes it from its working directory: with `SEED_ASSETS_DIR` unset or blank, an enabled, admitted sample whose file is not at its target yet is listed unavailable as `asset-directory-unset`, and one whose file is already there is listed as usual.
-Each file is the output of a committed script, held by a test that reruns it, and the sample table pins its size and SHA-256 digest; `seed-assets/README.md` lists them.
-At boot, `src/lib/seed/sample-copy.ts` copies each enabled sample's file into the data directory and opens no database:
+At boot, `src/lib/seed/sample-copy.ts` copies each enabled sample's file from its package's admitted artifact into the data directory, as `<data dir>/<fileName>` unless its path override names another, and opens no database:
 
 - a target that already exists is never touched, so a user's edits survive every restart;
+- the asset must be a regular file in the artifact, not a link, and its real path must lie inside the artifact;
 - the asset's size is checked before a byte is written, and its bytes are hashed while they are copied into a temporary file beside the target, opened exclusively under a name of this copy's own (`<target>.<pid>.<random UUID>.seeding`), so two copies never share one, not even two replicas that each run the server as pid 1 on one shared volume;
 - a file that is not the pinned one is refused, and nothing is published;
 - the temporary file is flushed to disk after its last write and renamed onto the target, so a published sample is always complete;
 - a temporary file that a crashed copy left behind is never touched, and stays until it is removed by hand.
 
-Both copies are asynchronous: boot never waits for them.
+The copies are asynchronous: boot never waits for them.
 While a copy is in flight, `GET /api/connections/managed` lists the sample's seed id in `pendingSeeds`, and the client polls (1s, max 30 attempts; the interval constant is inlined at build time, so `NEXT_PUBLIC_MANAGED_POLL_MS` only affects source builds and tests, not packaged artifacts) so the connection appears without a page refresh.
-The SQLite sample is committed in WAL journal mode, so the first opens of a fresh sample, made by several requests at once, have no journal switch to race ([`docs/providers/sqlite.md` §4.1](providers/sqlite.md#41-embedded-sample-database-standalone-mode)).
+A defect of one sample (a missing asset, other bytes or a refused target) refuses that sample alone; its package still serves its engine.
+An engine `distribution/sample-order.json` lists whose provider package boot refused is listed unavailable as `provider-refused` to administrators, named `Sample (<engine id>)`, since Studio reads nothing of a refused package's manifest.
 
 ### Who sees a sample
 
 `getManagedConnections()` appends each sample boot admitted to the managed-connections list once its file exists (`managed: false`); whether the file exists is checked on every request.
 A sample whose file was in place and is then removed, or whose path the server can no longer check, is listed unavailable as `target-lost` from that request on, and logged once ([A sample that could not be created](#a-sample-that-could-not-be-created)); it is listed again once its file is back.
-The SQLite sample is offered only to administrators (`roles: ["admin"]`), because its engine cannot confine statement-level file access; the LibreDB sample is offered to all roles (`roles: ["*"]`).
-Both behave like other unmanaged seeds: editable, and if deleted they go to the dismissed list rather than reappearing.
-Neither sample is ever visible to an MCP client, because neither carries `mcp: true`.
+A sample behaves like other unmanaged seeds: editable, and if deleted it goes to the dismissed list rather than reappearing.
+No sample is ever visible to an MCP client, because none carries `mcp: true`.
 
-One rule decides whether a sample is on, for both:
+One rule decides whether a sample is on:
 
-- In [governance mode](#governance-mode) neither sample is created or listed, whatever `LIBREDB_EMBEDDED_SAMPLE` and `SQLITE_EMBEDDED_SAMPLE` say.
+- In [governance mode](#governance-mode) no sample is created or listed, whatever its switch says, and the boot check refuses every `<ENGINE>_EMBEDDED_SAMPLE` variable set to anything but `false`.
 - A sample is neither created nor listed when `LIBREDB_ENABLED_PROVIDERS` is set and does not name its engine, or holds a value the provider factory refuses as a whole, since no open of it could then succeed.
 - Otherwise its switch decides: only the exact value `false` turns it off.
-- With the [Kubernetes access review](#kubernetes-access-review) on, the LibreDB sample is off unless `LIBREDB_EMBEDDED_SAMPLE` is exactly `true`: it is offered to all roles and names no Secret, so no review gates it, and an operator who wants every signed-in person to see it opts in.
-  The SQLite sample keeps its own default there, because it is offered only to administrators, and with the review on only the review makes an administrator.
+- With the [Kubernetes access review](#kubernetes-access-review) on, a sample offered to any role but admin is off unless its switch is exactly `true`: it names no Secret, so no review gates it, and an operator who wants every signed-in person to see it opts in.
+  A sample offered only to administrators keeps its own default there, because with the review on only the review makes an administrator.
 
 The server applies this rule, and decides each sample's path and whether it is admitted, once, at boot, and keeps that decision until it stops.
 A change to any of these variables, or to a `_PATH` override, takes effect at the next restart.
+The launcher resolves a relative value of every variable of the `_EMBEDDED_SAMPLE_PATH` form against the directory it was run from.
 
 ### A sample that could not be created
 
-A sample whose copy fails, or whose target is refused, is logged once as the warning `Embedded sample unavailable` with its reason, the target path and the seed assets directory (`null` when `SEED_ASSETS_DIR` is unset or blank), and boot continues.
+A sample whose copy fails, or whose target is refused, is logged once as the warning `Embedded sample unavailable` with its reason, the target path and its provider package's artifact, and boot continues.
+A sample whose provider package was refused is logged once the same way, with its refusal codes.
 So is a sample whose file a request finds lost after boot.
 `GET /api/connections/managed` then answers it in `unavailableSamples`, for the roles the sample is offered to, with one of these reasons and a sentence that names no path:
 
 | Reason | What happened |
 |--------|---------------|
-| `asset-directory-unset` | `SEED_ASSETS_DIR` is unset or blank, so the server has no seed assets directory to copy the sample from; it never uses its working directory instead |
-| `asset-missing` | The sample's file is not in the seed assets directory |
-| `asset-unreadable` | The sample's file in the seed assets directory could not be read; the sentence names the error code, such as `EACCES` or `EIO` |
-| `digest-mismatch` | The file in the seed assets directory is not the one this release ships |
+| `asset-missing` | The sample's file is not in its package's artifact, or is a link there or leads out of it |
+| `asset-unreadable` | The sample's file in its package's artifact could not be read; the sentence names the error code, such as `EACCES` or `EIO` |
+| `digest-mismatch` | The file in its package's artifact is not the one its manifest declares |
 | `copy-failed` | The copy into the data directory failed; the sentence names the error code, such as `EACCES` or `ENOSPC` |
 | `copy-defect` | The copy failed with an error the copy does not know, a defect, which the server log shows again as an unhandled rejection |
 | `target-unreadable` | The sample's path could not be checked before any copy; the sentence names the error code, such as `EACCES`, `ENOTDIR` or `ELOOP` |
 | `target-reserved` | The sample's path, or one of its sidecar files, names one of the server's own storage files, in any letter case or Unicode normalization form |
 | `target-conflict` | The sample's path is another sample's, or differs from it only in letter case or Unicode normalization form, so only the first one is created |
 | `target-lost` | The sample's file was in place, and a later request could not find it or check its path; the sentence names the error code, such as `ENOENT` or `EACCES` |
+| `provider-refused` | The provider package of an engine `distribution/sample-order.json` lists was refused when the server started; the sentence names the refusal codes, offered to administrators only |
 
 The sidebar shows each one as a row with the Unavailable marker, whose title is the sentence, and no action.
 It is never a connection: no picker, route or MCP tool can reach a sample that has no file.
@@ -1844,13 +1493,8 @@ This is separate from the `SEED_CONFIG_PATH` file and needs no config of its own
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `LIBREDB_EMBEDDED_SAMPLE` | `true`, or `false` with the access review on | Set to `false` (exact match) to disable the LibreDB sample; with `KUBERNETES_ACCESS_REVIEW` on, only `true` (exact match) enables it |
-| `LIBREDB_EMBEDDED_SAMPLE_PATH` | `<data dir>/sample.libredb` | Override the LibreDB sample file's location |
-| `SQLITE_EMBEDDED_SAMPLE` | `true` | Set to `false` (exact match) to disable the SQLite sample |
-| `SQLITE_EMBEDDED_SAMPLE_PATH` | `<data dir>/sample-employees.db` | Override the SQLite sample file's location |
-| `SEED_ASSETS_DIR` | None: every launcher sets it to its payload's `seed-assets`, and `bun dev` and `bun start` to the checkout's ([DISTRIBUTION.md](DISTRIBUTION.md#built-in-sample-assets)) | The directory both samples are copied from; a relative value is resolved against the working directory. Unset or blank, a sample not yet copied is listed unavailable as `asset-directory-unset`, and the working directory is never used instead |
-
-`SEED_ASSETS_DIR` replaces `SQLITE_EMBEDDED_SAMPLE_TEMPLATE`, which is no longer read.
+| `<ENGINE>_EMBEDDED_SAMPLE` | `true`, or `false` for a sample offered to any role but admin while the access review is on | Set to `false` (exact match) to disable the sample of that engine; with `KUBERNETES_ACCESS_REVIEW` on, only `true` (exact match) enables a sample offered to any role but admin |
+| `<ENGINE>_EMBEDDED_SAMPLE_PATH` | `<data dir>/<fileName>` | Override the sample file's location |
 
 ---
 
@@ -1876,14 +1520,8 @@ Correct the type, or run a Studio that has the provider; until then no route ope
 The built-in sample could not be created at boot, or its file was lost after boot ([A sample that could not be created](#a-sample-that-could-not-be-created)).
 Hover the marker for the reason, and find the warning `Embedded sample unavailable` in the server log, which names the path:
 
-- `asset-directory-unset`: the server was started with `SEED_ASSETS_DIR` unset or blank, so it has no seed assets directory, and it never uses its working directory instead.
-  Start it through its launcher, which sets it ([DISTRIBUTION.md](DISTRIBUTION.md#built-in-sample-assets)); when you start `server.js` yourself, set `SEED_ASSETS_DIR` to the `seed-assets` directory beside it, then restart.
-- `asset-missing`: the seed assets directory does not hold the sample's file.
-  Point `SEED_ASSETS_DIR` at the `seed-assets` directory of this release, then restart.
-- `asset-unreadable`: the server could not read the sample's file in the seed assets directory.
-  Give the server read access to `SEED_ASSETS_DIR` and the files in it (`EACCES`), or check the volume it is on (`EIO`), then restart.
-- `digest-mismatch`: the file there is not this release's.
-  Use the `seed-assets` directory of the same release as the server; never edit the files in it.
+- `asset-missing`, `asset-unreadable` or `digest-mismatch`: its package's artifact does not hold the file its manifest declares, holds a link there, cannot be read, or holds other bytes.
+  Reinstall Studio, or rebuild its payload, so the bundled providers directory is the one this release ships.
 - `copy-failed`: the data directory could not take the copy.
   Give the server write access to it (`EACCES`, `EROFS`) or free space (`ENOSPC`), then restart.
 - `copy-defect`: the copy met an error it does not know, which is a defect in Studio, not in your setup.
@@ -1898,7 +1536,9 @@ Hover the marker for the reason, and find the warning `Embedded sample unavailab
   Two paths that differ only in Unicode normalization form, such as a precomposed `ü` against a `u` followed by a combining diaeresis (NFC against NFD), conflict on every OS too, because on macOS they name one file.
   Give each sample its own.
 - `target-lost`: the sample's file was in place, and a later request could not find it (`ENOENT`) or could not check its path (`EACCES`, `ENOTDIR`).
-  Give the server back access to the path, or restart it, which copies a removed sample again when `SEED_ASSETS_DIR` is set; without it the sample is listed as `asset-directory-unset`.
+  Give the server back access to the path, or restart it, which copies a removed sample again.
+- `provider-refused`: the provider package of the sample's engine was refused at boot, and the sentence names the refusal codes.
+  Find the package's refusal in the server log, correct or reinstall it, then restart.
 
 A restart retries the copy and reads the variables again; a sample whose file exists is never copied again.
 
@@ -1911,7 +1551,7 @@ The user's role doesn't match the connection's `roles` array. Check:
 ### Credentials not updating after config change
 
 - `managed: true`: Wait for TTL to expire (default 60s), or restart the app
-- `managed: false`: The user has a local copy that never re-syncs from the config. Deleting it from the sidebar does not bring back the updated version either — it only marks the seed as dismissed (see [Dismissed Seeds](#dismissed-seeds)). To pick up new credentials, the user must delete their local copy from the `libredb_connections` entry in localStorage **and** remove the matching seed ID from `libredb_dismissed_seeds`, then reload.
+- `managed: false`: The user has a local copy that never re-syncs from the config. Deleting it from the sidebar does not bring back the updated version either: it only marks the seed as dismissed (see [Dismissed Seeds](#dismissed-seeds)). To pick up new credentials, the user must delete their local copy from the `libredb_connections` entry in localStorage **and** remove the matching seed ID from `libredb_dismissed_seeds`, then reload.
 
 ### Two identical connections in sidebar
 
@@ -1954,17 +1594,17 @@ This is expected: deleting a `managed: false` connection adds its seed ID to `li
 9. A database in the skipped list carries its reason: a missing required variable, a host name Studio refuses, a connection the seed schema refuses ("the connection is not valid" followed by the field and its issue code, for example id (too_big) when a hand-made service's name is over 55 characters, too long for the 64-character id), an id the seed file already uses ("id taken by the seed file"), an id another discovered service already took ("id taken by another discovered service"), or no answer to the probe for an image CapRover built.
 10. An app named in "Apps to skip" (`DISCOVERY_EXCLUDE` of the `-discovery` app) is in the skipped list with the reason "listed in Apps to skip", and the exporter writes nothing about it but its name.
    To connect it after all, remove it from `DISCOVERY_EXCLUDE` under the `-discovery` app's **App Configs** and save.
-11. A database whose image is neither in the [detection table](#engine-detection) nor built by CapRover is not recognised: add it as a seed connection or by hand.
+11. A database whose image no bundled engine declares, and that CapRover did not build, is not recognised ([Engine detection](#engine-detection)): add it as a seed connection or by hand.
 
 ### Discovered Kubernetes databases don't appear
 
-1. With the Kubernetes access review off, sign in as the admin; with it on, sign in as a person the cluster lets `get` the database's credential Secret, which `kubectl auth can-i get secret/<name>-app -n <namespace> --as <user>` answers.
+1. With the Kubernetes access review off, sign in as the admin; with it on, sign in as a person the cluster lets `get` the database's credential Secret, which `kubectl auth can-i get secret/<secret name> -n <namespace> --as <user>` answers.
 2. Open the admin Overview page and read the Kubernetes discovery card; there is none while `SEED_KUBERNETES_DISCOVERY_PATH` is unset.
 3. `waiting`: the export file does not exist yet.
    Check that Studio mounts the export Secret where `SEED_KUBERNETES_DISCOVERY_PATH` points, and that the exporter's log says `scan ok`.
 4. `stale`: the exporter stopped writing, or its writes fail, and its log says `write failed` with the reason, such as an export Secret that does not exist or a Role without `update` on it.
-5. A namespace with `forbidden`: the exporter's ServiceAccount may not `list` `clusters.postgresql.cnpg.io` there; with `crd_missing`, CloudNativePG is not installed; with `limit_exceeded`, its Clusters are too large or too many to list, and the message says which.
-6. A database in the skipped list carries its reason: a credential Secret that does not exist, that the exporter may not read, or that does not belong to its Cluster, a field the Secret lacks, or an id the seed file already uses.
+5. A namespace with `forbidden`: the exporter's ServiceAccount may not `list` the kind's resource there; with `crd_missing`, the kind's operator is not installed; with `limit_exceeded`, its resources are too large or too many to list, and the message says which.
+6. A database in the skipped list carries its reason: a credential Secret that does not exist, that the exporter may not read, or that does not belong to its resource, a field the Secret lacks, or an id the seed file already uses.
 
 ---
 
@@ -2016,11 +1656,11 @@ seed-connections.yaml (SEED_CONFIG_PATH)
   └──────────────────────────┘
 ```
 
-**Module:** `src/lib/seed/` (22 files)
+**Module:** `src/lib/seed/`
 
 | File | Responsibility |
 |------|---------------|
-| `types.ts` | Zod schemas + TypeScript types |
+| `types.ts` | Zod schemas + TypeScript types, and each engine's seed schema composed from its record |
 | `operator-loader.ts` | Reads the operator sources in order: id collisions, `${ENV_VAR}` resolution with recorded skips, the TTL cache, one read at a time, and the status the admin card shows |
 | `sources/types.ts` | The operator source contract: entries, skips, notes, reports and `OperatorSourceError` |
 | `sources/config-text.ts` | Parse and validate one seed config text, naming its origin in every message, and merge its own `defaults` |
@@ -2030,17 +1670,20 @@ seed-connections.yaml (SEED_CONFIG_PATH)
 | `vault-client.ts` | HashiCorp Vault KV v2 reads: env config, Kubernetes auth, per-path TTL cache |
 | `connection-filter.ts` | Role filter, and `mergeDefaults`, which each operator source applies to its own connections (`sources/config-text.ts`) |
 | `resolve-connection.ts` | Shared utility for all API routes |
-| `samples.ts` | The built-in samples: the `SAMPLES` table, enablement, targets and their admission, the seed assets directory, the seed state and `startSampleSeeding()` |
+| `samples.ts` | The built-in samples the bundled provider packages declare: the sample order, enablement, targets and their admission, the seed state and `startSampleSeeding()` |
+| `sample-names.ts` | The naming rule of a sample's seed id and its two variables, from its engine id |
+| `sample-order.ts` | The reader of `distribution/sample-order.json`, the order samples are listed in |
 | `sample-copy.ts` | The verified copy of one pinned sample asset to its target |
 | `index.ts` | Public API: `getManagedConnections()`, `getSeedListing()`, `getPendingSeeds()`, `getUnavailableSamples()`, `getSeedConnectionByIdUnfiltered()` and `resetCache()` |
 | `roles.ts` | `seedRolesOf()`: the session's role and the claim roles that carry `OIDC_ROLE_PREFIX`, which seed roles are matched against; `KUBERNETES_REVIEWED_ROLE`, the role reserved for Kubernetes-discovered connections while the access review is on, which the role filter never selects |
 | `discovery-export.ts` | Zod schema and parser of the platform discovery export file, with its 2 MiB cap |
-| `discovery-fingerprint.ts` | Image repository parsing, engine detection and credential mapping of discovered services |
+| `discovery-fingerprint.ts` | Image repository parsing, and engine detection and credential mapping of discovered services through the served engines' declarations |
 | `discovery-probe.ts` | TCP probe for environment-matched candidates: 1 s timeout, 30 s positive cache, 16 at a time |
 | `discovery-source.ts` | What every platform discovery source shares: the bounded file read, the cache, freshness and staleness, the states and the change log |
 | `discovery-loader.ts` | The CapRover discovery source: mapping, probe, admin status |
-| `kubernetes-discovery-export.ts` | Zod schema and parser of the Kubernetes discovery export (format version 2, one schema per kind), with its 1 MiB cap |
-| `kubernetes-discovery-contract.ts` | The contract table (CloudNativePG, EDB Postgres for Kubernetes, Crunchy PGO, MongoDB Community), the 32-hex connection id rule and the mapping of an exported row to a seed connection |
+| `kubernetes-discovery-export.ts` | Zod schema and parser of the Kubernetes discovery export (format version 2), with its 1 MiB cap |
+| `resource-discovery-kinds.ts` | The resource kinds the bundled packages declare, composed, and the reading of an exported resource by its kind |
+| `kubernetes-discovery-contract.ts` | The 32-hex connection id rule and the mapping of an exported row to a seed connection through its kind |
 | `kubernetes-discovery-loader.ts` | The Kubernetes discovery source: mapping, id collisions (both rows left out), admin status |
 
 The exporters, `docker/discover.mjs` and `docker/discover-kubernetes.mjs`, live outside `src/`: they ship in the container images only, and Studio never imports them.

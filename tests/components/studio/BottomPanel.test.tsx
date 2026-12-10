@@ -188,7 +188,7 @@ mock.module("@/lib/storage", () => ({
 
 import { describe, test, expect, afterEach, beforeAll, spyOn } from "bun:test";
 import { fireEvent, cleanup, act, within } from "@testing-library/react";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { craftedCatalog } from "../../helpers/planted-editor-engine";
 import userEvent from "@testing-library/user-event";
 import React from "react";
@@ -196,7 +196,9 @@ import React from "react";
 import { BottomPanel } from "@/components/studio/BottomPanel";
 import type { BottomPanelMode } from "@/components/studio/BottomPanel";
 import type { SavedChartConfig } from "@/lib/types";
-import { heldSqlText } from "@/lib/sql/held-grammar";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
+import { sqlWritingOf } from "@/lib/db/sql-writing";
 
 // =============================================================================
 // BottomPanel Tests
@@ -584,8 +586,8 @@ describe("BottomPanel", () => {
         const broken = { id: "c1", name: "broken", type: TYPE_THROWS, createdAt: new Date(0) };
         const props = createDefaultProps({ mode, schema, activeConnection: broken });
         // The panel reads the active engine's catalog entry, so the catalog serves the broken type: a copy of a bundled
-        // engine's entry under it.
-        const catalog = craftedCatalog(bundledClientCatalog(), (copy) => {
+        // engine's entry under it, in the published catalog, which serves the other connection's PostgreSQL.
+        const catalog = craftedCatalog(defaultClientCatalog(), (copy) => {
           const [first] = copy.engines;
           if (first === undefined) throw new Error("the bundled catalog serves no engine");
           copy.engines.push({ ...structuredClone(first), id: TYPE_THROWS });
@@ -680,10 +682,12 @@ describe("BottomPanel", () => {
       // `resultQuery` and not `query`: the editor buffer is rewritten on every keystroke,
       // and the condition being stated is about the rows on screen (#881's rule).
       const props = pagedProps({ supportsResultPagination: true });
-      render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+      const catalog = defaultClientCatalog();
+      render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />, { catalog });
 
       expect(capturedResultsGridProps.resultQuery).toBe("SELECT * FROM orders");
-      expect(capturedResultsGridProps.resultGrammar).toBe(heldSqlText("postgres")!.grammar);
+      // The grammar of the row the rendered catalog's entry composes.
+      expect(capturedResultsGridProps.resultGrammar).toBe(sqlTextOf(servedEngine(catalog, "postgres"))!.grammar);
     });
 
     /**
@@ -860,6 +864,21 @@ describe("BottomPanel", () => {
     expect(offerFor(null)).toBeUndefined();
   });
 
+  test("the pivot is handed the active engine's SQL writing from its catalog entry", () => {
+    // The published catalog, where PostgreSQL is served from its provider package (#3177).
+    const catalog = defaultClientCatalog();
+    const activeConnection = { id: "pivot-c", name: "pivot", type: "postgres", createdAt: new Date(0) };
+    const props = createDefaultProps({ mode: "pivot", activeConnection });
+    render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />, { catalog });
+    expect(capturedPivotTableProps.sqlWriting).toBe(sqlWritingOf(servedEngine(catalog, "postgres")));
+    expect(capturedPivotTableProps.sqlWriting).not.toBeNull();
+    cleanup();
+    // No connection: no writing is handed, so the pivot writes Studio's no-connection writing.
+    const none = createDefaultProps({ mode: "pivot", activeConnection: null });
+    render(<BottomPanel {...(none as React.ComponentProps<typeof BottomPanel>)} />, { catalog });
+    expect(capturedPivotTableProps.sqlWriting).toBeUndefined();
+  });
+
   test('Docs tab renders DatabaseDocs when mode="docs"', () => {
     const props = createDefaultProps({ mode: "docs" });
     const { queryByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
@@ -882,11 +901,40 @@ describe("BottomPanel", () => {
         result: null, // executeQuery(isExplain=true) always nulls result (bug B1 regression guard)
         isExecuting: false,
         type: "sql" as const,
-        explainPlan: [{ Plan: { "Node Type": "Seq Scan" } }],
+        explainPlan: { root: { label: "Seq Scan", children: [] }, raw: "Seq Scan" },
       },
     });
     const { queryByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
     expect(queryByTestId("visualexplain")).not.toBeNull();
+    expect(capturedVisualExplainProps.plan).toEqual({ root: { label: "Seq Scan", children: [] }, raw: "Seq Scan" });
+  });
+
+  // The tab stores the plan the query route answered, and the view is handed it as stored. A value that is no plan,
+  // such as the format and raw rows a tab held before the server drew its plans, is handed as none.
+  test("the tab's plan is handed to the view as the server drew it, and a value that is no plan as none", () => {
+    const explainOf = (explainPlan: unknown) => {
+      cleanup();
+      capturedVisualExplainProps = {};
+      const props = createDefaultProps({
+        mode: "explain",
+        currentTab: {
+          id: "tab-1",
+          name: "Q",
+          query: "SELECT 1",
+          result: null,
+          isExecuting: false,
+          type: "sql",
+          explainPlan,
+        },
+      });
+      render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+      return capturedVisualExplainProps.plan;
+    };
+    const plan = { root: { label: "Scan", detail: "t", children: [{ label: "Filter", children: [] }] }, raw: ["Scan"] };
+    expect(explainOf(plan)).toEqual(plan);
+    expect(explainOf({ format: "postgres-json", raw: [{ Plan: { "Node Type": "Seq Scan" } }] })).toBeNull();
+    expect(explainOf([{ Plan: { "Node Type": "Seq Scan" } }])).toBeNull();
+    expect(explainOf(undefined)).toBeNull();
   });
 
   test("Export dropdown shows when results exist and mode is results", () => {
@@ -1417,6 +1465,21 @@ describe("BottomPanel", () => {
       expect(capturedResultsGridProps.result).toEqual(TAB_RESULT);
     });
 
+    /** The plan the server drew for a plan artifact: one costed step. */
+    const HYDRATED_PLAN = {
+      root: { label: "Seq Scan", role: "full-scan", children: [] },
+      raw: [{ step: "Seq Scan" }],
+      costing: {
+        executed: false,
+        plannedRows: 0,
+        executionTimeMs: 0,
+        totalRows: 0,
+        totalCost: 0,
+        findings: [],
+        insights: [],
+      },
+    };
+
     test("a plan artifact hydrates the explain view rather than the grid", () => {
       const props = hydratedProps({
         mode: "explain",
@@ -1427,16 +1490,14 @@ describe("BottomPanel", () => {
           operationId: "sql.explain.estimate",
           surface: "explain",
           result: ARTIFACT_RESULT,
-          explainPlan: { format: "postgres-json", raw: [{ Plan: { "Node Type": "Seq Scan" } }] },
+          explainPlan: HYDRATED_PLAN,
         },
       });
       const { getByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
 
       expect(getByTestId("agent-provenance").textContent).toContain("sql.explain.estimate");
-      expect(capturedVisualExplainProps.plan).toEqual({
-        kind: "postgres-json",
-        plan: [{ Plan: { "Node Type": "Seq Scan" } }],
-      });
+      // The view is handed the plan the server drew for the artifact, as the hydration carries it.
+      expect(capturedVisualExplainProps.plan).toEqual(HYDRATED_PLAN);
       // The plan came from the run, so the editor's statement is NOT sent with it:
       // the explain view's AI analysis posts query + plan together, and pairing them
       // would attribute a run's plan to a statement that never produced it.

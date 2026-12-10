@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { verifyExtraCaCertsAtBoot } from "@/lib/config/ca-bundle-preflight";
 import { forgetTrustMaterial, trustMaterial } from "@/lib/db/trust-material";
 import { logger } from "@/lib/logger";
+import { enginesNamedIn } from "../../../helpers/published-engines";
 
 /**
  * Node reads NODE_EXTRA_CA_CERTS once at start and, when the file is missing or
@@ -168,14 +169,16 @@ describe("config/ca-bundle-preflight verifyExtraCaCertsAtBoot", () => {
     expect(banner).toContain(
       "the file holds a -----BEGIN X509 CERTIFICATE----- block, which Node.js trusts and Studio does not take; relabel it -----BEGIN CERTIFICATE----- and -----END CERTIFICATE-----",
     );
-    // Node.js trusts the legacy block without a warning, so the banner names Db2's connections, not a warning.
+    // Node.js trusts the legacy block without a warning, so the banner names a provider's own TLS stack, not a
+    // warning, and names no engine: any provider whose TLS does not read Node's store may be the one refusing it.
     expect(banner).toContain(
       [
         " Node would warn and trust none or only part of it, or, for a legacy label,",
-        " trust a CA that Studio's Db2 connections would not, so TLS connections",
+        " trust a CA that a provider's own TLS stack would not, so TLS connections",
         " behind the private CA would fail later. Fix it either way:",
       ].join("\n"),
     );
+    expect(enginesNamedIn(banner)).toEqual([]);
   });
 
   test("accepts a bundle that begins with a UTF-8 byte order mark, as Node.js does", () => {

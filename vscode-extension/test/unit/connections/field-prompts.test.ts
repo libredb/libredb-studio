@@ -1,24 +1,56 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CONNECTION_FIELDS, type ConnectionField } from "@/lib/db/connection-fields";
+import type { ConnectionField } from "@/lib/db/connection-fields";
 import { CONNECTION_FIELDS as SECRET_CLASS } from "@/lib/storage/secret-fields";
+import type { EngineRecord } from "@/lib/db/server-catalog";
+import { engineForm } from "../../../src/backend/engine-catalog";
 import {
   FIELD_PROMPTS,
   FORM_DEFAULTS,
+  fieldInput,
   fieldLabel,
   isMaskedField,
   pathLabel,
 } from "../../../src/host/connections/field-prompts";
+import type { EngineField } from "../../../src/protocol";
+import {
+  DECLARED_FIELD_GRANTS,
+  declaresFields,
+  type Editable,
+  PACKAGE_ENGINE,
+  plantedPackageCatalog,
+  publishedPackageCatalog,
+} from "../../fakes/package-catalog";
 
 const FIELDS = Object.keys(FIELD_PROMPTS) as ConnectionField[];
+
+/** `name` as engines/list lists a field of Studio's own with no label, hint or placeholder of its engine's. */
+const core = (name: ConnectionField): EngineField => ({
+  name,
+  label: null,
+  hint: null,
+  placeholder: null,
+  placement: "open",
+  declared: null,
+});
 const ROOT = join(__dirname, "..", "..", "..", "..");
 
 describe("FIELD_PROMPTS", () => {
-  it("has a prompt for every field any engine declares", () => {
-    for (const [type, fields] of Object.entries(CONNECTION_FIELDS)) {
-      for (const field of fields) assert.ok(Object.hasOwn(FIELD_PROMPTS, field), `${type} declares ${field}`);
+  it("has a prompt for every field any engine declares, but each an engine declares for itself, which its form asks", () => {
+    // Over the published catalog, every engine of which is served by a provider package.
+    const published = [...publishedPackageCatalog().engines.values()];
+    assert.ok(published.length > 0);
+    for (const { id, client } of published) {
+      const own = new Set(client.connection.declaredFields.map(({ name }) => name));
+      for (const field of client.connection.fields) {
+        assert.equal(Object.hasOwn(FIELD_PROMPTS, field), !own.has(field), `${id} declares ${field}`);
+      }
     }
+    // RabbitMQ's AMQP port, Modbus's register map, NETCONF's host key pin, Oxia's data servers and Elasticsearch's API
+    // key pair among the fields an engine declares for itself, no prompt of the extension's own.
+    for (const field of ["amqpPort", "registerMap", "hostKeyFingerprint", "dataServers", "apiKeyId", "apiKeySecret"])
+      assert.equal(Object.hasOwn(FIELD_PROMPTS, field), false, field);
   });
 
   it("gives each field the extension's word for it", () => {
@@ -30,30 +62,12 @@ describe("FIELD_PROMPTS", () => {
       database: "Database",
       schema: "Schema",
       connectionString: "Connection string",
-      serviceName: "Service name",
-      instanceName: "Instance name",
-      localDataCenter: "Local data center",
-      authSource: "Authentication database",
-      apiKeyId: "API key ID",
-      apiKeySecret: "API key secret",
-      saslMechanism: "SASL mechanism",
       allowInsecureAuth: "Allow credentials without TLS",
-      dataServers: "Data servers",
       warehouse: "Warehouse",
-      location: "Location",
-      region: "Region",
       apiPath: "API path",
-      namespaces: "Namespaces",
-      tlsServerName: "TLS server name",
-      amqpPort: "AMQP port",
-      authMethod: "Sign-in method",
       privateKey: "Private key",
       privateKeyPassphrase: "Private key passphrase",
       role: "Role",
-      securityMode: "Security mode",
-      serverCertificateThumbprint: "Server certificate thumbprint",
-      registerMap: "Register map",
-      hostKeyFingerprint: "Host key fingerprint",
     });
   });
 
@@ -67,7 +81,6 @@ describe("FIELD_PROMPTS", () => {
         ["connectionString", "none"],
         ["allowInsecureAuth", "none"],
         ["privateKey", "none"],
-        ["registerMap", "none"],
       ],
     );
   });
@@ -79,38 +92,95 @@ describe("FIELD_PROMPTS", () => {
 
 describe("isMaskedField", () => {
   it("masks a field exactly when the classification calls it secret", () => {
-    for (const field of FIELDS) assert.equal(isMaskedField(field), SECRET_CLASS[field] === "secret", field);
+    for (const field of FIELDS) assert.equal(isMaskedField(core(field)), SECRET_CLASS[field] === "secret", field);
   });
 
   it("masks the credentials and nothing else, whatever the input kind", () => {
-    const masked: ConnectionField[] = [
-      "password",
-      "connectionString",
-      "apiKeyId",
-      "apiKeySecret",
-      "privateKey",
-      "privateKeyPassphrase",
-    ];
-    for (const field of masked) assert.equal(isMaskedField(field), true, field);
-    for (const field of ["host", "user", "authSource", "registerMap"] as const) {
-      assert.equal(isMaskedField(field), false, field);
+    const masked: ConnectionField[] = ["password", "connectionString", "privateKey", "privateKeyPassphrase"];
+    for (const field of masked) assert.equal(isMaskedField(core(field)), true, field);
+    for (const field of ["host", "user", "database", "apiPath"] as const) {
+      assert.equal(isMaskedField(core(field)), false, field);
     }
+  });
+
+  it("a declared field is asked by its control and masked by its granted class", () => {
+    const form = engineForm(
+      plantedPackageCatalog(declaresFields, DECLARED_FIELD_GRANTS).engines.get(PACKAGE_ENGINE) as EngineRecord,
+    );
+    const asked = Object.fromEntries(
+      form.fields.map((field) => [field.name, [fieldLabel(field), fieldInput(field), isMaskedField(field)]]),
+    );
+    assert.deepEqual(asked, {
+      host: ["Server", "text", false],
+      port: ["Port", "port", false],
+      user: ["User", "text", false],
+      password: ["Password", "text", true],
+      database: ["Database", "text", false],
+      // A select is asked as a pick of its choices; masked only where the granted class is secret, whatever the
+      // declared class.
+      tenantRegion: ["Region", "select", false],
+      tenantPhrase: ["Tenant phrase", "text", true],
+      routeMap: ["Route map", "none", false],
+      viewNote: ["View note", "text", false],
+      planNote: ["Plan note", "text", true],
+    });
+  });
+
+  it("asks a declared select as a pick of its choices in its declared order, and a declared text field as text under its declared label, unmasked", () => {
+    // The planted engine's select offers three choices in an order that is not their values' order, and no None.
+    const threeChoices = (engine: Editable): void => {
+      declaresFields(engine);
+      engine.connection.dialog.options = [
+        {
+          field: "tenantRegion",
+          choices: [
+            { value: "us", label: "United States" },
+            { value: "eu", label: "Europe" },
+            { value: "ap", label: "Asia Pacific" },
+          ],
+        },
+      ];
+    };
+    const form = engineForm(
+      plantedPackageCatalog(threeChoices, DECLARED_FIELD_GRANTS).engines.get(PACKAGE_ENGINE) as EngineRecord,
+    );
+    const region = form.fields.find((field) => field.name === "tenantRegion");
+    const note = form.fields.find((field) => field.name === "viewNote");
+    assert.ok(region !== undefined && note !== undefined, "the planted form asks no region or no view note");
+    // No None item: the first item, the one a bare Enter takes, is the first choice the engine declares.
+    assert.deepEqual(region.declared, {
+      class: "identity",
+      input: "select",
+      choices: [
+        { value: "us", label: "United States" },
+        { value: "eu", label: "Europe" },
+        { value: "ap", label: "Asia Pacific" },
+      ],
+      offerNone: false,
+    });
+    assert.deepEqual([fieldLabel(region), fieldInput(region), isMaskedField(region)], ["Region", "select", false]);
+    assert.deepEqual(note.declared, { class: "public", input: "text" });
+    assert.deepEqual([fieldLabel(note), fieldInput(note), isMaskedField(note)], ["View note", "text", false]);
+  });
+
+  it("refuses a field that is neither one of Studio's own nor declared, naming it", () => {
+    const stray: EngineField = { ...core("host"), name: "tenantStray" };
+    assert.throws(() => fieldInput(stray), new Error("tenantStray is not a connection field this extension asks for."));
+    assert.throws(
+      () => isMaskedField(stray),
+      new Error("tenantStray is not a connection field this extension asks for."),
+    );
+    assert.throws(() => fieldLabel(stray), new Error("tenantStray is not a connection field this extension asks for."));
   });
 });
 
 describe("fieldLabel", () => {
   it("takes FIELD_PROMPTS' word where the engine gives no label", () => {
-    assert.equal(
-      fieldLabel({ name: "authSource", label: null, hint: null, placeholder: null, placement: "open" }),
-      "Authentication database",
-    );
+    assert.equal(fieldLabel(core("apiPath")), "API path");
   });
 
   it("takes the engine's label where it gives one", () => {
-    assert.equal(
-      fieldLabel({ name: "password", label: "Auth Token", hint: null, placeholder: null, placement: "open" }),
-      "Auth Token",
-    );
+    assert.equal(fieldLabel({ ...core("password"), label: "Auth Token" }), "Auth Token");
   });
 });
 

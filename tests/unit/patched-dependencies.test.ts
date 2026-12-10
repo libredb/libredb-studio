@@ -9,9 +9,13 @@
  * to an entry, bun.lock must record the entries, every entry must have its row in the TOOLCHAIN table, and every image
  * build that installs from a partial file set must copy the patches in first (Bun itself refuses an install whose
  * patch file is missing or does not apply).
+ *
+ * A provider package that ships a patched driver keeps its own copy of the patch under its patches/ directory, which
+ * its build or its build test reads, while the root install applies the root's. The two must not drift, so every package copy
+ * must be a byte copy of the root's patch of the same name, and that patch an entry of patchedDependencies.
  */
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -50,6 +54,35 @@ function hunks(patch: string): Hunk[] {
   }
   close();
   return found;
+}
+
+/**
+ * Each provider package's copy of a patch under `root` that is not a byte copy of the root's patch of the same name, or
+ * whose name no entry of the root's patchedDependencies names, in one sentence each.
+ */
+function patchCopyDrift(root: string): string[] {
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+    readonly patchedDependencies?: Record<string, string>;
+  };
+  const named = new Set(Object.values(manifest.patchedDependencies ?? {}));
+  const drift: string[] = [];
+  for (const directory of readdirSync(join(root, "packages"))
+    .filter((name) => name.startsWith("provider-"))
+    .sort()) {
+    const patches = join(root, "packages", directory, "patches");
+    if (!existsSync(patches)) continue;
+    for (const file of readdirSync(patches)
+      .filter((name) => name.endsWith(".patch"))
+      .sort()) {
+      const copy = `packages/${directory}/patches/${file}`;
+      const original = `patches/${file}`;
+      if (!named.has(original)) drift.push(`${copy}: patchedDependencies names no ${original}`);
+      else if (!readFileSync(join(root, copy)).equals(readFileSync(join(root, original)))) {
+        drift.push(`${copy} is not a byte copy of ${original}`);
+      }
+    }
+  }
+  return drift;
 }
 
 describe("patched dependencies", () => {
@@ -92,6 +125,10 @@ describe("patched dependencies", () => {
     expect(missing.map(({ file }) => file)).toEqual([]);
   });
 
+  test("every provider package's copy of a patch is a byte copy of the root's patch of the same name, which patchedDependencies names", () => {
+    expect(patchCopyDrift(ROOT)).toEqual([]);
+  });
+
   test("every file in patches/ belongs to an entry", () => {
     const files = readdirSync(join(ROOT, "patches")).map((file) => `patches/${file}`);
     expect(files.sort()).toEqual(Object.values(PATCHED).sort());
@@ -124,17 +161,12 @@ describe("patched dependencies", () => {
       const lines = read(dockerfile).split("\n");
       const install = lines.indexOf("RUN bun install --frozen-lockfile");
       expect(install).toBeGreaterThan(0);
-      // Each workspace package's manifest is copied between these two lines and the install
-      // (tests/unit/docker-workspace-install.test.ts), so those lines are set aside here.
-      const copies = lines
-        .slice(0, install)
-        .filter((line) => line.startsWith("COPY ") && !line.startsWith("COPY packages/"));
+      // Every workspace package's manifest is taken from the workspace-manifests stage between these two lines and the
+      // install (tests/unit/docker-workspace-install.test.ts), so that one line is set aside here.
+      const manifests = "COPY --from=workspace-manifests /usr/src/workspace/manifests/packages ./packages";
+      const copies = lines.slice(0, install).filter((line) => line.startsWith("COPY ") && line !== manifests);
       expect(copies.slice(-2)).toEqual(["COPY package.json bun.lock bunfig.toml ./", "COPY patches ./patches"]);
-      expect(
-        lines
-          .slice(lines.indexOf("COPY patches ./patches") + 1, install)
-          .every((line) => line.startsWith("COPY packages/")),
-      ).toBe(true);
+      expect(lines.slice(lines.indexOf("COPY patches ./patches") + 1, install)).toEqual([manifests]);
     },
   );
 });

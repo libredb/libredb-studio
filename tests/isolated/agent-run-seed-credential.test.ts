@@ -3,13 +3,15 @@
  *
  * Driven end to end from what an operator writes: a seed file with `agentUser` and `agentPassword` as `${ENV}`
  * references, a run started through `POST /api/agent/runs`, the real drive, the real `resolveServedConnection` and the
- * real factory. The assertion reads the user and password each provider was constructed with, never the connection the
- * test wrote, so it fails if the schema, the projection or the resolution drops a field.
+ * real factory. PostgreSQL is served from its provider package (#3177), over an implementation whose open records the
+ * user and password it was handed and stops there, before any socket (`stoppedOpenImpl`). The assertion reads what each
+ * open was handed, never the connection the test wrote, so it fails if the schema, the projection or the resolution
+ * drops a field.
  *
  * Isolated because it mocks the run ledger's world, the model and the investigation loop, which other suites import
- * for real. The loop is replaced by one that acquires every execution profile a run can take and stops there.
+ * for real. The loop is replaced by one that opens every session a package engine's run can take and stops there.
  */
-import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,28 +23,58 @@ import * as realAuth from "@/lib/auth";
 import * as realGate from "@/lib/agent/capability-gate";
 import * as realRunStore from "@/lib/agent/run-store";
 import type { AgentToolResources } from "@/lib/agent/investigation";
-import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
+import type { AgentEngineSessions } from "@/lib/agent/tools";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { resetCache } from "@/lib/seed";
 import { resetPlaintextWarnings } from "@/lib/seed/credential-resolver";
+import { servingCommittedPackageOver, stoppedOpenImpl } from "../helpers/committed-package-catalog";
 
 const dir = mkdtempSync(join(tmpdir(), "agent-run-seed-credential-"));
 const world = createLocalWorld({ dataDir: join(dir, "ledger"), recoverActiveRuns: false });
 
-const PROFILES = ["agent-read-only", "agent-operations", "agent-handover"] as const;
+/** The sessions a package engine's run opens, its statement session under agent-read-only and the rest under operations. */
+const SESSIONS = [
+  "readOnlyStatements",
+  "metadataTree",
+  "monitoring",
+  "composedStatements",
+] as const satisfies readonly (keyof AgentEngineSessions)[];
+
+/** The user and password each open of PostgreSQL's package was handed, in order. */
+let logins: unknown[][] = [];
+
+beforeAll(async () => {
+  installHostCore(createHostCore(), "test");
+  installServerCatalog(
+    await servingCommittedPackageOver(
+      "provider-postgres",
+      stoppedOpenImpl((ctx) => {
+        logins.push([ctx.connection.user, ctx.connection.password]);
+        return new Error("stopped after the open read its login");
+      }),
+    ),
+  );
+});
+afterAll(() => {
+  forgetServerCatalog();
+  forgetHostCore();
+});
 
 let acquired: Promise<readonly unknown[][]> = Promise.resolve([]);
 let settleAcquired: (logins: readonly unknown[][]) => void = () => {};
 
-/** Acquires every profile through the run's own acquirer, as the loop's tools would, and records each refusal. */
+/** Opens every session through the run's own openers, as the loop's tools would, and records each refusal. */
 const mockRunInvestigation = mock(async (runId: string, options: { resources: AgentToolResources }) => {
   const outcomes: unknown[][] = [];
-  for (const profile of PROFILES) {
-    // oxlint-disable-next-line no-await-in-loop -- one profile at a time, so the captured logins keep their order.
-    const error = await options.resources.acquireProvider(options.resources.connection, profile).then(
+  for (const session of SESSIONS) {
+    // oxlint-disable-next-line no-await-in-loop -- one session at a time, so the captured logins keep their order.
+    const error = await options.resources.sessions[session]().then(
       () => null,
       (refusal: unknown) => refusal,
     );
-    outcomes.push([profile, (error as Error | null)?.message ?? null]);
+    outcomes.push([session, (error as Error | null)?.message ?? null]);
   }
   settleAcquired(outcomes);
   return { runId, status: "succeeded", stopReason: "report-composed", turns: 1, text: "" };
@@ -75,18 +107,6 @@ function seedFile(entry: Record<string, unknown>): void {
   resetCache();
 }
 
-/** The user and password each Postgres provider was constructed with; the open stops there, before any socket. */
-function captureLogins(): { readonly logins: unknown[][]; restore(): void } {
-  const logins: unknown[][] = [];
-  const connect = spyOn(PostgresProvider.prototype, "connect").mockImplementation(async function (
-    this: PostgresProvider,
-  ) {
-    logins.push([this.config.user, this.config.password]);
-    throw new Error("stopped after the open read its login");
-  });
-  return { logins, restore: () => connect.mockRestore() };
-}
-
 async function startRun(connectionId: string): Promise<readonly unknown[][]> {
   acquired = new Promise((resolve) => {
     settleAcquired = resolve;
@@ -106,6 +126,7 @@ beforeEach(() => {
   configureAgentModel();
   resetPlaintextWarnings();
   mockRunInvestigation.mockClear();
+  logins = [];
 });
 
 afterEach(() => {
@@ -131,7 +152,7 @@ describe("a run on a seed with an agent credential", () => {
     password: "${RUN_SEED_OWNER_PASSWORD}",
   };
 
-  test("acquires every execution profile as the agent user, with its resolved password", async () => {
+  test("opens every session as the agent user, with its resolved password", async () => {
     process.env.RUN_SEED_OWNER_PASSWORD = "not-a-real-owner-password";
     process.env.RUN_SEED_AGENT_USER = "agent_reader";
     process.env.RUN_SEED_AGENT_PASSWORD = "not-a-real-agent-password";
@@ -141,28 +162,18 @@ describe("a run on a seed with an agent credential", () => {
       agentUser: "${RUN_SEED_AGENT_USER}",
       agentPassword: "${RUN_SEED_AGENT_PASSWORD}",
     });
-    const captured = captureLogins();
-    let outcomes: readonly unknown[][] = [];
-    try {
-      outcomes = await startRun("seed:sales");
-    } finally {
-      captured.restore();
-    }
+    const outcomes = await startRun("seed:sales");
 
-    expect(outcomes.map(([profile]) => profile)).toEqual([...PROFILES]);
-    expect(captured.logins).toEqual(PROFILES.map(() => ["agent_reader", "not-a-real-agent-password"]));
+    expect(outcomes.map(([session]) => session)).toEqual([...SESSIONS]);
+    expect(logins.length).toBeGreaterThan(0);
+    expect(logins).toEqual(logins.map(() => ["agent_reader", "not-a-real-agent-password"]));
   });
 
-  test("acquires under the seed's own login when it declares none", async () => {
+  test("opens under the seed's own login when it declares none", async () => {
     process.env.RUN_SEED_OWNER_PASSWORD = "not-a-real-owner-password";
     seedFile({ ...seed, id: "sales-own" });
-    const captured = captureLogins();
-    try {
-      await startRun("seed:sales-own");
-    } finally {
-      captured.restore();
-    }
+    await startRun("seed:sales-own");
 
-    expect(captured.logins[0]).toEqual(["owner", "not-a-real-owner-password"]);
+    expect(logins[0]).toEqual(["owner", "not-a-real-owner-password"]);
   });
 });

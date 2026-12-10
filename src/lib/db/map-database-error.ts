@@ -4,7 +4,6 @@
  * pulls the driver rows, and through them the providers, into its bundle.
  */
 
-import type { DatabaseType } from "./types";
 import { DRIVER_ERROR_CLASSIFIERS } from "@/lib/db/driver-errors";
 import {
   type AccessRefusal,
@@ -74,9 +73,9 @@ function driverSqlstate(error: Error): string | undefined {
 }
 
 /**
- * SQLSTATEs of a refused privilege: `42501` insufficient_privilege (PostgreSQL's Appendix A, also Db2's SQL0551N) and
- * `42502` (Db2's SQL0552N). Class `28`, invalid authorization specification, is a refused credential: PostgreSQL's
- * `28000` and `28P01`, and the `28000` MySQL gives its 1045 and 1698.
+ * SQLSTATEs of a refused privilege: `42501` insufficient_privilege and `42502`, as servers that report SQLSTATEs
+ * answer them. Class `28`, invalid authorization specification, is a refused credential: `28000` and `28P01`, and the
+ * `28000` a server gives its own access-denied error numbers.
  */
 const PRIVILEGE_SQLSTATES = new Set(["42501", "42502"]);
 const CREDENTIAL_SQLSTATE_CLASS = "28";
@@ -114,7 +113,7 @@ const CANCELLED_WORDS = ["query was cancelled", "kill query"];
 /**
  * Map native database errors to our error types, keeping the driver's SQLSTATE on the mapped error.
  */
-export function mapDatabaseError(error: unknown, provider: DatabaseType, query?: string): DatabaseError {
+export function mapDatabaseError(error: unknown, provider: string, query?: string): DatabaseError {
   if (isDatabaseError(error)) {
     return error;
   }
@@ -129,7 +128,7 @@ export function mapDatabaseError(error: unknown, provider: DatabaseType, query?:
   return mapped;
 }
 
-function mapNativeError(error: Error, provider: DatabaseType, query?: string): DatabaseError {
+function mapNativeError(error: Error, provider: string, query?: string): DatabaseError {
   const message = error.message.toLowerCase();
   const fields = error as DriverErrorFields;
 

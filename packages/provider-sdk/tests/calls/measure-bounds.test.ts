@@ -1,5 +1,5 @@
 /**
- * The pump's row measure stops at the page's byte limit (docs/providers/CONTRACT.md, clauses C-13 and C-15), proven
+ * The pump's row measure stops at the page's byte limit, proven
  * where a failure is bounded.
  *
  * The pump's measure costs at most about the page's byte limit, whatever a row's shape. No case runs in this process:
@@ -35,7 +35,9 @@ interface ChildReport {
  * leaf `[0]`; `flat` a row of `BATCH_MAX_BYTES / 2 + 1` zeros. With `counted`, every level and the flat row sit behind
  * a Proxy that counts index reads. Under the batch's limits a source answers one row and sizes it with the pull's
  * measure (`sized`) or leaves it to the pump (`unsized`); under the host's limits it answers the deep row (`page`), a
- * 48 MiB bytes cell (`bytes`), or a batch of a small row and the deep row (`batch`).
+ * 48 MiB bytes cell (`bytes`), or a batch of a small row and the deep row (`batch`). A source stating `sparseRows`
+ * answers, under the batch's limits, a row of three cells with one absent (`sparse-small`), or a counted row of
+ * `BATCH_MAX_BYTES / 4` absent cells under as many columns (`sparse-wide`), sized with the pull's measure.
  */
 async function runCase(deps: ChildDeps, name: string): Promise<ChildReport> {
   const counts = { reads: 0 };
@@ -54,9 +56,16 @@ async function runCase(deps: ChildDeps, name: string): Promise<ChildReport> {
   };
   const batchLimits = { maxRows: 1000, maxBytes: deps.BATCH_MAX_BYTES, batchMaxBytes: deps.BATCH_MAX_BYTES };
   const hostLimits = { maxRows: 1000, maxBytes: deps.PAGE_MAX_BYTES, batchMaxBytes: deps.BATCH_MAX_BYTES };
+  const wide = deps.BATCH_MAX_BYTES / 4;
   const plans: Record<
     string,
-    () => { rows: unknown[][]; limits: { maxRows: number; maxBytes: number; batchMaxBytes: number }; sized: boolean }
+    () => {
+      rows: unknown[][];
+      limits: { maxRows: number; maxBytes: number; batchMaxBytes: number };
+      sized: boolean;
+      width?: number;
+      sparse?: true;
+    }
   > = {
     sized: () => ({ rows: [[nested()]], limits: batchLimits, sized: true }),
     unsized: () => ({ rows: [[nested()]], limits: batchLimits, sized: false }),
@@ -68,11 +77,20 @@ async function runCase(deps: ChildDeps, name: string): Promise<ChildReport> {
     page: () => ({ rows: [[nested()]], limits: hostLimits, sized: false }),
     bytes: () => ({ rows: [[new Uint8Array(48 * 1048576)]], limits: hostLimits, sized: false }),
     batch: () => ({ rows: [[[0]], [nested()]], limits: batchLimits, sized: false }),
+    "sparse-small": () => ({ rows: [["a", undefined, 1]], limits: batchLimits, sized: true, width: 3, sparse: true }),
+    "sparse-wide": () => ({
+      rows: [counted(Array.from({ length: wide }, () => undefined))],
+      limits: batchLimits,
+      sized: true,
+      width: wide,
+      sparse: true,
+    }),
   };
   const plan = plans[name]();
   const measured: number[] = [];
   const source = {
-    columns: [{ name: "v" }],
+    columns: Array.from({ length: plan.width ?? 1 }, (_, index) => ({ name: `c${index}` })),
+    ...(plan.sparse === undefined ? {} : { sparseRows: plan.sparse }),
     async next(limit: { measure: (row: readonly unknown[]) => number }) {
       if (plan.sized) for (const row of plan.rows) measured.push(limit.measure(row));
       return { rows: plan.rows, done: true };
@@ -129,6 +147,17 @@ describe(`the pump's row measure in a Node child under --max-old-space-size=${HE
     expect((await child.run<ChildReport>("page")).refusals).toEqual(refused);
     expect((await child.run<ChildReport>("bytes")).refusals).toEqual(refused);
   }, 60_000);
+
+  test("a sparse pull's measure answers the size of the row with null in each absent place, and stops at the page's byte limit, in a bounded child", async () => {
+    const small = await child.run<ChildReport>("sparse-small");
+    const wide = await child.run<ChildReport>("sparse-wide");
+
+    // `["a",null,1]` is 12 bytes; each absent cell of the wide row measures as `null` and its comma, 5 bytes.
+    expect(small).toEqual({ name: "sparse-small", refusals: [], measured: [12], reads: 0 });
+    expect(wide.measured).toEqual([BATCH + 1]);
+    expect(wide.refusals).toEqual([{ rule: "row-over-page", pointer: "/rows/0", limit: BATCH }]);
+    expect(wide.reads).toBeLessThanOrEqual(Math.ceil(BATCH / 5) + 1);
+  }, 30_000);
 
   test("a batch of more than one row holding such a row is refused over bytes without a size, in a bounded child", async () => {
     expect((await child.run<ChildReport>("batch")).refusals).toEqual([

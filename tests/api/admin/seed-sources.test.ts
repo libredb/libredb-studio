@@ -6,7 +6,7 @@
  * tests/api/admin/discovery.test.ts). getOperatorSourceStatus is wrapped so one case can make it throw and
  * the 403 case can prove it never ran.
  */
-import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { beforeAll, afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +17,19 @@ import { logger } from "@/lib/logger";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import type { SeedSourcesResponse } from "@/app/api/admin/seed-sources/route";
 import { parseResponseJSON } from "../../helpers/mock-next";
+import {
+  PLANTED_CAPABILITY_ENGINES,
+  plantedCapabilitiesCatalog,
+  plantedRecord,
+} from "../../helpers/package-engine-capabilities";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it, and a case that installs a catalog of its own installs it again after.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 const ADMIN: realAuth.UserPayload = { role: "admin", username: "admin" };
 const mockGetSession = mock(async (): Promise<realAuth.UserPayload | null> => ADMIN);
@@ -324,7 +337,11 @@ describe("GET /api/admin/seed-sources: reports", () => {
       const [report] = body.sources;
       expect(report?.state).toBe("error");
       expect(report?.error?.code).toBe("invalid");
-      expect(report?.error?.message).toContain("connections.0.type: Invalid option: expected one of");
+      // No legacy type id is left since LibreDB's move into its provider package (#3182), so the refusal says what a type
+      // id is rather than naming the values a legacy enum expects.
+      expect(report?.error?.message).toContain(
+        "connections.0.type: type is not the type id of an installed engine and cannot name one",
+      );
       expect(report?.unavailable).toEqual([]);
       expect(JSON.stringify(body)).not.toContain(CANARY);
       const logged = JSON.stringify([info.mock.calls, warn.mock.calls, error.mock.calls]);
@@ -408,6 +425,11 @@ describe("GET /api/admin/seed-sources: reports", () => {
   // fails as a whole; the managed route answers 500 with its reason, and the card must name the connection, the type
   // and the fix, and never the string.
   test("answers error naming the connection, the type and the fix for a connectionString the provider does not read", async () => {
+    // A planted package engine whose declaration accepts no connection string, served beside the bundled engines: the
+    // seed check refuses the field its package declares no such field for, in the sentence that names the fix.
+    const catalog = plantedCapabilitiesCatalog();
+    const type = PLANTED_CAPABILITY_ENGINES.plain;
+    expect(plantedRecord(catalog, type).connection.connectionStringAccepted).toBe(false);
     process.env.SEED_CONFIG_PATH = seedPath;
     writeFileSync(
       seedPath,
@@ -416,28 +438,28 @@ describe("GET /api/admin/seed-sources: reports", () => {
         "connections:",
         '  - id: "cache"',
         '    name: "Cache"',
-        "    type: redis",
+        `    type: ${type}`,
         '    host: "cache.internal"',
-        `    connectionString: "redis://:${CANARY}@cache.internal:6379"`,
+        `    connectionString: "acme://:${CANARY}@cache.internal:6379"`,
         '    roles: ["admin"]',
         "",
       ].join("\n"),
     );
 
-    const { status, body } = await answer();
+    const { status, body } = await withCatalogInPlaceOf(fileCatalog, catalog, answer);
 
     expect(status).toBe(200);
     expect(body.sources[0].state).toBe("error");
     expect(body.sources[0].error?.code).toBe("invalid");
     expect(body.sources[0].error?.message).toContain(
-      'connections.0.connectionString: Seed connection "cache" sets connectionString, which the redis provider does not read: move the value into host, port, user, password and database',
+      `connections.0.connectionString: Seed connection "cache": connectionString is refused: the ${type} engine's provider package declares no such connection field, so its provider would never read it. Remove connectionString from this connection.`,
     );
     expect(JSON.stringify(body)).not.toContain(CANARY);
 
     // The other half of A1.6: every role's list fails on the same file, with the reason the browser reads.
     const error = spyOn(logger, "error").mockImplementation(() => {});
     try {
-      const managed = await GET_MANAGED();
+      const managed = await withCatalogInPlaceOf(fileCatalog, catalog, GET_MANAGED);
 
       expect(managed.status).toBe(500);
       expect(await parseResponseJSON<{ error: string; reason: string }>(managed)).toEqual({

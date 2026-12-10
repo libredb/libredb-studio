@@ -1,6 +1,5 @@
 /**
- * The SQL grammar facts' type and compatibility default, and the one pure reading of them the SDK carries
- * (docs/providers/CONTRACT.md, clause S-1).
+ * The SQL grammar facts' type and compatibility default, and the one pure reading of them the SDK carries.
  */
 import { describe, expect, test } from "bun:test";
 import * as packageRoot from "@libredb/provider-sdk";

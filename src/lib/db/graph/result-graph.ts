@@ -17,9 +17,10 @@
  * the element was found under, before a caption is chosen, so a masked value never
  * reaches a caption, the inspector or an export.
  *
- * Pure and browser-safe: no import beyond `values.ts`, no I/O, no canvas library.
+ * Pure and browser-safe: no import beyond the SDK's graph value forms (`@libredb/provider-sdk/values`), no I/O, no
+ * canvas library.
  */
-import { type GraphNodeJson, type GraphRelationshipJson, isGraphValueJson } from "@/lib/db/graph/values";
+import { type GraphNodeJson, type GraphRelationshipJson, isGraphValueJson } from "@libredb/provider-sdk/values";
 
 export interface GraphViewNode {
   readonly id: string;
@@ -158,8 +159,8 @@ export function captionOf(node: Pick<GraphNodeJson, "elementId" | "labels" | "pr
 /**
  * True when any field of any row holds a drawable graph value, down to
  * `MAX_WALK_DEPTH`: a node, a relationship, or a path with at least one member.
- * A path with no members draws nothing, so it offers no tab; Neo4j never returns
- * one. It reads the same fields `buildResultGraph` draws, so a tab it offers is
+ * A path with no members draws nothing, so it offers no tab; the graph engine measured never
+ * returns one. It reads the same fields `buildResultGraph` draws, so a tab it offers is
  * never empty.
  */
 export function hasGraphValues(rows: readonly Record<string, unknown>[], fields: readonly string[]): boolean {

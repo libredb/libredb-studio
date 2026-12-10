@@ -1,9 +1,8 @@
 /**
- * The host core's console calls (src/lib/provider-host/core/console.ts; docs/providers/CONTRACT.md, clauses C-48 and
- * C-28): each call is checked before it is made, an execute held to its session's read-only policy too (clause C-78),
- * and refused as a record, runs on a context and request frozen in place,
- * is waited for until the call's signal, has its first result pumped and every other result closed, and a stop sends
- * the run's cancel under a cleanup context of its own while the abandoned run keeps its handler.
+ * The host core's console calls (src/lib/provider-host/core/console.ts): each call is checked before it is made, an
+ * execute held to its session's read-only policy too, and refused as a record, runs on a context and request frozen in
+ * place, is waited for until the call's signal, has its first result pumped and every other result closed, and a stop
+ * sends the run's cancel under a cleanup context of its own while the abandoned run keeps its handler.
  *
  * Every session here is a fake whose `execute`, `cancel` and sources the test drives through promises it settles
  * itself; no assertion follows a timer. A late handler resolves a promise the test awaits, so an abandoned rejection
@@ -30,8 +29,9 @@ import {
   type ResultSource,
   rowsSource,
   type SocketEgress,
+  sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
 import {
   type ConsoleSession,
   cancelCall,
@@ -41,7 +41,6 @@ import {
   type HostCallPorts,
 } from "@/lib/provider-host/core/console";
 import { createPageBudget } from "@/lib/provider-host/core/page-budget";
-import { bridgedConsole } from "@/lib/provider-host/legacy-bridge";
 import { createMockProvider } from "../../../../helpers/mock-provider";
 
 let executeCall: ExecuteCall;
@@ -56,7 +55,7 @@ const marker = (): string => randomUUID();
 /** A session's calls: both request fields honoured unless told otherwise, cancel offered unless told otherwise. */
 function callsOf(
   options: { readonly honours?: ("params" | "offset" | "readOnly")[]; readonly cancel?: boolean } = {},
-): Calls {
+): ComposedCalls {
   return {
     console: {
       execute: { honours: options.honours ?? ["params", "offset"] },
@@ -133,7 +132,7 @@ interface Seen {
 function sessionOf(
   answer: (request: ExecuteRequest, ctx: CallContext) => Promise<ExecuteAnswer>,
   options: {
-    readonly calls?: Calls;
+    readonly calls?: ComposedCalls;
     readonly cancel?: (request: CancelRequest, ctx: CallContext) => Promise<CancelAnswer>;
   } = {},
 ) {
@@ -352,7 +351,6 @@ describe("executeCall", () => {
       warnings: [{ message: marker() }],
       executionTimeMs: 7,
       boundApplied: true,
-      explainPlan: { plan: marker() },
     });
     const fx = sessionOf(async () => answer);
     const pumpLimits = mock<(answer: ExecuteAnswer) => PumpLimits>(() => LIMITS);
@@ -371,7 +369,6 @@ describe("executeCall", () => {
       boundApplied: true,
       executionTimeMs: 7,
       warnings: answer.warnings,
-      explainPlan: answer.explainPlan,
       release: expect.any(Function),
     });
     expect((record as { readonly warnings: unknown }).warnings).not.toBe(answer.warnings);
@@ -394,6 +391,71 @@ describe("executeCall", () => {
       warnings: [],
       release: expect.any(Function),
     });
+  });
+
+  test("an answer member the host does not read is not carried into the page record", async () => {
+    const { ports } = portsOf();
+    const answer = Object.assign(answerOf([rowsSource([{ name: "v" }], [[1]])]), {
+      explainPlan: { plan: marker() },
+      [marker()]: marker(),
+    });
+
+    const record = await executeCall(
+      sessionOf(async () => answer).session,
+      requestOf(),
+      contextOf(),
+      () => LIMITS,
+      ports,
+    );
+
+    expect(record).toEqual({
+      kind: "page",
+      page: { rows: [[1]], bytes: 3, end: "done" },
+      resultCount: 1,
+      pageApplied: true,
+      executionTimeMs: 4,
+      warnings: [],
+      release: expect.any(Function),
+    });
+    if (record.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(record)}`);
+    record.release();
+  });
+
+  test("a page record carries sparseRows only for a first result that stated it", async () => {
+    const { ports } = portsOf();
+    const columns = [{ name: "id" }, { name: "state" }];
+    const absent = ["a", undefined];
+    const run = (results: readonly ResultSource[]) =>
+      executeCall(sessionOf(async () => answerOf(results)).session, requestOf(), contextOf(), () => LIMITS, ports);
+
+    const sparse = await run([sparseRowsSource(columns, [absent, ["b", null]])]);
+    if (sparse.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(sparse)}`);
+    expect(sparse.sparseRows).toBe(true);
+    expect(sparse.page.rows[0]).toBe(absent);
+    expect(sparse.page.bytes).toBe(20);
+    sparse.release();
+
+    for (const results of [
+      [rowsSource(columns, [["a", null]])],
+      [rowsSource(columns, [["a", null]]), sparseRowsSource(columns, [])],
+      [],
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one execute at a time, each record released before the next.
+      const record = await run(results);
+      if (record.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(record)}`);
+      expect("sparseRows" in record).toBe(false);
+      record.release();
+    }
+
+    // A first result whose statement is not true is refused before any pull, and every source is closed once.
+    const stated = counted([["a"]]);
+    const refused = await run([Object.assign(stated.source, { sparseRows: false })]);
+    expect(refused).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [{ rule: "execute-answer-unreadable", pointer: "/results/0/sparseRows" }],
+    });
+    expect(stated.seen).toEqual({ pulls: 0, closes: 1 });
   });
 
   test("a malformed execution time, row count or warning list is refused at the core as the package's defect", async () => {
@@ -799,7 +861,7 @@ function rowPerPull(names: readonly string[], rows: readonly (readonly unknown[]
   return { source, seen };
 }
 
-describe("a package's metadata-only answer (clause M-62)", () => {
+describe("a package's metadata-only answer", () => {
   test("a package's read-only answer is held to its declared metadata-only columns and kinds, and refused whole otherwise", async () => {
     const budget = createPageBudget(1);
     const { executeCall: run } = consoleCalls(budget);
@@ -910,6 +972,31 @@ describe("a package's metadata-only answer (clause M-62)", () => {
       expect(JSON.stringify(record)).not.toContain(planted);
     }
 
+    // An absent cell of a sparse result is no cell of its column's kind, so a held answer is refused at it.
+    const sparse = await run(
+      session(() =>
+        answerOf([
+          sparseRowsSource(
+            names.map((name) => ({ name })),
+            [
+              ["a", 1, true],
+              ["b", undefined, true],
+            ],
+          ),
+        ]),
+      ),
+      requestOf({ readOnly }),
+      contextOf(),
+      () => LIMITS,
+      ports,
+    );
+    expect(sparse).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [{ rule: "metadata-only-answer-unreadable", pointer: "/rows/1/1", name: "total" }],
+    });
+    expect(budget.state().held).toBe(0);
+
     // A session that states no metadata-only operation, and a plain execute on one that states some, answer as before.
     const unheld = await run(
       session(() => answerOf([rowPerPull(names, [["b", planted, true]]).source]), { readOnlyStatements: true }),
@@ -970,6 +1057,36 @@ describe("a stopped wait", () => {
     expect(late).toEqual([]);
   });
 
+  test("a stopped wait's cancel carries the Studio version of the call it follows, and none where that call carries none", async () => {
+    const studioVersion = marker();
+    const stop = async (ctx: CallContext): Promise<Seen> => {
+      const answer = held<ExecuteAnswer>();
+      const fx = sessionOf(() => answer.promise);
+      const { ports } = portsOf();
+      const controller = new AbortController();
+      const running = executeCall(
+        fx.session,
+        requestOf({ runId: marker() }),
+        { ...ctx, signal: controller.signal },
+        () => LIMITS,
+        ports,
+      );
+      await fx.executeCalled;
+      controller.abort(new Error(marker()));
+      await running;
+      answer.resolve(answerOf([]));
+      await turn();
+      expect(fx.cancels).toHaveLength(1);
+      return fx.cancels[0] as Seen;
+    };
+
+    const carried = await stop({ ...contextOf(), studioVersion });
+    const bare = await stop(contextOf());
+
+    expect(carried.ctx.studioVersion).toBe(studioVersion);
+    expect(Object.hasOwn(bare.ctx, "studioVersion")).toBe(false);
+  });
+
   test("an answer that arrives after the stop has its sources closed and is never pumped", async () => {
     const answer = held<ExecuteAnswer>();
     const fx = sessionOf(() => answer.promise);
@@ -1013,7 +1130,7 @@ describe("a stopped wait", () => {
 
   test("no cancel is sent to a session without console.cancel or for a request without a run id", async () => {
     const { ports } = portsOf();
-    const stopped = async (calls: Calls, request: ExecuteRequest) => {
+    const stopped = async (calls: ComposedCalls, request: ExecuteRequest) => {
       const fx = sessionOf(() => new Promise<ExecuteAnswer>(() => {}), { calls });
       const controller = new AbortController();
       const running = executeCall(fx.session, request, contextOf(controller), () => LIMITS, ports);
@@ -1276,15 +1393,8 @@ describe("cancelCall's answer check", () => {
     expect(record).toEqual({ kind: "answered", cancelled: true });
     expect(record).not.toBe(answered);
 
-    // A legacy provider's answer through the bridge is held to the same form.
-    const provider = createMockProvider();
-    Object.assign(provider, { cancelQuery: mock(async () => "yes") });
-    const bridged = await cancelCall(bridgedConsole(provider, {}).session, { runId: marker() }, contextOf(), ports);
-    expect(bridged).toEqual({
-      kind: "refused",
-      called: true,
-      refusals: [{ rule: "cancel-answer-unreadable", pointer: "/cancelled" }],
-    });
+    // A legacy provider's answer through the bridge was held to the same form until LibreDB, the last engine the bridge
+    // served, moved into its provider package (#3182); the bridge goes with the legacy machinery (backlog PP398).
 
     // The cancel a stop sends answers nothing anyone reads, so a malformed answer to it is not read: nothing is late.
     const stoppedCancel = Promise.withResolvers<void>();

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { channel as diagnosticsChannel } from "node:diagnostics_channel";
 import { getEventListeners } from "node:events";
 import { type AddressInfo, createServer, isIP, type Socket } from "node:net";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { KafkaError, type KafkaErrorCategory, type KafkaReadClient, type KafkaTopicMetadata } from "../../src/client";
 import {
   createPlatformaticClient,
@@ -3449,10 +3450,7 @@ describe("the installed client against a local broker (spec 3.6 K8)", () => {
 
   test("a group coordinator that refuses the connection is read as any connection failure is, at the address the broker named", async () => {
     // While the connection connects, its error event and connect() carry the same error.
-    const closed = createServer();
-    await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
-    const port = (closed.address() as AddressInfo).port;
-    await new Promise<void>((resolve) => closed.close(() => resolve()));
+    const port = REFUSED_LOOPBACK_PORT;
     const client = createPlatformaticClient(
       { clientId: "libredb-studio", broker: { host: "127.0.0.1", port: 1 }, timeoutMs: 2000 },
       await namingCoordinator(port),

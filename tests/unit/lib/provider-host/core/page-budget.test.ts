@@ -1,7 +1,7 @@
 /**
- * The host's page budget (src/lib/provider-host/core/page-budget.ts; docs/providers/CONTRACT.md, clause C-53): a budget
- * of large-page slots, one in a host core, taken in arrival order and released exactly once, and the source wrapper that
- * takes a slot before a page's second pull and runs every later pull under it.
+ * The host's page budget (src/lib/provider-host/core/page-budget.ts): a budget of large-page slots, one in a host core,
+ * taken in arrival order and released exactly once, and the source wrapper that takes a slot before a page's second
+ * pull and runs every later pull under it.
  *
  * Every wait here is ended by a signal the test aborts itself or by a release the test makes; no timer is awaited and
  * no assertion follows one. `page-budget-bounds.test.ts` holds a wait a real deadline ends, in a bounded Node child.
@@ -14,8 +14,10 @@ import {
   CallRefusalError,
   encodedRowBytes,
   envReader,
+  pumpPage,
   type ResultSource,
   rowsSource,
+  sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
 import {
   createPageBudget,
@@ -208,6 +210,23 @@ describe("withLargePageSlot", () => {
     const unknownCount = withLargePageSlot(rowsSource([{ name: "v" }], []), budget, contextOf(), { waiting: false });
     expect("rowCount" in unknownCount).toBe(false);
     expect(Object.isFrozen(wrapped)).toBe(true);
+  });
+
+  test("the wrapped source states sparseRows exactly where its source does", async () => {
+    const budget = createPageBudget(1);
+    const sparse = withLargePageSlot(
+      sparseRowsSource([{ name: "v" }, { name: "w" }], [["a", undefined]]),
+      budget,
+      contextOf(),
+      { waiting: false },
+    );
+    const plain = withLargePageSlot(rowsSource([{ name: "v" }], [[1]]), budget, contextOf(), { waiting: false });
+
+    expect(Object.getOwnPropertyDescriptor(sparse, "sparseRows")?.value).toBe(true);
+    expect(Object.hasOwn(plain, "sparseRows")).toBe(false);
+    // The pump reads the wrapper's statement, so the absent cell it forwards is measured as null.
+    const page = await pumpPage(sparse, { maxRows: 10, maxBytes: 1_024, batchMaxBytes: 1_024 }, contextOf());
+    expect(page.bytes).toBe(encodedRowBytes(["a", null]));
   });
 
   test("a pull whose wait for a slot the call's signal ends is refused as checkCallStart answers, the signal's reason as its cause, and the source is not pulled", async () => {

@@ -1,15 +1,20 @@
 /**
- * The byte budgets of a result, the row measure, a batch holder for rows already in memory and the result pump
- * (docs/providers/CONTRACT.md, clauses C-13 to C-16 and C-27).
+ * The byte budgets of a result, the row measure, a batch holder for rows already in memory and the result pump.
  *
  * A result crosses from a provider in batches: the host asks a `ResultSource` for at most so many rows and bytes, and
  * the source answers within that, never splitting a row, so a batch of one row may be larger. A row's size is the
  * UTF-8 length of its encoded JSON text, and a batch's and a page's size is the sum of their rows'.
  *
- * `rowsSource` is the provider's side, over rows a driver already materialised. `pumpPage` is the host's side, run in
- * the host's copy of the SDK so every package's batches are measured by one rule: it pulls one batch at a time, the
- * pull being the credit, measures and checks every batch, cuts the page by size, and closes the source once on every
- * path. The pump never keeps a source open across pages, and it starts no pull once the call's signal has aborted or
+ * A result whose rows are documents can state sparse rows (`ResultSource.sparseRows`): in such a result, and only
+ * there, a row's own cell whose value is `undefined` is a member the row lacks, which the host leaves out of the row
+ * it answers, where a `null` cell stays a null member. Such a cell is measured as `null`, 4 bytes, so the row's size is
+ * the length of its JSON text with `null` in each absent place, and a row of W cells never measures under 5W + 1 bytes,
+ * as a row of nulls. A result that does not state it refuses an `undefined` cell as the value codec refuses it.
+ *
+ * `rowsSource` and `sparseRowsSource` are the provider's side, over rows a driver already materialised. `pumpPage` is
+ * the host's side, run in the host's copy of the SDK so every package's batches are measured by one rule: it pulls one
+ * batch at a time, the pull being the credit, measures and checks every batch, cuts the page by size, and closes the
+ * source once on every path. The pump never keeps a source open across pages, and it starts no pull once the call's signal has aborted or
  * its deadline has passed.
  *
  * Each row is measured once: every pull's limit carries the pump's own measure for that pull (`BatchLimit.measure`),
@@ -18,7 +23,7 @@
  * byte limit: it reads a row's cells in order only until the size passes that limit, and answers one byte more than
  * the limit for a larger row, so its work is bounded by the page and not by the row.
  */
-import { encodedLengthWithin, encodeValue } from "../values/codec";
+import { encodedLengthWithin, encodedSparseRowLengthWithin, encodeValue } from "../values/codec";
 import { refuseCallStart } from "./deadline";
 import { isPlainRecord, pointerTo, readOwn } from "./records";
 import { type CallRefusal, CallRefusalError } from "./refusals";
@@ -77,18 +82,43 @@ export function encodedRowBytes(row: readonly unknown[]): number {
 /**
  * A result source over `rows`, already in memory: each `next` answers the rows that follow, at most `limit.maxRows` of
  * them and at most `limit.maxBytes` of their size, except that a row larger than `limit.maxBytes` comes alone. The
- * rows are measured with the pull's own measure, `limit.measure`, never copied.
+ * rows are measured with the pull's own measure, `limit.measure`, never copied. The source does not state sparse rows,
+ * so an `undefined` cell is refused by the pump.
  */
 export function rowsSource(
   columns: readonly Column[],
   rows: readonly (readonly unknown[])[],
   rowCount?: number,
 ): ResultSource {
+  return heldRows(columns, rows, rowCount, false);
+}
+
+/**
+ * `rowsSource` for a result that states sparse rows (`ResultSource.sparseRows`): a row's own cell whose value is
+ * `undefined` is a member the row lacks, left out of the row the host answers, and measured as `null`; a `null` cell
+ * stays a null member.
+ */
+export function sparseRowsSource(
+  columns: readonly Column[],
+  rows: readonly (readonly unknown[])[],
+  rowCount?: number,
+): ResultSource {
+  return heldRows(columns, rows, rowCount, true);
+}
+
+/** The source `rowsSource` and `sparseRowsSource` answer, stating sparse rows when `sparse` is true. */
+function heldRows(
+  columns: readonly Column[],
+  rows: readonly (readonly unknown[])[],
+  rowCount: number | undefined,
+  sparse: boolean,
+): ResultSource {
   let at = 0;
   let closed = false;
   return Object.freeze({
     columns,
     ...(rowCount === undefined ? {} : { rowCount }),
+    ...(sparse ? { sparseRows: true as const } : {}),
     async next(limit: BatchLimit): Promise<RowBatch> {
       if (closed) throw new Error("The result source was closed, so it answers no more batches.");
       const batch: (readonly unknown[])[] = [];
@@ -152,12 +182,13 @@ interface PullMeasure {
 }
 
 /**
- * A new measure for one pull. The cursor only moves forward, so a source that answers the rows it measured, in the
- * order it measured them, has each one's size taken once; a copy of a measured row, a row measured in another pull, a
- * row answered twice or a row measured out of that order is measured by the pump, at the cost of one more measure.
- * Every measure stops at `maxBytes`, the page's byte limit, answering `maxBytes + 1` for a larger row.
+ * A new measure for one pull, sizing each row with `rowLength`. The cursor only moves forward, so a source that answers
+ * the rows it measured, in the order it measured them, has each one's size taken once; a copy of a measured row, a row
+ * measured in another pull, a row answered twice or a row measured out of that order is measured by the pump, at the
+ * cost of one more measure. Every measure stops at `maxBytes`, the page's byte limit, answering `maxBytes + 1` for a
+ * larger row.
  */
-function pullMeasure(maxBytes: number): PullMeasure {
+function pullMeasure(maxBytes: number, rowLength: (row: readonly unknown[], limit: number) => number): PullMeasure {
   let measured: (readonly unknown[])[] = [];
   let sizes: number[] = [];
   let ended = false;
@@ -165,7 +196,7 @@ function pullMeasure(maxBytes: number): PullMeasure {
   return {
     measure(row) {
       if (ended) throw new Error(MEASURE_AFTER_PULL);
-      const size = encodedLengthWithin(row, maxBytes);
+      const size = rowLength(row, maxBytes);
       measured.push(row);
       sizes.push(size);
       return size;
@@ -175,7 +206,7 @@ function pullMeasure(maxBytes: number): PullMeasure {
         cursor += 1;
         return sizes[cursor - 1];
       }
-      return encodedLengthWithin(row, maxBytes);
+      return rowLength(row, maxBytes);
     },
     end() {
       ended = true;
@@ -252,6 +283,10 @@ function step(
  * when the source is done, when it holds `limits.maxRows` rows, or when it holds `limits.maxBytes` bytes or the next
  * row would not fit.
  *
+ * The source's `sparseRows` is read once, before the first pull, by its own data descriptor, so a getter is never
+ * called: only an own data `true` measures an absent cell as `null` (`encodedSparseRowLengthWithin`); any other source
+ * is measured by `encodedLengthWithin`, which refuses an `undefined` cell.
+ *
  * `ctx` is the context of the execute call that answered the source, whose deadline and signal every pull runs under:
  * before each pull the pump refuses, as `checkCallStart` does, a call whose deadline has passed or whose signal has
  * aborted, so no batch is pulled after either. A pull already in flight is not raced here: the host bounds its wait on
@@ -283,8 +318,11 @@ export async function pumpPage(
     }
     const { maxRows, maxBytes, batchMaxBytes } = limits;
     const width = source.columns.length;
+    const stated = readOwn(source, "sparseRows");
+    const rowLength =
+      stated.kind === "data" && stated.value === true ? encodedSparseRowLengthWithin : encodedLengthWithin;
     while (end === undefined) {
-      const pull = pullMeasure(maxBytes);
+      const pull = pullMeasure(maxBytes, rowLength);
       const limit: BatchLimit = Object.freeze({
         maxRows: maxRows - rows.length,
         maxBytes: Math.min(batchMaxBytes, maxBytes - bytes),

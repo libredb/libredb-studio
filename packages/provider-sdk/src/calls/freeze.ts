@@ -1,5 +1,5 @@
 /**
- * The contexts and requests the host passes, deep-frozen (docs/providers/CONTRACT.md, clauses C-11 and C-12).
+ * The contexts and requests the host passes, deep-frozen.
  *
  * The host passes every context and request through these functions on every call, in every environment, so a
  * provider that writes to what the host passed fails at the line that writes, the same way in a test and in production.
@@ -11,14 +11,21 @@
  * before anything is frozen: any other object, a function, an invalid `Date` (a NaN time, which `encodeValue` refuses
  * as "an invalid Date"), an accessor property, by its own pointer and without calling its getter, so the object behind
  * it is never left unfrozen, and a symbol-keyed property, by the pointer of the object that holds it, since a JSON
- * Pointer cannot name a symbol. The context's `signal`, `env` and `socketEgress` are host services, not data, and are
- * left exactly as the host passed them: a frozen AbortSignal can no longer be aborted or listened to on Node.
+ * Pointer cannot name a symbol. The context's `signal`, `env`, `socketEgress` and `readAllowance`, and an open
+ * context's `metadataEgress`, are host services, not data, and are left exactly as the host passed them: a frozen
+ * AbortSignal can no longer be aborted or listened to on Node.
  */
 import { isPlainRecord, pointerTo, readOwn, valueOf } from "./records";
-import type { CallContext } from "./types";
+import type { CallContext, OpenContext } from "./types";
 
 /** The context members that are host services, never frozen. */
-const SERVICES: readonly string[] = Object.freeze(["signal", "env", "socketEgress"] satisfies (keyof CallContext)[]);
+const SERVICES: readonly string[] = Object.freeze([
+  "signal",
+  "env",
+  "socketEgress",
+  "readAllowance",
+  "metadataEgress",
+] satisfies (keyof OpenContext)[]);
 
 /**
  * Every plain object and array `value` holds, at every depth, into `found`, a set local to one call; each object once,
@@ -86,8 +93,9 @@ export function freezeData<T>(value: T): T {
 }
 
 /**
- * `ctx`, frozen in place: every member but `signal`, `env` and `socketEgress` as `freezeData` freezes it, then the
- * context record itself. Those three are left exactly as they are. Nothing is frozen when anything is refused.
+ * `ctx`, frozen in place: every member but `signal`, `env`, `socketEgress`, `readAllowance` and `metadataEgress` as
+ * `freezeData` freezes it, then the context record itself. Those five are left exactly as they are. Nothing is frozen when anything is
+ * refused.
  *
  * @throws {TypeError} For a symbol-keyed property of the context, or a member that is an accessor or holds what
  * `freezeData` refuses, naming its JSON Pointer.

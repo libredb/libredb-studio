@@ -1,111 +1,132 @@
 /**
- * The published library's admission of the provider packages its build carries (docs/providers/CONTRACT.md, clause
- * C-106): the library's build places them in its dist as a bundled providers directory with its lock
- * (scripts/library-providers.ts), and its server entry, `@libredb/studio/providers`, admits that directory under Node
- * through the server's own boot admission and composition, then installs the server catalog they compose.
+ * The published library's admission of the provider packages its build composed: the library's build stages each
+ * bundled package, admits it through boot's own admission on the bytes it ships, places it in its dist under
+ * `providers/`, and composes the list of what it admitted as a module of the build, each row a literal import of the
+ * package's entry (./library-bundled-packages, scripts/library-providers.ts). Its server entry,
+ * `@libredb/studio/providers`, admits that list under Node through the composed admission (./composed-admission) and
+ * the server's own composition, then installs the server catalog they compose. No providers directory, lock or loader
+ * is read at run time, and no path is computed, so a host that bundles the library carries the packages with it.
  *
- * `libraryAdmission(directory)` answers the providers entry's admission over the bundled providers directory
- * `directory`:
- * - `admitBundledProviders()` admits it once per instance and answers what it admitted and refused. It runs
- *   `bootAdmission` over the directory as a bundled one, with no operator directory and no module MCP tools, since the
- *   published package holds no agent module and the library's build already held the listed packages to the MCP set
- *   rule; throws `LibraryProvidersLockError` for a lock refused as a whole; and composes the catalog with
- *   `composeServerCatalog` and the register the admission answers, which holds each package's manifest grants. Only then, in one
- *   synchronous step, it begins the catalog's boot (`beginServerCatalogBoot`, which throws when a catalog is installed
- *   already, by another composition of the process, or a boot has begun or ended unfinished) and installs the catalog.
- *   So no reader of the process ever sees the library's boot pending, and a refused admission leaves the boot's state
- *   as it found it: the refusal is the instance's own answer, not the process's, and the readers of the enabled set and
- *   the other compositions keep answering from the bundled records. An install that throws after the boot began ends
- *   it unfinished and is thrown on, as the server's boot does. The first call's promise answers every later call, a
- *   rejection included.
- * - `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel` are the provider factory's own
- *   (src/lib/db/factory.ts). Each first reserves the directory against connection paths, as the server reserves its
- *   providers directories (`reserveBundledProvidersDirectory` in ./providers-dir), since no variable names it; the
- *   explicit admission reserves nothing, since it opens no connection. Each is called after the admission when no
- *   catalog is installed and the connection's type names no engine the bundled records serve, or `LIBREDB_ENABLED_PROVIDERS` names an id they serve no engine of,
- *   since only the catalog the admission installs knows a package's engine. Any other open of a bundled engine never
- *   admits, so a host that opens only bundled engines imports no package; it waits for an admission already in
- *   flight to settle, whatever its outcome, so the factory reads the enabled set against the catalog the admission leaves (one that names a package's engine
- *   is known only to that catalog), never mid-admission. After the admission a package's engine is served, and the
- *   factory answers its open with `PackageEngineUnsupportedError`: the factory builds no provider for a package's
- *   engine, and a host opens its session with `openSession` instead.
+ * `libraryAdmission(composed)` answers the providers entry's admission over the list `composed` answers:
+ * - `admitBundledProviders()` admits it once per instance and answers what it admitted, by name, version, digest and
+ *   engines, and what it refused, by name, version and code. It reads the list, then runs `composedAdmission` under
+ *   `PROVIDER_IMPORT_DEADLINE_MS` against Studio's grant register, which adds each admitted package's manifest grants,
+ *   and composes the catalog with `composeServerCatalog` and that register. Only then, in one synchronous step, it
+ *   begins the catalog's boot (`beginServerCatalogBoot`, which throws when a catalog is installed already, by another
+ *   composition of the process, or a boot has begun or ended unfinished) and installs the catalog. So no reader of the
+ *   process ever sees the library's boot pending, and a rejected admission, a list that cannot be read or a manifest
+ *   grant the register refuses among them, leaves the boot's state as it found it: the rejection is the instance's own
+ *   answer, not the process's, and the readers of the enabled set and the other compositions keep answering as with
+ *   no catalog installed, when no engine is served. An install that throws after the boot began ends it unfinished and is thrown on, as the server's
+ *   boot does. The first call's promise answers every later call, a rejection included. Both formats of the library
+ *   loaded in one process share the one catalog slot, so the second format's admission rejects at
+ *   `beginServerCatalogBoot`.
+ * - `createDatabaseProvider` and `getOrCreateProvider` are the library's own, answering the session-backed providers
+ *   (./session-backed-provider), and `withOneShotTunnel` is the provider factory's own (src/lib/db/factory.ts). Each is
+ *   called after the admission when no catalog is installed: with none installed no engine is served, so every open
+ *   admits first, and with one installed none does, since only the catalog the admission installs knows a package's
+ *   engine. After the admission a package's engine is served: `createDatabaseProvider` and
+ *   `getOrCreateProvider` read the engine's record (`servedEngineRecord`, its refusals marked not-sent as the
+ *   factory's build marks them) and answer a session-backed provider, an object of the same published shape: `createDatabaseProvider`'s over
+ *   a session of its own, `getOrCreateProvider`'s over the factory's cached session of the connection
+ *   (`cachedSessionBackedProvider`), which `removeProvider`, `clearProviderCache`, `getProviderCacheStats` and the idle
+ *   sweep act on; `withOneShotTunnel` serves any record.
+ * - `writeObjectRequest` admits as the opens do, then answers the request a package engine's own function writes for an
+ *   object (`writePackageRequest`, ./dialect-requests), or for a row action its object model declares for the object's
+ *   kind (`writePackageRowAction`), for a host's server to answer its browser's workspace with. It holds its input to
+ *   `ObjectRequestInput` before it admits anything, reads the engine's record as the opens read it, and refuses an
+ *   engine whose requests Studio writes in the browser, and a row action its model does not declare for the kind, with
+ *   the route's own sentences.
+ * - `writeEngineSql` admits as the opens do, then answers the SQL Studio's server writes for an engine whose package
+ *   names a function of its own at an SQL writing or migration DDL slot (`writeEngineSql`, ./server-sql-writing): the
+ *   result export's SQL forms, the migration or one row's inline edit bound values, for a host's server to answer its
+ *   browser's workspace with. It holds its input to `SqlWritingInput` before it admits anything, and refuses a form the
+ *   engine's package names no function for with the route's own sentence.
+ * - `readStatementVerdict` admits as the opens do, then answers the verdict on a statement of an engine whose package
+ *   reads its own confirmation (`statementVerdict`, src/lib/editor/statement-analysis.ts, over the reading of the
+ *   engine's record), the one Studio's run gate reads, for a host's server to answer its browser's workspace with. It
+ *   holds the statement to a text before it admits anything, and refuses an engine whose statements Studio reads in the
+ *   browser with `VERDICT_READ_IN_BROWSER_SENTENCE`.
  *
- * The library's session opener, `openSession` (./library-sessions), is a fourth open the instance guards: it runs the
- * same guard (`admitFor`) before it opens a session of any served engine, a package's included.
- *
- * This module's own `admitBundledProviders`, `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel`,
- * which the providers entry exports (src/exports/providers.ts), are those of the instance over
- * `libraryProvidersDirectory`, the `providers/` beside the dist's anchor file (./library-providers-directory.cjs). The
- * library's admission composes no operator directory.
- *
- * A host that bundles the published package (webpack, Turbopack, a bundling server-side render) rewrites the anchor's
- * `__dirname` and the loader's `import()`, so the admission finds no directory, refused as `directory-missing`, or
- * cannot import a package, refused as `import-threw`; such a host leaves `@libredb/studio` external (Next.js
- * `serverExternalPackages`). The browser catalog lists what the build admitted (src/workspace/library-catalog.ts): a
- * package refused here, such as an install whose files no longer match its lock, is listed there and answered as
- * unavailable when opened.
+ * This module's own `admitBundledProviders`, `createDatabaseProvider`, `getOrCreateProvider`, `withOneShotTunnel`,
+ * `writeObjectRequest`, `writeEngineSql` and `readStatementVerdict`, which the providers entry exports (src/exports/providers.ts), are those of the instance over
+ * `LIBRARY_BUNDLED_PACKAGES`, read on the first admission by a literal import of ./library-bundled-packages, the
+ * module the library's build resolves to the list its stage step wrote. `libraryAdmission` itself is not exported by
+ * the providers entry, so the list a package's manifest grants are read from has that one source. The library reserves
+ * no providers directory, since it reads none. The browser catalog lists what the build admitted
+ * (src/workspace/library-catalog.ts): a package refused here is listed there and answered as unavailable when opened.
  */
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { enabledProvidersListed } from "@/lib/db/enabled-providers";
-import {
-  createDatabaseProvider as factoryCreateDatabaseProvider,
-  getOrCreateProvider as factoryGetOrCreateProvider,
-  withOneShotTunnel as factoryWithOneShotTunnel,
-} from "@/lib/db/factory";
+import { buildPhase } from "@/lib/db/errors";
+import { withOneShotTunnel as factoryWithOneShotTunnel } from "@/lib/db/factory";
 import {
   beginServerCatalogBoot,
+  type EngineRecord,
   endServerCatalogBootUnfinished,
   installServerCatalog,
+  servedEngineRecord,
   serverCatalogInstalled,
   serverEngine,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { requestFunctionNamed, requestWrittenOnServer } from "@/lib/db/query-generators";
+import { type StatementVerdict, statementVerdict } from "@/lib/editor/statement-analysis";
+import { readingOfRecord } from "@/lib/sql/dangerous-query";
 import type {
   DatabaseConnection,
   DatabaseProvider,
   EditorExecutionContext,
+  ObjectReadRange,
+  ObjectRequestInput,
   ProviderExecutionContext,
   ProviderOptions,
+  SqlWritingAnswer,
+  SqlWritingInput,
 } from "@/lib/db/types";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
-import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "./boot";
-import { libraryProvidersDirectory } from "./library-providers-directory.cjs";
-import type { LockRefusal } from "./provider-refusals";
-import { reserveBundledProvidersDirectory } from "./providers-dir";
+import { logLateSettle } from "./admission-log";
+import { PROVIDER_IMPORT_DEADLINE_MS } from "./admission-record";
+import { type ComposedPackage, composedAdmission } from "./composed-admission";
+import {
+  DIALECT_REQUEST_FORMS,
+  isDeclaredRowAction,
+  isRequestColumnList,
+  isRequestReadRangeList,
+  NAMES_KEY_SENTENCE,
+  NOT_WRITTEN_ON_SERVER_SENTENCE,
+  REQUEST_COLUMNS_SENTENCE,
+  REQUEST_FORM_UNNAMED_SENTENCE,
+  REQUEST_READ_RANGES_SENTENCE,
+  UNDECLARED_ROW_ACTION_SENTENCE,
+  writePackageRequest,
+  writePackageRowAction,
+} from "./dialect-requests";
+import { sqlWritingInput, writeEngineSql as writeServerSql } from "./server-sql-writing";
+import { cachedSessionBackedProvider, sessionBackedProvider } from "./session-backed-provider";
 
-/** The bundled providers directory's lock, refused as a whole: the library's build wrote it, so the install is broken. */
-export class LibraryProvidersLockError extends Error {
-  constructor(
-    /** The lock's refusal, its rule and sentence among it. */
-    readonly refusal: LockRefusal,
-  ) {
-    super(
-      `${refusal.sentence}. The published library's bundled providers directory is written by its build: reinstall the package.`,
-    );
-    this.name = "LibraryProvidersLockError";
-  }
-}
+/** The route the library's admission logs a late settle under, as the composed admission logs its other lines. */
+const ROUTE = "library-admission";
 
 /** What the library's admission admitted and refused, by package. */
 export interface LibraryAdmissionSummary {
   readonly admitted: readonly {
     readonly name: string;
     readonly version: string;
+    /** The digest the build's lock entry pinned, as the build composed it. */
+    readonly digest: string;
     readonly engines: readonly string[];
   }[];
   readonly refused: readonly { readonly name: string; readonly version: string; readonly code: string }[];
 }
 
 /**
- * The providers entry's admission and the factory's entry points it guards, each with the factory's own signature
+ * The providers entry's admission and the opens it guards, each with the factory's own signature
  * (src/lib/db/factory.ts); see the module's docblock.
  */
 export interface LibraryAdmission {
   readonly admitBundledProviders: () => Promise<LibraryAdmissionSummary>;
-  /**
-   * The guard every open of the providers entry runs first, `openSession` (./library-sessions) included: it reserves
-   * the directory, then admits or waits as the module's docblock states for an open of `type`.
-   */
+  /** The guard every open of the providers entry runs first: it admits or waits as the module's docblock states for an open of `type`. */
   readonly admitFor: (type: unknown) => Promise<void>;
   readonly createDatabaseProvider: (
     connection: DatabaseConnection,
@@ -122,17 +143,116 @@ export interface LibraryAdmission {
     connection: DatabaseConnection,
     run: (effective: DatabaseConnection) => Promise<T>,
   ) => Promise<T>;
+  /** The request a package engine's own function writes for an object or a row action; see `writeObjectRequest`. */
+  readonly writeObjectRequest: (connection: DatabaseConnection, input: ObjectRequestInput) => Promise<string>;
+  /** The SQL Studio's server writes with a package engine's own functions; see `writeEngineSql`. */
+  readonly writeEngineSql: (connection: DatabaseConnection, input: SqlWritingInput) => Promise<SqlWritingAnswer>;
+  /** The verdict on a statement of a package engine that reads its own confirmation; see `readStatementVerdict`. */
+  readonly readStatementVerdict: (connection: DatabaseConnection, statement: string) => Promise<StatementVerdict>;
 }
 
-/** Admits `directory` and installs the catalog it composes; see the module's docblock. */
-async function admitAndInstall(directory: string): Promise<LibraryAdmissionSummary> {
-  const answer = await bootAdmission(
-    { bundled: directory, operator: null },
-    PROVIDER_IMPORT_DEADLINE_MS,
-    STUDIO_GRANT_REGISTER,
-    [],
-  );
-  if (!answer.read) throw new LibraryProvidersLockError(answer.refusal);
+/**
+ * The refusal of a verdict asked for an engine whose language names no confirmation reader of its package's own: the
+ * browser's row of such an engine reads its statements itself, so there is nothing for a host's server to answer.
+ */
+export const VERDICT_READ_IN_BROWSER_SENTENCE =
+  "Studio reads this engine's statements in the browser: its provider names no confirmation reader of its own.";
+
+/**
+ * The members an object request's input holds, by its form: the only ones read, so any other is refused by name, a
+ * member of the other form and `readOnly` among them, since the connection's read-only mode is read from the connection
+ * the host's server passes.
+ */
+const OBJECT_REQUEST_MEMBERS: Readonly<Record<ObjectRequestInput["form"], readonly string[]>> = Object.freeze({
+  table: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
+  select: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
+  count: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
+  rowAction: Object.freeze(["form", "path", "action", "kind"]),
+});
+
+/**
+ * `input` held to `ObjectRequestInput` as a host's value, not trusted by its type, since a host's server passes on what
+ * its browser sent: a plain record holding `form`, one of the three request forms or `rowAction`, `path`, a list of one
+ * or more texts, and the members of its form (`OBJECT_REQUEST_MEMBERS`) and no other member:
+ * - for a request form, `columns`, a list of records each holding a name and a type, both texts, and nothing else
+ *   (`isRequestColumnList`), where the path names one key the key browser opened `namesKey`, the literal true, which
+ *   is left out otherwise, and where the tree listed the object's readable pieces `readRanges`, a list of records each
+ *   holding one key, one prefix, or a start and an end, all texts, and nothing else (`isRequestReadRangeList`), which
+ *   is left out otherwise;
+ * - for `rowAction`, `action` and `kind`, each a non-empty text, held as they are: whether the engine declares that
+ *   action for that kind is `writeObjectRequest`'s check, after the admission.
+ *
+ * Answers a frozen copy.
+ *
+ * @throws {TypeError} Naming the input or the member it holds wrong.
+ */
+function objectRequestInput(input: unknown): ObjectRequestInput {
+  const prototype = typeof input === "object" && input !== null ? Object.getPrototypeOf(input) : undefined;
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError(
+      "The object request input must be a record holding a form, a path and the members of its form.",
+    );
+  }
+  const record = input as Record<PropertyKey, unknown>;
+  const forms: readonly unknown[] = [...DIALECT_REQUEST_FORMS, "rowAction"];
+  if (!forms.includes(record.form)) {
+    throw new TypeError('The object request input\'s "form" must be "table", "select", "count" or "rowAction".');
+  }
+  const form = record.form as ObjectRequestInput["form"];
+  for (const key of Reflect.ownKeys(record)) {
+    if (typeof key !== "string" || !OBJECT_REQUEST_MEMBERS[form].includes(key)) {
+      throw new TypeError(
+        `The object request input holds ${JSON.stringify(String(key))}, a member Studio does not read.`,
+      );
+    }
+  }
+  const path = record.path;
+  if (!Array.isArray(path) || path.length === 0 || !path.every((segment) => typeof segment === "string")) {
+    throw new TypeError('The object request input\'s "path" must be a list of one or more texts naming an object.');
+  }
+  if (form === "rowAction") {
+    for (const member of ["action", "kind"] as const) {
+      if (typeof record[member] !== "string" || record[member] === "") {
+        throw new TypeError(`The object request input's "${member}" must be a non-empty text.`);
+      }
+    }
+    return Object.freeze({
+      form,
+      path: Object.freeze([...path]),
+      action: record.action as string,
+      kind: record.kind as string,
+    });
+  }
+  if (!isRequestColumnList(record.columns)) {
+    throw new TypeError(`The object request input's ${REQUEST_COLUMNS_SENTENCE}.`);
+  }
+  const namesKey = Object.hasOwn(record, "namesKey");
+  if (namesKey && record.namesKey !== true) throw new TypeError(`The object request input's ${NAMES_KEY_SENTENCE}.`);
+  let readRanges: readonly ObjectReadRange[] | undefined;
+  if (Object.hasOwn(record, "readRanges")) {
+    if (!isRequestReadRangeList(record.readRanges)) {
+      throw new TypeError(`The object request input's ${REQUEST_READ_RANGES_SENTENCE}.`);
+    }
+    readRanges = record.readRanges;
+  }
+  return Object.freeze({
+    form,
+    path: Object.freeze([...path]),
+    columns: Object.freeze(record.columns.map(({ name, type }) => Object.freeze({ name, type }))),
+    ...(namesKey ? { namesKey: true as const } : {}),
+    ...(readRanges === undefined
+      ? {}
+      : { readRanges: Object.freeze(readRanges.map((piece) => Object.freeze({ ...piece }))) }),
+  });
+}
+
+/** Admits the packages `composed` answers and installs the catalog they compose; see the module's docblock. */
+async function admitAndInstall(composed: () => Promise<readonly ComposedPackage[]>): Promise<LibraryAdmissionSummary> {
+  const answer = await composedAdmission(await composed(), {
+    deadlineMs: PROVIDER_IMPORT_DEADLINE_MS,
+    register: STUDIO_GRANT_REGISTER,
+    onLateSettle: (pkg, settle) => logLateSettle(ROUTE, pkg, settle),
+  });
   const catalog = composeServerCatalog(answer.admitted, answer.refused, answer.register);
   beginServerCatalogBoot();
   try {
@@ -143,30 +263,37 @@ async function admitAndInstall(directory: string): Promise<LibraryAdmissionSumma
   }
   return Object.freeze({
     admitted: Object.freeze(
-      answer.admitted.map(({ name, version, manifest }) =>
-        Object.freeze({ name, version, engines: Object.freeze(manifest.engines.map(({ id }) => id)) }),
+      answer.admitted.map(({ name, version, digest, manifest }) =>
+        Object.freeze({ name, version, digest, engines: Object.freeze(manifest.engines.map(({ id }) => id)) }),
       ),
     ),
     refused: Object.freeze(answer.refused.map(({ name, version, code }) => Object.freeze({ name, version, code }))),
   });
 }
 
-/** The library's admission over the bundled providers directory `directory`; see the module's docblock. */
-export function libraryAdmission(directory: string): LibraryAdmission {
+/**
+ * The record of `connection`'s engine, which a provider package serves. The record is read as the factory reads it: a
+ * type that names no engine, or an unavailable one, is refused by name, not-sent, since nothing was sent.
+ */
+async function packageEngineRecord(connection: DatabaseConnection): Promise<EngineRecord> {
+  return await buildPhase(async () => servedEngineRecord(connection.type));
+}
+
+/** The library's admission over the packages `composed` answers, read once, on the first admission; see the module's docblock. */
+export function libraryAdmission(composed: () => Promise<readonly ComposedPackage[]>): LibraryAdmission {
   let admission: Promise<LibraryAdmissionSummary> | undefined;
   const admitBundledProviders = (): Promise<LibraryAdmissionSummary> => {
-    admission ??= admitAndInstall(directory);
+    admission ??= admitAndInstall(composed);
     return admission;
   };
   /**
-   * Reserves `directory` against connection paths (`reserveBundledProvidersDirectory`), then admits before an open of
-   * `type` when no catalog is installed and the bundled records serve no engine of it, or
-   * `LIBREDB_ENABLED_PROVIDERS` lists an id they serve no engine of (`enabledProvidersListed`), whose open then answers
-   * the admission's rejection; before any other open of a bundled engine, waits for an admission in flight to settle,
-   * its outcome answered by the package opens and the explicit call, not this one.
+   * Admits before an open of `type` when no catalog is installed and no engine of `type` is served, or
+   * `LIBREDB_ENABLED_PROVIDERS` lists an id no engine is served under (`enabledProvidersListed`), whose open then
+   * answers the admission's rejection. With no catalog installed no engine is served, so every open before the install
+   * admits; the wait for an admission in flight that ends it is for an open of an engine served without a catalog, of
+   * which there is none.
    */
   const admitFor = async (type: unknown): Promise<void> => {
-    reserveBundledProvidersDirectory(directory);
     if (serverCatalogInstalled()) return;
     const listed = enabledProvidersListed() ?? [];
     if (serverEngine(type).kind !== "served" || listed.some((id) => serverEngine(id).kind !== "served")) {
@@ -181,10 +308,12 @@ export function libraryAdmission(directory: string): LibraryAdmission {
     createDatabaseProvider: async (
       connection: DatabaseConnection,
       options?: ProviderOptions,
-      execution?: ProviderExecutionContext,
+      execution: ProviderExecutionContext = {},
     ): Promise<DatabaseProvider> => {
       await admitFor(connection.type);
-      return await factoryCreateDatabaseProvider(connection, options, execution);
+      // The engine's record first: a package's provider is session-backed.
+      const engine = await packageEngineRecord(connection);
+      return await sessionBackedProvider(connection, engine, execution);
     },
     getOrCreateProvider: async (
       connection: DatabaseConnection,
@@ -193,7 +322,9 @@ export function libraryAdmission(directory: string): LibraryAdmission {
       wait?: OpenWait,
     ): Promise<DatabaseProvider> => {
       await admitFor(connection.type);
-      return await factoryGetOrCreateProvider(connection, options, execution, wait);
+      // The engine's record first: a package's provider is session-backed over the factory's cached session.
+      const engine = await packageEngineRecord(connection);
+      return await cachedSessionBackedProvider(connection, engine, execution ?? {}, wait);
     },
     withOneShotTunnel: async <T>(
       connection: DatabaseConnection,
@@ -202,28 +333,149 @@ export function libraryAdmission(directory: string): LibraryAdmission {
       await admitFor(connection.type);
       return await factoryWithOneShotTunnel(connection, run);
     },
+    writeObjectRequest: async (connection: DatabaseConnection, input: ObjectRequestInput): Promise<string> => {
+      // Validate, then admit, then call: a malformed input admits nothing and calls no package.
+      const request = objectRequestInput(input);
+      await admitFor(connection.type);
+      const engine = await buildPhase(async () => servedEngineRecord(connection.type));
+      if (!requestWrittenOnServer(engine)) throw new Error(NOT_WRITTEN_ON_SERVER_SENTENCE);
+      if (request.form !== "rowAction" && !requestFunctionNamed(engine, request.form)) {
+        throw new Error(REQUEST_FORM_UNNAMED_SENTENCE);
+      }
+      // The read-only mode is the connection's the host's server passes, never a member of the input.
+      const readOnly = connection.readOnly === true;
+      if (request.form === "rowAction") {
+        // The action and the kind are the browser's: the package is called only for an action its model declares.
+        if (!isDeclaredRowAction(engine, request.kind, request.action)) throw new Error(UNDECLARED_ROW_ACTION_SENTENCE);
+        return writePackageRowAction(engine, request.path, request.action, { kind: request.kind, readOnly });
+      }
+      return writePackageRequest(engine, request.form, request.path, request.columns, {
+        namesKey: request.namesKey === true,
+        ...(request.readRanges === undefined ? {} : { readRanges: request.readRanges }),
+        readOnly,
+      });
+    },
+    writeEngineSql: async (connection: DatabaseConnection, input: SqlWritingInput): Promise<SqlWritingAnswer> => {
+      // Validate, then admit, then call: a malformed input admits nothing and calls no package.
+      const held = sqlWritingInput(input);
+      await admitFor(connection.type);
+      const engine = await buildPhase(async () => servedEngineRecord(connection.type));
+      return writeServerSql(engine, held);
+    },
+    readStatementVerdict: async (connection: DatabaseConnection, statement: string): Promise<StatementVerdict> => {
+      // Validate, then admit, then call: a statement that is no text admits nothing and calls no package.
+      if (typeof statement !== "string") throw new TypeError("The statement must be a text.");
+      await admitFor(connection.type);
+      const engine = await buildPhase(async () => servedEngineRecord(connection.type));
+      if (engine.statementLanguageData?.confirmation.reader !== "package-function") {
+        throw new Error(VERDICT_READ_IN_BROWSER_SENTENCE);
+      }
+      // No environment is passed: the embedded workspace escalates no connection by its environment.
+      return statementVerdict(statement, readingOfRecord(engine), connection.name);
+    },
   });
 }
 
-/**
- * The published library's admission over its bundled providers directory, the one the providers entry exports and the
- * library's session opener guards its opens with (./library-sessions).
- */
-export const LIBRARY_ADMISSION = libraryAdmission(libraryProvidersDirectory);
+/** The published library's admission over the packages its build composed, the one the providers entry exports. */
+const LIBRARY_ADMISSION = libraryAdmission(
+  async () => (await import("@/lib/provider-host/library-bundled-packages")).LIBRARY_BUNDLED_PACKAGES,
+);
 
 /**
- * Admits the published library's bundled providers directory once and answers what it admitted and refused; the first
- * open of an engine the bundled records do not serve calls it too.
+ * Admits the packages the published library's build composed once and answers what it admitted and refused; the first
+ * open before the catalog is installed calls it too.
  *
- * @throws {LibraryProvidersLockError} When the directory's lock is refused as a whole.
+ * @throws {Error} Naming the package, when the grant register refuses a grant a composed package's manifest states.
  */
 export const admitBundledProviders = LIBRARY_ADMISSION.admitBundledProviders;
 
-/** The provider factory's `createDatabaseProvider`, after the library's admission when the type asks for it. */
+/**
+ * The session-backed provider for a package's engine, after the library's admission when the type asks for it.
+ */
 export const createDatabaseProvider = LIBRARY_ADMISSION.createDatabaseProvider;
 
-/** The provider factory's `getOrCreateProvider`, after the library's admission when the type asks for it. */
+/**
+ * The cached session-backed provider for a package's engine, after the library's admission when the type asks for it.
+ */
 export const getOrCreateProvider = LIBRARY_ADMISSION.getOrCreateProvider;
 
 /** The provider factory's `withOneShotTunnel`, after the library's admission when the type asks for it. */
 export const withOneShotTunnel = LIBRARY_ADMISSION.withOneShotTunnel;
+
+/**
+ * The request a provider package engine's own function writes for the object at `input.path` and its `input.columns`,
+ * in `input.form`: the text a tree click runs (`table`), Generate Query writes (`select`) or Generate Count Query writes
+ * (`count`), for an engine whose dialect row names request functions. It is what a host's server answers its browser's `WorkspaceObjectReader.writeObjectRequest` with
+ * (src/workspace/types.ts): the workspace never runs a package's code, so its host asks here. The function is called as
+ * Studio's own server calls it (`writePackageRequest`, ./dialect-requests), after the library's admission when the type
+ * asks for it. Only `connection.type` is read; the whole connection is taken, as the other entry points take it.
+ *
+ * Every refusal is an `Error` whose message is Studio's own sentence, quoting nothing the function wrote, which a host
+ * may relay to its browser.
+ *
+ * @throws {TypeError} Naming the member, for an input that is not a record of a request form, an object path and the
+ * object's columns, each a record of a name and a type alone, or holds a member Studio does not read, before anything
+ * is admitted or called.
+ * @throws {UnknownProviderError} For a type that names no engine, and `ProviderUnavailableError` for one that is
+ * unavailable, by name and not-sent.
+ * @throws {Error} With `NOT_WRITTEN_ON_SERVER_SENTENCE`, for an engine whose requests Studio writes in the browser, and
+ * with `REQUEST_FORM_UNNAMED_SENTENCE`, for a form its package names no function for.
+ * @throws {GeneratorRefusedError} With `PACKAGE_REQUEST_DECLINED_SENTENCE`, where the function writes none for the
+ * object.
+ * @throws {PackageFunctionError} Where the function threw or its answer was refused, logged once where it was raised.
+ */
+export const writeObjectRequest = LIBRARY_ADMISSION.writeObjectRequest;
+
+/**
+ * The SQL Studio's server writes for an engine whose provider package names a function of its own at an SQL writing or
+ * migration DDL slot, for `input`: the result export's SQL forms or the migration's text, or one row's inline edit bound
+ * values (`SqlWritingAnswer`). It is what a host's server answers its browser's `WorkspaceObjectReader.writeEngineSql`
+ * with (src/workspace/types.ts): the workspace never runs a package's code, so its host asks here. Written as Studio's
+ * own server writes it (`writeEngineSql`, ./server-sql-writing), after the library's admission when the type asks for
+ * it. Only `connection.type` is read; the whole connection is taken, as the other entry points take it. The rows of an
+ * export are the ones `input` carries: a host that masks its rows sends them masked.
+ *
+ * Every refusal is an `Error` whose message is Studio's own sentence, quoting nothing a package function wrote or was
+ * handed, which a host may relay to its browser.
+ *
+ * @throws {SqlWritingInputError} A `TypeError` naming the member, for an input that is not a `SqlWritingInput`, before
+ * anything is admitted or called.
+ * @throws {UnknownProviderError} For a type that names no engine, and `ProviderUnavailableError` for one that is
+ * unavailable, by name and not-sent.
+ * @throws {SqlWrittenInBrowserError} With `SQL_WRITTEN_IN_BROWSER_SENTENCE`, for a form the engine's package names no
+ * function of its own for.
+ * @throws {PackageFunctionError} Where a package function threw or its answer was refused, logged once where it was
+ * raised.
+ */
+export const writeEngineSql = LIBRARY_ADMISSION.writeEngineSql;
+
+/**
+ * The verdict on `statement`, a statement of `connection`'s engine whose provider package reads its own confirmation
+ * (`statementLanguageData.confirmation.reader` is `package-function`): `run`, `confirm` with what the person types
+ * where the reader asks it, or `refuse` with a sentence. It is what a host's server answers its browser's
+ * `StudioWorkspaceProps.onStatementVerdict` with (src/workspace/types.ts): the workspace never runs a package's code,
+ * so its host asks here. The verdict is the one Studio's run gate reads (`statementVerdict`,
+ * src/lib/editor/statement-analysis.ts, over the reading of the engine's record): the row's text bound first, then the
+ * reader's refusal, whose sentence is the run gate's `STATEMENT_REFUSED` sentence, then whether and what the gate asks.
+ * The reader is handed a text only at or under the language's declared bound and the SDK's
+ * `CONFIRMATION_TEXT_MAX_BYTES`: a text over the declared bound is refused with the bound's sentence, a longer one
+ * under no declared bound is asked about unread, and a reader that fails is read as unreadable, so the verdict asks.
+ * Called after the library's admission when the type asks for it.
+ *
+ * Only `connection.type` and `connection.name` are read; the whole connection is taken, as the other entry points take
+ * it. A typed ask of the connection's name expects `connection.name`, so a host passes the connection under the name its
+ * workspace lists; a connection with no name is refused with `TYPED_NAME_MISSING_REFUSAL`. The connection's environment
+ * is not read: the embedded workspace asks the same on every environment.
+ *
+ * ADVISORY: the verdict tells the workspace what to ask the person, and authorizes nothing; what runs is the host's
+ * `onQueryExecute` and, under it, the package's own session. It opens no connection, sends nothing to the engine and
+ * reads no credential, but it runs the package's reader on a text the browser sent, so a host's endpoint for it belongs
+ * behind the session and the limits of its run endpoint.
+ *
+ * @throws {TypeError} For a statement that is not a text, before anything is admitted or called.
+ * @throws {UnknownProviderError} For a type that names no engine, and `ProviderUnavailableError` for one that is
+ * unavailable, by name and not-sent.
+ * @throws {Error} With `VERDICT_READ_IN_BROWSER_SENTENCE`, for an engine whose language names no confirmation reader
+ * of its package's own, before any reader is called.
+ */
+export const readStatementVerdict = LIBRARY_ADMISSION.readStatementVerdict;

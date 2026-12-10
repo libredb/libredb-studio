@@ -138,6 +138,7 @@ test.each([
     "https://8.8.8.8/query",
     { method: "POST", body: "query" },
     BLOCKS_PRIVATE_HOSTS,
+    null,
   );
 
   expect(await response.text()).toBe("decoded");
@@ -152,7 +153,7 @@ test.each([
 });
 
 test("preserves an empty response for HEAD", async () => {
-  const response = await httpTransportFetch("http://8.8.8.8/query", { method: "HEAD" }, BLOCKS_PRIVATE_HOSTS);
+  const response = await httpTransportFetch("http://8.8.8.8/query", { method: "HEAD" }, BLOCKS_PRIVATE_HOSTS, null);
   expect(response.body).toBeNull();
   expect(requests[0].protocol).toBe("http:");
 });
@@ -195,7 +196,7 @@ test.each([
     };
     const uncaught = recordUncaught();
     try {
-      const response = await httpTransportFetch("https://8.8.8.8/query", { method }, BLOCKS_PRIVATE_HOSTS);
+      const response = await httpTransportFetch("https://8.8.8.8/query", { method }, BLOCKS_PRIVATE_HOSTS, null);
       await settle();
 
       expect(response.status).toBe(statusCode);
@@ -222,7 +223,7 @@ test.each([
   reply = { body, headers: { "content-encoding": encoding } };
   const uncaught = recordUncaught();
   try {
-    const response = await httpTransportFetch("https://8.8.8.8/query", {}, BLOCKS_PRIVATE_HOSTS);
+    const response = await httpTransportFetch("https://8.8.8.8/query", {}, BLOCKS_PRIVATE_HOSTS, null);
     const failure = await response.text().then(
       () => undefined,
       (error: unknown) => error,
@@ -248,7 +249,7 @@ test("fails the read with the connection's own error when it fails mid-body", as
     headers: { "content-encoding": "gzip" },
     open: true,
   };
-  const response = await httpTransportFetch("https://8.8.8.8/query", {}, BLOCKS_PRIVATE_HOSTS);
+  const response = await httpTransportFetch("https://8.8.8.8/query", {}, BLOCKS_PRIVATE_HOSTS, null);
   const reading = response.text();
   const cut = Object.assign(new Error("aborted"), { code: "ECONNRESET" });
   // Node's own client listens on a real message too, so a failure nobody forwards leaves the read waiting.
@@ -263,7 +264,7 @@ test("closes the connection when the reader cancels a decoded body", async () =>
     headers: { "content-encoding": "gzip" },
     open: true,
   };
-  const response = await httpTransportFetch("https://8.8.8.8/query", {}, BLOCKS_PRIVATE_HOSTS);
+  const response = await httpTransportFetch("https://8.8.8.8/query", {}, BLOCKS_PRIVATE_HOSTS, null);
   await response.body?.cancel();
   await settle();
   expect(lastIncoming?.destroyed).toBe(true);
@@ -281,6 +282,7 @@ test("passes headers and an abort signal to the socket and returns a non-200 sta
       signal: controller.signal,
     },
     BLOCKS_PRIVATE_HOSTS,
+    null,
   );
   expect(requests[0].options.headers).toEqual({ authorization: "Basic test" });
   expect(requests[0].options.signal).toBe(controller.signal);
@@ -291,13 +293,13 @@ test("passes headers and an abort signal to the socket and returns a non-200 sta
 
 test("destroys the incoming stream when its headers are invalid", async () => {
   reply.headers = { "x-invalid": "line one\nline two" };
-  await expect(httpTransportFetch("http://8.8.8.8/query", {}, BLOCKS_PRIVATE_HOSTS)).rejects.toThrow();
+  await expect(httpTransportFetch("http://8.8.8.8/query", {}, BLOCKS_PRIVATE_HOSTS, null)).rejects.toThrow();
   expect(lastIncoming?.destroyed).toBe(true);
 });
 
 test("rejects a non-string request body before sending it", async () => {
   await expect(
-    httpTransportFetch("http://8.8.8.8/query", { body: new Blob(["binary"]) }, BLOCKS_PRIVATE_HOSTS),
+    httpTransportFetch("http://8.8.8.8/query", { body: new Blob(["binary"]) }, BLOCKS_PRIVATE_HOSTS, null),
   ).rejects.toThrow("HTTP database request body must be a string");
   expect(requests).toHaveLength(0);
 });

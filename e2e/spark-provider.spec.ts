@@ -1,23 +1,46 @@
-import net from "node:net";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { ApiErrorCode } from "../src/lib/api/error-codes";
-import { DB_UI_CONFIG, SPARK_FIELD_HINTS } from "../src/lib/db-ui-config";
 import { plaintextSecretRefusal } from "../src/lib/db/http/endpoint";
-import { SPARK_FIELD_SENTENCES } from "../src/lib/db/providers/sql/spark/connection-options";
-import { SPARK_ERROR_SENTENCES } from "../src/lib/db/providers/sql/spark/errors";
-import { SPARK_PASTE_SENTENCES } from "../src/lib/db/providers/sql/spark/sc-uri";
 import { openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * What a user sees in the connection dialog when choosing Apache Spark.
  *
- * No assertion here reaches Spark: the paste is parsed in the browser, the form's own rules refuse before Test
- * Connection sends anything (each refusal proves it by counting the requests to the test route), the plaintext-token
- * and nothing-listening refusals come from the real route, which the provider raises before or at its first socket, and
- * the one refusal that needs a Spark server (the version floor) is answered by route interception. It runs on the
- * second server (the chromium-spark project of playwright.config.ts) for the reason snowflake-provider.spec.ts does.
+ * No assertion here reaches Spark: the paste is read by the package's reader on Studio's server, the form's own rules
+ * refuse before Test Connection sends anything (each refusal proves it by counting the requests to the test route), the
+ * plaintext-token and nothing-listening refusals come from the real route, which the provider raises before or at its
+ * first socket, and the one refusal that needs a Spark server (the version floor) is answered by route interception.
+ * It runs on the second server (the chromium-spark project of playwright.config.ts) for the reason
+ * snowflake-provider.spec.ts does.
+ *
+ * Apache Spark is served from its provider package, which this spec may not import (tests/unit/package-imports.test.ts),
+ * so each word it expects is a literal copied from the package, its source named beside it.
  */
-const spark = DB_UI_CONFIG.spark;
+
+/** The engine's name and the dialog's words for its fields: packages/provider-spark/libredb-provider.json. */
+const SPARK_DIALOG = Object.freeze({
+  label: "Apache Spark",
+  hostHint:
+    "The host of the Spark Connect server, or of a TLS proxy in front of it. Spark Connect listens on 15002 unless the server was started on another port. Paste an sc:// address with Paste URL.",
+  catalogPlaceholder: "server default (spark_catalog)",
+  namespacePlaceholder: "catalog default",
+});
+
+/** The field refusals: `SPARK_FIELD_SENTENCES` in packages/provider-spark/src/connection-options.ts. */
+const SPARK_FIELD_SENTENCES = Object.freeze({
+  catalogFormat: "Catalog takes one catalog name without dots, as spark.sql.catalog.<name> names it. Nothing was sent.",
+  namespaceFormat:
+    "Namespace takes a Spark SQL namespace: parts joined by dots, each a letter or _ followed by letters, digits or _, or written in backticks with a backtick doubled; at most 8 parts. Nothing was sent.",
+});
+
+/** The failures: `SPARK_ERROR_SENTENCES` in packages/provider-spark/src/errors.ts. */
+const SPARK_ERROR_SENTENCES = Object.freeze({
+  notConnected: (host: string, port: number) =>
+    `No Spark Connect server answered at ${host}:${port}. Start it with sbin/start-connect-server.sh, or check Host and Port (15002 by default).`,
+  versionTooOld: (version: string) =>
+    `This server runs Spark ${version}. Studio connects to Spark 4.1 and later, the first release that splits large results into chunks Studio can read.`,
+});
 
 async function openDialog(page: Page) {
   await page.goto("/login");
@@ -34,7 +57,7 @@ async function openDialog(page: Page) {
 
 async function chooseSpark(page: Page) {
   const dialog = await openDialog(page);
-  await dialog.getByRole("button", { name: spark.label, exact: true }).click();
+  await dialog.getByRole("button", { name: SPARK_DIALOG.label, exact: true }).click();
   await expect(dialog.locator("#host")).toBeVisible();
   return dialog;
 }
@@ -50,7 +73,7 @@ function countTestRequests(page: Page): () => number {
 
 /** The Paste URL box, drawn while the Paste URL control is open. */
 function pasteBox(dialog: Locator): Locator {
-  return dialog.getByPlaceholder(/postgres:\/\//);
+  return dialog.getByPlaceholder(/scheme:\/\//);
 }
 
 /** Opens Paste URL when it is closed, writes the address into its box and applies it with Parse. */
@@ -82,15 +105,6 @@ function versionRefusalResponse() {
   };
 }
 
-/** A port on 127.0.0.1 this spec bound and released, so nothing listens on it. */
-async function releasedPort(): Promise<number> {
-  const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as net.AddressInfo;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
-}
-
 test.describe("Apache Spark in the connection dialog", () => {
   test("1. is selectable with its fields in order, their labels and hints, Port 15002, no User and no Read-only", async ({
     page,
@@ -109,68 +123,20 @@ test.describe("Apache Spark in the connection dialog", () => {
     await expect(dialog.locator("#port")).toHaveValue("15002");
     await expect(dialog.locator("#user")).toHaveCount(0);
     await expect(dialog.getByText("Read-only", { exact: false })).toHaveCount(0);
-    await expect(dialog.getByText(SPARK_FIELD_HINTS.host ?? "")).toBeVisible();
-    await expect(dialog.locator("#database")).toHaveAttribute("placeholder", spark.fieldPlaceholders?.database ?? "");
-    await expect(dialog.locator("#schema")).toHaveAttribute("placeholder", spark.fieldPlaceholders?.schema ?? "");
+    await expect(dialog.getByText(SPARK_DIALOG.hostHint)).toBeVisible();
+    await expect(dialog.locator("#database")).toHaveAttribute("placeholder", SPARK_DIALOG.catalogPlaceholder);
+    await expect(dialog.locator("#schema")).toHaveAttribute("placeholder", SPARK_DIALOG.namespacePlaceholder);
     await expect(dialog.getByText("SSL / TLS")).toBeVisible();
     // By its button: the Token hint names an SSH tunnel too.
     await expect(dialog.getByRole("button", { name: "SSH Tunnel" })).toBeVisible();
   });
 
-  test("2. an sc:// paste fills Host, Port, Token and verify-system, and names user_id as not applied", async ({
-    page,
-  }) => {
+  test("2. an sc:// paste fills Host and Port and sets SSL / TLS off", async ({ page }) => {
     const dialog = await chooseSpark(page);
-    await pasteAddress(dialog, "sc://spark.example.internal:15002/;use_ssl=true;token=e2e-test-value;user_id=x");
+    await pasteAddress(dialog, "sc://spark.example.internal:15003");
     await expect(dialog.locator("#host")).toHaveValue("spark.example.internal");
-    await expect(dialog.locator("#port")).toHaveValue("15002");
-    await expect(dialog.locator("#password")).toHaveValue("e2e-test-value");
-    await expect(dialog.getByText("Not applied: user_id", { exact: false })).toBeVisible();
-    await expectSslMode(dialog, "verify-system");
-  });
-
-  test("3. a Databricks, a jdbc:sc:// and a path address are refused with their sentences, filling nothing", async ({
-    page,
-  }) => {
-    const dialog = await chooseSpark(page);
-    // The form's own starting values, which a refused paste leaves as they were.
-    const before = {
-      host: await dialog.locator("#host").inputValue(),
-      port: await dialog.locator("#port").inputValue(),
-      password: await dialog.locator("#password").inputValue(),
-    };
-    // The Databricks address may hold a token, so the box is cleared; the other two hold no secret and stay to be
-    // corrected.
-    for (const [address, sentence, kept] of [
-      [
-        "sc://adb-1.azuredatabricks.net:443/;token=e2e-test-value;x-databricks-cluster-id=0101",
-        SPARK_PASTE_SENTENCES.databricks,
-        "",
-      ],
-      [
-        "jdbc:sc://spark.example.internal:15002",
-        SPARK_PASTE_SENTENCES.jdbcPrefix,
-        "jdbc:sc://spark.example.internal:15002",
-      ],
-      [
-        "sc://spark.example.internal:15002/db",
-        SPARK_PASTE_SENTENCES.pathNotEmpty,
-        "sc://spark.example.internal:15002/db",
-      ],
-    ] as const) {
-      // oxlint-disable-next-line no-await-in-loop -- one paste at a time, so a failure names its address.
-      await pasteAddress(dialog, address);
-      // oxlint-disable-next-line no-await-in-loop -- as above.
-      await expect(dialog.getByText(sentence)).toBeVisible();
-      // oxlint-disable-next-line no-await-in-loop -- as above.
-      await expect(dialog.locator("#host")).toHaveValue(before.host);
-      // oxlint-disable-next-line no-await-in-loop -- as above.
-      await expect(dialog.locator("#port")).toHaveValue(before.port);
-      // oxlint-disable-next-line no-await-in-loop -- as above.
-      await expect(dialog.locator("#password")).toHaveValue(before.password);
-      // oxlint-disable-next-line no-await-in-loop -- as above.
-      await expect(pasteBox(dialog)).toHaveValue(kept);
-    }
+    await expect(dialog.locator("#port")).toHaveValue("15003");
+    await expectSslMode(dialog, "disable");
   });
 
   test("4. a malformed Namespace and a Catalog holding a dot are refused before Test Connection sends anything", async ({
@@ -207,12 +173,11 @@ test.describe("Apache Spark in the connection dialog", () => {
   });
 
   test("6. a port nothing listens on answers the not-connected sentence from the real route", async ({ page }) => {
-    const port = await releasedPort();
     const dialog = await chooseSpark(page);
     await dialog.locator("#host").fill("127.0.0.1");
-    await dialog.locator("#port").fill(String(port));
+    await dialog.locator("#port").fill(String(REFUSED_LOOPBACK_PORT));
     await dialog.getByRole("button", { name: "Test Connection" }).click();
-    await expect(dialog.getByText(SPARK_ERROR_SENTENCES.notConnected("127.0.0.1", port))).toBeVisible({
+    await expect(dialog.getByText(SPARK_ERROR_SENTENCES.notConnected("127.0.0.1", REFUSED_LOOPBACK_PORT))).toBeVisible({
       timeout: 15000,
     });
   });

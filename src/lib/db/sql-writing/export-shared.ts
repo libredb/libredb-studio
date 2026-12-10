@@ -1,14 +1,15 @@
 /**
  * The engine-neutral helpers the result export's SQL forms share across engines: reading
- * a binary cell, writing a value as JSON text, the binary literal forms, and the parsers
- * the typed-literal grammars read a declared type with.
+ * a binary cell, writing a value as JSON text, the binary literal forms and the byte text
+ * they cut their hex from, and the parsers the typed-literal grammars read a declared type
+ * with. The binary literal forms and `binaryText` are the SDK's shared SQL writing functions
+ * (`@libredb/provider-sdk/sql`), re-exported here by name.
  *
- * A leaf one level above `./shared`: it imports that module, the non-finite words and
- * types, and nothing from the export path or any registry, so an engine's own SQL writing
- * module can import it first in a fresh process (spec 5.3).
+ * A leaf beside `./shared`: it takes values from the SDK's SQL entry and the non-finite words
+ * alone, and types beside them, and nothing from the export path or any registry, so an
+ * engine's own SQL writing module can import it first in a fresh process (spec 5.3).
  */
 import { isNonFiniteWord, nonFiniteWord, type NonFiniteWord } from "@/lib/non-finite";
-import { literalBackslash } from "./shared";
 
 /**
  * A cell the dialect has no literal for: a composite whose value does not have the shape
@@ -43,19 +44,6 @@ export function asBytes(value: unknown): Uint8Array | undefined {
   if (candidate.type !== "Buffer" || !Array.isArray(candidate.data)) return undefined;
   if (!candidate.data.every(isByte)) return undefined;
   return Uint8Array.from(candidate.data as number[]);
-}
-
-/**
- * Every byte of `bytes` as hex. What the detail sheet and the exported file write.
- *
- * The text is lowercase hex behind `\x`: the escape form a `bytea` column's own
- * output uses, so it is recognisable on sight and can be pasted back into a
- * statement. Base64 is shorter and neither.
- */
-export function binaryText(bytes: Uint8Array): string {
-  let hex = "";
-  for (const byte of bytes) hex += byte.toString(16).padStart(2, "0");
-  return `\\x${hex}`;
 }
 
 /** What stands in for a value that contains itself. */
@@ -101,8 +89,8 @@ function jsonSafe(value: unknown, ancestors: readonly object[]): unknown {
  * (`src/workspace/StudioWorkspace.tsx`), where the rows are live JavaScript objects
  * the host passed in rather than a parsed HTTP response:
  *
- * 1. A `BigInt` anywhere inside a value — what `mysql2` with `supportBigNumbers`, a
- *    `bun:sqlite` with safe integers, or a Mongo `Long` can hand back. Written as its
+ * 1. A `BigInt` anywhere inside a value - what a driver with big-number support, an
+ *    embedded driver with safe integers, or a document driver's 64-bit integer can hand back. Written as its
  *    decimal digits in a string, which is lossless as text; a JSON number would not
  *    be past 2^53.
  * 2. A cycle. A document that references itself has no JSON form at all, so the cycle
@@ -119,58 +107,16 @@ export function jsonText(value: unknown, indent = 0): string {
   return JSON.stringify(jsonSafe(value, []), null, indent);
 }
 
-// The binary literal forms, one per spelling an engine reads a binary value in. There is
-// no portable spelling, so each engine names its form. The hex comes from `binaryText`,
-// minus the `\x` prefix that is Postgres's own spelling rather than every dialect's;
-// sharing that function is what keeps the file and the screen showing the same bytes. It
-// is `[0-9a-f]*` by construction, so interpolating it needs no quoting: there is no
-// character in it that could end the literal it sits in (#290).
-
-/** The hex digits of `bytes`, without the `\x` prefix. */
-function hexDigits(bytes: Uint8Array): string {
-  return binaryText(bytes).slice(2);
-}
-
-/** `X'0102'`, the SQL standard's binary string literal. */
-export const binaryStandardHex = (bytes: Uint8Array): string => `X'${hexDigits(bytes)}'`;
-
-/** `0x0102`, for the dialects that reject `X'…'`. */
-export const binaryZeroX = (bytes: Uint8Array): string => `0x${hexDigits(bytes)}`;
-
-/**
- * `BX'0102'`, Db2's binary string literal. Db2 parses `X'…'` too, but as a CHARACTER
- * string (FOR BIT DATA), which a `BLOB` or a `VARBINARY` column refuses.
- */
-export const binaryBinaryHex = (bytes: Uint8Array): string => `BX'${hexDigits(bytes)}'`;
-
-/**
- * `'\x0102'::bytea`. Postgres's `X'…'` is a BIT STRING, not bytea, and there is no cast
- * between the two: measured on 18.4, `SELECT pg_typeof(X'0102')` answers `bit` and `SELECT
- * X'0102'::bytea` is `ERROR: cannot cast type bit to bytea`. The hex-input form is what
- * remains, and it is written as a PLAIN literal rather than `E'\\x…'` because it survives
- * `standard_conforming_strings` in both positions: with the setting `off`, `SELECT
- * length('\x0102deadbeef'::bytea)` still answers 6.
- */
-export const binaryPgBytea = (bytes: Uint8Array): string => `'${binaryText(bytes)}'::bytea`;
-
-/**
- * `HEXTORAW('0102')`. Oracle parses neither of the two literal forms (`SELECT
- * rawtohex(x'0102') FROM dual` is `ORA-00907`), so the conversion function is the literal.
- * `HEXTORAW('')` is NULL, which is also what Oracle stores for a zero-length RAW, so the
- * empty case needs no special spelling.
- */
-export const binaryHexToRaw = (bytes: Uint8Array): string => `HEXTORAW('${hexDigits(bytes)}')`;
-
-/** `unhex('0102')`, for the same reason as `binaryHexToRaw`, for ClickHouse, whose byte container is `String`. */
-export const binaryUnhex = (bytes: Uint8Array): string => `unhex('${hexDigits(bytes)}')`;
-
-/**
- * The `\x…` text quoted as a string, for a dialect with no binary value at all. SQL++ is
- * JSON, and JSON has no byte type; the least-wrong option is the same `\x…` text every
- * other surface shows, so a reader can at least decode it by hand. Quoted with
- * `literalBackslash`, the escape both engines on this form use.
- */
-export const binaryTextBackslash = (bytes: Uint8Array): string => literalBackslash(binaryText(bytes));
+export {
+  binaryBinaryHex,
+  binaryHexToRaw,
+  binaryPgBytea,
+  binaryStandardHex,
+  binaryText,
+  binaryTextBackslash,
+  binaryUnhex,
+  binaryZeroX,
+} from "@libredb/provider-sdk/sql";
 
 // The parsers the typed-literal grammars share.
 
@@ -179,13 +125,8 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) && asBytes(value) === undefined;
 }
 
-/** A declared type with its case and inner runs of spaces normalized, since both are engine output. */
-export function normalized(declared: string | undefined): string {
-  return declared?.trim().toLowerCase().replace(/\s+/g, " ") ?? "";
-}
-
-/** A ClickHouse type split into its name and its top-level arguments: `Map(String, Int32)`. */
-export interface ClickHouseType {
+/** A declared type split into its name and its top-level arguments: `Map(String, Int32)`. */
+export interface ParsedTypeCall {
   name: string;
   args: string[];
 }
@@ -217,14 +158,32 @@ export function splitArguments(text: string): string[] {
 }
 
 /** `Name(args)` or `name<args>`, split into its name and its top-level arguments. */
-export function parseTypeCall(declared: string, open = "(", close = ")"): ClickHouseType {
+export function parseTypeCall(declared: string, open = "(", close = ")"): ParsedTypeCall {
   const text = declared.trim();
   const at = text.indexOf(open);
   if (at <= 0 || !text.endsWith(close) || !/^[A-Za-z0-9_ ]+$/.test(text.slice(0, at))) return { name: text, args: [] };
   return { name: text.slice(0, at).trim(), args: splitArguments(text.slice(at + 1, -1)) };
 }
 
-export const NUMERIC_TEXT = /^-?\d+(\.\d+)?$/;
+/**
+ * `declared` with the engine's numeric wrapper taken off for as long as the wrapper matches and its capture is a
+ * strictly shorter type.
+ *
+ * A declaration may state any one-group pattern as its wrapper, so matching alone cannot end the loop: a capture as long
+ * as the type (`^(.*)$`) would match its own capture forever, and an absent capture is no type at all. Either ends the
+ * unwrapping with the type as it stands.
+ */
+export function unwrappedNumericType(declared: string, wrapper: RegExp): string {
+  let type = declared;
+  for (let match = wrapper.exec(type); match !== null; match = wrapper.exec(type)) {
+    const inner = match[1];
+    if (inner === undefined || inner.length >= type.length) break;
+    type = inner;
+  }
+  return type;
+}
+
+const NUMERIC_TEXT = /^-?\d+(\.\d+)?$/;
 
 /** A number, or the text of one (how a JSON result keeps a wide integer's digits), written bare. */
 export function bareNumber(value: unknown): string | undefined {
@@ -242,14 +201,14 @@ export function floatWord(value: unknown): NonFiniteWord | undefined {
 }
 
 /**
- * The type names with a space in them that a Trino `row(...)` field can be WITHOUT a field
+ * The type names with a space in them that a `row(...)` field can be WITHOUT a field
  * name, so `timestamp(3) with time zone` is not read as a field `timestamp(3)` of type
  * `with time zone`.
  */
 const MULTI_WORD_TYPE =
   /^((timestamp|time)(\(\d+\))? with(out)? time zone|double precision|interval (day to second|year to month))$/i;
 
-/** A `name type` field of a Trino `row(...)` or a DuckDB `STRUCT(...)`, its name unquoted. */
+/** A `name type` field of a `row(...)` or a `STRUCT(...)` type, its name unquoted. */
 export function namedField(arg: string): { name: string; type: string } | undefined {
   if (MULTI_WORD_TYPE.test(arg.trim())) return undefined;
   const match = /^("(?:[^"]|"")*"|[A-Za-z_][A-Za-z0-9_]*)\s+(\S.*)$/.exec(arg);

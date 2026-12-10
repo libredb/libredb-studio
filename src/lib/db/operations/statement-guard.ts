@@ -2,9 +2,9 @@
  * Input-stage statement-shape guard for the agent path (#328).
  *
  * DEFENSE IN DEPTH, NEVER THE BOUNDARY. The boundary is database-native: a
- * PostgreSQL read-only transaction under a least-privilege role, and a SQLite
- * read-only open with `query_only` re-asserted per statement (see the execution
- * profiles in `providers/sql/postgres.ts` / `sqlite.ts`). This guard exists
+ * read-only transaction under a least-privilege role, or an embedded engine's
+ * read-only open with its read-only pragma re-asserted per statement (see the
+ * execution profile of each provider package that serves the agent). This guard exists
  * because those controls are scoped to what they protect and because silent
  * truncation is not a refusal: `prepare()` drops the tail of a multi-statement
  * string rather than rejecting it, and an operation that asked to run two
@@ -15,7 +15,7 @@
  *
  * - a keyword a statement merely MENTIONS — inside a string, a quoted
  *   identifier, a comment, a dollar-quoted body — is not the statement doing it
- *   (`words.ts` records four defects of exactly that kind), so a legitimate
+ *   (the SDK's `words.ts` records four defects of exactly that kind), so a legitimate
  *   read like `SELECT 'insert into t' AS note` must stay allowed;
  * - a keyword hidden BEHIND trivia or a CTE list is still the statement doing
  *   it, so `/* SELECT *\/ INSERT …` and `WITH x AS (…) UPDATE …` must be
@@ -28,28 +28,28 @@
  * three forms disagree about where the STATEMENT ENDS, and reading them the
  * default way would admit a second statement rather than refuse a read:
  *
- * - `$tag$…$tag$` is a literal in PostgreSQL and a bind parameter followed by
- *   ordinary code in SQLite, so a `;` written inside one really terminates the
+ * - `$tag$…$tag$` is a literal in one dialect and a bind parameter followed by
+ *   ordinary code in another, so a `;` written inside one really terminates the
  *   statement there;
- * - `#` opens a comment in MySQL/ClickHouse, is an operator in PostgreSQL and
- *   prefixes a bind variable in SQLite;
- * - a lone carriage return ends a `--` comment in PostgreSQL and SQL Server and
- *   is comment text in MySQL and CockroachDB, so what follows it is code to one
+ * - `#` opens a comment in some dialects, is an operator in another and
+ *   prefixes a bind variable in a third;
+ * - a lone carriage return ends a `--` comment in some engines and
+ *   is comment text in others, so what follows it is code to one
  *   and comment to the other.
  *
  * All three are therefore refused outright (`DIALECT_AMBIGUOUS_TEXT`) instead of
  * being read under one dialect's rules. A fourth form was considered and left
  * alone: `[…]` is a quoted identifier under this grammar and an array subscript
- * whose contents are CODE in PostgreSQL, so `SELECT a[1 ; DROP TABLE t]` reads
+ * whose contents are CODE in another dialect, so `SELECT a[1 ; DROP TABLE t]` reads
  * as one statement here and as two there. It stays admitted because it is not
- * exploitable on either engine this milestone serves — PostgreSQL takes one
- * command per Parse message and rejects that text outright, and SQLite really
- * does read the run as an identifier.
+ * exploitable on either engine this milestone serves - the one with array subscripts
+ * takes one command per Parse message and rejects that text outright, and the other
+ * really does read the run as an identifier.
  *
  * The one direction this layer accepts being wrong is over-refusal, and it costs
  * real queries:
  *
- * - PostgreSQL's jsonb path operators `#>` and `#>>` are refused with everything
+ * - the JSON path operators `#>` and `#>>` are refused with everything
  *   else carrying a `#`. Use `->` / `->>` or `jsonb_extract_path()` instead.
  * - a bare non-reserved keyword used as an identifier (`SELECT copy FROM ads`,
  *   `SELECT set FROM t`) is refused; quoting it (`SELECT "set" FROM t`) is the
@@ -106,13 +106,13 @@ const READ_STATEMENTS: ReadonlySet<string> = new Set(["SELECT", "VALUES", "TABLE
  *
  * - `INSERT` / `UPDATE` / `DELETE` / `MERGE` can ride inside a CTE body, where
  *   the operative keyword is still the `SELECT` that reads the CTE. Those four
- *   and no others carry a data-modifying CTE — verified on PostgreSQL 18 and
- *   recorded in `lib/explain/select-prefix.ts`.
+ *   and no others carry a data-modifying CTE - verified on one shipped engine and
+ *   recorded in the plan reader that calls the write screen `hasDataModifyingStatement`.
  * - the statement commands can ride behind an allowed `EXPLAIN`, which prefixes
  *   any statement in both engines this milestone serves.
  *
  * `REPLACE` is deliberately absent: it is a scalar function in both engines
- * (`replace(v, 'a', 'b')`), and SQLite's `REPLACE INTO` leads a statement, so
+ * (`replace(v, 'a', 'b')`), and an embedded engine's `REPLACE INTO` leads a statement, so
  * the allowlist already refuses it. `COMMIT`, `ROLLBACK` and `BEGIN` are absent
  * for the same reason — they can only appear as a head or after a terminator,
  * and both are refused above.
@@ -139,25 +139,23 @@ const SIDE_EFFECT_WORDS: ReadonlySet<string> = new Set([
   "SET",
   "LOCK",
   "LOAD_EXTENSION",
-  // A SELECT-headed statement that writes: PostgreSQL's `SELECT … INTO <table>`
-  // creates one, MySQL's `INTO OUTFILE` writes a server-side file. Costs no
+  // A SELECT-headed statement that writes: `SELECT … INTO <table>` creates one in
+  // some engines, and `INTO OUTFILE` writes a server-side file in another. Costs no
   // legitimate read on either supported engine, since `INSERT INTO` and
   // `MERGE INTO` are already refused by the rules above.
   "INTO",
-  // T-SQL table hints that take or HOLD a restrictive lock, which is the one thing
+  // Table hints that take or HOLD a restrictive lock, which is the one thing
   // a SELECT can do to a database without writing to it. `LOCK` above already
-  // refuses PostgreSQL's spelling of the same act; these are SQL Server's, and they
+  // refuses one engine's spelling of the same act; these are another's, and they
   // ride INSIDE a SELECT rather than heading a statement of their own, so nothing
   // else sees them.
   //
-  // Measured on SQL Server 2022 CU26, as the least-privilege agent principal:
-  // `SELECT TOP 1 … FROM Person.Person WITH (TABLOCKX, HOLDLOCK)` compiles to ONE
-  // root statement of type `SELECT`, so the provider's own admission step admits it,
-  // and executing it inside the agent's transaction took twenty `X` object locks on
-  // `Person.Person` and blocked an independent writer for as long as the transaction
-  // lived (control: the same UPDATE completed in 30ms with no lock held, 2523ms with
-  // it). No isolation level refuses the hint: `SNAPSHOT` and `READ COMMITTED` both
-  // accepted it, measured. So this layer is where it has to be refused.
+  // Measured on the engine whose hints these are, as the least-privilege agent
+  // principal: a SELECT with `WITH (TABLOCKX, HOLDLOCK)` compiles to ONE root
+  // statement of type `SELECT`, so the provider's own admission step admits it, and
+  // executing it inside the agent's transaction took exclusive object locks and
+  // blocked an independent writer for as long as the transaction lived. No isolation
+  // level refuses the hint, measured. So this layer is where it has to be refused.
   "TABLOCK",
   "TABLOCKX",
   "XLOCK",
@@ -165,7 +163,7 @@ const SIDE_EFFECT_WORDS: ReadonlySet<string> = new Set([
   "HOLDLOCK",
   "REPEATABLEREAD",
   "SERIALIZABLE",
-  // The OPPOSITE kind of T-SQL hint, refused for the opposite reason. These take FEWER
+  // The OPPOSITE kind of table hint, refused for the opposite reason. These take FEWER
   // locks, so they harm no other session at all; what they cost is the ANSWER. Under
   // either dirty-read spelling the statement reads rows from transactions that may never
   // commit, and `READPAST` silently omits rows another session has locked.
@@ -176,21 +174,19 @@ const SIDE_EFFECT_WORDS: ReadonlySet<string> = new Set([
   // artifact is real, the correlation id resolves - while the number in it is not a fact
   // about the committed database, and re-running the read gives a different one with
   // neither looking wrong. It is the same class as the `FOR JSON` refusal in
-  // `providers/sql/mssql.ts`: a wrong answer nothing downstream can tell from a right
+  // that engine's provider package: a wrong answer nothing downstream can tell from a right
   // one, arriving by another door.
   //
-  // Measured on SQL Server 2022 CU26 as the least-privilege agent principal, against a
-  // second session holding an uncommitted UPDATE. `WITH (NOLOCK)` and
-  // `WITH (READUNCOMMITTED)` both returned the uncommitted value of a transaction that
-  // then ROLLED BACK (`Person.Person` row 1 came back `DIRTYVALUE` where the committed
-  // value is `Ken`), and `WITH (READPAST)` answered `count(*) = 2` over three committed
-  // rows, short by the locked one and with no error. As with the seven above, the
+  // Measured as the least-privilege agent principal, against a second session
+  // holding an uncommitted UPDATE: `WITH (NOLOCK)` and `WITH (READUNCOMMITTED)` both
+  // returned the uncommitted value of a transaction that then ROLLED BACK, and
+  // `WITH (READPAST)` answered a count short by the locked row, with no error. As with the seven above, the
   // provider's admission step cannot see any of them: a hinted SELECT compiles to ONE
   // root of class `SELECT`, measured.
   //
   // Nothing honest is lost by refusing. The same read without the hint is bounded by the
-  // `SET LOCK_TIMEOUT` the profile already issues per statement: measured as error 1222
-  // after 1.5s on a database with read-committed snapshot OFF, and where it is ON, as the
+  // lock timeout the profile already issues per statement: measured as a lock timeout
+  // error on a database with read-committed snapshot OFF, and where it is ON, as the
   // fixture database is, the read does not wait at all and answered the committed value
   // immediately. An error a model can report and repair is worth more here than a number
   // that is quietly wrong.
@@ -205,9 +201,9 @@ const SIDE_EFFECT_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * SQLite exposes pragmas as table-valued functions too, and some accept the
- * value as an argument — `pragma_query_only(0)` is the setter form found while
- * reviewing the SQLite profile. A prefix rule covers the whole family; matching
+ * An embedded engine exposes pragmas as table-valued functions too, and some accept the
+ * value as an argument - `pragma_query_only(0)` is the setter form found while
+ * reviewing that engine's profile. A prefix rule covers the whole family; matching
  * `PRAGMA` alone would not, because the function name is one word.
  */
 const PRAGMA_FUNCTION_PREFIX = "PRAGMA_";
@@ -216,7 +212,7 @@ const PRAGMA_FUNCTION_PREFIX = "PRAGMA_";
  * Permitted only for the plan-EXECUTION descriptor; a bare `ANALYZE` writes
  * statistics in both engines.
  *
- * BOTH spellings, because PostgreSQL accepts `ANALYSE` as a full synonym and it
+ * BOTH spellings, because one engine accepts `ANALYSE` as a full synonym and it
  * executes the statement just the same. Knowing one spelling would let plan
  * execution be requested through the risk-class-0, approval-free plan-INSPECTION
  * descriptor — a whole risk class and its approval gate bypassed by a vowel.
@@ -264,8 +260,8 @@ function scanStatementShape(sql: string): { dialectAmbiguous: boolean; statement
   while (i < sql.length) {
     const span = readSqlSpan(sql, i, DEFAULT_SQL_GRAMMAR);
     if (span !== null) {
-      // A `$…$` run read as a literal here is code in SQLite; a `#` run read as
-      // a comment here is an operator in PostgreSQL. Either way this reader
+      // A `$…$` run read as a literal here is code in another dialect; a `#` run read as
+      // a comment here is an operator in another. Either way this reader
       // cannot say where the statement ends, so it says so.
       if (span.kind === "dollar-string" || sql[i] === "#") dialectAmbiguous = true;
       if (terminated && isStatementText(span.kind)) statementTail = true;
@@ -323,8 +319,8 @@ export function inspectAgentStatement(
   if (hasUnterminatedSpan(sql, DEFAULT_SQL_GRAMMAR)) return "UNDETERMINABLE_TEXT";
 
   const shape = scanStatementShape(sql);
-  // A line comment holding a lone carriage return ends there on PostgreSQL and SQL Server and runs on to the line feed
-  // on MySQL and CockroachDB, so the engines disagree about where the statement's code is.
+  // A line comment holding a lone carriage return ends there on some engines and runs on to the line feed on others,
+  // so the engines disagree about where the statement's code is.
   if (shape.dialectAmbiguous || hasLoneCarriageReturnInLineComment(sql, DEFAULT_SQL_GRAMMAR))
     return "DIALECT_AMBIGUOUS_TEXT";
   if (shape.statementTail) return "MULTIPLE_STATEMENTS";

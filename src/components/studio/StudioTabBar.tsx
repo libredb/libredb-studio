@@ -16,12 +16,12 @@ import { FileBraces, FileCode, Hash, Plus, X } from "lucide-react";
  *
  * The SOURCE arm is first and it wins over the dialect. A Source tab holds no query, so its
  * `type` is the neutral `"sql"` on a SQL connection and the tab type its engine's catalog entry
- * states on a document connection; without this arm a Source tab on MongoDB, Redis, Prometheus, Kafka or etcd
- * would take the document icon and be indistinguishable from a query tab in the one place a reader
+ * states on a document connection; without this arm a Source tab on a document,
+ * key-value, metrics or broker connection would take the document icon and be indistinguishable from a query tab in the one place a reader
  * picks a tab from. Nothing errors if the arm is missing, which is exactly why it is tested.
  *
- * The last arm means "a query language that is not SQL", not "JSON": Redis and LibreDB commands
- * take it, and so do PromQL (#1085), Kafka's read request (#1088), an etcdctl command (#1089) and Cypher,
+ * The last arm means "a query language that is not SQL", not "JSON": key-value commands take it,
+ * and so do a metrics query (#1085), a broker's read request (#1088), a key-value CLI command (#1089) and a graph query,
  * decided rather than defaulted and pinned in `tests/components/studio/StudioTabBar.test.tsx`.
  */
 function tabIcon(tab: StudioTabSummary): React.JSX.Element {

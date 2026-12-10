@@ -1,5 +1,5 @@
 /**
- * The open context of an admitted provider package's engine (docs/providers/CONTRACT.md, clause C-109): what core hands
+ * The open context of an admitted provider package's engine: what core hands
  * a package's `open`, built here from a connection, the server catalog's record of its engine and the caller's
  * execution context, and from nothing else.
  *
@@ -9,41 +9,101 @@
  *   `seed:` id is resolved from the operator's seed file (`resolveServedConnection` in src/lib/seed/resolve-connection.ts),
  *   so a caller's own record never reaches the open with such an id, and a `seedId` an inline record carries is not
  *   handed on.
- * - `connection`: for each field the engine's declaration names (`connection.fields`), the connection's own value where
- *   it sets one, and nothing else, so a secret reaches a package only under a field name its declaration states. No SSH
- *   tunnel configuration, no agent credential and no field the declaration does not name is handed on. A value outside
+ * - `connection`: for each field the engine's declaration names (`connection.fields`) and each field it declares for
+ *   itself with no dialog (`connection.operatorOnlyFields`, set only by the operator's seed file), the connection's own
+ *   value where it sets one, and nothing else, so a secret reaches a package only under a field name its declaration
+ *   states. No SSH
+ *   tunnel configuration, no agent credential field (`agentUser`, `agentPassword`), no field the declaration does not
+ *   name and no host path field the record's grant names (`grants.hostPathFields`) is handed on: a host path reaches a
+ *   package only as core admitted it, below. A read-only session's open is handed a copy whose `user` and `password` the factory set to
+ *   the seed's agent credential (`agentSessionConnection` in src/lib/db/factory.ts), and reads that copy here as any
+ *   other connection. A value outside
  *   the contract's value forms (a text, a finite number, a boolean, a list of texts) is refused by its field, never by
  *   its value. Where core opened the connection's SSH tunnel (the connection carries `TUNNEL_FAR_END`, which only
  *   `tunnelledConnection` in src/lib/db/factory.ts sets, from the tunnel's own `remoteHost` and `remotePort`), `host`
  *   and `port` are the tunnel's local end, the values that copy holds, handed whatever fields the declaration names,
- *   so a tunnel core opened is always usable.
+ *   so a tunnel core opened is always usable; for an engine whose host is an endpoint URL, that `host` is the same URL
+ *   at the tunnel's local end, its scheme and path kept (`hostAtLocalEnd` in src/lib/db/host-endpoint.ts).
+ * - `admittedFile`: where the record's grant opens a local file (`grants.opensLocalFile`, which reads its
+ *   restrictive value, true, for an engine with no register row), the file the connection names as core admitted it,
+ *   by `admittedFile` in src/lib/db/provider-files.ts: read from `database`,
+ *   or from the connection string, a leading `file:` removed, where the declaration accepts one; `:memory:` as it is;
+ *   otherwise the absolute path, resolved against the working directory now. Studio's own storage files, a path in a
+ *   providers directory, a path in a state directory a served engine record declares, a path the check cannot read, a
+ *   NUL byte, a name that is not text and a connection string that
+ *   names no file after its scheme are refused by name, naming no provider, the unreadable path by the filesystem's
+ *   error code alone, never the path. A connection that names no file is handed none, and the package's own open
+ *   refuses it in its own words. The member is set by the admission alone, never from a value the connection carries,
+ *   and `database` and `connectionString` stay as the connection holds them.
+ * - `admittedHostPaths`: exactly where the record offers host files (`offers.hostFiles`, which a package record holds
+ *   where its register row names every host path field its grant holds), the files core admitted for the host path
+ *   fields the record's grant names, by `admittedHostPaths` in
+ *   src/lib/db/provider-files.ts: a frozen record of absolute paths, each resolved against the working directory now,
+ *   empty where the connection sets none. Studio's own storage files, a path in a providers directory, a path the check
+ *   cannot read, a NUL byte and a value that is not text are refused by name, `<field>: ` first where the path was
+ *   read, naming no provider, the unreadable path by the filesystem's error code alone, never the path; a path in a
+ *   declared state directory is admitted. The member is set by the admission alone, never from a value the connection
+ *   carries. A record that offers no host files is handed none: the one ordered open check refuses a host path field
+ *   such a connection sets (`assertOpenable` in src/lib/db/open-check.ts, step 9, which `openEngine` in ./open-engine
+ *   runs before it builds this context).
+ * - `agentReadRoots`: exactly where the record's grant states `readRootsRequired`, the caller's execution context asks
+ *   for `readOnly` and the connection sets its `agentReadRoots`, a frozen copy of those roots, held to core's form rule
+ *   (`handedReadRoots` in src/lib/db/read-roots.ts), and no key on any other open, the editor's included. A read-only
+ *   statement session (`readOnly` and `sendsStatements`) of such a record whose connection sets none is refused here,
+ *   whatever the caller checked before, so no package is ever opened to be sent statements with nothing to bound what
+ *   it reads; a read-only metadata session of it is handed none. Roots that are not a well-formed list are refused by
+ *   the field's name, never by a value.
+ * - `stateDirectory`: exactly where the record declares a state directory, which the server catalog's composer leaves
+ *   only for a package Studio's own distribution ships whose manifest states one (`runtime.stateDirectory`; any other
+ *   package that states one is refused at every open by the open check's claims step), the root core resolved at this
+ *   open (`packageStateDirectory` in src/lib/db/provider-files.ts): the variable's trimmed value
+ *   where it is set and absolute, the variable read at each open, and otherwise `<name>` under Studio's data
+ *   directory. A relative value, and a default root that is one of Studio's own storage files or lies in a providers
+ *   directory, are refused by name, naming no provider and no path. Core creates nothing there.
+ * - `serverLevel`: exactly where the request states it (`PackageOpenRequest.serverLevel`), the open of a server-level
+ *   connection's server session, and no key on any other open: such a connection leaves its server level's field
+ *   empty, so the package
+ *   is told it opens the server, whose databases it lists, and not a database of it.
  * - `tunnelFarEnd`: exactly where core opened the tunnel, a frozen copy of the address it forwards to, read off the
  *   tunnel and never off the record. `tunnelRoute` is never handed: no package keys anything on the bastion.
  * - `tls`: a copy of the connection's `ssl` when it sets one whose mode the declaration lists (`connection.tls.modes`),
  *   refused by name otherwise.
  * - `egress`: core's egress decision (src/lib/db/egress-decision.ts), and `socketEgress`, the socket egress service built
- *   from it (`packageSocketEgress`), which every later call of the session gets too. `trust`: core's trust material
+ *   from it (`packageSocketEgress`), which every later call of the session gets too.
+ * - `metadataEgress`: exactly where the package's manifest states a metadata endpoint (`runtime.metadataEndpoint`), the
+ *   record's grant holds `metadataEndpoint`, the connection is an operator's seed whose credential text the server side
+ *   wrote (`managed` exactly true and not a seed file row read in literal mode, the facts `policy.managed` and
+ *   `policy.literalSeedFile` hand on) and the opt-in variable the endpoint names reads exactly `true` through the
+ *   package's declared environment, a metadata egress service for the one host the endpoint declares
+ *   (`metadataEgressOf`), and no key on any other open. It is handed on the open alone; `socketEgress` is unchanged. `trust`: core's trust material
  *   (src/lib/db/trust-material.ts) when the declaration reads it, an empty list otherwise, so the file
  *   `NODE_EXTRA_CA_CERTS` names is read only for such an engine.
  * - `policy`: a read-only statement session (both `readOnly` and `sendsStatements`) exactly where the caller's
  *   execution context asks for both, the provider factory's read-only statement session
- *   (`getOrCreateReadOnlyStatementSession` in src/lib/db/factory.ts), clause C-78; `readOnly` alone where the caller
+ *   (`getOrCreateReadOnlyStatementSession` in src/lib/db/factory.ts); `readOnly` alone where the caller
  *   asks for `readOnly` without `sendsStatements`, the factory's read-only metadata session
- *   (`getOrCreateReadOnlyMetadataSession`), clause C-66; and neither otherwise: the editor's, the metadata session's
- *   and Test Connection's; the caller's file-access posture as a definite boolean, no write refusal (a read-only
- *   connection never reaches the open, since no package's engine keeps that mode, and a read-only statement session's
- *   boundary is the package's, clause C-78), the operator's grant (`managed`) and the literal seed file marker.
+ *   (`getOrCreateReadOnlyMetadataSession`); and neither otherwise: the editor's, the metadata session's
+ *   and Test Connection's; the caller's file-access posture as a definite boolean; the write refusal (`refuseWrites`)
+ *   exactly where the connection's own read-only switch is on (`readOnly: true`, a seed's or the dialog's), whatever
+ *   the session, since an engine whose grants reach no write keeps that mode and its package reads it (a package's
+ *   read-only seed stage refuses a seed whose key resolved to nothing), while a read-only statement session's
+ *   boundary is the package's; the operator's grant (`managed`) and the literal seed file marker.
  * - `pool`: core's defaults for a session every caller shares, or the owner's share for an owned one
  *   (docs/GOVERNANCE.md#per-user-providers), or the smaller pool the open asks for, the metadata session's, shared or
- *   owned alike (`PackageOpenRequest.pool`; docs/providers/CONTRACT.md, clause C-66).
+ *   owned alike (`PackageOpenRequest.pool`).
  * - `deadline` and `signal`: the caller's, the deadline being the open's start plus the engine's connect budget
  *   (`packageConnectBudget`).
- * - `env`: the package's declared environment (`packageEnvironment`), which every later call of the session gets too,
- *   beside `socketEgress`.
- * No `admittedFile`, `admittedHostPaths`, `tunnelRoute` or `timezone`: the one ordered open check refuses every
- * connection that would need one, but a tunnel, which core opens and hands as above (`assertOpenable` in
- * src/lib/db/open-check.ts, which `openEngine` in ./open-engine runs before it builds this context).
+ * - `env`: the package's declared environment (`packageEnvironment`), a variable declared as a path resolved against the
+ *   directory Studio was started from, which every later call of the session gets too, beside `socketEgress`.
+ * - `studioVersion`: Studio's version, read when the context is built, where the build reports one (`callStudioVersion`
+ *   in src/lib/app-version.ts), and no key where it reports none, as every later call's context carries it.
+ * - `statementTimeoutMs`: the statement timeout the open's caller states (`PackageOpenRequest.statementTimeoutMs`): Test
+ *   Connection's own, and on every other Studio open the connection's query timeout or Studio's default
+ *   (`connectionStatementTimeout` in src/lib/db/statement-timeout.ts); no key where a request states none, which
+ *   `openEngine` refuses as a host defect. It is no deadline, and the package bounds its connect's waits by it.
+ * No `tunnelRoute` or `timezone`: a tunnel core opens is handed as above.
  */
+import { lookup as runtimeLookup } from "node:dns";
 import type { LookupFunction } from "node:net";
 import {
   type ConnectionFieldValue,
@@ -55,10 +115,13 @@ import {
   type SocketEgress,
   type TlsSettings,
 } from "@libredb/provider-sdk/calls";
-import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
+import type { MetadataEndpoint, ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { callStudioVersion } from "@/lib/app-version";
 import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError, markNotSent } from "@/lib/db/errors";
 import { socketEgress } from "@/lib/db/http/egress-policy";
+import { admittedFile, admittedHostPaths, type FileRefusalForm, packageStateDirectory } from "@/lib/db/provider-files";
+import { handedReadRoots } from "@/lib/db/read-roots";
 import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { trustMaterial } from "@/lib/db/trust-material";
 import { DEFAULT_POOL_CONFIG, type EgressDecision, type ProviderExecutionContext } from "@/lib/db/types";
@@ -69,6 +132,7 @@ import {
   type WithLiteralSeedFile,
   type WithTunnelFarEnd,
 } from "@/lib/types";
+import { declaredPathValue, launchDirectory } from "./launch-directory";
 import { recordSocketEgressRefusal } from "./socket-egress-refusals";
 
 /** What `packageOpenContext` builds an open context from. */
@@ -86,9 +150,21 @@ export interface PackageOpenRequest {
   readonly signal: AbortSignal;
   /**
    * The pool core chose for this session, when it chose one: the metadata session's, which opens none until a read asks
-   * and holds at most `max`, shared or owned (clause C-66). Absent, the pool is core's defaults or the owner's share.
+   * and holds at most `max`, shared or owned. Absent, the pool is core's defaults or the owner's share.
    */
   readonly pool?: { readonly min: 0; readonly max: number };
+  /**
+   * Set only on the open of a server-level connection's server session (`PACKAGE_SERVER_PLACE` in
+   * src/lib/db/factory.ts), handed to the package as `OpenContext.serverLevel`: the session lists the server's
+   * databases and serves no other objects call.
+   */
+  readonly serverLevel?: true;
+  /**
+   * The statement timeout the open's caller runs under, checked by `openEngine` (./open-engine), which requires one on
+   * every open of a package: Test Connection's own, the connection's on every other. Absent only on a request built
+   * outside `openEngine`, and the package then bounds its connect by the deadline alone.
+   */
+  readonly statementTimeoutMs?: number;
 }
 
 /** How long the host waits for an open of `engine`: the budget its declaration states, or the host's default. */
@@ -98,15 +174,45 @@ export function packageConnectBudget(engine: EngineRecord): number {
 
 /**
  * The package's declared environment: a reader that answers a name its manifest declares in `runtime.env` with what
- * Studio's process reads for it, and refuses any other name by name without reading it (clause M-22).
+ * Studio's process reads for it, and refuses any other name by name without reading it. A name declared
+ * as a path (`path`) is answered by `declaredPathValue` in ./launch-directory: a relative value resolved against the
+ * directory Studio was started from where its launcher stated one, and the value as set otherwise.
+ *
+ * @throws {DatabaseConfigError} From a read of a name declared as a path, when the launch directory is stated and is
+ *   not absolute.
  */
 export function packageEnvironment(manifest: ProviderManifest): EnvReader {
-  return envReader(manifest.runtime.env, (name) => process.env[name]);
+  const declared = manifest.runtime.env;
+  const paths = new Set((declared ?? []).filter((declaration) => declaration.path === true).map(({ name }) => name));
+  return envReader(declared, (name) =>
+    paths.has(name) ? declaredPathValue(process.env[name], launchDirectory()) : process.env[name],
+  );
 }
 
 /**
- * The socket egress service a package's calls are handed (clause C-109): core's socket rule, the one the legacy socket
- * dialers apply, `socketEgress` with link-local and metadata addresses always refused, under `decision`, which the
+ * `error` marked not-sent, and recorded as core's own refusal where it is a `DatabaseConfigError`
+ * (`recordSocketEgressRefusal` in ./socket-egress-refusals), so a package call that rejects with it is answered in the
+ * sentence and code core raised it with.
+ */
+function recordedRefusal<E>(error: E): E {
+  markNotSent(error);
+  if (error instanceof DatabaseConfigError) recordSocketEgressRefusal(error);
+  return error;
+}
+
+/** `checked`, with every error it hands the socket's callback marked and recorded as `recordedRefusal` does. */
+function recordingLookup(checked: LookupFunction): LookupFunction {
+  return (hostname, options, callback) => {
+    checked(hostname, options, (error, ...answer) => {
+      if (error !== null) recordedRefusal(error);
+      (callback as (...args: unknown[]) => void)(error, ...answer);
+    });
+  };
+}
+
+/**
+ * The socket egress service a package's calls are handed: core's socket rule, `socketEgress` with
+ * link-local and metadata addresses always refused, under `decision`, which the
  * service holds and nothing else; it reads no setting itself. `lookup(host)` throws core's refusal for a literal the
  * rule refuses, before any socket exists, and otherwise answers the lookup the socket dials through, which checks every
  * DNS answer and hands the checked address to the socket. Every refusal is core's `DatabaseConfigError` with core's
@@ -123,24 +229,88 @@ function packageSocketEgress(decision: EgressDecision): SocketEgress {
       try {
         lookup = socketEgress(host, { refusesLinkLocal: true }, decision);
       } catch (error) {
-        markNotSent(error);
-        if (error instanceof DatabaseConfigError) recordSocketEgressRefusal(error);
-        throw error;
+        throw recordedRefusal(error);
       }
       if (lookup === undefined) {
         throw new Error("Core's socket rule answered no lookup with link-local refusal on, a host defect.");
       }
-      const checked = lookup;
-      return (hostname, options, callback) => {
-        checked(hostname, options, (error, ...answer) => {
-          if (error !== null) markNotSent(error);
-          if (error instanceof DatabaseConfigError) recordSocketEgressRefusal(error);
-          (callback as (...args: unknown[]) => void)(error, ...answer);
-        });
-      };
+      return recordingLookup(lookup);
     },
   });
 }
+
+/** The form of a metadata host variable's value: a host, an IPv6 literal in brackets, and an optional :port. */
+const METADATA_HOST_VALUE = /^(\[[^\]]+\]|[^:[\]/@?#\s]+)(?::\d{1,5})?$/;
+
+/** `host` as the metadata egress service compares it: lower case, an IPv6 literal's brackets removed. */
+function comparedHost(host: string): string {
+  const lower = host.toLowerCase();
+  return lower.startsWith("[") && lower.endsWith("]") ? lower.slice(1, -1) : lower;
+}
+
+/**
+ * The one host `endpoint` declares, as `comparedHost` writes it: the host part of the value of the variable its
+ * `hostEnv` names, read through `env` and trimmed, where that is set and not empty, else its `defaultHost`; null where
+ * the value is not a host with an optional :port, so the service answers no host at all (the package's own reading of
+ * the variable refuses such a value in its words before it dials).
+ */
+function declaredMetadataHost(endpoint: MetadataEndpoint, env: EnvReader): string | null {
+  const value = endpoint.hostEnv === null ? undefined : env.get(endpoint.hostEnv)?.trim();
+  if (value === undefined || value === "") return comparedHost(endpoint.defaultHost);
+  const match = METADATA_HOST_VALUE.exec(value);
+  return match === null ? null : comparedHost(match[1] as string);
+}
+
+/**
+ * The metadata egress service: `lookup(host)` answers only for `declared`, the one host the package's metadata
+ * endpoint declares, compared as `comparedHost` writes both, with core's socket rule under `decision` and its
+ * link-local refusal off (the private host guard, where the decision
+ * blocks private hosts, still refuses in its own sentence), and the runtime's own lookup where that rule answers none;
+ * every other host, and every host where `declared` is null, is refused with `METADATA_HOST_REFUSED` before any socket
+ * exists. Every refusal is not-sent and recorded as the socket egress service's are (`recordedRefusal`).
+ */
+function packageMetadataEgress(declared: string | null, decision: EgressDecision): SocketEgress {
+  return Object.freeze({
+    lookup(host: string): LookupFunction {
+      if (declared === null || comparedHost(host) !== declared) {
+        throw recordedRefusal(new DatabaseConfigError(METADATA_HOST_REFUSED));
+      }
+      let lookup: LookupFunction | undefined;
+      try {
+        lookup = socketEgress(host, { refusesLinkLocal: false }, decision);
+      } catch (error) {
+        throw recordedRefusal(error);
+      }
+      return recordingLookup(lookup ?? (runtimeLookup as unknown as LookupFunction));
+    },
+  });
+}
+
+/**
+ * The metadata egress service of an open of `connection` on `engine`, or undefined: handed only where the package's
+ * manifest states a metadata endpoint, the record's grant holds `metadataEndpoint`, `connection` is server-written (its
+ * `managed` exactly true, and not a seed file row read in literal mode) and the endpoint's opt-in variable reads exactly
+ * `true` through `env`, the package's declared environment, which is read only once the other three hold.
+ */
+function metadataEgressOf(
+  connection: EngineConnection & WithLiteralSeedFile,
+  engine: EngineRecord,
+  decision: EgressDecision,
+  env: EnvReader,
+): SocketEgress | undefined {
+  const endpoint = servedPackage(engine).manifest.runtime.metadataEndpoint;
+  if (endpoint === undefined || !engine.grants.metadataEndpoint) return undefined;
+  if (connection.managed !== true || connection[LITERAL_SEED_FILE] === true) return undefined;
+  if (env.get(endpoint.optInEnv) !== "true") return undefined;
+  return packageMetadataEgress(declaredMetadataHost(endpoint, env), decision);
+}
+
+/**
+ * Core's sentence for a host the metadata egress service does not answer: every host but the one metadata server the
+ * package declares (`metadataEgressOf`). It names no host, so no connection's address reaches it.
+ */
+export const METADATA_HOST_REFUSED =
+  "Studio dials only the metadata server the provider package declares through its metadata egress service, and this host is not that server, so nothing was sent.";
 
 /** A not-sent configuration error with `sentence`: the open was never called. */
 function refused(sentence: string): DatabaseConfigError {
@@ -157,8 +327,12 @@ function isFieldValue(value: unknown): value is ConnectionFieldValue {
 }
 
 /**
- * The values of the fields `engine` declares that `connection` sets, and no other, and, where `farEnd` is set (core
- * opened the connection's tunnel), the connection's `host` and `port`, the tunnel's local end, whatever it declares.
+ * The values of the fields `engine` declares that `connection` sets, its `fields` and the fields it declares with no
+ * dialog (`operatorOnlyFields`), and no other, and, where `farEnd` is set (core opened the connection's tunnel), the
+ * connection's `host` and `port`, the tunnel's local end (for an engine whose host is an endpoint URL, `host` is that URL
+ * at the local end), whatever it declares. A host path field the record's grant
+ * names is never one of them, even where the declaration lists it: its file reaches the package only as core admitted
+ * it (`packageHostPaths`).
  *
  * @throws {DatabaseConfigError} Not-sent, naming the field, for a value outside the contract's value forms.
  */
@@ -169,7 +343,9 @@ function declaredValues(
 ): ConnectionFieldValues {
   const values: Record<string, ConnectionFieldValue> = {};
   const record = connection as unknown as Readonly<Record<string, unknown>>;
-  for (const field of engine.connection.fields) {
+  const hostPathFields: readonly string[] = engine.grants.hostPathFields;
+  for (const field of [...engine.connection.fields, ...engine.connection.operatorOnlyFields]) {
+    if (hostPathFields.includes(field)) continue;
     const value = Object.hasOwn(record, field) ? record[field] : undefined;
     if (value === undefined || value === null) continue;
     if (!isFieldValue(value)) {
@@ -236,6 +412,59 @@ function poolOf(
   return { ...DEFAULT_POOL_CONFIG, min: 0, max: execution.ownerPoolMax as number };
 }
 
+/**
+ * The form of every refusal of a file core admits for a package: naming no provider, and, for a path the check cannot
+ * read, the filesystem's error code alone, never the path.
+ */
+const PACKAGE_FILE_FORM: FileRefusalForm = Object.freeze({ provider: undefined, filesystemDetail: "code" });
+
+/**
+ * The file core admits for `connection` where `engine`'s grant opens a local file, null where it admits none
+ * (`admittedFile` in src/lib/db/provider-files.ts), read in the package form (`PACKAGE_FILE_FORM`).
+ *
+ * @throws {DatabaseConfigError} Not-sent, for a file the admission refuses.
+ */
+function packageFile(connection: EngineConnection, engine: EngineRecord): string | null {
+  try {
+    return admittedFile(engine, connection, PACKAGE_FILE_FORM);
+  } catch (error) {
+    markNotSent(error);
+    throw error;
+  }
+}
+
+/**
+ * The files core admits for `connection`'s host path fields where `engine` offers host files, read in the package form
+ * (`admittedHostPaths` in src/lib/db/provider-files.ts, `PACKAGE_FILE_FORM`), and null for a record that offers none,
+ * whose set host path field the open check already refused.
+ *
+ * @throws {DatabaseConfigError} Not-sent, for a file the admission refuses.
+ */
+function packageHostPaths(connection: EngineConnection, engine: EngineRecord): Readonly<Record<string, string>> | null {
+  if (!engine.offers.hostFiles) return null;
+  try {
+    return admittedHostPaths(engine, connection, PACKAGE_FILE_FORM);
+  } catch (error) {
+    markNotSent(error);
+    throw error;
+  }
+}
+
+/**
+ * The root of the state directory `engine`'s record declares, resolved at this open, and undefined where it declares
+ * none (`packageStateDirectory` in src/lib/db/provider-files.ts).
+ *
+ * @throws {DatabaseConfigError} Not-sent, for a relative variable or a default root that is one of Studio's own paths.
+ */
+function stateDirectoryOf(engine: EngineRecord): string | undefined {
+  try {
+    return packageStateDirectory(engine);
+  } catch (error) {
+    markNotSent(error);
+    throw error;
+  }
+}
+
 /** Whether `connection` is the operator's seed its `seedId` names: its id is that seed's `seed:` id. */
 function isOperatorSeed(connection: EngineConnection): connection is EngineConnection & { readonly seedId: string } {
   return typeof connection.seedId === "string" && connection.id === `seed:${connection.seedId}`;
@@ -245,8 +474,11 @@ function isOperatorSeed(connection: EngineConnection): connection is EngineConne
  * The open context core hands `request.engine`'s package for `request.connection`; see the module's docblock.
  *
  * @throws {DatabaseConfigError} Not-sent: for a field value outside the contract's value forms, for a TLS setting the
- * declaration does not take, for an invalid `DB_HTTP_BLOCK_PRIVATE_HOSTS`, and, for an engine that reads trust
- * material, for an invalid file `NODE_EXTRA_CA_CERTS` names.
+ * declaration does not take, for a local file or a host path file core does not admit, for a state directory root it
+ * refuses, for read roots that are not a well-formed list, for an invalid `DB_HTTP_BLOCK_PRIVATE_HOSTS`, and, for an
+ * engine that reads trust material, for an invalid file `NODE_EXTRA_CA_CERTS` names.
+ * @throws {StudioProfileRefusal} Not-sent, `READ_ROOTS_REQUIRED`, for a read-only statement session of a record whose
+ * grant requires read roots on a connection that sets none.
  */
 export function packageOpenContext(request: PackageOpenRequest): OpenContext & { readonly socketEgress: SocketEgress } {
   const { connection, engine, execution } = request;
@@ -256,27 +488,43 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
   const readOnly = execution.readOnly === true;
   const decision = egressDecision();
   const farEnd = connection[TUNNEL_FAR_END];
+  const values = declaredValues(connection, engine, farEnd);
+  const readRoots = handedReadRoots(engine, connection, execution);
+  const file = packageFile(connection, engine);
+  const hostPaths = packageHostPaths(connection, engine);
+  const stateDirectory = stateDirectoryOf(engine);
+  const studioVersion = callStudioVersion();
+  const env = packageEnvironment(servedPackage(engine).manifest);
+  const metadataEgress = metadataEgressOf(connection, engine, decision, env);
   return {
     engine: engine.id,
     connectionId: connection.id,
     ...(isOperatorSeed(connection) && { seedId: connection.seedId }),
-    connection: declaredValues(connection, engine, farEnd),
+    connection: values,
+    ...(file !== null && { admittedFile: file }),
+    ...(hostPaths !== null && { admittedHostPaths: hostPaths }),
+    ...(readRoots !== undefined && { agentReadRoots: readRoots }),
+    ...(stateDirectory !== undefined && { stateDirectory }),
+    ...(request.serverLevel === true && { serverLevel: true as const }),
     ...(farEnd !== undefined && { tunnelFarEnd: Object.freeze({ host: farEnd.host, port: farEnd.port }) }),
     ...(tls !== undefined && { tls }),
     egress: decision,
     socketEgress: packageSocketEgress(decision),
+    ...(metadataEgress !== undefined && { metadataEgress }),
     trust: engine.connection.readsTrustMaterial ? trustMaterial() : { certificates: [] },
     policy: {
       readOnly,
       sendsStatements: readOnly && execution.sendsStatements === true,
       allowExternalFileAccess: execution.allowExternalFileAccess === true,
-      refuseWrites: false,
+      refuseWrites: connection.readOnly === true,
       managed: connection.managed === true,
       literalSeedFile: connection[LITERAL_SEED_FILE] === true,
     },
     pool: poolOf(request.pool, owner, execution),
     deadline: request.deadline,
     signal: request.signal,
-    env: packageEnvironment(servedPackage(engine).manifest),
+    env,
+    ...(studioVersion !== undefined && { studioVersion }),
+    ...(request.statementTimeoutMs !== undefined && { statementTimeoutMs: request.statementTimeoutMs }),
   };
 }

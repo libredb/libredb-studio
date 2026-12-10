@@ -3,7 +3,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * The NETCONF provider in a browser, against the fixture on 127.0.0.1:1830
- * (`docker/netconf/README.md`).
+ * (`packages/provider-netconf/tests/fixtures/docker/README.md`).
  *
  * WHY THIS FILE EXISTS, AND IT IS NOT COVERAGE. The heaviest defect of this engine's night was
  * that NETCONF could not be connected FROM THE SCREEN AT ALL, and no layer caught it. The host key
@@ -22,7 +22,8 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * against that defect returning, and it runs wherever this suite runs.
  *
  * MEASURED, both ways, in a Linux container with Node and the browsers (see
- * `docker/netconf/e2e-project.md` for why not on the workstation). With the drawing code in
+ * `packages/provider-netconf/tests/fixtures/docker/e2e-project.md` for why not on the workstation).
+ * With the drawing code in
  * place, 8 of 8 pass. With it pulled back out, 6 of the 8 go red: the two cases that name the box
  * fail with "expected visible, received hidden" on `#hostKeyFingerprint`, and all four reads fail
  * because there is no box to put the fingerprint in, which is the defect itself. The two that
@@ -41,11 +42,12 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * setting them has measured the dialog and nothing else, and its own output says so.
  *
  *   export NETCONF_E2E_FINGERPRINT="$(ssh-keyscan -T 5 -p 1830 127.0.0.1 2>/dev/null | ssh-keygen -lf - | awk '{print $2}')"
- *   export NETCONF_E2E_PASSWORD=...     # the read-only account named in docker/netconf/README.md
+ *   export NETCONF_E2E_PASSWORD=...     # the ro-pass account's password, the fixture's LIBREDB_NETCONF_RO_PASSWORD
  *
  * It stays on the shared server rather than taking one of its own: it never clicks Test
  * Connection, which is what spends the account's per-process rate-limit bucket and what the
- * second-server projects in `playwright.config.ts` exist for (`docker/netconf/e2e-project.md`).
+ * second-server projects in `playwright.config.ts` exist for
+ * (`packages/provider-netconf/tests/fixtures/docker/e2e-project.md`).
  */
 
 /**
@@ -122,10 +124,10 @@ test.describe("NETCONF in the connection dialog", () => {
   test("no SSL / TLS panel is offered, because this transport's security is its own", async ({ page }) => {
     /*
      * ABSENCE tied to `showSslPanel: false`, and the third of this engine's three. It is measured
-     * HERE and not only in the two tests that already hold it, because those two are joined by a
-     * mock: `tests/unit/lib/db-ui-config.test.ts` pins that the REAL entry declares `false`, and
-     * `tests/components/ConnectionModal.test.tsx` pins that `false` removes the panel - but it
-     * declares that flag on a MOCK entry, so neither one draws the real netconf entry on a screen.
+     * HERE and not only in the two layers that already hold it, because those two never meet: the
+     * package's manifest states no TLS mode (`tlsModes` empty, held by its manifest test), and
+     * `tests/components/ConnectionModal.test.tsx` pins that a stated absence removes the panel - but
+     * on a planted entry, so neither one draws the served netconf entry on a screen.
      *
      * This is also the absence whose reason the config calls the worst of the three: the panel was
      * not answered with a word this engine does not know, it was read by nothing at all, so a
@@ -149,7 +151,8 @@ test.describe("a read of the fixture, as a reader sees it", () => {
   test.skip(
     FINGERPRINT === "" || PASSWORD === "",
     "NETCONF_E2E_FINGERPRINT and NETCONF_E2E_PASSWORD are not set, so no device was dialled: the dialog was " +
-      "measured and the reads were not (docker/netconf/README.md says how to read both)",
+      "measured and the reads were not (packages/provider-netconf/tests/fixtures/docker/README.md says how to " +
+      "read both)",
   );
 
   test.beforeEach(async ({ page }) => {
@@ -292,7 +295,10 @@ test.describe("the Keys panel, as a reader reaches it", () => {
     // One entry, and it is a FOLDER: `LevelEntry.kind` says which, and both kinds used to be sent
     // as keys, so the panel offered nothing to open on an engine whose key space is a tree.
     await expect(panel).toContainText("interface/", { timeout: 30000 });
-    await expect(panel).toContainText("1 entry listed");
+    // The level's one page is its last, so its cursor is "0": the panel lists the one folder and offers no row to load
+    // more of the level, whose count read "1 entry listed" while every page answered another cursor.
+    await expect(panel).toContainText("Listed 1");
+    await expect(page.getByTestId("key-browser-load-more-count")).toHaveCount(0);
     // No error at all, which is the half the route decides: a row outside the level is a 500 and
     // the panel would be showing that sentence instead of a folder.
     await expect(page.getByTestId("key-browser-error")).toHaveCount(0);

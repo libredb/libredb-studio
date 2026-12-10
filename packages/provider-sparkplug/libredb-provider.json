@@ -42,16 +42,6 @@
         "defaults": {
           "port": 1883
         },
-        "seedOnly": null,
-        "refused": [],
-        "connectionString": {
-          "accepted": false,
-          "dialogOffersUri": false,
-          "scheme": null,
-          "urlTls": null,
-          "paste": null,
-          "seedCheck": null
-        },
         "tls": {
           "modes": [
             "disable",
@@ -61,16 +51,12 @@
             "verify-full"
           ]
         },
-        "readsTrustMaterial": false,
         "sshTunnel": {
           "offered": true
         },
         "hostPathFields": [],
         "opensLocalFile": false,
-        "serverLevelWithoutDatabase": false,
-        "agentCredential": null,
         "dialog": {
-          "order": null,
           "labels": [
             {
               "field": "database",
@@ -92,19 +78,8 @@
               "field": "database",
               "text": ""
             }
-          ],
-          "placement": [],
-          "options": [],
-          "shownWhen": [],
-          "absentValues": []
-        },
-        "hostUriSchemes": [],
-        "credentialWarnings": [],
-        "fieldRules": [],
-        "hostHint": null,
-        "hostIdentity": null,
-        "import": null,
-        "connectBudgetMs": null
+          ]
+        }
       },
       "facets": {
         "monitoring": {
@@ -115,10 +90,7 @@
           "tables": "not-offered",
           "indexes": "not-offered",
           "storage": "not-offered"
-        },
-        "maintenance": [],
-        "maintenanceSpecs": [],
-        "agentReadings": []
+        }
       },
       "objects": {
         "containerLevels": [
@@ -141,50 +113,30 @@
             "role": "relation",
             "label": "Edge node metrics",
             "labelPlural": "Edge node metrics",
-            "hasSource": true,
             "sourceLanguage": "json",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           },
           {
             "id": "device",
             "role": "relation",
             "label": "Device",
             "labelPlural": "Devices",
-            "hasSource": true,
             "sourceLanguage": "json",
             "hasColumns": true,
-            "acceptsSourceEdits": false,
-            "childKinds": [],
-            "attachedTo": null,
-            "acceptsRowWrites": false,
             "enumeratedBy": null,
-            "countIsListing": false,
-            "machineNames": null,
-            "group": null
+            "machineNames": null
           }
         ],
-        "rowActions": [],
         "containersNameKinds": false,
-        "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
-        "agentWalkScope": null,
+        "agentWalkScope": { "mode": "none" },
         "schemaDiffScope": null,
-        "maskedNameKinds": []
+        "declaresForeignKeys": false
       },
       "agent": {
-        "statementLanguage": "sparkplugread",
-        "overlay": {
-          "dialect": null,
-          "grounding": null
-        }
+        "statementLanguage": "sparkplugread"
       },
       "statementLanguageData": {
         "name": "sparkplugread",
@@ -192,7 +144,6 @@
           "operations": [],
           "reader": "names-no-operation",
           "decidesAlone": true,
-          "safetyAnalysis": false,
           "maxTextBytes": null
         },
         "agent": {
@@ -669,7 +620,8 @@
                 " rows: a Sparkplug read answers one row, the window's totals or one group's, edge node's or device's counts, so a row budget of 1 holds every read."
               ],
               "shape": "The request's shape falls outside what a bounded Sparkplug read may be, which is a decision about the contract rather than about a valid read request; a differently shaped read may still be admitted."
-            }
+            },
+            "writtenIn": "json"
           },
           "mcp": {
             "tool": "run_sparkplug_read",
@@ -706,21 +658,51 @@
         "fenceAliases": [
           "sparkplugread"
         ],
-        "explainFormat": null,
         "dialect": {
           "name": "sparkplug",
-          "offersColumnProfiling": false,
-          "offersCodeGeneration": false,
-          "offersCountQuery": false,
-          "offersSqlExport": true,
-          "historyMask": null,
-          "generators": null
+          "generators": {
+            "table": {
+              "objectMember": null,
+              "segments": [
+                {
+                  "name": "group",
+                  "segment": 0
+                },
+                {
+                  "name": "edgeNode",
+                  "segment": 1
+                },
+                {
+                  "name": "device",
+                  "segment": 2
+                }
+              ],
+              "members": []
+            },
+            "select": {
+              "objectMember": null,
+              "segments": [
+                {
+                  "name": "group",
+                  "segment": 0
+                },
+                {
+                  "name": "edgeNode",
+                  "segment": 1
+                },
+                {
+                  "name": "device",
+                  "segment": 2
+                }
+              ],
+              "members": []
+            }
+          }
         },
         "language": {
           "queryLanguage": "json",
           "monacoId": "json",
-          "accent": "border-hue-cyan/40",
-          "console": false
+          "accent": "border-hue-cyan/40"
         }
       },
       "sqlText": {
@@ -749,15 +731,7 @@
           },
           "trailingLimitClauses": [],
           "nonNumericRowBounds": [],
-          "confirmForms": [],
-          "confirmCodeForms": [],
-          "confirmFormsWhen": [],
-          "confirmExemptForms": [],
           "formatterLanguage": "postgresql",
-          "completionWords": {
-            "keywords": [],
-            "functions": []
-          },
           "confirmConfigKeys": null,
           "explainExecutesWithAnalyze": false
         },
@@ -765,161 +739,22 @@
           "kind": "none"
         },
         "updateTarget": {
-          "dashCommentNeedsSeparator": false,
-          "extraQueryOpeners": [],
-          "extraSetOperators": []
+          "dashCommentNeedsSeparator": false
         },
         "completion": {
-          "formatSegment": null,
-          "readQuotedQualifier": null
+          "formatSegment": null
         }
       },
-      "sqlWriting": {
-        "escapeLiteral": "literalStandard",
-        "unescapeLiteral": "unquoteStandard",
-        "quoteIdentifier": "identifierDoubleQuoted",
-        "placeholder": null,
-        "temporalLiteral": null,
-        "inlineEdit": {
-          "instantTypeNames": [
-            "date",
-            "date32",
-            "datetime",
-            "datetime2",
-            "datetime64",
-            "datetimeoffset",
-            "smalldatetime",
-            "timestamp",
-            "timestamptz"
-          ],
-          "exactDecimalTypeNames": [
-            "number",
-            "numeric",
-            "decimal",
-            "dec",
-            "money",
-            "smallmoney"
-          ],
-          "float64TypeNames": [
-            "double",
-            "float8",
-            "float64",
-            "binary_double"
-          ],
-          "boundEdit": null
-        },
-        "export": {
-          "ddlTypes": {
-            "text": "TEXT",
-            "integer": "BIGINT",
-            "numeric": "DOUBLE PRECISION",
-            "boolean": "BOOLEAN",
-            "timestamp": "TIMESTAMP",
-            "binary": "BLOB"
-          },
-          "standsAlone": [],
-          "bareSpelling": [],
-          "typeVocabulary": {
-            "bareTypeFamily": {
-              "text": [
-                "character varying",
-                "varchar",
-                "varchar2",
-                "nvarchar",
-                "nvarchar2",
-                "character",
-                "char",
-                "nchar",
-                "text",
-                "ntext",
-                "tinytext",
-                "mediumtext",
-                "longtext",
-                "clob",
-                "nclob",
-                "enum",
-                "set",
-                "uniqueidentifier",
-                "rowid"
-              ],
-              "integer": [
-                "year"
-              ],
-              "numeric": [
-                "numeric",
-                "decimal",
-                "number",
-                "binary_double",
-                "binary_float",
-                "money"
-              ],
-              "boolean": [],
-              "timestamp": [
-                "timestamp",
-                "timestamp without time zone",
-                "timestamp with time zone",
-                "datetime",
-                "datetime2",
-                "smalldatetime",
-                "datetimeoffset"
-              ],
-              "binary": [
-                "binary",
-                "varbinary",
-                "raw",
-                "blob",
-                "tinyblob",
-                "mediumblob",
-                "longblob",
-                "bytea",
-                "image"
-              ]
-            },
-            "floatType": {
-              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
-              "flags": "i"
-            },
-            "exactNumericType": {
-              "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
-              "flags": "i"
-            },
-            "numericWrapper": {
-              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
-              "flags": ""
-            }
-          },
-          "binaryLiteral": "binaryStandardHex",
-          "nonFinite": {
-            "NaN": "NULL",
-            "Infinity": "NULL",
-            "-Infinity": "NULL"
-          },
-          "insertForm": "values",
-          "rewriteDeclared": null,
-          "declareFromSample": null,
-          "typedLiteral": null,
-          "columnWriters": null,
-          "createTableKey": null
-        },
-        "insertDocuments": null
-      },
+      "sqlWriting": "standard",
       "migrationDdl": {
         "tableDdl": "refused",
-        "refusal": "-- Sparkplug B: Cannot generate table DDL. A Sparkplug metric's shape is declared in the birth certificate its edge node publishes, not in columns a client can change, and this provider's encoder has no function that writes a PUBLISH, so there is no column definition to change.",
-        "transactionWrapper": null,
-        "reasons": [
-          "A Sparkplug metric's shape is declared in the birth certificate its edge node publishes, not in columns a client can change, and this provider's encoder has no function that writes a PUBLISH, so there is no column definition to change."
-        ]
+        "refusal": "-- Sparkplug B: Cannot generate table DDL. A Sparkplug metric's shape is declared in the birth certificate its edge node publishes, not in columns a client can change, and this provider's encoder has no function that writes a PUBLISH, so there is no column definition to change."
       },
-      "sqlGenerators": null,
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,
-        "deniedFileAccessRefusal": null,
-        "singleWriterFile": false,
         "readRootsRequired": false,
-        "agentCredentialForm": "pair",
-        "maskingExemptColumns": null
+        "agentCredentialForm": "pair"
       },
       "mcp": {
         "exposable": true,
@@ -937,16 +772,13 @@
             }
           },
           "objectEdit": {
-            "reach": "absent",
-            "proof": null
+            "reach": "absent"
           },
           "maintenance": {
-            "reach": "absent",
-            "proof": null
+            "reach": "absent"
           },
           "transaction": {
-            "reach": "absent",
-            "proof": null
+            "reach": "absent"
           }
         },
         "metadataOnly": [
@@ -1306,30 +1138,23 @@
               }
             ]
           }
-        ],
-        "inlineEditRefusedColumns": null
+        ]
       },
       "grants": {
         "grants": {
           "writeReach": "none",
           "readsFileAccessPosture": false,
           "deniedFileAccessRefusal": null,
-          "singleWriterFile": false,
           "readRootsRequired": false,
           "agentCredentialForm": null,
-          "maskingExemptColumns": null,
           "exposable": true,
           "statementRead": true,
           "metadataReadChangesState": false,
           "agentCredentialRequired": false,
           "opensLocalFile": false,
-          "hostPathFields": [],
           "serverLevelWithoutDatabase": false,
           "sshTunnel": null,
-          "agentCredential": null,
           "statementLanguage": "sparkplugread",
-          "agentReadings": [],
-          "catalogReadCommandShaped": false,
           "servesOneSession": "Its tree is the session's own connect read, so a second session would answer another read's snapshot after a broker read of its own.",
           "agentExecution": true,
           "ownWords": "scrubbed",
@@ -1337,10 +1162,9 @@
             "kind": "none"
           },
           "readsSqlText": false,
-          "confirmExemptForms": [],
           "decidesAlone": true,
-          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "14033ed0b440ca448d50cff7a24530156fb3a6172602f27afd07c0b17b6bfd67"
+          "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+          "languageSha256": "b26e6fc5d5cb659cc5f0acd20617fa10194524a2b7927a4b4acd0b3b60897c71"
         },
         "reasons": {
           "writeReach": "Structural rather than a mode, and the structure is an absence: `encoder.ts` encodes CONNECT, SUBSCRIBE, UNSUBSCRIBE, PINGREQ and DISCONNECT and has no function that writes a PUBLISH, while the CONNECT takes no will parameter at all, so no later edit can register a death certificate by passing a value (5.4).",
@@ -1352,6 +1176,93 @@
           "decidesAlone": "The encoder has no function that writes a PUBLISH, so no console text can change a plant (#1720).",
           "languageSha256": "Sparkplug: the provider's structural closed table: one read of a closed table of four, the window read, one subscription to the whole spBv1.0 namespace for one window, and the group, edge node and device reads, one subscription to the one object the request names in full, each a fresh session written by an encoder of five packets (CONNECT, SUBSCRIBE, UNSUBSCRIBE, PINGREQ and DISCONNECT) with no function that writes a PUBLISH and a CONNECT with no Will parameter, so no PUBLISH, command, rebirth request, host state, Will, $sparkplug or STATE subscription, shared subscription or filter of the model's own can be sent. Group, edge node, device and host application ids, metric names, values, properties and stored certificates are withheld: every answer is projected to counts and flags (agent-read.ts), with the window it listened for, its stop reason and that an edge node or device not seen may still exist; a time budget that cannot hold a whole window is refused before anything is sent, and a result past the byte budget is refused, never truncated."
         }
+      },
+      "cautions": [
+        {
+          "id": "quiet-plant",
+          "sentence": "The broker accepted the connection and sent nothing for {seconds} seconds: no birth certificate and no data message arrived on the subscribed filters. An edge node republishes its birth on every reconnect and on every rebirth request, so a window this quiet is either an idle plant or a group that no edge node publishes under.",
+          "sentenceOne": "The broker accepted the connection and sent nothing for {seconds} second: no birth certificate and no data message arrived on the subscribed filters. An edge node republishes its birth on every reconnect and on every rebirth request, so a window this quiet is either an idle plant or a group that no edge node publishes under.",
+          "values": [
+            {
+              "name": "seconds",
+              "kind": "count"
+            }
+          ]
+        }
+      ],
+      "presentation": {
+        "labels": {
+          "entityName": "Edge node",
+          "entityNamePlural": "Edge nodes",
+          "rowName": "Metric value",
+          "rowNamePlural": "Metric values",
+          "selectAction": "Read",
+          "generateAction": "Draft a read",
+          "analyzeAction": "Not available",
+          "vacuumAction": "Not available",
+          "searchPlaceholder": "Filter metrics",
+          "analyzeGlobalLabel": "Not available",
+          "analyzeGlobalTitle": "A broker publishes no statistics to collect",
+          "analyzeGlobalDesc": "Sparkplug carries plant metrics over MQTT, and a broker keeps no catalog and no statistics a client can read. What this connection knows is what one subscription delivered, plus the birth certificates an aware broker had stored, and nothing more.",
+          "vacuumGlobalLabel": "Not available",
+          "vacuumGlobalTitle": "This connection writes nothing",
+          "vacuumGlobalDesc": "Maintenance would be a write, and on a Sparkplug system a write is an actuation: a command writes device outputs, and a host state message makes the edge nodes waiting for that host disconnect. This provider has no code that can write to a broker."
+        },
+        "icon": {
+          "shapes": [
+            {
+              "circle": {
+                "cx": 12,
+                "cy": 6,
+                "r": 2.5
+              }
+            },
+            {
+              "rect": {
+                "x": 15,
+                "y": 3.5,
+                "width": 5.5,
+                "height": 5,
+                "rx": 1
+              }
+            },
+            {
+              "path": {
+                "d": "M12 8.5 V13"
+              }
+            },
+            {
+              "path": {
+                "d": "M7 13 H17"
+              }
+            },
+            {
+              "path": {
+                "d": "M7 13 V16"
+              }
+            },
+            {
+              "path": {
+                "d": "M17 13 V16"
+              }
+            },
+            {
+              "circle": {
+                "cx": 7,
+                "cy": 18.5,
+                "r": 2
+              }
+            },
+            {
+              "circle": {
+                "cx": 17,
+                "cy": 18.5,
+                "r": 2
+              }
+            }
+          ]
+        },
+        "color": "hue-olive"
       }
     }
   ],

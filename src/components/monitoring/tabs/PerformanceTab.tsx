@@ -24,7 +24,7 @@ const METRIC_UNAVAILABLE = "N/A";
 
 /**
  * One trend series, built from history. Missing samples are DROPPED, not zeroed: an
- * engine that cannot measure a cache hit ratio (Druid) reports none, and mapping that to
+ * engine that cannot measure a cache hit ratio reports none, and mapping that to
  * 0 would plot a measured 0% trend - exactly the fabricated metric the current-value
  * cards withhold. Dropping leaves an empty series, which `MetricTrendCard` renders as
  * "Not measured" rather than as a line along the floor.
@@ -41,7 +41,7 @@ function metricSeries(
 
 /**
  * Three states, not two, which is why this is a function and not the nested ternary it
- * replaces: no deadlock counter at all (Trino takes no locks, Cassandra and Druid omit
+ * replaces: no deadlock counter at all (an engine that takes no locks, or one that omits
  * the field), a real count above zero, or a measured zero. The absence must not borrow
  * the green of an engine that looked and found none.
  */
@@ -120,19 +120,18 @@ export function PerformanceTab({ data, loading, history = [] }: PerformanceTabPr
     return { label: "Poor", color: "text-danger", bg: "bg-danger-tint" };
   };
 
-  // Optional on purpose: an engine that cannot measure its cache (Druid) reports
+  // Optional on purpose: an engine that cannot measure its cache reports
   // nothing, and a rating - or a red icon - for a number that does not exist would
   // be an invented verdict. No ratio, no status.
   const cacheHitRatio = performance?.cacheHitRatio;
   const cacheStatus =
     cacheHitRatio === undefined ? undefined : { ratio: cacheHitRatio, ...getHealthStatus(cacheHitRatio) };
 
-  // Optional for the same reason: Trino "holds no buffer pool" and "takes no locks, so
-  // there are no deadlocks to count" (providers/sql/trino/introspect.ts), Cassandra and
-  // Druid omit both fields, and sqlite.ts sets bufferPoolUsage undefined outright. A
+  // Optional for the same reason: an engine may hold no buffer pool and take no locks, so
+  // there are no deadlocks to count, and several shipped engines omit both fields. A
   // "0 %" bar rated "Poor", or a zero deadlock count badged "Healthy", is a verdict on a
   // measurement nobody made - and the deadlock one is a clean bill of health for an
-  // operation the engine does not perform. A measured 0 (mongodb, mysql, sqlite) is a
+  // operation the engine does not perform. A measured 0, which several engines report, is a
   // real fact and keeps its rendering.
   const bufferPoolUsage = performance?.bufferPoolUsage;
   const bufferStatus =

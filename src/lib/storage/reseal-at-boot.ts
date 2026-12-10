@@ -13,7 +13,11 @@
  * boot when a version 1 value does not open under the key in use; `leave-unopened` re-seals and retires version 1 over
  * such values, leaving them as they are (./envelope-settings.ts). Any other value refuses the boot by name rather than
  * being skipped: a requested migration that cannot be read must not pass silently. So does setting it with
- * STORAGE_PROVIDER=local, which has no server store. A re-seal that does not complete refuses the boot with the error.
+ * STORAGE_PROVIDER=local, which has no server store. A re-seal that does not complete refuses the boot with the error,
+ * among them a re-seal that refuses to retire version 1 (./reseal.ts, `ResealRefused`): over version 1 values the key
+ * in use does not open, unless it is `leave-unopened`, and, whatever it is, over values of connections whose engine
+ * this server does not serve. The error's message names stored connections by text a stored record chose (an id, a
+ * type, a field name), so the banner writes it as the logger writes a value, in one line (`sanitizeLogValue`).
  * The banner does not claim the store is unchanged: a failure inside the transaction rolls back, but a connection lost
  * at the commit cannot tell this process whether the commit happened, so it says to start again with the variable set,
  * which reports the store's state.
@@ -28,6 +32,7 @@
  * It lives apart from the storage modules so that `process.exit` and the banner never reach the published package.
  */
 
+import { sanitizeLogValue } from "@/lib/logged-text";
 import { logger } from "@/lib/logger";
 import { getStorageProvider } from "./factory";
 import {
@@ -168,7 +173,7 @@ async function resealAtBoot(leaveUnopened: boolean): Promise<boolean> {
     }
     if (report.refused.length > 0) {
       logger.warn(
-        `STORAGE_ENCRYPTION_RESEAL: left ${report.refused.length} value(s) as they were, because they are not text or sit beside a value sealed as v2: ${report.refused.join(", ")}.`,
+        `STORAGE_ENCRYPTION_RESEAL: left ${report.refused.length} value(s) as they were, because they are not text, sit beside a value sealed as v2, or belong to a connection whose engine this server does not serve: ${report.refused.join(", ")}.`,
         { route: "storage-reseal" },
       );
     }
@@ -183,7 +188,7 @@ async function resealAtBoot(leaveUnopened: boolean): Promise<boolean> {
   } catch (error) {
     return refuse([
       " LibreDB Studio cannot start: the credential re-seal did not complete",
-      ` ${error instanceof Error ? error.message : String(error)}`,
+      ` ${sanitizeLogValue(error instanceof Error ? error.message : String(error))}`,
       " The re-seal commits in one transaction. A failure inside it rolls every change back, and a",
       " failure before it (opening the store, reading its state, the key, the backup) changed no stored credential.",
       " A database connection lost at the commit may have lost only the answer to a commit that happened.",

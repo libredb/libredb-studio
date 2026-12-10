@@ -5,7 +5,6 @@
 
 // Re-export common types from main types file
 export type {
-  DatabaseType,
   DatabaseConnection,
   ColumnSchema,
   // `ObjectDetail` below is defined over these two, so a provider implementing
@@ -18,7 +17,6 @@ export type {
 } from "../types";
 
 import type {
-  DatabaseType,
   DatabaseConnection,
   QueryResult,
   QueryWarning,
@@ -30,7 +28,8 @@ import type {
 import type { DialectRequests } from "@libredb/provider-sdk/manifest";
 import type { MonitoringPanel } from "./engine-facets/types";
 import type { RunReadAllowance } from "./read-allowance";
-import type { MetadataOnlyDeclaration } from "@libredb/provider-sdk/calls";
+import type { DialectRequestColumn, MetadataOnlyDeclaration } from "@libredb/provider-sdk/calls";
+import type { SchemaDiff } from "../schema-diff/types";
 
 // ============================================================================
 // Pool Configuration
@@ -88,8 +87,8 @@ export interface HealthInfo {
    * fabricated 0 here is not a display quirk - it is telling the model a fact about
    * a server it could not measure. Most providers compose this straight from
    * `DatabaseOverview.activeConnections`, which is where the absence already comes
-   * from (ScyllaDB has no `system_views` keyspace; a Cassandra role can be denied
-   * the grant); no `?? 0` fallback belongs at that seam.
+   * from (an engine may lack the system view the figure lives in, or a role may be
+   * denied the grant); no `?? 0` fallback belongs at that seam.
    */
   activeConnections?: number;
   databaseSize: string;
@@ -103,26 +102,26 @@ export interface HealthInfo {
 // ============================================================================
 
 /**
- * The six maintenance operations of the engines that shipped before etcd, the type each of their providers'
- * own `runMaintenance` dispatches on.
+ * The six maintenance operations of the engines that shipped before #1089 added operations of their own, the type
+ * each of their providers' own `runMaintenance` dispatches on.
  *
- * Kept to these six (#1089, section 7.2): `MongoDBProvider.runMaintenance` ends its work in a `switch` over
- * exactly these members with no `default`, so a seventh member here makes that method's result possibly
- * undefined to the compiler, and the etcd work edits no other provider's file. Every operation a provider may
+ * Kept to these six (#1089, section 7.2): a legacy provider's `runMaintenance` ended its work in a `switch` over
+ * exactly these members with no `default`, so a seventh member here made that method's result possibly undefined to
+ * the compiler, and the work that added operations edited no other provider's file. Every operation a provider may
  * declare and be asked to run is `MaintenanceOperation`.
  */
 export type MaintenanceType = "vacuum" | "analyze" | "reindex" | "kill" | "optimize" | "check";
 
 /**
  * Every maintenance operation a provider may declare in `maintenanceOperations` and be asked to run through
- * `runMaintenance`: the six of `MaintenanceType`, etcd's three and Milvus's two.
+ * `runMaintenance`: the six of `MaintenanceType` and five more, each added by the engine that first needed it.
  *
- * `compact`, `defragment` and `disarm` are etcd's history compaction, member defragmentation and alarm disarm
- * (#1089, section 7.2), operations of their own rather than `vacuum` and `optimize` under other words: a reused
+ * `compact`, `defragment` and `disarm` are a key-value store's history compaction, member defragmentation and alarm
+ * disarm (#1089, section 7.2), operations of their own rather than `vacuum` and `optimize` under other words: a reused
  * `vacuum` is audited as VACUUM and read by the monitoring Tables tab's vacuum column, and `optimize` has no global
  * card, so a defragmentation declared as it would have had no control at all.
  *
- * `load` and `release` are Milvus's per-collection Load and Release (#424): a load
+ * `load` and `release` are a vector engine's per-collection Load and Release (#424): a load
  * reads a collection into the query-node memory every client of the cluster shares, and a release frees it, which no
  * existing member means; the maintenance route audits them as LOAD and RELEASE.
  */
@@ -136,8 +135,8 @@ export interface MaintenanceResult {
    * The table this operation produced, when its answer is something to read rather
    * than only a sentence. `fields` is present whenever `rows` is.
    *
-   * Redis `analyze` is `INFO`: each `key:value` line is one row and the section it sat
-   * under travels with it, so the count in the message is `rows.length` (#1453). Both
+   * A key-value engine's `analyze` may answer a server report: each `key:value` line is one row and the section it
+   * sat under travels with it, so the count in the message is `rows.length` (#1453). Both
    * are absent on every operation that only succeeded or failed.
    */
   rows?: Record<string, unknown>[];
@@ -150,24 +149,24 @@ export interface MaintenanceResult {
  * that engine's own wording for it.
  *
  * `maintenanceOperations` says only that an operation EXISTS here, and #427 measured
- * what a surface built on that alone offers. Oracle declares `optimize`, so the
- * per-table button sent `optimize` with a TABLE name - and `oracle/index.ts` built
- * `ALTER INDEX "<target>" REBUILD` from it, so every click answered ORA-01418
- * (reproduced 2026-08-25 against Oracle AI Database 26ai Free before this change). The target
+ * what a surface built on that alone offers. One shipped engine declares `optimize` as an index
+ * rebuild, so the per-table button sent `optimize` with a TABLE name, the provider built an
+ * index statement from it, and every click answered the engine's "index does not exist" error
+ * (reproduced 2026-08-25 before this change). The target
  * grammar differs between engines that declare the SAME `MaintenanceType`, so a
  * generic label-to-operation mapping is wrong by construction and the declaration has
  * to travel with the provider.
  *
- * `perEntity` and `global` are independent because both halves occur: Couchbase's
- * `reindex` is BUILD INDEX for ONE keyspace and has no whole-database form (its global
- * card answered *"The reindex operation requires a target"*), while SQLite's `VACUUM`
+ * `perEntity` and `global` are independent because both halves occur: a document engine's
+ * `reindex` may build the indexes of ONE keyspace and have no whole-database form (its global
+ * card answered *"The reindex operation requires a target"*), while an embedded engine's `VACUUM`
  * rewrites the whole file and ignores a target entirely (a per-table control there
  * names one table and vacuums the database). An operation whose target is a session or
  * query id - every engine's `kill` - is `false` for both: the Sessions panel supplies
  * that id, and no table or global control can.
  *
  * The engine declaration states each spec at `facets.maintenanceSpecs`, one per listed operation, and the census reads
- * it back to this declaration (docs/providers/CONTRACT.md, clause M-64).
+ * it back to this declaration.
  */
 export interface MaintenanceOperationSpec {
   /** This engine's own wording for a control that runs the operation. */
@@ -211,8 +210,8 @@ export interface MaintenanceOperationSpec {
    * The object kinds a per-entity control of this operation runs on, by kind id (#786).
    *
    * Absent means every relation kind, which is what every surface offered before the field
-   * existed. Db2 declares it because RUNSTATS and REORG run on a table and a materialized query
-   * table and are refused on a view (SQLSTATE 428DY), and its views are relations too.
+   * existed. An engine declares it when its statistics and reorganisation statements run on a
+   * table and are refused on a view that it also lists as a relation.
    */
   kinds?: readonly string[];
 }
@@ -220,7 +219,6 @@ export interface MaintenanceOperationSpec {
 /**
  * The grammar the Create Table form writes for this engine (`src/components/CreateTableModal.tsx`).
  * Plain data: `/api/db/provider-meta` sends capabilities to the browser as JSON.
- * Each engine's measured reasons live in `docs/providers/<type-id>.md`, section "Create Table form".
  */
 export interface CreateTableSpec {
   /**
@@ -286,7 +284,7 @@ export interface PreviewProjection {
 export interface PreviewTimeWindow {
   /** The time column, written through `quoteIdentifier`. */
   readonly column: string;
-  /** The window's lower bound as the engine's own expression, InfluxDB 3's `now() - INTERVAL '1 hour'`. */
+  /** The window's lower bound as the engine's own expression, such as `now() - INTERVAL '1 hour'`. */
   readonly since: string;
   /**
    * The preview's first comment line, written without its `-- `: why an empty preview is empty.
@@ -372,19 +370,19 @@ export type MaintenanceDeclaration = Pick<ProviderCapabilities, "maintenanceOper
 /**
  * A provider's declared maintenance narrowed to what the connected server accepted (#1387).
  *
- * The PostgreSQL and MySQL type ids each serve a family of wire-compatible engines, and the
- * declaration is the engine-family default: CockroachDB, RisingWave, YugabyteDB, TiDB and Vitess
- * each refuse part of it. A provider that measures its server at connect hands the answer here,
- * one entry per operation it asked about, and the declaration loses every placement the server
- * refused. An operation left with no placement leaves the list, so the gate both surfaces ask
- * (`maintenanceControl`) offers it nowhere and the route refuses it before the engine is reached.
+ * One type id may serve a family of wire-compatible engines, and the declaration is then the
+ * engine-family default, which a wire-compatible server may refuse part of. A provider that
+ * measures its server at connect hands the answer here, one entry per operation it asked about, and
+ * the declaration loses every placement the server refused. An operation left with no placement
+ * leaves the list, so the gate both surfaces ask (`maintenanceControl`) offers it nowhere and the
+ * route refuses it before the engine is reached.
  *
  * An operation the measurement does not name keeps its declaration: `kill` takes a session id and
  * no probe here can ask about it. `measured` undefined is "not measured", the unconnected provider
  * `POST /api/db/provider-meta` reads, and answers the declaration unchanged.
  *
  * A connection's narrowing is the provider's answer for that connection, which no member of the engine declaration
- * states (docs/providers/CONTRACT.md, clause M-66).
+ * states.
  */
 export function narrowMaintenance(
   declared: Required<MaintenanceDeclaration>,
@@ -466,7 +464,8 @@ export interface DeclaredEntityOperation {
  * candidates from `MaintenanceType`, with their own icons and fallback verbs, and append these after them under a
  * generic icon. An operation is listed only where `maintenanceControl` offers it per row and its spec names it:
  * unknown capabilities, an engine with no maintenance and an operation with no spec list nothing, because an operation
- * outside `MaintenanceType` has no generic wording to fall back on. etcd's three declare `perEntity: false`.
+ * outside `MaintenanceType` has no generic wording to fall back on. An operation over a whole cluster declares
+ * `perEntity: false`.
  *
  * A row menu names its row's `kind`, and is then offered an operation only on the kinds its spec names (#786); the two
  * tabs list tables and name none, as they do for their own candidates.
@@ -495,17 +494,19 @@ export type TypedConfirmationAsk =
 
 /**
  * The answers of an engine's dialect row that decide what the row menus and the result export offer: its catalog
- * entry's `client.editor.dialect` (docs/providers/CONTRACT.md, clause M-50), or null where the engine states no
+ * entry's `client.editor.dialect`, or null where the engine states no
  * dialect. A served engine's entry and a server record both carry it, and each reader passes its engine's; no reader
- * looks a dialect up by name. The four offers, and the row's request templates, which `offersCountQuery` reads because
- * a template writes no count.
+ * looks a dialect up by name. The four offers, the row's request templates, which `offersCountQuery` reads because
+ * a template writes no count, and its request functions where it names them, whose count function `offersColumnProfiling`
+ * reads, since a profile beside a language other than SQL is read over the documents those functions' requests read.
  */
 export interface DialectOffers {
   readonly offersColumnProfiling: boolean;
   readonly offersCodeGeneration: boolean;
   readonly offersCountQuery: boolean;
   readonly offersSqlExport: boolean;
-  readonly generators: DialectRequests;
+  readonly generators: DialectRequests | null;
+  readonly requestFunctions?: { readonly count?: string };
 }
 
 /**
@@ -514,19 +515,13 @@ export interface DialectOffers {
  * `src/components/schema-explorer/TableItem.tsx`) and `POST /api/db/profile` ask, so that no
  * menu offers an action the route refuses.
  *
- * The route writes exactly two statement shapes: SQL aggregates, and a MongoDB `aggregate`
- * document with a `$sample` stage. So profiling is offered for `"sql"`, and for `"json"` only
- * when no dialect row says the JSON is some other grammar. Several engines, among them Redis, LibreDB, Kafka
- * and etcd, declare
- * `"json"` with a dialect of their own, a Kafka read request being JSON of this product's own
- * schema (#1088) and an etcd command a line of etcdctl's (#1089), and `"promql"` is not JSON at all;
- * before this gate the route sent Redis,
- * LibreDB and Prometheus the MongoDB document, which only MongoDB reads (#1085).
- *
- * A dialect's answer is the `offersColumnProfiling` of the engine's dialect row, `dialect`, which its reader passes from
- * the engine's catalog entry. It is read beside `"json"` only: the language is
- * first, so a dialect declared beside `"sql"` is offered profiling, while `offersCountQuery` below withholds its
- * count. The asymmetry is kept on purpose, because changing either answer would change what a menu offers.
+ * The route writes SQL aggregates for `"sql"`, so profiling is offered for it whatever the engine's dialect row says: a
+ * dialect declared beside `"sql"` is offered profiling, while `offersCountQuery` below withholds its count. Beside any
+ * other language a language's own grammar is never sent an SQL aggregate (#1085): it is offered only where its dialect
+ * row, `dialect`, offers the profile (`offersColumnProfiling`) and names its package's request functions with a count
+ * among them, and the route then reads the documents the row's Generate Query request reads and the total its count
+ * request answers, both written on Studio's server. A row's `offersColumnProfiling` beside such a language offers
+ * nothing where the row names no count function.
  *
  * An engine declaring `supportsColumnProfiling: false` is refused before the language rule, whatever it speaks.
  *
@@ -540,7 +535,7 @@ export function offersColumnProfiling(
   if (capabilities === undefined) return false;
   if (capabilities.supportsColumnProfiling === false) return false;
   if (capabilities.queryLanguage === "sql") return true;
-  return capabilities.queryLanguage === "json" && (dialect === null || dialect.offersColumnProfiling);
+  return dialect !== null && dialect.offersColumnProfiling && dialect.requestFunctions?.count !== undefined;
 }
 
 /**
@@ -550,17 +545,16 @@ export function offersColumnProfiling(
  * schema, a Prisma model, a Go struct, a Python dataclass and a Java POJO: the models an
  * application writes over a table or a document collection. It is offered for `"sql"` and
  * `"json"`, dialects included, because it names the row rather than addressing it, which is why
- * Redis and LibreDB keep it (#427). A PromQL metric's columns are its label names, and a record
- * type over them models nothing an application stores, so `"promql"` is not offered it (#1085).
- * The two languages are named rather than `"promql"` excluded, so a language added later is not
- * offered the generator until somebody decides that it should be.
+ * a key-value engine keeps it (#427). A time-series metric's columns are its label names, and a
+ * record type over them models nothing an application stores, so a metrics language is not offered
+ * it (#1085). The two languages are named rather than the others excluded, so a language added
+ * later is not offered the generator until somebody decides that it should be.
  *
- * A dialect refuses it through its row's `offersCodeGeneration: false` (`dialect`, from the engine's catalog entry), and
- * a row that says `true` leaves the answer to the language.
+ * A dialect refuses it through a row that leaves `offersCodeGeneration` out, composed as `false` (`dialect`, from the
+ * engine's catalog entry), and a row that states it leaves the answer to the language.
  *
- * The `"etcd"` dialect's row refuses it (#1089, section 3.3): a key-prefix group's columns are
- * the fixed shape of a `get` row, and a model written over them is not a record an application stores in
- * a key-value store.
+ * A dialect whose groups are key prefixes refuses it (#1089, section 3.3): a key-prefix group's columns are the fixed
+ * shape of a `get` row, and a model written over them is not a record an application stores in a key-value store.
  *
  * Unknown capabilities are not a permission, as for `offersColumnProfiling`.
  */
@@ -576,23 +570,26 @@ export function offersCodeGeneration(
  * Whether "Generate Count Query" may be offered for this engine, asked by both row menus and by
  * `generateCountQuery` itself (#702).
  *
- * The generator writes two shapes: a SQL `SELECT COUNT(*)`, and a MongoDB `count` document. So
+ * The generator writes a SQL `SELECT COUNT(*)`, a JSON dialect's count where its row offers one, and a language row's
+ * own count, and refuses a JSON declaration with no dialect by the language's sentence, which the menus draw. So
  * it is offered for `"sql"` and `"json"`, and only when no dialect row says the language is
  * some other grammar. The row is read for both languages rather than for JSON alone, as
  * `offersColumnProfiling` does, so that a dialect declared on a SQL engine later refuses the
- * action until somebody writes its count. Redis and LibreDB have no count
- * statement in their command grammars, Kafka's read request reads a topic's messages and counts
- * none (#1088), etcd declares a dialect and derived groupings both, either of which withholds it
- * (#1089), and `"promql"` is not offered it either: `count()` in
- * PromQL counts series at an instant, which is not the row count this action promises.
+ * action until somebody writes its count. A command grammar may have no count statement, a
+ * streaming engine's read request reads a topic's messages and counts none (#1088), a key-value
+ * engine may declare a dialect and derived groupings both, either of which withholds it (#1089),
+ * and a metrics language is not offered it either: its `count()` counts series at an instant,
+ * which is not the row count this action promises.
  *
  * An engine with a dialect row is offered it only where its row's `offersCountQuery` (`dialect`, from the engine's
- * catalog entry) says so, which Firestore's alone does, and its row states no request templates: a template writes a
- * tree click's request and Generate Query's, never a count (docs/providers/CONTRACT.md, clause M-50), so a row stating
- * templates is offered no count whatever its `offersCountQuery` states, and no menu draws a count its writer refuses.
+ * catalog entry) says so, and its row states no request templates: a template writes a tree click's request and
+ * Generate Query's, never a count, so a row stating templates is offered no
+ * count whatever its `offersCountQuery` states, and no menu draws a count its writer refuses. A row naming request
+ * functions offers the count exactly where it names a count function, which admission holds, and that count is written
+ * on Studio's server (`requestFunctionNamed`, src/lib/db/query-generators/index.ts).
  *
- * A derived grouping is refused on top of the language, because a Redis `user:*` row is a
- * summary this server built and there is no object to address (#427).
+ * A derived grouping is refused on top of the language, because a key-prefix row such as `user:*`
+ * is a summary this server built and there is no object to address (#427).
  *
  * Unknown capabilities are not a permission, as for `offersColumnProfiling`.
  */
@@ -612,8 +609,8 @@ export function offersCountQuery(
  *
  * Both formats write a table of rows for a SQL database. A result whose records are not rows of such a table
  * cannot become one: a vector cell is written as quoted text into a `TEXT` column, a file that loads nowhere as a
- * vector. A dialect declines them through its row's `offersSqlExport: false` (`dialect`, from the engine's catalog
- * entry).
+ * vector. A dialect declines them where its manifest row states `withholdsSqlExport: true`, which its catalog entry's
+ * row (`dialect`) carries as `offersSqlExport: false`.
  *
  * Everything else keeps them, unlike the row-menu gates above: no dialect row, and a row that offers them. The gate
  * reads no capabilities: the row is the entry's, known before provider-meta answers. The menu offered both to every
@@ -626,7 +623,7 @@ export function offersSqlExport(dialect: DialectOffers | null): boolean {
 
 /**
  * Whether the connection's session offers the object tree (`objects.tree`), read through `supportsObjectTree`: absent
- * reads as offered, as every legacy provider's session offers it, and so do capabilities that have not answered yet;
+ * reads as offered, and so do capabilities that have not answered yet;
  * false withholds it. Where it is withheld Studio reads none of the connection's objects, and the sidebar, the schema
  * explorer and the flat object list say the engine lists no objects.
  */
@@ -638,51 +635,27 @@ export function offersObjectTree(capabilities: ProviderCapabilities | undefined)
  * Whether the schema diagram (ERD) may be offered for this engine, asked by every entry point that opens
  * it: the sidebar button and the command palette item, in both shells.
  *
- * Never where the session offers no object tree (`offersObjectTree`): the diagram draws the object list, which Studio
- * never reads for such an engine.
+ * `editor` is the engine's catalog entry's editor facts (`client.editor`), read first: an engine whose manifest states
+ * `editor.withholdsSchemaDiagram` is never offered the diagram, before its capabilities answer and whatever they
+ * answer. The diagram draws objects as tables and infers a relation from a column named after another table, so an
+ * engine whose objects are no such tables withholds it, with its reason written in its own package.
  *
- * The diagram draws objects as tables and infers an edge from a column named like another table's
- * `_id`. A graph's relationship types are not tables and its edges are data, not columns, so on a
- * `"cypher"` connection the heuristic would invent edges and draw none of the real ones (Neo4j spec, SR20).
- * Every other language keeps the diagram it always had where the tree is offered, and so does a
- * connection whose capabilities have not answered yet: the entry point was offered before this gate
- * existed, and only a declared Cypher is known not to fit it.
+ * Otherwise never where the session offers no object tree (`offersObjectTree`): the diagram draws the object list,
+ * which Studio never reads for such an engine. An engine that states nothing keeps the diagram wherever the tree is
+ * offered, and so does a connection whose capabilities have not answered yet: the entry point was offered before this
+ * gate existed.
  */
-export function offersSchemaDiagram(capabilities: ProviderCapabilities | undefined): boolean {
-  if (!offersObjectTree(capabilities)) return false;
-  // InfluxDB spec 6.3: a measurement's columns are the union of the tag and field keys its points happened to carry,
-  // read with two SHOW statements per measurement, so a diagram would cost two requests per box to draw a schema the
-  // engine never declares, with no relation between boxes.
-  if (capabilities?.queryLanguage === "influxql") return false;
-  return capabilities?.queryLanguage !== "cypher";
+export function offersSchemaDiagram(
+  capabilities: ProviderCapabilities | undefined,
+  editor: { readonly offersSchemaDiagram: boolean },
+): boolean {
+  if (!editor.offersSchemaDiagram) return false;
+  return offersObjectTree(capabilities);
 }
 
 // ============================================================================
 // Provider Capabilities & Labels
 // ============================================================================
-
-/**
- * Dialect discriminant for client-side EXPLAIN handling (issue #194).
- * Each id selects one strategy module in `src/lib/explain`. Extended per
- * provider as explain support lands.
- */
-export type ExplainFormat =
-  | "postgres-json"
-  | "postgres-text"
-  | "postgres-text-analyze"
-  | "mysql-json"
-  | "mysql-text"
-  | "sqlite-queryplan"
-  | "couchbase-json"
-  | "clickhouse-json"
-  | "druid-native"
-  | "trino-json"
-  | "duckdb-json"
-  | "databend-text"
-  | "bigquery-dryrun"
-  | "snowflake-json"
-  | "firestore-explain"
-  | "spark-text";
 
 /**
  * How deep an engine's container chain is, in the TYPE rather than only in a derivation.
@@ -702,7 +675,7 @@ export type ContainerLevels =
 
 /**
  * How an engine lists its key space ONE LEVEL AT A TIME under `separator`, for an engine whose server
- * groups keys into folder prefixes (S3's `delimiter` and `CommonPrefixes`).
+ * groups keys into folder prefixes (an object store's delimiter and common prefixes).
  * Absent: the walk pages keys only, which is every walk declared before this field existed.
  */
 export interface KeyScanLevels {
@@ -722,8 +695,8 @@ export interface KeyScanLevels {
  *
  * THE ENGINES THIS EXISTS FOR ARE THE ONES WITH NO CATALOG. Most engines answer
  * `listObjects` from a stored definition — a table, a collection, an index — and a stored
- * definition is enumerable in full. A Redis key is not: there is no prefix index and no
- * directory, so the only way to learn what exists is `SCAN`, and `SCAN` is a CURSOR rather
+ * definition is enumerable in full. A key-value engine's key may not be: with no prefix index and
+ * no directory, the only way to learn what exists is a scan, and a scan is a CURSOR rather
  * than a listing. A caller who stops at one batch holds a SAMPLE; a caller who wants the
  * whole key space has to come back with the cursor it was handed.
  *
@@ -733,13 +706,13 @@ export interface KeyScanLevels {
  * object kind would have to lie about either the bound or the completeness.
  *
  * The declaration is STATIC, like `objectKinds` and for a related reason: it states what the
- * PROVIDER can do, not what the connected server answered. A Redis-wire relative that
- * refuses `SCAN` would be a different provider, not a different capability.
+ * PROVIDER can do, not what the connected server answered. A wire-compatible server that
+ * refuses the scan would be a different provider, not a different capability.
  *
  * THE WALK'S SHAPE IS DECLARED TOO, in four optional fields read only through `keyScanShape` below
  * (spec 3.4): which string separates a key's segments, how the cursor is spelled, what the pattern
- * is, and what the total counts. An absent field is Redis's walk, the one this interface described
- * before the fields existed, so a declaration written then still means what it meant. etcd declares
+ * is, and what the total counts. An absent field is the walk this interface described before the
+ * fields existed, so a declaration written then still means what it meant. An engine may declare
  * all four: a `/` convention, a cursor only it can read, a literal prefix rather than a glob, and a
  * total that counts the range the walk covers.
  */
@@ -754,13 +727,14 @@ export interface KeyScanCapability {
   readonly maxCount: number;
   /**
    * What separates one segment of a key from the next in the panel's tree, and in the prefix a
-   * folder stands for. Absent reads `":"`, Redis's convention; etcd's is `"/"`.
+   * folder stands for. Absent reads `":"`; an engine whose keys are paths states `"/"`.
    */
   readonly separator?: string;
   /**
-   * How the cursor is spelled. Absent reads `"decimal"`, a run of digits the route shape-checks, as a
-   * Redis cursor is; `"opaque"` is a string only the provider that wrote it can read, which the route
-   * passes through untouched. `"0"` starts and ends a walk under both.
+   * How the cursor is spelled. Absent reads `"decimal"`, a run of digits the route shape-checks;
+   * `"opaque"` is a string only the provider that wrote it can read, which the route
+   * passes through untouched; a provider package's is held to the SDK's opaque spelling too
+   * (`isKeyScanCursor` of `@libredb/provider-sdk/calls`). `"0"` starts and ends a walk under both.
    */
   readonly cursor?: "decimal" | "opaque";
   /**
@@ -789,9 +763,18 @@ export interface KeyScanCapability {
    * last entry returned (start-after semantics), so a list that changes order between calls neither skips
    * nor repeats an entry. A level cursor is valid in every process that serves the connection: a provider
    * may bind it to the request's scope but not to its own instance. The route enforces the count and the
-   * no-repeat rule; the ordering and cursor rules are the provider's to meet.
+   * no-repeat rule, and for a provider package's walk, whose shape's `levels` reads as this member
+   * (`capabilityKeyScan`), the host core's `checkKeyScanAnswer` does; the ordering and cursor rules are the
+   * provider's to meet.
    */
   readonly levels?: KeyScanLevels;
+  /**
+   * Present where the walk names a numbered database: the Keys panel then walks the database the reader picks at the
+   * engine's first container level, and draws that picker nowhere else, since a walk that names no database walks one
+   * key space whatever level the tree draws. Projected from a provider package's key scan shape
+   * (`capabilityKeyScan`).
+   */
+  readonly database?: "numbered";
 }
 
 /**
@@ -812,8 +795,8 @@ export interface KeyScanShape {
  * The one reader of `KeyScanCapability`'s four optional fields (spec 3.4).
  *
  * An absent field is today's walk, `":"`, `"decimal"`, `"glob"` and `"database"`: the compatibility
- * rule `maintenanceControl` states for the optional `maintenanceOperationSpecs`, which is why Redis's
- * declaration, naming none of the four, keeps its panel as it was.
+ * rule `maintenanceControl` states for the optional `maintenanceOperationSpecs`, which is why a
+ * declaration naming none of the four keeps its panel as it was.
  */
 export function keyScanShape(capability: KeyScanCapability): KeyScanShape {
   return {
@@ -857,7 +840,7 @@ export interface KeyScanPage {
    *
    * IT TRAVELS WITH THE PAGE RATHER THAN BEING ASKED FOR SEPARATELY, because the type is what makes
    * a key row readable and a panel that fetched it afterwards would draw a list without it and then
-   * fill it in. `TYPE` is a single-key command — Redis publishes no batch form — so the provider
+   * fill it in. Where the type read is a single-key command with no batch form, the provider
    * pipelines one per key in the page: the cost is ONE extra round trip per page whatever the page
    * holds, not one per key.
    *
@@ -905,10 +888,10 @@ export interface KeyScanPage {
   /**
    * Keys this page read and left out, and why: present only when it left any out (spec 4.6).
    *
-   * A KEY IS LEFT OUT WHEN NO NAME A ROW COULD CARRY ADDRESSES IT. etcd keys are bytes, and one that
+   * A KEY IS LEFT OUT WHEN NO NAME A ROW COULD CARRY ADDRESSES IT. Where keys are bytes, one that
    * is not UTF-8 text, decoded with replacement characters, would name a different key, so it is
    * counted here rather than listed; a typed read shows it in base64. `reason` is the provider's own
-   * words. Redis's pages never carry it.
+   * words. An engine whose keys are always text never carries it.
    */
   readonly skipped?: { readonly count: number; readonly reason: string };
   /**
@@ -921,8 +904,8 @@ export interface KeyScanPage {
    * `scope` has two values and `complete` is not one of them. An engine declares `incomplete` only where it
    * can PROVE the read is short - a refused subscription, a server that closed the connection, a message
    * skipped for its size - and `unknown` everywhere else. A provider that inferred incompleteness from
-   * timing would be guessing: measured on MQTT, the quiet gap before a lossless read and before a lossy one
-   * do not separate and their ordering is inverted.
+   * timing would be guessing: measured on one shipped messaging engine, the quiet gap before a lossless read
+   * and before a lossy one do not separate and their ordering is inverted.
    *
    * `endReason` is why the read stopped, in the provider's own words, and is never empty. `provenLoss` lists
    * what the provider can show was lost, each entry its own sentence; an empty list means nothing was proved
@@ -950,8 +933,7 @@ export interface KeyScanPage {
  * `id` is what the generator is asked for and stays stable; `label` is what the menu and the tab read.
  *
  * A row action reads and never writes: it runs on click, with no role asked and no editing step, so
- * one that wrote would put a write behind an ungated menu item. Its statement honours
- * `GeneratorScope.readOnly` like every other generated read.
+ * one that wrote would put a write behind an ungated menu item.
  */
 export interface KindRowAction {
   readonly id: string;
@@ -1020,111 +1002,52 @@ export type WritePathReach =
 export interface ProviderCapabilities {
   /**
    * The language this engine's statements are written in: what its editor tabs are typed and
-   * highlighted as (`src/lib/editor/tab-language.ts`), and the arm the query generators take for a
-   * tree click and for "Generate Query" (`src/lib/query-generators.ts`).
+   * highlighted as (its engine entry's tab type, src/lib/catalog/editor-facts.ts), and the arm the
+   * query generators take for a tree click and for "Generate Query" (`src/lib/query-generators.ts`).
    *
    * A CLOSED union, and a member added to it is not neutral: a reader written `=== "json"` sends
    * the new member into its SQL branch, and one written `!== "sql"` sends it into its JSON
-   * (MongoDB) branch. So a new member lands with an explicit arm in every reader, or with a test
-   * pinning that the branch it falls into is right for it. `"promql"` is the Prometheus provider's
-   * (#1085), and it declares no `queryDialect`, because PromQL is not a kind of JSON.
-   * `"cypher"` is the graph providers' (Neo4j spec 6.5), declared with no `queryDialect` for the
-   * same reason: Cypher is neither JSON nor SQL. Its tabs render in the `graph-cypher` language, a
-   * tree click writes a bounded Cypher read, and the count, profiling and code-generation gates
-   * below refuse it by naming the languages they serve.
-   * `"influxql"` is the InfluxDB provider's (InfluxDB spec I12), declared with no `queryDialect`
-   * because InfluxQL is neither JSON nor SQL. Its tabs render in the `influxql` language over the
-   * provider's own lexer, a tree click writes a time-windowed newest-first read, and the count,
-   * profiling and code-generation gates refuse it by naming the languages they serve.
+   * (document query) branch. So a new member lands with an explicit arm in every reader, or with a
+   * test pinning that the branch it falls into is right for it. Each member after `"json"` is the
+   * language of one provider package (the first in #1085), served from that package, which states a
+   * `queryDialect` of its own beside it: such a language is neither JSON nor SQL. Its tabs render
+   * in the editor language the package states as data, a tree click writes the read the package's
+   * request functions or templates write, and the count, profiling and code-generation gates
+   * refuse it by naming the languages they serve.
    *
    * Published through `src/exports/types.ts`, so widening it breaks a consumer's exhaustive
    * switch over it; that ships with a release note, not a compatibility layer.
    */
   queryLanguage: "sql" | "json" | "promql" | "cypher" | "influxql";
   /**
-   * Optional client-side query dialect, declared only beside `queryLanguage: "json"`, where it
-   * names the grammar the editor text really is: JSON of this product's own schema (Kafka) or a
-   * command line (Redis, LibreDB, etcd), for which `"json"` means only "not SQL". `queryLanguage`
-   * says SQL, JSON, PromQL, Cypher or InfluxQL; for a `"json"` provider the query generators otherwise
-   * assume MongoDB syntax.
+   * Optional client-side query dialect, declared beside `queryLanguage: "json"`, where it
+   * names the grammar the editor text really is: JSON of a product's own schema or a command
+   * line, for which `"json"` means only "not SQL", or by a provider package beside its own
+   * language; a package's request functions write its tree click and Generate Query.
+   * `queryLanguage` names the language family; for a `"json"` provider the query generators
+   * otherwise assume the document query syntax.
    * A provider sets `queryDialect` to opt its tables into a custom client-side
    * generator (see `query-generators.ts`), and it is checked BEFORE
-   * `queryLanguage` everywhere. Left undefined by SQL and MongoDB, so their
-   * generation is unchanged; Redis declares `"redis"` because it too says
-   * `queryLanguage: "json"` while speaking neither MongoDB JSON nor SQL, and
-   * silently got MongoDB commands its own driver rejected (#427).
+   * `queryLanguage` everywhere. Left undefined by SQL and document query engines, so their
+   * generation is unchanged; a command-line engine declares its own dialect because it
+   * too says `queryLanguage: "json"` while speaking neither document query JSON nor SQL, and
+   * the first one silently got document query commands its own driver rejected (#427).
    *
-   * Kafka's member (#1088) was the first: its editor text is JSON, a read request of that
-   * product's own schema, so it declares `"json"` with this dialect rather than a language of its
-   * own. A reader keyed on `"json"` alone treats that text as MongoDB, which is the #427 class, so
-   * a member lands with an explicit arm in every reader of either field, or with a test pinning
-   * that the branch it falls into is right for its engine. Widening this published union breaks a
-   * consumer's exhaustive switch over it, which ships with a release note, as `queryLanguage`'s did, so the
-   * member of an engine a provider package now serves stays in it until the one release.
-   *
-   * `"etcd"` is the etcd provider's (#1089): its editor text is a subset of etcdctl's command line,
-   * read by the provider's own parser. It landed the way Kafka's did: an explicit arm in every reader
-   * of either field, or a test pinning that the branch it falls into is right for etcd.
-   *
-   * `"milvus"` is the Milvus provider's (vector-family spec 5.7): its editor text is one `POST /v2/vectordb/<route>`
-   * line and one JSON body, the closed console the provider lowers to typed gRPC calls. It landed through one record
-   * in each registry and no arm anywhere else.
-   *
-   * `"qdrant"` is the Qdrant provider's (vector-family spec 6.4): its editor text is one `METHOD /path` request
-   * line and one JSON body, the closed console the provider re-serialises from its own parse. It landed through
-   * one record in each registry and no arm anywhere else.
-   *
-   * `"weaviate"` is the Weaviate provider's (#1566 spec 5.1): its editor text is one `METHOD /v1/path` request line
-   * and one JSON body in Weaviate's REST shape, the closed console the provider runs over REST or GraphQL as the
-   * server's version decides. It landed through one record in each registry and no arm anywhere else.
-   *
-   * `"oxia"` is the Oxia provider's: one `oxia client` read command per run (O10).
-   *
-   * `"s3"` is the S3 provider's: one AWS CLI read command per run, `aws s3 ls`, the `aws s3api` reads its table names,
-   * or Studio's own `preview`.
-   *
-   * `"kubectl"` is the Kubernetes provider's: one statement of a read-only kubectl subset per run. It landed through one
-   * record in each registry and no arm anywhere else.
-   *
-   * `"firestore"` is the Firestore provider's: one statement of a read-only subset of the Admin SDK's query chain per
-   * run, `db.collection(...)` and the rest of its chain.
-   *
-   * `"mtconnect"` is the MTConnect provider's: one request line in the agent's own URL grammar per run, a route from
-   * a closed table of nine with GET implied, and no body on any of them.
-   *
-   * Those arms are now records keyed by the dialects the bundled declarations state: a dialect a bundled declaration
-   * states has its row in `QUERY_DIALECTS` (`src/lib/db/query-dialects.ts`) and `DIALECT_EDITORS`
-   * (`src/lib/editor/dialect-editors.ts`) by construction, and does not compile until its row states request templates
-   * or Studio holds its generator functions for `DIALECT_GENERATORS` (`src/lib/db/query-generators/index.ts`); every
-   * other reader of this field and of `queryLanguage` is held to a closed list by
-   * `tests/unit/lib/dialect-reader-allowlist.test.ts`.
+   * The dialect is the engine's own name for its editor text, as its provider package's declaration states it: text,
+   * not a closed list, and no arm of Studio's names one. A streaming engine's (#1088) was the first: JSON of that
+   * product's own schema, which a reader keyed on `"json"` alone treats as a document query, the #427 class. Each
+   * engine's dialect row, read from its catalog entry, states its request templates or names its package's request
+   * functions (`dialectGeneratorsOf` in `src/lib/db/query-generators/index.ts`); every other reader of this field and
+   * of `queryLanguage` is held to a closed list by `tests/unit/lib/dialect-reader-allowlist.test.ts`.
    */
-  queryDialect?:
-    | "libredb"
-    | "redis"
-    | "kafka"
-    | "etcd"
-    | "milvus"
-    | "qdrant"
-    | "weaviate"
-    | "oxia"
-    | "s3"
-    | "mqtt"
-    | "firestore"
-    | "rabbitmq"
-    | "kubectl"
-    | "opcua"
-    | "mtconnect"
-    | "modbus"
-    | "netconf"
-    | "snmp"
-    | "sparkplug";
+  queryDialect?: string;
   supportsExplain: boolean;
   /**
-   * Present iff supportsExplain is true (enforced by provider tests).
+   * Present iff supportsExplain is true (enforced by provider tests): the format the connection's plans are asked in,
+   * the provider package's own name for it, as its engine declares it or its session states it.
    * Undefined = no explain support; the UI hides the Explain button and tab.
    */
-  explainFormat?: ExplainFormat;
+  explainFormat?: string;
   supportsExternalQueryLimiting: boolean;
   /**
    * The create-table grammar Studio writes for this engine. Absent: no Create Table button, no
@@ -1138,9 +1061,9 @@ export interface ProviderCapabilities {
    * inline editor builds — `UPDATE <table> SET <col> = <val> WHERE <pk> = <val>`
    * (`src/hooks/use-inline-editing.ts`). False hides the editing affordance
    * entirely rather than offering a control that can only produce an error
-   * (issue #269): ClickHouse spells a row mutation `ALTER TABLE ... UPDATE`,
-   * Druid SQL has no row-level DML, and the JSON-language providers have no
-   * `UPDATE` statement at all.
+   * (issue #269): an engine may spell a row mutation as an `ALTER TABLE` form,
+   * have no row-level DML at all, or, as the JSON-language providers, have no
+   * `UPDATE` statement.
    *
    * Optional because this interface is published (`src/exports/types.ts`) and a
    * required field added after the fact stops every external implementer from
@@ -1159,12 +1082,11 @@ export interface ProviderCapabilities {
    * opens no editor. A string pattern rather than a `RegExp` because capabilities travel to the
    * client as JSON.
    *
-   * Db2 is the case: db2-node writes nothing, and reports no error, for a value bound to a CLOB,
-   * DBCLOB or BLOB column declared 32768 bytes or longer (K24 in `docs/providers/db2.md`), and a
-   * result declares those columns without their length.
+   * One shipped engine's driver writes nothing, and reports no error, for a value bound to a large
+   * object column declared past a length, and a result declares those columns without their length.
    *
-   * The engine declaration states it at `safeguards.inlineEditRefusedColumns`, read back to this
-   * declaration by the census (docs/providers/CONTRACT.md, clause M-60).
+   * The engine declaration states it at `safeguards.inlineEditRefusedColumns`, and leaves the
+   * member out where it refuses no column, read back to this declaration by the census.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`; absent refuses no
    * column.
@@ -1185,8 +1107,8 @@ export interface ProviderCapabilities {
    * IP rule, so an exemption written for one column of one engine crosses into a second rule.
    * Studio reads it from the engine record's `maskingExemptColumns` grant, its grant against the
    * engine's row of the grant register, never from the
-   * provider: its producers of client capabilities answer that grant (`clientCapabilities` and
-   * `recordCapabilities`, docs/providers/CONTRACT.md clauses M-54 and M-57), and `tests/unit/db/masking-exemption-guard.test.ts`
+   * provider: its producer of client capabilities answers that grant (`recordCapabilities`),
+   * and `tests/unit/db/masking-exemption-guard.test.ts`
    * holds the review rows equal to this declaration and measures the protected names each row reaches.
    * The embedded workspace and the published grid components take it from their embedder instead,
    * as the record's own docblock says, so the record does not bind them.
@@ -1194,9 +1116,9 @@ export interface ProviderCapabilities {
    * It exempts, it never adds: a column this does not name is masked exactly as before, so no
    * engine can widen what another engine's user sees.
    *
-   * Modbus is the case: a read answers a column named `address`
-   * (`providers/industrial/modbus/read.ts`), the zero-based PDU register the caller asked for
-   * rather than a place; `builtin-address` stars out the one value the request was about.
+   * The case it was made for: a read answers a column named `address` that is the register
+   * number the caller asked for rather than a place, and `builtin-address` stars out the one
+   * value the request was about.
    *
    * WHERE THIS BOUNDARY WILL BREAK. The exemption is read, through `splitMaskedColumns`, by the
    * grid, `PivotTable.tsx` and `DataCharts.tsx` from the capabilities `BottomPanel.tsx` hands them,
@@ -1208,8 +1130,8 @@ export interface ProviderCapabilities {
    * travel to `DataProfiler.tsx` with it, or the same column reads one way in the grid and
    * another in the profiler.
    *
-   * An engine declaration requests it at `policy.maskingExemptColumns`, and what Studio answers is
-   * its grant of that request (docs/providers/CONTRACT.md, clauses M-54 and M-59).
+   * An engine declaration requests it at `policy.maskingExemptColumns`, and leaves the member out
+   * where it requests no exemption, and what Studio answers is its grant of that request.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`; absent exempts
    * no column.
@@ -1224,8 +1146,8 @@ export interface ProviderCapabilities {
    *
    * It is NOT `supportsInlineRowEdit`, which answers whether the results grid's
    * `UPDATE ... SET` runs. The menus borrowed that flag until #1468, which made the
-   * generator unreachable on MongoDB: its collection takes the generator's `insertMany`,
-   * and its grid has no `UPDATE` to emit.
+   * generator unreachable on a document engine: its collection takes the generator's
+   * `insertMany`, and its grid has no `UPDATE` to emit.
    *
    * The per-kind `acceptsRowWrites` still applies on top: `offersTestDataGeneration` in
    * `src/lib/db/object-kinds.ts` conjoins the two, so a view is never offered it on an
@@ -1243,17 +1165,18 @@ export interface ProviderCapabilities {
    * `prepareQuery(sql, { limit, offset })` with a positive `offset` really applies it.
    *
    * It is NOT `supportsExternalQueryLimiting`, which answers whether a bound can be
-   * injected at all. Cassandra declares that one `true` and still throws on any
-   * `offset > 0`, because CQL has no `OFFSET` clause.
+   * injected at all. An engine may declare that one `true` and still refuse any
+   * `offset > 0`, because its SQL has no `OFFSET` clause.
    *
    * False hides the Load More control entirely rather than offering one that can only
    * re-fetch page one — issue #269's rule, applied to #816. Measured 2026-09-20 by
-   * calling each provider's own `prepareQuery` with `offset: 50`: Cassandra and
-   * Elasticsearch throw; MongoDB and Redis pin `offset` to 0 and return the statement
-   * untouched; LibreDB inherits `BaseDatabaseProvider.prepareQuery`, which echoes the
-   * offset back while applying nothing — the silent case the refusals exist to prevent.
-   * The other twelve emit a real offset clause. Pinned as a behaviour, not as a
-   * declaration, in `tests/unit/db/result-pagination-capability.test.ts`.
+   * calling each provider's own `prepareQuery` with `offset: 50`: two shipped engines
+   * threw; two pinned `offset` to 0 and returned the statement untouched; one inherited the
+   * former base provider's `prepareQuery`, which echoed the offset back while applying
+   * nothing - the silent case the refusals exist to prevent. The other twelve emitted a real
+   * offset clause. Pinned as a behaviour, not as a declaration, over the legacy providers
+   * until the last of them moved into its provider package (#3182); a package's paging is
+   * its record's, which Studio writes.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`
    * (`src/exports/types.ts`): a required field added after the fact stops every external
@@ -1266,7 +1189,8 @@ export interface ProviderCapabilities {
    * Whether the column profiler may be offered for this SQL engine, read by `offersColumnProfiling`.
    *
    * An SQL engine declares false when a profile's full-column scans would bill a warehouse per click and cannot be
-   * cancelled; absent keeps the SQL rule.
+   * cancelled; absent keeps the SQL rule. The capabilities Studio composes from a provider package's record write false
+   * exactly where the record offers no column profile (`recordCapabilities` in ./client-capabilities).
    * Only `false` is accepted, so the field can withhold the profiler and never grant it to an engine the language
    * rule refuses.
    */
@@ -1281,7 +1205,7 @@ export interface ProviderCapabilities {
    * False where the connection's session offers no object tree (`objects.tree`): Studio reads none of its objects, and
    * the schema explorer and the object list say the engine lists no objects (`offersObjectTree`), as the sidebar does
    * unless the session offers a key scan (`keyScan`), whose Keys panel is then the whole sidebar. Absent:
-   * the tree is offered, as every legacy provider's session offers it through the legacy bridge. Written by
+   * the tree is offered. Written by
    * `recordCapabilities` (src/lib/db/client-capabilities.ts) for a provider package's engine from its session's declared
    * calls; a provider never writes it.
    * Only `false` is accepted, so the field can withhold the tree and never grant it to an engine whose session lacks it.
@@ -1292,17 +1216,16 @@ export interface ProviderCapabilities {
    * `POST /api/db/transaction` drives — `beginTransaction()` / `commitTransaction()`
    * / `rollbackTransaction()` over one held connection. It is a statement about the
    * provider's surface, not about whether the engine has a transaction concept
-   * somewhere: SQLite has `BEGIN`, and this provider still declares `false`, because
-   * it holds no session for one and the route refuses the call.
+   * somewhere: an engine may have `BEGIN` and its provider still declare `false`,
+   * because it holds no session for one and the route refuses the call.
    *
    * It exists because the route's own gate is the session's offer of `console.transaction`,
-   * which for a legacy provider's bridged session is `isTransactionProvider(provider)`, a
+   * which for a legacy provider's bridged session was `isTransactionProvider(provider)`, a
    * runtime shape check no client can read. `Studio.tsx` therefore supplied
    * BEGIN/COMMIT/ROLLBACK — and SANDBOX, which auto-rolls-back through the same
-   * route — on every connection. Measured 2026-08-19 on OpenSearch: HTTP 400,
+   * route - on every connection. Measured 2026-08-19 on one shipped engine: HTTP 400,
    * "Transaction control is not supported for this database type", for both `begin`
-   * and `rollback`. Elasticsearch, Druid, Couchbase, MongoDB, Redis, Trino,
-   * Cassandra, SQLite and LibreDB were all in that position.
+   * and `rollback`; nine more shipped engines were in that position.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`
    * (`src/exports/types.ts`): a required field added after the fact stops every
@@ -1318,7 +1241,7 @@ export interface ProviderCapabilities {
    * Whether `POST /api/db/cancel` can reach a running statement on this provider: whether it
    * implements `cancelQuery(queryId)`. The route answers 400 "Query cancellation is not
    * supported for this database type" everywhere else, and the editor used to offer Cancel
-   * there anyway and report it as done (#1364): measured on SQLite, ClickHouse and libSQL, the
+   * there anyway and report it as done (#1364): measured on three shipped engines, the
    * statement kept running and the toast said "Query Cancelled".
    *
    * Never read from a provider's own declaration: `/api/db/provider-meta` stamps it, over any
@@ -1327,11 +1250,12 @@ export interface ProviderCapabilities {
    * route cannot disagree, which a second, hand-written declaration of the same fact would
    * allow. For a provider package's engine it answers it from the session's declared
    * `console.cancel` call (`recordCapabilities` in `src/lib/db/client-capabilities.ts`), the
-   * offer the cancel route checks.
+   * offer the cancel route checks, before the editor's session is open, and from that open
+   * session's own calls once it is (`sessionRunControls` in the same file).
    *
    * It says the provider CAN ask; whether one cancel worked is the route's `cancelled`
-   * answer, because a provider's engine can still refuse (a PostgreSQL-wire engine that does
-   * not honour `pg_cancel_backend`, a statement that ended first).
+   * answer, because a provider's engine can still refuse (a wire-compatible server that does
+   * not honour the cancel request, a statement that ended first).
    *
    * Optional, and the UI reads it only on `=== false`: an embedded host declares its own
    * capabilities and runs its own queries, so an absent flag keeps the control it had. Where
@@ -1341,31 +1265,33 @@ export interface ProviderCapabilities {
   supportsQueryCancel?: boolean;
   /**
    * The engine runs a statement on the Studio server's own JavaScript thread, synchronously,
-   * so while one runs the server answers no other request: SQLite, whose `node:sqlite` and
-   * `bun:sqlite` drivers are both synchronous (#1364; measured 2026-10-03, `/api/health`
-   * answered after 69.7 s during one statement).
+   * so while one runs the server answers no other request: an embedded engine whose drivers
+   * are synchronous (#1364; measured 2026-10-03, `/api/health` answered after 69.7 s during
+   * one statement).
    *
    * Declared by the provider, unlike `supportsQueryCancel`: it is a property of the driver,
-   * and nothing on the provider's surface shows it. It is why the editor disables its
+   * and nothing on the provider's surface shows it.
+   * A provider package's session states it in the answer of its open (the refinement's
+   * `runsStatements`), answered once the editor's session is open (`sessionRunControls` in
+   * `src/lib/db/client-capabilities.ts`). It is why the editor disables its
    * Cancel control there instead of offering "Stop waiting": with the server blocked,
    * nothing else the user could do next would be answered before the statement ends.
    */
   blocksServerWhileRunning?: boolean;
   /**
    * The statements that can END the transaction they run inside on this engine, beyond the
-   * `COMMIT` / `ROLLBACK` / `ABORT` every engine has: the ones it COMMITS IMPLICITLY (MySQL
-   * and Oracle DDL), a dialect's own synonym for COMMIT (PostgreSQL's `END`), or code that
-   * may commit and that the provider cannot check afterwards (an Oracle PL/SQL block). Each
+   * `COMMIT` / `ROLLBACK` / `ABORT` every engine has: the ones it COMMITS IMPLICITLY (DDL on
+   * some engines), a dialect's own synonym for COMMIT (`END`), or code that may commit and that
+   * the provider cannot check afterwards (a procedural block). Each
    * entry is a sequence of leading words, upper-cased and space-separated (`"CREATE"`,
    * `"PREPARE TRANSACTION"`), matched against the statement's operative keyword and the words
    * right after it. A ROLLBACK after such a statement answers success and can undo nothing,
    * neither the statement nor anything the transaction ran before it.
    *
-   * It exists because SANDBOX promises a rollback. Measured 2026-10-04 on MySQL 26.7.0:
+   * It exists because SANDBOX promises a rollback. Measured 2026-10-04 on one shipped engine:
    * `START TRANSACTION`, `INSERT`, `CREATE TABLE`, `ROLLBACK` left both the table and the
-   * row, and the OK packet of the CREATE already carried `SERVER_STATUS_IN_TRANS` cleared
-   * (16387 after the START, 3 after the INSERT, 16386 after the CREATE). The UI said
-   * "Changes auto-rolled back. No data was modified." So SANDBOX refuses a statement
+   * row, and the server's answer to the CREATE already said the transaction had ended. The UI
+   * said "Changes auto-rolled back. No data was modified." So SANDBOX refuses a statement
    * these entries name before anything is sent, rather than running it and reporting
    * afterwards that the data changed.
    *
@@ -1374,32 +1300,32 @@ export interface ProviderCapabilities {
    * state after a statement also do (`queryInTransaction` ends the held session when the
    * server says the transaction is gone, and the transaction route reports
    * `inTransaction: false`), which covers a statement this list does not name. Absent
-   * means nothing beyond the universal three, or no transactions at all.
+   * means nothing beyond the universal three, or no transactions at all. A provider package
+   * states it as its manifest's `editor.implicitCommit.statements` (`recordCapabilities`).
    */
   implicitCommitStatements?: readonly string[];
   /**
    * Word sequences that an `implicitCommitStatements` entry would match and that do NOT end
-   * the transaction, in the same form: Oracle's `ALTER SESSION` and `ALTER SYSTEM` are
-   * session and system control rather than DDL, and MySQL's `CREATE TEMPORARY TABLE` does
-   * not commit. Only read together with that list.
+   * the transaction, in the same form: an engine's `ALTER SESSION` may be session control
+   * rather than DDL, and its `CREATE TEMPORARY TABLE` may not commit. Only read together with
+   * that list.
    */
   implicitCommitExceptions?: readonly string[];
   /**
    * Whether this engine has foreign keys to declare at all — not whether any
    * particular schema declares one, and not whether the current role can see them.
    *
-   * It exists because an empty foreign-key list means two different things
-   * and the reader cannot tell them apart. On PostgreSQL an empty list means this
-   * schema declares none, or that the role this connection reads with cannot see the
-   * ones it declares — an empty read cannot tell those two apart, which is why the
-   * agent's relations block reports neither of them as fact; on an engine that declares
-   * this `false`, such as MongoDB or Kafka, it means the engine has no such constraint in
-   * its model, so no reading of any kind could ever return one. A consumer that hedges
-   * between "the schema is like that" and "the application enforces them" is wrong in BOTH
-   * branches on every such engine, and #414 hit that when grounding reached the six that
-   * declared it first: MongoDB, Redis, LibreDB, Druid, ClickHouse and Couchbase. Reading
-   * `connection.type` at the consumer was the alternative and is forbidden by `CLAUDE.md`:
-   * engine behaviour is declared by the provider that has it.
+   * It exists because an empty foreign-key list means two different things and the reader
+   * cannot tell them apart. On a relational engine an empty list means this schema declares
+   * none, or that the role this connection reads with cannot see the ones it declares - an
+   * empty read cannot tell those two apart, which is why the agent's relations block
+   * reports neither of them as fact; on an engine that declares this `false`, such as a
+   * document or streaming engine, it means the engine has no such constraint in its model,
+   * so no reading of any kind could ever return one. A consumer that hedges between "the
+   * schema is like that" and "the application enforces them" is wrong in BOTH branches on
+   * every such engine, and #414 hit that when grounding reached the six that declared it
+   * first. Reading `connection.type` at the consumer was the alternative and is forbidden
+   * by `CLAUDE.md`: engine behaviour is declared by the provider that has it.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`
    * (`src/exports/types.ts`): a required field added after the fact stops every
@@ -1412,16 +1338,15 @@ export interface ProviderCapabilities {
    * Whether this provider's relation-shaped rows are objects the engine holds, or
    * groupings this server derived from a bounded scan of what it found.
    *
-   * True on the engines whose rows are key-prefix groups, among them Redis, LibreDB
-   * and etcd. None of them has a schema to read, and on Redis and LibreDB
-   * the walk scans a bounded slice of the keyspace — 1000 keys on Redis, 10000 on
-   * LibreDB — and collapses the real key names it found into one row per common
-   * prefix. So a row named `user:*` is not a key, was never named by anybody, and no
-   * command can be given it; and the set of rows is what that one scan happened to
-   * reach rather than everything the database holds.
+   * True on the engines whose rows are key-prefix groups, the key-value engines. None of
+   * them has a schema to read, and on most of them the walk scans a bounded slice of the
+   * keyspace, a thousand or ten thousand keys, and collapses the real key names it found
+   * into one row per common prefix. So a row named `user:*` is not a key, was never named
+   * by anybody, and no command can be given it; and the set of rows is what that one scan
+   * happened to reach rather than everything the database holds.
    *
    * It exists because a consumer cannot tell the two apart from the inventory itself,
-   * and #414 measured what that costs: plan mode, grounded on a seeded Redis with 17
+   * and #414 measured what that costs: plan mode, grounded on a seeded key-value server with 17
    * real prefixes, drafted `KEYS user:*` and `ZCARD user:*` against rows it had been
    * handed under the word "table". Both name a key that does not exist. The model was
    * not wrong to treat them as addressable — nothing it was shown said they were not,
@@ -1439,9 +1364,9 @@ export interface ProviderCapabilities {
   tablesAreDerivedGroupings?: boolean;
   /**
    * True when a bare table name resolves nowhere unless the connection names a default container, so a completion
-   * must insert the container too even when no default is known. BigQuery: a table is addressed `dataset.table`, and
-   * with no default dataset a bare name is an error. Absent means a bare name may resolve, which keeps the editor's
-   * rule: qualify only outside a KNOWN default container.
+   * must insert the container too even when no default is known: an engine whose table is addressed
+   * `container.table`, where with no default container a bare name is an error. Absent means a bare name may resolve,
+   * which keeps the editor's rule: qualify only outside a KNOWN default container.
    */
   tablesNeedContainer?: boolean;
   /**
@@ -1449,19 +1374,15 @@ export interface ProviderCapabilities {
    * opening the file takes an exclusive lock: a second open of a file this process
    * already holds does not return a second handle, it throws.
    *
-   * `libredb` is one of the engines that declare it. `lib.open({ path })` takes an
-   * exclusive `<path>.lock` sidecar and a second open of the same path throws
-   * `LibreDbError` with `code: "LOCKED"` - measured 2026-08-25 against
-   * `@libredb/libredb` 0.2.2, in one process. SQLite is the engine a reader would
-   * expect beside it and does NOT belong: measured the same day on `bun:sqlite`, a
-   * second `new Database(path, { readwrite: true })` on a WAL file this process
-   * already holds both opens and writes, because SQLite takes its file locks per
-   * transaction rather than at open.
+   * An engine whose grant states it keeps one writer per file in its own handle registry, and its package states what
+   * was measured (2026-08-25). An embedded engine that takes its file locks per transaction rather than
+   * at open does NOT belong: measured the same day, a second read-write open of a file this process
+   * already holds both opens and writes.
    *
    * It exists because three code paths open a SECOND handle on a file the connection's
    * own cached provider is already holding, and on this engine the lock defeated every
    * one of them every time (#498): `POST /api/db/test-connection`
-   * reported the lock as a failed connection test - which made the built-in LibreDB
+   * reported the lock as a failed connection test - which made the built-in embedded
    * sample impossible to EDIT, because the dialog tests before it saves;
    * `acquireExecutionProfileProvider` lost every agent grounding read on the
    * connection to it, silently, since a `ConnectionError` becomes an unavailable
@@ -1475,8 +1396,8 @@ export interface ProviderCapabilities {
    * single-writer borrow read the engine record's `grants.singleWriterFile`, Studio's grant of the
    * claim against the engine's row of the grant register, which
    * `tests/unit/db/compatibility.test.ts` holds equal to
-   * this declaration for every shipped type-id (docs/providers/CONTRACT.md, clauses M-54 and
-   * M-57). Absent reads as "this engine serves as many handles as we open", the ordinary case,
+   * this declaration for every shipped type-id.
+   * Absent reads as "this engine serves as many handles as we open", the ordinary case,
    * and the one every client-server engine is in.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`
@@ -1500,15 +1421,14 @@ export interface ProviderCapabilities {
    * `grants.readOnlyEnforced`, by the seed schema, which reads the engine record's `grants.writeReach`, and by the
    * connection form, which reads the engine's catalog entry's `grants.writeReach`, each before a provider exists; all
    * are derived in `src/lib/db/claim-grants.ts` from Studio's grant of the engine's write reach.
-   * `tests/unit/db/read-only-enforced-capability.test.ts` holds each legacy engine's `readOnlyEnforced` grant equal to
-   * this declaration's summary as well.
+   * A package's grant is its register row's summary of the same reach.
    *
    * Absent means open on every path; every provider whose reach is not open declares all four paths. Optional for the
    * same published-interface reason as `supportsInlineRowEdit` (`src/exports/types.ts`): a required field added after
    * the fact stops every external implementer compiling.
    *
    * The engine declaration states it at `safeguards.writePaths`, every path open where it is absent, read back to this
-   * declaration by the census (docs/providers/CONTRACT.md, clauses M-60 and M-61).
+   * declaration by the census.
    */
   readonly writeReach?: Readonly<Record<WritePath, WritePathReach>>;
   /**
@@ -1516,11 +1436,10 @@ export interface ProviderCapabilities {
    * user-and-password form. Studio never reads this declaration where it decides: every agent acquisition
    * (`acquireExecutionProfileProvider` in `src/lib/db/factory.ts`) reads the engine record's
    * `grants.agentCredentialForm`, Studio's grant of the claim against the engine's row of the grant register, and
-   * refuses a credential in a shape the form does not take before the provider connects (docs/providers/CONTRACT.md,
-   * clauses M-54 and M-57).
+   * refuses a credential in a shape the form does not take before the provider connects.
    * `tests/unit/db/agent-credential-capability.test.ts` holds that record equal to this declaration for every shipped
    * type-id. An engine declaration requests it at `policy.agentCredentialForm`, each shipped engine's request the
-   * record's row, `pair` for the user-and-password form (clause M-58).
+   * record's row, `pair` for the user-and-password form.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`.
    */
@@ -1528,9 +1447,9 @@ export interface ProviderCapabilities {
   /**
    * The object kinds whose names this provider masks in `queryReadOnly` output, the agent's read path, by kind id.
    * Absent: it masks none. A kind declared `machineNames: "withheld"` keeps that promise on a provider with
-   * `queryReadOnly` only when it is listed here, and the census in `tests/isolated/object-source-declarations.test.ts`
-   * refuses one that is not; the masking itself is the provider's own, proved by its redaction test. Kubernetes
-   * declares `["secrets"]`.
+   * `queryReadOnly` only when it is listed here, which the legacy fleet's source census held until LibreDB, the last
+   * legacy engine, moved into its provider package (#3182); the masking itself is the provider's own, proved by its
+   * redaction test. A cluster engine may declare its secret kind here.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`.
    */
@@ -1543,47 +1462,34 @@ export interface ProviderCapabilities {
    * The projection helpers are provider-neutral, in `packages/provider-sdk/src/calls/metadata-only.ts`, which derives
    * this declaration from the provider's projections, so the two cannot differ. Separate from `machineRedaction`, which
    * masks names and neither names nor withholds a value. The engine declaration states it at `safeguards.metadataOnly`,
-   * read back to this declaration by the census (docs/providers/CONTRACT.md, clause M-60).
+   * read back to this declaration by the census.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`.
    */
   readonly metadataOnly?: MetadataOnlyDeclaration;
   /**
-   * The curated cluster readings this provider answers for the agent, each one audited call and one statement charge
-   * instead of composed statements: `"usage"` is `readClusterUsage` (`cluster.usage.read`), `"workloads"` is
-   * `readWorkloadProfile` (`cluster.workloads.read`). Absent: it answers none.
-   * `AGENT_REQUIREMENT_ENGINES` in `src/lib/agent/agent-manifest.ts` mirrors it per engine type, and
-   * `agent-manifest.test.ts` holds the mirror to this declaration.
-   *
-   * Optional for the same published-interface reason as `supportsInlineRowEdit`.
-   */
-  readonly agentReadings?: readonly ("usage" | "workloads")[];
-  /**
    * True when this engine's provider reads `ProviderExecutionContext.allowExternalFileAccess` and
    * opens its editor handle under that file-access posture: `false` closes every statement-level file
    * and network route outside the handle's private temp directory and its database's own file names
-   * while the database stays writable, `true` keeps the full reach (DuckDB, the
-   * non-admin DuckDB file-access change). SQLite also reads this posture and refuses to open a
-   * denied handle, since its drivers cannot confine statement-level file access.
+   * while the database stays writable, `true` keeps the full reach (the non-admin file-access change, #328; the
+   * embedded engines that read it do so in their provider packages since their moves).
    *
    * It is what tells `src/lib/db` that an editor handle of this engine must be split by posture: the
    * writable cache key carries the deny posture as a segment, and the single-writer borrow lends a
    * handle only to a caller of its own posture. Both read the engine record's `grants.readsFileAccessPosture`,
    * Studio's grant of `policy.readsFileAccessPosture` (the cache key through `servedEngineRecord`),
    * rather than this field, because each decides before a provider exists (the cache key is computed
-   * to find or open one), and `tests/unit/db/reads-file-access-posture-capability.test.ts` holds each
-   * shipped engine's legacy register row equal to this declaration, so the two cannot drift and no
+   * to find or open one), and no
    * `connection.type` branch is needed in `src/lib/db` (forbidden by `CLAUDE.md`).
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`: a required field added
    * after the fact stops every external implementer compiling. Only the literal `true` is declared, so
-   * an absent flag reads as "this engine has no file-access posture", the answer for every engine but
-   * DuckDB and SQLite.
+   * an absent flag reads as "this engine has no file-access posture".
    */
   readonly readsFileAccessPosture?: true;
   /**
    * True when a request to this connection can resume compute the engine bills for: a suspended
-   * Databend Cloud warehouse wakes on any statement and is charged until it suspends again.
+   * cloud warehouse may wake on any statement and be charged until it suspends again.
    *
    * Studio then sends the connection no background request of its own, since each one would keep
    * the compute awake: no connection pulse (the header shows "not checked") and no admin fleet
@@ -1591,8 +1497,9 @@ export interface ProviderCapabilities {
    * sentence saying each refresh keeps the billed compute running; auto-refresh stays off until the
    * user starts it, as it does for every provider, and then polls on its timer. A request the user
    * makes still runs and still resumes the compute.
-   * Read from an unconnected provider, so the declaration answers before any connect. No manifest member states it,
-   * since the answer is the provider's for each connection (docs/providers/CONTRACT.md, clause M-63).
+   * Read from an unconnected provider, so the declaration answers before any connect. A provider package states it as
+   * data instead, its manifest's `connection.billedCompute`, which `recordResumesBilledCompute`
+   * (src/lib/db/client-capabilities.ts) reads for each connection, since the answer is the connection's.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`: a required field added
    * after the fact stops every external implementer compiling. Only the literal `true` is declared,
@@ -1617,33 +1524,32 @@ export interface ProviderCapabilities {
   /**
    * How this engine quotes an identifier in what the query generators write, where it is not the default.
    *
-   * The generators answer in this order: a query language that spells names its own way, this declaration, the
-   * engine's own quoting from the SQL generator forms its catalog entry states, and the default, under which an
-   * unquoted name folds to lower case.
-   * Elasticsearch and OpenSearch share one provider and disagree about the quote character, which is why the search
-   * provider declares it per product: on OpenSearch 3.8.0 a double-quoted identifier is a STRING LITERAL, so
-   * `SELECT customer FROM probe_orders WHERE "customer" = 'acme'` answers HTTP 200 with `total: 0`, a generated query
-   * silently returning no rows instead of failing; backticks return the row.
+   * The generators answer in this order: a query language that spells names its own way, this declaration and the
+   * default, under which an unquoted name folds to lower case.
+   * Two engines of one provider package may disagree about the quote character, which is why a manifest states it per
+   * engine (`sqlStatements.identifierQuoting`): on one shipped engine a double-quoted identifier is a STRING LITERAL,
+   * so a generated query filtering on `"customer"` answered HTTP 200 with no rows instead of failing; backticks
+   * return the row.
    *
    * Absent means the engine's row under its type id, or the default where it has none; the declared `defaultPort` is
    * not read.
    *
    * `"double"` and `"backtick"` quote only a name that would not round-trip bare;
-   * `"double-always"` quotes every name. InfluxDB 3 declares it: its read policy
-   * refuses a bare `$`, which the `"double"` rule lets through, so a generated Count
-   * of a table named `a$b` was refused by Studio itself.
+   * `"double-always"` quotes every name, for an engine whose read policy refuses a bare
+   * `$`, which the `"double"` rule lets through, so a generated Count of a table named
+   * `a$b` was refused by Studio itself.
    *
-   * `"backtick-always"` puts a backtick around every name, doubling one inside. Databend
-   * declares it: it folds an unquoted name to lower case, so a bare `MyTable` would name
-   * `mytable`, and a backtick quotes an identifier in every one of its `sql_dialect`s.
+   * `"backtick-always"` puts a backtick around every name, doubling one inside, for an
+   * engine that folds an unquoted name to lower case, so a bare `MyTable` would name
+   * `mytable`, and whose backtick quotes an identifier in every one of its dialects.
    */
   identifierQuoting?: "double" | "backtick" | "double-always" | "backtick-always";
   /**
    * The longest identifier, in UTF-8 bytes, this engine keeps whole, declared only by an engine
    * that SHORTENS a longer one instead of refusing it (#1435).
    *
-   * PostgreSQL truncates an identifier to NAMEDATALEN-1 bytes, 63 by default, and says so only
-   * in a NOTICE, so a Create Table name one byte longer lands under a name nobody typed. The
+   * An engine may truncate an identifier to a byte limit and say so only in a notice, so a
+   * Create Table name one byte longer lands under a name nobody typed. The
    * form reads this and refuses such a name under its field. An engine that refuses an
    * over-long name with an error of its own declares nothing: that error already reaches the
    * user through the normal execute path.
@@ -1660,27 +1566,25 @@ export interface ProviderCapabilities {
    * is what `src/lib/query-generators.ts` has always emitted. `"none"` says the
    * terminator is not in the grammar at all.
    *
-   * Measured 2026-08-19 on Elasticsearch 9.1.4: the generator's own
+   * Measured 2026-08-19 on one shipped search engine: the generator's own
    * `SELECT * FROM orders LIMIT 50;` - the query behind "Select Top 50 Documents",
-   * the first thing a user clicks on an index - answered `parsing_exception`,
-   * "line 1:30: extraneous input ';' expecting <EOF>". The same shape without the
-   * `;` returns the rows. OpenSearch 3.8.0 accepts both spellings, so the two
-   * products need no separate answer: omitting it runs everywhere, and declaring it
-   * here keeps `query-generators.ts` from having to know which engine it is
-   * generating for.
+   * the first thing a user clicks on an index - answered a parsing error,
+   * "extraneous input ';' expecting <EOF>". The same shape without the `;` returns
+   * the rows, and declaring it here keeps `query-generators.ts` from having to know
+   * which engine it is generating for.
    *
-   * Oracle is the second product that declares it, and for a different reason worth
-   * keeping apart: `;` is a SQL*Plus convention rather than Oracle SQL, and node-oracledb
-   * sends one statement with no terminator in it. Measured on Oracle AI Database 26ai Free
-   * on 2026-09-12 by clicking a table in the object browser -
-   * `SELECT * FROM app_customers FETCH FIRST 50 ROWS ONLY;` answers ORA-00933 "SQL command
-   * not properly ended" and the same statement without the `;` returns the rows (#789).
+   * An engine may declare it for a different reason worth keeping apart: `;` may be
+   * a convention of its command-line client rather than of its SQL, and its driver
+   * sends one statement with no terminator in it. Measured on 2026-09-12 by clicking
+   * a table in the object browser, the generated statement ending in `;` answered
+   * "SQL command not properly ended" and the same statement without the `;` returned
+   * the rows (#789).
    *
    * It bounds the generators, and it also tells the editor to read a one-statement
-   * SELECTION through the statement splitter, which drops its trailing `;` (#1414; a T-SQL
-   * `MERGE` keeps it, `script.terminatedStatements`): a
+   * SELECTION through the statement splitter, which drops its trailing `;` (#1414; a
+   * statement the engine requires to end in `;` keeps it, `script.terminatedStatements`): a
    * selection is otherwise sent exactly as selected, and a selected line ending in `;`
-   * answered that same `extraneous input ';'` on Elasticsearch 9.5.3. With the caret
+   * answered that same `extraneous input ';'`. With the caret
    * in a statement the editor reads it through the splitter on every engine, so that
    * path does not consult this field. The raw API passes text through untouched.
    */
@@ -1690,9 +1594,10 @@ export interface ProviderCapabilities {
    *
    * Absent means it does, which is every SQL engine the generators served before #1410: "Generate
    * Query" writes `WHERE 1=1` as a place to type a filter. `false` says the grammar has no such
-   * predicate, so the generator writes no WHERE clause at all. Measured on Cassandra 5.0.9 and
-   * ScyllaDB 2026.3.2: `SELECT ... FROM shop.customers WHERE 1=1 LIMIT 100;` answers "line 24:6 no
-   * viable alternative at input '1'", because a CQL predicate names a column.
+   * predicate, so the generator writes no WHERE clause at all, for an engine whose every predicate
+   * names a column and which answers `WHERE 1=1` with a syntax error. A package states it as
+   * its SQL statement facts' `constantPredicate` (`sqlStatementMembers` in
+   * src/lib/db/client-capabilities.ts), read by `generateSelectQuery`, never by a type-id.
    */
   supportsConstantPredicate?: boolean;
   /**
@@ -1700,16 +1605,25 @@ export interface ProviderCapabilities {
    *
    * Absent means it may: the import builder writes up to 100 rows per INSERT and the Test Data
    * Generator one INSERT for all its rows. `false` says an INSERT takes exactly one row, so both write
-   * one statement per row. Measured on Cassandra
-   * 5.0.9: `INSERT INTO shop.e2e_t (id, v, n) VALUES (10, 'on', 100), (11, 'x', 110);` answers
-   * "line 3:17 mismatched input ',' expecting EOF" and inserts nothing.
+   * one statement per row, for an engine that answers a two-row VALUES list with a syntax error
+   * and inserts nothing. A package states it as its
+   * SQL statement facts' `multiRowInsert` (`sqlStatementMembers` in src/lib/db/client-capabilities.ts),
+   * read by the import builder and the Test Data Generator, never by a type-id.
    */
   supportsMultiRowInsert?: boolean;
+  /**
+   * The count Generate Count Query writes, for an SQL engine whose count is not `COUNT(*)`.
+   *
+   * Absent means `COUNT(*)`. An engine whose `COUNT(*)` answers a 32-bit int, which overflows past 2,147,483,647 rows,
+   * states its 64-bit count, such as `COUNT_BIG(*)`. A package states it as its SQL statement facts' `countExpression`
+   * (`sqlStatementMembers` in src/lib/db/client-capabilities.ts), read by `generateCountQuery`, never by a type-id.
+   */
+  countExpression?: string;
   /**
    * How a preview reads each column, for an engine whose driver misreads some column types
    * when they are selected as they are (#786).
    *
-   * Absent means a preview is `SELECT *`, which is every engine but Db2. Present, the object
+   * Absent means a preview is `SELECT *`, which is every engine today. Present, the object
    * browser's preview names every column and reads each through the first rule whose `type`
    * matches its declared type, so a column the driver would misread arrives as text it reads
    * correctly, and a column it cannot read at all is left out and named in a comment above the
@@ -1718,7 +1632,7 @@ export interface ProviderCapabilities {
    */
   previewProjection?: PreviewProjection;
   /**
-   * A preview that reads a recent window, newest first (InfluxDB spec 6.6, I20), for an engine
+   * A preview that reads a recent window, newest first (a time-series engine's spec 6.6, I20), for an engine
    * where an unwindowed `SELECT *` reads the oldest rows first or past a file limit.
    *
    * Absent means a preview is the engine's usual `SELECT *`. Present, the SQL arms of the
@@ -1730,11 +1644,21 @@ export interface ProviderCapabilities {
    */
   previewTimeWindow?: PreviewTimeWindow;
   /**
+   * Where Generate Query's starter SELECT bounds its rows, for an SQL engine whose grammar takes no `LIMIT` clause.
+   *
+   * Absent means after the WHERE, as `LIMIT 100`, which every SQL engine the shared form served wrote. `"top"` writes
+   * the bound at the head, `SELECT TOP 100`, and no `LIMIT`. `"fetch-first"` writes the bound after the WHERE in the
+   * standard's words, `FETCH FIRST 100 ROWS ONLY`, and no `LIMIT`. Composed from a package's SQL statement facts
+   * (`sqlStatements.selectRowBound`, `sqlStatementMembers` in src/lib/db/client-capabilities.ts) and read by
+   * `generateSelectQuery`, never by a type-id.
+   */
+  selectRowBound?: "top" | "fetch-first";
+  /**
    * The container levels this engine nests its objects in, outermost first (#789).
    *
    * Absent or empty means the engine has none, and that is a claim about the engine
-   * rather than a gap in the declaration: SQLite, libSQL, Elasticsearch, OpenSearch,
-   * Prometheus, Kafka and LibreDB address every object by a bare name, so the tree draws
+   * rather than a gap in the declaration: an embedded file, a search index, a metrics store
+   * or a streaming engine may address every object by a bare name, so the tree draws
    * objects directly under the connection. One level is a database, a keyspace or a
    * bucket; two is a catalog plus a schema. The per-engine inventory each provider
    * declares from is on the epic, issue #789.
@@ -1757,8 +1681,8 @@ export interface ProviderCapabilities {
    * That reading applies only when a segment follows the schema level, so the last segment is always the object's own
    * name, and a container path passed alone keeps its schema segment as one name. Editor completion writes and matches
    * a qualified name by the same reading (`containerSpellingOf`).
-   * Apache Spark declares it: a namespace of a catalog such as Iceberg's can hold several parts, and the tree shows it
-   * as Spark spells it.
+   * An engine declares it when a namespace of a catalog can hold several parts, so the tree shows it as the engine
+   * spells it.
    */
   containerNameSpelling?: "engine";
   /**
@@ -1767,8 +1691,8 @@ export interface ProviderCapabilities {
    * `exact` accepts only the declared depth: every declared level is named, or the path is
    * refused. `prefixes` accepts every depth from one level up to the declared one, because on
    * those engines a container named by its outer levels alone is a real address: a catalog with no
-   * schema on Trino, a database with no schema on SQL Server and DuckDB, a bucket with no scope on
-   * Couchbase. Both refuse a path longer than the declaration.
+   * schema, a database with no schema, a bucket with no scope. Both refuse a path longer than the
+   * declaration.
    *
    * Absent reads as `exact`, the conservative answer. Read as `prefixes`, a provider that forgot
    * the field would let a partial path reach a read that binds its segments by position, and
@@ -1780,8 +1704,6 @@ export interface ProviderCapabilities {
    * in `src/lib/api/object-route.ts` apply one rule to one declaration. It governs an address, the
    * `container` a count or a listing names; the `parent` a container listing starts from is a tree
    * cursor and keeps the depth ceiling on every engine.
-   * The legacy bridge's projection (`declaredObjectModel` in `src/lib/provider-host/legacy-object-model.ts`) copies it
-   * into the declaration's form, absent written as `exact`, and decides nothing on it.
    *
    * Optional for the same published-interface reason as `containerLevels` (`src/exports/types.ts`):
    * a required field added after the fact stops every external implementer compiling.
@@ -1791,10 +1713,8 @@ export interface ProviderCapabilities {
    * The connection reaches a whole server and names no catalog (#1530): each request runs in the
    * catalog the caller picks through `forCatalog()`. Absent means requests run where it points.
    *
-   * Studio honours it only where the engine record's `serverLevelAtCatalogChoice` grant holds and the
-   * connection names no database and no connection string (`catalogChoice` in
-   * `src/lib/db/catalog-scope.ts`, docs/providers/CONTRACT.md clause M-57), and elsewhere refuses a
-   * caller's catalog by name; `assertNotWholeServer` reads it as declared.
+   * A provider package's engine states it per connection, read off its record and never off a session
+   * (`servesCatalogSessions` in src/lib/db/catalog-scope.ts), as `POST /api/db/provider-meta` answers it.
    */
   catalogSessions?: true;
   /**
@@ -1804,9 +1724,8 @@ export interface ProviderCapabilities {
    * Absent means no object kind is declared, so the tree stays empty for this engine
    * rather than falling back to a table-shaped default. The permissive default is wrong
    * here for the reason the flat model was replaced: it would claim a concept on an
-   * engine nobody asked: Druid has no view, no materialized view, no routine and no
-   * trigger, Cassandra has no view, and MySQL has never had a materialized view. The
-   * per-engine inventory behind those absences is on issue #789.
+   * engine nobody asked: an engine may have no view, no materialized view, no routine and
+   * no trigger. The per-engine inventory behind those absences is on issue #789.
    *
    * A kind that is absent from this list is a different fact from a kind that is
    * declared and holds nothing, which is what `KindCount` carries. Read this through
@@ -1859,10 +1778,13 @@ export interface ProviderCapabilities {
    * no container is read beyond `alsoWalk`, as before. It is for an engine whose session has a catalog and no schema
    * when only the catalog is configured.
    *
+   * `{ mode: "none" }`: no container: every open whose policy is read-only answers no container and no object, so the
+   * agent's grounding reads nothing and the run is ungrounded; it states no `alsoWalk` and no `whenNoDefault`.
+   *
    * Optional for the same published-interface reason as `containerLevels`.
    */
   agentWalkScope?: {
-    readonly mode: "session-default";
+    readonly mode: "session-default" | "none";
     readonly alsoWalk?: readonly (readonly string[])[];
     readonly whenNoDefault?: {
       readonly walk: "parent-default-children";
@@ -1875,16 +1797,16 @@ export interface ProviderCapabilities {
    * Absent: every container the connection reaches, as before (a server-level connection is still read one database
    * at a time). `"agent-walk"`: the containers `agentWalkScope` names, listed one level at a time from the top, and a
    * connection that names none is refused in a sentence rather than read whole. Ignored without `agentWalkScope`.
-   * `"session-container"` (#1791): a one-level engine whose connection names its container, MySQL's Database. A diff
+   * `"session-container"` (#1791): a one-level engine whose connection names its container, such as a Database. A diff
    * reads the container the server says the session is in, and the Diff tab offers a picker over the others with
    * "Whole connection" kept as an explicit choice. A connection the server places in no container reads whole, as
    * before. Needs no `agentWalkScope`.
    *
    * It is for an engine whose connection fields name the session's containers, so the walk's default is the
-   * connection's own choice: Snowflake's Database and Schema, without which a diff read every database the role sees.
-   * An engine whose walk default is only a container the server happens to hold leaves it absent: RabbitMQ marks `/`
-   * when the broker has it, and its form names no virtual host, so a narrowed diff would miss every other virtual
-   * host and advise setting a field that does not exist.
+   * connection's own choice: a Database and a Schema, without which a diff read every database the role sees.
+   * An engine whose walk default is only a container the server happens to hold leaves it absent: a broker that marks
+   * its default container when it has one, while its form names none, would have a narrowed diff miss every other
+   * container and advise setting a field that does not exist.
    *
    * Optional for the same published-interface reason as `containerLevels`.
    */
@@ -1893,8 +1815,9 @@ export interface ProviderCapabilities {
    * The row actions this engine offers on objects of named kinds, in menu order. See `KindRowAction`.
    *
    * Absent: no row offers one, which is every engine declared before this field existed. Read through
-   * `rowActionsForKind()` in `src/lib/db/object-kinds.ts`. Present implies the engine's query dialect
-   * writes each one through `DialectGenerators.rowAction`.
+   * `rowActionsForKind()` in `src/lib/db/object-kinds.ts`. Present implies the engine's dialect row names
+   * the row action function its provider package writes each one with on Studio's server, which admission
+   * holds (`row-actions-unwritten`).
    */
   rowActions?: readonly KindRowAction[];
   /**
@@ -1923,29 +1846,28 @@ export interface ProviderLabels {
   /**
    * Which operation `vacuumAction` and the `vacuumGlobal*` triad actually NAME.
    *
-   * Several providers point that wording at something that is not `vacuum`. ClickHouse's
-   * *"Optimize Table"* and SQL Server's, Oracle's and MySQL's *"Rebuild Indexes"* /
-   * *"Optimize Table"*, for example, each stand for the `optimize` the provider declares.
-   * MySQL rendered the base default *"Vacuum Table"* for an engine whose operations
-   * are `analyze`/`optimize`/`check`/`kill`. The global vacuum card was gated on the
-   * literal `vacuum`, so every one of those provider's own words was written and never
-   * shown, and the per-row item named an operation the page behind it could not run.
+   * Several providers point that wording at something that is not `vacuum`: an
+   * *"Optimize Table"* or a *"Rebuild Indexes"*, for example, each stand for the `optimize` the
+   * provider declares. One shipped engine rendered the base default *"Vacuum Table"*
+   * although its operations are `analyze`/`optimize`/`check`/`kill`. The global vacuum card
+   * was gated on the literal `vacuum`, so every one of those provider's own words was
+   * written and never shown, and the per-row item named an operation the page behind it
+   * could not run.
    *
    * Absent means `vacuum`, so no provider that really vacuums declares anything - and
    * a provider whose vacuum wording names NOTHING it can run leaves this absent too:
-   * Couchbase's *"Compact"* says in its own description that the server compacts
+   * a document engine's *"Compact"* says in its own description that the server compacts
    * automatically and there is no manual equivalent, so `vacuum` stays undeclared and
    * the card stays withheld, which is the honest outcome rather than pointing the
    * words at the unrelated `reindex` it does declare.
-   * `analyzeAction` needs no twin of this, but not because every engine's analyze
-   * wording stands for `analyze`: read across the providers, several point it at nothing
-   * runnable, among them Trino's *"Table Statistics"*, the search family's
-   * *"Index Statistics"* and the embedded LibreDB's *"Key Info"*. What makes the twin
-   * unnecessary is the other half of each of those: none of them declares an `analyze` operation
-   * (`maintenanceOperations` is `['kill']` on Trino and `[]` on the search family and on
-   * LibreDB), so the control is withheld there by the declaration alone. Not one
-   * provider points its analyze wording at a DIFFERENT operation it does declare, which is
-   * the only case a twin field would resolve.
+   * `analyzeAction` needs no twin of this, but not because every engine's analyze wording
+   * stands for `analyze`: read across the providers, several point it at nothing runnable,
+   * among them a *"Table Statistics"*, an *"Index Statistics"* and a *"Key Info"*. What
+   * makes the twin unnecessary is the other half of each of those: none of them declares an
+   * `analyze` operation (their `maintenanceOperations` are `['kill']` or `[]`), so the
+   * control is withheld there by the declaration alone. Not one provider points its analyze
+   * wording at a DIFFERENT operation it does declare, which is the only case a twin field
+   * would resolve.
    */
   vacuumActionOperation?: MaintenanceType;
   searchPlaceholder: string;
@@ -1959,11 +1881,11 @@ export interface ProviderLabels {
    * The Operations tab's global Reindex card, in this engine's own terms.
    *
    * The analyze and vacuum cards have carried per-provider wording since #427; the
-   * reindex card stayed hardcoded to PostgreSQL's "Run Reindex" / "Rebuild Indexes" /
+   * reindex card stayed hardcoded to "Run Reindex" / "Rebuild Indexes" /
    * "Reconstructs all indexes in the database." Several providers declare the `reindex`
-   * maintenance operation, and on one of them, Couchbase, that
-   * copy is wrong the way the analyze copy was wrong for Redis: its reindex builds
-   * deferred GSI indexes, which is not a table reindex.
+   * maintenance operation, and on one of them, a document engine, that copy is wrong the
+   * way the analyze copy was wrong for a key-value engine: its reindex builds deferred
+   * indexes, which is not a table reindex.
    *
    * Optional, unlike the `analyzeGlobal*` and `vacuumGlobal*` triads above, because
    * `ProviderLabels` is published (`src/exports/types.ts`) and a required field added
@@ -1980,14 +1902,17 @@ export interface ProviderLabels {
    * What a statement for this engine is WRITTEN IN, named for a model rather than
    * for a person, and declared only where the engine's own name misleads one.
    *
-   * Read by the agent's plan contract (`src/lib/agent/investigation.ts`). An engine
+   * Said by agent mode's rules and by the agent's plan contract (`PlanningEngine.statementLanguage` in
+   * `src/lib/agent/investigation.ts`); a provider package states it as its declared language's
+   * `agent.text.writtenIn` instead, or, for an SQL engine, as its `sqlStatements.writtenIn`, each
+   * said only under its register row's grant. An engine
    * whose statements a model would write correctly unprompted leaves it absent: a
-   * connection stamped `postgres` needs nobody to add that its statements are PostgreSQL
-   * SQL, and a sentence saying so would spend
+   * connection whose dialect line already names its SQL needs nobody to add it, and a
+   * sentence saying so would spend
    * prompt on a fact the dialect line already carries.
    *
    * It exists because `queryLanguage: "sql"` is not always believable from outside.
-   * Measured 2026-08-19: a plan run on an OpenSearch connection, asked for one
+   * Measured 2026-08-19: a plan run on a search engine's connection, asked for one
    * runnable statement, produced a native aggregation body - correct for the
    * product, unrunnable through a SQL endpoint - and the names of the two search engines
    * carry a stronger prior than their capability.
@@ -2000,11 +1925,11 @@ export interface ProviderLabels {
    * terms.
    *
    * Read by the monitoring `QueriesTab`, which renders it under "No query statistics
-   * available."; absent, the tab says only that line. PostgreSQL declares its
-   * `pg_stat_statements` advice here, so the extension is named only on the engine that
-   * has it.
+   * available."; absent, the tab says only that line. An engine whose statistics come
+   * from an extension declares its advice here, so the extension is named only on the
+   * engine that has it.
    *
-   * An engine whose `ENGINE_FACETS` row does not offer `slowQueries` declares none,
+   * An engine whose declared monitoring panels do not offer `slowQueries` declares none,
    * because nothing draws the panel there; the monitoring panels census holds that.
    */
   slowQueriesEmptyState?: string;
@@ -2018,7 +1943,7 @@ export interface ProviderLabels {
    * renders its own reason instead (`activeSessions` absent from the payload, the reason under
    * `errors`), because a refusal is not an empty answer.
    *
-   * An engine whose `ENGINE_FACETS` row does not offer `activeSessions` declares none, because
+   * An engine whose declared monitoring panels do not offer `activeSessions` declares none, because
    * nothing draws the panel there; the monitoring panels census holds that.
    */
   sessionsEmptyState?: string;
@@ -2034,12 +1959,12 @@ export interface ProviderLabels {
    * The agent's table-stats reading puts it in the header a model reads the rows under. Neither list
    * shows it where the read was refused or published no statistics: there is no list to scope.
    * Without it both lists titled a cut list "Tables" and the tab summed it as the database:
-   * measured 2026-09-23 on the compose Prometheus, the 50 metrics with the most head series read
+   * measured 2026-09-23 on a metrics store, the 50 metrics with the most head series read
    * "Tables 50, 858 rows" beside an Overview of 344 metrics and a head of 1,237 series (#1085 6.2
    * frames the list as the top N).
    *
    * Every engine whose list is whole leaves this absent, and both lists then render as they always
-   * have. An engine whose `ENGINE_FACETS` row does not offer `tables` declares none, because neither
+   * have. An engine whose declared monitoring panels do not offer `tables` declares none, because neither
    * list nor the agent's table reading exists for it; the monitoring panels census holds that.
    * Optional, like every field added to this published interface after the fact, so an external
    * implementer keeps compiling.
@@ -2056,21 +1981,23 @@ export interface ProviderLabels {
  * would carry more. The timeout is held by the engine's own per-statement deadline, by a
  * deadline the provider owns, or by both, as each engine allows:
  *
- * - PostgreSQL: `SET LOCAL statement_timeout`, transaction-local.
- * - MySQL and MariaDB: the provider kills the statement from another session at the deadline,
- *   and the session's `max_execution_time` or `max_statement_time`, set past it, is the backstop.
- * - MongoDB: `maxTimeMS` on every command, and a session the provider kills at its deadline.
- * - SQL Server and Kubernetes: a client deadline the provider owns, which cancels the request.
- * - SQLite: the worker the statement runs in is killed at the deadline.
- * - DuckDB, and SQLite without its worker: no interrupt is wired, so the deadline is checked
- *   once the statement returns, and an overrun result is refused rather than served.
+ * - a transaction-local statement timeout the engine enforces;
+ * - the provider kills the statement from another session at the deadline, with the session's
+ *   own execution time limit, set past it, as the backstop;
+ * - a time limit on every command, and a session the provider kills at its deadline;
+ * - a client deadline the provider owns, which cancels the request;
+ * - the worker the statement runs in is killed at the deadline;
+ * - no interrupt is wired, so the deadline is checked once the statement returns, and an
+ *   overrun result is refused rather than served.
+ *
+ * Which of these an engine uses is its provider package's own code.
  *
  * On the agent statement path, the hand-over replay and every MCP statement tool, core holds the provider's answer to
  * the same caps again (`runReadOnlyExecute` in `src/lib/api/read-only-execute.ts`): it refuses an answer past the row
  * cap (an estimating plan excepted, whose rows are operators), sums each served row's UTF-8 JSON bytes against the
  * byte cap, and stops waiting at the timeout, which for an MCP statement is the call's own deadline. Stopping the wait
  * does not stop the statement, and the wait includes the provider's connection checkout. A provider that runs its
- * statement synchronously on the event loop (LibreDB, SQLite without its worker) returns only once the statement has
+ * statement synchronously on the event loop (an embedded engine without a worker) returns only once the statement has
  * ended, so no timer of core's bounds it, and its own check once the statement returns is the time bound there.
  *
  * The three caps bound one statement. `readAllowance` is the one bound that spans statements:
@@ -2094,35 +2021,6 @@ export interface ReadOnlyStatementBudget {
   readonly readAllowance?: RunReadAllowance;
 }
 
-/** One namespace, and optionally a label selector over its pods, for a curated cluster reading. */
-export interface ClusterUsageInput {
-  readonly namespace: string;
-  readonly selector?: string;
-}
-
-/**
- * What a cluster usage reading answers: the rows, or why there are none. `metrics-unavailable` is the cluster's own
- * fact (no metrics.k8s.io, or one whose backend does not answer), not a failure of the read; `over-ceiling` refuses a
- * reading past its row ceiling rather than truncating it.
- */
-export type ClusterUsageReading =
-  | { readonly kind: "rows"; readonly result: QueryResult }
-  | { readonly kind: "metrics-unavailable" }
-  | { readonly kind: "over-ceiling" };
-
-/** One namespace, for the workload profile: every workload in it, with nothing to narrow it. */
-export interface WorkloadProfileInput {
-  readonly namespace: string;
-}
-
-/**
- * What a workload profile answers: one row per workload, or `over-ceiling`, which refuses a profile past its row
- * ceiling, or one whose lists run past a statement's read, rather than truncating it.
- */
-export type WorkloadProfileReading =
-  | { readonly kind: "rows"; readonly result: QueryResult }
-  | { readonly kind: "over-ceiling" };
-
 /**
  * What the agent's catalog read asks of `readCatalogReadOnly`: one container's objects, or one object's description.
  */
@@ -2134,7 +2032,7 @@ export interface ReadOnlyCatalogSelector {
   readonly container?: string;
   /**
    * One object in the container, by the name the engine holds it under, taken whole and never split on a separator
-   * (a MongoDB collection may be named `fs.files`). Absent lists the container's objects.
+   * (a document collection may be named `fs.files`). Absent lists the container's objects.
    */
   readonly object?: string;
 }
@@ -2172,21 +2070,20 @@ export type ReadOnlyCatalogReading =
  * What the caller wants out of the one statement it is sending: the statement's own
  * result, or the engine's ESTIMATE of how it would be run.
  *
- * It exists because an estimating plan is not the same KIND of thing on every engine.
- * On PostgreSQL, SQLite and DuckDB it is a statement prefix, so the agent composes
- * `EXPLAIN …` and the provider never has to know; on SQL Server there is no prefix and
- * no `EXPLAIN` keyword at all: the estimating plan is a SESSION MODE
- * (`SET SHOWPLAN_ALL ON`), which must be its own batch and must be turned off again on
- * the same connection. A prefix cannot express that, and a private marker smuggled
- * inside the statement text would be a protocol between two modules that nothing checks.
- * So the caller says which of the two it wants, and each provider answers it the way
- * its engine can.
+ * It exists because an estimating plan is not the same KIND of thing on every engine. On
+ * most SQL engines it is a statement prefix, so the agent composes `EXPLAIN …` and the
+ * provider never has to know; on another there is no prefix and no `EXPLAIN` keyword at
+ * all: the estimating plan is a SESSION MODE, which must be its own batch and must be
+ * turned off again on the same connection. A prefix cannot express that, and a private
+ * marker smuggled inside the statement text would be a protocol between two modules that
+ * nothing checks. So the caller says which of the two it wants, and each provider answers
+ * it the way its engine can.
  *
  * `"execute"` is the default everywhere, including for a provider that ignores the
  * argument entirely: a provider written before this existed keeps its behaviour.
  *
- * A provider handed `"estimate-plan"` answers a plan or refuses, as LibreDB and
- * Kubernetes refuse; it never executes the statement instead. Core (`holdReadOnlyRows`)
+ * A provider handed `"estimate-plan"` answers a plan or refuses, as an engine with no
+ * plan refuses; it never executes the statement instead. Core (`holdReadOnlyRows`)
  * holds an estimating plan's answer to the byte budget only, because its rows are
  * operators rather than data rows, so a provider that executed the statement there
  * would serve data rows no row cap in core checks.
@@ -2237,10 +2134,10 @@ export interface BeginTransactionOptions {
  *
  * `stateReported: false` means the server answered the BEGIN without saying whether a
  * transaction is open, and will not say it after any later statement either. Measured
- * 2026-10-04 over the MySQL wire: Databend 1.2.881, StarRocks 4.1.6 and Apache Doris 4.1.3
- * answer every OK packet with status 0, inside a transaction and outside one, although all
- * three roll back what ran after a `BEGIN`. The session is then the user's own to drive,
- * and nothing in it is judged by a status the server never sends.
+ * 2026-10-04: three wire-compatible servers answer every OK packet with status 0, inside a
+ * transaction and outside one, although all three roll back what ran after a `BEGIN`. The
+ * session is then the user's own to drive, and nothing in it is judged by a status the
+ * server never sends.
  */
 export interface BeginTransactionResult {
   stateReported: boolean;
@@ -2249,7 +2146,7 @@ export interface BeginTransactionResult {
 /**
  * The transaction methods `POST /api/db/transaction` calls on a provider: the five a provider that supports
  * transactions has, beside its `DatabaseProvider` members, found by the route's duck typing rather than declared on
- * `DatabaseProvider`. The provider contract's census places each of them (docs/providers/CONTRACT.md, clause C-7).
+ * `DatabaseProvider`. The provider contract's census places each of them.
  */
 export interface TransactionProvider {
   // `void` from the providers that read no transaction state when they open one.
@@ -2262,8 +2159,7 @@ export interface TransactionProvider {
 
 /**
  * Whether `provider` holds the transaction session `POST /api/db/transaction` drives: the duck typing of begin, commit
- * and rollback the route has always read, shared with the legacy bridge, which offers `console.transaction` exactly
- * for such a provider (docs/providers/CONTRACT.md, clause C-50).
+ * and rollback the route read before every engine moved into a provider package.
  */
 export function isTransactionProvider(provider: unknown): provider is TransactionProvider {
   return (
@@ -2285,38 +2181,11 @@ export function newQueryCallScope(): string {
   return crypto.randomUUID();
 }
 
-/**
- * Whether this provider can end a transaction its own `query()` path left open.
- *
- * A runtime shape check, the same one `POST /api/db/transaction` uses for the interactive
- * session: the method is optional on `DatabaseProvider` because only a provider that can
- * name the session its statements ran on can answer truthfully (`endOpenQueryTransaction`'s
- * declaration argues why). `postgres`, `sqlite`, `duckdb`, `redis` and `spark` implement
- * it; on the rest a caller leaves the handle exactly as it found it, because inventing a
- * rollback there would be guessing at another engine's state. On `spark` it releases the
- * scope's Spark session and answers `"none"`, since Spark has no transaction across
- * statements. Read by the legacy bridge alone, which offers `console.endScope` exactly where it
- * holds, so every caller that ends a run's scope asks the same provider the same question
- * (docs/providers/CONTRACT.md, clause C-60).
- */
-export function endsOpenQueryTransactions(
-  provider: DatabaseProvider,
-): provider is DatabaseProvider & Required<Pick<DatabaseProvider, "endOpenQueryTransaction">> {
-  return typeof provider.endOpenQueryTransaction === "function";
-}
-
 export interface DatabaseProvider {
-  /** Database type identifier */
-  readonly type: DatabaseType;
+  /** The engine id this provider serves, as text. */
+  readonly type: string;
 
-  /**
-   * The connection this provider was built from, as `providerConnection` (./provider-connection) hands it to a provider:
-   * a copy of the caller's record holding only the fields its engine declares (`providerFields`) and core's markers, the
-   * tunnel's route under `TUNNEL_ROUTE` (@/lib/types) for a record that carries a tunnel. A connection to an engine
-   * whose record grants `opensLocalFile` also carries `ADMITTED_FILE` (@/lib/types), the file the factory admitted, and
-   * one to an engine whose record's `hostPathFields` grant names fields carries `ADMITTED_HOST_PATHS`, the files it
-   * admitted for them.
-   */
+  /** The connection this provider was built from. */
   readonly config: DatabaseConnection;
 
   /**
@@ -2328,10 +2197,11 @@ export interface DatabaseProvider {
    * Cautions about the connection `connect()` just opened, built only from what `connect()`
    * learned or derived on the requests it made anyway, with no request of its own. The
    * server's words where the server gave them; empty when there is nothing worth showing. A
-   * connect that succeeded is not always the connection asked for: Materialize accepts a
-   * session database that does not exist and reports it only as a startup NOTICE (#1401).
+   * connect that succeeded is not always the connection asked for: a wire-compatible server may
+   * accept a session database that does not exist and report it only as a startup notice (#1401).
    * Optional, because most engines have no such channel; `POST /api/db/test-connection` reads
-   * it when it is there. A caution that needs a request of its own belongs in
+   * it when it is there, on the provider it built for that click and never on a borrowed one,
+   * whose connect was not the connection under test. A caution that needs a request of its own belongs in
    * `testConnectionWarnings()`, because `connect()` also runs on every background cache miss,
    * where nobody reads a caution.
    */
@@ -2373,7 +2243,8 @@ export interface DatabaseProvider {
    * or a busy entry would be kept for the life of the process.
    *
    * A method and not a capability flag, because its answer changes from moment to moment while `getCapabilities()` is
-   * a declaration the censuses read once. `tests/unit/db/runs-in-flight-census.test.ts` pins who declares it.
+   * a declaration the censuses read once. The legacy fleet's census of who declares it left with LibreDB, the last
+   * legacy engine (#3182).
    */
   hasRunsInFlight?(): boolean;
 
@@ -2406,15 +2277,17 @@ export interface DatabaseProvider {
    * `queryDialect`), under a declared read-only boundary (#328). The boundary takes one of
    * three forms, and it never rests on parsing the statement text:
    *
-   * - the engine's own read-only handle or transaction: SQLite and DuckDB open the file
-   *   read-only; PostgreSQL, MySQL and MariaDB run the statement in a read-only transaction,
-   *   beside a role or principal verified as least-privilege, because a transaction alone
-   *   does not stop everything a privileged role can do;
+   * - the engine's own read-only handle or transaction: an embedded engine opens the file
+   *   read-only; a server engine runs the statement in a read-only transaction, beside a
+   *   role or principal verified as least-privilege, because a transaction alone does not
+   *   stop everything a privileged role can do;
    * - a least-privilege principal proved by the server's own answers, on an engine with no
-   *   read-only session: SQL Server, whose optimizer also admits the statement without
-   *   running it, and MongoDB, with Studio's command fence as defence in depth;
+   *   read-only session, whose optimizer may also admit the statement without running it,
+   *   or with Studio's command fence as defence in depth;
    * - a Studio-enforced allowlist on every final request, plus the identity's own
-   *   authorization: Kubernetes (RBAC).
+   *   authorization, on a cluster API.
+   *
+   * Which form an engine takes is its provider package's own code.
    *
    * Optional on purpose: only providers with a verified boundary implement it, and
    * execution-profile acquisition (`acquireExecutionProfileProvider` in factory.ts) refuses
@@ -2432,13 +2305,6 @@ export interface DatabaseProvider {
   ): Promise<QueryResult>;
 
   /**
-   * Container usage against requests and limits in one namespace, for the agent's `cluster.usage.read`. Optional:
-   * only a provider declaring `agentReadings` `"usage"` implements it, and it answers only under the agent read-only
-   * profile, bounded by `budget` as `queryReadOnly` is.
-   */
-  readClusterUsage?(input: ClusterUsageInput, budget: ReadOnlyStatementBudget): Promise<ClusterUsageReading>;
-
-  /**
    * One container's objects, or one object's columns and indexes, for the agent's catalog read on an engine whose
    * catalog is not a statement the agent composes (`inspect_schema`). Optional: only a provider whose agent catalog
    * read needs it has it, and it answers only where `queryReadOnly` on the same provider would, bounded by `budget`
@@ -2450,14 +2316,6 @@ export interface DatabaseProvider {
   ): Promise<ReadOnlyCatalogReading>;
 
   /**
-   * The workload profile of one namespace, for the agent's `cluster.workloads.read`: one row per workload, with its
-   * desired and ready counts, pods not Ready, restarts, missing requests, limits and probes, and Warning events.
-   * Optional: only a provider declaring `agentReadings` `"workloads"` implements it, and it answers only under the
-   * agent read-only profile, bounded by `budget` as `queryReadOnly` is.
-   */
-  readWorkloadProfile?(input: WorkloadProfileInput, budget: ReadOnlyStatementBudget): Promise<WorkloadProfileReading>;
-
-  /**
    * End a transaction that a statement run through `query()` left open on the session
    * `query()` runs on, and say whether there was one (D71).
    *
@@ -2465,44 +2323,41 @@ export interface DatabaseProvider {
    * whole process, so a transaction that outlives the request belongs to whoever borrows
    * that handle next. Measured 2026-09-13 through the product's own routes:
    * `POST /api/db/multi-query` with `BEGIN; CREATE TABLE ...; SELECT * FROM <missing>`
-   * stops on the third statement and leaves the first one's transaction open. On
-   * PostgreSQL 17 the next request — a DIFFERENT user, on `POST /api/db/query` — answered
-   * HTTP 500 "current transaction is aborted, commands ignored until end of transaction
-   * block", and so did `POST /api/db/maintenance` minutes later; on SQLite and DuckDB the
-   * next user's INSERT answered 200 and read its own row back while an independent reader
-   * saw nothing, and a later ROLLBACK destroyed it with no error anywhere.
+   * stops on the third statement and leaves the first one's transaction open. On one shipped
+   * server engine the next request - a DIFFERENT user, on `POST /api/db/query` - answered HTTP
+   * 500 "current transaction is aborted, commands ignored until end of transaction block", and
+   * so did `POST /api/db/maintenance` minutes later; on two embedded engines the next user's
+   * INSERT answered 200 and read its own row back while an independent reader saw nothing, and
+   * a later ROLLBACK destroyed it with no error anywhere.
    *
    * WHY IT IS ONE CALL AND NOT AN ASK FOLLOWED BY A ROLLBACK. Two engines cannot separate
-   * them. On PostgreSQL the answer lives on ONE pooled client (`pg`'s ReadyForQuery status)
-   * and a rollback issued through a second pool checkout is not guaranteed to reach the
-   * same one, so the ask and the act have to name the same client. On DuckDB v1.5.5 there
-   * is no ask at all: `current_transaction_id()` answers in both states,
-   * `transaction_timestamp()` is an alias of `get_current_timestamp()`, and the client
-   * context carries only a connection id, so the engine's own refusal of a ROLLBACK is the
-   * only reading available. The RESULT still answers the question, which is what the
+   * them. On one the answer lives on ONE pooled client (the driver's ready status) and a
+   * rollback issued through a second pool checkout is not guaranteed to reach the same one,
+   * so the ask and the act have to name the same client. On the other there is no ask at
+   * all: no function it answers tells the two states apart, so the engine's own refusal of
+   * a ROLLBACK is the only reading available. The RESULT still answers the question, which
+   * is what the
    * caller needs in order to tell the user what became of the transaction they opened.
    *
    * `"none"` is an ANSWER, never a failure: an unconditional ROLLBACK is not an option
-   * because a rollback with nothing to roll back raises — measured on bun:sqlite 1.4.2 and
-   * DuckDB v1.5.5, both "cannot rollback - no transaction is active".
+   * because a rollback with nothing to roll back raises - measured on two embedded engines,
+   * both "cannot rollback - no transaction is active".
    *
    * OPTIONAL, for the reason `queryReadOnly` is: only a provider that can name the session
    * its own `query()` ran on can answer truthfully, and a provider that cannot must say
-   * nothing rather than guess. `postgres`, `sqlite`, `duckdb`, `redis` and `spark` implement
-   * it: the first three are the engines D71 was measured on, and `redis` was added by D75,
-   * which walked every remaining type-id and wrote the absence down where it could not. On
-   * `spark` it releases the scope's Spark session and answers `"none"`, since Spark has no
-   * transaction across statements. A caller shape-checks for it; there is no default,
-   * because a default that answered `"none"` would certify an absence nobody read. Every
-   * type-id that does NOT implement it says which absence it is in its own
-   * `docs/providers/<type-id>.md`.
+   * nothing rather than guess. No legacy provider implements it now: the three engines D71 was measured on
+   * each end their scope in their provider package since their move, and D75 walked every remaining type-id,
+   * added the one engine it could, which ends its scope in its provider package since its move too, and wrote
+   * the absence down where it could not. An engine with no transaction across statements releases the scope's
+   * session in its provider package and answers `"none"`. A caller shape-checks for it; there is no default,
+   * because a default that answered `"none"` would certify an absence nobody read.
    *
    * `scope` IS THE WHOLE CONTRACT, and an earlier form of this surface took no argument.
    * It said the method "does NOT touch the interactive transaction session
    * `POST /api/db/transaction` drives", because that session holds a connection of its own.
-   * MEASURED FALSE on 2026-09-15 (D87), on PostgreSQL 18.4 through `pg` 8.23: a provider
-   * that records one client per PROVIDER records it for every concurrent caller at once,
-   * and `pg`'s LIFO idle list hands `beginTransaction()` the very object a previous
+   * MEASURED FALSE on 2026-09-15 (D87), on a pooled server driver: a provider that records
+   * one client per PROVIDER records it for every concurrent caller at once, and the pool's
+   * LIFO idle list hands `beginTransaction()` the very object a previous
    * `query()` recorded, so the ender rolled an interactive session's committed CREATE TABLE
    * away while `commit` still answered "Transaction committed", and a plain read's ender
    * rolled back a concurrent multi-statement script mid-flight while the script was told
@@ -2510,8 +2365,8 @@ export interface DatabaseProvider {
    * the same string it passed to every `query()` it made, and nothing this scope did not
    * run on can be ended here. A scope that left nothing open answers `"none"`.
    *
-   * An implementer that holds ONE session for the whole provider — `sqlite`, `duckdb` and
-   * `redis` do — has nothing to disambiguate and takes no argument at all, which is exactly
+   * An implementer that holds ONE session for the whole provider, as one legacy provider
+   * did, has nothing to disambiguate and takes no argument at all, which is exactly
    * assignable to this declaration. The parameter is required rather than optional because
    * an unnamed call on a POOLED implementer has no truthful answer, and answering `"none"`
    * there would certify an absence nobody read.
@@ -2534,10 +2389,10 @@ export interface DatabaseProvider {
    * words, or `undefined` where it can be listed (U189).
    *
    * Optional, declared only by a provider whose engine has no request that lists what it holds, so its inventory is
-   * the configuration a connection keeps: Modbus, whose objects are the connection's register map. With none kept,
+   * the configuration a connection keeps, such as a map of what to read that the user supplies. With none kept,
    * such a provider lists no container, and a reader of that empty answer could not tell "holds nothing" from
-   * "was asked nothing". The legacy bridge asks it on the tree's top-level `containers` listing and answers its reason
-   * as the containers answer's `needsConfiguration` (docs/providers/CONTRACT.md, clauses C-50 and C-61), which the
+   * "was asked nothing". The tree's top-level `containers` listing answers its reason
+   * as the containers answer's `needsConfiguration`, which the
    * agent's grounding walk reads first (`walkObjectInventory` in `src/lib/agent/tools.ts`), marking every kind
    * unavailable with this sentence and saying nothing was listed, instead of "reported no tables". The sentence
    * completes "could be listed:", so it is written in lower case and with no stop.
@@ -2556,9 +2411,9 @@ export interface DatabaseProvider {
    * one batch of a walk with no end until the cursor returns `"0"`, and the CALLER holds the
    * position between two calls. Nothing is retained on the provider side, so a page is a round
    * trip rather than a session, and a cursor arriving after a reconnect is still valid: it is a
-   * position, not a handle, spelled as the declaration's `cursor` says. Under `"decimal"` (Redis)
-   * it is a position in a hash table. Under `"opaque"` it is a string only the provider that
-   * wrote it can read, and the engine can overtake it between two pages: etcd's cursor carries
+   * position, not a handle, spelled as the declaration's `cursor` says. Under `"decimal"` it
+   * may be a position in a hash table. Under `"opaque"` it is a string only the provider that
+   * wrote it can read, and the engine can overtake it between two pages: a cursor that carries
    * the revision its walk is pinned to, and once a compaction passes that revision the next page
    * answers the compacted error, which the panel reports with the instruction to start again
    * (spec 4.6).
@@ -2603,8 +2458,8 @@ export interface DatabaseProvider {
    * then bounded by the SAME container-and-kind product it already bounds for listing
    * (`INVENTORY_PAIR_LIMIT`), instead of by a second, differently shaped budget. A path
    * list would have to reach the engine as an IN list, which on a two-level engine is an
-   * IN list over TUPLES and on a kind with mixed path depth (an Oracle schema-level
-   * trigger against a table-level one) is two of them, so the statement's shape would
+   * IN list over TUPLES and on a kind with mixed path depth (a schema-level trigger
+   * against a table-level one) is two of them, so the statement's shape would
    * depend on the caller's selection rather than on the engine. And a caller holding 5000
    * paths would have to chunk them itself, which is a fan-out no bound in this repo
    * describes.
@@ -2636,13 +2491,13 @@ export interface DatabaseProvider {
    * inherited. Those five are required because a provider that does not implement them
    * answers nothing at all about what a database holds. A provider that does not implement
    * this one answers everything about what the database holds and simply declares no
-   * source-bearing kind, which is the TRUE and measured state of `druid` and `libredb`:
+   * source-bearing kind, which is the TRUE and measured state of two shipped engines:
    * neither has a kind with a definition text anywhere, so a required method would put an
    * unreachable throw in each, which is precisely the shape that got the 501 deleted.
    *
-   * `kind` is required for the reason `describeObject`'s is: measured on MySQL, MariaDB and
-   * DuckDB, one name addresses more than one object of different kinds in one container, so a
-   * path alone reads the wrong object.
+   * `kind` is required for the reason `describeObject`'s is: measured on three shipped engines,
+   * one name addresses more than one object of different kinds in one container, so a path
+   * alone reads the wrong object.
    *
    * `limit` bounds ONE PART's character count. Absent means unbounded. A provider may apply a
    * bound of its own, and must then set `truncated` on the part it bounded and never on a part
@@ -2661,7 +2516,7 @@ export interface DatabaseProvider {
    * OPTIONAL for exactly the reason `readObjectSource` is optional and undefaulted: a provider
    * that omits it answers everything about what the database holds and simply declares no
    * editable kind, which is the TRUE and measured state of fourteen of the seventeen type ids on
-   * day one. `BaseDatabaseProvider` declares no implementation, defaulted or otherwise, so a
+   * day one. The former base provider declared no implementation, defaulted or otherwise, so a
    * provider either writes the method or the property is `undefined`.
    *
    * ONE OPTIONS OBJECT and not four positional arguments, and the reason is measured in this
@@ -2675,8 +2530,8 @@ export interface DatabaseProvider {
    * can be taken from the document the pane is showing: it produces the revision, it is the
    * catalog fact a collateral consequence must be built from, it is the pre-image the preview's
    * left side needs, it answers the ownership pre-flight, and it is what refuses a part carrying
-   * `truncated`. The editable predicate reads `truncated` and NEVER `form`: MEASURED on
-   * PostgreSQL 18.4, `form` stays `"complete"` on a truncated part.
+   * `truncated`. The editable predicate reads `truncated` and NEVER `form`: MEASURED on one
+   * shipped engine, `form` stays `"complete"` on a truncated part.
    *
    * Both methods or neither. `tests/helpers/object-surface-conformance.ts` asserts the pairing in
    * BOTH directions with both populations pinned: a build with no apply is a mandatory preview
@@ -2694,18 +2549,19 @@ export interface DatabaseProvider {
    *   refused 400 "Transaction already active", and their `rollback` then destroyed the first
    *   user's uncommitted write while answering HTTP 200.
    * - It may NOT leave a transaction open on the shared handle, and if it emits `BEGIN` it owns
-   *   the matching GUARDED end in a `finally`. MEASURED on SQLite 3.53.2 that an unconditional
-   *   `ROLLBACK` throws `cannot rollback - no transaction is active`, and MEASURED through the
-   *   product on PostgreSQL that a dangling `BEGIN` poisons one pooled client for the whole
-   *   process: every later request that lands on it, from any user on any route, answers HTTP 500
-   *   "current transaction is aborted", until the 30-minute idle eviction.
+   *   the matching GUARDED end in a `finally`. MEASURED on an embedded engine that an
+   *   unconditional `ROLLBACK` throws `cannot rollback - no transaction is active`, and
+   *   MEASURED through the product on a pooled server engine that a dangling `BEGIN` poisons
+   *   one pooled client for the whole process: every later request that lands on it, from any
+   *   user on any route, answers HTTP 500 "current transaction is aborted", until the 30-minute
+   *   idle eviction.
    * - It may NOT leave session state behind. MEASURED with three controls: a `SET` by one Studio
    *   user was read back by another on the same backend. A plan's `pinned` session arm is issued
    *   inside the apply's own implicit transaction and is gone when the round trip ends; a bare
    *   `SET` is forbidden.
    * - It may NOT route through `/api/db/multi-query` or `splitStatements`. MEASURED: the splitter
-   *   cuts a MySQL routine body into five fragments and a PostgreSQL `BEGIN ATOMIC` body into two,
-   *   and `BEGIN ATOMIC` bodies exist on 18.4.
+   *   cuts one engine's routine body into five fragments and another's `BEGIN ATOMIC` body into
+   *   two.
    */
   applyObjectEdit?(plan: ObjectEditPlan): Promise<ObjectEditOutcome>;
 
@@ -2762,13 +2618,12 @@ export interface DatabaseProvider {
   /**
    * Run maintenance operations
    * @param type - Type of maintenance operation. A provider's own implementation may take the narrower
-   * `MaintenanceType` when it runs none of etcd's three: `POST /api/db/maintenance` hands a provider only an
+   * `MaintenanceType` when it runs none of the others: `POST /api/db/maintenance` hands a provider only an
    * operation its `maintenanceOperations` declares.
    * @param target - Optional target (table name or process ID)
    * @param container - Optional namespace the target lives in. What a container means is
-   * per-engine and the provider decides: a schema for PostgreSQL, DuckDB and SQL Server, a
-   * database for MySQL and ClickHouse, an owner for Oracle, a bucket or scope for Couchbase,
-   * the attached database for SQLite and libSQL. Providers that cannot act on one ignore it
+   * per-engine and the provider decides: a schema, a database, an owner, a bucket or scope,
+   * or an attached database. Providers that cannot act on one ignore it
    * rather than guessing a dialect from the target string.
    */
   runMaintenance(type: MaintenanceOperation, target?: string, container?: string): Promise<MaintenanceResult>;
@@ -2794,7 +2649,7 @@ export interface DatabaseProvider {
 
   /**
    * The provider for one catalog of a server-level connection, owned (and closed) by this one (#1530).
-   * Called only where `catalogChoice` honours the connection (M-57).
+   * Called only where `catalogChoice` honours the connection.
    */
   forCatalog?(catalog: string): Promise<DatabaseProvider>;
 
@@ -2836,7 +2691,7 @@ export interface ProviderOptions {
 }
 
 /**
- * Server-injected construction context for a provider (#328, non-admin DuckDB file access).
+ * Server-injected construction context for a provider (#328, non-admin file access).
  * Deliberately NOT a member of `ProviderOptions`: that object is caller-supplied
  * and flows all the way into `getOrCreateProvider`, so a flag living there could
  * be set, or cleared, by whoever builds the options for a request.
@@ -2852,13 +2707,11 @@ export interface ProviderOptions {
  * writable providers.
  *
  * For an embedder of `@libredb/studio/providers` the posture is a behaviour change: a
- * factory called without a context opens a DuckDB handle with file access denied, see
+ * factory called without a context opens a provider that reads the posture with file access denied, see
  * `allowExternalFileAccess`.
  *
- * The legacy adapter's open (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts) hands a provider a
- * copy of this context with core's egress decision and, for the engines that take it, core's trust material added, as
- * `ProviderBuildContext`, so `createDatabaseProvider` refuses a context that is not plain data with a
- * `DatabaseConfigError`, in the open check it runs first.
+ * A provider built with this context is handed a copy of it with core's egress decision and, for the engines that take
+ * it, core's trust material added, as `ProviderBuildContext`.
  */
 export interface ProviderExecutionContext {
   /**
@@ -2869,34 +2722,32 @@ export interface ProviderExecutionContext {
    * outright on a provider not opened this way, so agent semantics are never served without
    * the layer that makes them true. What each one ESTABLISHES with it differs:
    *
-   * - SQLite and DuckDB open the file read-only, so the boundary is the handle.
-   * - PostgreSQL and SQL Server open an ordinary connection and verify, at open and under
-   *   every profile, that the session's own role or principal is least-privilege.
-   * - MySQL and MariaDB refuse nothing at open: the engine's version answers, recorded there,
-   *   and the session's grants are checked once, at the first `queryReadOnly`.
-   * - Kubernetes verifies nothing at open: each request is bounded by the request allowlist
-   *   and the identity's RBAC.
-   * - MongoDB, at open and only when `sendsStatements` is also set, reads the server's
-   *   identity and the principal's privileges, and sends a probe that changes nothing,
-   *   which the server must refuse.
+   * - An embedded engine opens the file read-only, so the boundary is the handle.
+   * - A server engine may open an ordinary connection and verify, at open and under every
+   *   profile, that the session's own role or principal is least-privilege.
+   * - Another refuses nothing at open: the engine's version answers, recorded there, and the
+   *   session's grants are checked once, at the first `queryReadOnly`.
+   * - A cluster API verifies nothing at open: each request is bounded by the request
+   *   allowlist and the identity's own authorization.
+   * - A document engine, at open and only when `sendsStatements` is also set, may read the
+   *   server's identity and the principal's privileges, and send a probe that changes
+   *   nothing, which the server must refuse.
    *
    * A provider without `queryReadOnly` may read it too, to refuse its own writes for the
-   * life of the handle, as etcd, Oxia, Milvus, Qdrant and S3 do. Whatever the engine, an
-   * open never changes what the server holds. Test Connection also passes it for a DuckDB
-   * test handle opened beside a writer of the other file-access posture, where only a
-   * read-only handle is safe.
+   * life of the handle, as several key-value, vector and object stores do. Whatever the engine, an
+   * open never changes what the server holds.
    */
   readOnly?: boolean;
   /**
    * Whether this acquisition will call `queryReadOnly` with statements: a model's, or the one
    * a run already answered with, replayed in the editor.
    *
-   * A provider that proves its statement boundary at open (MongoDB) proves it only when this
+   * A provider that proves its statement boundary at open proves it only when this
    * is set beside `readOnly`, and refuses `queryReadOnly` on a handle opened without it, which
    * carries no proof. So an acquisition that sends no statement, the operations profile's
    * curated reads, is neither verified nor refused by a check it would never use, and the
    * profiled cache, which keys on the profile, never hands that handle to a profile that sends
-   * statements. PostgreSQL and SQL Server do not read it: they verify on `readOnly` alone.
+   * statements. A provider that verifies on `readOnly` alone does not read it.
    *
    * Absent reads as false. Set only by `acquireExecutionProfileProvider`, through
    * `executionContextFor` (factory.ts), which derives it from the profile's
@@ -2904,29 +2755,26 @@ export interface ProviderExecutionContext {
    */
   sendsStatements?: boolean;
   /**
-   * Whether an ordinary (editor) DuckDB handle may reach files and the network (non-admin DuckDB file access).
+   * Whether an ordinary (editor) handle may reach files and the network (non-admin file access, #328).
    *
    * Server-derived and never taken from the request body: the db routes set it with
    * `editorExecutionContext(guard.session, connection)`, which answers `true` only for an
    * admin, and never on a seed a non-admin role can use, because that record is one handle
-   * for every role. DuckDB reads it on its writable (editor) open: `false`
-   * opens the handle with `enable_external_access: 'false'`, so no statement reaches the
-   * network, or a file other than the database's own and the handle's private temp directory,
-   * while that database stays read-write; `true` keeps the full editor reach. It closes
-   * statement-level reach only: the database path itself is the connection's. SQLite reads it
-   * on every open, a profiled one included, and refuses to open at all when it is `false`,
-   * because its drivers cannot confine a statement's file access. Every other engine ignores it.
+   * for every role. A provider that declares `readsFileAccessPosture` reads it on its writable (editor) open:
+   * `false` closes every statement-level file and network route while that database stays read-write (a provider
+   * package reads the same posture from its open context's `policy`); `true` keeps the full editor reach. It closes
+   * statement-level reach only: the database path itself is the connection's. Every other engine ignores it.
    *
-   * On DuckDB, ABSENT MEANS DENY (fail closed): a caller that forgets to pass it gets the
+   * For such a provider, ABSENT MEANS DENY (fail closed): a caller that forgets to pass it gets the
    * denied handle, never the open one, so a forged or missing context cannot widen file access.
    * That includes an embedder calling `createDatabaseProvider` or `getOrCreateProvider` without
    * a context, which had the full reach before this field existed and now passes `true` to keep
    * it. `readOnly: true` already implies external access off there and keeps precedence.
    *
-   * SQLite refuses only an explicit `false`. `getOrCreateProvider` reads an absent posture as
-   * `false`, and so does `executionContextFor`, which carries the requester's posture into
-   * every execution profile; `createDatabaseProvider` called without a context opens SQLite
-   * with the trusted reach (docs/providers/sqlite.md).
+   * An engine may refuse only an explicit `false`. `getOrCreateProvider` reads an absent posture
+   * as `false`, and so does `executionContextFor`, which carries the requester's posture into
+   * every execution profile; `createDatabaseProvider` called without a context then opens such
+   * an engine with the trusted reach, as its provider package's document states.
    */
   allowExternalFileAccess?: boolean;
   /**
@@ -2952,8 +2800,8 @@ export interface ProviderExecutionContext {
 }
 
 /**
- * What `editorExecutionContext` derives from the verified session and the resolved connection: the DuckDB editor
- * file-access posture (non-admin DuckDB file access), and under governance the owner of a per-user provider
+ * What `editorExecutionContext` derives from the verified session and the resolved connection: the editor
+ * file-access posture (non-admin file access, #328), and under governance the owner of a per-user provider
  * (docs/GOVERNANCE.md#per-user-providers). It is what `getOrCreateProvider` takes, and what an execution-profile
  * acquisition is told about the requester it serves, so it borrows only a handle opened under that requester's own
  * posture and keeps a provider per owner. An absent posture means deny, and an absent owner means the provider every
@@ -2987,9 +2835,9 @@ export interface TrustMaterial {
 }
 
 /**
- * What the legacy adapter's open (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts) hands a provider
- * it builds as its context argument: the caller's execution context, `egress`, the egress decision core took, and
- * `trust`, the trust material core read (FND-2, the provider plugins design section 0.1). The open builds it; `egress`
+ * What a provider built in process is handed as its context argument: the caller's execution context, `egress`, the
+ * egress decision core took, and `trust`, the trust material core read (FND-2, the provider plugins design section
+ * 0.1). Core builds it; `egress`
  * and `trust` are always core's, never a caller's. A provider whose
  * connections pass the shared egress guard keeps `egress` and, when it builds its origin, transport or dial, hands
  * `requireEgressDecision(context.egress)` from `./http/egress-policy` to the guard, so a provider built without a
@@ -2999,9 +2847,9 @@ export interface TrustMaterial {
 export interface ProviderBuildContext extends ProviderExecutionContext {
   readonly egress?: EgressDecision;
   /**
-   * Core's trust material, for an engine whose `READS_TRUST_MATERIAL` row in `./compatibility` is true, the engines
-   * whose TLS library does not read Node.js's trust store and so never sees `NODE_EXTRA_CA_CERTS` on its own (Db2
-   * today); `undefined` for every other engine, whose TLS Node.js already gives the variable's certificates. Such a
+   * Core's trust material, for an engine whose declaration reads it (`connection.readsTrustMaterial`), the engines
+   * whose TLS library does not read Node.js's trust store and so never sees `NODE_EXTRA_CA_CERTS` on its own;
+   * `undefined` for every other engine, whose TLS Node.js already gives the variable's certificates. Such a
    * provider hands `requireTrustMaterial(context.trust)` from `./utils/require-trust-material` to its TLS wherever a
    * connection verifies against the system trust store, so built without it the provider refuses by name and dials
    * nothing.
@@ -3009,15 +2857,17 @@ export interface ProviderBuildContext extends ProviderExecutionContext {
   readonly trust?: TrustMaterial;
 }
 
-// ============================================================================
-// Internal Types
-// ============================================================================
-
-export interface ConnectionState {
-  connected: boolean;
-  lastConnected?: Date;
-  lastError?: Error;
-  activeQueries: number;
+/**
+ * A state directory an engine declares: a directory on Studio's host in which its provider keeps its own state across
+ * connections, such as a client identity. `name` is the directory's name under Studio's data directory, the default
+ * root, and `environment` the variable an operator sets to an absolute path to put the root elsewhere. Core alone
+ * resolves the root (`stateDirectoryRoot` in `./provider-files`), and no connection's database file may name a path in
+ * it (`admittedFile` in `./provider-files`). A provider package Studio's own distribution ships states it in its
+ * manifest's `runtime.stateDirectory`. Internal: the package does not export this type.
+ */
+export interface StateDirectoryDeclaration {
+  readonly name: string;
+  readonly environment: string;
 }
 
 // ============================================================================
@@ -3037,17 +2887,16 @@ export interface DatabaseOverview {
    *
    * Optional for the same reason `databaseSizeBytes` below is: absence and zero are
    * different facts, and a provider that cannot read the figure must omit the key
-   * rather than send a fabricated 0. ScyllaDB is the case that forced this - the
-   * count lives in Cassandra's `system_views` keyspace, which ScyllaDB does not
-   * have - and a Cassandra role denied that same grant has answered a fabricated 0
-   * since the provider shipped (#476). `HealthInfo.activeConnections`
+   * rather than send a fabricated 0. A wire-compatible server forced this - the
+   * count lives in a system view it does not have - and a role denied that same
+   * grant had answered a fabricated 0 since the provider shipped (#476). `HealthInfo.activeConnections`
    * is optional for the identical reason and the absence travels THROUGH that seam:
    * a provider composing one from the other must carry the missing key across rather
    * than flatten it with `?? 0`, which is what the docblock on that field says and
-   * what MSSQL, Oracle and MongoDB were corrected to do - all three initialised a
-   * local to 0 and swallowed the read's failure into it, so a denied DMV, an
-   * unprivileged `V$SESSION` and a whole failed `serverStatus` each reached the
-   * agent's curated reading as a measured zero.
+   * what three shipped providers were corrected to do - all three initialised a
+   * local to 0 and swallowed the read's failure into it, so a denied or failed read
+   * of the server's session figures reached the agent's curated reading as a
+   * measured zero.
    */
   activeConnections?: number;
   /**
@@ -3063,29 +2912,28 @@ export interface DatabaseOverview {
    * at all.
    *
    * Optional because absence and zero are different facts: a 0 is a measurement, and
-   * the Storage tab formats whatever it is given. Apache Cassandra is the case - its
-   * `system_views.disk_usage` reports whole mebibytes (measured: "1 MiB" for a
-   * 19,476-byte table), so it omits this field rather than send a zero that renders
-   * as "0 B" and a 0.0% breakdown (#424).
+   * the Storage tab formats whatever it is given. An engine that reports only whole
+   * mebibytes (measured: "1 MiB" for a 19,476-byte table) omits this field rather than
+   * send a zero that renders as "0 B" and a 0.0% breakdown (#424).
    */
   databaseSizeBytes?: number;
   tableCount: number;
   /**
    * Present only when `tableCount` may be a FLOOR: the provider's own sentence for what it counted,
-   * phrased to follow "counted from", the discipline `KindCount.sampledFrom` carries (etcd spec
-   * 7.1).
+   * phrased to follow "counted from", the discipline `KindCount.sampledFrom` carries (#1089,
+   * section 7.1).
    *
    * `tableCount` is required, so it has no way to spell "at least" on its own, and omitting it
-   * would render as 0. etcd is the case: a user who is not root counts only the ranges it may
-   * read, so the number is real and bounded, and this names the ranges, whatever they cover, so a
-   * reader granted every key is told the same (etcd spec 4.7). The Overview's Tables card then
-   * draws `N+` with "At least N: counted from <sentence>", the words the object tree's floor badge
-   * uses. Absent means `tableCount` is the whole count, which every other engine answers, so its
-   * card renders as it always has.
+   * would render as 0. An engine whose grants are key ranges is the case: a user who is not root
+   * counts only the ranges it may read, so the number is real and bounded, and this names the
+   * ranges, whatever they cover, so a reader granted every key is told the same (#1089, section
+   * 4.7). The Overview's Tables card then draws `N+` with "At least N: counted from <sentence>",
+   * the words the object tree's floor badge uses. Absent means `tableCount` is the whole count,
+   * which every other engine answers, so its card renders as it always has.
    *
    * The sentence may name those ranges, and so a key, because no model is handed an overview: its
    * readers are the monitoring dashboard and the fleet-health route, which takes only
-   * `databaseSizeBytes` (etcd spec E13).
+   * `databaseSizeBytes` (#1089, E13).
    *
    * ADDITIVE ON PURPOSE, for the reason `KindCount`'s fourth state is: this type reaches package
    * users through `DatabaseProvider.getOverview`, and a consumer that has not heard of the field
@@ -3107,17 +2955,17 @@ export interface PerformanceMetrics {
    * and only one of them should raise an alarm. `DEFAULT_THRESHOLDS` treats this
    * metric as `direction: "below"` with `critical: 80`, so a provider that has no
    * ratio to report and substitutes a neutral-looking `0` makes every healthy
-   * cluster show a red critical cache fault. Apache Druid is that case - its cache
-   * statistics reach a metrics emitter and never a SQL-readable table - and the
+   * cluster show a red critical cache fault. An engine whose cache statistics reach a
+   * metrics emitter and never a SQL-readable table is that case - and the
    * monitoring tabs already read this field as optional, defaulting the THRESHOLD
    * to a healthy 100 when it is absent.
    */
   cacheHitRatio?: number;
   /**
    * What to do about a low `cacheHitRatio`, declared by a provider whose engine has a
-   * setting to point at ("Increase shared_buffers" on PostgreSQL). Absent where the engine
-   * has no such knob, so the Performance tab falls back to a line that names no setting
-   * rather than advising a ClickHouse or MySQL server to tune PostgreSQL.
+   * setting to point at (an "Increase <setting>" line). Absent where the engine has no such
+   * knob, so the Performance tab falls back to a line that names no setting rather than
+   * advising one engine's server to tune another engine's setting.
    */
   cacheHitAdvice?: string;
   /** Transactions per second */
@@ -3191,9 +3039,9 @@ export interface TableStats {
   schemaName: string;
   tableName: string;
   /**
-   * Omitted where the catalog that answered publishes no estimate. On the PostgreSQL
-   * pg_class path this is `reltuples`, which CockroachDB answers NULL and PostgreSQL
-   * itself answers -1 for a table it has not analysed yet (#1540). It used to be
+   * Omitted where the catalog that answered publishes no estimate. A catalog estimate may
+   * be NULL on a wire-compatible server, or -1 for a table the engine has not analysed yet
+   * (#1540). It used to be
    * required, and a `?? 0` filled it, which the Tables tab then summed and printed as
    * "0 rows" over tables holding rows - the same fabricated zero as `tableSize` below,
    * in a different column. Every consumer of the figure gates on it.
@@ -3203,16 +3051,11 @@ export interface TableStats {
   deadRowCount?: number;
   /**
    * The table's own bytes, and its formatted spelling. BOTH are omitted when the engine
-   * publishes no per-table size at all: SQLite's per-object page counts live in the
-   * `dbstat` virtual table, which is a compile-time option the build behind the driver
-   * decides - present on node:sqlite, absent on bun:sqlite through Bun 1.3.14 ("no such
-   * table: dbstat", measured 2026-08-24 on SQLite 3.53.0) and present again from Bun
-   * 1.4.0 / SQLite 3.53.2 (re-measured 2026-08-31 on Linux x86_64, where both drivers
-   * return identical bytes). Those are Bun's Linux/Windows builds: on macOS `bun:sqlite`
-   * dlopens Apple's `/usr/lib/libsqlite3.dylib` rather than Bun's own amalgamation
-   * (oven-sh/bun#16717, open, reproduced upstream), so the SQLite behind it there is
-   * Apple's and is not measured by any row here. So the omission is a property of the
-   * build, not of the driver's name, and
+   * publishes no per-table size at all: an embedded engine's per-object page counts may
+   * live in a compile-time option the build behind the driver decides, present in one
+   * build and absent in another (measured 2026-08-24 and 2026-08-31; its provider package
+   * holds the measurements). So the omission is a property of the build, not of the
+   * driver's name, and
    * the fields stay optional for every build that still has nothing to read. It used to be
    * required, and what filled it was `rowCount * 100` ("Assume 100 bytes average per
    * row"), which the Storage tab then summed into the Data figure it draws beside the
@@ -3244,9 +3087,9 @@ export interface IndexStats {
   isPrimary: boolean;
   indexSize: string;
   /**
-   * Omitted when the engine publishes no size for this index. MySQL keeps per-index sizes in
-   * `mysql.innodb_index_stats`, which a restricted user cannot read and which holds no row for a
-   * MyISAM table, so a `0` there would be a fabricated measurement rather than a small index.
+   * Omitted when the engine publishes no size for this index. An engine may keep per-index sizes
+   * in a statistics table a restricted user cannot read and that holds no row for some storage
+   * engines, so a `0` there would be a fabricated measurement rather than a small index.
    */
   indexSizeBytes?: number;
   scans: number;
@@ -3283,8 +3126,8 @@ export interface MonitoringData {
    * - not offered: the field is absent and listed in `notOffered`; it was never read.
    *
    * A failed panel means "this engine could not answer", which is a different fact from an
-   * empty array or a zero - StarRocks 3.3 has no `information_schema.PROCESSLIST`, so
-   * `activeSessions` is absent there while an idle PostgreSQL answers `[]`. Rendering the
+   * empty array or a zero - a wire-compatible server may lack the process list view, so
+   * `activeSessions` is absent there while an idle server answers `[]`. Rendering the
    * first as the second would claim a measurement the engine refused to make (the very error
    * `QueriesTab` in `src/components/monitoring/tabs/QueriesTab.tsx` documents for
    * `slowQueries`). A consumer therefore gates on the field being present, shows the `errors`
@@ -3307,7 +3150,7 @@ export interface MonitoringData {
   errors?: Partial<Record<MonitoringPanel, string>>;
   /**
    * Every panel the engine does not offer, in `MONITORING_PANELS` order, whether or not the
-   * caller requested it: the engine's `ENGINE_FACETS` row says it has nothing to read for it,
+   * caller requested it: the engine's declared monitoring panels say it has nothing to read for it,
    * so it was never read, and no surface draws it. `getMonitoringData` always sets it (`[]`
    * on an engine that offers all seven). Optional because a payload an embedding host builds
    * itself may predate it.
@@ -3339,7 +3182,7 @@ export interface MonitoringOptions {
   slowQueryLimit?: number;
   /** Limit for active sessions (default: 50) */
   sessionLimit?: number;
-  /** Schema filter (default: 'public' for PostgreSQL) */
+  /** Schema filter (default: the engine's own default schema) */
   schemaFilter?: string;
 }
 
@@ -3355,7 +3198,7 @@ export interface MonitoringOptions {
 export type ObjectRole =
   | "relation" // has rows, is selected from
   | "routine" // is called, has source
-  | "group" // holds routines: an Oracle package
+  | "group" // holds routines: a package
   | "attached" // belongs to another object: a trigger
   | "config"; // defined by text or JSON: a dictionary, a lookup, a pipeline
 
@@ -3366,8 +3209,8 @@ export type ObjectRole =
  * `DBSObjectType`, CloudBeaver's `nodeType`, Azure Data Studio's `nodeType` and
  * pgAdmin's `node_type` are all open for the same reason, and JDBC's closed model is
  * the counter-example: it cannot express a trigger, a sequence, a materialized view or
- * a package at all. A ClickHouse dictionary, a Druid lookup and an Oracle package
- * therefore reach the tree through a provider-local declaration and no core change.
+ * a package at all. A dictionary, a lookup and a package therefore reach the tree
+ * through a provider-local declaration and no core change.
  */
 export interface ObjectKindSpec {
   readonly id: string;
@@ -3392,16 +3235,13 @@ export interface ObjectKindSpec {
    *
    * IT IS NOT `role === "relation"`, and that is measured rather than argued. Five declarations
    * in the fleet disagree with the role, all one way: a `config` kind that DOES have columns.
-   * PostgreSQL `sequence` answers `last_value`, `log_cnt` and `is_called`, MariaDB `sequence`
-   * answers eight columns, a ClickHouse `dictionary` answers its structure out of
-   * `system.dictionaries`, a Cassandra `type` answers the UDT's fields, and a Druid `lookup`
-   * answers `k` and `v`. Nothing in the fleet declares `relation` and answers no columns, so the
-   * role would never withhold a twisty a relation deserved; it would withhold those five and
-   * grant one it should not. Oracle's `sequence` is that one, and it is the case that settles the
-   * whole question: same kind id as PostgreSQL's, opposite answer, because that provider gates on
-   * the role in `OracleProvider.describeObject()` (`src/lib/db/providers/sql/oracle/index.ts`) and
-   * PostgreSQL gates on `RELKIND_BY_KIND` in `PostgresProvider.describeObject()`
-   * (`src/lib/db/providers/sql/postgres.ts`).
+   * A `sequence` that answers its state columns, a `dictionary` that answers its structure, a
+   * user-defined `type` that answers its fields and a `lookup` that answers `k` and `v` are among
+   * them. Nothing in the fleet declares `relation` and answers no columns, so the role would never
+   * withhold a twisty a relation deserved; it would withhold those five and grant one it should
+   * not. Another engine's `sequence` is that one, and it is the case that settles the whole
+   * question: same kind id, opposite answer, because each provider gates in its own
+   * `describeObject()`, one on the role and the other on its catalog's kind map.
    * A rule written above the providers is wrong for at least one engine whichever way it is
    * written, so the provider declares and nothing else decides.
    *
@@ -3413,7 +3253,7 @@ export interface ObjectKindSpec {
    * expectation names it in `columnlessSamples` with the engine fact that makes an empty answer
    * legal.
    *
-   * It is a CLIENT GATE, unlike `acceptsSourceEdits`, and the MariaDB lever that field records
+   * It is a CLIENT GATE, unlike `acceptsSourceEdits`, and the version lever that field records
    * cannot reach it: the client reads this off the same `ProviderCapabilities` copy that decides
    * which folders draw at all, so a kind missing from that copy has no folder, no object rows and
    * no column rows, and this field can never be wrong about a kind whose folder the reader sees.
@@ -3428,10 +3268,10 @@ export interface ObjectKindSpec {
    * It is NOT conjoined with anything. Read through `kindAcceptsSourceEdits()`.
    *
    * THIS FIELD IS NOT A CLIENT GATE AND NOTHING IN THE BROWSER READS IT. MEASURED end to end
-   * through two product routes against a live MariaDB 12.3.2: `POST /api/db/provider-meta`
-   * answered the MySQL six for a server whose connected provider serves `package` in full,
-   * because that route builds a provider it never connects while `objectKindsFor(version)`
-   * resolves from a version measured in `connect()`. A client predicate built on the client's
+   * through two product routes against a live wire-compatible server: `POST /api/db/provider-meta`
+   * answered the family's six kinds for a server whose connected provider serves `package` in full,
+   * because that route builds a provider it never connects while the package's session resolves its
+   * kinds from a version measured in `connect()`. A client predicate built on the client's
    * capability copy therefore answers for the wrong server. The per-object affordance travels
    * with the READ instead, on `ObjectSourcePart.edit`; this field is the conformance anchor and
    * the census population.
@@ -3446,15 +3286,14 @@ export interface ObjectKindSpec {
    *
    * Absent reads as false, so a kind that declares nothing never appears as an import
    * or inline-edit target. The permissive default is wrong here: writing rows into a
-   * view is meaningless on most engines and only sometimes possible on PostgreSQL, and
+   * view is meaningless on most engines and only sometimes possible on others, and
    * only the provider knows which.
    *
    * The engine-wide `supportsInlineRowEdit` stays, and it is a SEPARATE fact rather than
    * the other half of a conjunction. It gates the results grid's inline row editor
-   * (`canEditRows` in `src/components/Studio.tsx`), and no row menu reads it. MongoDB,
-   * Couchbase and Cassandra declare it false, and #789 declares a kind that accepts row
-   * writes on each of those three, so requiring both would refuse an import all three
-   * engines do support.
+   * (`canEditRows` in `src/components/Studio.tsx`), and no row menu reads it. Three shipped
+   * engines declare it false, and #789 declares a kind that accepts row writes on each of
+   * those three, so requiring both would refuse an import all three engines do support.
    * Read this field through `kindAcceptsRowWrites()` in `src/lib/db/object-kinds.ts`,
    * whose name states that scope. The two row menus ask `offersTestDataGeneration()`
    * there for Generate Test Data, which conjoins this field with the engine-wide
@@ -3468,13 +3307,14 @@ export interface ObjectKindSpec {
    * listed, and is walked by the `inventory` and `search` routes and by the agent's grounding
    * read. `"key-browser"`: only the Keys panel does, a page at a time, so the kind draws no folder
    * and no walk over all kinds lists it, while `findKind` still resolves it for the Source tab and
-   * both edit routes. etcd's `key` is the case: a folder or an inventory entry per key would put
+   * both edit routes. A key-value engine's `key` is the case: a folder or an inventory entry per key would put
    * every key name in the tree and in plan mode's prompt.
    *
    * Read through `enumerableKinds()` and `keyBrowserKind()` in `src/lib/db/object-kinds.ts`, never
    * inline. A provider that declares it leaves the kind out of `countObjects` and refuses it by
-   * name in `listObjects`, and `tests/isolated/object-source-declarations.test.ts` refuses a second
-   * such kind, one without `hasSource` and one on capabilities without `keyScan`.
+   * name in `listObjects`, and the legacy fleet's source census refused a second such kind, one without `hasSource`
+   * and one on capabilities without `keyScan`, until LibreDB, the last legacy engine, moved into its provider package
+   * (#3182).
    */
   readonly enumeratedBy?: "key-browser";
   /**
@@ -3483,9 +3323,9 @@ export interface ObjectKindSpec {
    *
    * Absent reads as false; read through `kindCountIsListing()`. The agent's grounding walk is its
    * reader: for such a kind whose count answered `{ unavailable }` it sends no listing, which would
-   * meet the same refusal and lose the whole capture, and carries the sentence as
-   * `AgentInventoryKind.unavailable` instead. etcd's `lease`, `user` and `role` declare it, because a
-   * user who is not root may list none of them. A kind that declares nothing is walked exactly as
+   * meet the same refusal and cost a failed read, and carries the sentence as
+   * `AgentInventoryKind.unavailable` instead. An engine declares it on a kind that a user who is
+   * not root may not list at all. A kind that declares nothing is walked exactly as
    * before, a refused count and all.
    */
   readonly countIsListing?: true;
@@ -3502,11 +3342,11 @@ export interface ObjectKindSpec {
    * through its count, so a provider that declares it counts it in `countObjects`. The declaration holds only where
    * no other machine surface lists the kind: the kind's role is not `relation` (MCP's `inspect_schema` and the app's
    * schema read list relations, and `relationKindIds` refuses a withheld one), and every MCP statement tool reads
-   * through `queryReadOnly`, so an engine offered to MCP keeps it too (Kubernetes, offered only machine-redacted).
+   * through `queryReadOnly`, so an engine offered to MCP keeps it too (an engine offered only machine-redacted).
    * The kind's names are withheld from grounding, and masked in `queryReadOnly` output where the provider has one,
-   * which the provider declares in `ProviderCapabilities.machineRedaction.maskedNameKinds`; the census in
-   * `tests/isolated/object-source-declarations.test.ts` holds that declaration static, and the behaviour is the
-   * provider's own redaction test.
+   * which the provider declares in `ProviderCapabilities.machineRedaction.maskedNameKinds`; the legacy fleet's source
+   * census held that declaration static until LibreDB, the last legacy engine, moved into its provider package
+   * (#3182), and the behaviour is the provider's own redaction test.
    */
   readonly machineNames?: "withheld";
   /**
@@ -3537,12 +3377,11 @@ export interface Container {
   /**
    * Whether this container is the one the session is already in (#789).
    *
-   * Absent means the engine does not publish the fact, which is most of them: on
-   * PostgreSQL a `search_path` names several schemas and none of them owns the session.
-   * Oracle is the case this exists for, and there it is not decoration: the connecting
-   * user IS a container, every other owner in `ALL_USERS` is a peer of it, and without
-   * this a user connecting as `SYSADM` gets an alphabetical list with no indication which
-   * entry is their own.
+   * Absent means the engine does not publish the fact, which is most of them: a search
+   * path may name several schemas and none of them owns the session. An engine whose
+   * connecting user IS a container is the case this exists for, and there it is not
+   * decoration: every other owner is a peer of it, and without this a user gets an
+   * alphabetical list with no indication which entry is their own.
    */
   readonly isSessionDefault?: boolean;
   /**
@@ -3561,7 +3400,7 @@ export interface Container {
 /**
  * One piece of an object's key range that this connection may read: a single key, every key
  * under a prefix, or every key from `start` up to but not including `end`, the three shapes an
- * etcd grant reads as (etcd spec 3.4, 4.7).
+ * key-range grant reads as (#1089, sections 3.4 and 4.7).
  *
  * Keys are the engine's own text, never escaped or quoted here, so a reader that writes one into
  * a command quotes it for the place it lands.
@@ -3585,21 +3424,20 @@ export interface DatabaseObject {
    *
    * Two consequences, and both are engines this repo serves rather than hypotheticals.
    * A kind that declares `attachedTo` nests under the object it is attached to, so a
-   * PostgreSQL trigger is `[schema, table, trigger]`: a trigger name is unique per table
+   * trigger may be `[schema, table, trigger]`: where a trigger name is unique per table
    * and not per schema, and `[schema, trigger]` gives two triggers on two tables one
    * address. A routine's segment carries the engine's own disambiguated form, so an
-   * overloaded PostgreSQL function is `["app", "order_total(integer)"]`: PostgreSQL
-   * identifies a routine by name AND ARGUMENT TYPES, and a bare `proname` gives two
-   * overloads one address.
+   * overloaded function may be `["app", "order_total(integer)"]`: where an engine
+   * identifies a routine by name AND ARGUMENT TYPES, a bare name gives two overloads
+   * one address.
    *
    * That segment is the argument TYPES and never the parameter names. Overloads differ by
    * types and never by names, so a name adds nothing to identity while making the identity
    * change when somebody renames a parameter, and a segment carrying information
-   * irrelevant to identity is wrong even where it round-trips through DDL. PostgreSQL's
-   * `pg_get_function_identity_arguments()` is the obvious candidate and is the wrong one
-   * for exactly that reason: measured on postgres:18 it answers
-   * `order_total(order_id integer)`. See `src/lib/db/providers/sql/postgres.ts` for the
-   * expression that is used instead.
+   * irrelevant to identity is wrong even where it round-trips through DDL. An engine's own
+   * identity function is the obvious candidate and may be the wrong one for exactly that reason: it
+   * may answer the argument names. Its provider package's session holds the expression that is used
+   * instead, with the answer measured.
    */
   readonly path: readonly string[];
   /**
@@ -3615,11 +3453,11 @@ export interface DatabaseObject {
   /**
    * The engine's own word for a state a reader should act on, and PRESENT ONLY THEN (#789).
    *
-   * Absence means ordinary, not unknown. Oracle publishes `VALID` for nearly every row in
-   * a real schema and SQL Server calls almost every trigger `ENABLED`, so a provider that
+   * Absence means ordinary, not unknown. An engine may publish `VALID` for nearly every row
+   * in a real schema or call almost every trigger `ENABLED`, so a provider that
    * set this field on every object put a badge beside every name that carried no
    * information, and a reader learns to skip a field that is always there. What survives
-   * is `INVALID` on an Oracle object and `DISABLED` on a SQL Server trigger: the cases
+   * is `INVALID` on an object and `DISABLED` on a trigger: the cases
    * somebody has something to do about.
    *
    * The decision belongs to the PROVIDER and cannot be moved to a reader. Only the
@@ -3635,10 +3473,10 @@ export interface DatabaseObject {
   readonly sizeBytes?: number;
   /**
    * The pieces of this object's range the connection may read, PRESENT ONLY WHERE THEY DO NOT
-   * COVER IT (etcd spec 3.4, 4.7).
+   * COVER IT (#1089, sections 3.4 and 4.7).
    *
    * Absent means the connection may read the whole object, which is the answer of every engine
-   * whose grants never split one. etcd's are the case this exists for: etcd refuses a whole range
+   * whose grants never split one. Key-range grants are the case this exists for: an engine that refuses a whole range
    * the caller's grants do not cover, so a user who is not root, granted one key of a prefix
    * group, would meet a permission error on the group's own generated read. The tree click's read
    * and Generate Command are written in the browser from the listed object alone
@@ -3648,8 +3486,8 @@ export interface DatabaseObject {
    * A piece can be a single key, which makes this the one field of a listed object that may name
    * one, so it is for those two generators and nothing else: the object tree draws no row, badge
    * or title from it, the agent's inventory walk copies no such field, and `schemaContextOf` in
-   * `src/lib/db/detailed-object.ts` leaves it out of the schema the AI panels are handed (etcd
-   * spec E13).
+   * `src/lib/db/detailed-object.ts` leaves it out of the schema the AI panels are handed (#1089,
+   * E13).
    */
   readonly readRanges?: readonly ObjectReadRange[];
 }
@@ -3660,20 +3498,17 @@ export interface DatabaseObject {
  * A kind that is not declared draws no folder at all: the engine has no such concept.
  * `{ count: 0 }` is the engine answering none. `{ unavailable }` is a read that was
  * refused, carrying the engine's own sentence. All three collapsed into an empty array
- * before this change, and `docs/providers/postgres.md` section 3.1.2 records what that
- * costs a reader on the monitoring side.
+ * before this change, which cost a reader on the monitoring side the difference between them.
  *
  * The fourth is `{ count, sampledFrom }`: a number that is REAL but BOUNDED, because the
  * provider counted what a capped read saw rather than what the engine holds. It is a
  * FLOOR, so the tree badges it `1,204+` and never `1,204`. No engine that answers this way
  * does so for all of its kinds, which is why the state is per KIND and not a provider-wide
- * flag: Redis counts its key groupings from a 1000-key `SCAN` while `FUNCTION LIST` is
- * complete, LibreDB counts `table` and `collection` from a persisted catalog while
- * `keyspace` comes from the bounded key walk, Prometheus counts its metrics from one capped
- * label-values read while its other kinds are counted whole, and Kafka counts its topics
- * from one listing capped at 2,000 names while its consumer groups and brokers are counted
- * whole. MongoDB is NOT one of them: its `countObjects` tallies a complete `listCollections`
- * (#789).
+ * flag: a key-value engine counts its key groupings from a capped scan while its functions
+ * are listed whole, a metrics store counts its metrics from one capped read while its other
+ * kinds are counted whole, and a streaming engine counts its topics from one capped listing
+ * while its consumer groups and brokers are counted whole. An engine whose listing is complete
+ * is NOT one of them, however large (#789).
  *
  * `sampledFrom` is the provider's own sentence for what bounded the read, phrased to
  * follow "counted from": `"one 1,000-key SCAN walk"`. It is the same discipline
@@ -3696,7 +3531,7 @@ export interface ObjectDetail {
   readonly columns: readonly ColumnSchema[];
   readonly indexes: readonly IndexSchema[] | { readonly unavailable: string };
   readonly foreignKeys: readonly ForeignKeySchema[];
-  /** Only where the engine has EXCLUDE constraints (PostgreSQL). Absent elsewhere. */
+  /** Only where the engine has EXCLUDE constraints. Absent elsewhere. */
   readonly exclusionConstraints?: readonly ExclusionConstraintSchema[];
 }
 
@@ -3704,11 +3539,11 @@ export interface ObjectDetail {
  * What a `describeObjects` caller may ask for beyond the default read (#1031).
  *
  * `defaultSql` asks for `ColumnSchema.defaultExpression` on a provider whose catalog does not
- * spell a default as SQL. MySQL is the one such provider today: its catalog reports the
+ * spell a default as SQL. One shipped provider is such today: its catalog reports the
  * VALUE (`abc`, not `'abc'`) and truncates a binary default at its first zero byte, so the
- * SQL text has to come from `SHOW CREATE TABLE`, ONE ROUND TRIP PER TABLE that has a default.
- * Measured on MySQL 26.7.0: 5000 tables cost 2.35 s against 64 ms for the four-statement
- * read, so about 100 s at a 20 ms round trip. That is why it is not the default. SchemaDiff
+ * SQL text has to come from the table's own DDL, ONE ROUND TRIP PER TABLE that has a default.
+ * Measured there: 5000 tables cost 2.35 s against 64 ms for the four-statement read, so
+ * about 100 s at a 20 ms round trip. That is why it is not the default. SchemaDiff
  * asks, because a migration pastes the text and a snapshot must capture it when taken; the
  * agent's inventory never asks, because it only reads. The caller's `limit` bounds the extra
  * reads as it bounds the objects, and a provider whose catalog already spells SQL ignores it.
@@ -3721,9 +3556,9 @@ export interface DescribeObjectsOptions extends ObjectReadOptions {
  * What an object-surface read of an agent run carries: the run's billed-read allowance (`read-allowance.ts`).
  *
  * The grounding walk reads `countObjects`, `listObjects` and `describeObjects` with no statement budget, so on an
- * engine that bills every read those reads would be the run's only spending that nothing charged. The walk's session
- * of the legacy bridge hands each of them the allowance its drive carries, by reference (`bridgedConsole`'s third
- * input, docs/providers/CONTRACT.md clause C-50), and an engine that bills charges it before every request the read
+ * engine that bills every read those reads would be the run's only spending that nothing charged. The walk hands each
+ * of them the allowance its drive carries, by reference, and an engine that
+ * bills charges it before every request the read
  * sends and sends nothing when a read carries none; every other engine ignores it. Absent on every other caller, the
  * editor's routes included.
  */
@@ -3747,9 +3582,9 @@ export interface ObjectReadOptions {
  * exceeds `truncated.limit`.
  *
  * `limit` is the bound where the bound IS an object count, which is every caller-bounded
- * read. Where the bound is not one - redis and libredb stop a key walk after a fixed
- * number of KEYS and derive their objects from what it saw - there is no object count to
- * report, and those two answer `details.length`, the number the read actually produced. So
+ * read. Where the bound is not one - a provider that stops a key walk after a fixed
+ * number of KEYS and derives its objects from what it saw - there is no object count to
+ * report, and such a provider answers `details.length`, the number the read actually produced. So
  * read `limit` as an upper bound on `details.length` that a caller may not read back as a
  * cap somebody set: `reason` is the field that says WHICH bound bit, and it is the one to
  * show a person. Making the field optional was considered and refused: it is published
@@ -3777,8 +3612,8 @@ export interface ObjectDetailBatch {
  * What this text IS, so a reader is never shown a fragment that looks like a statement (#789).
  *
  * CLOSED: two arms, both with producers in the shipped fleet. `complete` runs as given;
- * `partial` is a body or a bare SELECT that does not. PostgreSQL's `pg_get_viewdef`, DuckDB's
- * `macro_definition` and Couchbase's `definition.text` are the measured `partial` producers.
+ * `partial` is a body or a bare SELECT that does not. A view definition read from a catalog
+ * function, a macro definition and an index definition text are the measured `partial` producers.
  */
 export type ObjectSourceForm = "complete" | "partial";
 
@@ -3786,10 +3621,10 @@ export type ObjectSourceForm = "complete" | "partial";
  * Where this text came from, so a reader is never shown a reconstruction as an original (#789).
  *
  * CLOSED: three arms, each with at least one producer. `stored` is the author's own bytes
- * (SQL Server modules, SQLite's `sqlite_schema.sql`); `regenerated` is the engine rebuilding
- * from its catalog, which PostgreSQL documents as "a decompiled reconstruction, not the
- * original text of the command"; `rendered` is a structured definition this product prints as
- * JSON (a MongoDB view, a search pipeline or template) or as YAML (a Kubernetes object), and the
+ * (a module's stored text, an embedded engine's schema table); `regenerated` is the engine
+ * rebuilding from its catalog, which one engine documents as "a decompiled reconstruction, not
+ * the original text of the command"; `rendered` is a structured definition this product prints
+ * as JSON (a document view, a search pipeline or template) or as YAML (a cluster object), and the
  * caption names the part's language.
  */
 export type ObjectSourceOrigin = "stored" | "regenerated" | "rendered";
@@ -3833,7 +3668,7 @@ export type ObjectSourcePart =
       /** The engine's own word: "Package body", "Specification". Rendered as-is. */
       readonly label: string;
       readonly text: string;
-      /** A Monaco language id the installed bundle registers. `plsql`, `tsql` and `cql` are not. */
+      /** A Monaco language id the installed bundle registers; an engine's own language name may not be one. */
       readonly language: string;
       readonly form: ObjectSourceForm;
       readonly origin: ObjectSourceOrigin;
@@ -3847,13 +3682,13 @@ export type ObjectSourcePart =
        * connects, so the client's own copy of a declaration can be a different server's.
        *
        * PER PART and not per object, because the fleet has parts of one object with different
-       * answers: MEASURED on MariaDB 12.3.2, a `package` SPEC replace destroys the BODY while
-       * the BODY replaces cleanly, and MEASURED on Oracle 21.3 the two parts are independently
+       * answers: MEASURED on one shipped engine, a `package` SPEC replace destroys the BODY
+       * while the BODY replaces cleanly, and MEASURED on another the two parts are independently
        * appliable.
        *
        * `offered: false` carries the PROVIDER'S OWN SENTENCE, unprefixed, the same grammar
        * `unavailable` and `truncated.reason` already use. Its day-one producer is the
-       * PostgreSQL ownership pre-flight: MEASURED on 18.4, `CREATE OR REPLACE` on somebody
+       * ownership pre-flight of one shipped engine: MEASURED there, `CREATE OR REPLACE` on somebody
        * else's function is an OWNERSHIP check and not a privilege check, it answers
        * `must be owner of function order_total` with SQLSTATE 42501, and the shipped error
        * mapper turns that into HTTP 500 because the message matches none of its substrings. A
@@ -3862,7 +3697,8 @@ export type ObjectSourcePart =
        * ABSENT means this provider offers no edit for this part, and only a HOST, a provider
        * that declares no editable kind or a provider package's engine produces absence, because the route deletes the field
        * from any part whose kind fails `kindAcceptsSourceEdits` on the CONNECTED provider, and from
-       * every part where the engine's record offers no object edit, as a provider package's does not yet.
+       * every part where the engine's record offers no object edit, as the record of a provider package that does not
+       * offer `objects.edit` does not.
        */
       readonly edit?: ObjectPartEdit;
     }
@@ -3914,8 +3750,8 @@ export type ObjectSourcePart =
  * `const parts: [ObjectSourcePart, ...ObjectSourcePart[]] = [first]` plus a conditional push.
  * `rows.map(...)` does not, and casting past it defeats the whole invariant.
  *
- * More than one part is not a special case for one engine: an Oracle package and a MariaDB
- * package are each ONE node over two texts, and core branches on `parts.length` and on nothing
+ * More than one part is not a special case for one engine: a package on either of two engines
+ * is ONE node over two texts, and core branches on `parts.length` and on nothing
  * else.
  */
 export interface ObjectSourceDocument {
@@ -3923,6 +3759,92 @@ export interface ObjectSourceDocument {
   readonly kind: string;
   readonly parts: readonly [ObjectSourcePart, ...ObjectSourcePart[]];
 }
+
+/**
+ * Which request is asked for, of an engine whose provider package writes its own requests: the one an object's
+ * activation runs (`table`), the one Generate Query writes into a tab (`select`), the one Generate Count Query writes
+ * into a tab (`count`), or the one a row action the engine's object model declares for the object's kind runs
+ * (`rowAction`). The words are the forms a package's dialect row names
+ * its request functions under (`editor.dialect.requestFunctions`).
+ */
+export type ObjectRequestForm = "table" | "select" | "count" | "rowAction";
+
+/**
+ * One of the object's columns as a request is written from it: its name and the type its column reader answered, and
+ * nothing else (the SDK's `DialectRequestColumn`, what a package's request function is handed).
+ */
+export type ObjectRequestColumn = DialectRequestColumn;
+
+/**
+ * What a request is written from, one record per form:
+ * - a tree click's (`table`), Generate Query's (`select`) and Generate Count Query's (`count`): the object's path, its columns as the tree holds them (an
+ *   empty list where it holds none), each a record of a name and a type alone, `namesKey`, true where the path names
+ *   one key the key browser opened and left out otherwise, and `readRanges`, the object's readable pieces as the tree
+ *   listed them (`DatabaseObject.readRanges`), left out where it listed none;
+ * - a row action's (`rowAction`): the object's path, `action`, the id of the row action the row menu offered, and
+ *   `kind`, the object's kind, both as the engine's object model declares them, which Studio checks against that model
+ *   before the package is called.
+ *
+ * Neither holds a read-only mode: Studio reads that from the connection the host's server passes. A record rather than
+ * arguments, so a host that forwards the record whole carries an input a later dialect needs without a change.
+ */
+export type ObjectRequestInput =
+  | {
+      readonly form: "table" | "select" | "count";
+      readonly path: readonly string[];
+      readonly columns: readonly ObjectRequestColumn[];
+      readonly namesKey?: true;
+      readonly readRanges?: readonly ObjectReadRange[];
+    }
+  | {
+      readonly form: "rowAction";
+      readonly path: readonly string[];
+      readonly action: string;
+      readonly kind: string;
+    };
+
+/**
+ * What Studio's server writes an engine's SQL from, for an engine whose provider package names a function of its own
+ * at an SQL writing or migration DDL slot (the SDK's `PACKAGE_SQL_WRITING_SLOTS` and `PACKAGE_MIGRATION_DDL_SLOTS`),
+ * one record per form:
+ * - the result export's SQL forms (`export`): `format`, `sql-insert` or `sql-ddl`; the columns the rows are written by,
+ *   `fields`, resolved over every row exported; the rows themselves, as the person sees them, so masked where the page
+ *   masks; `firstRow`, the index among every row exported of `rows[0]`, which a skipped row's comment numbers from, so
+ *   an export sent in row chunks names each row as one sent whole does; the tab's title, `tabName`, and the statement
+ *   that read the rows, `query`, where the rows are the tab's own, which name the table; and the declared column types,
+ *   `columnTypes`, where the result declared them;
+ * - the schema diff's migration (`migration`): the diff;
+ * - the inline edit's bound values (`bound-edit`): the edits of one row that are not NULL, in their order, each the text
+ *   it writes and its column's declared type, null where the result declared none.
+ *
+ * None holds a connection, which the route or the host's server passes beside it. A record rather than arguments, as
+ * `ObjectRequestInput` is.
+ */
+export type SqlWritingInput =
+  | {
+      readonly form: "export";
+      readonly format: "sql-insert" | "sql-ddl";
+      readonly fields: readonly string[];
+      readonly rows: readonly Readonly<Record<string, unknown>>[];
+      readonly firstRow: number;
+      readonly tabName: string;
+      readonly query?: string;
+      readonly columnTypes?: Readonly<Record<string, string>>;
+    }
+  | { readonly form: "migration"; readonly diff: SchemaDiff }
+  | {
+      readonly form: "bound-edit";
+      readonly edits: readonly { readonly text: string; readonly declaredType: string | null }[];
+    };
+
+/**
+ * What Studio's server answers for a `SqlWritingInput`: the export's or the migration's text (`{ text }`), or for the
+ * bound edits each edit's SET right-hand side in their order and the values those bind (`{ values, binds }`), the
+ * placeholders numbered from one in the order the binds are listed, so the browser binds them first, before its key.
+ */
+export type SqlWritingAnswer =
+  | { readonly text: string }
+  | { readonly values: readonly string[]; readonly binds: readonly string[] };
 
 export type ObjectPartEdit = { readonly offered: true } | { readonly offered: false; readonly reason: string };
 
@@ -3951,9 +3873,10 @@ export type ObjectPartEdit = { readonly offered: true } | { readonly offered: fa
  * caption, the audit's `action`, and the census. A member with no producer is therefore not a
  * line of code and costs nothing under the 100 percent line gate.
  *
- * Day-one producers: `guarded-atomic-batch` on PostgreSQL 18.4, `replace-in-place-statement` on
- * Trino 476, `replace-in-place-command` on Redis 8.10.0. The other three are named with their
- * first producer in the provider docs and in the census.
+ * Day-one producers: `guarded-atomic-batch` on a transactional SQL engine,
+ * `replace-in-place-statement` on a query engine with no transaction, `replace-in-place-command`
+ * on a key-value engine. The other three are named with their first producer in the provider
+ * docs and in the census.
  */
 export type ObjectEditStrategy =
   | "guarded-atomic-batch"
@@ -3969,11 +3892,11 @@ export type ObjectEditStrategy =
  * `start` and `end` are 0-based UTF-16 code-unit offsets into the USER'S PART TEXT, the
  * half-open range the string methods take.
  *
- * A MAP and not a scalar prefix length, and the requirement is measured three times: on
- * PostgreSQL 18.4 the same body error is `position 23` bare and `position 63` assembled, prefix
- * 40; Trino 476 splices ` OR REPLACE` INSIDE the first line, so the user's text is not a suffix
- * of anything; and a temp-name test create REPLACES a range, which on Oracle 21.3 shifted
- * `USER_ERRORS.POSITION` from 45 to 63 for the same error, a delta a prefix cannot express.
+ * A MAP and not a scalar prefix length, and the requirement is measured three times, on three
+ * shipped engines: the same body error is `position 23` bare and `position 63` assembled, prefix
+ * 40; another splices ` OR REPLACE` INSIDE the first line, so the user's text is not a suffix of
+ * anything; and a temp-name test create REPLACES a range, which on the third shifted the error
+ * position from 45 to 63 for the same error, a delta a prefix cannot express.
  */
 export type ObjectEditSegment =
   | { readonly from: "provider"; readonly text: string }
@@ -3981,7 +3904,7 @@ export type ObjectEditSegment =
 
 /**
  * ONE ROUND TRIP. A round trip may carry more than one statement, and that distinction is
- * load-bearing rather than pedantic: MEASURED on PostgreSQL 18.4, a guard block and a
+ * load-bearing rather than pedantic: MEASURED on one shipped engine, a guard block and a
  * `CREATE OR REPLACE` travelling in ONE parameterless `client.query()` run inside the engine's
  * implicit transaction, so a failure anywhere aborts everything and the function keeps the same
  * `oid` and the same `xmin`.
@@ -4004,15 +3927,15 @@ export interface ObjectEditStep {
 /**
  * The exact artifact ONE apply sends (#789 Phase 3).
  *
- * TWO ARMS AND NOT A STRING, needed on day one rather than deferred: Redis 8.10.0 is in the
- * day-one set and its apply is `FUNCTION LOAD REPLACE <library code>`, a COMMAND and not a
+ * TWO ARMS AND NOT A STRING, needed on day one rather than deferred: a key-value engine is in
+ * the day-one set and its apply is `FUNCTION LOAD REPLACE <library code>`, a COMMAND and not a
  * statement, whose reply is the library name the server read out of the shebang. Rendering that
  * as pseudo-SQL would be a lie about what runs, and `medium` is what stops the preview pane
  * having to guess.
  *
  * The command arm's last two fields are OPTIONAL and additive, so a unit that sets neither, which
- * Redis's is, keeps its wire shape and its preview byte for byte. etcd's value edit is the case
- * that needs them (etcd spec 3.4, 4.5): one `Txn` whose failure branch reads the key back, so a
+ * the first one is, keeps its wire shape and its preview byte for byte. A key's value edit is the
+ * case that needs them (#1089, sections 3.4 and 4.5): one `Txn` whose failure branch reads the key back, so a
  * literal read follows the payload, and whose payload is a key's value and not library code.
  */
 export type ObjectEditUnit =
@@ -4026,12 +3949,12 @@ export type ObjectEditUnit =
       /** The one argument carrying the user's text. */
       readonly payload: ObjectEditStep;
       /**
-       * The literal tokens after the payload, sent with the rest: etcd's ["get", "/app/cfg"].
+       * The literal tokens after the payload, sent with the rest, such as ["get", "/app/cfg"].
        * Absent, or empty, means none.
        */
       readonly trailing?: readonly string[];
       /**
-       * What the payload is, for the preview's summary line: etcd's "value". It is never sent.
+       * What the payload is, for the preview's summary line, such as "value". It is never sent.
        * Absent reads "library code", the words the summary used before the field existed.
        */
       readonly payloadLabel?: string;
@@ -4047,25 +3970,25 @@ export type ObjectEditUnit =
  * TWO ARMS, and the axis is WHAT THE APPLY DOES, because the two have different safety
  * properties and the preview has to say which one a reader is looking at.
  *
- * `asserted` is READ AT BUILD AND COMPARED AT APPLY, and it never writes. Day-one producer:
- * PostgreSQL's `check_function_bodies`, a GUC any borrower of the pooled connection can turn
- * off, and with it off the engine accepts a body it would otherwise reject, which would be a
+ * `asserted` is READ AT BUILD AND COMPARED AT APPLY, and it never writes. Day-one producer: a
+ * transactional SQL engine's body-check setting, which any borrower of the pooled connection can
+ * turn off, and with it off the engine accepts a body it would otherwise reject, which would be a
  * successful apply storing a definition that cannot run.
  *
  * `pinned` is SET FOR THE DURATION OF THE APPLY'S OWN ROUND TRIP and is gone when it ends. Day-one
- * producer: PostgreSQL's `search_path`, and it exists because MEASURED on 18.4 a `LANGUAGE sql`
- * body and a `BEGIN ATOMIC` body are name-resolved at CREATE time against the session path,
- * while a `LANGUAGE plpgsql` body is not, and MEASURED through the product a `SET` issued by one
+ * producer: the same engine's search path, and it exists because MEASURED there some routine
+ * bodies are name-resolved at CREATE time against the session path while others are not, and
+ * MEASURED through the product a `SET` issued by one
  * Studio user's request is read back by every later request on the same `connection.id`,
  * including another user's. So the same edit would succeed or fail depending on who used the
  * connection last. A deterministic refusal the user can act on beats a non-deterministic success.
  *
  * A `pinned` arm may NEVER be implemented with a bare `SET`. The pin is issued inside the same
  * implicit transaction as the write, which is what makes it invisible to the next borrower, and
- * `tests/integration/db/postgres-provider.test.ts` proves that by reading the setting back on the
- * SAME cached provider after the apply. `pg_proc.proconfig` is NULL for a function that does not
- * declare its own `SET search_path`, so there is no catalog fact to restore and nothing to
- * restore it to: the pin is the answer, not a workaround for a missing restore.
+ * the producing package's integration test proves that by reading the setting back on the SAME
+ * cached provider after the apply. The catalog holds no setting for a function that does not
+ * declare its own, so there is no catalog fact to restore and nothing to restore it to: the pin
+ * is the answer, not a workaround for a missing restore.
  *
  * The limit, stated because a reader will otherwise over-read the `asserted` arm: comparing
  * equality catches a session that MOVED between the build and the apply. It does not catch one
@@ -4090,16 +4013,16 @@ export type ObjectEditSessionPin =
  * hashed and two tokens from two engines can never be compared by accident. Core never compares
  * two tokens, never parses one, and never carries one between two plans.
  *
- * `scope` exists because DuckDB v1.5.5's candidate token is `view_oid`/`function_oid` plus the
- * text and is valid only inside one connection, since the oid is reassigned at catalog load.
+ * `scope` exists because one shipped engine's candidate token is an object oid plus the text
+ * and is valid only inside one connection, since the oid is reassigned at catalog load.
  * `connection` has NO day-one producer, and a later phase may not trust it without an identity
  * for the PROVIDER INSTANCE, which `getOrCreateProvider` does not mint: it caches one instance
  * per `connection.id` and a reconnect replaces it silently.
  *
  * Recorded plainly, as H3 requires: a token NARROWS the window and does not close it, only a
- * transaction or a lock closes it, and of the day-one three only PostgreSQL has one across the
- * read and the write. The `conflict` outcome exists because even a closed window is not enough:
- * MEASURED on 18.4, `tuple concurrently updated` refuses a well-formed, UP-TO-DATE apply purely
+ * transaction or a lock closes it, and of the day-one three only one has one across the read
+ * and the write. The `conflict` outcome exists because even a closed window is not enough:
+ * MEASURED there, `tuple concurrently updated` refuses a well-formed, UP-TO-DATE apply purely
  * on timing.
  */
 export type ObjectEditRevision =
@@ -4127,25 +4050,26 @@ export interface ObjectEditCatalogFact {
 /**
  * What a SUCCESSFUL apply of this shape destroys (ruling 1b amended, #789 Phase 3).
  *
- * Eight members, one per measured path, and the engine and version for each is in the comment
- * beside it so a reader never has to take the class name on trust.
+ * Eight members, one per path measured on a shipped engine, and the measured behaviour is in the
+ * comment beside each so a reader never has to take the class name on trust; the engine and
+ * version are its provider package's.
  */
 export type ObjectEditConsequenceClass =
-  /** Redis 8.10.0: the unit is the LIBRARY, and a body registering fewer functions deletes the others and reports success. */
+  /** The unit is the LIBRARY, and a body registering fewer functions deletes the others and reports success. */
   | "replaces-whole-container"
-  /** MariaDB 12.3.2: CREATE OR REPLACE PACKAGE on the SPEC destroys the BODY, on byte-identical spec text. */
+  /** CREATE OR REPLACE PACKAGE on the SPEC destroys the BODY, on byte-identical spec text. */
   | "destroys-sibling-part"
-  /** DuckDB v1.5.5: CREATE OR REPLACE MACRO replaces the NAME and deletes every other overload. */
+  /** CREATE OR REPLACE MACRO replaces the NAME and deletes every other overload. */
   | "destroys-overloads"
-  /** SQL Server 16.0.4265.3: an indexed view loses its clustered index on a byte-identical body. */
+  /** An indexed view loses its clustered index on a byte-identical body. */
   | "destroys-index"
-  /** DuckDB v1.5.5: a byte-identical view replace discards the view's COMMENT. */
+  /** A byte-identical view replace discards the view's COMMENT. */
   | "destroys-comment"
-  /** PostgreSQL 18.4 and Trino 476: an ARGUMENT TYPE change creates a second object and every call site fails 42725. */
+  /** An ARGUMENT TYPE change creates a second object and every call site fails as not unique. */
   | "forks-object"
-  /** MySQL 26.7.0 and MariaDB 12.3.2: a stripped DEFINER moves the object to the pooled Studio credential, silently. */
+  /** A stripped DEFINER moves the object to the pooled Studio credential, silently. */
   | "transfers-security-principal"
-  /** SQL Server: an ANSI_NULLS OFF module applies cleanly and `equal` becomes `not-equal`, with no error. */
+  /** A module created with null comparison off applies cleanly and `equal` becomes `not-equal`, with no error. */
   | "changes-module-semantics";
 
 /**
@@ -4201,12 +4125,13 @@ export interface ObjectEditPlan {
    * server that answers on the same host and port.
    */
   readonly connectionFingerprint: string;
-  readonly type: DatabaseType;
+  /** The engine id the plan was stamped for, as text. */
+  readonly type: string;
   readonly path: readonly string[];
   readonly kind: string;
   /**
-   * WHICH part. Required by the ENGINE and not by tidiness: MEASURED on Oracle 21.3 a package's
-   * two parts are independently appliable and MEASURED on MariaDB 12.3.2 they are not, and both
+   * WHICH part. Required by the ENGINE and not by tidiness: MEASURED on one shipped engine a
+   * package's two parts are independently appliable and MEASURED on another they are not, and both
    * facts are unstateable by a method that does not know which text it was handed.
    */
   readonly partId: string;
@@ -4242,13 +4167,13 @@ export interface ObjectEditPreimage {
 export type ObjectEditRefusalClass =
   /** The submitted text does not name the object the plan is addressed to. Day-one producer: all three engines. */
   | "identity"
-  /** The caller may not write this object. Day-one producer: PostgreSQL ownership, MEASURED `must be owner of function order_total`, 42501. */
+  /** The caller may not write this object. Day-one producer: an ownership check, MEASURED `must be owner of function order_total`, 42501. */
   | "privilege"
-  /** The text is wrong, or would fork. Day-one producers: PostgreSQL 42601 and 42P13, Trino argument-type fork. */
+  /** The text is wrong, or would fork. Day-one producers: syntax and definition errors, and an argument-type fork. */
   | "definition"
   /** A precondition this design placed failed: the revision moved inside the guard, or a session pin did not hold. */
   | "guard"
-  /** The engine or the connector will not do this at all. MEASURED on Trino 476: NOT_SUPPORTED, errorCode 13, on `memory`. */
+  /** The engine or the connector will not do this at all. MEASURED: NOT_SUPPORTED, errorCode 13, on an in-memory connector. */
   | "unsupported";
 
 /**
@@ -4263,7 +4188,7 @@ export type ObjectEditRefusalClass =
  *
  * 1-based on both axes, which is what `IMarkerData.startLineNumber` and `startColumn` take. TWO
  * conversions sit between the engine and this value and BOTH are the provider's:
- * `model.getPositionAt()` is 0-based and PostgreSQL's `position` is a 1-based CHARACTER offset
+ * `model.getPositionAt()` is 0-based and an engine's `position` may be a 1-based CHARACTER offset
  * that arrives as a STRING although `QueryError.position` is typed `number`.
  */
 export type ObjectEditPosition =
@@ -4275,9 +4200,9 @@ export interface ObjectEditRefusal {
   readonly refusal: ObjectEditRefusalClass;
   /** The engine's own sentence where an engine spoke, unprefixed. The provider's where the provider refused. */
   readonly sentence: string;
-  /** The engine's own identifier AS DATA: SQLSTATE "42P13", a Trino errorName, a MySQL errno. Absent where the engine publishes none. */
+  /** The engine's own identifier AS DATA: a SQLSTATE such as "42P13", an error name, an errno. Absent where the engine publishes none. */
   readonly code?: string;
-  /** The engine's own hint, kept because the shipped mapper destroys it: PostgreSQL's "Use DROP FUNCTION app.f_demo(integer) first." */
+  /** The engine's own hint, kept because the shipped mapper destroys it: "Use DROP FUNCTION app.f_demo(integer) first." */
   readonly hint?: string;
   readonly at: ObjectEditPosition;
 }
@@ -4328,7 +4253,7 @@ export type ObjectEditOutcome =
    * said what WOULD be lost, this says what WAS. NON-EMPTY TUPLE, so an outcome that claims a
    * collateral and names none is a compile error at every provider.
    *
-   * Day-one producer: Redis 8.10.0, where the provider reads `FUNCTION LIST LIBRARYNAME <n>`
+   * Day-one producer: a key-value engine, where the provider reads `FUNCTION LIST LIBRARYNAME <n>`
    * before the load and after it and the difference is the set of functions that disappeared.
    * MEASURED: a body carrying only the edited function DELETED the sibling function and reported
    * success. No Lua parser is involved anywhere.
@@ -4342,22 +4267,22 @@ export type ObjectEditOutcome =
   /**
    * The engine accepted the text and the ADDRESSED object is not what changed.
    *
-   * MEASURED on Redis 8.10.0: a CONSISTENT rename of a library and its functions succeeds, the
+   * MEASURED on a key-value engine: a CONSISTENT rename of a library and its functions succeeds, the
    * reply is the NEW library name, and the original library is still there and still answering.
-   * MEASURED on PostgreSQL 18.4: `CREATE OR REPLACE FUNCTION` with a changed argument type
-   * produces a SECOND `pg_proc` row and leaves the original untouched, and every call site then
+   * MEASURED on a transactional SQL engine: `CREATE OR REPLACE FUNCTION` with a changed argument type
+   * produces a SECOND routine and leaves the original untouched, and every call site then
    * fails `42725 is not unique`. Without this arm the reader sees a success, the pane re-reads the
    * ORIGINAL address and shows the ORIGINAL text, their edit has vanished from the screen, and the
    * audit carries one row saying the addressed object was edited.
    *
-   * `undone` says whether the engine let this design take it back. PostgreSQL's post-condition
-   * raises inside the same implicit transaction, so the fork is rolled back and `undone` is true.
-   * Trino has no transaction, so `undone` is false and the second object is there.
+   * `undone` says whether the engine let this design take it back. Where the post-condition
+   * raises inside the same implicit transaction, the fork is rolled back and `undone` is true.
+   * Where the engine has no transaction, `undone` is false and the second object is there.
    */
   | {
       readonly outcome: "applied-elsewhere";
       readonly undone: boolean;
-      /** The engine's own name for what it did write, where the engine says: Redis's reply is the library name it read from the shebang. */
+      /** The engine's own name for what it did write, where the engine says, such as the library name it read from the shebang. */
       readonly wrote?: string;
       readonly duration: number;
     }
@@ -4388,7 +4313,10 @@ export type ObjectEditOutcome =
       readonly code?: string;
       readonly duration: number;
     }
-  /** The engine refused the write. Nothing changed. */
+  /**
+   * The engine refused the write, or Studio did before sending anything, in Studio's own sentence (a `guard` or
+   * `privilege` refusal). Nothing changed.
+   */
   | { readonly outcome: "refused"; readonly refusal: ObjectEditRefusal; readonly duration: number }
   /**
    * The statement was SENT and the engine's answer never arrived: a timeout, a cancellation, a
@@ -4400,13 +4328,12 @@ export type ObjectEditOutcome =
    *
    * There is NO `retryable` field on this type and no retry advice in it. MEASURED on the general
    * query path (`POST /api/db/query`), which routes through `mapDatabaseError`: since #1145 a
-   * PostgreSQL statement timeout answers HTTP 504 `TIMEOUT_ERROR` `retryable: true`, the same as
-   * Trino, which mints a `TimeoutError` directly (`TrinoProvider.mapTrinoError()` in
-   * `src/lib/db/providers/sql/trino/index.ts`). The apply route
+   * statement timeout answers HTTP 504 `TIMEOUT_ERROR` `retryable: true`, the same as a provider
+   * package's failure of the `timeout` kind. The apply route
    * (`edit-apply/route.ts`) deliberately does NOT inherit that 504: it always answers 200 and never
    * carries a `retryable` flag, because a client that retries an apply whose disposition is unknown
-   * applies twice. A PostgreSQL apply-time timeout does not even reach this `interrupted` arm —
-   * `classifyApplyFailure` reads its SQLSTATE `57014`, which is not in `APPLY_VERDICT_BY_SQLSTATE`,
+   * applies twice. An apply-time timeout with SQLSTATE `57014` does not even reach this `interrupted` arm -
+   * `classifyApplyFailure` reads that SQLSTATE, which is not in `APPLY_VERDICT_BY_SQLSTATE`,
    * so `verdict` is `undefined` and the outcome is `refused` with the `definition` class.
    */
   | {

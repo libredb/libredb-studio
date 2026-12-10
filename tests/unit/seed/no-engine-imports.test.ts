@@ -2,8 +2,9 @@
  * The built-in samples load no engine code at boot.
  *
  * Boot copies two committed, digest-pinned files (src/lib/seed/samples.ts) and opens no database, so nothing under
- * src/lib/seed may import a provider or an engine package, and the sample modules src/instrumentation.ts loads may not
- * reach one through any chain of value imports. Before the sample service, the two sample modules reached 112 provider
+ * src/lib/seed may import an engine package, and the sample modules src/instrumentation.ts loads may not reach one
+ * through any chain of value imports. The legacy provider modules under src/lib/db/providers, which the scan also
+ * refused, went in M18a (#3204). Before the sample service, the two sample modules reached 112 provider
  * files and the LibreDB and SQLite engines from the boot hook.
  *
  * Both checks parse the sources with the TypeScript compiler, so a specifier in a comment or a string is never read as
@@ -19,7 +20,6 @@ import ts from "typescript";
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const SRC = path.join(ROOT, "src");
 const SEED_DIR = path.join(SRC, "lib", "seed");
-const PROVIDERS_DIR = path.join(SRC, "lib", "db", "providers");
 const INSTRUMENTATION = path.join(SRC, "instrumentation.ts");
 
 /** The packages that are engine code: the LibreDB engine and every SQLite binding Studio uses. */
@@ -88,19 +88,13 @@ function resolveSource(specifier: string, fromFile: string): string | null {
   throw new Error(`${relative(fromFile)} imports ${specifier}, which resolves to no source file`);
 }
 
-const isProviderFile = (file: string): boolean => file.startsWith(`${PROVIDERS_DIR}${path.sep}`);
-
 const isEnginePackage = (specifier: string): boolean =>
   ENGINE_PACKAGES.some((name) => specifier === name || specifier.startsWith(`${name}/`));
 
-/** The engine imports among `edges` of `file`: a provider module, by alias or relative path, or an engine package. */
+/** The engine imports among `edges` of `file`: an engine package. */
 function engineImports(file: string, edges: readonly ImportEdge[]): string[] {
   return edges
-    .filter(({ specifier }) => {
-      if (isEnginePackage(specifier)) return true;
-      const resolved = resolveSource(specifier, file);
-      return resolved !== null && isProviderFile(resolved);
-    })
+    .filter(({ specifier }) => isEnginePackage(specifier))
     .map(({ specifier }) => `${relative(file)} imports ${specifier}`);
 }
 
@@ -144,23 +138,19 @@ function seedModulesOfInstrumentation(): string[] {
 }
 
 describe("the scan reads what it claims to read", () => {
-  test("a planted provider import and a planted engine package import are found, in every import form", () => {
+  test("a planted engine package import is found, in every import form", () => {
     const planted = path.join(SEED_DIR, "planted.ts");
     const source = [
-      'import { SQLiteProvider } from "@/lib/db/providers/sql/sqlite";',
       'import type { Database } from "bun:sqlite";',
       'export { open } from "@libredb/libredb";',
-      'const lazy = () => import("../db/providers/sql/sqlite");',
       'const required = require("node:sqlite");',
       'type T = import("better-sqlite3").Database;',
       '// import "@libredb/libredb" in a comment is not an import',
       'const text = "import(\\"bun:sqlite\\")";',
     ].join("\n");
     expect(engineImports(planted, importEdges(planted, source))).toEqual([
-      "src/lib/seed/planted.ts imports @/lib/db/providers/sql/sqlite",
       "src/lib/seed/planted.ts imports bun:sqlite",
       "src/lib/seed/planted.ts imports @libredb/libredb",
-      "src/lib/seed/planted.ts imports ../db/providers/sql/sqlite",
       "src/lib/seed/planted.ts imports node:sqlite",
       "src/lib/seed/planted.ts imports better-sqlite3",
     ]);
@@ -205,7 +195,6 @@ describe("no engine code at boot", () => {
 
   test("the sample modules instrumentation loads reach no engine code", () => {
     const { files, packages } = valueClosure(seedModulesOfInstrumentation());
-    expect([...files].filter(isProviderFile).map(relative)).toEqual([]);
     expect([...packages].filter(isEnginePackage)).toEqual([]);
     // And nothing that brings in the provider connection-string rows: the role filter is applied at request time.
     expect([...files].map(relative)).not.toContain("src/lib/seed/connection-filter.ts");

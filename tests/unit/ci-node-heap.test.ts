@@ -12,8 +12,12 @@ import { posixShell, testIf } from "../helpers/posix-tools";
 // `bun run typecheck`, `bun run build` or a Playwright run whose first web server builds, carries the same raise, and a
 // new such step without it fails here instead of on a pull request, an image build or a release that happens to tip
 // the limit: the image workflow's type check ran out of memory on main once ci.yml's had been raised alone.
+// The program then outgrew 6 GB the same way: on 2026-12-08 a pull request that added 0.3% more types ran out of memory
+// in both `tsc --noEmit` and `next build` on its GitHub runs, each last full collection keeping about 6,090 MiB live of
+// 6,144, while main passed; with a 12 GB heap the check reports about 6.9 GB used on main as on that pull request. So the
+// raise is 8 GB, about 2 GB above the live peak, on GitHub's Linux runners of 16 GB.
 
-const HEAP = "--max-old-space-size=6144";
+const HEAP = "--max-old-space-size=8192";
 
 interface Step {
   readonly name?: string;
@@ -52,7 +56,7 @@ const guarded = readdirSync(WORKFLOWS)
     );
   });
 
-describe("every CI step that type-checks the whole tree runs Node with a 6 GB heap", () => {
+describe("every CI step that type-checks the whole tree runs Node with an 8 GB heap", () => {
   test("finds the type checks and the builds of every workflow, so the check below cannot pass empty", () => {
     expect(guarded.map(({ where }) => where)).toEqual(
       expect.arrayContaining([
@@ -79,6 +83,10 @@ describe("every CI step that type-checks the whole tree runs Node with a 6 GB he
 // choose a larger heap. `bun run` runs scripts in the system shell on POSIX and in Bun's own shell on Windows, the
 // documented default of Bun's `run.shell` setting, which this repo's bunfig.toml does not change, so the prefix is
 // proven in both.
+// ESLint's type-aware layer builds the same program through typescript-eslint's projectService (eslint.config.mjs), so
+// `eslint .` peaks near the same limit: 3,905 MiB of used heap against the 4288 MiB default on a whole-tree run
+// (measured 2026-12-03 on node v24.22.1), and it ran out of memory on two pull requests' GitHub runs that day. The lint
+// script raises ESLint's heap the same way.
 
 const SCRIPTS = (
   JSON.parse(readFileSync(join(import.meta.dir, "../../package.json"), "utf8")) as {
@@ -93,6 +101,7 @@ const heapPrefix = (script: string, command: string): string =>
 const LOCAL = [
   { script: "typecheck", command: "tsc --noEmit" },
   { script: "build", command: "next build" },
+  { script: "lint", command: "eslint" },
 ] as const;
 
 const PRINT_HEAP_MIB = `node -p "Math.round(v8.getHeapStatistics().heap_size_limit / 2 ** 20)"`;
@@ -125,7 +134,7 @@ const heapUnderSystemShell = (command: string, env: Record<string, string>): num
   return Number(run.stdout.toString().trim());
 };
 
-describe("the typecheck and build scripts raise the heap themselves, so a cold local run does not need CI's env", () => {
+describe("the typecheck, build and lint scripts raise the heap themselves, so a cold local run does not need CI's env", () => {
   for (const { script, command } of LOCAL) {
     test(`${script} runs \`${command}\` with the raised heap first and the caller's NODE_OPTIONS after it`, () => {
       expect(heapPrefix(SCRIPTS[script] ?? "", command)).toBe(`NODE_OPTIONS="${HEAP} $NODE_OPTIONS"`);
@@ -134,15 +143,15 @@ describe("the typecheck and build scripts raise the heap themselves, so a cold l
     const probe = `${heapPrefix(SCRIPTS[script] ?? "", command)} ${PRINT_HEAP_MIB}`;
 
     test(`${script}'s prefix gives Node the raised heap under Bun's shell`, async () => {
-      expect(await heapUnderBunShell(probe, envWith())).toBeGreaterThanOrEqual(6144);
-      expect(await heapUnderBunShell(probe, envWith("--max-old-space-size=8192"))).toBeGreaterThanOrEqual(8192);
-      expect(await heapUnderBunShell(probe, envWith("--max-old-space-size=8192"))).toBeLessThan(8192 + 1024);
+      expect(await heapUnderBunShell(probe, envWith())).toBeGreaterThanOrEqual(8192);
+      expect(await heapUnderBunShell(probe, envWith("--max-old-space-size=10240"))).toBeGreaterThanOrEqual(10240);
+      expect(await heapUnderBunShell(probe, envWith("--max-old-space-size=10240"))).toBeLessThan(10240 + 1024);
     });
 
     testIf(MISSING_SYSTEM_SHELL, `${script}'s prefix gives Node the raised heap under the system shell`, () => {
-      expect(heapUnderSystemShell(probe, envWith())).toBeGreaterThanOrEqual(6144);
-      expect(heapUnderSystemShell(probe, envWith("--max-old-space-size=8192"))).toBeGreaterThanOrEqual(8192);
-      expect(heapUnderSystemShell(probe, envWith("--max-old-space-size=8192"))).toBeLessThan(8192 + 1024);
+      expect(heapUnderSystemShell(probe, envWith())).toBeGreaterThanOrEqual(8192);
+      expect(heapUnderSystemShell(probe, envWith("--max-old-space-size=10240"))).toBeGreaterThanOrEqual(10240);
+      expect(heapUnderSystemShell(probe, envWith("--max-old-space-size=10240"))).toBeLessThan(10240 + 1024);
     });
   }
 });

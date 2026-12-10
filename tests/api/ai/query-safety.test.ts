@@ -1,6 +1,7 @@
-import { describe, test, expect, mock, beforeEach } from "bun:test";
+import { describe, test, expect, mock, beforeEach, spyOn } from "bun:test";
 import { createMockRequest, readStreamResponse, parseResponseJSON } from "../../helpers/mock-next";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { logger } from "@/lib/logger";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
 
 // ─── Mock helpers ───────────────────────────────────────────────────────────
@@ -224,6 +225,42 @@ describe("POST /api/ai/query-safety", () => {
     expect(data.error).toContain("required");
   });
 
+  // The prompt states the engine the caller names; with none named the route refuses, rather than tell the model an
+  // engine the caller never stated.
+  test.each([
+    ["absent", {}],
+    ["empty", { databaseType: "" }],
+  ])("returns 400 when databaseType is %s, and asks no model", async (_label, type) => {
+    const req = createMockRequest("/api/ai/query-safety", {
+      method: "POST",
+      body: { query: "DROP TABLE users", schemaContext: "users(id, name)", ...type },
+    });
+
+    const res = await POST(req as never);
+    expect(res.status).toBe(400);
+
+    const data = await parseResponseJSON<{ error: string }>(res);
+    expect(data.error).toBe("Database type is required");
+    expect(mockCreateLLMProvider).not.toHaveBeenCalled();
+    expect(mockStream).not.toHaveBeenCalled();
+  });
+
+  test("the system prompt states the database type the caller sent", async () => {
+    const req = createMockRequest("/api/ai/query-safety", {
+      method: "POST",
+      body: { query: "DROP TABLE users", databaseType: "acmesafety" },
+    });
+
+    const res = await POST(req as never);
+    expect(res.status).toBe(200);
+
+    const callArgs = (mockStream.mock.calls as unknown[][])[0][0] as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const system = callArgs.messages.find((m) => m.role === "system")?.content ?? "";
+    expect(system).toContain("DATABASE TYPE: acmesafety\n");
+  });
+
   test("returns 503 on LLMConfigError", async () => {
     mockCreateLLMProvider.mockImplementation(async () => {
       throw new MockLLMConfigError("LLM not configured");
@@ -231,7 +268,7 @@ describe("POST /api/ai/query-safety", () => {
 
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -245,7 +282,7 @@ describe("POST /api/ai/query-safety", () => {
     });
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
     const res = await POST(req as never);
     expect(res.status).toBe(503);
@@ -259,7 +296,7 @@ describe("POST /api/ai/query-safety", () => {
 
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -273,7 +310,7 @@ describe("POST /api/ai/query-safety", () => {
 
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -287,7 +324,7 @@ describe("POST /api/ai/query-safety", () => {
 
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -301,7 +338,7 @@ describe("POST /api/ai/query-safety", () => {
 
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -315,7 +352,7 @@ describe("POST /api/ai/query-safety", () => {
 
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -331,7 +368,7 @@ describe("POST /api/ai/query-safety", () => {
     mockStream.mockImplementation(hangUntilAborted);
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "UPDATE users SET role = 'admin'" },
+      body: { query: "UPDATE users SET role = 'admin'", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -349,7 +386,7 @@ describe("POST /api/ai/query-safety", () => {
     });
     const req = createMockRequest("/api/ai/query-safety", {
       method: "POST",
-      body: { query: "DELETE FROM users" },
+      body: { query: "DELETE FROM users", databaseType: "acmesafety" },
     });
 
     const res = await POST(req as never);
@@ -365,7 +402,7 @@ describe("POST /api/ai/query-safety", () => {
     const req = new Request("http://localhost:3000/api/ai/query-safety", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ query: "DELETE FROM users" }),
+      body: JSON.stringify({ query: "DELETE FROM users", databaseType: "acmesafety" }),
       signal: caller.signal,
     });
 
@@ -373,5 +410,55 @@ describe("POST /api/ai/query-safety", () => {
     caller.abort();
     const res = await pending;
     expect(res.status).not.toBe(504);
+  });
+
+  // The dialog drops its request when the user decides before the analysis is done. That is the caller's cancel, not
+  // a failure of the model's provider: it was answered 502 `LLM_STREAM` and logged as an "LLM stream error" at error
+  // level, one line for every early decision.
+  test("a caller that goes away is answered 499 QUERY_CANCELLED and logged at info, never as an LLM stream error", async () => {
+    mockStream.mockImplementation(hangUntilAborted);
+    const errorLine = spyOn(logger, "error");
+    const infoLine = spyOn(logger, "info");
+    const caller = new AbortController();
+    const req = new Request("http://localhost:3000/api/ai/query-safety", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: "DELETE FROM users", databaseType: "acmesafety" }),
+      signal: caller.signal,
+    });
+
+    try {
+      const pending = POST(req as never);
+      caller.abort();
+      const res = await pending;
+
+      expect(res.status).toBe(499);
+      expect(await parseResponseJSON<{ error: string; code: string }>(res)).toEqual({
+        error: "The AI safety analysis was cancelled.",
+        code: "QUERY_CANCELLED",
+      });
+      expect(errorLine).not.toHaveBeenCalled();
+      expect(infoLine.mock.calls.map(([message]) => message)).toEqual([
+        "Query safety analysis cancelled by the caller",
+      ]);
+    } finally {
+      errorLine.mockRestore();
+      infoLine.mockRestore();
+    }
+  });
+
+  test("a caller that leaves after the deadline passed is still answered as the deadline", async () => {
+    mockStream.mockImplementation(hangUntilAborted);
+    const caller = new AbortController();
+    const req = new Request("http://localhost:3000/api/ai/query-safety", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: "DELETE FROM users", databaseType: "acmesafety" }),
+      signal: caller.signal,
+    });
+
+    const res = await POST(req as never);
+    caller.abort();
+    expect(res.status).toBe(504);
   });
 });

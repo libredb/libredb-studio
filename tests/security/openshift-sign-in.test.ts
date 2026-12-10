@@ -9,9 +9,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { decodeJwt, SignJWT } from "jose";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { CookieJar } from "../helpers/openshift-auth/cookie-jar";
 import {
-  closedPort,
   type FakeCluster,
   METADATA_PATH,
   type ScriptedAnswer,
@@ -144,7 +144,7 @@ describe("fail closed", () => {
   }
 
   test("every metadata failure", async () => {
-    const closed = `https://127.0.0.1:${await closedPort()}`;
+    const closed = `https://127.0.0.1:${REFUSED_LOOPBACK_PORT}`;
     const metadata = cluster.metadata();
     const cases: [string, () => void, string][] = [
       ["network", () => (process.env.OPENSHIFT_API_URL = closed), "openshift_unreachable"],
@@ -195,7 +195,7 @@ describe("fail closed", () => {
   });
 
   test("every token failure", async () => {
-    const closedOrigin = `https://localhost:${await closedPort()}`;
+    const closedOrigin = `https://localhost:${REFUSED_LOOPBACK_PORT}`;
     const cases: [string, (() => void) | null, ((params: URLSearchParams) => void) | null, string][] = [
       [
         "network",

@@ -219,8 +219,8 @@ describe("PerformanceTab", () => {
   });
 
   // Trino "holds no buffer pool" and "takes no locks, so there are no deadlocks to
-  // count" (`getPerformanceMetrics` in providers/sql/trino/introspect.ts), Cassandra and Druid omit the
-  // same two fields, and `BlankDefinitionShape` in sqlite.ts sets bufferPoolUsage undefined outright. The
+  // count" (`getPerformanceMetrics` in packages/provider-trino/src/introspect.ts), Cassandra and Druid omit the
+  // same two fields, and SQLite's legacy provider set bufferPoolUsage undefined outright. The
   // panel used to answer those absences with "0 %"/"Poor" and "0"/"None
   // detected"/"Healthy" - a rating and a clean bill of health for measurements nobody
   // made. Same rule as the cache hit ratio card three lines above it.
@@ -261,7 +261,7 @@ describe("PerformanceTab", () => {
   });
 
   // The pin that keeps absence and zero from being collapsed back together: `getPerformanceMetrics`
-  // in `mongodb/index.ts`, `mysql.ts` and `sqlite.ts` reports a real measured 0, and that measurement
+  // in `mongodb/index.ts` and `mysql.ts` reports a real measured 0, and that measurement
   // must keep exactly the rendering it has today.
   test("keeps a measured zero rendering as a measured zero", () => {
     const { queryByText } = render(

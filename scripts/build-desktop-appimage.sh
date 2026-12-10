@@ -119,6 +119,12 @@ STAGE_PAYLOAD="$TAURI_DIR/payload"
 STAGE_BIN="$TAURI_DIR/bin"
 
 VERSION=$(node -p "require('./package.json').version")
+# The GUI .deb's control Version, which is not always the version above: a
+# release candidate's 2.0.0-rc.1 would sort above 2.0.0 in dpkg, so the package
+# says 2.0.0~rc.1 (issue #3345). scripts/release-track.mjs is the one rule for
+# that form, and it refuses a version the release chain does not publish, so
+# such a version stops the build here rather than after the bundler.
+DEBIAN_VERSION=$(node "$ROOT_DIR/scripts/release-track.mjs" "$VERSION" | sed -n 's/^debian_version=//p')
 
 case "$(uname -m)" in
   x86_64)
@@ -189,22 +195,24 @@ done
 # smaller). The release tarball keeps them; only this bundle is pruned.
 rm -rf "$STAGE_PAYLOAD"/node_modules/@img/*musl*
 
-# The DuckDB driver hits the same wall from a third direction. bun installs the
-# optional bindings packages by platform and arch but ignores their `libc`
-# field, so a Linux tree carries BOTH @duckdb/node-bindings-linux-<arch> and its
-# -musl sibling; the musl one holds a duckdb.node and a ~70 MB libduckdb.so that
-# need libc.musl-x86_64.so.1 and can never load in a glibc bundle. Whole
-# DIRECTORIES, not the better-sqlite3 `find -name '*.node' -delete` shape:
-# duckdb.node links against libduckdb.so with RUNPATH $ORIGIN, so deleting the
-# addon alone would keep the 70 MB and lose the function.
-rm -rf "$STAGE_PAYLOAD"/node_modules/@duckdb/*-musl
-
-# ...and the positive half: a missing bindings package leaves the DuckDB
-# provider dead in the bundle while every other surface looks healthy.
-if [ ! -f "$STAGE_PAYLOAD/node_modules/@duckdb/node-bindings-linux-${ARCH}/duckdb.node" ]; then
-  echo "@duckdb ships no linux-${ARCH} binding in the payload - the bundle would have no DuckDB support" >&2
-  exit 1
-fi
+# The bundled providers directory hits the same wall from a third direction.
+# The Linux tarball's providers/ keeps the native files of both libcs for its
+# arch, and the linux-<arch>-musl addons and the libraries they link need
+# libc.musl-<arch>.so.1 and can never load in a glibc bundle. Its lock pins
+# every file's digest, so removing a file there would make boot refuse the whole
+# directory. Instead this bundle writes its own bundled providers directory with
+# the bundled step (scripts/bundled-providers.ts, the same command the payload
+# and the images run), keeping only the glibc target's native files and locking
+# what it keeps, and stages it in place of the payload's. The step requires
+# every file each package's manifest declares for that target, so a package
+# without its glibc addon or a library beside it fails the build here rather
+# than leaving its engine dead in the bundle. The step needs the repository's
+# dependencies installed.
+GLIBC_PROVIDERS_DIR="$WORK_DIR/providers"
+mkdir "$GLIBC_PROVIDERS_DIR"
+bun scripts/bundled-providers.ts --out "$GLIBC_PROVIDERS_DIR" --native-target "linux-${ARCH}-glibc"
+rm -rf "$STAGE_PAYLOAD/providers"
+mv "$GLIBC_PROVIDERS_DIR" "$STAGE_PAYLOAD/providers"
 
 # better-sqlite3 13 is N-API and ships a prebuild for EVERY platform in the one
 # package (darwin/win32 binaries plus Linux ELFs for the other arch and for
@@ -222,24 +230,12 @@ if [ -d "$BETTER_SQLITE3_PREBUILDS" ]; then
   fi
 fi
 
-# db2-node is one package with eight addons at its root, and the Linux tarball
-# keeps both libcs for its arch. db2-node.linux-<arch>-musl.node needs the musl
-# libc, which linuxdeploy cannot resolve here, so keep only the glibc addon and
-# fail if it is missing: without it the bundle would have no Db2 support.
-DB2_NODE_DIR="$STAGE_PAYLOAD/node_modules/db2-node"
-if [ ! -f "$DB2_NODE_DIR/db2-node.linux-${ARCH}-gnu.node" ]; then
-  echo "db2-node ships no linux-${ARCH}-gnu addon in the payload - the bundle would have no Db2 support" >&2
-  exit 1
-fi
-find "$DB2_NODE_DIR" -maxdepth 1 -type f -name 'db2-node.*.node' \
-  ! -name "db2-node.linux-${ARCH}-gnu.node" -delete
-
-# Turbopack resolves the externalized database drivers (pg, mysql2, mongodb,
-# ssh2, better-sqlite3, @duckdb/node-api, db2-node) through hashed SYMLINKS under
+# Turbopack resolves the externalized database drivers (pg, ssh2,
+# better-sqlite3) through hashed SYMLINKS under
 # .next/node_modules, and
 # Tauri's resource copy silently drops symlinks: the directory is simply absent
 # from the bundle and every request dies with
-# "Failed to load external module ssh2-<hash>". Materialize them as real
+# "Failed to load external module ssh2-<hash>". Copy them in as real
 # directories before bundling.
 #
 # The second glob covers a SCOPED external: its hashed entry lands one level
@@ -396,6 +392,10 @@ if [ -z "$BUILT_DEB" ]; then
 fi
 
 install -m 0644 "$BUILT_DEB" "$OUT_DIR/$ASSET_DEB"
+# The bundler wrote package.json's version into the control file; set the
+# Debian form before the checksum is taken. The file name keeps package.json's
+# version, as every other release asset does.
+bash "$ROOT_DIR/scripts/lib/set-deb-version.sh" "$OUT_DIR/$ASSET_DEB" "$DEBIAN_VERSION"
 (cd "$OUT_DIR" && sha256sum "$ASSET_DEB" > "${ASSET_DEB}.sha256")
 echo "==> Wrote $OUT_DIR/$ASSET_DEB ($(du -h "$OUT_DIR/$ASSET_DEB" | cut -f1))"
 
@@ -430,6 +430,12 @@ if [ "$RUN_SMOKE" = "true" ]; then
     exit 1
   fi
   echo "==> Smoke: .deb layout is correct and claims no conflicting path"
+  DEB_VERSION=$(dpkg-deb -f "$OUT_DIR/$ASSET_DEB" Version)
+  if [ "$DEB_VERSION" != "$DEBIAN_VERSION" ]; then
+    echo "Smoke test FAILED: the .deb says Version: $DEB_VERSION, expected $DEBIAN_VERSION" >&2
+    exit 1
+  fi
+  echo "==> Smoke: .deb says Version: $DEBIAN_VERSION"
 
   if [ "$DEB_ONLY" = "true" ]; then
     echo "==> Smoke: skipping the server boot (--deb-only)"
@@ -479,7 +485,7 @@ if [ "$RUN_SMOKE" = "true" ]; then
   # .next/node_modules holds the externalized database drivers; it is absent when
   # the symlink materialization above is skipped or regresses, and then every
   # request fails with "Failed to load external module <driver>-<hash>".
-  for required in server.js .next/BUILD_ID .next/node_modules seed-assets/sqlite/employee.db seed-assets/libredb/sample.libredb providers/providers.lock.json; do
+  for required in server.js .next/BUILD_ID .next/node_modules providers/providers.lock.json; do
     if [ ! -e "$APPDIR_PAYLOAD/$required" ]; then
       echo "Smoke test FAILED: bundled payload is missing $required" >&2
       exit 1
@@ -498,7 +504,6 @@ if [ "$RUN_SMOKE" = "true" ]; then
       PORT="$PORT" \
       STORAGE_PROVIDER=sqlite \
       STORAGE_SQLITE_PATH="$STORAGE_DIR/libredb-storage.db" \
-      SEED_ASSETS_DIR="$APPDIR_PAYLOAD/seed-assets" \
       LIBREDB_BUNDLED_PROVIDERS_DIR="$APPDIR_PAYLOAD/providers" \
       "$APPDIR_NODE" server.js
   ) > "$WORK_DIR/server.log" 2>&1 &
@@ -533,12 +538,13 @@ if [ "$RUN_SMOKE" = "true" ]; then
   fi
   echo "==> Smoke: auth-bootstrap.json written (desktop auth handoff can read it)"
 
-  # SEED_ASSETS_DIR and LIBREDB_BUNDLED_PROVIDERS_DIR above mirror what the
+  # LIBREDB_BUNDLED_PROVIDERS_DIR above mirrors what the
   # shell's sidecar_env sets (desktop/src-tauri/src/sidecar.rs), so the boot
   # reads the bundled lock the required list checks for. Both built-in samples are copied
   # asynchronously after boot, so wait for both files in the data directory,
   # as scripts/build-standalone-payload.sh --smoke does: this is what proves
-  # the bundled payload's seed-assets are where the shell points the server.
+  # the bundled payload's providers directory, which carries both samples'
+  # assets, is where the shell points the server.
   SAMPLE_SEEDED=false
   for _ in $(seq 1 30); do
     if [ -f "$STORAGE_DIR/sample-employees.db" ] && [ -f "$STORAGE_DIR/sample.libredb" ]; then

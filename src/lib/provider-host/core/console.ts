@@ -1,33 +1,33 @@
 /**
- * The host's console calls (docs/providers/CONTRACT.md, clauses C-48, C-28, C-47, C-57, C-58 and C-78), part of the
+ * The host's console calls, part of the
  * provider host core.
  *
  * `executeCall`, `cancelCall`, `endScopeCall` and `transactionCall` make one console call on a session and answer a
  * record of how it ended. Each call is checked before it is made: `checkCallStart` refuses a call whose deadline passed or whose signal
  * aborted, then `checkExecuteRequest` refuses a request field the session does not honour and `checkReadOnlyRequest`
- * a read-only execute to a session not opened for read-only statements or a plain one to a session that is (clause
- * C-78), or `checkConsoleFacet` a facet it does not offer. Each refusal is answered as a record, `called` false, and
+ * a read-only execute to a session not opened for read-only statements or a plain one to a session that is,
+ * or `checkConsoleFacet` a facet it does not offer. Each refusal is answered as a record, `called` false, and
  * the provider is never called. Then the context and the request are frozen in place, `freezeContext` and `freezeData`,
  * so the caller builds both fresh for each call.
  *
  * The call is waited for with `awaitWithin` until the context's signal. An execute's run is the provider's execute,
  * then the first result pumped by the SDK's `pumpPage` within the limits `pumpLimits` sets from the answer, with a
- * turn of the event loop before every pull (`withTurns`, clause C-49) and under the page budget the calls are bound to
- * (`withLargePageSlot`, clause C-53), then every other result closed once. A `CallRefusalError` the pump throws is
+ * turn of the event loop before every pull (`withTurns`) and under the page budget the calls are bound to
+ * (`withLargePageSlot`), then every other result closed once. A `CallRefusalError` the pump throws is
  * answered as a record, `called` true. When the run sees the signal aborted after execute answered, it closes every
  * source and pumps nothing. Every path that closes results, a refused answer's, an aborted run's and a page's other
  * results, closes them through `closeResults`: only an element of the list held as an object by its own data
  * descriptor is closed, walked by index up to the first hole, so an element that is an accessor is never read and one
  * that is no object is never closed.
  *
- * Every execute answer, a provider package's and the bridge's alike, is read by `checkExecuteAnswer` right after it
- * answered, before the abort check and the pump (clause C-112): a result list, a first result's columns or row count,
+ * Every execute answer of a provider package's session is read by `checkExecuteAnswer` right after it
+ * answered, before the abort check and the pump: a result list, a first result's columns or row count,
  * an execution time, a warning list or a warning outside the SDK's types is refused as a record, `called` true, after
  * every source is closed once and none pulled, and a close that fails rides on the record as `closeFailures`, never
  * thrown past the refusal (`refusedAnswer`). The page record carries the members the check read, its warnings a
  * fresh frozen list, so no caller re-checks them and none reads the session's answer again.
  *
- * A read-only execute on a session that states its engine's metadata-only operations (`metadataOnly`, clause M-62) is
+ * A read-only execute on a session that states its engine's metadata-only operations (`metadataOnly`) is
  * held to them too: right after that check, before the abort check and the pump, `checkMetadataOnlyColumns` answers
  * the stated operation whose columns the first result's are, and an answer with no first result or with columns of no
  * stated operation is refused as a `refusedAnswer`; right after the pump, `checkMetadataOnlyRows` reads every cell of
@@ -37,12 +37,12 @@
  * column names as `metadataColumns`, never the package's own column objects.
  *
  * A cancel call answers whether its session stopped the run, read by `checkCancelAnswer`, and an endScope call the
- * outcome its session answered, read by `checkEndScopeAnswer` (clause C-112), for every session, a provider package's
- * and the bridge's alike: an answer that is not a plain record of its one member, a boolean `cancelled` or an
+ * outcome its session answered, read by `checkEndScopeAnswer`, for every provider package's session:
+ * an answer that is not a plain record of its one member, a boolean `cancelled` or an
  * `openTransaction` of `none` or `rolled-back`, is refused as a record, `called` true, never read as a run not
  * cancelled or as no open transaction. The cancel a stopped execute sends answers nothing a caller reads, so its answer
  * is not read. Core's execute never ends a scope: the caller that minted a scope sends it with its executes and ends
- * it through `endScopeCall` after them, under a cleanup context of its own (clause C-47).
+ * it through `endScopeCall` after them, under a cleanup context of its own.
  *
  * A transaction call answers the session state its session answered, read by `checkTransactionAnswer`, and a statement
  * sent with `transaction` has its answer's session state read by `checkTransactionStatement` right after its execute
@@ -50,12 +50,12 @@
  * before any refusal of `checkExecuteAnswer`. An answer the host cannot read
  * is refused as a record, `called` true, never read as any state, and a refused statement's sources are closed once.
  * The core keeps no copy of a session state between calls: every record carries the state its own call answered, and
- * a stopped call carries none (clause C-58).
+ * a stopped call carries none.
  *
  * A page record holds its page's large-page slot, if it took one, until the caller calls its `release`, exactly once,
  * after building its answer body. A run that ends without a page gives the slot back before it answers or throws, and a
  * page answered after the wait on its call ended is released by the call's late handler. A stop that ends the call while
- * its page waits for a slot is marked `waitingFor: "large-page-slot"` (clause C-54), one that ends it while its page is
+ * its page waits for a slot is marked `waitingFor: "large-page-slot"`, one that ends it while its page is
  * read otherwise, from the first pull until the pump answered, `waitingFor: "page"`, and one that ends it after that,
  * while the run closes its other results, `waitingFor: "other-results"`: in each the statement ran.
  *
@@ -71,7 +71,7 @@
  * Core answers plain records and passes a provider's errors by reference; it constructs no class a caller in another
  * bundle would test with `instanceof`, so the caller's accessor builds its own classes from the records. It imports only
  * the SDK's public subpaths other than `testing`, Node built-ins and its own files, and keeps no module state
- * (tests/unit/lib/provider-host/core-boundary.test.ts). The tree, source and key scan calls
+ * (tests/unit/lib/provider-host/core-boundary.test.ts). The tree, source, key scan and edit calls
  * (src/lib/provider-host/core/objects.ts) read the same machinery, `refusedBefore`, `stoppedBy`, `lateFailure`,
  * `settledOf` and `startCall`, exported from here.
  */
@@ -110,7 +110,7 @@ import {
   type Warning,
 } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
-import type { Calls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
 import { type PageBudget, type PageHold, withLargePageSlot } from "./page-budget";
 import { withTurns } from "./turns";
 
@@ -119,19 +119,30 @@ import { withTurns } from "./turns";
  * functions with the handle already bound.
  */
 export interface ConsoleSession {
-  readonly calls: Calls;
+  readonly calls: ComposedCalls;
   /**
    * Whether the session was opened under the read-only policy to be sent statements, its open policy's `readOnly` and
-   * `sendsStatements` both true: such a session takes only read-only executes, and no other session takes one
-   * (clause C-78). Required, so every session states it.
+   * `sendsStatements` both true: such a session takes only read-only executes, and no other session takes one.
+   * Required, so every session states it.
    */
   readonly readOnlyStatements: boolean;
   /**
-   * The metadata-only operations the engine's declaration states (`safeguards.metadataOnly`, clause M-62), which every
+   * The metadata-only operations the engine's declaration states (`safeguards.metadataOnly`), which every
    * read-only execute answer of the session is held to; stated only by a read-only statement session of a provider
-   * package whose declaration states some, and by no bridged session.
+   * package whose declaration states some.
    */
   readonly metadataOnly?: readonly MetadataOnlyOperation[];
+  /**
+   * That the session's statements run on the host's own thread, so the host answers no other request while one runs;
+   * stated only by a provider package's session whose open stated it (the refinement's `runsStatements`).
+   */
+  readonly runsStatementsOnHostThread?: true;
+  /**
+   * The explain format the session's open stated it measured (the refinement's `explain`), one its engine declares, or
+   * null where the open withdrew Explain for the session; stated only by a provider package's session whose open stated
+   * one. Absent, the engine's declared explain format stands.
+   */
+  readonly explainFormat?: string | null;
   execute(request: ExecuteRequest, ctx: CallContext): Promise<ExecuteAnswer>;
   cancel?(request: CancelRequest, ctx: CallContext): Promise<CancelAnswer>;
   endScope?(request: EndScopeRequest, ctx: CallContext): Promise<EndScopeAnswer>;
@@ -154,10 +165,10 @@ export interface RefusedRecord {
 /**
  * A call whose wait the context's signal ended, with the signal's reason by reference. `waitingFor` names a wait inside
  * the run the stop ended, after its execute answered, so the statement ran: `large-page-slot` when its page was waiting
- * for a large-page slot (clause C-54), `page` when its page was being read otherwise, and `other-results` when its page
- * had been read and the run was closing its other results (clause C-48). `settled` resolves once the call the host
+ * for a large-page slot, `page` when its page was being read otherwise, and `other-results` when its page
+ * had been read and the run was closing its other results. `settled` resolves once the call the host
  * stopped waiting for has settled, answered or failed, and never rejects: until then that call may still change the
- * session (clause C-58).
+ * session.
  */
 export interface StoppedRecord {
   readonly kind: "stopped";
@@ -174,15 +185,19 @@ export interface PageRecord {
   readonly resultCount: number;
   /** The first result's own row count, where the provider gave one. */
   readonly rowCount?: number;
+  /**
+   * Set when the first result stated sparse rows, as `checkExecuteAnswer` read it and the pump measured the page under
+   * it: a row's own cell of the page whose value is `undefined` is then a member the row lacks.
+   */
+  readonly sparseRows?: true;
   readonly pageApplied: boolean;
   readonly boundApplied?: true;
   readonly executionTimeMs: number;
   readonly warnings: readonly Warning[];
-  readonly explainPlan?: unknown;
   /** The session state the execute answered, present exactly when the request was sent with `transaction`. */
   readonly sessionState?: SessionState;
   /**
-   * The column names of the metadata-only operation the answer was held to (clause M-62), frozen, present exactly when
+   * The column names of the metadata-only operation the answer was held to, frozen, present exactly when
    * it was held to one: the names a caller answers the page under, never the package's own column objects, which the
    * package may change after the check and which carry types the declaration does not state.
    */
@@ -213,7 +228,7 @@ export interface AnsweredTransaction {
   readonly stateReported?: boolean;
 }
 
-/** How a transaction call ended. A stop carries no state: the caller reads it as `unknown` (clause C-58). */
+/** How a transaction call ended. A stop carries no state: the caller reads it as `unknown`. */
 export type TransactionRecord = RefusedRecord | StoppedRecord | AnsweredTransaction;
 
 /** Where a call hands what it no longer waits for: each called once per failure, never with a detached rejection. */
@@ -441,7 +456,7 @@ async function runExecute(
   const stateRefusals = inTransaction ? checkTransactionStatement(answer) : [];
   if (stateRefusals.length > 0) return refusedAnswer(sources, stateRefusals);
   if (answerRefusals.length > 0) return refusedAnswer(sources, answerRefusals);
-  // A read-only answer of a session that states metadata-only operations is held to one of them (clause M-62).
+  // A read-only answer of a session that states metadata-only operations is held to one of them.
   let operation: MetadataOnlyOperation | undefined;
   if (session.metadataOnly !== undefined && request.readOnly !== undefined) {
     const held = checkMetadataOnlyColumns(session.metadataOnly, sources);
@@ -463,12 +478,16 @@ async function runExecute(
   // The check read the first result as an own data object; the others are closed by `closeResults` from index 1.
   const first = sources.length === 0 ? undefined : (sources[0] as ResultSource);
   let page: Page;
+  // The wrapped source is frozen, so the statement the record carries is the one the pump read.
+  let sparseRows = false;
   enterPhase(progress, "page", ctx);
   try {
-    page =
-      first === undefined
-        ? EMPTY_PAGE
-        : await pumpPage(withLargePageSlot(withTurns(first, ctx), budget, ctx, hold), limits, ctx);
+    if (first === undefined) page = EMPTY_PAGE;
+    else {
+      const pumped = withLargePageSlot(withTurns(first, ctx), budget, ctx, hold);
+      sparseRows = pumped.sparseRows === true;
+      page = await pumpPage(pumped, limits, ctx);
+    }
   } catch (error) {
     releaseHold(hold);
     enterPhase(progress, "other-results", ctx);
@@ -507,11 +526,11 @@ async function runExecute(
     page,
     resultCount: sources.length,
     ...(first?.rowCount === undefined ? {} : { rowCount: first.rowCount }),
+    ...(sparseRows ? { sparseRows: true as const } : {}),
     pageApplied: answer.pageApplied,
     ...(answer.boundApplied === true ? { boundApplied: true as const } : {}),
     executionTimeMs: answer.executionTimeMs,
     warnings: checkedWarnings(answer.warnings),
-    ...(answer.explainPlan === undefined ? {} : { explainPlan: answer.explainPlan }),
     ...(inTransaction ? { sessionState: answer.sessionState as SessionState } : {}),
     ...(operation === undefined
       ? {}
@@ -522,7 +541,7 @@ async function runExecute(
 
 /**
  * Sends the cancel of the run `request` names, when the session offers `console.cancel` and the request names a run,
- * under a cleanup context of its own; its failure, or its cut at the cleanup deadline, reaches `ports.cancelFailed`.
+ * under a cleanup context of its own with the environment, socket egress service and Studio version of `ctx`; its failure, or its cut at the cleanup deadline, reaches `ports.cancelFailed`.
  */
 function cancelStoppedRun(
   session: ConsoleSession,
@@ -531,7 +550,7 @@ function cancelStoppedRun(
   ports: HostCallPorts,
 ): void {
   if (request.runId === undefined || checkConsoleFacet(session.calls, "cancel").length > 0) return;
-  const cleanup = freezeContext(cleanupContext(ctx.env, ctx.socketEgress));
+  const cleanup = freezeContext(cleanupContext(ctx.env, ctx.socketEgress, ctx.studioVersion));
   const cancelRequest = freezeData({ runId: request.runId });
   awaitWithin(
     startCall(() => sessionCancel(session, cancelRequest, cleanup)),
@@ -613,7 +632,7 @@ export async function cancelCall(
  * One console endScope on `session`: checked, the facet included, frozen, waited for until `ctx.signal`, its answer
  * read by `checkEndScopeAnswer` and answered as a record built fresh from that answer's `openTransaction`. An answer the
  * host cannot read is refused, `called` true. A failure after the wait ended reaches `ports.late` once, and a later
- * answer is dropped. The caller that minted the scope makes this call, under a cleanup context of its own (clause C-47).
+ * answer is dropped. The caller that minted the scope makes this call, under a cleanup context of its own.
  *
  * @throws The provider's error by reference, or a host defect when the session offers the facet and holds no function.
  */
@@ -697,7 +716,7 @@ export interface ConsoleCalls {
   readonly transactionCall: typeof transactionCall;
 }
 
-/** The console calls with every execute's page run under `budget` (clause C-53). */
+/** The console calls with every execute's page run under `budget`. */
 export function consoleCalls(budget: PageBudget): ConsoleCalls {
   return {
     executeCall: (session, request, ctx, pumpLimits, ports) =>

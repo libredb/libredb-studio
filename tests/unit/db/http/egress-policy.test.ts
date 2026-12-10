@@ -17,7 +17,6 @@ import {
   requireEgressDecision,
   socketEgress,
 } from "@/lib/db/http/egress-policy";
-import { nodeRequestJson } from "@/lib/db/providers/document/couchbase/http-transport";
 import { ALLOWS_PRIVATE_HOSTS, BLOCKS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import { setEgressFlag } from "../../../helpers/egress-flag";
 
@@ -120,19 +119,6 @@ describe("opt-in HTTP database destination policy", () => {
     expect(() => guardedNodeOptions("[::1]", BLOCKS_PRIVATE_HOSTS)).toThrow(DatabaseConfigError);
   });
 
-  test("guards the custom TLS request path too", () => {
-    expect(() =>
-      nodeRequestJson(
-        // A loopback literal the blocking decision refuses: were the guard to decide otherwise, the dial would fail at
-        // once on this machine instead of reaching the cloud metadata address.
-        "https://127.0.0.1:1/query/service",
-        { method: "GET", headers: {} },
-        { rejectUnauthorized: true },
-        BLOCKS_PRIVATE_HOSTS,
-      ),
-    ).toThrow(DatabaseConfigError);
-  });
-
   test("does not send either literal or DNS-alias loopback requests", async () => {
     let hits = 0;
     const server = createServer((_request, response) => {
@@ -142,14 +128,14 @@ describe("opt-in HTTP database destination policy", () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const port = (server.address() as AddressInfo).port;
     try {
-      expect(() => httpTransportFetch(`http://127.0.0.1:${port}/api/v1/query`, {}, BLOCKS_PRIVATE_HOSTS)).toThrow(
+      expect(() => httpTransportFetch(`http://127.0.0.1:${port}/api/v1/query`, {}, BLOCKS_PRIVATE_HOSTS, null)).toThrow(
         DatabaseConfigError,
       );
       await expect(
-        httpTransportFetch(`http://localhost:${port}/api/v1/query`, {}, BLOCKS_PRIVATE_HOSTS),
+        httpTransportFetch(`http://localhost:${port}/api/v1/query`, {}, BLOCKS_PRIVATE_HOSTS, null),
       ).rejects.toThrow();
       expect(hits).toBe(0);
-      const reached = await httpTransportFetch(`http://127.0.0.1:${port}/api/v1/query`, {}, ALLOWS_PRIVATE_HOSTS);
+      const reached = await httpTransportFetch(`http://127.0.0.1:${port}/api/v1/query`, {}, ALLOWS_PRIVATE_HOSTS, null);
       expect(await reached.text()).toBe("reached");
       expect(hits).toBe(1);
     } finally {
@@ -188,7 +174,7 @@ describe("the guard decides by the decision it is handed (FND-2 slice 2b)", () =
     expect(() => assertPublicLiteralHost("127.0.0.1", BLOCKS_PRIVATE_HOSTS)).toThrow(BLOCKED_HOST);
     expect(() => guardedNodeOptions("[::1]", BLOCKS_PRIVATE_HOSTS)).toThrow(BLOCKED_HOST);
     // Thrown synchronously, before any socket: the literal check runs before the request is built.
-    expect(() => httpTransportFetch("http://127.0.0.1:9/", {}, BLOCKS_PRIVATE_HOSTS)).toThrow(BLOCKED_HOST);
+    expect(() => httpTransportFetch("http://127.0.0.1:9/", {}, BLOCKS_PRIVATE_HOSTS, null)).toThrow(BLOCKED_HOST);
   });
 
   test("and let it through with an allowing decision while DB_HTTP_BLOCK_PRIVATE_HOSTS is true", async () => {
@@ -203,7 +189,7 @@ describe("the guard decides by the decision it is handed (FND-2 slice 2b)", () =
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const port = (server.address() as AddressInfo).port;
     try {
-      const reached = await httpTransportFetch(`http://127.0.0.1:${port}/`, {}, ALLOWS_PRIVATE_HOSTS);
+      const reached = await httpTransportFetch(`http://127.0.0.1:${port}/`, {}, ALLOWS_PRIVATE_HOSTS, null);
       expect(await reached.text()).toBe("reached");
       expect(hits).toBe(1);
     } finally {

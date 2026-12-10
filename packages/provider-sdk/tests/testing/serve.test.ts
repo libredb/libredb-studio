@@ -1,6 +1,5 @@
 /**
- * `serve` puts a provider module record behind the memory test transport (docs/providers/CONTRACT.md, clauses C-19 and
- * C-22 to C-24): every call crosses as one request frame and one answer frame through the value codec, the provider
+ * `serve` puts a provider module record behind the memory test transport: every call crosses as one request frame and one answer frame through the value codec, the provider
  * receives decoded, frozen copies, the host receives decoded copies, and a session handle or a result source never
  * crosses.
  *
@@ -13,6 +12,8 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  type AgentReadingAnswer,
+  type AgentReadingRequest,
   awaitWithin,
   type BatchLimit,
   type CallContext,
@@ -28,6 +29,7 @@ import {
   checkMaintenanceRunAnswer,
   checkPanelAnswer,
   checkPoolStatsAnswer,
+  checkTestConnectionAnswer,
   checkProviderModule,
   checkSourceAnswer,
   checkTreeAnswer,
@@ -38,6 +40,7 @@ import {
   type ExecuteAnswer,
   type ExecuteRequest,
   type HealthInfo,
+  type EditPlanRequest,
   type KeyScanAnswer,
   type KeyScanRequest,
   type LateOutcome,
@@ -51,6 +54,7 @@ import {
   type OpenAnswer,
   type OpenContext,
   PAGE_MAX_BYTES,
+  type ReadAllowance,
   ProviderDefinitionError,
   type ProviderImpl,
   type ProviderModule,
@@ -59,6 +63,7 @@ import {
   type RowBatch,
   rowsSource,
   SOURCE_CHARACTER_LIMIT,
+  sparseRowsSource,
   type SocketEgress,
   type SourceRequest,
   type TransactionAnswer,
@@ -74,6 +79,7 @@ import {
   serve,
 } from "@libredb/provider-sdk/testing";
 import { ValueCodecError } from "@libredb/provider-sdk/values";
+import { plantedReadingManifest } from "../helpers/planted-reading";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a draft each case bends into a shape the transport refuses.
 type Json = Record<string, any>;
@@ -106,17 +112,9 @@ function objectKind(id: string): Json {
     role: "relation",
     label: id,
     labelPlural: id,
-    hasSource: false,
-    sourceLanguage: null,
     hasColumns: true,
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
-    group: null,
   };
 }
 
@@ -132,15 +130,12 @@ function objectModel(): Json {
     objectKinds: [
       objectKind("table"),
       objectKind("view"),
-      { ...objectKind("routine"), role: "routine", hasSource: true, sourceLanguage: "sql" },
+      { ...objectKind("routine"), role: "routine", sourceLanguage: "sql" },
     ],
-    rowActions: [],
     containersNameKinds: false,
-    tablesNeedContainer: false,
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
-    maskedNameKinds: [],
   };
 }
 
@@ -167,6 +162,8 @@ function fixture(
     readonly source?: boolean;
     /** Whether the package offers objects.keyScan, its engine stating `KEY_SCAN_SHAPE`; false by default. */
     readonly keyScan?: boolean;
+    /** Whether the package offers objects.edit, its engine's routine accepting source edits; false by default. */
+    readonly edit?: boolean;
     readonly run?: boolean;
     readonly preview?: boolean;
     readonly panel?: boolean;
@@ -178,6 +175,13 @@ function fixture(
     readonly listsMaintenance?: boolean;
     /** Whether the engine states its object model: one level and the kinds `table` and `view`; true by default. */
     readonly statesModel?: boolean;
+    /** Whether the package offers its Test Connection check; false by default, the segment left out. */
+    readonly check?: boolean;
+    /**
+     * Whether the package offers its agent reading, its engine stating the SDK's planted curated reading
+     * (tests/helpers/planted-reading.ts); false by default, the segment left out.
+     */
+    readonly reading?: boolean;
   } = {},
 ): Fixture {
   const manifest = JSON.parse(readFileSync(path.join(import.meta.dir, "../fixtures/minimal-manifest.json"), "utf8"));
@@ -197,6 +201,17 @@ function fixture(
   if (options.keyScan === true) {
     manifest.calls.objects.keyScan = "offered";
     if (options.statesModel !== false) manifest.engines[0].objects.keyScan = KEY_SCAN_SHAPE;
+  }
+  if (options.edit === true) {
+    manifest.calls.objects.edit = "offered";
+    if (options.statesModel !== false) manifest.engines[0].objects.objectKinds[2].acceptsSourceEdits = true;
+  }
+  if (options.check === true) manifest.calls.testConnection = { check: "offered" };
+  if (options.reading === true) {
+    const planted = plantedReadingManifest();
+    manifest.calls.agent = planted.calls.agent;
+    manifest.engines[0].agent = planted.engines[0].agent;
+    manifest.engines[0].statementLanguageData = planted.engines[0].statementLanguageData;
   }
   if (options.listsMaintenance === true) {
     const placed: [string, boolean, boolean, boolean][] = [
@@ -238,13 +253,13 @@ function fixture(
       warnings: [{ message: marker(), code: 1 }],
       executionTimeMs: 3,
       pageApplied: false,
-      explainPlan: { plan: [marker()] },
     }),
     cancel: () => ({ cancelled: true }),
     endScope: () => ({ openTransaction: "none" }),
     transaction: () => ({ sessionState: "in-transaction" }),
     tree: () => ({ containers: [] }),
     keyScan: () => ({ keys: [], cursor: "0", types: {}, total: 0 }),
+    edit: () => ({ current: { text: "", language: "sql" } }),
     source: () => ({
       path: [marker()],
       kind: "routine",
@@ -254,6 +269,8 @@ function fixture(
     preview: () => ({ summary: marker(), facts: [] }),
     panel: () => ({ storage: [] }),
     poolStats: () => ({ total: 1, idle: 1, active: 0, waiting: 0 }),
+    check: () => ({ cautions: [{ text: marker() }] }),
+    reading: () => ({ kind: "rows", columns: [{ name: "widget" }], rows: [[marker()]] }),
   };
   const impl: Json = {
     open: async (ctx: OpenContext) => {
@@ -312,7 +329,15 @@ function fixture(
       return answers.keyScan();
     };
   }
-  if (options.tree !== false || options.source !== false || options.keyScan === true) impl.objects = objects;
+  if (options.edit === true) {
+    objects.edit = async (h: unknown, request: unknown, ctx: CallContext) => {
+      seen.push({ call: "objects.edit", handle: h, request, ctx });
+      return answers.edit();
+    };
+  }
+  if (options.tree !== false || options.source !== false || options.keyScan === true || options.edit === true) {
+    impl.objects = objects;
+  }
   const maintenance: Json = {};
   if (options.run !== false) {
     maintenance.run = async (h: unknown, request: unknown, ctx: CallContext) => {
@@ -341,6 +366,22 @@ function fixture(
     };
   }
   impl.monitoring = monitoring;
+  if (options.check === true) {
+    impl.testConnection = {
+      check: async (h: unknown, ...rest: unknown[]) => {
+        seen.push({ call: "testConnection.check", handle: h, ctx: rest[0] as CallContext, request: rest.slice(1) });
+        return answers.check();
+      },
+    };
+  }
+  if (options.reading === true) {
+    impl.agent = {
+      reading: async (h: unknown, request: unknown, ctx: CallContext) => {
+        seen.push({ call: "agent.reading", handle: h, request, ctx });
+        return answers.reading();
+      },
+    };
+  }
   return { module: defineProvider(manifest, impl as ProviderImpl<unknown>), seen, handle, answers };
 }
 
@@ -364,6 +405,12 @@ function openContext(controller = new AbortController()): OpenContext {
       literalSeedFile: false,
     },
   };
+}
+
+/** An open context whose policy opens a read-only statement session, `readOnly` and `sendsStatements` both true. */
+function readOnlyStatementsContext(): OpenContext {
+  const ctx = openContext();
+  return { ...ctx, policy: { ...ctx.policy, readOnly: true, sendsStatements: true } };
 }
 
 function callContext(controller = new AbortController()): CallContext {
@@ -527,6 +574,16 @@ describe("serve", () => {
       expect(frame.text).not.toContain(held);
     }
 
+    // An open's metadata egress service crosses by reference too, and only on the open that carries it.
+    const metadataEgress: SocketEgress = Object.assign({ lookup: () => () => {} }, { [held]: marker() });
+    const metered = fixture();
+    const meteredServe = served(metered);
+    const meteredOpen = await meteredServe.impl.open({ ...withService(openContext()), metadataEgress });
+    await meteredServe.impl.health(meteredOpen.handle, withService(callContext()));
+    expect((metered.seen[0]?.ctx as OpenContext | undefined)?.metadataEgress).toBe(metadataEgress);
+    expect(Object.hasOwn(metered.seen[1]?.ctx as object, "metadataEgress")).toBe(false);
+    for (const frame of meteredServe.frames) expect(frame.text).not.toContain("metadataEgress");
+
     // A host context without the service reaches the provider without the key.
     const bare = fixture();
     await served(bare).impl.open(openContext());
@@ -543,6 +600,135 @@ describe("serve", () => {
     );
     const close = refusing.seen.find((item) => item.call === "close");
     expect(close?.ctx?.socketEgress).toBe(socketEgress);
+  });
+
+  test("the memory transport hands the provider the host's read allowance by reference, never in a frame, and a context without one carries none", async () => {
+    const fx = fixture();
+    const { impl, frames } = served(fx);
+    const held = marker();
+    const readAllowance: ReadAllowance = Object.assign({ spent: () => 0, charge: () => {} }, { [held]: marker() });
+
+    const opened = await impl.open(openContext());
+    await impl.console.execute(opened.handle, request(), { ...callContext(), readAllowance });
+    await impl.console.execute(opened.handle, request(), callContext());
+    const executes = fx.seen.filter((item) => item.call === "console.execute");
+
+    expect(executes[0]?.ctx?.readAllowance).toBe(readAllowance);
+    expect(Object.isFrozen(readAllowance)).toBe(false);
+    expect(Object.hasOwn(executes[1]?.ctx as object, "readAllowance")).toBe(false);
+    expect(frames.length).toBeGreaterThan(0);
+    for (const frame of frames) {
+      expect(frame.text).not.toContain("readAllowance");
+      expect(frame.text).not.toContain(held);
+    }
+  });
+
+  test("Studio's version crosses serve as data in the context's frame, and a refused open's cleanup close carries the open's", async () => {
+    const fx = fixture();
+    const { impl, frames } = served(fx);
+    const studioVersion = marker();
+    const withVersion = <C extends CallContext>(ctx: C): C => ({ ...ctx, studioVersion });
+
+    const opened = await impl.open(withVersion(openContext()));
+    await impl.console.execute(opened.handle, request(), withVersion(callContext()));
+    await impl.health(opened.handle, withVersion(callContext()));
+    await impl.close(opened.handle, withVersion(callContext()));
+
+    expect(fx.seen.map((item) => [item.call, item.ctx?.studioVersion])).toEqual([
+      ["open", studioVersion],
+      ["console.execute", studioVersion],
+      ["health", studioVersion],
+      ["close", studioVersion],
+    ]);
+    const contextFrames = frames.filter((frame) => frame.direction === "to-provider");
+    expect(contextFrames.length).toBe(4);
+    for (const frame of contextFrames) expect(frame.text).toContain(studioVersion);
+
+    // A host context without a version reaches the provider without the key.
+    const bare = fixture();
+    const bareOpened = await served(bare).impl.open(openContext());
+    expect(bareOpened.handle).toBeDefined();
+    expect(Object.hasOwn(bare.seen[0]?.ctx as object, "studioVersion")).toBe(false);
+
+    // A version that is no text is refused at its frame, before the provider is called.
+    const wrong = fixture();
+    const refused = await failure(() =>
+      served(wrong).impl.open({ ...openContext(), studioVersion: 7 } as unknown as OpenContext),
+    );
+    expect((refused as FrameRefusalError).refusals).toEqual([
+      { rule: "frame-value-unreadable", call: "open", part: "context", pointer: "/studioVersion" },
+    ]);
+    expect(wrong.seen).toEqual([]);
+
+    // A refused open answer's cleanup close is handed the open's version.
+    const refusing = fixture({ endScope: false });
+    refusing.answers.open = () => ({
+      handle: refusing.handle,
+      refine: { calls: { console: { endScope: "offered" } } },
+    });
+    expect(await failure(() => served(refusing).impl.open(withVersion(openContext())))).toBeInstanceOf(
+      CallRefusalError,
+    );
+    const close = refusing.seen.find((item) => item.call === "close");
+    expect(close?.ctx?.studioVersion).toBe(studioVersion);
+  });
+
+  test("an open context's statement timeout reaches the package through the kit's frames, and one that is no whole number of milliseconds is refused at its frame", async () => {
+    const fx = fixture();
+    const { impl, frames } = served(fx);
+    const statementTimeoutMs = 1_000 + Math.floor(Math.random() * 60_000);
+
+    await impl.open({ ...openContext(), statementTimeoutMs });
+
+    expect(fx.seen[0]?.ctx).toMatchObject({ statementTimeoutMs });
+    const [openFrame] = frames.filter((frame) => frame.direction === "to-provider");
+    expect(openFrame?.text).toContain(`"statementTimeoutMs":${statementTimeoutMs}`);
+
+    // A host context without one reaches the provider without the key.
+    const bare = fixture();
+    await served(bare).impl.open(openContext());
+    expect(Object.hasOwn(bare.seen[0]?.ctx as object, "statementTimeoutMs")).toBe(false);
+
+    // Zero, a fraction, NaN, a value past the longest timer and a text are each refused at the frame, before the
+    // provider is called.
+    for (const wrong of [0, 1.5, Number.NaN, 2_147_483_648, "10000"]) {
+      const refusedFx = fixture();
+      // oxlint-disable-next-line no-await-in-loop -- each refusal is read from the fixture it alone recorded.
+      const refused = await failure(() =>
+        served(refusedFx).impl.open({ ...openContext(), statementTimeoutMs: wrong } as unknown as OpenContext),
+      );
+      expect((refused as FrameRefusalError).refusals).toEqual([
+        { rule: "frame-value-unreadable", call: "open", part: "context", pointer: "/statementTimeoutMs" },
+      ]);
+      expect(refusedFx.seen).toEqual([]);
+    }
+  });
+
+  test("an open context's server level reaches the package through the kit's frames, and one that is not exactly true is refused at its frame", async () => {
+    const fx = fixture();
+    const { impl, frames } = served(fx);
+
+    await impl.open({ ...openContext(), serverLevel: true });
+
+    expect(fx.seen[0]?.ctx).toMatchObject({ serverLevel: true });
+    const [openFrame] = frames.filter((frame) => frame.direction === "to-provider");
+    expect(openFrame?.text).toContain(`"serverLevel":true`);
+
+    const bare = fixture();
+    await served(bare).impl.open(openContext());
+    expect(Object.hasOwn(bare.seen[0]?.ctx as object, "serverLevel")).toBe(false);
+
+    for (const wrong of [false, "true", 1]) {
+      const refusedFx = fixture();
+      // oxlint-disable-next-line no-await-in-loop -- each refusal is read from the fixture it alone recorded.
+      const refused = await failure(() =>
+        served(refusedFx).impl.open({ ...openContext(), serverLevel: wrong } as unknown as OpenContext),
+      );
+      expect((refused as FrameRefusalError).refusals).toEqual([
+        { rule: "frame-value-unreadable", call: "open", part: "context", pointer: "/serverLevel" },
+      ]);
+      expect(refusedFx.seen).toEqual([]);
+    }
   });
 
   test("the host's own context and request are left as the host built them, and the host receives decoded copies of each answer", async () => {
@@ -569,8 +755,6 @@ describe("serve", () => {
     expect(Object.keys(opened).sort()).toEqual(["handle", "serverVersion"]);
     expect(answer.warnings).toEqual(provided.warnings);
     expect(answer.warnings).not.toBe(provided.warnings);
-    expect(answer.explainPlan).toEqual(provided.explainPlan);
-    expect(answer.explainPlan).not.toBe(provided.explainPlan);
     expect({ ...answer, results: [] }).toEqual({ ...provided, results: [] });
     expect(cancelled).toEqual(cancelAnswer);
     expect(cancelled).not.toBe(cancelAnswer);
@@ -614,7 +798,7 @@ describe("serve", () => {
       impl.close(opened.handle, { ...callContext(), extra: 1 } as unknown as CallContext),
     );
 
-    // The codec leaves an undefined member out (V-9), so the round trip refuses the member it dropped.
+    // The codec leaves an undefined member out, so the round trip refuses the member it dropped.
     expect(optionalUndefined).toBeInstanceOf(FrameRefusalError);
     expect((optionalUndefined as FrameRefusalError).refusals).toEqual([
       { rule: "round-trip-changed", call: "console.execute", part: "request", pointer: "/runId" },
@@ -890,6 +1074,29 @@ describe("serve", () => {
     ]);
     expect(frames.length).toBe(before);
     expect(fx.seen.map((item) => item.call)).toEqual(["open"]);
+  });
+
+  test("a plan request crosses to a module whose execute honours plan, and is refused by the field before any frame where it does not", async () => {
+    const planned = (r: Record<string, unknown>) => (r.plan = true);
+    const honouring = fixture({ honours: ["plan"] });
+    const honoured = served(honouring);
+    const opened = await honoured.impl.open(openContext());
+    await honoured.impl.console.execute(opened.handle, request(planned), callContext());
+    const sent = honouring.seen.filter((item) => item.call === "console.execute").map((item) => item.request);
+    expect(sent).toHaveLength(1);
+    expect((sent[0] as { plan?: unknown }).plan).toBe(true);
+
+    const plain = fixture();
+    const refusing = served(plain);
+    const openedPlain = await refusing.impl.open(openContext());
+    const before = refusing.frames.length;
+    const error = await failure(() =>
+      refusing.impl.console.execute(openedPlain.handle, request(planned), callContext()),
+    );
+    expect((error as CallRefusalError).refusals).toEqual([
+      { rule: "request-field-not-honoured", pointer: "/plan", name: "plan" },
+    ]);
+    expect(refusing.frames.length).toBe(before);
   });
 
   test("a served transaction call crosses its request and answer as frames, and a statement inside the transaction carries its session state back", async () => {
@@ -1494,6 +1701,90 @@ describe("serve", () => {
     );
   });
 
+  test("the kit frames and serves objects.edit under the checks", async () => {
+    const fx = fixture({ edit: true });
+    const { impl, frames } = served(fx);
+    const opened = await impl.open(openContext());
+    const before = frames.length;
+    const text = `select ${marker()}`;
+    const request: EditPlanRequest = { action: "plan", path: ["app", "total"], kind: "routine", partId: "body", text };
+    const answer = {
+      built: true,
+      strategy: "replace-in-place-statement",
+      unit: {
+        medium: "statement",
+        steps: [{ text, language: "sql", segments: [{ from: "user", start: 0, end: text.length }] }],
+      },
+      session: [],
+      revision: { check: "unavailable", reason: marker() },
+      consequences: [],
+      preimage: { text: "select 1", language: "sql" },
+    } as const;
+    fx.answers.edit = () => answer;
+    const got = await impl.objects?.edit?.(opened.handle, request, callContext());
+    expect(got).toEqual(answer);
+    expect(deepFrozen(got)).toBe(true);
+    const [seen] = fx.seen.slice(1);
+    expect(seen?.call).toBe("objects.edit");
+    expect(seen?.request).toEqual(request);
+    expect(deepFrozen(seen?.request)).toBe(true);
+    expect(frames.slice(before).map((frame) => `${frame.direction} ${frame.call}`)).toEqual([
+      "to-provider objects.edit",
+      "to-host objects.edit",
+    ]);
+    // The current and apply actions cross the same way.
+    fx.answers.edit = () => ({ outcome: "applied", revision: { check: "unavailable", reason: marker() } });
+    const applied = await impl.objects?.edit?.(
+      opened.handle,
+      {
+        action: "apply",
+        path: request.path,
+        kind: request.kind,
+        partId: request.partId,
+        strategy: answer.strategy,
+        unit: answer.unit,
+        session: [],
+        // An apply request hands an unavailable revision back with no reason.
+        revision: { check: "unavailable" },
+        consequences: [],
+      },
+      callContext(),
+    );
+    expect(applied).toMatchObject({ outcome: "applied" });
+
+    // A request the engine's object model does not admit is refused before any frame.
+    const framed = frames.length;
+    const outside = await failure(async () =>
+      impl.objects?.edit?.(opened.handle, { ...request, kind: "table" }, callContext()),
+    );
+    expect((outside as CallRefusalError).refusals).toEqual([{ rule: "request-edit-not-stated", pointer: "/kind" }]);
+    expect(frames.length).toBe(framed);
+    // An answer the check refuses is refused on the host's side with its refusals.
+    fx.answers.edit = () => ({ ...answer, preimage: { ...answer.preimage, truncated: { limit: 1, reason: "cut" } } });
+    const refused = await failure(async () => impl.objects?.edit?.(opened.handle, request, callContext()));
+    expect((refused as CallRefusalError).refusals).toEqual([
+      { rule: "edit-answer-unreadable", pointer: "/preimage/truncated", name: "truncated" },
+    ]);
+
+    // A package that leaves the facet out serves no edit, and a withdrawn one is refused by name before any frame.
+    expect(served(fixture()).impl.objects?.edit).toBeUndefined();
+    const withdrawn = fixture({ edit: true });
+    withdrawn.answers.open = () => ({
+      handle: withdrawn.handle,
+      refine: { calls: { objects: { edit: "not-offered" } } },
+    });
+    const narrowed = served(withdrawn);
+    const narrowedSession = await narrowed.impl.open(openContext());
+    const narrowedBefore = narrowed.frames.length;
+    const notOffered = await failure(async () =>
+      narrowed.impl.objects?.edit?.(narrowedSession.handle, request, callContext()),
+    );
+    expect((notOffered as CallRefusalError).refusals).toEqual([
+      { rule: "facet-not-offered", pointer: "/objects/edit", name: "objects.edit" },
+    ]);
+    expect(narrowed.frames.length).toBe(narrowedBefore);
+  });
+
   test("a served maintenance call crosses its request and answer as frames, and the provider receives decoded frozen copies", async () => {
     const fx = fixture({ listsMaintenance: true });
     const { impl, frames } = served(fx);
@@ -1893,6 +2184,161 @@ describe("serve", () => {
     ]);
   });
 
+  test("the transport serves the Test Connection check through the SDK's check", async () => {
+    const fx = fixture({ check: true });
+    const { impl, frames } = served(fx);
+    const opened = await impl.open(openContext());
+    const before = frames.length;
+    const answer = { cautions: [{ text: marker() }, { id: "named-object", text: marker() }] };
+    fx.answers.check = () => answer;
+    const ctx = callContext();
+
+    const got = await impl.testConnection?.check?.(opened.handle, ctx);
+    const seen = fx.seen.at(-1) as Seen;
+
+    // The answer is the SDK's checked copy, frozen, of the decoded frame.
+    expect(got).toEqual(answer);
+    expect(got).not.toBe(answer);
+    expect(Object.isFrozen(got)).toBe(true);
+    expect(frames.slice(before).map((frame) => `${frame.direction} ${frame.call}`)).toEqual([
+      "to-provider testConnection.check",
+      "to-host testConnection.check",
+    ]);
+    // A call with no request part: its frame carries its context only.
+    expect(JSON.parse((frames[before] as ServedFrame).text)).toEqual({
+      call: "testConnection.check",
+      session: opened.handle.session,
+      context: dataOf(ctx),
+    });
+    expect(seen.call).toBe("testConnection.check");
+    expect(seen.handle).toBe(fx.handle);
+    expect(seen.request).toEqual([]);
+    expect(Object.isFrozen(seen.ctx)).toBe(true);
+    expect(seen.ctx?.signal).toBe(ctx.signal);
+
+    // An answer outside the form is refused as the SDK's check refuses it.
+    const over = { cautions: [{ text: "x".repeat(4_097) }] };
+    fx.answers.check = () => over;
+    const malformed = await failure(async () => impl.testConnection?.check?.(opened.handle, callContext()));
+    expect(malformed).toBeInstanceOf(CallRefusalError);
+    const sdk = checkTestConnectionAnswer(over);
+    expect((malformed as CallRefusalError).refusals).toEqual(sdk.kind === "refused" ? sdk.refusals : []);
+    expect((malformed as CallRefusalError).refusals).toEqual([
+      { rule: "test-connection-answer-unreadable", pointer: "/cautions/0/text" },
+    ]);
+    // A handle not open is refused before any frame.
+    await impl.close(opened.handle, callContext());
+    const afterClose = frames.length;
+    const closed = await failure(async () => impl.testConnection?.check?.(opened.handle, callContext()));
+    expect(closed).toBeInstanceOf(FrameRefusalError);
+    expect((closed as FrameRefusalError).refusals).toEqual([
+      { rule: "session-not-open", call: "testConnection.check", part: "handle", pointer: "" },
+    ]);
+    expect(frames.length).toBe(afterClose);
+    // A module that offers no check is served with no check.
+    expect(serve(fixture().module).testConnection).toBeUndefined();
+  });
+
+  test("serve carries an agent reading as frames and refuses what the host core refuses", async () => {
+    const fx = fixture({ reading: true });
+    const { impl, frames } = served(fx);
+    const opened = await impl.open(readOnlyStatementsContext());
+    const before = frames.length;
+    const value = marker();
+    const sent: AgentReadingRequest = { reading: "sample", input: { space: "a" }, maxRows: 50, maxBytes: 65_536 };
+    const rows = { kind: "rows", columns: [{ name: "widget", type: "text" }], rows: [[value], [null]] };
+    fx.answers.reading = () => rows;
+    const ctx = callContext();
+
+    const got = await impl.agent?.reading?.(opened.handle, sent, ctx);
+    const seen = fx.seen.at(-1) as Seen;
+    // The host receives the frozen decoded copy the SDK's check read, and the provider a frozen decoded request.
+    expect(got).toEqual(rows as AgentReadingAnswer);
+    expect(got).not.toBe(rows);
+    expect(deepFrozen(got)).toBe(true);
+    expect(frames.slice(before).map((frame) => `${frame.direction} ${frame.call}`)).toEqual([
+      "to-provider agent.reading",
+      "to-host agent.reading",
+    ]);
+    expect(JSON.parse((frames[before] as ServedFrame).text)).toEqual({
+      call: "agent.reading",
+      session: opened.handle.session,
+      context: dataOf(ctx),
+      request: sent,
+    });
+    expect([seen.call, seen.handle, seen.request]).toEqual(["agent.reading", fx.handle, sent]);
+    expect(seen.request).not.toBe(sent);
+    expect(deepFrozen(seen.request)).toBe(true);
+    expect(seen.ctx?.signal).toBe(ctx.signal);
+
+    // A declared refusal crosses; rows past the request's maxRows are Studio's over-ceiling, none of them read.
+    fx.answers.reading = () => ({ kind: "refused", code: "SAMPLER_OFFLINE" });
+    expect(await impl.agent?.reading?.(opened.handle, sent, callContext())).toEqual({
+      kind: "refused",
+      code: "SAMPLER_OFFLINE",
+    });
+    fx.answers.reading = () => ({ kind: "rows", columns: [{ name: "widget" }], rows: [[1], [2]] });
+    expect(await impl.agent?.reading?.(opened.handle, { ...sent, maxRows: 1 }, callContext())).toEqual({
+      kind: "over-ceiling",
+    });
+
+    // An answer outside the reading's forms is refused on the host side as the SDK's check refuses it.
+    const undeclared = { kind: "refused", code: value };
+    fx.answers.reading = () => undeclared;
+    const malformed = await failure(async () => impl.agent?.reading?.(opened.handle, sent, callContext()));
+    expect(malformed).toBeInstanceOf(CallRefusalError);
+    expect((malformed as CallRefusalError).refusals).toEqual([
+      { rule: "agent-reading-answer-unreadable", pointer: "/code" },
+    ]);
+    expect((malformed as Error).message).not.toContain(value);
+
+    // Refused before any frame, the provider never called: a passed deadline, a session not opened read-only to be
+    // sent statements, an unstated reading and an input outside its field.
+    const metadata = await impl.open(openContext());
+    const calls = fx.seen.filter((item) => item.call === "agent.reading").length;
+    const quiet = frames.length;
+    const refusalsOf = async (handle: ServedHandle, request: AgentReadingRequest, at = callContext()) =>
+      ((await failure(async () => impl.agent?.reading?.(handle, request, at))) as CallRefusalError).refusals;
+    expect(await refusalsOf(opened.handle, sent, past(callContext()))).toEqual([
+      { rule: "call-deadline-passed", pointer: "/deadline" },
+    ]);
+    expect(await refusalsOf(metadata.handle, sent)).toEqual([
+      { rule: "request-reading-session-not-read-only", pointer: "" },
+    ]);
+    expect(await refusalsOf(opened.handle, { ...sent, reading: "gauge" })).toEqual([
+      { rule: "request-reading-not-stated", pointer: "/reading" },
+    ]);
+    expect(await refusalsOf(opened.handle, { ...sent, input: { space: "Not_A_Label" } })).toEqual([
+      { rule: "request-input-value-refused", pointer: "/input/space" },
+    ]);
+    expect(frames.length).toBe(quiet);
+    expect(fx.seen.filter((item) => item.call === "agent.reading")).toHaveLength(calls);
+
+    // A handle not open is refused before any frame; a module that offers no reading is served with none.
+    await impl.close(opened.handle, callContext());
+    const closed = await failure(async () => impl.agent?.reading?.(opened.handle, sent, callContext()));
+    expect((closed as FrameRefusalError).refusals).toEqual([
+      { rule: "session-not-open", call: "agent.reading", part: "handle", pointer: "" },
+    ]);
+    expect(serve(fixture().module).agent).toBeUndefined();
+  });
+
+  test("a served open stating an explain format its engine does not declare is refused, and the session it opened is closed", async () => {
+    const fx = fixture();
+    const { impl } = served(fx);
+    fx.answers.open = () => ({ handle: fx.handle, refine: { explain: "acme-json" } });
+
+    const widened = await failure(() => impl.open(openContext()));
+
+    expect(widened).toBeInstanceOf(CallRefusalError);
+    expect((widened as CallRefusalError).refusals).toEqual([{ rule: "refinement-widens", pointer: "/explain" }]);
+    expect(fx.seen.filter((item) => item.call === "close").map((item) => item.handle)).toEqual([fx.handle]);
+
+    const withdrawing = fixture();
+    withdrawing.answers.open = () => ({ handle: withdrawing.handle, refine: { explain: null } });
+    expect((await served(withdrawing).impl.open(openContext())).refine).toEqual({ explain: null });
+  });
+
   test("a served open whose maintenance narrowing names an operation its engine does not list is refused, and the session it opened is closed", async () => {
     const fx = fixture();
     const { impl, frames } = served(fx);
@@ -1965,6 +2411,48 @@ describe("serve", () => {
       'The open context names the engine "otherdb", which the served module\'s manifest does not declare, so the provider was not called.',
     );
     expect(fx.seen.map((item) => item.call)).toEqual(["open"]);
+  });
+
+  test("serve carries an open answer's cautions, and refuses the ones the host would refuse, closing the session", async () => {
+    const fx = fixture();
+    const manifest = structuredClone(fx.module.manifest) as Json;
+    manifest.engines[0].cautions = [
+      {
+        id: "quiet-plant",
+        sentence: "Nothing for {seconds} seconds.",
+        sentenceOne: "Nothing for {seconds} second.",
+        values: [{ name: "seconds", kind: "count" }],
+      },
+      { id: "empty-map", sentence: "No register map is declared." },
+    ];
+    const impl = serve(defineProvider(manifest, fx.module.impl));
+    const cautions = [{ id: "empty-map" }, { id: "quiet-plant", values: { seconds: 3 } }];
+    fx.answers.open = () => ({ handle: fx.handle, cautions });
+
+    const opened = await impl.open(openContext());
+
+    expect(opened.cautions).toEqual(cautions);
+    expect(fx.seen.map((item) => item.call)).toEqual(["open"]);
+
+    const undeclared = marker();
+    fx.answers.open = () => ({ handle: fx.handle, cautions: [{ id: undeclared }] });
+    const refused = await failure(() => impl.open(openContext()));
+    expect(refused).toBeInstanceOf(CallRefusalError);
+    expect((refused as CallRefusalError).refusals).toEqual([
+      { rule: "open-answer-unreadable", pointer: "/cautions/0/id" },
+    ]);
+    expect((refused as Error).message).not.toContain(undeclared);
+    expect(fx.seen.map((item) => item.call)).toEqual(["open", "open", "close"]);
+
+    // The fixture's engine declares no caution, so any caution its open names is refused.
+    const plain = fixture();
+    const plainServed = served(plain);
+    plain.answers.open = () => ({ handle: plain.handle, cautions: [{ id: "empty-map" }] });
+    const undeclaredList = await failure(() => plainServed.impl.open(openContext()));
+    expect((undeclaredList as CallRefusalError).refusals).toEqual([
+      { rule: "open-answer-unreadable", pointer: "/cautions" },
+    ]);
+    expect(plain.seen.map((item) => item.call)).toEqual(["open", "close"]);
   });
 
   test("a refinement open answers narrows the served session's calls", async () => {
@@ -2304,6 +2792,92 @@ describe("serve", () => {
       "to-host result.close",
     ]);
     expect(pumped).toHaveLength(12);
+  });
+
+  test("a sparse result crosses the frame with null in each absent place and its absent pairs, and arrives with the cells absent", async () => {
+    const fx = fixture();
+    const { impl, frames } = served(fx);
+    const columns = [{ name: "id" }, { name: "state" }, { name: "label" }];
+    const label = marker();
+    const rows = [
+      [1, undefined, label],
+      [2, "Fault", undefined],
+      [3, null, "x"],
+    ];
+    const full = [[4, "ok", marker()]];
+    const sources = [sparseRowsSource(columns, rows, 3), sparseRowsSource(columns, full)];
+    fx.answers.execute = () => ({ results: [sources.shift()], warnings: [], executionTimeMs: 0, pageApplied: false });
+    const opened = await impl.open(openContext());
+    const before = frames.length;
+
+    const answer = await impl.console.execute(opened.handle, request(), callContext());
+    const source = answer.results[0] as ResultSource;
+    const page = await pumpPage(source, { maxRows: 100, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: 1024 }, callContext());
+    const crossed = frames.slice(before);
+    const described = crossed.find((frame) => frame.direction === "to-host" && frame.call === "console.execute");
+    const batch = crossed.find((frame) => frame.direction === "to-host" && frame.call === "result.next");
+
+    expect(Object.getOwnPropertyDescriptor(source, "sparseRows")?.value).toBe(true);
+    expect(JSON.parse((described as ServedFrame).text).answer.results[0].sparseRows).toBe(true);
+    const nulled = [
+      [1, null, label],
+      [2, "Fault", null],
+      [3, null, "x"],
+    ];
+    expect(JSON.parse((batch as ServedFrame).text)).toEqual({
+      answer: {
+        rows: nulled,
+        done: true,
+        absent: [
+          [0, 1],
+          [1, 2],
+        ],
+      },
+    });
+    expect(page.rows.map((row) => row.map((cell) => (cell === undefined ? "absent" : cell)))).toEqual([
+      [1, "absent", label],
+      [2, "Fault", "absent"],
+      [3, null, "x"],
+    ]);
+    expect(page.bytes).toBe(nulled.reduce((sum, row) => sum + encodedRowBytes(row), 0));
+
+    // A batch with no absent cell carries no absent member.
+    const second = await impl.console.execute(opened.handle, request(), callContext());
+    const at = frames.length;
+    await pumpPage(
+      second.results[0] as ResultSource,
+      { maxRows: 100, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: 1024 },
+      callContext(),
+    );
+    const plain = frames.slice(at).find((frame) => frame.direction === "to-host" && frame.call === "result.next");
+    expect(JSON.parse((plain as ServedFrame).text)).toEqual({ answer: { rows: full, done: true } });
+  });
+
+  test("a batch member named absent on a served result not stated sparse is refused at its frame", async () => {
+    const fx = fixture();
+    const { impl } = served(fx);
+    const inner = rowsSource([{ name: "id" }, { name: "state" }], [[1, null]], 1);
+    fx.answers.execute = () => ({
+      results: [
+        {
+          columns: inner.columns,
+          next: async (limit: BatchLimit) => ({ ...(await inner.next(limit)), absent: [[0, 1]] }),
+          close: () => inner.close(),
+        },
+      ],
+      warnings: [],
+      executionTimeMs: 0,
+      pageApplied: false,
+    });
+    const opened = await impl.open(openContext());
+    const answer = await impl.console.execute(opened.handle, request(), callContext());
+
+    const error = await failure(() => (answer.results[0] as ResultSource).next(limitOf(10, 1024)));
+
+    expect(error).toBeInstanceOf(FrameRefusalError);
+    expect((error as FrameRefusalError).refusals).toEqual([
+      { rule: "frame-value-unreadable", call: "result.next", part: "answer", pointer: "/absent" },
+    ]);
   });
 
   test("a served source's provider receives the limit's numbers decoded and frozen with the host's measure by reference, and the frame carries the numbers only", async () => {

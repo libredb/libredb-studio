@@ -3,7 +3,7 @@
  * connection, with a server catalog installed (src/lib/db/server-catalog.ts): an engine whose provider package was
  * refused at boot is answered `PROVIDER_UNAVAILABLE` naming the refusal code, for an inline record and a seed alike,
  * after the access decision and before any Vault reference is read; an admitted package's engine resolves with the
- * record the server catalog answers, and a bundled engine with its legacy record.
+ * record the server catalog answers.
  */
 // oxlint-disable no-await-in-loop -- each case resolves after the one before, so a failure names its case.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
@@ -11,8 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ProviderUnavailableError } from "@/lib/db/errors";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { forgetServerCatalog, installServerCatalog, legacyConnection, serverEngine } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { resetCache } from "@/lib/seed";
@@ -84,7 +83,7 @@ describe("a package engine on a connection route", () => {
     expect(readVaultSecret).not.toHaveBeenCalled();
   });
 
-  test("an admitted engine's connection, inline or seed, resolves with its record through the served resolve every request that names a connection reads, and a bundled engine's with its legacy record", async () => {
+  test("an admitted engine's connection, inline or seed, resolves with its record through the served resolve every request that names a connection reads", async () => {
     const resolved = await resolveServedConnection({ connection: inline("acmeserved") }, ADMIN);
     expect(resolved.connection).toMatchObject({ type: "acmeserved", host: "db.example", managed: false });
     expect(resolved.engine.source.name).toBe("acme-served");
@@ -96,9 +95,6 @@ describe("a package engine on a connection route", () => {
       "acmeserved",
       "acme-served",
     ]);
-
-    const bundled = await resolveServedConnection({ connection: inline("postgres") }, ADMIN);
-    expect([bundled.connection.type, bundled.engine.source.name]).toEqual(["postgres", "@libredb/studio"]);
   });
 
   test("resolveServedConnection answers a package engine's connection with the record the server catalog answers, by reference", async () => {
@@ -110,25 +106,6 @@ describe("a package engine on a connection route", () => {
     const seedAnswer = await resolveServedConnection({ connectionId: "seed:served" }, ADMIN);
     expect([seedAnswer.connection.id, seedAnswer.connection.type]).toEqual(["seed:served", "acmeserved"]);
     expect(seedAnswer.engine).toBe(served.engine);
-
-    const legacy = serverEngine("postgres");
-    if (legacy.kind !== "served") throw new Error(`postgres is ${legacy.kind}`);
-    const bundled = await resolveServedConnection({ connection: inline("postgres") }, ADMIN);
-    expect(bundled.engine).toBe(legacy.engine);
-    expect(bundled.engine.offers.legacyProvider).toBe(true);
-  });
-
-  test("every shipped engine's inline connection resolves through the served resolve to itself with its engine's legacy record, as a legacy provider takes it", async () => {
-    for (const id of SHIPPED_DATABASE_TYPES) {
-      const legacy = serverEngine(id);
-      if (legacy.kind !== "served") throw new Error(`${id} is ${legacy.kind}`);
-      const connection = inline(id);
-      const resolved = await resolveServedConnection({ connection }, ADMIN);
-      expect(resolved.connection).toEqual({ ...connection, managed: false });
-      expect(resolved.engine).toBe(legacy.engine);
-      expect(resolved.engine.offers.legacyProvider).toBe(true);
-      expect(resolved.connection).toBe(legacyConnection(resolved.engine, resolved.connection));
-    }
   });
 
   test("the served resolve is the one resolve the module exports", async () => {

@@ -1,6 +1,5 @@
 /**
- * A provider package's error kind carries none of the connection's credential to a client (docs/providers/CONTRACT.md,
- * clauses E-9 and C-112).
+ * A provider package's error kind carries none of the connection's credential to a client.
  *
  * A package raises a kind by throwing the value `providerError` of `@libredb/provider-sdk/errors` returns, and core
  * answers it as the Studio class of that kind (`packageFailureAnswer` in src/lib/api/package-errors.ts). Every string

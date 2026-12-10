@@ -9,6 +9,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type AddressInfo, createServer, type Server, type Socket } from "node:net";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { ConnectionError } from "@/lib/db/errors";
 import { endpointUrl, httpOrigin } from "@/lib/db/http/endpoint";
 import { createNodeTransport, type NodeRequest, TransportError } from "@/lib/db/http/node-transport";
@@ -138,11 +139,7 @@ describe("answers and failures that are not a truncation", () => {
   });
 
   test("a refused connection is network with truncated false", async () => {
-    const closed = createServer();
-    await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
-    const unused = (closed.address() as AddressInfo).port;
-    await new Promise<void>((resolve) => closed.close(() => resolve()));
-    const error = await failure(() => send("/x", {}, unused));
+    const error = await failure(() => send("/x", {}, REFUSED_LOOPBACK_PORT));
     expect(summary(error)).toEqual({
       kind: "network",
       truncated: false,

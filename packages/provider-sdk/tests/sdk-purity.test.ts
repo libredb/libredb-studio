@@ -1,9 +1,11 @@
 /**
- * The SDK keeps no process-global state and reads nothing from the process (docs/providers/CONTRACT.md, clause M-19).
+ * The SDK keeps no process-global state and reads nothing from the process.
  *
  * The SDK is loaded into Studio's process once and shared by every provider, so a module-level variable, a
  * module-level collection or a read of `process` would be state one provider leaves for the next, or a setting no
  * manifest declares. The TypeScript compiler reads each of the SDK's own source files; nothing is run.
+ * The one exception is the testing kits' manifest validator, a top-level `let` of the testing entry, which Studio's
+ * process never loads.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -117,8 +119,14 @@ describe("the SDK keeps no process-global state", () => {
     expect(files.map((file) => file.path)).toContain("src/manifest/validate.ts");
   });
 
-  test("SDK source declares no top-level let or var", () => {
-    expect(impurities(files).filter((item) => item.kind === "top-level let or var")).toEqual([]);
+  test("SDK source's one top-level let is the testing kits' manifest validator, compiled on its first use", () => {
+    // Compiling the manifest schema costs over 100 ms, so the card and reading checks share one validator, compiled on
+    // the first check of the process. The testing entry never runs in Studio's process
+    // (tests/unit/package-imports.test.ts), and the validator answers each call from that call alone, so no check reads
+    // what another left.
+    expect(impurities(files).filter((item) => item.kind === "top-level let or var")).toEqual([
+      { file: "src/testing/manifest-validator.ts", kind: "top-level let or var" },
+    ]);
   });
 
   test("SDK source creates no top-level Map, Set, WeakMap or WeakSet", () => {
@@ -128,7 +136,7 @@ describe("the SDK keeps no process-global state", () => {
   test("SDK source's module-level typed arrays are the codec's lookup tables and its encode buffer", () => {
     // Each is listed by file and name, so a new one fails here by name. The two lookup tables are written once, at
     // load, and never again. The encode buffer is overwritten by every call before that call reads it, synchronously,
-    // so no call reads what another left: it holds nothing between calls (clause M-19).
+    // so no call reads what another left: it holds nothing between calls.
     expect(impurities(files).filter((item) => item.kind === "top-level typed array")).toEqual([
       { file: "src/values/codec.ts", kind: "top-level typed array", name: "BASE64_VALUES" },
       { file: "src/values/codec.ts", kind: "top-level typed array", name: "BASE64_CODES" },

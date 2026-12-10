@@ -1,6 +1,5 @@
 /**
- * An answer's `retryable` is advice to a person, and nothing resends a request because of it
- * (docs/providers/CONTRACT.md, clause E-8).
+ * An answer's `retryable` is advice to a person, and nothing resends a request because of it.
  *
  * The routes, the proxy and the LLM errors write `retryable` on an error body. A component that resent on it would
  * run a write twice, or bill a read twice, on the strength of a flag that says only that trying again may help. So

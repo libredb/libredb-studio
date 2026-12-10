@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { committedPackageGrammar } from "../../helpers/committed-package-catalog";
+import { batchScriptGrammar, plantedSqlGrammar } from "../../helpers/planted-sql-grammar";
 import {
   cursorTarget,
   RunTargetRangeError,
@@ -9,17 +12,19 @@ import {
   type RunTargetInput,
 } from "@/lib/sql/run-target";
 
-const PG = resolveSqlGrammar("postgres");
-const TSQL = resolveSqlGrammar("mssql");
-const ES = resolveSqlGrammar("elasticsearch");
+const PLANTED = plantedSqlGrammar();
+const BATCHES = batchScriptGrammar();
+const DUCKDB = committedPackageGrammar("provider-duckdb", "duckdb");
 const TWO = "SELECT 1;\n\nSELECT 2;"; // targets [0, 8) and [11, 19); length 20
-const sqlAt = (text: string, cursor: number, over: Partial<RunTargetInput> = {}): RunTargetInput => ({
+/** A rule that holds a grammar, as `runnableTarget` takes it. */
+type GrammarInput = RunTargetInput & { readonly grammar: SqlGrammar };
+const sqlAt = (text: string, cursor: number, over: Partial<GrammarInput> = {}): GrammarInput => ({
   text,
   selection: { start: cursor, end: cursor },
   cursor,
   editorLanguage: "sql",
   statementTerminator: undefined,
-  grammar: PG,
+  grammar: PLANTED,
   ...over,
 });
 
@@ -37,7 +42,7 @@ describe("a selection", () => {
       range: { start: 11, end: 19 },
     });
     expect(
-      selectionTarget("   \n  ", { editorLanguage: "sql", statementTerminator: undefined, grammar: PG }),
+      selectionTarget("   \n  ", { editorLanguage: "sql", statementTerminator: undefined, grammar: PLANTED }),
     ).toBeNull();
   });
 
@@ -47,7 +52,7 @@ describe("a selection", () => {
         sqlAt("SELECT a FROM t LIMIT 2;", 24, {
           selection: { start: 0, end: 24 },
           statementTerminator: "none",
-          grammar: ES,
+          grammar: DUCKDB,
         }),
       ),
     ).toEqual({ statement: "SELECT a FROM t LIMIT 2", range: { start: 0, end: 24 } });
@@ -59,20 +64,20 @@ describe("a selection", () => {
         sqlAt("SELECT 1; SELECT 2;", 19, {
           selection: { start: 0, end: 19 },
           statementTerminator: "none",
-          grammar: ES,
+          grammar: DUCKDB,
         }),
       ),
     ).toEqual({ statement: "SELECT 1; SELECT 2;", range: { start: 0, end: 19 } });
   });
 
   test("one statement on an engine with a terminator keeps its `;`", () => {
-    expect(runTarget(sqlAt("SELECT a FROM t LIMIT 2;", 24, { selection: { start: 0, end: 24 }, grammar: ES }))).toEqual(
-      { statement: "SELECT a FROM t LIMIT 2;", range: { start: 0, end: 24 } },
-    );
+    expect(
+      runTarget(sqlAt("SELECT a FROM t LIMIT 2;", 24, { selection: { start: 0, end: 24 }, grammar: DUCKDB })),
+    ).toEqual({ statement: "SELECT a FROM t LIMIT 2;", range: { start: 0, end: 24 } });
   });
 
   test("the terminator exception applies to the sql editor language only", () => {
-    expect(selectionTarget("SELECT 1;", { editorLanguage: "json", statementTerminator: "none", grammar: ES })).toBe(
+    expect(selectionTarget("SELECT 1;", { editorLanguage: "json", statementTerminator: "none", grammar: DUCKDB })).toBe(
       "SELECT 1;",
     );
   });
@@ -112,32 +117,50 @@ describe("the cursor", () => {
     });
   });
 
-  test("a T-SQL batch offers its statements one by one (#1312)", () => {
+  test("a batch offers its statements one by one, under a batch script grammar (#1312)", () => {
     const BATCH = "SELECT 1; DELETE FROM t\nGO\nSELECT 2";
-    expect(runTarget(sqlAt(BATCH, 3, { grammar: TSQL }))).toEqual({
+    expect(runTarget(sqlAt(BATCH, 3, { grammar: BATCHES }))).toEqual({
       statement: "SELECT 1",
       range: { start: 0, end: 8 },
     });
-    expect(runTarget(sqlAt(BATCH, 15, { grammar: TSQL }))).toEqual({
+    expect(runTarget(sqlAt(BATCH, 15, { grammar: BATCHES }))).toEqual({
       statement: "DELETE FROM t",
       range: { start: 10, end: 23 },
     });
   });
 
-  test("a T-SQL procedure batch is one target (#1312)", () => {
+  test("a procedure batch is one target, under a batch script grammar (#1312)", () => {
     const PROC = "CREATE PROCEDURE p AS BEGIN SET NOCOUNT ON; SELECT 1; END\nGO\nSELECT 2";
-    expect(runTarget(sqlAt(PROC, 50, { grammar: TSQL }))).toEqual({
+    expect(runTarget(sqlAt(PROC, 50, { grammar: BATCHES }))).toEqual({
       statement: "CREATE PROCEDURE p AS BEGIN SET NOCOUNT ON; SELECT 1; END",
       range: { start: 0, end: 57 },
     });
   });
 
   test("cursorTarget answers the split statement, or null outside the sql language", () => {
-    const current = cursorTarget(TWO, 4, { editorLanguage: "sql", grammar: PG });
+    const current = cursorTarget(TWO, 4, { editorLanguage: "sql", grammar: PLANTED });
     expect(current?.sql).toBe("SELECT 1");
     expect(current?.start).toBe(0);
     expect(current?.end).toBe(8);
-    expect(cursorTarget(TWO, 4, { editorLanguage: "json", grammar: PG })).toBeNull();
+    expect(cursorTarget(TWO, 4, { editorLanguage: "json", grammar: PLANTED })).toBeNull();
+  });
+});
+
+describe("no grammar", () => {
+  test("with no grammar the rule finds no statement at the cursor, and sends a selection as written", () => {
+    const rule = { editorLanguage: "sql" as const, statementTerminator: "none" as const, grammar: null };
+    // Under a terminator-less engine a one-statement selection is read through the splitter; with no grammar it is
+    // sent exactly as selected.
+    expect(selectionTarget("SELECT 1;", rule)).toBe("SELECT 1;");
+    expect(selectionTarget("SELECT 1;", { ...rule, grammar: DUCKDB })).toBe("SELECT 1");
+    expect(selectionTarget("   ", rule)).toBeNull();
+    expect(cursorTarget(TWO, 12, rule)).toBeNull();
+    // So the whole rule sends the selection, or else the whole text with no range.
+    expect(runTarget({ ...sqlAt(TWO, 12), grammar: null })).toEqual({ statement: TWO });
+    expect(runTarget({ ...sqlAt(TWO, 12, { selection: { start: 11, end: 20 } }), grammar: null })).toEqual({
+      statement: "SELECT 2;",
+      range: { start: 11, end: 20 },
+    });
   });
 });
 
@@ -244,14 +267,17 @@ describe("runnableTarget", () => {
         sqlAt("SELECT a FROM t LIMIT 2;", 24, {
           selection: { start: 0, end: 24 },
           statementTerminator: "none",
-          grammar: ES,
+          grammar: DUCKDB,
         }),
       ),
     ).toEqual({ statement: "SELECT a FROM t LIMIT 2", range: { start: 0, end: 24 } });
   });
 
   test("answers the whole text as written in an editor language other than sql, a comment included", () => {
-    expect(runnableTarget(sqlAt("# note", 6, { editorLanguage: "redis" }))).toEqual({ statement: "# note" });
+    // A package engine's own language, cast as the editor's prop is: LibreDB's was this case's until its move (#3182).
+    expect(runnableTarget(sqlAt("# note", 6, { editorLanguage: "acme-commands" as "sql" }))).toEqual({
+      statement: "# note",
+    });
     expect(runnableTarget(sqlAt("-- note", 0, { editorLanguage: "json" }))).toEqual({ statement: "-- note" });
   });
 

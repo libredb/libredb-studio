@@ -9,7 +9,7 @@ import {
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import { randomUUID } from "node:crypto";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import {
   callContext,
   cancelEditorRun,
@@ -17,12 +17,12 @@ import {
   contextOn,
   type EditorQueryRefusal,
   EXECUTE_SLACK_MS,
-  executeDeadline,
-  openWithinCall,
+  executeDeadlineFor,
+  openWithinBudget,
   runEditorQuery,
 } from "@/lib/api/editor-query";
 import { databaseErrorBody } from "@/lib/api/error-body";
-import { type ConsoleTarget, providerConsoleTarget } from "@/lib/api/session-target";
+import { type ConsoleTarget, entryConsoleTarget } from "@/lib/api/session-target";
 import { probePastPage } from "@/lib/api/page-probe";
 import { errorKind, errorOutcome } from "@/lib/db/error-record";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
@@ -38,13 +38,18 @@ import {
 import { logger } from "@/lib/logger";
 import { PROVIDER_TEXT_WITHHELD, providerTextScrub } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider, PreparedQuery, QueryPrepareOptions } from "@/lib/db/types";
+import { DEFAULT_QUERY_TIMEOUT } from "@/lib/db/types";
 import { appendedBoundNote, applyQueryLimit } from "@/lib/db/utils/query-limiter";
-import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
-import { createMockProvider } from "../../../helpers/mock-provider";
+import type { DatabaseConnection, QueryResult } from "@/lib/types";
+import { createMockProvider, mockProviderImpl } from "../../../helpers/mock-provider";
+import { servingCommittedPackageOver } from "../../../helpers/committed-package-catalog";
+import { openEngineOnce } from "@/lib/db/factory";
+import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { standInRecord } from "../../../helpers/stand-in-record";
+import { withStudioVersion } from "../../../helpers/studio-version";
 import { serverOnlyReach, valueImportClosure } from "../../../helpers/value-import-closure";
 import { HOST_DEFECT_PREFIX, HostDefectError } from "@/lib/provider-host/access";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { type EngineRecord, forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 
@@ -52,8 +57,56 @@ import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/i
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
-/** Postgres's record of the server's engine catalog: an engine whose statement language row states no text bound. */
-const POSTGRES = servedEngineRecord("postgres");
+/**
+ * The provider double each target's session reads: `targetOf` sets it before it opens, and the open answers it as the
+ * session's handle, so every later call of that session reads that double.
+ */
+let current: DatabaseProvider | undefined;
+/**
+ * PostgreSQL's committed package, its implementation the double's (`mockProviderImpl`) over the double `targetOf` set:
+ * the engine every run here is read on, its record, paging and grants the package's own. The runs read a legacy
+ * provider through the legacy bridge before LibreDB, the last legacy engine, moved into its provider package (#3182);
+ * the bridge's own mechanics go with the legacy machinery in M18a (backlog PP398).
+ */
+const fileCatalog = await servingCommittedPackageOver("provider-postgres", {
+  ...mockProviderImpl(createMockProvider()),
+  open: (ctx) => {
+    if (current === undefined) throw new Error("no case set the double this session reads");
+    return mockProviderImpl(current).open(ctx);
+  },
+} as Parameters<typeof servingCommittedPackageOver>[1]);
+beforeAll(() => installServerCatalog(fileCatalog));
+afterAll(forgetServerCatalog);
+
+/** PostgreSQL's record of the server's engine catalog: an engine whose statement language row states no text bound. */
+const POSTGRES = fileCatalog.engines.get("postgres") as EngineRecord;
+
+/** The PostgreSQL connection every target here opens. */
+const CONNECTION: DatabaseConnection = {
+  id: "c1",
+  name: "Prod",
+  type: "postgres",
+  host: "db.internal",
+  port: 5432,
+  database: "app",
+  createdAt: new Date(0),
+};
+
+/**
+ * The console target of a PostgreSQL session over `provider`, opened through the factory's one open function and the
+ * host core, as the editor's open answers an entry of it: the target `runEditorQuery` and `cancelEditorRun` run on.
+ * Its statement timeout is the connection's, unless the double's `config.queryTimeout` states one: a case states it
+ * there to put the run's deadline where the case needs it, below the floor the connection's own timeout is checked
+ * against (`connectionStatementTimeout`), as `runEditorQuery` takes a target's timeout as the target answers it.
+ */
+async function targetOf(provider: DatabaseProvider): Promise<ConsoleTarget> {
+  current = provider;
+  const within = { deadline: Date.now() + 60_000, signal: new AbortController().signal };
+  const opened = await openEngineOnce(CONNECTION, POSTGRES, {}, within, 60_000);
+  const target = entryConsoleTarget({ opened, engine: POSTGRES, lastUsed: Date.now(), running: 0 }, CONNECTION);
+  const stated = provider.config.queryTimeout;
+  return stated === undefined ? target : { ...target, timeout: () => stated };
+}
 
 /** The limiter's rule as a SQL provider applies it: a bound of ours, unless the text carries its own LIMIT. */
 function limiter(sql: string, options: QueryPrepareOptions = {}): PreparedQuery {
@@ -87,7 +140,7 @@ const connectionWith = (fields: Partial<DatabaseConnection> = {}) =>
   ({
     id: "c1",
     name: "Prod",
-    type: "postgres",
+    type: "libredb",
     host: "db.internal",
     createdAt: new Date(0),
     ...fields,
@@ -222,12 +275,11 @@ describe("checkEditorQuery", () => {
 describe("runEditorQuery", () => {
   test("a limited run probes one row past the page and cuts it back", async () => {
     const provider = fake(resultOf(rowsOf(3)));
-    const answer = await runEditorQuery(providerConsoleTarget(provider), runOf());
-    expect(callsOf(provider.prepareQuery)).toEqual([
-      ["SELECT n FROM t", { limit: 2 }],
-      ["SELECT n FROM t", { limit: 3, unlimited: false }],
-    ]);
-    expect(callsOf(provider.query)[0]).toEqual(["SELECT n FROM t LIMIT 3 OFFSET 0", undefined, undefined, undefined]);
+    const answer = await runEditorQuery(await targetOf(provider), runOf());
+    // Studio writes the probe's bound in PostgreSQL's paging clause; the legacy provider's own `prepareQuery`, which
+    // wrote it before LibreDB's move into its provider package (#3182), goes with the legacy bridge (backlog PP398).
+    expect(callsOf(provider.prepareQuery)).toEqual([]);
+    expect(callsOf(provider.query)[0]).toEqual(["SELECT n FROM t LIMIT 3", undefined, undefined, undefined]);
     expect(answer).toEqual({
       body: {
         rows: [{ n: 1 }, { n: 2 }],
@@ -241,7 +293,7 @@ describe("runEditorQuery", () => {
   });
 
   test("a full last page offers no next page", async () => {
-    const answer = await runEditorQuery(providerConsoleTarget(fake(resultOf(rowsOf(2)))), runOf());
+    const answer = await runEditorQuery(await targetOf(fake(resultOf(rowsOf(2)))), runOf());
     expect(answer.body.rowCount).toBe(2);
     expect(answer.body.pagination).toEqual({
       limit: 2,
@@ -254,7 +306,7 @@ describe("runEditorQuery", () => {
 
   test("a page read runs at its offset", async () => {
     const provider = fake(resultOf(rowsOf(1)));
-    const answer = await runEditorQuery(providerConsoleTarget(provider), runOf({ options: { limit: 2, offset: 2 } }));
+    const answer = await runEditorQuery(await targetOf(provider), runOf({ options: { limit: 2, offset: 2 } }));
     expect(callsOf(provider.query)[0][0]).toBe("SELECT n FROM t LIMIT 3 OFFSET 2");
     expect(answer.body.pagination.offset).toBe(2);
     expect(answer.body.pagination.hasMore).toBe(false);
@@ -262,11 +314,7 @@ describe("runEditorQuery", () => {
 
   test("a text carrying its own bound runs unprobed and offers no page", async () => {
     const provider = fake(resultOf(rowsOf(5)));
-    const answer = await runEditorQuery(
-      providerConsoleTarget(provider),
-      runOf({ statement: "SELECT n FROM t LIMIT 5" }),
-    );
-    expect(callsOf(provider.prepareQuery)).toHaveLength(1);
+    const answer = await runEditorQuery(await targetOf(provider), runOf({ statement: "SELECT n FROM t LIMIT 5" }));
     expect(callsOf(provider.query)[0][0]).toBe("SELECT n FROM t LIMIT 5");
     expect(answer.body.rowCount).toBe(5);
     expect(answer.body.pagination).toEqual({
@@ -282,10 +330,7 @@ describe("runEditorQuery", () => {
     const provider = fake(
       resultOf(rowsOf(1), { pagination: { limit: 1, offset: 0, hasMore: false, totalReturned: 1, wasLimited: true } }),
     );
-    const answer = await runEditorQuery(
-      providerConsoleTarget(provider),
-      runOf({ statement: "SELECT n FROM t LIMIT 5" }),
-    );
+    const answer = await runEditorQuery(await targetOf(provider), runOf({ statement: "SELECT n FROM t LIMIT 5" }));
     expect(answer.body.pagination.wasLimited).toBe(true);
     expect(answer.body.pagination.hasMore).toBe(false);
   });
@@ -304,8 +349,8 @@ describe("runEditorQuery", () => {
       }),
     });
 
-    const answer = await runEditorQuery(providerConsoleTarget(provider), runOf({ params: ["a"] }));
-    await runEditorQuery(providerConsoleTarget(provider), runOf());
+    const answer = await runEditorQuery(await targetOf(provider), runOf({ params: ["a"] }));
+    await runEditorQuery(await targetOf(provider), runOf());
 
     const [first, second] = callsOf(provider.query);
     expect(first[1]).toEqual(["a"]);
@@ -319,7 +364,7 @@ describe("runEditorQuery", () => {
 
   test("a transaction the run left open and the provider rolled back is answered (D74)", async () => {
     const provider = fake(resultOf(rowsOf(1)), { endOpenQueryTransaction: mock(async () => "rolled-back") });
-    const answer = await runEditorQuery(providerConsoleTarget(provider), runOf());
+    const answer = await runEditorQuery(await targetOf(provider), runOf());
     expect(answer.body.openTransaction).toBe("rolled-back");
   });
 
@@ -335,7 +380,7 @@ describe("runEditorQuery", () => {
           return real.endScopeCall(...args);
         },
       },
-      () => runEditorQuery(providerConsoleTarget(provider), runOf()),
+      async () => runEditorQuery(await targetOf(provider), runOf()),
     );
     expect(callsOf(provider.query)[0]?.[3]).toBeUndefined();
     expect(ends).toEqual([]);
@@ -346,7 +391,7 @@ describe("runEditorQuery", () => {
     const boom = new Error("boom");
     const endOpenQueryTransaction = mock(async () => "rolled-back");
     const provider = fake(boom, { endOpenQueryTransaction });
-    const caught = await runEditorQuery(providerConsoleTarget(provider), runOf()).catch((error: unknown) => error);
+    const caught = await runEditorQuery(await targetOf(provider), runOf()).catch((error: unknown) => error);
     expect(caught).toBe(boom);
     expect(callsOf(endOpenQueryTransaction)).toEqual([[callsOf(provider.query)[0]?.[3]]]);
   });
@@ -368,19 +413,18 @@ describe("runEditorQuery", () => {
         };
       },
     };
-    const failing = new QueryError(`rollback failed ${crypto.randomUUID()}`, "postgres");
+    const failing = new QueryError(`rollback failed ${crypto.randomUUID()}`, "libredb");
     const ender = mock(async () => {
       throw failing;
     });
 
-    const afterPage = await withCore(counting, () =>
-      runEditorQuery(
-        providerConsoleTarget(fake(resultOf(rowsOf(1)), { endOpenQueryTransaction: ender })),
-        runOf(),
-      ).catch((error: unknown) => error),
+    const afterPage = await withCore(counting, async () =>
+      runEditorQuery(await targetOf(fake(resultOf(rowsOf(1)), { endOpenQueryTransaction: ender })), runOf()).catch(
+        (error: unknown) => error,
+      ),
     );
     const afterThrow = await runEditorQuery(
-      providerConsoleTarget(fake(new Error("boom"), { endOpenQueryTransaction: ender })),
+      await targetOf(fake(new Error("boom"), { endOpenQueryTransaction: ender })),
       runOf(),
     ).catch((error: unknown) => error);
 
@@ -412,8 +456,8 @@ describe("runEditorQuery", () => {
       return "rolled-back";
     });
 
-    const answer = await withCore(ordering, () =>
-      runEditorQuery(providerConsoleTarget(fake(resultOf(rowsOf(1)), { endOpenQueryTransaction })), runOf()),
+    const answer = await withCore(ordering, async () =>
+      runEditorQuery(await targetOf(fake(resultOf(rowsOf(1)), { endOpenQueryTransaction })), runOf()),
     );
 
     expect(order).toEqual(["end", "release"]);
@@ -425,7 +469,7 @@ describe("runEditorQuery", () => {
     const provider = fake(resultOf([{ n: "x".repeat(33 * 1_048_576) }]), { endOpenQueryTransaction });
 
     const caught = await runEditorQuery(
-      providerConsoleTarget(provider),
+      await targetOf(provider),
       runOf({ statement: "SELECT n FROM t LIMIT 5" }),
     ).catch((error: unknown) => error);
 
@@ -441,9 +485,9 @@ describe("runEditorQuery", () => {
     const gone = new AbortController();
     gone.abort(new DOMException("The request went away.", "AbortError"));
 
-    const pastDeadline = await runEditorQuery(providerConsoleTarget(late), runOf()).catch((error: unknown) => error);
+    const pastDeadline = await runEditorQuery(await targetOf(late), runOf()).catch((error: unknown) => error);
     const callerGone = await runEditorQuery(
-      providerConsoleTarget(fake(resultOf(rowsOf(1)), { endOpenQueryTransaction })),
+      await targetOf(fake(resultOf(rowsOf(1)), { endOpenQueryTransaction })),
       runOf({ signal: gone.signal }),
     ).catch((error: unknown) => error);
 
@@ -468,7 +512,7 @@ describe("runEditorQuery", () => {
     const provider = fake(resultOf(rowsOf(1)), { endOpenQueryTransaction: mock(async () => "none") });
 
     const before = Date.now();
-    await withCore(spying, () => runEditorQuery(providerConsoleTarget(provider), runOf({ signal: caller.signal })));
+    await withCore(spying, async () => runEditorQuery(await targetOf(provider), runOf({ signal: caller.signal })));
     const after = Date.now();
     caller.abort(new DOMException("The request went away.", "AbortError"));
 
@@ -479,6 +523,32 @@ describe("runEditorQuery", () => {
     expect(ctx.deadline).toBeLessThanOrEqual(after + CLEANUP_DEADLINE_MS);
     expect(ctx.signal).not.toBe(caller.signal);
     expect(ctx.signal.aborted).toBe(false);
+  });
+
+  test("the scope's end carries Studio's version where the build reports one, and none where it reports none", async () => {
+    const real = hostCore();
+    const seen: CallContext[] = [];
+    const spying: HostCore = {
+      ...real,
+      endScopeCall: (session, request, ctx, ports) => {
+        seen.push(ctx);
+        return real.endScopeCall(session, request, ctx, ports);
+      },
+    };
+    const version = randomUUID();
+    const run = () =>
+      withCore(spying, async () =>
+        runEditorQuery(
+          await targetOf(fake(resultOf(rowsOf(1)), { endOpenQueryTransaction: mock(async () => "none") })),
+          runOf(),
+        ),
+      );
+
+    await withStudioVersion(version, run);
+    await withStudioVersion(undefined, run);
+
+    expect(seen.map((ctx) => ctx.studioVersion)).toEqual([version, undefined]);
+    expect(Object.hasOwn(seen[1] as object, "studioVersion")).toBe(false);
   });
 
   test("an end its cleanup deadline stops answers StudioTimeoutRefusal naming the end, outcome unknown", async () => {
@@ -504,9 +574,9 @@ describe("runEditorQuery", () => {
       }),
     };
 
-    const caught = await withCore(stopping, () =>
+    const caught = await withCore(stopping, async () =>
       runEditorQuery(
-        providerConsoleTarget(fake(resultOf(rowsOf(1)), { endOpenQueryTransaction: mock(async () => "none") })),
+        await targetOf(fake(resultOf(rowsOf(1)), { endOpenQueryTransaction: mock(async () => "none") })),
         runOf(),
       ).catch((error: unknown) => error),
     );
@@ -523,21 +593,21 @@ describe("runEditorQuery", () => {
     expect(releases).toBe(1);
   });
 
-  test("an end the host refuses is answered as a defect of Studio's bridge, named by its rule", async () => {
+  test("an end the host refuses is answered as a defect of Studio's host, named by its rule", async () => {
     const real = hostCore();
     const refusing: HostCore = {
       ...real,
       endScopeCall: async () => ({
         kind: "refused",
         called: false,
-        // A rule none of the accessor's rows for a refusing package session reads (clause C-111).
+        // A rule none of the accessor's rows for a refusing package session reads.
         refusals: [{ rule: "request-field-empty", pointer: "/console/endScope", name: "console.endScope" }],
       }),
     };
 
-    const caught = await withCore(refusing, () =>
+    const caught = await withCore(refusing, async () =>
       runEditorQuery(
-        providerConsoleTarget(fake(resultOf(rowsOf(1)), { endOpenQueryTransaction: mock(async () => "none") })),
+        await targetOf(fake(resultOf(rowsOf(1)), { endOpenQueryTransaction: mock(async () => "none") })),
         runOf(),
       ).catch((error: unknown) => error),
     );
@@ -564,7 +634,7 @@ describe("runEditorQuery", () => {
     });
     const caller = new AbortController();
 
-    const running = runEditorQuery(providerConsoleTarget(provider), runOf({ signal: caller.signal }));
+    const running = runEditorQuery(await targetOf(provider), runOf({ signal: caller.signal }));
     await started.promise;
     caller.abort(new DOMException("The request went away.", "AbortError"));
     const caught = await running.catch((error: unknown) => error);
@@ -590,10 +660,7 @@ describe("runEditorQuery", () => {
       const line = Promise.withResolvers<void>();
       onLog = () => line.resolve();
       const caller = new AbortController();
-      const running = runEditorQuery(
-        providerConsoleTarget(provider),
-        runOf({ signal: caller.signal, route: "end-route" }),
-      );
+      const running = runEditorQuery(await targetOf(provider), runOf({ signal: caller.signal, route: "end-route" }));
       await new Promise((resolve) => setImmediate(resolve));
       caller.abort(new DOMException("The request went away.", "AbortError"));
       expect(await running.catch((error: unknown) => error)).toBeInstanceOf(QueryCancelledError);
@@ -606,7 +673,7 @@ describe("runEditorQuery", () => {
         fake(resultOf(rowsOf(1)), {
           query: mock(() => failingStatement.promise),
           endOpenQueryTransaction: mock(async () => {
-            throw new QueryError(`rollback of ${secret} failed`, "postgres");
+            throw new QueryError(`rollback of ${secret} failed`, "libredb");
           }),
         }),
         failingStatement,
@@ -656,10 +723,7 @@ describe("runEditorQuery", () => {
       return held;
     });
     const provider = fake(resultOf(rowsOf(1)), { cancelQuery, query });
-    const running = runEditorQuery(
-      providerConsoleTarget(provider),
-      runOf({ queryId: "q-1", signal: controller.signal }),
-    );
+    const running = runEditorQuery(await targetOf(provider), runOf({ queryId: "q-1", signal: controller.signal }));
     await started.promise;
     controller.abort();
     const caught = await running.catch((error: unknown) => error);
@@ -674,7 +738,7 @@ describe("runEditorQuery", () => {
     const controller = new AbortController();
     const cancelQuery = mock(async () => true);
     const provider = fake(resultOf(rowsOf(1)), { cancelQuery });
-    await runEditorQuery(providerConsoleTarget(provider), runOf({ queryId: "q-1", signal: controller.signal }));
+    await runEditorQuery(await targetOf(provider), runOf({ queryId: "q-1", signal: controller.signal }));
     controller.abort();
     expect(callsOf(provider.query)[0][2]).toBe("q-1");
     expect(callsOf(cancelQuery)).toEqual([]);
@@ -686,7 +750,7 @@ describe("runEditorQuery", () => {
     const cancelQuery = mock(async () => true);
     const provider = fake(boom, { cancelQuery });
     await expect(
-      runEditorQuery(providerConsoleTarget(provider), runOf({ queryId: "q-1", signal: controller.signal })),
+      runEditorQuery(await targetOf(provider), runOf({ queryId: "q-1", signal: controller.signal })),
     ).rejects.toBe(boom);
     controller.abort();
     expect(callsOf(provider.query)[0][2]).toBe("q-1");
@@ -697,7 +761,7 @@ describe("runEditorQuery", () => {
     const controller = new AbortController();
     controller.abort();
     const provider = fake(resultOf(rowsOf(1)));
-    const caught = await runEditorQuery(providerConsoleTarget(provider), runOf({ signal: controller.signal })).catch(
+    const caught = await runEditorQuery(await targetOf(provider), runOf({ signal: controller.signal })).catch(
       (error) => error,
     );
     expect(caught).toBeInstanceOf(QueryCancelledError);
@@ -706,17 +770,16 @@ describe("runEditorQuery", () => {
     expect(callsOf(provider.query)).toHaveLength(0);
   });
 
-  test("a provider without cancel support gets no cancel id", async () => {
-    const provider = fake(resultOf(rowsOf(1)));
-    await runEditorQuery(providerConsoleTarget(provider), runOf({ queryId: "q-1" }));
-    expect(callsOf(provider.query)[0][2]).toBeUndefined();
-  });
+  // A provider without cancel support handed no cancel id was the legacy bridge's own (backlog PP398): a package's
+  // execute is sent the run's id with every request, and a session that withdraws `console.cancel` is asked no cancel,
+  // held by "cancelEditorRun" below.
 
   test("an error naming the appended bound says the bound was Studio's", async () => {
     const error = new Error('syntax error at or near "LIMIT"');
-    const caught = await runEditorQuery(providerConsoleTarget(fake(error)), runOf()).catch((thrown) => thrown);
-    expect(caught).toBe(error);
-    expect(error.message).toBe(`syntax error at or near "LIMIT" ${appendedBoundNote("LIMIT 3 OFFSET 0")}`);
+    const caught = await runEditorQuery(await targetOf(fake(error)), runOf()).catch((thrown) => thrown);
+    // The note is on the error Studio answers; the package's own error object is never written to.
+    expect((caught as Error).message).toBe(`syntax error at or near "LIMIT" ${appendedBoundNote("LIMIT 3")}`);
+    expect(error.message).toBe('syntax error at or near "LIMIT"');
   });
 
   test("warnings that hold the connection's credential are withheld field by field, and a numeric code is kept", async () => {
@@ -732,7 +795,7 @@ describe("runEditorQuery", () => {
       }),
     );
     const answer = await runEditorQuery(
-      providerConsoleTarget(provider),
+      await targetOf(provider),
       runOf({ statement: "SELECT n FROM t LIMIT 5", scrub }),
     );
     expect(answer.body.warnings).toEqual([
@@ -742,18 +805,15 @@ describe("runEditorQuery", () => {
     ]);
     expect(JSON.stringify(answer.body)).not.toContain(password);
     const none = await runEditorQuery(
-      providerConsoleTarget(fake(resultOf(rowsOf(1)))),
+      await targetOf(fake(resultOf(rowsOf(1)))),
       runOf({ statement: "SELECT n FROM t LIMIT 5", scrub }),
     );
     expect(Object.hasOwn(none.body, "warnings")).toBe(false);
   });
 
   test("NaN and the infinities are answered as words", async () => {
-    const provider = fake(resultOf([{ v: Number.NaN }, { v: Infinity }, { v: -Infinity }]));
-    const answer = await runEditorQuery(
-      providerConsoleTarget(provider),
-      runOf({ statement: "SELECT v FROM t LIMIT 5" }),
-    );
+    const provider = fake(resultOf([{ v: Number.NaN }, { v: Infinity }, { v: -Infinity }], { fields: ["v"] }));
+    const answer = await runEditorQuery(await targetOf(provider), runOf({ statement: "SELECT v FROM t LIMIT 5" }));
     expect(answer.body.rows).toEqual([{ v: "NaN" }, { v: "Infinity" }, { v: "-Infinity" }]);
   });
 
@@ -766,7 +826,7 @@ describe("runEditorQuery", () => {
         ],
       } as Partial<QueryResult>),
     );
-    const answer = await runEditorQuery(providerConsoleTarget(provider), runOf());
+    const answer = await runEditorQuery(await targetOf(provider), runOf());
     expect(answer.resultSetCount).toBe(2);
     expect("resultSets" in answer.body).toBe(false);
   });
@@ -782,14 +842,10 @@ describe("runEditorQuery on the host core", () => {
 
   test("the execute deadline is the statement timeout plus ten seconds, capped at the longest timer", () => {
     const now = Date.now();
-    const withTimeout = createMockProvider({ config: connectionWith({ queryTimeout: 1_000 }) });
-    const withDefault = createMockProvider({ config: connectionWith() });
-    const huge = createMockProvider({ config: connectionWith({ queryTimeout: 2 ** 40 }) });
-
     expect(EXECUTE_SLACK_MS).toBe(10_000);
-    expect(executeDeadline(withTimeout, now)).toBe(now + 11_000);
-    expect(executeDeadline(withDefault, now)).toBe(now + 70_000);
-    expect(executeDeadline(huge, now)).toBe(now + 2_147_483_647);
+    expect(executeDeadlineFor(1_000, now)).toBe(now + 11_000);
+    expect(executeDeadlineFor(DEFAULT_QUERY_TIMEOUT, now)).toBe(now + 70_000);
+    expect(executeDeadlineFor(2 ** 40, now)).toBe(now + 2_147_483_647);
   });
 
   test("a run past its deadline is refused before the provider is called, not-sent", async () => {
@@ -797,7 +853,7 @@ describe("runEditorQuery on the host core", () => {
       config: connectionWith({ queryTimeout: -EXECUTE_SLACK_MS - 60_000 }),
     });
 
-    const caught = await runEditorQuery(providerConsoleTarget(provider), runOf()).catch((error: unknown) => error);
+    const caught = await runEditorQuery(await targetOf(provider), runOf()).catch((error: unknown) => error);
 
     expect(caught).toBeInstanceOf(StudioTimeoutRefusal);
     expect(errorOutcome(caught)).toBe("not-sent");
@@ -813,7 +869,7 @@ describe("runEditorQuery on the host core", () => {
 
   test("a page cut by bytes continues after its last row when Studio wrote the bound", async () => {
     const answer = await runEditorQuery(
-      providerConsoleTarget(fake(resultOf(bigRows(40)))),
+      await targetOf(fake(resultOf(bigRows(40)))),
       runOf({ options: { limit: 100 } }),
     );
 
@@ -830,7 +886,7 @@ describe("runEditorQuery on the host core", () => {
 
   test("a page cut by bytes of a statement Studio did not bound offers no next page and says Studio bounded it", async () => {
     const answer = await runEditorQuery(
-      providerConsoleTarget(fake(resultOf(bigRows(40)))),
+      await targetOf(fake(resultOf(bigRows(40)))),
       runOf({ statement: "SELECT n FROM t LIMIT 40", options: { limit: 100 } }),
     );
 
@@ -847,7 +903,7 @@ describe("runEditorQuery on the host core", () => {
 
   test("a result Studio did not bound answers every row, as before", async () => {
     const answer = await runEditorQuery(
-      providerConsoleTarget(fake(resultOf(rowsOf(700)))),
+      await targetOf(fake(resultOf(rowsOf(700)))),
       runOf({ statement: "SELECT n FROM t LIMIT 1000", options: { limit: 2 } }),
     );
 
@@ -870,14 +926,8 @@ describe("runEditorQuery on the host core", () => {
     // A deadline a second ahead: a page that waited for a slot never released would answer the deadline's stop.
     const queryTimeout = 1_000 - EXECUTE_SLACK_MS;
 
-    const first = await runEditorQuery(
-      providerConsoleTarget(largeFake(3, queryTimeout)),
-      runOf({ options: { limit: 100 } }),
-    );
-    const second = await runEditorQuery(
-      providerConsoleTarget(largeFake(3, queryTimeout)),
-      runOf({ options: { limit: 100 } }),
-    );
+    const first = await runEditorQuery(await targetOf(largeFake(3, queryTimeout)), runOf({ options: { limit: 100 } }));
+    const second = await runEditorQuery(await targetOf(largeFake(3, queryTimeout)), runOf({ options: { limit: 100 } }));
 
     expect(first.body.rows).toEqual(bigRows(3));
     expect(second.body.rows).toEqual(bigRows(3));
@@ -887,14 +937,11 @@ describe("runEditorQuery on the host core", () => {
   test("two concurrent large pages each answer their whole page", async () => {
     // A deadline two seconds ahead, so a page left waiting fails the case well inside its timeout.
     const queryTimeout = 2_000 - EXECUTE_SLACK_MS;
-    const alone = await runEditorQuery(
-      providerConsoleTarget(largeFake(3, queryTimeout)),
-      runOf({ options: { limit: 100 } }),
-    );
+    const alone = await runEditorQuery(await targetOf(largeFake(3, queryTimeout)), runOf({ options: { limit: 100 } }));
 
     const [one, two] = await Promise.all([
-      runEditorQuery(providerConsoleTarget(largeFake(3, queryTimeout)), runOf({ options: { limit: 100 } })),
-      runEditorQuery(providerConsoleTarget(largeFake(3, queryTimeout)), runOf({ options: { limit: 100 } })),
+      runEditorQuery(await targetOf(largeFake(3, queryTimeout)), runOf({ options: { limit: 100 } })),
+      runEditorQuery(await targetOf(largeFake(3, queryTimeout)), runOf({ options: { limit: 100 } })),
     ]);
 
     expect(alone.body.rows).toHaveLength(3);
@@ -945,7 +992,7 @@ describe("runEditorQuery on the host core", () => {
     const queryTimeout = 300 - EXECUTE_SLACK_MS;
 
     const caught = await runEditorQuery(
-      providerConsoleTarget(largeFake(3, queryTimeout)),
+      await targetOf(largeFake(3, queryTimeout)),
       runOf({ options: { limit: 100 } }),
     ).catch((error: unknown) => error);
     secondBatch.resolve();
@@ -968,7 +1015,7 @@ describe("runEditorQuery on the host core", () => {
   });
 
   test("a page whose reading its deadline ends answers StudioTimeoutRefusal saying the statement answered, outcome unknown", async () => {
-    // The facade's deadline is at least EXECUTE_SLACK_MS ahead and a bridged pull never blocks, so a core of the
+    // The facade's deadline is at least EXECUTE_SLACK_MS ahead and a pull of the double's held rows never blocks, so a core of the
     // test's answers the stop marked as waiting for the page; its cancel is the real core's.
     const real = hostCore();
     const deadlineReason = new DOMException("The call's deadline has passed.", "TimeoutError");
@@ -992,11 +1039,14 @@ describe("runEditorQuery on the host core", () => {
         treeCall: real.treeCall,
         sourceCall: real.sourceCall,
         keyScanCall: real.keyScanCall,
+        editCall: real.editCall,
         maintenanceRunCall: real.maintenanceRunCall,
         maintenancePreviewCall: real.maintenancePreviewCall,
         panelCall: real.panelCall,
         poolStatsCall: real.poolStatsCall,
         healthCall: real.healthCall,
+        testConnectionCheckCall: real.testConnectionCheckCall,
+        agentReadingCall: real.agentReadingCall,
       },
       "test",
     );
@@ -1004,8 +1054,8 @@ describe("runEditorQuery on the host core", () => {
     let left: unknown;
     try {
       const provider = Object.assign(fake(resultOf(rowsOf(1))), { config: connectionWith({ queryTimeout }) });
-      timedOut = await runEditorQuery(providerConsoleTarget(provider), runOf()).catch((error: unknown) => error);
-      left = await runEditorQuery(providerConsoleTarget(provider), runOf({ signal: caller.signal })).catch(
+      timedOut = await runEditorQuery(await targetOf(provider), runOf()).catch((error: unknown) => error);
+      left = await runEditorQuery(await targetOf(provider), runOf({ signal: caller.signal })).catch(
         (error: unknown) => error,
       );
     } finally {
@@ -1030,7 +1080,8 @@ describe("runEditorQuery on the host core", () => {
   });
 
   test("a run whose closing of its other results its deadline ends answers StudioTimeoutRefusal saying the page was read, outcome unknown", async () => {
-    // A bridged run closes its other results at once, so a core of the test's answers the stop marked as closing them.
+    // A run of the double's held rows closes its other results at once, so a core of the test's answers the stop marked
+    // as closing them.
     const real = hostCore();
     const deadlineReason = new DOMException("The call's deadline has passed.", "TimeoutError");
     const queryTimeout = 2_000;
@@ -1049,18 +1100,21 @@ describe("runEditorQuery on the host core", () => {
         treeCall: real.treeCall,
         sourceCall: real.sourceCall,
         keyScanCall: real.keyScanCall,
+        editCall: real.editCall,
         maintenanceRunCall: real.maintenanceRunCall,
         maintenancePreviewCall: real.maintenancePreviewCall,
         panelCall: real.panelCall,
         poolStatsCall: real.poolStatsCall,
         healthCall: real.healthCall,
+        testConnectionCheckCall: real.testConnectionCheckCall,
+        agentReadingCall: real.agentReadingCall,
       },
       "test",
     );
     let timedOut: unknown;
     try {
       const provider = Object.assign(fake(resultOf(rowsOf(1))), { config: connectionWith({ queryTimeout }) });
-      timedOut = await runEditorQuery(providerConsoleTarget(provider), runOf()).catch((error: unknown) => error);
+      timedOut = await runEditorQuery(await targetOf(provider), runOf()).catch((error: unknown) => error);
     } finally {
       forgetHostCore();
       installHostCore(real, "test");
@@ -1075,7 +1129,7 @@ describe("runEditorQuery on the host core", () => {
 
   test("a row no page can hold is refused in Studio's words", async () => {
     const caught = await runEditorQuery(
-      providerConsoleTarget(fake(resultOf([{ n: "x".repeat(33 * MIB) }]))),
+      await targetOf(fake(resultOf([{ n: "x".repeat(33 * MIB) }]))),
       runOf({ statement: "SELECT n FROM t LIMIT 5" }),
     ).catch((error: unknown) => error);
 
@@ -1107,13 +1161,13 @@ describe("runEditorQuery on the host core", () => {
     try {
       const controller = new AbortController();
       const running = runEditorQuery(
-        providerConsoleTarget(provider),
+        await targetOf(provider),
         runOf({ signal: controller.signal, route: "late-route" }),
       );
       await started.promise;
       controller.abort();
       expect(await running.catch((error: unknown) => error)).toBeInstanceOf(QueryCancelledError);
-      fail(new QueryError(`relation ${secret} does not exist`, "postgres"));
+      fail(new QueryError(`relation ${secret} does not exist`, "libredb"));
 
       const args = await logged.promise;
       expect(args).toEqual([
@@ -1153,7 +1207,7 @@ describe("runEditorQuery on the host core", () => {
     });
     const controller = new AbortController();
     const running = runEditorQuery(
-      providerConsoleTarget(provider),
+      await targetOf(provider),
       runOf({ signal: controller.signal, route: "left-route", queryId: "q-5" }),
     );
     await started.promise;
@@ -1169,21 +1223,14 @@ describe("runEditorQuery on the host core", () => {
   }
   const LATE_LINE = "A statement Studio stopped waiting for failed afterwards";
 
-  test("the cancellation answer of a run whose cancel the host sent is its expected end, and is not logged", async () => {
-    const left = await leftRun(true);
-    try {
-      expect(left.answered).toBeInstanceOf(QueryCancelledError);
-      await left.settle(new QueryCancelledError("canceling statement due to user request", "postgres"));
-      expect(left.warned.filter((args) => args[0] === LATE_LINE)).toEqual([]);
-    } finally {
-      left.restore();
-    }
-  });
+  // The cancellation answer of a run whose cancel the host sent, read as its expected end and not logged, was the legacy
+  // bridge's (`cancelSent` of a bridged run, backlog PP398): a package's run states no cancel sent, so its late
+  // cancellation is logged by kind and code as any other late failure is, never its text.
 
   test("any other late failure is still logged: another error after the cancel, or a cancellation with no cancel sent", async () => {
     const afterCancel = await leftRun(true);
     try {
-      await afterCancel.settle(new QueryError("relation t does not exist", "postgres"));
+      await afterCancel.settle(new QueryError("relation t does not exist", "libredb"));
       expect(afterCancel.warned.filter((args) => args[0] === LATE_LINE)).toEqual([
         [LATE_LINE, { route: "left-route", kind: "query", code: "QUERY_ERROR" }],
       ]);
@@ -1192,7 +1239,7 @@ describe("runEditorQuery on the host core", () => {
     }
     const noCancel = await leftRun(false);
     try {
-      await noCancel.settle(new QueryCancelledError("The query was cancelled.", "postgres"));
+      await noCancel.settle(new QueryCancelledError("The query was cancelled.", "libredb"));
       expect(noCancel.warned.filter((args) => args[0] === LATE_LINE)).toEqual([
         [LATE_LINE, { route: "left-route", kind: "cancelled", code: "QUERY_CANCELLED" }],
       ]);
@@ -1210,7 +1257,7 @@ describe("runEditorQuery on the host core", () => {
         return new Promise<QueryResult>(() => {});
       }),
       cancelQuery: mock(async () => {
-        throw new ConnectionError(`connection to ${secret} refused`, "postgres");
+        throw new ConnectionError(`connection to ${secret} refused`, "libredb");
       }),
     });
     const logged = Promise.withResolvers<unknown[]>();
@@ -1220,7 +1267,7 @@ describe("runEditorQuery on the host core", () => {
     try {
       const controller = new AbortController();
       const running = runEditorQuery(
-        providerConsoleTarget(provider),
+        await targetOf(provider),
         runOf({ signal: controller.signal, route: "cancel-route", queryId: "q-9" }),
       );
       await started.promise;
@@ -1239,7 +1286,15 @@ describe("runEditorQuery on the host core", () => {
   });
 });
 
+/*
+ * The open wait of an editor call, on PostgreSQL's record: the query route reads every engine's allowance from its record
+ * (`packageConnectBudget`) and waits through `openWithinBudget`. `openWithinCall`, which read a legacy engine's budget by
+ * its type, has no engine to read since LibreDB's move into its provider package (#3182), and goes with the legacy
+ * machinery in M18a (backlog PP398).
+ */
 describe("the editor call's open wait", () => {
+  /** PostgreSQL's allowance, read from its record as the query route reads it. */
+  const BUDGET = packageConnectBudget(POSTGRES);
   /** Studio's sentence for an open its engine's budget of `seconds` ended. */
   const OPEN_SENTENCE = (seconds: number) =>
     `The connection did not open within ${seconds} seconds, so Studio stopped waiting for it and sent nothing.`;
@@ -1256,12 +1311,12 @@ describe("the editor call's open wait", () => {
 
   test("the open allowance is the engine's connect budget", async () => {
     const opened = { opened: true };
-    /** Whether the wait `type`'s open is handed, from a `now` `ago` ms back, had already aborted when it was handed. */
-    const abortedAt = async (type: DatabaseType, ago: number): Promise<boolean> => {
+    /** Whether the wait an open of `engine` is handed, from a `now` `ago` ms back, had already aborted when it was handed. */
+    const abortedAt = async (engine: EngineRecord, ago: number): Promise<boolean> => {
       let aborted: boolean | undefined;
-      await openWithinCall(
+      await openWithinBudget(
         new AbortController().signal,
-        type,
+        packageConnectBudget(engine),
         async (wait) => {
           aborted = wait.signal.aborted;
           return opened;
@@ -1270,11 +1325,8 @@ describe("the editor call's open wait", () => {
       );
       return aborted as boolean;
     };
-    const budgets: readonly (readonly [DatabaseType, number])[] = [
-      ["postgres", 70_000],
-      ["bigquery", 140_000],
-      ["snowflake", 80_000],
-    ];
+    // PostgreSQL's package states no connect budget of its own, so the default one is what is read.
+    const budgets: readonly (readonly [EngineRecord, number])[] = [[POSTGRES, 70_000]];
 
     const seen = await Promise.all(
       budgets.map(async ([type, budget]) => [await abortedAt(type, budget - 1_000), await abortedAt(type, budget + 1)]),
@@ -1286,7 +1338,7 @@ describe("the editor call's open wait", () => {
   test("an open is handed the call's own wait, which the caller's leaving or the allowance ends", async () => {
     const opened = { opened: true };
     const seen: OpenWait[] = [];
-    const answered = await openWithinCall(new AbortController().signal, "postgres", async (wait) => {
+    const answered = await openWithinBudget(new AbortController().signal, BUDGET, async (wait) => {
       seen.push(wait);
       return opened;
     });
@@ -1294,16 +1346,16 @@ describe("the editor call's open wait", () => {
     expect(seen[0]?.signal.aborted).toBe(false);
 
     const caller = new AbortController();
-    const leaving = openWithinCall(caller.signal, "postgres", openUntilWaitEnds(seen)).catch((error: unknown) => error);
+    const leaving = openWithinBudget(caller.signal, BUDGET, openUntilWaitEnds(seen)).catch((error: unknown) => error);
     const reason = new Error(`left ${crypto.randomUUID()}`);
     caller.abort(reason);
     await leaving;
     expect(seen[1]?.signal.reason).toBe(reason);
 
     // An opener that ignores its wait is answered as it is; the allowance had passed before it was called.
-    const late = await openWithinCall(
+    const late = await openWithinBudget(
       new AbortController().signal,
-      "postgres",
+      BUDGET,
       async (wait) => {
         seen.push(wait);
         return opened;
@@ -1318,7 +1370,7 @@ describe("the editor call's open wait", () => {
 
   test("an open the caller left answers QueryCancelledError, not-sent", async () => {
     const caller = new AbortController();
-    const leaving = openWithinCall(caller.signal, "postgres", openUntilWaitEnds([])).catch((error: unknown) => error);
+    const leaving = openWithinBudget(caller.signal, BUDGET, openUntilWaitEnds([])).catch((error: unknown) => error);
     caller.abort(new DOMException("The request went away.", "AbortError"));
 
     const caught = await leaving;
@@ -1330,23 +1382,17 @@ describe("the editor call's open wait", () => {
   });
 
   test("an open past its allowance answers StudioTimeoutRefusal naming the engine's budget, not-sent", async () => {
-    const [bigquery, postgres] = await Promise.all(
-      (
-        [
-          ["bigquery", 140_000],
-          ["postgres", 70_000],
-        ] as const
-      ).map(([type, budget]) =>
-        openWithinCall(new AbortController().signal, type, openUntilWaitEnds([]), allowancePassed(budget)).catch(
-          (error: unknown) => error,
-        ),
-      ),
-    );
+    // PostgreSQL's package states no connect budget of its own, so the default one is what is named (backlog PP392).
+    const postgres = await openWithinBudget(
+      new AbortController().signal,
+      BUDGET,
+      openUntilWaitEnds([]),
+      allowancePassed(70_000),
+    ).catch((error: unknown) => error);
 
-    expect(bigquery).toBeInstanceOf(StudioTimeoutRefusal);
-    expect((bigquery as Error).message).toBe(OPEN_SENTENCE(140));
+    expect(postgres).toBeInstanceOf(StudioTimeoutRefusal);
     expect((postgres as Error).message).toBe(OPEN_SENTENCE(70));
-    for (const caught of [bigquery, postgres]) {
+    for (const caught of [postgres]) {
       expect(errorOutcome(caught)).toBe("not-sent");
       expect(databaseErrorBody(caught)?.body).toMatchObject({
         code: "TIMEOUT_ERROR",
@@ -1358,9 +1404,9 @@ describe("the editor call's open wait", () => {
   });
 
   test("an open's own failure passes as the same object", async () => {
-    const refused = new ConnectionError(`refused by ${crypto.randomUUID()}`, "postgres");
+    const refused = new ConnectionError(`refused by ${crypto.randomUUID()}`, "libredb");
     markNotSent(refused);
-    const caught = await openWithinCall(new AbortController().signal, "postgres", async () => {
+    const caught = await openWithinBudget(new AbortController().signal, BUDGET, async () => {
       throw refused;
     }).catch((error: unknown) => error);
     expect(caught).toBe(refused);
@@ -1369,8 +1415,8 @@ describe("the editor call's open wait", () => {
     // A failure of its own after the caller left is still its own, not the caller's leaving.
     const caller = new AbortController();
     caller.abort(new DOMException("The request went away.", "AbortError"));
-    const own = new ConnectionError(`refused by ${crypto.randomUUID()}`, "postgres");
-    const ownCaught = await openWithinCall(caller.signal, "postgres", async () => {
+    const own = new ConnectionError(`refused by ${crypto.randomUUID()}`, "libredb");
+    const ownCaught = await openWithinBudget(caller.signal, BUDGET, async () => {
       throw own;
     }).catch((error: unknown) => error);
     expect(ownCaught).toBe(own);
@@ -1405,6 +1451,28 @@ describe("the call's context", () => {
     expect(contextOn(deadline, held.signal, env, socketEgress).socketEgress).toBe(socketEgress);
     expect(callContext(deadline, caller.signal, env, socketEgress).socketEgress).toBe(socketEgress);
   });
+
+  test("contextOn and callContext carry Studio's version where the build reports one, read when the context is built, and no key where it reports none", async () => {
+    const deadline = Date.now() + 60_000;
+    const signal = new AbortController().signal;
+    const version = randomUUID();
+
+    const reported = await withStudioVersion(version, () => [
+      contextOn(deadline, signal),
+      callContext(deadline, signal),
+    ]);
+    const unreported = await withStudioVersion(undefined, () => [
+      contextOn(deadline, signal),
+      callContext(deadline, signal),
+    ]);
+
+    expect(reported.map((ctx) => ctx.studioVersion)).toEqual([version, version]);
+    expect(reported.map((ctx) => Object.keys(ctx).sort())).toEqual([
+      ["deadline", "env", "signal", "studioVersion"],
+      ["deadline", "env", "signal", "studioVersion"],
+    ]);
+    expect(unreported.map((ctx) => Object.hasOwn(ctx, "studioVersion"))).toEqual([false, false]);
+  });
 });
 
 describe("the core's import closure stays free of Next", () => {
@@ -1417,7 +1485,6 @@ describe("the core's import closure stays free of Next", () => {
     // A control on the walk: every module this core imports by value is in it.
     expect(closure.modules).toEqual(
       expect.arrayContaining([
-        "src/lib/api/first-result-set.ts",
         "src/lib/api/page-probe.ts",
         "src/lib/db/errors.ts",
         "src/lib/db/statement-language-row.ts",
@@ -1430,7 +1497,7 @@ describe("the core's import closure stays free of Next", () => {
     );
     // It builds no bridged session: the end of a script's scope runs on the console target its caller opened.
     expect(closure.modules).not.toContain("src/lib/provider-host/legacy-bridge.ts");
-    // The facade reads the process's host core and holds no copy of the core's calls (clause C-52).
+    // The facade reads the process's host core and holds no copy of the core's calls.
     expect(closure.modules).not.toContain("src/lib/provider-host/core/console.ts");
     expect(closure.modules).not.toContain("src/lib/provider-host/core/turns.ts");
   });
@@ -1443,7 +1510,7 @@ describe("the core's import closure stays free of Next", () => {
 });
 
 describe("cancelEditorRun", () => {
-  test("the cancel runs on any session its target states, a package's and the bridge's alike, and one that does not offer console.cancel is answered not offered without a call", async () => {
+  test("the cancel runs on any session its target states, a stated one's and an opened package's alike, and one that does not offer console.cancel is answered not offered without a call", async () => {
     const queryId = randomUUID();
     const env = envReader([], () => undefined);
     const socketEgress: SocketEgress = { lookup: () => () => undefined };
@@ -1484,6 +1551,15 @@ describe("cancelEditorRun", () => {
       explainSupport: () => {
         throw new Error("the cancel read a plan");
       },
+      capabilities: () => {
+        throw new Error("the cancel read the capabilities");
+      },
+      composedRead: () => {
+        throw new Error("the cancel read a composed read form");
+      },
+      sampleRead: () => {
+        throw new Error("the cancel read a sample read form");
+      },
     };
     const before = Date.now();
     expect(await cancelEditorRun(packaged, queryId, new AbortController().signal, "test")).toEqual({
@@ -1496,12 +1572,14 @@ describe("cancelEditorRun", () => {
     expect(seen[0]?.ctx.deadline).toBeGreaterThanOrEqual(before + CLEANUP_DEADLINE_MS);
     expect(marks).toEqual(["started", "called", "ended answered"]);
 
-    // The bridge's session of a provider that cancels: the provider's own cancel, with the run id.
+    // An opened package's session that cancels: the package's own cancel, with the run id. The legacy bridge's session,
+    // which stood here before LibreDB's move into its provider package (#3182), goes with the bridge (backlog PP398).
     const cancelQuery = mock(async (_queryId: string) => true);
     const provider = Object.assign(createMockProvider(), { cancelQuery });
-    expect(
-      await cancelEditorRun(providerConsoleTarget(provider), queryId, new AbortController().signal, "test"),
-    ).toEqual({ offered: true, cancelled: true });
+    expect(await cancelEditorRun(await targetOf(provider), queryId, new AbortController().signal, "test")).toEqual({
+      offered: true,
+      cancelled: true,
+    });
     expect(cancelQuery.mock.calls).toEqual([[queryId]]);
 
     // A session that does not offer console.cancel: not offered, nothing called, and the marks still bracket the call.
@@ -1511,7 +1589,7 @@ describe("cancelEditorRun", () => {
     expect(seen).toHaveLength(1);
     expect(marks).toEqual(["started", "ended refused"]);
     expect(
-      await cancelEditorRun(providerConsoleTarget(createMockProvider()), queryId, new AbortController().signal, "test"),
+      await cancelEditorRun(await targetOf(createMockProvider()), queryId, new AbortController().signal, "test"),
     ).toEqual({ offered: false });
 
     // A malformed answer is a host defect naming the rule, never an answer.
@@ -1531,7 +1609,7 @@ describe("cancelEditorRun", () => {
 });
 
 /** A session's calls with `console.cancel` as `cancel` and nothing else beside the execute. */
-function cancelCallsOf(cancel: "offered" | "not-offered"): Calls {
+function cancelCallsOf(cancel: "offered" | "not-offered"): ComposedCalls {
   return {
     console: { execute: { honours: [] }, cancel, endScope: "not-offered", transaction: "not-offered" },
     objects: { tree: "not-offered", source: "not-offered" },

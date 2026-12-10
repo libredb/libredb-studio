@@ -99,7 +99,7 @@ CREATE TABLE order_archive (
 CREATE SEQUENCE invoice_number_seq START WITH 1 INCREMENT BY 1;
 
 -- MariaDB's OTHER TABLE_TYPE, and it is in the fixture for the same reason the sequence is:
--- `tests/live/mysql-object-vocabulary.ts` asks the server `SELECT DISTINCT TABLE_TYPE`, which
+-- `packages/provider-mysql/tests/live/mysql-object-vocabulary.ts` asks the server `SELECT DISTINCT TABLE_TYPE`, which
 -- reports only the spellings the server's DATA exhibits, so a fixture missing a case makes the
 -- guard blind to it. Measured on 12.3.2, this table is TABLE_TYPE = 'SYSTEM VERSIONED', and the
 -- provider maps it to `table` rather than to a kind of its own: it is a table you still SELECT
@@ -148,8 +148,7 @@ CREATE EVENT orders_nightly
   ON SCHEDULE EVERY 1 DAY
   DO DELETE FROM order_archive WHERE archived < (CURRENT_DATE() - INTERVAL 1 YEAR);
 
--- An EXECUTE-only caller, for the source-read refusal recorded in docs/providers/mysql.md
--- (#789), and it sits HERE, above `SET sql_mode = 'ORACLE'`, so it is parsed under the
+-- An EXECUTE-only caller, for the source-read refusal (#789), and it sits HERE, above `SET sql_mode = 'ORACLE'`, so it is parsed under the
 -- default mode with the rest of the file.
 --
 -- MEASURED on MariaDB 12.3.2: this user sees all five `information_schema.ROUTINES` rows

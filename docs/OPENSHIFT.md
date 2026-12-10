@@ -450,27 +450,19 @@ The review is always on in this mode; setting `KUBERNETES_ACCESS_REVIEW` to `off
 
 ## Supported database operators
 
-Studio's Kubernetes discovery lists the databases of four operators as managed connections, read by an exporter with a ServiceAccount of its own, so Studio's pod never holds a token that can read a database Secret.
-
-| Operator | Kind in `KUBERNETES_DISCOVERY_KINDS` | Resource | TLS |
-| --- | --- | --- | --- |
-| CloudNativePG | `cnpg` (the default) | `postgresql.cnpg.io/v1` `Cluster` | `require` |
-| EDB Postgres for Kubernetes | `edbpg` | `postgresql.k8s.enterprisedb.io/v1` `Cluster` | `require` |
-| Crunchy PGO | `pgo` | `postgres-operator.crunchydata.com/v1beta1` `PostgresCluster` | `require` |
-| MongoDB Community | `mongo` | `mongodbcommunity.mongodb.com/v1` `MongoDBCommunity` | `require` when `spec.security.tls.enabled` is true, else `disable` |
-
-CloudNativePG alone is discovered by default; each other kind is opt-in, because a kind whose CRD the cluster does not serve withdraws every discovered namespace.
-Name only the operators the cluster runs, and every operator kind that runs in a discovered namespace.
-The PostgreSQL rows encrypt without verifying the server's certificate, because each operator signs it with a CA of its own whose Secret also holds the CA's private key; Crunchy PGO refuses a connection without TLS.
-The EDB row was checked against the discovery contract and its tests, but not run on a live EDB cluster.
+Studio's Kubernetes discovery lists, as managed connections, the databases of the operator resource kinds the bundled provider packages declare (`resourceDiscovery` on an engine of a package's manifest).
+An exporter with a ServiceAccount of its own reads them, so Studio's pod never holds a token that can read a database Secret.
+`KUBERNETES_DISCOVERY_KINDS` names the kinds to list by their slug, and `cnpg` alone is listed by default.
+Name only the operators the cluster runs, and every operator kind that runs in a discovered namespace: a kind whose CRD the cluster does not serve withdraws every discovered namespace.
+A discovered connection's TLS mode is `require`, unless its kind's declaration names a resource field for TLS (`tlsField`), which then decides between `require` and `disable`.
 For each opted-in kind the exporter's Role needs `list` on that kind, `get` on `secrets`, which it requests only by name, and `get` on `services`, in each discovered namespace.
-MongoDB Controllers for Kubernetes 1.14.0, which serves the `MongoDBCommunity` kind on OpenShift, needs a ServiceAccount named `mongodb-kubernetes-appdb` in each namespace that holds a `MongoDBCommunity`, and its OLM install does not create one: `oc create serviceaccount mongodb-kubernetes-appdb -n <namespace>`.
+What an operator kind needs on the cluster beyond that is in its provider package's own document.
 
 The exporter, its RBAC, the contract per kind and the checks it runs are in [docs/SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#platform-discovery-kubernetes).
 
 ## Browsing the cluster with the Kubernetes provider
 
-To browse the cluster itself with the Kubernetes provider, as a seeded connection or as a connection of one's own where custom connections are allowed, give it a ServiceAccount token bound to `view` or a reader role, as [the Kubernetes provider](providers/kubernetes.md#45-a-serviceaccount-token-view-and-studio-reader) shows.
+To browse the cluster itself with the Kubernetes provider, as a seeded connection or as a connection of one's own where custom connections are allowed, give it a ServiceAccount token bound to `view` or a reader role.
 Never paste a personal `sha256~` token, such as `oc whoami -t` prints: it carries every right of that user, stays valid until the cluster expires it, and is saved with the connection.
 
 ## Running the image with an arbitrary user id

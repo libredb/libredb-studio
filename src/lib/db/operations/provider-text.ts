@@ -8,8 +8,8 @@
  * the pass core runs after it, over every error, warning and notice text a provider hands core on those paths, and over
  * the sentences an object read answers in a provider's words (`scrubKindCounts`, `scrubObjectDetail` and `scrubSourceDocument`, which read
  * them under the record's grant of a package's own words, `providerSentence`) and a success answer writes in them (`scrubMonitoringData`, `scrubMaintenanceResult`,
- * `scrubMaintenancePreview`, `scrubKeyScanPage`, and an object edit's `scrubObjectEditRefusal`, `scrubObjectEditPlan`,
- * `scrubObjectEditPreimage` and `scrubObjectEditOutcome`), before any fence, prompt, ledger row, response or log line.
+ * `scrubMaintenancePreview`, `scrubKeyScanPage`, and a provider package's object edit `readObjectEditRefusal`,
+ * `readObjectEditPlan` and `readObjectEditOutcome`), before any fence, prompt, ledger row, response or log line.
  * A code a record keeps goes through `recordedProviderCode`. It reads the secret-class values
  * of the calling connection that its providers receive (`ScrubbedProviders`) through the central walk
  * (`secretFieldValues`) and expands them with `secretForms`. A text holding any form is replaced whole by
@@ -18,7 +18,7 @@
  * What it does not catch, stated in docs/AGENT_DATA_FLOW.md: a secret that is part of a field's value rather than
  * the whole of it, an echo in a different case, and database content, which is never scrubbed.
  *
- * It also says who wrote a refusal: `providerAuthor` names the provider for a fence or a notice, and
+ * It also says who wrote a refusal: `engineAuthor` names the provider for a fence or a notice, and
  * `isStudioRefusal` tells Studio's own refusals apart by class, never by text or code. And it is the only builder of
  * an error's full record (`errorRecord`), whose string fields therefore never hold a form, and which keeps the
  * error's own kind, code and outcome when its text is withheld.
@@ -28,7 +28,6 @@ import {
   SOURCE_CHARACTER_LIMIT,
   sourceBoundTruncationReason,
 } from "@libredb/provider-sdk/calls";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { type ErrorRecord, errorCode, errorKind, errorOutcome } from "@/lib/db/error-record";
 import {
   AuthenticationError,
@@ -51,9 +50,9 @@ import {
   isSourcePartUnavailable,
 } from "@/lib/db/object-kinds";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import { typeIdRow } from "@/lib/db/type-id";
 import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
 import { logger } from "@/lib/logger";
+import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { type SecretFieldRecord, secretFieldValues } from "@/lib/storage/secret-fields";
 import type {
   KeyScanPage,
@@ -63,24 +62,23 @@ import type {
   ObjectDetail,
   ObjectEditOutcome,
   ObjectEditPlan,
-  ObjectEditPreimage,
   ObjectEditRefusal,
   ObjectEditRevision,
   ObjectSourceDocument,
   ObjectSourcePart,
 } from "@/lib/db/types";
-import type { DatabaseType, QueryResult, QueryWarning } from "@/lib/types";
+import type { QueryResult, QueryWarning } from "@/lib/types";
 
 /** Replaces a provider's text whole when it holds a credential of the calling connection; it echoes none of it. */
 export const PROVIDER_TEXT_WITHHELD =
   "(Studio withheld this text because it contained a credential of this connection)";
 
 /**
- * The forms of one connection's secret-class values, computed once per call site, and the connection's type when its
- * engine's record offers a legacy provider, which the withheld error names its provider by.
+ * The forms of one connection's secret-class values, computed once per call site, and the type the withheld error
+ * names its provider by, where the caller names one.
  */
 export interface ProviderTextScrub {
-  readonly type: DatabaseType | undefined;
+  readonly type: string | undefined;
   readonly forms: readonly string[];
 }
 
@@ -92,7 +90,8 @@ export interface ProviderTextScrub {
  *   password in place of the connection's own (`resolveAgentCredential`), so the connection's own is left out.
  * - `"any"`: every provider core builds for the connection, the editor's handle and a capability read included, so
  *   the connection's own password is kept beside the agent's.
- * Neither covers the SSH tunnel's secrets: `providerConnection` strips them before any provider is built.
+ * Neither covers the SSH tunnel's secrets: core opens the tunnel, and a package's open context hands only its far end
+ * (src/lib/provider-host/open-context.ts).
  */
 export type ScrubbedProviders = "profiled" | "any";
 
@@ -105,7 +104,7 @@ function providerReceives(connection: SecretFieldRecord, path: string, reach: Sc
 
 /** The scrub of one connection's providers: the secret-class values they receive and their forms. */
 export function providerTextScrub(
-  connection: SecretFieldRecord & { readonly type: DatabaseType },
+  connection: SecretFieldRecord & { readonly type: string },
   reach: ScrubbedProviders,
 ): ProviderTextScrub {
   return connectionTextScrub(connection, connection.type, reach);
@@ -113,16 +112,16 @@ export function providerTextScrub(
 
 /**
  * The scrub of a connection of any engine the server serves, `providerTextScrub`'s reading of its fields: `type` is the
- * engine's id as the published `DatabaseType` when its record offers a legacy provider (`legacyProviderType` in
- * ../server-catalog), and undefined for a provider package's engine, whose withheld error then names no provider.
+ * id the withheld error names its provider by, and undefined for a provider package's engine, whose withheld error
+ * then names no provider.
  */
 export function connectionTextScrub(
   connection: SecretFieldRecord,
-  type: DatabaseType | undefined,
+  type: string | undefined,
   reach: ScrubbedProviders,
 ): ProviderTextScrub {
   const values: string[] = [];
-  for (const [path, value] of Object.entries(secretFieldValues(connection))) {
+  for (const [path, value] of Object.entries(secretFieldValues(connection, storedFieldClasses(connection.type)))) {
     if (!providerReceives(connection, path, reach)) continue;
     values.push(value);
   }
@@ -151,9 +150,9 @@ export function withScrubbedWarnings(scrub: ProviderTextScrub, result: QueryResu
 }
 
 /**
- * How a provider's sentences in a success answer reach the client (docs/providers/CONTRACT.md, clause C-112): core's
+ * How a provider's sentences in a success answer reach the client: core's
  * scrub of the connection, how the engine's record grants its own words (`grants.ownWords`, the register row's grant;
- * a legacy engine's row grants `"scrubbed"`), and the route a sentence Studio withholds is logged under.
+ * and the route a sentence Studio withholds is logged under.
  */
 export interface ProviderWords {
   readonly scrub: ProviderTextScrub;
@@ -183,7 +182,7 @@ export function providerSentence(words: ProviderWords, text: string): string {
  * The counts of an object count read with each `unavailable` and `sampledFrom` sentence read under `words`
  * (`providerSentence`): a provider writes them in its own words. Every count is kept, and the value given is not
  * changed. Each count's arm is read by its member's value (`isCountUnavailable`, `isCountSampled`): a member present
- * with no value reads as absent (docs/providers/CONTRACT.md, clause C-62).
+ * with no value reads as absent.
  */
 export function scrubKindCounts(
   words: ProviderWords,
@@ -247,7 +246,7 @@ function scrubSourcePart(words: ProviderWords, part: ObjectSourcePart): ObjectSo
 
 /**
  * A source document with each part's `unavailable`, `truncated.reason` and refused `edit.reason` read under `words`
- * (`scrubSourcePart`): through core's scrub where the engine's record grants its own words, a legacy engine's among them,
+ * (`scrubSourcePart`): through core's scrub where the engine's record grants its own words,
  * and as Studio's sentence where it does not, Studio's own bound sentence kept. A part's text, label and statement flag
  * and an offered edit are kept, and `parts` stays a non-empty tuple in the same order.
  *
@@ -323,7 +322,7 @@ export function scrubMaintenancePreview(words: ProviderWords, preview: Maintenan
 /**
  * A key page with its `skipped.reason`, `readOutcome.endReason` and each `readOutcome.provenLoss` entry read under
  * `words` (`providerSentence`), the provider's own words: through core's scrub where the record grants the engine its
- * words, as every legacy record does, and as Studio's sentence, each logged once, where it does not. Keys, types,
+ * words, and as Studio's sentence, each logged once, where it does not. Keys, types,
  * prefixes, the cursor, the total, the skipped count and the scope are data and kept, and a page with neither
  * `skipped` nor `readOutcome` is answered as given.
  */
@@ -350,79 +349,120 @@ export function scrubKeyScanPage(words: ProviderWords, page: KeyScanPage): KeySc
 }
 
 /**
- * An object edit refusal with its `sentence`, and its `code` and `hint` when present, scrubbed: the engine's own words
- * and identifier. A string code is scrubbed whole, as a warning's is. The refusal class and the position are kept.
+ * How an object edit's provider text reaches the client: each sentence, and each engine code, which the client shows
+ * apart from the sentences, or undefined where the code is left out, under the record's words grant for a provider
+ * package (`readObjectEdit*`).
  */
-export function scrubObjectEditRefusal(scrub: ProviderTextScrub, refusal: ObjectEditRefusal): ObjectEditRefusal {
+interface EditTextReading {
+  sentence(text: string): string;
+  code(text: string): string | undefined;
+}
+
+/**
+ * A provider package's reading under `words` (`providerSentence`): where the record grants the engine its own words,
+ * each sentence and code through core's scrub; otherwise each sentence is Studio's,
+ * `PACKAGE_SENTENCE_WITHHELD`, and each code is left out, since a code shows as a code and Studio's sentence is not
+ * one, each logged once under the route through core's scrub.
+ */
+function wordsReading(words: ProviderWords): EditTextReading {
   return {
-    ...refusal,
-    sentence: scrubProviderText(scrub, refusal.sentence),
-    ...(refusal.code === undefined ? {} : { code: scrubProviderText(scrub, refusal.code) }),
-    ...(refusal.hint === undefined ? {} : { hint: scrubProviderText(scrub, refusal.hint) }),
+    sentence: (text) => providerSentence(words, text),
+    code: (text) => {
+      if (words.ownWords === "scrubbed") return scrubProviderText(words.scrub, text);
+      logger.warn("A provider package's answer gave a code", {
+        route: words.route,
+        code: scrubProviderText(words.scrub, text),
+      });
+      return undefined;
+    },
   };
 }
 
-/** A revision of check `"unavailable"` with its `reason` scrubbed; a token, its basis and its scope are kept. */
-function scrubRevision(scrub: ProviderTextScrub, revision: ObjectEditRevision): ObjectEditRevision {
-  if (revision.check !== "unavailable") return revision;
-  return { check: "unavailable", reason: scrubProviderText(scrub, revision.reason) };
+/** A refusal with its sentence, code and hint as `reading` answers them; the class and the position are kept. */
+function readRefusal(reading: EditTextReading, refusal: ObjectEditRefusal): ObjectEditRefusal {
+  const { code: given, hint, ...rest } = refusal;
+  const sentence = reading.sentence(refusal.sentence);
+  const code = given === undefined ? undefined : reading.code(given);
+  return {
+    ...rest,
+    sentence,
+    ...(code === undefined ? {} : { code }),
+    ...(hint === undefined ? {} : { hint: reading.sentence(hint) }),
+  };
 }
 
-/** A text with its `truncated.reason` scrubbed; the text, its language and the limit are kept. */
-function scrubTruncation<T extends { readonly truncated?: { readonly limit: number; readonly reason: string } }>(
-  scrub: ProviderTextScrub,
+/** A revision of check `"unavailable"` with its `reason` as `reading` answers it; a token, its basis and scope kept. */
+function readRevision(reading: EditTextReading, revision: ObjectEditRevision): ObjectEditRevision {
+  if (revision.check !== "unavailable") return revision;
+  return { check: "unavailable", reason: reading.sentence(revision.reason) };
+}
+
+/** A text with its `truncated.reason` as `reading` answers it; the text, its language and the limit are kept. */
+function readTruncation<T extends { readonly truncated?: { readonly limit: number; readonly reason: string } }>(
+  reading: EditTextReading,
   text: T,
 ): T {
   if (text.truncated === undefined) return text;
-  return {
-    ...text,
-    truncated: { limit: text.truncated.limit, reason: scrubProviderText(scrub, text.truncated.reason) },
-  };
+  return { ...text, truncated: { limit: text.truncated.limit, reason: reading.sentence(text.truncated.reason) } };
 }
 
-/**
- * A plan with the `reason` of a revision of check `"unavailable"` scrubbed; any other plan is answered as given. Its
- * unit, session pins, revision token and basis and its consequences are database facts, never scrubbed.
- */
-export function scrubObjectEditPlan(scrub: ProviderTextScrub, plan: ObjectEditPlan): ObjectEditPlan {
-  const revision = scrubRevision(scrub, plan.revision);
+/** A plan with an unavailable revision's reason as `reading` answers it; any other plan is answered as given. */
+function readPlan(reading: EditTextReading, plan: ObjectEditPlan): ObjectEditPlan {
+  const revision = readRevision(reading, plan.revision);
   return revision === plan.revision ? plan : { ...plan, revision };
 }
 
-/** A build's pre-image with its `truncated.reason` scrubbed; its text is database content, kept as given. */
-export function scrubObjectEditPreimage(scrub: ProviderTextScrub, preimage: ObjectEditPreimage): ObjectEditPreimage {
-  return scrubTruncation(scrub, preimage);
-}
-
-/**
- * An apply outcome with each sentence and engine code the provider wrote scrubbed: a refusal's, an engine's concurrent
- * refusal's sentence and code, an interruption's sentence, the current text's truncation reason and an unavailable
- * revision's reason. What was written and lost, the current text, the commit disposition and the duration are kept.
- */
-export function scrubObjectEditOutcome(scrub: ProviderTextScrub, outcome: ObjectEditOutcome): ObjectEditOutcome {
+/** An outcome with each sentence and engine code the provider wrote as `reading` answers it. */
+function readOutcome(reading: EditTextReading, outcome: ObjectEditOutcome): ObjectEditOutcome {
   switch (outcome.outcome) {
     case "refused":
-      return { ...outcome, refusal: scrubObjectEditRefusal(scrub, outcome.refusal) };
-    case "conflict":
+      return { ...outcome, refusal: readRefusal(reading, outcome.refusal) };
+    case "conflict": {
       if (outcome.conflict === "object-changed") {
-        const current = scrubTruncation(scrub, outcome.current);
+        const current = readTruncation(reading, outcome.current);
         return current === outcome.current ? outcome : { ...outcome, current };
       }
-      return {
-        ...outcome,
-        sentence: scrubProviderText(scrub, outcome.sentence),
-        ...(outcome.code === undefined ? {} : { code: scrubProviderText(scrub, outcome.code) }),
-      };
+      const { code: given, ...rest } = outcome;
+      const sentence = reading.sentence(outcome.sentence);
+      const code = given === undefined ? undefined : reading.code(given);
+      return { ...rest, sentence, ...(code === undefined ? {} : { code }) };
+    }
     case "interrupted":
-      return { ...outcome, sentence: scrubProviderText(scrub, outcome.sentence) };
+      return { ...outcome, sentence: reading.sentence(outcome.sentence) };
     case "applied":
     case "applied-with-collateral": {
-      const revision = scrubRevision(scrub, outcome.revision);
+      const revision = readRevision(reading, outcome.revision);
       return revision === outcome.revision ? outcome : { ...outcome, revision };
     }
     case "applied-elsewhere":
       return outcome;
   }
+}
+
+/**
+ * A provider package's object edit refusal as the client receives it under `words`, the record's grant of the engine's
+ * own words: its sentence and hint through `providerSentence`, its code through core's scrub where the words are
+ * granted and left out where they are not; the class and the position are kept.
+ */
+export function readObjectEditRefusal(words: ProviderWords, refusal: ObjectEditRefusal): ObjectEditRefusal {
+  return readRefusal(wordsReading(words), refusal);
+}
+
+/**
+ * A provider package's plan as the client receives it under `words`: an unavailable revision's reason through
+ * `providerSentence`; its unit, session pins, revision token and basis and its consequences are data, kept.
+ */
+export function readObjectEditPlan(words: ProviderWords, plan: ObjectEditPlan): ObjectEditPlan {
+  return readPlan(wordsReading(words), plan);
+}
+
+/**
+ * A provider package's apply outcome as the client receives it under `words`: each sentence through `providerSentence`
+ * and each engine code as `readObjectEditRefusal` reads one; what was written and lost, the current text, the commit
+ * disposition and the duration are kept.
+ */
+export function readObjectEditOutcome(words: ProviderWords, outcome: ObjectEditOutcome): ObjectEditOutcome {
+  return readOutcome(wordsReading(words), outcome);
 }
 
 /**
@@ -517,28 +557,11 @@ export function errorRecord(scrub: ProviderTextScrub, error: unknown): ErrorReco
 }
 
 /**
- * The author a fence or a notice names for a provider's own text: the engine's form label, bundled with Studio. The
- * label is read through `typeIdRow`, so a type that names no bundled engine is refused by name.
- *
- * @throws {UnknownProviderError} When `type` names no engine this build bundles.
- */
-export function providerAuthor(type: DatabaseType): string {
-  return bundledAuthor(typeIdRow(CONNECTION_FORM, type).label);
-}
-
-/** The author of a provider bundled with Studio, named by its engine's label. */
-function bundledAuthor(label: string): string {
-  return `${label} provider, bundled with Studio`;
-}
-
-/**
- * The author a notice names for the text a provider of any engine the server serves relayed: a legacy engine's as
- * `providerAuthor` names it, since its record's `displayName` is its connection form's label, and a provider package's
- * engine by its declared display name and the package's name and version, which serve it.
+ * The author a fence or a notice names for the text a provider of any engine the server serves relayed: the engine by
+ * its declared display name and the package's name and version, which serve it.
  */
 export function engineAuthor(engine: EngineRecord): string {
-  const { name, version, package: served } = engine.source;
-  if (served === null) return bundledAuthor(engine.displayName);
+  const { name, version } = engine.source;
   return `${engine.displayName} provider, from the provider package ${name} ${version}`;
 }
 

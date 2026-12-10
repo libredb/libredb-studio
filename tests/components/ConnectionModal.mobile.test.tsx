@@ -5,10 +5,6 @@ import "../helpers/mock-navigation";
 import { mock } from "bun:test";
 import { withFieldAccess } from "../helpers/mock-connection-form-fields";
 import React from "react";
-import type { DatabaseType } from "@/lib/types";
-import { legacyRegisterTable } from "../helpers/legacy-register";
-
-const sshTunnel = legacyRegisterTable("sshTunnel");
 
 // ── Mock framer-motion before component imports ─────────────────────────────
 mock.module("framer-motion", () => {
@@ -133,8 +129,8 @@ function getDefaultForm() {
     setDatabase: mock(() => {}),
     connectionString: "",
     setConnectionString: mock(() => {}),
-    mongoConnectionMode: "host" as const,
-    setMongoConnectionMode: mock(() => {}),
+    connectionMode: "host" as const,
+    setConnectionMode: mock(() => {}),
     environment: "local" as const,
     setEnvironment: mock(() => {}),
     isTesting: false,
@@ -157,15 +153,12 @@ function getDefaultForm() {
     setClientKey: mock(() => {}),
     showAdvanced: false,
     setShowAdvanced: mock(() => {}),
-    serviceName: "",
-    setServiceName: mock(() => {}),
-    instanceName: "",
-    setInstanceName: mock(() => {}),
     apiKeyId: "",
     setApiKeyId: mock(() => {}),
     apiKeySecret: "",
     setApiKeySecret: mock(() => {}),
-    saslMechanism: "",
+    // The value of each field the engine declares for itself, Kafka's mechanism among them.
+    declaredValues: {},
     setSaslMechanism: mock(() => {}),
     showSSH: false,
     setShowSSH: mock(() => {}),
@@ -231,8 +224,21 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
 const mockFields = (type: string): string[] =>
   MOCK_CONNECTION_FIELDS[type] ?? ["host", "port", "user", "password", "database"];
 
-/** The `kafka` entry's declarations, mirrored as ConnectionModal.test.tsx mirrors them (#1088). */
+/**
+ * The `kafka` entry's declarations, mirrored as ConnectionModal.test.tsx mirrors them (#1088): its mechanism a field it
+ * declares for itself, granted identity.
+ */
 const MOCK_KAFKA_DECLARATIONS = {
+  declaredFields: {
+    saslMechanism: {
+      slot: "body",
+      save: "nonEmpty",
+      label: "SASL mechanism",
+      icon: "key",
+      control: { kind: "select", offerNone: true },
+    },
+  },
+  fieldClasses: { saslMechanism: "identity" },
   fieldLabels: { saslMechanism: "SASL mechanism" },
   fieldHints: { saslMechanism: "PLAIN and SCRAM require TLS" },
   fieldOptions: {
@@ -255,8 +261,8 @@ mock.module("@/lib/db-ui-config", () => ({
     ...(type === "kafka" ? MOCK_KAFKA_DECLARATIONS : {}),
   }),
   takesConnectionField: (type: string, field: string) => mockFields(type).includes(field),
-  // The real rule: the engine's legacy register row of the tunnel claim, which refuses Kafka's tunnel.
-  offersSshTunnel: (_catalog: unknown, type: string) => sshTunnel[type as DatabaseType] === null,
+  // No engine of this mock offers a tunnel: the grant the real rule reads is its package record's, which no case plants.
+  offersSshTunnel: () => false,
   // The modal reads its field copy through these; this table declares copy for Kafka alone, so
   // every other engine reads the modal's own words. See the same pair in ConnectionModal.test.tsx.
   connectionFieldLabel: (config: { fieldLabels?: Record<string, string> }, field: string, fallback: string) =>

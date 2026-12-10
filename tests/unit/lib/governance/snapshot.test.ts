@@ -7,12 +7,14 @@
  * answers it with rows, an error or nothing at all. Envelopes are sealed with the test sealer to a keyring file of a
  * fresh key, and opened by Studio's own opener, as a governance source and Studio do it.
  */
-import { afterAll, afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import path from "node:path";
 import { keyringFileOf, removeKeyringFiles, testKey, writeKeyringFile } from "../../../helpers/governance/keyring-file";
 import { sealSecret } from "../../../helpers/governance/lsb1-seal";
+import { GOVERNED_ENGINE, governedCatalog } from "../../../helpers/governance/planted-engine";
 import {
   answerSnapshot,
   contractRow,
@@ -49,6 +51,7 @@ const { effectiveGrant, governanceState, resetGovernanceState, sessionRevoked } 
 const { resetGovernanceKeyring } = await import("@/lib/governance/keyring");
 const { pgSslConfig } = await import("@/lib/pg-ssl");
 const { logger } = await import("@/lib/logger");
+const { forgetServerCatalog, installServerCatalog } = await import("@/lib/db/server-catalog");
 const { registerOwnerRemoval } = await import("@/lib/db/owner-removal");
 const { claimTransaction, releaseTransaction, transactionKey, transactionOwner } = await import(
   "@/lib/api/transaction-ownership"
@@ -80,7 +83,7 @@ const ENV: Readonly<Record<string, string | undefined>> = {
   GOVERNANCE_POSTGRES_URL: URL,
   GOVERNANCE_PRIVATE_KEYS_FILE: KEYRING_FILE,
   GOVERNANCE_POSTGRES_SCHEMA: undefined,
-  GOVERNANCE_ALLOWED_ENGINES: undefined,
+  GOVERNANCE_ALLOWED_ENGINES: GOVERNED_ENGINE,
   GOVERNANCE_REFRESH_MS: undefined,
   GOVERNANCE_MAX_STALENESS_MS: undefined,
 };
@@ -122,13 +125,18 @@ afterEach(async () => {
   for (const spy of Object.values(logs)) spy.mockRestore();
 });
 
+// Every connection row names `acmegov`, a provider package engine the installed catalog serves
+// (tests/helpers/governance/planted-engine.ts), and GOVERNANCE_ALLOWED_ENGINES names it, so admission admits it.
+beforeAll(() => installServerCatalog(governedCatalog()));
+
 afterAll(() => {
+  forgetServerCatalog();
   removeKeyringFiles();
 });
 
 const DEFINITION = { host: "db.example.internal", port: 5432, database: "orders" };
-const READ = { user: "reader", password: "example-only-read-password" };
-const WRITE = { user: "writer", password: "example-only-write-password" };
+const READ = { user: "reader", password: `example-only-${randomUUID()}` };
+const WRITE = { user: "writer", password: `example-only-${randomUUID()}` };
 
 interface ConnectionOptions {
   readonly read?: string;
@@ -141,12 +149,12 @@ interface ConnectionOptions {
 function connectionRow(id: string, options: ConnectionOptions = {}): Record<string, unknown> {
   const definition = options.definition ?? DEFINITION;
   const seal = (level: "read" | "write", secret: Readonly<Record<string, string>>) =>
-    sealSecret(KEY.publicKey, { connectionId: id, level, engine: "postgres", definition }, secret);
+    sealSecret(KEY.publicKey, { connectionId: id, level, engine: GOVERNED_ENGINE, definition }, secret);
   const write = options.write;
   return {
     connection_id: id,
     name: `Connection ${id}`,
-    engine: "postgres",
+    engine: GOVERNED_ENGINE,
     environment: "production",
     group_name: null,
     color: null,
@@ -557,7 +565,7 @@ describe("effective grants", () => {
   const unopenableWrite = () =>
     sealSecret(
       KEY.publicKey,
-      { connectionId: "elsewhere", level: "write", engine: "postgres", definition: DEFINITION },
+      { connectionId: "elsewhere", level: "write", engine: GOVERNED_ENGINE, definition: DEFINITION },
       WRITE,
     );
 
@@ -877,7 +885,7 @@ describe("teardown after a reload", () => {
       connection: {
         id: `seed:${connectionId}`,
         name: connectionId,
-        engine: "postgres" as const,
+        engine: GOVERNED_ENGINE,
         accessLevel: "write" as const,
       },
     });
@@ -1002,7 +1010,7 @@ describe("log lines", () => {
   test("skipped rows are logged with their envelope codes when the set changes, and never with a value", async () => {
     const elsewhere = sealSecret(
       KEY.publicKey,
-      { connectionId: "elsewhere", level: "read", engine: "postgres", definition: DEFINITION },
+      { connectionId: "elsewhere", level: "read", engine: GOVERNED_ENGINE, definition: DEFINITION },
       READ,
     );
     serve({ connections: [connectionRow("orders", { read: elsewhere })] });
@@ -1028,7 +1036,7 @@ describe("log lines", () => {
         },
       ],
     ]);
-    expect(JSON.stringify(logs.warn.mock.calls)).not.toContain("example-only-read-password");
+    expect(JSON.stringify(logs.warn.mock.calls)).not.toContain(READ.password);
     expect(JSON.stringify(logs.warn.mock.calls)).not.toContain(elsewhere);
   });
 });

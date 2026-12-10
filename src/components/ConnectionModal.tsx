@@ -39,14 +39,14 @@ import {
   sslPanelOffered,
   type ConnectionField,
 } from "@/lib/db-ui-config";
-import { type BodyConnectionField, savedFieldValues } from "@/lib/db/connection-fields";
-import { connectionFormLayout } from "@/lib/db/connection-field-layout";
+import { isBodyConnectionField, savedFieldValues } from "@/lib/db/connection-fields";
+import { connectionFormLayout, type DrawnField } from "@/lib/db/connection-field-layout";
+import { savedDeclaredValues } from "@/lib/db/connection-form";
 import {
   ConnectionFieldControl,
   ConnectionFieldGroupRow,
   DeclaredFieldHint,
   describedByHint,
-  fieldHintId,
 } from "@/components/ConnectionFieldControl";
 import { motion, AnimatePresence } from "framer-motion";
 import { CONNECTION_FORM_DEFAULTS, useConnectionForm } from "@/hooks/use-connection-form";
@@ -54,6 +54,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { WireCompatibilityHint } from "@/components/WireCompatibilityHint";
 import { ConnectionImportPanel } from "@/components/ConnectionImportPanel";
+import type { ServerImportAnswer } from "@/lib/connection-import";
+import type { ServerPasteAnswer } from "@/lib/connection-string-parser";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
 import type { EngineLocation } from "@libredb/provider-sdk/manifest";
 
@@ -136,6 +138,17 @@ export interface ConnectionModalProps {
   onTestConnection?: (
     connection: DatabaseConnection,
   ) => Promise<{ success: boolean; latency?: number; error?: string; fixStatement?: string }>;
+  /**
+   * Optional API adapter: when provided, bypasses the built-in POST /api/connections/import for an import read on the
+   * server. Handed the engine's type and the pasted text, it answers what that route answers.
+   */
+  onReadConnectionImport?: (type: string, text: string) => Promise<ServerImportAnswer>;
+  /**
+   * Optional API adapter: when provided, bypasses the built-in POST /api/connections/paste for a paste a provider
+   * package's reader reads on the server. Handed the engine's type and the claimed text, it answers what that route
+   * answers.
+   */
+  onReadConnectionPaste?: (type: string, text: string) => Promise<ServerPasteAnswer>;
 }
 
 export function ConnectionModal({
@@ -144,6 +157,8 @@ export function ConnectionModal({
   onConnect,
   editConnection,
   onTestConnection,
+  onReadConnectionImport,
+  onReadConnectionPaste,
 }: ConnectionModalProps) {
   const isMobile = useIsMobile();
   const engineCatalog = useEngineCatalog();
@@ -153,6 +168,8 @@ export function ConnectionModal({
     onConnect,
     editConnection,
     onTestConnection,
+    onReadConnectionImport,
+    onReadConnectionPaste,
   });
   const {
     // Connection fields
@@ -170,7 +187,7 @@ export function ConnectionModal({
     readOnly,
     setReadOnly,
     connectionString,
-    mongoConnectionMode,
+    connectionMode,
     environment,
     setEnvironment,
 
@@ -209,7 +226,7 @@ export function ConnectionModal({
 
   /**
    * The engine picker's groups: each run of one location in the order `dbTypes` lists the engines, which is the
-   * external engines and then the embedded ones (docs/providers/CONTRACT.md, clause M-91). A location no served engine
+   * external engines and then the embedded ones. A location no served engine
    * has draws no group.
    */
   const pickerGroups: { location: EngineLocation; engines: (typeof dbTypes)[number][] }[] = [];
@@ -277,7 +294,7 @@ export function ConnectionModal({
                   <Input
                     value={pasteInput}
                     onChange={(e) => setPasteInput(e.target.value)}
-                    placeholder="postgres://user:pass@host:5432/db  or  mongodb://...  or  databend://..."
+                    placeholder="scheme://user:pass@host:port/database"
                     // A pasted URL can carry a password or a token: never offered back by the browser, never spell-checked.
                     autoComplete="off"
                     spellCheck={false}
@@ -424,7 +441,7 @@ export function ConnectionModal({
 
           {/* DB Type Selector */}
           {/*
-            The engine picker (docs/providers/CONTRACT.md, clause M-91): the engines the page's catalog serves, grouped
+            The engine picker: the engines the page's catalog serves, grouped
             by location, with a prompt while a new connection names no engine. Everything that reads the engine waits
             for the choice (`ChosenEngineForm`, below).
           */}
@@ -444,23 +461,22 @@ export function ConnectionModal({
                     <button
                       key={db.value}
                       onClick={() => {
-                        // The chosen engine's form, from its entry in the page's catalog, for a bundled engine and a
-                        // provider package's engine alike.
+                        // The chosen engine's form, from its entry in the page's catalog, for every served engine.
                         const chosen = db.value;
                         const cfg = engineConnectionForm(engineCatalog, chosen);
                         setType(chosen);
                         if (cfg.defaultPort) setPort(cfg.defaultPort);
                         /*
                          * `localhost` IS NOT AN ENDPOINT URL, and this box held it. An engine whose whole
-                         * address is one URL - OPC UA is the only one that takes a host without a port -
-                         * was offered the generic host default, so a reader who picked it, typed nothing
+                         * address is one URL (its form lists no port) was offered the generic host
+                         * default, so a reader who picked it, typed nothing
                          * and pressed Test Connection was refused for a value Studio put there. Measured
                          * in a browser: the box read `localhost` under the label "Endpoint URL", beside a
                          * placeholder showing `opc.tcp://plc.example.net:4840/`. Only the UNTOUCHED default
                          * is cleared, so nothing a reader typed is lost, and it comes back when they pick
                          * an engine that is addressed by host and port.
                          */
-                        const addressIsOneUrl = !connectionFormLayout(cfg, {}).takesPort;
+                        const addressIsOneUrl = !cfg.connectionFields.includes("port");
                         if (addressIsOneUrl && host === CONNECTION_FORM_DEFAULTS.host) setHost("");
                         if (!addressIsOneUrl && host === "") setHost(CONNECTION_FORM_DEFAULTS.host);
                         setTestResult(null);
@@ -470,7 +486,7 @@ export function ConnectionModal({
                        * WHICH ENGINE IS CHOSEN IS SAID, not only drawn. The chosen card is a tint and a
                        * glow and nothing else, so a screen reader was told the grid holds 33 buttons and
                        * nothing about which one is active - found by reading the accessibility tree of the
-                       * dialog. The security-mode buttons three fields below already answer this way.
+                       * dialog.
                        */
                       aria-pressed={type === db.value}
                       className={cn(
@@ -502,10 +518,11 @@ export function ConnectionModal({
           {/*
             THE ANSWER COMES TO THE PRESS. This panel is the last child of the dialog's SCROLLING
             body while the buttons that produce it are pinned to the bottom, so on a form as long as
-            this one the answer was painted under the footer: measured in a browser on OPC UA, 24 of
-            its 163 pixels were on screen and not one character was readable, at every window size
-            and in both themes - the reader pressed Test Connection and the screen did not change.
-            It is not this engine's defect (the same measurement reproduces on Redis and MQTT), and
+            this one the answer was painted under the footer: measured in a browser on one engine's
+            form, 24 of its 163 pixels were on screen and not one character was readable, at every
+            window size and in both themes - the reader pressed Test Connection and the screen did
+            not change. It is no one engine's defect (the same measurement reproduces on two other
+            engines' forms), and
             it is the only feedback the connect path has, so it is fixed here rather than recorded:
             when a result arrives, the panel scrolls itself into view.
           */}
@@ -584,7 +601,7 @@ export function ConnectionModal({
           >
             Cancel
           </Button>
-          {/* Test and save only once an engine is chosen: a new connection names none until then (M-91). */}
+          {/* Test and save only once an engine is chosen: a new connection names none until then. */}
           {type !== null && (
             <div className="flex flex-col gap-2 md:flex-row md:items-center md:gap-2">
               <Button
@@ -608,7 +625,7 @@ export function ConnectionModal({
                 disabled={
                   isTesting ||
                   (engineConnectionForm(engineCatalog, type).showConnectionStringToggle &&
-                    mongoConnectionMode === "connectionString" &&
+                    connectionMode === "connectionString" &&
                     !connectionString.trim())
                 }
                 className="w-full md:w-auto min-w-0 md:min-w-[140px] bg-brand-solid hover:bg-brand-solid-hover text-white font-medium text-xs h-10 shadow-lg shadow-blue-900/20 group relative overflow-hidden"
@@ -696,7 +713,7 @@ export function ConnectionModal({
 /**
  * Everything of the connection dialog that reads the chosen engine: the wire-compatibility hint, the import panel, the
  * address and field body, Advanced, and the SSL / TLS and SSH panels. Drawn only once an engine is chosen, since a new
- * connection names none until the person chooses one (docs/providers/CONTRACT.md, clause M-91); the dialog's footer
+ * connection names none until the person chooses one; the dialog's footer
  * draws Test Connection and Establish Connection under the same condition.
  */
 function ChosenEngineForm({ type, form }: { readonly type: string; readonly form: ConnectionForm }) {
@@ -714,9 +731,10 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
     setAllowInsecureAuth,
     connectionString,
     setConnectionString,
-    mongoConnectionMode,
-    setMongoConnectionMode,
+    connectionMode,
+    setConnectionMode,
     fieldValues,
+    declaredValues,
     setFieldValue,
     isEditMode,
     showSSL,
@@ -750,6 +768,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
     sshPassphrase,
     setSSHPassphrase,
     applyImported,
+    readImportOnServer,
     credentialWarning,
   } = form;
   const engineCatalog = useEngineCatalog();
@@ -765,7 +784,10 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
    * form's values as a save writes them meet it (`savedFieldValues`), the rule `buildConnection` writes by, so a select
    * left at None reads as its declared absent value in the dialog as in the saved connection.
    */
-  const layout = connectionFormLayout(uiConfig, savedFieldValues(fieldValues));
+  const layout = connectionFormLayout(uiConfig, {
+    ...savedFieldValues(fieldValues),
+    ...savedDeclaredValues(uiConfig, declaredValues),
+  });
   const takesInsecureAuthConsent = layout.takesInsecureAuthConsent;
   /** Whether this engine takes an SSH tunnel: Studio's grant, read from the engine's entry in the page's catalog. */
   const offersTunnel = offersSshTunnel(engineCatalog, type);
@@ -786,7 +808,6 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
     />
   );
 
-  const derivedHostHint = uiConfig.hostHint?.(host);
   /**
    * A field Test refuses empty (its declared rule has `required`), marked on its label with an asterisk drawn by CSS,
    * so the label's text stays the field's name, and on its box with `aria-required` (SF-043).
@@ -796,13 +817,13 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
     cn("text-xs font-medium text-fg-muted", isRequired(field) && "after:ml-0.5 after:text-danger after:content-['*']");
   const requiredProps = (field: ConnectionField) => (isRequired(field) ? { "aria-required": true as const } : {});
 
-  /** One field the engine declares, drawn by its descriptor. */
-  const fieldControl = (field: BodyConnectionField) => (
+  /** One field the engine takes, drawn by its descriptor: a core field's, or one the engine declares for itself. */
+  const fieldControl = (field: DrawnField) => (
     <ConnectionFieldControl
       key={field}
       config={uiConfig}
       field={field}
-      value={fieldValues[field]}
+      value={isBodyConnectionField(field) ? fieldValues[field] : (declaredValues[field] ?? "")}
       onChange={setFieldValue}
       credentialWarning={credentialWarning}
     />
@@ -818,7 +839,12 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
             new connection. Keyed by the type, so a switch to another engine drops whatever the import had read.
           */}
       {!isEditMode && uiConfig.connectionImport !== undefined && (
-        <ConnectionImportPanel key={type} declaration={uiConfig.connectionImport} onApply={applyImported} />
+        <ConnectionImportPanel
+          key={type}
+          declaration={uiConfig.connectionImport}
+          readOnServer={readImportOnServer}
+          onApply={applyImported}
+        />
       )}
 
       <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -827,10 +853,10 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
           {uiConfig.showConnectionStringToggle && (
             <div className="flex items-center gap-2 p-1 rounded-lg bg-panel border border-hairline">
               <button
-                onClick={() => setMongoConnectionMode("host")}
+                onClick={() => setConnectionMode("host")}
                 className={cn(
                   "flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium transition-all",
-                  mongoConnectionMode === "host"
+                  connectionMode === "host"
                     ? "bg-brand-solid/20 text-brand border border-brand-tint/30"
                     : "text-fg-muted hover:text-fg-secondary",
                 )}
@@ -839,10 +865,10 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                 Host / Port
               </button>
               <button
-                onClick={() => setMongoConnectionMode("connectionString")}
+                onClick={() => setConnectionMode("connectionString")}
                 className={cn(
                   "flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-xs font-medium transition-all",
-                  mongoConnectionMode === "connectionString"
+                  connectionMode === "connectionString"
                     ? "bg-brand-solid/20 text-brand border border-brand-tint/30"
                     : "text-fg-muted hover:text-fg-secondary",
                 )}
@@ -853,7 +879,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
             </div>
           )}
 
-          {uiConfig.showConnectionStringToggle && mongoConnectionMode === "connectionString" ? (
+          {uiConfig.showConnectionStringToggle && connectionMode === "connectionString" ? (
             <>
               <div className="space-y-2">
                 <div className="flex items-center gap-2 mb-1">
@@ -942,10 +968,10 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                           onDrop={(e) => {
                             if (takeHostAddress(e.dataTransfer.getData("text/plain"))) e.preventDefault();
                           }}
-                          // An engine whose address is not a bare host name says so: OPC UA's whole
-                          // address is one endpoint URL, and "localhost" would be a wrong example.
+                          // An engine whose address is not a bare host name says so: where an engine's
+                          // whole address is one endpoint URL, "localhost" would be a wrong example.
                           placeholder={connectionFieldPlaceholder(uiConfig, "host", "localhost")}
-                          // An engine's Host box can take a pasted URL, Snowflake's an account URL among them.
+                          // An engine's Host box can take a pasted URL, an account URL among them.
                           autoComplete="off"
                           /*
                            * AN ADDRESS IS NOT PROSE. A host box is never spell checked, corrected or
@@ -959,10 +985,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                           autoCapitalize="off"
                           aria-invalid={hostError === undefined ? undefined : true}
                           aria-describedby={
-                            [
-                              derivedHostHint === undefined ? describedByHint(uiConfig, "host") : fieldHintId("host"),
-                              hostError === undefined ? undefined : HOST_ERROR_ID,
-                            ]
+                            [describedByHint(uiConfig, "host"), hostError === undefined ? undefined : HOST_ERROR_ID]
                               .filter((id) => id !== undefined)
                               .join(" ") || undefined
                           }
@@ -973,13 +996,13 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                         />
                         {/*
                                 THE PORT BOX IS DRAWN ONLY WHERE THE ENGINE TAKES ONE, by the same rule as
-                                every other field rather than for every engine with a host. OPC UA's whole
-                                address is one endpoint URL, which carries its own port, and this box was
-                                drawn beside it holding 4840: measured in a browser, a reader could type
-                                54840 into it and the dial went to the port in the URL, so the box offered a
-                                correction it could not make. The host takes the full row where it is gone,
-                                and an engine that declares a port label of its own still gets it. Snowflake
-                                takes none either: an account is reached on 443 alone.
+                                every other field rather than for every engine with a host. An engine whose
+                                whole address is one endpoint URL carries its port in it, and this box was
+                                drawn beside such a URL holding its port: measured in a browser, a reader could
+                                type another port into it and the dial went to the port in the URL, so the box
+                                offered a correction it could not make. The host takes the full row where it is
+                                gone, and an engine that declares a port label of its own still gets it. An
+                                engine reached on one fixed port takes none either.
                               */}
                         {takesPort &&
                           (portLabel === "" ? (
@@ -998,14 +1021,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                           {hostError}
                         </p>
                       )}
-                      {/* The host the typed text derives, where the engine declares a reader for it; else the static hint. */}
-                      {derivedHostHint === undefined ? (
-                        <DeclaredFieldHint config={uiConfig} field="host" />
-                      ) : (
-                        <p id={fieldHintId("host")} data-testid={fieldHintId("host")} className="text-xs text-fg-muted">
-                          {derivedHostHint}
-                        </p>
-                      )}
+                      <DeclaredFieldHint config={uiConfig} field="host" />
                       {takesPort && <DeclaredFieldHint config={uiConfig} field="port" />}
                     </div>
                   );
@@ -1015,7 +1031,6 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                     <ConnectionFieldGroupRow
                       key={slot.group}
                       config={uiConfig}
-                      group={slot.group}
                       fields={slot.fields}
                       values={fieldValues}
                       onChange={setFieldValue}
@@ -1030,7 +1045,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
         </>
       </div>
 
-      {/* Advanced Settings: drawn for an engine that places a field behind it (`fieldPlacement`). */}
+      {/* Advanced Settings: drawn for an engine that declares a field behind it (`dialog.advanced`). */}
       {layout.advanced.length > 0 && (
         <div className="space-y-2">
           <button
@@ -1040,7 +1055,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
           >
             <Settings2 strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-orange" />
             <span>Advanced</span>
-            {layout.advanced.some((field) => fieldValues[field] !== "") && (
+            {layout.advanced.some((field) => (declaredValues[field] ?? "") !== "") && (
               <span className="ml-1 px-1.5 py-0.5 rounded text-[0.625rem] bg-hue-orange-tint/10 text-hue-orange border border-hue-orange-tint/20">
                 SET
               </span>
@@ -1178,7 +1193,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                 The consent to a cleartext password (#786), outside the accordion so it is seen while
                 SSL Mode is disable: the provider of a type that takes it refuses such a connection
                 without it, and the refusal names this box. The sentence under it is the type's own
-                declared hint (InfluxDB spec R4), never a fallback; tests/unit/lib/db-ui-config.test.ts
+                declared hint, never a fallback; tests/unit/lib/db-ui-config.test.ts
                 holds every type that takes the field to declaring one.
               */}
           {takesInsecureAuthConsent && sslMode === "disable" && (
@@ -1201,8 +1216,8 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
           )}
 
           {/*
-                The SSH half only where the engine offers a tunnel (#1088). A Kafka client reaches
-                every broker at the address that broker advertises, which a tunnel does not carry,
+                The SSH half only where the engine offers a tunnel (#1088). A client of a broker
+                cluster reaches every broker at the address that broker advertises, which a tunnel does not carry,
                 so its TLS panel above stays and this does not; `buildConnection` reads the same
                 rule, so a tunnel switched on under another engine is not sent either.
               */}

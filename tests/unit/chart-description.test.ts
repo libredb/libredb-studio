@@ -5,9 +5,13 @@ import { parse as parseYaml } from "yaml";
 import { type PublishedEngine, publishedExternalEngines } from "../helpers/published-engines";
 
 /**
- * The chart's description and keywords, derived from the published external engines (tests/helpers/published-engines.ts:
- * the bundled declarations' and the bundled packages') rather than copied into a provider's own test, so a new provider
- * edits this list's source and never another provider's test file.
+ * The chart's description and keywords, held to the published external engines (tests/helpers/published-engines.ts:
+ * the bundled packages') rather than copied into a provider's own test, so a new provider edits this list's source and
+ * never another provider's test file.
+ *
+ * The description is listing copy: it names a few well-known engines and no count, so a new engine changes nothing in
+ * it, and every engine it names must be one the image serves. The keywords are search words, so every external engine
+ * has one.
  */
 const ROOT = path.resolve(import.meta.dir, "../..");
 const chart = parseYaml(readFileSync(path.join(ROOT, "charts/libredb-studio/Chart.yaml"), "utf8")) as {
@@ -15,8 +19,7 @@ const chart = parseYaml(readFileSync(path.join(ROOT, "charts/libredb-studio/Char
   readonly keywords: readonly string[];
 };
 
-const UNITS = [
-  "",
+const NUMBER_WORDS = [
   "one",
   "two",
   "three",
@@ -36,14 +39,18 @@ const UNITS = [
   "seventeen",
   "eighteen",
   "nineteen",
+  "twenty",
+  "thirty",
+  "forty",
+  "fifty",
+  "sixty",
+  "seventy",
+  "eighty",
+  "ninety",
 ];
-const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
-function word(count: number): string {
-  if (!Number.isInteger(count) || count < 1 || count > 99) throw new Error(`no numeral for ${count}`);
-  if (count < 20) return UNITS[count];
-  const unit = count % 10;
-  return unit === 0 ? TENS[Math.floor(count / 10)] : `${TENS[Math.floor(count / 10)]}-${UNITS[unit]}`;
-}
+
+/** A number of engines, in digits or in English words, as a description could state one. */
+const ENGINE_COUNT = new RegExp(`\\b(?:\\d+|(?:${NUMBER_WORDS.join("|")})(?:-[a-z]+)?) (?:database )?engines\\b`, "i");
 
 const PUBLISHED = publishedExternalEngines();
 
@@ -53,25 +60,30 @@ const chartName = ({ name }: PublishedEngine): string => name.replace(/ \([^)]*\
 /** The keyword an evaluator searches for, where it is not the type id itself. */
 const KEYWORD_ALIAS: Readonly<Record<string, string>> = { postgres: "postgresql" };
 
-const PREFIX = "Web-based SQL IDE for cloud-native teams supporting ";
+const PREFIX = "Web-based SQL IDE for cloud-native teams, for ";
+const SUFFIX = " and many more engines";
 
-/** The names the description lists after " engines - ", split on ", " and the final " and ". */
-function listedNames(description: string): string[] {
-  const list = description.slice(description.indexOf(" engines - ") + " engines - ".length);
-  const last = list.lastIndexOf(" and ");
-  return [...list.slice(0, last).split(", "), list.slice(last + " and ".length)];
+/** The engines the description names between its prefix and " and many more engines", split on ", ". */
+function namedEngines(description: string): string[] {
+  if (!description.startsWith(PREFIX) || !description.includes(SUFFIX)) {
+    throw new Error(`the chart description does not read "${PREFIX}<engines>${SUFFIX}": ${description}`);
+  }
+  return description.slice(PREFIX.length, description.indexOf(SUFFIX)).split(", ");
 }
 
-describe("the chart description and keywords follow the external engines", () => {
-  test("the description counts the external engines in words", () => {
-    expect(chart.description.startsWith(`${PREFIX}${word(PUBLISHED.length)} engines - `)).toBe(true);
+describe("the chart description names published engines and no count, and the keywords follow the external engines", () => {
+  test("the description states no number of engines", () => {
+    expect(chart.description).not.toMatch(ENGINE_COUNT);
+    expect("supporting forty-three engines").toMatch(ENGINE_COUNT);
+    expect("for 42 database engines").toMatch(ENGINE_COUNT);
   });
 
-  test("the description names every external engine once, and nothing else", () => {
-    const listed = listedNames(chart.description);
-    const expected = PUBLISHED.map(chartName);
-    expect(listed).toHaveLength(expected.length);
-    expect([...listed].sort()).toEqual([...expected].sort());
+  test("every engine the description names is a published external engine, and it names fewer than all", () => {
+    const named = namedEngines(chart.description);
+    const published = new Set(PUBLISHED.map(chartName));
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.filter((name) => !published.has(name))).toEqual([]);
+    expect(named.length).toBeLessThan(published.size);
   });
 
   test("every external engine has its keyword", () => {

@@ -46,11 +46,11 @@ import { PanelUnavailable } from "../PanelUnavailable";
  *
  * `label` is only the fallback for a provider that declares no
  * `maintenanceOperationSpecs`: where one exists, `maintenanceControl()` replaces the
- * generic verb with the engine's own name for it, so MySQL titles its buttons
- * "Optimize Table" and "Check Table" rather than borrowing PostgreSQL's vocabulary.
+ * generic verb with the engine's own name for it, so an engine titles its buttons
+ * "Optimize Table" and "Check Table" rather than borrowing another engine's vocabulary.
  * `optimize` and `check` are candidates at all because the operations exist on five
  * providers and had no per-table control anywhere; the ones whose statement takes no
- * object (SQL Server's `DBCC CHECKDB`, SQLite's `PRAGMA integrity_check`) declare
+ * object (a whole-database integrity check) declare
  * `perEntity: false` and are filtered out here (#496).
  */
 const MAINTENANCE_ACTIONS: { type: MaintenanceType; label: string; Icon: LucideIcon; className: string }[] = [
@@ -88,8 +88,8 @@ function formatNumber(n: number): string {
 }
 
 /**
- * `lastVacuum` is optional, and its absence means two different things. On PostgreSQL a
- * NULL `last_vacuum` really does mean the table has never been vacuumed, so "Never" is a
+ * `lastVacuum` is optional, and its absence means two different things. On an engine with
+ * vacuum a NULL last-vacuum time really does mean the table has never been vacuumed, so "Never" is a
  * measurement; on an engine with no vacuum at all the same word claims a history for an
  * operation that does not exist. Only an engine that declares vacuum gets the word - the
  * rest get the dash this table already uses for a cell it cannot fill (`indexSize`).
@@ -246,8 +246,8 @@ export function TablesTab({
   // this engine publishes per-table bytes at all, and `totalSizeBytes` is a required field
   // that has to carry SOMETHING when it does not - a 0 beside the "N/A" its own `totalSize`
   // spells. Summing those zeros drew "0 B / Total" for LibreDB over a database with bytes
-  // on disk (measured 2026-08-25: 1,878 file bytes, five namespaces), and bun:sqlite sits
-  // in the same shape wherever `dbstat` is missing. `every()` keeps a genuine "no tables"
+  // on disk (measured 2026-08-25: 1,878 file bytes, five namespaces), and an embedded engine
+  // sits in the same shape wherever its page-count table is missing. `every()` keeps a genuine "no tables"
   // answer at 0 B, because there is nothing there to be unknown.
   const tablesNeedingVacuum = tables.filter((t) => (t.bloatRatio ?? 0) > 10).length;
 
@@ -260,28 +260,28 @@ export function TablesTab({
 
   // ABSENCE and ZERO are different inputs - the rule #448 settled for StorageTab, which
   // this panel was still breaking one component over. A provider that publishes no table
-  // statistics can still answer `[]` (Apache Druid returns an empty array as a documented
-  // refusal, and so does any Trino catalog whose tables partly publish statistics), and
+  // statistics can still answer `[]` (one engine returns an empty array as a documented
+  // refusal, and so does a catalog whose tables partly publish statistics), and
   // `BaseProvider` assigns that array whenever `includeTables` is set, so `tables` alone
   // cannot tell a refusal from an empty database. The required `overview.tableCount` can:
-  // Cassandra populated it from `system_schema` and it read 6 in the very frame these
-  // cards read 0 (measured 2026-08-21 in Chrome against Apache Cassandra 5.0.9). Tables
+  // one engine populated it from its schema catalog and it read 6 in the very frame these
+  // cards read 0 (measured 2026-08-21 in Chrome). Tables
   // the engine knows about but reports no statistics for means the figures are not
   // knowable, so the cards say so rather than publishing a confident zero the engine
   // never measured. A provider that reports a genuine 0 keeps today's arithmetic and
-  // today's rendering. Cassandra and a wholly unmeasurable Trino catalog no longer reach
+  // today's rendering. Those engines and a wholly unmeasurable catalog no longer reach
   // this heuristic at all: since 2026-08-25 they REJECT with their own sentence and land
   // on `tablesUnavailable` above, which is the reading this approximation exists for.
   const statsAbsent = tablesUnavailable !== undefined || (tables.length === 0 && (data?.overview?.tableCount ?? 0) > 0);
   const sizeAbsent = statsAbsent || !tables.every((t) => t.tableSizeBytes !== undefined);
-  // The same gate for the row counts, which `rowCount` became optional for: CockroachDB lists
-  // its tables from pg_class, whose `reltuples` it answers NULL, and summing those to "0 rows"
+  // The same gate for the row counts, which `rowCount` became optional for: an engine may list
+  // its tables from a catalog whose `reltuples` it answers NULL, and summing those to "0 rows"
   // reported an empty database over tables with rows in them (#1540). One unknown count makes
   // the total unknown, which is why this is `every()` rather than a per-row concern.
   const rowsAbsent = statsAbsent || !tables.every((t) => t.rowCount !== undefined);
 
-  // What the rows are, when the provider says they are only part of the database (#1085 6.2). The
-  // Prometheus list is the metrics with the most head series, so a count of it titled "Tables" and a
+  // What the rows are, when the provider says they are only part of the database (#1085 6.2). A
+  // metrics engine's list is the metrics with the most head series, so a count of it titled "Tables" and a
   // sum of it read as the database's own figures, beside an Overview that counts every metric. With
   // a caption the cards count the rows listed instead (see `ProviderLabels.tableStatsCaption`). Only
   // over a list that is there: an absent or refused one has nothing to scope and keeps the absence
@@ -289,9 +289,9 @@ export function TablesTab({
   const listScope = statsAbsent ? undefined : labels?.tableStatsCaption;
 
   // Whether the engine HAS vacuum is a capability question, not a data question, so it is
-  // read from what the provider declares instead of inferred from the rows. Cassandra
-  // declares `supportsMaintenance: false, maintenanceOperations: []` and every maintenance
-  // action on it is a `nodetool` call this studio never issues — a green "OK" there is a
+  // read from what the provider declares instead of inferred from the rows. An engine
+  // may declare `supportsMaintenance: false, maintenanceOperations: []` because every maintenance
+  // action on it is an operator tool call this studio never issues - a green "OK" there is a
   // clean bill of health for an operation that does not exist. Undefined capabilities mean
   // the provider metadata has not resolved yet, which is not a denial: that path keeps the
   // existing rendering, exactly as the maintenance-control gate (#272) treats it.
@@ -301,8 +301,8 @@ export function TablesTab({
   const vacuumStateKnown = !vacuumUnsupported && !statsAbsent;
 
   // `schemaName` travels beside the table name because the table's namespace is not the same
-  // thing to every engine: a schema for PostgreSQL, the database for MySQL, an owner for
-  // Oracle. The row already renders `${schemaName}.${tableName}`, so the value was one
+  // thing to every engine: a schema on one, the database on another, an owner on a
+  // third. The row already renders `${schemaName}.${tableName}`, so the value was one
   // property away and was being dropped here (#772).
   const runRowMaintenance = async (type: MaintenanceOperation, tableName: string, container?: string) => {
     setActionLoading(`${type}-${tableName}`);
@@ -324,9 +324,9 @@ export function TablesTab({
 
   // Offer only the maintenance a provider declares it can perform HERE: /api/db/maintenance
   // rejects an undeclared operation with 400, and a declared one whose target is not a table
-  // rejects the table name the button sends — SQLite's VACUUM ignores it and rewrote the whole
-  // database from a control that named one table, Oracle's index rebuild answered ORA-01418
-  // for every table name there is. `maintenanceControl` reads the provider's own
+  // rejects the table name the button sends - one engine's VACUUM ignores it and rewrote the
+  // whole database from a control that named one table, another's index rebuild answered an
+  // error for every table name there is. `maintenanceControl` reads the provider's own
   // `perEntity` declaration for each, and hands back the engine's own wording with it (#496).
   //
   // Every declared operation outside `MaintenanceType` that runs on one row follows the tab's own, in declaration

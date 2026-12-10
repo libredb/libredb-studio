@@ -1,7 +1,7 @@
 /**
- * The migration DDL with no connection open: `SchemaDiff.tsx` passed `connection?.type || "postgres"`, so the
- * text is the shared PostgreSQL-shaped statements under a `-- Dialect: postgres` header. Written from `shared.ts`
- * alone rather than from the postgres module, so changing that engine never moves this answer.
+ * The migration DDL with no connection open: the shared standard statements of `shared.ts`, under a header that names
+ * no engine (`-- Dialect: none (no connection open)`, written by `generateMigrationSQL`). Written from `shared.ts`
+ * alone rather than from any engine's row, so changing an engine never moves this answer.
  */
 import {
   BEGIN_COMMIT,
@@ -32,5 +32,4 @@ export const NO_CONNECTION_MIGRATION_DDL: MigrationDdlSpec = {
   dropColumn: standardDropColumn,
   modifyColumn: standardModifyColumn,
   dropTable: standardDropTable,
-  reasons: [],
 };

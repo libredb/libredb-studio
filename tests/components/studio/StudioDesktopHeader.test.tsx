@@ -5,7 +5,7 @@ import { mockRouterPush } from "../../helpers/mock-navigation";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent } from "@testing-library/react";
-import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 
 mock.module("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: React.ReactNode }) =>
@@ -60,7 +60,7 @@ const connectionWithEnv: DatabaseConnection = {
   ...baseConnection,
   id: "2",
   name: "prod-db",
-  type: "mysql",
+  type: "libredb",
   environment: "production" as DatabaseConnection["environment"],
   color: "#ef4444",
 };
@@ -69,7 +69,7 @@ const connectionWithOtherEnv: DatabaseConnection = {
   ...baseConnection,
   id: "3",
   name: "test-db",
-  type: "sqlite",
+  type: "libredb",
   environment: "other" as DatabaseConnection["environment"],
 };
 
@@ -430,7 +430,7 @@ describe("StudioDesktopHeader", () => {
         />,
       );
       expect(getByText("prod-db")).toBeTruthy();
-      expect(container.textContent).toContain("mysql");
+      expect(container.textContent).toContain("libredb");
       expect(container.textContent).toContain("production");
       expect(container.querySelector('[title="Connection: healthy"]')).toBeTruthy();
       expect(getByText("Admin Dashboard")).toBeTruthy();
@@ -468,9 +468,21 @@ describe("StudioDesktopHeader", () => {
     });
 
     test("renders for a connection to an engine Studio has no write path on, without the field", () => {
-      const { getByText } = render(
-        <StudioDesktopHeader {...defaultProps} activeConnection={{ ...baseConnection, type: "neo4j" }} />,
-      );
+      // The engine's write reach is planted as none in the catalog: Firestore's move took the last bundled engine
+      // granted none but Kubernetes, which moves next, and the marker reads the grant, never the engine. The catalog is
+      // the published one, which serves the connection's PostgreSQL from its package.
+      const published = defaultClientCatalog();
+      const catalog = {
+        ...published,
+        engines: published.engines.map((engine) =>
+          engine.id === baseConnection.type
+            ? { ...engine, grants: { ...engine.grants, writeReach: "none" as const } }
+            : engine,
+        ),
+      };
+      const { getByText } = render(<StudioDesktopHeader {...defaultProps} activeConnection={baseConnection} />, {
+        catalog,
+      });
 
       expect(getByText("Read-only").getAttribute("title")).toBe(
         "Writes, value edits and maintenance are refused on this connection",

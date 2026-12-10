@@ -1,20 +1,18 @@
-import { describe, expect, test } from "bun:test";
-import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { DEFAULT_STATEMENT_LANGUAGE, statementFamilyOf } from "@/lib/agent/languages/client";
-import { engineFamily } from "@/lib/agent/languages/engines/client";
-import { engineServerDialect, engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
-import { MONGO_SERVER_PACK } from "@/lib/agent/languages/mongo/server";
-import { CURATED_CALL_LANGUAGE, languageServerPack } from "@/lib/agent/languages/server";
-import { SQL_SERVER_PACK } from "@/lib/agent/languages/sql/server";
+import { CURATED_CALL_LANGUAGE, languageServerPack, runServerPack } from "@/lib/agent/languages/server";
 import { AGENT_WORKFLOW_PRESENTS_ANSWER } from "@/lib/agent/types";
 import { UnknownProviderError } from "@/lib/db/errors";
 import { typeIdRefusal } from "@/lib/db/type-id";
-import type { DatabaseType } from "@/lib/types";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { legacyStatementLanguageTable } from "../../../helpers/legacy-register";
-import { AGENT_WORKFLOW_VARIANTS, BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
+import { AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
+import { forgetServerCatalog, installServerCatalog, servedEngines } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+import { nonEmptySubjects } from "../../../helpers/served-subjects";
 
-const statementLanguage = legacyStatementLanguageTable();
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 /**
  * The run resolver (#1821): the server facet one run reads, from its persisted statement language and its connection
@@ -22,15 +20,13 @@ const statementLanguage = legacyStatementLanguageTable();
  * before, on every engine and every language a record may persist, an absent one included.
  */
 
-const ALL_TYPES = SHIPPED_DATABASE_TYPES;
-const LANGUAGES = [undefined, "sql", "mongo", "kubectl"] as const;
+const LANGUAGES = [undefined, "sql"] as const;
 
 describe("statementFamilyOf", () => {
   test("an absent language reads as the default, and a present one as itself", () => {
     expect(DEFAULT_STATEMENT_LANGUAGE).toBe("sql");
     expect(statementFamilyOf(undefined)).toBe(DEFAULT_STATEMENT_LANGUAGE);
-    expect(statementFamilyOf("mongo")).toBe("mongo");
-    expect(statementFamilyOf("kubectl")).toBe("kubectl");
+    expect(statementFamilyOf("sql")).toBe("sql");
   });
 
   test("the default language's variant record is total over the workflows", () => {
@@ -46,61 +42,31 @@ describe("CURATED_CALL_LANGUAGE", () => {
   });
 });
 
-describe("engineFamily", () => {
-  test("an engine's family is the language the manifest maps it onto", () => {
-    for (const type of ALL_TYPES)
-      expect(engineFamily(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS)).toBe(statementLanguage[type]);
-  });
-
-  test("a name that is no own key has no family", () => {
-    expect(engineFamily({ id: "toString", grants: { statementLanguage: null } }, BUNDLED_CLIENT_PACKS)).toBeNull();
-  });
-});
-
 describe("runServerPack", () => {
-  test("every member but the dialect and the overlay's own overrides is the family pack's, for every language and engine", () => {
+  test("every member but the grounding a package's planning derives is the family pack's, for every language and served engine", () => {
+    const engines = nonEmptySubjects("the served engines", [...servedEngines().keys()]);
     for (const language of LANGUAGES) {
       const family = languageServerPack(statementFamilyOf(language));
-      for (const type of ALL_TYPES) {
+      for (const type of engines) {
         const run = runServerPack(language, type);
-        // An engine of the run's family keeps the members its overlay overrides; held in engine-overlays.test.ts.
-        const overridden =
-          engineFamily(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS) === statementFamilyOf(language)
-            ? Object.keys(engineServerOverlay(type)).filter((key) => key !== "dialect")
-            : [];
+        // The grounding of an engine whose overlay states planning is derived from the family's; held in
+        // package-sql-overlay.test.ts.
         for (const member of Object.keys(family) as (keyof typeof family)[]) {
-          if (overridden.includes(member)) expect(run[member]).not.toBe(family[member]);
-          else expect(run[member]).toBe(family[member]);
+          if (member !== "grounding") expect(run[member]).toBe(family[member]);
         }
-        expect(Object.keys(run).filter((key) => !Object.hasOwn(family, key))).toEqual(
-          "dialect" in run ? ["dialect"] : [],
-        );
+        expect(Object.keys(run).sort()).toEqual(Object.keys(family).sort());
       }
     }
-  });
-
-  test("an engine with no family reads the family pack itself", () => {
-    expect(runServerPack(undefined, "redis")).toBe(SQL_SERVER_PACK);
-  });
-
-  test("an engine whose family is not the run's reads the run's family pack itself", () => {
-    expect(runServerPack("mongo", "postgres")).toBe(MONGO_SERVER_PACK);
-  });
-
-  test("an engine of the run's family carries its own dialect", () => {
-    expect((runServerPack(undefined, "postgres") as { dialect?: unknown }).dialect).toBe(
-      engineServerDialect("postgres"),
-    );
   });
 
   // Before the persisted language is read, so neither the SQL default nor another family's pack answers for a type
   // that names no provider (FND-1).
   test("runServerPack refuses a connection type that is no type id before it reads the run's language", () => {
     for (const type of ["acmefoo", "constructor", undefined, 5] as unknown[]) {
-      for (const language of [undefined, "mongo", "cobol"] as const) {
+      for (const language of [undefined, "sql", "cobol"] as const) {
         let thrown: unknown;
         try {
-          runServerPack(language as never, type as DatabaseType);
+          runServerPack(language as never, type as string);
         } catch (error) {
           thrown = error;
         }

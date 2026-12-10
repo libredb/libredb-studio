@@ -1,17 +1,17 @@
 /**
- * The host's maintenance calls (docs/providers/CONTRACT.md, clauses C-69, C-68, C-17, C-27 and C-28), part of the
+ * The host's maintenance calls, part of the
  * provider host core.
  *
  * `maintenanceRunCall` makes one `maintenance.run` call on a session and `maintenancePreviewCall` one
  * `maintenance.preview` call, and each answers a record of how it ended. Each is checked before it is made:
  * `checkCallStart` refuses a call whose deadline passed or whose signal aborted, then `checkMaintenanceFacet` a session
  * that does not offer the facet, then `checkMaintenanceRunRequest` or `checkMaintenancePreviewRequest` a request the
- * session's maintenance does not take, the engine's declaration narrowed by what its server accepts (clause C-68). Each
+ * session's maintenance does not take, the engine's declaration narrowed by what its server accepts. Each
  * refusal is answered as a record, `called` false, and the provider is never called. Then the context and the request
  * are frozen in place, `freezeContext` and `freezeData`, so the caller builds both fresh for each call.
  *
  * The call is waited for with `awaitWithin` until the context's signal. An answer is read once with the SDK's check of
- * its call (clause C-112), whatever session answered it, a package's or the bridge's: `checkMaintenanceRunAnswer` and
+ * its call, whichever package's session answered it: `checkMaintenanceRunAnswer` and
  * `checkMaintenancePreviewAnswer`. One outside the SDK's types is refused as a record, `called` true, each refusal
  * naming its call's rule and its pointer, never a value. Past the check the answer is the session's own, by reference,
  * typed as the check answers it, read under operator trust as the tree call reads its answer. A wait the signal ends answers a stop, the signal's reason by reference, and `settled`, which resolves once the call
@@ -44,7 +44,7 @@ import {
   type MaintenanceRunAnswer,
   type MaintenanceRunRequest,
 } from "@libredb/provider-sdk/calls";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import {
   type HostCallPorts,
   lateFailure,
@@ -61,7 +61,7 @@ import {
  * and preview functions with the handle already bound.
  */
 export interface MaintenanceSession {
-  readonly calls: Calls;
+  readonly calls: ComposedCalls;
   readonly maintenance: EngineMaintenance;
   run?(request: MaintenanceRunRequest, ctx: CallContext): Promise<MaintenanceRunAnswer>;
   preview?(request: MaintenancePreviewRequest, ctx: CallContext): Promise<MaintenancePreview>;

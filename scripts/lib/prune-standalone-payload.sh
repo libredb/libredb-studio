@@ -1,14 +1,27 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Prune non-runtime repo-root extras from an assembled standalone payload
-# (issue #124): Next.js output file tracing sweeps the repo root, dragging
-# docs, source, tooling configs, the lockfile and deploy manifests into
-# .next/standalone - and from there into every payload-derived artifact
-# (release tarballs, .deb/.rpm, snap, npx cache). On a local (non-CI)
-# checkout the sweep also picks up gitignored build leftovers (dist/,
-# coverage/, *.snap); the deny-list covers the project-conventional ones,
-# but arbitrary personal files at the repo root can still leak into LOCAL
-# builds - CI release checkouts are clean, so releases are unaffected.
+# (issue #124). Next.js output file tracing (Turbopack, Next.js 16.4.6)
+# copies into .next/standalone every project file whose path matches a file
+# read of the server: a call whose path has a constant part, such as
+# path.join(dir, "package.json"), a join with a provider manifest's file name
+# or with "version.txt", or a path.resolve in a module of src/lib, matches
+# each such file in the checkout. That brings in src/, packages/, bin/,
+# deploy/, tests/ and vscode-extension/, and from there every payload-derived
+# artifact (release tarballs, .deb/.rpm, snap, npx cache) would carry them.
+# The build prints no warning for these calls, so they cannot be marked one by
+# one, and outputFileTracingExcludes does not reach the instrumentation trace
+# (.next/server/instrumentation.js.nft.json) that holds them: the prune after
+# the fact is the measured remedy. A call that makes tracing copy the whole
+# checkout is a different case: the build warns "Dynamic filesystem access
+# causes tracing of the whole project" and the call is marked at its source
+# (storageLocation in src/lib/data-dir.ts says how).
+#
+# On a local (non-CI) checkout tracing also matches a non-dot directory that
+# holds such a file whether or not git ignores it (dist/, coverage/, *.snap
+# leftovers); the deny-list covers the project-conventional ones. Anything
+# else at the payload root stops the payload build at its root check
+# (scripts/lib/check-standalone-payload-root.sh), which runs after this step.
 #
 # Deny-list semantics, payload-ROOT entries only: nothing nested inside a
 # kept directory (node_modules/, .next/, public/, ...) is touched, and no
@@ -17,10 +30,12 @@
 # The runtime keep-list documented in scripts/build-standalone-payload.sh
 # (server.js, package.json, .next, node_modules, public, data) must always
 # survive this step; LICENSE and README.md are deliberately kept too
-# (release-artifact convention; the MIT notice travels with the payload),
-# and so is THIRD_PARTY_NOTICES.txt, which carries the db2-node addon's
-# MIT text and its compiled crates' notices (#786) and which
-# build-standalone-payload.sh relies on finding here.
+# (release-artifact convention; the MIT notice travels with the payload, and
+# build-standalone-payload.sh copies both in by name, since tracing no longer
+# brings them), and so is THIRD_PARTY_NOTICES.txt, which carries the notices of the
+# code bundled into the web client and which build-standalone-payload.sh
+# relies on finding here (a bundled provider package carries its own
+# notices in its directory under providers/).
 #
 # Usage: prune-standalone-payload.sh <payload-dir>
 # ==============================================================================
@@ -50,8 +65,9 @@ for marker in server.js package.json .next; do
   fi
 done
 
-# Repo-root extras that output file tracing pulls into the standalone
-# output. Directories and files alike; missing entries are a no-op.
+# Repo-root extras that output file tracing can copy into the standalone
+# output (see the header for which reads match them). Directories and files
+# alike; missing entries are a no-op.
 PRUNE_LIST=(
   # Tracked repo content - non-runtime; ships even in clean CI builds.
   bin
@@ -130,9 +146,11 @@ done
 # docker-compose.example.yml, ...), locally built snap binaries
 # (libredb-studio_<version>_<arch>.snap), packed tarballs, logs, and
 # key/cert files. An unmatched glob stays literal and rm -f ignores it.
-# Leading-dot entries (.gitignore, .github, .npmrc, ...) never get traced
-# into the standalone output in the first place - only non-dot repo-root
-# files need pruning.
+# Leading-dot entries (.gitignore, .github, .npmrc, ...) are not on the list:
+# measured on Next.js 16.4.6, tracing matches no file inside a dot directory
+# or a nested node_modules, so a dot entry reaches the standalone output only
+# through a whole-project trace, which the root check of
+# check-standalone-payload-root.sh refuses by name.
 rm -f "$PAYLOAD_DIR"/Dockerfile* "$PAYLOAD_DIR"/playwright*.config.ts \
   "$PAYLOAD_DIR"/docker-compose*.yml "$PAYLOAD_DIR"/docker-compose*.yaml \
   "$PAYLOAD_DIR"/*.snap "$PAYLOAD_DIR"/*.tgz "$PAYLOAD_DIR"/*.log "$PAYLOAD_DIR"/*.pem

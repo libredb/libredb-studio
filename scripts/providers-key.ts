@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Prints the keys a grant register row names a provider package and its engines by (docs/providers/CONTRACT.md,
- * clauses M-84 and C-93): the package's name, version and digest, and each engine's `grammarSha256` and
+ * Prints the keys a grant register row names a provider package and its engines by: the package's name, version and digest, and each engine's `grammarSha256` and
  * `languageSha256`. It is a repository command for whoever writes a grant, so nobody hashes a package, a grammar or
  * statement language data by hand: the two claim digests for a first-party package's manifest `grants`, which no
  * package digest keys, and the package digest too for an operator's grants file, which keys each row by it. It is not
@@ -17,13 +16,13 @@
  * - package.json's `name` and `version` must be strings in the lock's forms, the register schema's too;
  * - the artifact is walked, checked and its imports recorded by the lock command's own sequence over one directory
  *   (`artifactEntry` in scripts/providers-lock.ts), and refused with its sentences, one per line, so the command
- *   refuses exactly what the lock refuses, a runtime load C-114 refuses included, and the digest it prints is the one
+ *   refuses exactly what the lock refuses, a runtime load it refuses included, and the digest it prints is the one
  *   the lock writes;
  * - the manifest is read again and validated by the SDK's validator compiled from the SDK's schema text, as boot
  *   compiles it for admission, and refused with admission's sentence for the validator's first refusal.
- * Admission's check of the names an engine binds through Studio's function tables is not run: those tables import the
- * engine catalog, which this command does not. A manifest this command keys can still be refused at admission for a
- * name Studio holds no table row for. Admission also names another contract before it validates the envelope, so a
+ * Admission's own name checks after the validator (`admitManifestValue` in src/lib/provider-host/admission-record.ts)
+ * are not run: Studio's held names (src/lib/db/studio-held-names.ts) import the engine catalog's projection, which this
+ * command does not. A manifest this command keys can still be refused at admission by one of them. Admission also names another contract before it validates the envelope, so a
  * manifest of another contract whose envelope the validator refuses is named here by its schema refusal instead.
  * The directory must not change while the command runs: it is read once for the walk and again for the manifest.
  *
@@ -32,9 +31,11 @@
  * each item of `engines`, by its `engine`, into that engine's grant, its `grammarSha256` and `languageSha256` into the
  * grant's `grants`.
  * The engines are in code-unit order of their ids. An engine's `grammarSha256` is the digest of its
- * `sqlText.grammar` (src/lib/db/grammar-digest.ts), null where its `sqlText` is null; its `languageSha256` the digest
- * of its `statementLanguageData` (src/lib/db/language-digest.ts), null where that is null: the functions the server
- * catalog's composer calls, over the manifest as validated.
+ * `sqlText.grammar`, null where it leaves its `sqlText` out; its `languageSha256` the digest of its
+ * `statementLanguageData`, and of the console it states as data beside it, null where it leaves the data out: both
+ * from the SDK's `engineDigests` (`@libredb/provider-sdk/digests`), over the manifest as validated, whose functions the
+ * server catalog's composer calls through Studio's src/lib/db/grammar-digest.ts and src/lib/db/language-digest.ts, so
+ * the command, Studio and a package author's own script answer one digest from one function.
  *
  * The directory must be absolute, as the lock command's: `bun run` runs the script from the repository root. Any other
  * argument prints the usage; exit 2.
@@ -44,10 +45,9 @@
 import * as fs from "node:fs";
 import path from "node:path";
 import { PROVIDER_CONTRACT } from "@libredb/provider-sdk/calls";
+import { engineDigests } from "@libredb/provider-sdk/digests";
 import { compileManifestValidator } from "@libredb/provider-sdk/manifest";
 import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
-import { grammarSha256 } from "../src/lib/db/grammar-digest";
-import { languageDataSha256 } from "../src/lib/db/language-digest";
 import {
   decodeJson,
   MANIFEST_BYTE_CAP,
@@ -122,13 +122,10 @@ export function packageKeys(directory: string): PackageKeys | string {
     return schemaRefusal(pkg, first.rule, first.pointer, verdict.refusals.length - 1).sentence;
   }
   const engines = verdict.manifest.engines
-    .map(
-      (engine): EngineKeys => ({
-        engine: engine.id,
-        grammarSha256: engine.sqlText === null ? null : grammarSha256(engine.sqlText.grammar),
-        languageSha256: engine.statementLanguageData === null ? null : languageDataSha256(engine.statementLanguageData),
-      }),
-    )
+    .map((engine): EngineKeys => {
+      const { grammarSha256, languageSha256 } = engineDigests(engine);
+      return { engine: engine.id, grammarSha256, languageSha256 };
+    })
     .sort((a, b) => (a.engine < b.engine ? -1 : a.engine > b.engine ? 1 : 0));
   return { package: { name, version, digest: entry.digest }, engines };
 }

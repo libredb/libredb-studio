@@ -14,8 +14,6 @@
  * as text under float and non-float columns. Its two non-string declarations are left out,
  * because `columnTypes` carries strings only.
  */
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import { buildResultExport, type ResultExportSource } from "@/lib/export/result-export";
 
 /** One cell of every kind the DDL form infers a type from, and every escape edge of the INSERT form. */
@@ -108,7 +106,7 @@ export const DECLARED_DDL_NAMES: readonly string[] = Object.freeze([
   "year",
 ]);
 
-/** Every Snowflake VECTOR sample shape, including no value to read and one it cannot read. */
+/** Every VECTOR sample shape a declaration from a sample reads, including no value to read and one it cannot read. */
 const VECTOR_SAMPLES: readonly unknown[] = [[1.5, 2], "[1,2,3]", null, { bad: 1 }];
 
 const NON_FINITE_WORDS = ["NaN", "Infinity", "-Infinity"];
@@ -404,12 +402,17 @@ function typed(declared: string | undefined): Pick<ResultExportSource, "columnTy
   return declared === undefined ? {} : { columnTypes: { c: declared } };
 }
 
-export function renderExportGolden(type: string | undefined): string {
-  const dialect = type as BundledEngineId | undefined;
-  // The entry the legacy record's client facts hold by reference, so a child that mocks the generated module reads its
-  // sentinel entries here too, and no catalog is loaded to read it.
-  const engine =
-    dialect === undefined ? undefined : { id: dialect, client: { sqlWriting: BUNDLED_SQL_WRITING[dialect] } };
+/**
+ * The export lines of `type`: each call made with no connection where `type` is undefined, or over `served`, an engine
+ * as the browser holds it from a composed catalog, so the same inputs can be read through a provider package's entry.
+ *
+ * @throws {Error} For a `type` with no `served` engine: Studio bundles no engine whose entry could stand in.
+ */
+export function renderExportGolden(type: string | undefined, served?: ResultExportSource["engine"]): string {
+  if (type !== undefined && served === undefined) {
+    throw new Error(`${type} has no served engine here: an engine's export lines read its served entry.`);
+  }
+  const engine = served;
   const lines: string[] = [];
   const line = (call: string, build: () => string) => {
     let result: string;

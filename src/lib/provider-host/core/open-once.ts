@@ -1,5 +1,5 @@
 /**
- * One open in flight per key (docs/providers/CONTRACT.md, clause C-44), part of the provider host core.
+ * One open in flight per key, part of the provider host core.
  *
  * An open table (`OpenFlights`) holds the opens in flight of one cache, by the key the cache holds what they open under.
  * `openOnce` hands a caller who finds an open in flight under its key that open, so concurrent callers share one promise
@@ -18,7 +18,7 @@
  * opened, admits nothing and fails its callers. A discarded open stays in the table until it settles, so a caller
  * arriving meanwhile joins it and gets its answer rather than opening a second time beside it.
  *
- * A table may be created with a deadline, its owner's (docs/providers/CONTRACT.md, clause C-55): when a flight starts,
+ * A table may be created with a deadline, its owner's: when a flight starts,
  * the table reads `deadline.signal(meta)` once, and when that signal aborts before the open settled, the open is over.
  * Every caller still waiting rejects with `deadline.expired(flight)`, by reference; the flight leaves the table, so the
  * next caller of its key starts a new open; and the flight's own signal aborts with the same error, so the open, once

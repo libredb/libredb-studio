@@ -9,10 +9,18 @@ import {
 } from "../isolated/fixtures/agent-scripted-model";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { admitEvalPackageEngine, forgetEvalPackageEngine } from "../isolated/fixtures/agent-eval-package";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
-beforeAll(() => installHostCore(createHostCore(), "test"));
-afterAll(forgetHostCore);
+// The package engine is admitted once for the file, beside it.
+beforeAll(async () => {
+  installHostCore(createHostCore(), "test");
+  await admitEvalPackageEngine();
+});
+afterAll(async () => {
+  await forgetEvalPackageEngine();
+  forgetHostCore();
+});
 
 /**
  * The citation contract, driven end to end (#350).
@@ -58,7 +66,7 @@ const AGGREGATE = "SELECT department, count(*) AS headcount FROM employees GROUP
 
 describe("a run can cite using only what it was shown", () => {
   test("a model that copies the offered citation answers, on both engines", async () => {
-    for (const engine of ["postgres", "sqlite"] as const) {
+    for (const engine of ["postgres", "package"] as const) {
       const run = await open({ engine });
       const drive = await run.drive([
         callsTool("run_read_query", { sql: AGGREGATE, rationale: "count by department" }),

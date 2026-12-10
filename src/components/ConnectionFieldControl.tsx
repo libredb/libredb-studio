@@ -7,22 +7,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { connectionFieldHint, connectionFieldLabel, connectionFieldPlaceholder } from "@/lib/db-ui-config";
-import type { ConnectionFormSpec } from "@/lib/db/connection-form";
+import { type ConnectionFormSpec, type DialogField, dialogFieldDescriptor } from "@/lib/db/connection-form";
+import type { DrawnField } from "@/lib/db/connection-field-layout";
 import {
   type BodyConnectionField,
-  bodyFieldDescriptor,
-  CONNECTION_FIELD_GROUPS,
-  type ConnectionField,
-  type ConnectionFieldGroupName,
   type ConnectionFieldIcon,
   type ConnectionFieldTyping,
 } from "@/lib/db/connection-fields";
 
 /**
  * The one renderer for every connection field the dialog does not lay out itself: it draws the control a field's
- * descriptor (src/lib/db/connection-fields.ts) names, with the engine's declared label, placeholder, hint, options and
- * required rule over the descriptor's own words, so a new field is a descriptor row and never markup in
- * `ConnectionModal.tsx`.
+ * descriptor names (`dialogFieldDescriptor` in src/lib/db/connection-form.ts: a core field's row of
+ * src/lib/db/connection-fields.ts, or the descriptor composed for a field its engine declares for itself), with the
+ * engine's declared label, placeholder, hint, options and required rule over the descriptor's own words, so a new core
+ * field is a descriptor row, a declared field is data of its engine, and neither is markup in `ConnectionModal.tsx`.
  */
 
 const ICONS = {
@@ -57,12 +55,12 @@ const BOX_CLASS = "h-10 bg-panel border-hairline focus:border-brand-tint/50 tran
  * The id a declared field hint carries, which the field's input names in `aria-describedby`:
  * `<field>-hint`, the shape `queryTimeout-hint` already has in the dialog.
  */
-export function fieldHintId(field: ConnectionField): string {
+function fieldHintId(field: DialogField): string {
   return `${field}-hint`;
 }
 
 /** The `aria-describedby` a field's input carries: its declared hint's id, or none when the engine declares no hint. */
-export function describedByHint(config: ConnectionFormSpec, field: ConnectionField): string | undefined {
+export function describedByHint(config: ConnectionFormSpec, field: DialogField): string | undefined {
   return connectionFieldHint(config, field) === undefined ? undefined : fieldHintId(field);
 }
 
@@ -76,7 +74,7 @@ export function DeclaredFieldHint({
   field,
 }: {
   readonly config: ConnectionFormSpec;
-  readonly field: ConnectionField;
+  readonly field: DialogField;
 }) {
   const hint = connectionFieldHint(config, field);
   if (hint === undefined) return null;
@@ -91,11 +89,11 @@ export function DeclaredFieldHint({
  * A field Test refuses empty (its declared rule has `required`), marked on its label with an asterisk drawn by CSS,
  * so the label's text stays the field's name, and on its box with `aria-required` (SF-043).
  */
-function isRequired(config: ConnectionFormSpec, field: ConnectionField): boolean {
+function isRequired(config: ConnectionFormSpec, field: DialogField): boolean {
   return config.fieldRules?.[field]?.required !== undefined;
 }
 
-function labelClass(config: ConnectionFormSpec, field: ConnectionField): string {
+function labelClass(config: ConnectionFormSpec, field: DialogField): string {
   return cn(LABEL_CLASS, isRequired(config, field) && "after:ml-0.5 after:text-danger after:content-['*']");
 }
 
@@ -179,11 +177,12 @@ function PrivateKeyBox({
   );
 }
 
-interface ConnectionFieldControlProps {
+interface ConnectionFieldControlProps<Field extends DrawnField> {
   readonly config: ConnectionFormSpec;
-  readonly field: BodyConnectionField;
+  readonly field: Field;
   readonly value: string;
-  readonly onChange: (field: BodyConnectionField, value: string) => void;
+  /** Called with the control's own field, so a caller that hands a core field is called with that core field. */
+  readonly onChange: (field: Field, value: string) => void;
   /** Added to the field's outer box, such as the column span of a row. */
   readonly className?: string;
   /** The credential warning, drawn under the field whose descriptor carries it; a caution that blocks nothing. */
@@ -191,15 +190,15 @@ interface ConnectionFieldControlProps {
 }
 
 /** One connection field, drawn as its descriptor says. */
-export function ConnectionFieldControl({
+export function ConnectionFieldControl<Field extends DrawnField>({
   config,
   field,
   value,
   onChange,
   className,
   credentialWarning,
-}: ConnectionFieldControlProps) {
-  const descriptor = bodyFieldDescriptor(field);
+}: ConnectionFieldControlProps<Field>) {
+  const descriptor = dialogFieldDescriptor(config, field);
   const { control } = descriptor;
   const label = connectionFieldLabel(config, field, descriptor.label);
   const placeholder =
@@ -209,22 +208,29 @@ export function ConnectionFieldControl({
   const change = (next: string) => onChange(field, next);
 
   if (control.kind === "text" && control.compact === true) {
+    // The Advanced accordion's smaller box, typed and masked as the descriptor says, so a field Studio stores as secret
+    // is masked behind Advanced as it is in the open.
     return (
       <div className="space-y-1.5">
         <Label className={LABEL_CLASS}>{label}</Label>
         <Input
+          {...TYPING_PROPS[control.typing]}
           value={value}
           onChange={(e) => change(e.target.value)}
           placeholder={placeholder}
           aria-describedby={describedByHint(config, field)}
-          className="h-9 bg-panel border-hairline focus:border-hue-orange-tint/50 text-xs"
+          className={cn(
+            "h-9 bg-panel border-hairline focus:border-hue-orange-tint/50 text-xs",
+            control.monospace === true && "font-mono",
+          )}
         />
         <DeclaredFieldHint config={config} field={field} />
       </div>
     );
   }
 
-  const Icon = ICONS[descriptor.icon ?? "key"];
+  // A descriptor that names no icon draws none: a declared field whose declaration states no icon.
+  const Icon = descriptor.icon === undefined ? undefined : ICONS[descriptor.icon];
   let box: React.ReactNode;
   if (control.kind === "text") {
     box = (
@@ -257,41 +263,6 @@ export function ConnectionFieldControl({
         ))}
       </select>
     );
-  } else if (control.kind === "toggle") {
-    /*
-     * A FIELDSET, AND IT POINTS AT ITS OWN HINT. The buttons are one choice, so the container is the element that
-     * groups them - `fieldset` rather than a `div` with `role="group"`, which is the same semantics and what the a11y
-     * rule asks for - and because a button group has no `aria-describedby` to inherit, the hint is wired here the way
-     * every input in the dialog wires its own.
-     */
-    box = (
-      <fieldset
-        id={field}
-        aria-label={label}
-        aria-describedby={describedByHint(config, field)}
-        className="flex flex-wrap gap-1.5 border-0 p-0 m-0"
-      >
-        {control.choices.map((choice) => {
-          const pressed = value === choice || (value === "" && choice === control.unset);
-          return (
-            <button
-              key={choice}
-              type="button"
-              onClick={() => change(choice)}
-              aria-pressed={pressed}
-              className={cn(
-                "px-2.5 py-1.5 rounded-md text-xs font-medium transition-all border",
-                pressed
-                  ? "border-hue-emerald-tint/30 bg-hue-emerald-tint/10 text-hue-emerald"
-                  : "border-transparent text-fg-muted hover:text-fg-secondary hover:bg-fill",
-              )}
-            >
-              {choice}
-            </button>
-          );
-        })}
-      </fieldset>
-    );
   } else if (control.kind === "textarea") {
     box = (
       <textarea
@@ -312,7 +283,7 @@ export function ConnectionFieldControl({
   return (
     <div className={cn("space-y-2", className)}>
       <div className="flex items-center gap-2 mb-1">
-        <Icon strokeWidth={1.5} className="w-3 h-3 text-fg-muted" />
+        {Icon !== undefined && <Icon strokeWidth={1.5} className="w-3 h-3 text-fg-muted" />}
         <Label htmlFor={field} className={labelClass(config, field)}>
           {label}
         </Label>
@@ -343,25 +314,22 @@ export function ConnectionFieldControl({
 }
 
 /**
- * A row of fields side by side, a lone field across the whole row, and the group's own note under them. An
- * always-drawn row with none of its fields is drawn empty, so the form keeps the spacing it has always had.
+ * A row of fields side by side, a lone field across the whole row. An always-drawn row with none of its fields is drawn
+ * empty, so the form keeps the spacing it has always had.
  */
 export function ConnectionFieldGroupRow({
   config,
-  group,
   fields,
   values,
   onChange,
   credentialWarning,
 }: {
   readonly config: ConnectionFormSpec;
-  readonly group: ConnectionFieldGroupName;
   readonly fields: readonly BodyConnectionField[];
   readonly values: Readonly<Partial<Record<BodyConnectionField, string>>>;
   readonly onChange: (field: BodyConnectionField, value: string) => void;
   readonly credentialWarning?: string;
 }) {
-  const { note } = CONNECTION_FIELD_GROUPS[group];
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       {fields.map((field) => (
@@ -375,7 +343,6 @@ export function ConnectionFieldGroupRow({
           credentialWarning={credentialWarning}
         />
       ))}
-      {note !== undefined && <p className="text-xs text-fg-muted md:col-span-2">{note}</p>}
     </div>
   );
 }

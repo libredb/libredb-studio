@@ -1,7 +1,7 @@
 import type { ObjectSourceDocument } from "@libredb/provider-sdk/calls";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectModel } from "@libredb/provider-sdk/manifest";
 import { callContext, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
-import type { SessionTarget } from "@/lib/api/session-target";
+import { catalogAddress, type SessionTarget, type SourceTarget } from "@/lib/api/session-target";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { waitedSeconds } from "@/lib/db/errors";
 import { logger } from "@/lib/logger";
@@ -10,12 +10,12 @@ import type { ObjectsSession, SourceRecord } from "@/lib/provider-host/core/obje
 import { hostCore } from "@/lib/provider-host/instance";
 
 /*
- * THE OBJECT SOURCE ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clauses C-115, C-111 and M-89).
+ * THE OBJECT SOURCE ON THE PROVIDER HOST CORE.
  *
  * `objectSource` is the caller facade of the object source read: the source route (`POST /api/db/objects/source`)
  * reads one object's source document through it. Each read is one host core source call on the session of the target
- * its caller hands it (`SessionTarget` in src/lib/api/session-target.ts), the legacy bridge's session of a legacy
- * provider (`providerSourceTarget`) or any other session offering `objects.source`, so the facade builds no session and
+ * its caller hands it (`SessionTarget` in src/lib/api/session-target.ts), any session offering `objects.source`, so the
+ * facade builds no session and
  * reads nothing of who serves the engine. Each read carries the target's environment, is counted on the target from its
  * start until it ended (`started`, `ended`), or, for a read a stop ended, as the target counts a stopped call, and
  * reads the core the process's composition root installed when it starts, so a read made before the install fails by
@@ -39,6 +39,12 @@ import { hostCore } from "@/lib/provider-host/instance";
  * provider's error passes as the same object. A read's failure after its wait ended is logged by route, the request's
  * object kind, and the failure's kind and code, never its text, which can carry a server's words.
  *
+ * A server-level connection. A target of a server-level connection's server session holds the route to its catalogs'
+ * sessions (`SourceTarget.catalogs`, built by `serverSourceTarget` in src/lib/api/session-target.ts): a read runs on
+ * the session of the catalog its path names first, with the path within that catalog, and its document's path carries
+ * the catalog in front again. A path that names no catalog is refused as `StudioObjectModelRefusal`, not-sent, before
+ * any read.
+ *
  * This module value-imports no provider factory module, so a caller hands it a target of any session.
  */
 
@@ -53,7 +59,7 @@ export interface ObjectSource {
  *
  * @throws {Error} A host defect, when the session states no object model.
  */
-export function sourceModel(session: ObjectsSession): ObjectModel {
+export function sourceModel(session: ObjectsSession): ComposedObjectModel {
   if (session.objectModel === undefined) {
     throw new Error("The session offers objects.source and states no object model, a defect of the host's session.");
   }
@@ -78,13 +84,33 @@ function sourceLate(route: string, objectKind: string): (failure: unknown) => vo
 /**
  * The object source of `target`'s session: each read a host core source call on it under its own deadline, taken from
  * `clock` at its start and the target's timeout, the target's environment and `caller`, counted on the target, its
- * failures after the caller left logged under `route`.
+ * failures after the caller left logged under `route`; on a server-level connection's target, on the session of the
+ * catalog the path names first (`SourceTarget.catalogs`).
  */
 export function objectSource(
-  target: SessionTarget<ObjectsSession>,
+  target: SourceTarget,
   caller: AbortSignal,
   route: string,
   clock: () => number = Date.now,
+): ObjectSource {
+  const { catalogs } = target;
+  const read = (on: SessionTarget<ObjectsSession>) => targetSource(on, caller, route, clock);
+  if (catalogs === undefined) return read(target);
+  return {
+    read: async (path, kind) => {
+      const { catalog, within } = catalogAddress(path);
+      const document = await read(await catalogs.open(catalog)).read(within, kind);
+      return { ...document, path: [catalog, ...document.path] };
+    },
+  };
+}
+
+/** The object source of `target`'s session alone, as `objectSource` reads a target that routes no catalog. */
+function targetSource(
+  target: SessionTarget<ObjectsSession>,
+  caller: AbortSignal,
+  route: string,
+  clock: () => number,
 ): ObjectSource {
   const view: CallerView = {
     caller,

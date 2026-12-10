@@ -7,8 +7,7 @@
 --
 -- The password is the login's own name, which is the convention every other credential in
 -- this repository's fixtures follows (`postgres`, `root`, `admin`, `druid`, `src_probe`).
--- Use a real secret for a real deployment; `docs/providers/mysql.md` is where an operator
--- meets that instruction.
+-- Use a real secret for a real deployment.
 --
 -- ============================================================================
 -- Why this principal is the boundary, and why the grant is the size it is
@@ -19,8 +18,8 @@
 -- with 1792, but `CREATE TABLE`, `DROP`, `TRUNCATE`, `GRANT` and `SET GLOBAL` all go
 -- THROUGH, because each causes an implicit commit that ends the read-only transaction
 -- first. So the first layer of the agent profile on this engine is the PRINCIPAL:
--- `MySQLProvider.assertAgentPrincipalIsUnprivileged` reads `SHOW GRANTS` before the first read and
--- admits `USAGE` and `SELECT` alone, and a principal holding anything else is refused
+-- `MysqlSession.assertAgentPrincipalIsUnprivileged` (packages/provider-mysql) reads `SHOW GRANTS`
+-- before the first read and admits `USAGE` and `SELECT` alone, and a principal holding anything else is refused
 -- with `PROFILE_PRIVILEGES_TOO_BROAD` rather than a bounded run.
 --
 -- Measured as exactly the principal this file creates: every write was refused by the
@@ -50,8 +49,8 @@
 -- The wire-compatible relatives of this protocol (TiDB, StarRocks, Doris, Vitess,
 -- OceanBase, SingleStore, Percona) are NOT admitted by the profile even where they
 -- accept these grants: the enforcement was measured on MySQL and MariaDB only, and the
--- ones that self-identify are refused before the first read. `docs/providers/mysql.md` records which
--- of them cannot be told apart from MySQL by their version string at all.
+-- ones that self-identify are refused before the first read. Some of them cannot be told apart
+-- from MySQL by their version string at all.
 
 -- ============================================================================
 -- libredb_agent: dropped and recreated

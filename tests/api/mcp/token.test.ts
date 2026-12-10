@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SignJWT } from "jose";
+import type { SeedEntry } from "../../helpers/mcp-fixtures";
 
 let cookieStore: Record<string, { value: string } | undefined> = {};
 let requestHeaders = new Headers();
@@ -29,6 +30,11 @@ const harness = await import("../../helpers/mcp-harness");
 const { useMcpChannel } = await import("../../helpers/mcp-token");
 const bearerProvider = await import("../../helpers/oidc-bearer-provider");
 const { resetBearerKeys } = await import("@/lib/oidc-bearer");
+const { forgetServerCatalog } = await import("@/lib/db/server-catalog");
+const { createHostCore } = await import("@/lib/provider-host/core/host-core");
+const { forgetHostCore, installHostCore } = await import("@/lib/provider-host/instance");
+const { plantMcpSqlSeeds } = await import("../../helpers/mcp-planted-sql-seed");
+const { removeScratch, scratchDirectory } = await import("../../helpers/provider-artifacts");
 
 const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-token-route-"));
 const NOT_ISSUED = "MCP tokens cannot be issued on this server";
@@ -64,9 +70,22 @@ const mintRequest = (headers: Record<string, string> = {}) =>
     headers: { "content-type": "application/json", ...headers },
   });
 
-beforeAll(() => {
+/** The planted SQL engine (tests/helpers/mcp-planted-sql-seed.ts) every seed of this file is of. */
+const providers = scratchDirectory("studio-mcp-token-planted-");
+let sql = "";
+
+/** A seed of the planted SQL engine named `id`, with `fields` beside it. */
+const seed = (id: string, fields: Partial<SeedEntry> = {}): SeedEntry => ({
+  id,
+  type: sql,
+  host: "db.example.test",
+  ...fields,
+});
+
+beforeAll(async () => {
   fixtures.pinMcpTestEnvironment();
-  fixtures.createSqliteFile(join(dir, "shop.db"), ["CREATE TABLE users (id INTEGER PRIMARY KEY)"]);
+  installHostCore(createHostCore(), "test");
+  sql = (await plantMcpSqlSeeds(providers)).sql.id;
 });
 
 beforeEach(() => {
@@ -75,9 +94,9 @@ beforeEach(() => {
   requestHeaders = new Headers();
   restoreChannel = useMcpChannel();
   fixtures.writeSeedFile(dir, [
-    { id: "everyone", type: "sqlite", database: join(dir, "shop.db"), roles: ["*"] },
-    { id: "admins", type: "sqlite", database: join(dir, "shop.db"), roles: ["admin"] },
-    { id: "silent", type: "sqlite", database: join(dir, "shop.db"), mcp: null },
+    seed("everyone", { roles: ["*"] }),
+    seed("admins", { roles: ["admin"] }),
+    seed("silent", { mcp: null }),
   ]);
 });
 
@@ -88,6 +107,9 @@ afterEach(async () => {
 });
 
 afterAll(() => {
+  forgetServerCatalog();
+  forgetHostCore();
+  removeScratch(providers);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -115,10 +137,7 @@ describe("GET /api/mcp/token", () => {
   });
 
   test("answers zero for a role no opted-in connection admits, which the screen explains", async () => {
-    fixtures.writeSeedFile(dir, [
-      { id: "admins", type: "sqlite", database: join(dir, "shop.db"), roles: ["admin"] },
-      { id: "silent", type: "sqlite", database: join(dir, "shop.db"), mcp: null },
-    ]);
+    fixtures.writeSeedFile(dir, [seed("admins", { roles: ["admin"] }), seed("silent", { mcp: null })]);
     await signIn("bob", "user");
     expect((await (await GET()).json()).visibleConnections).toBe(0);
   });
@@ -296,9 +315,9 @@ describe("POST /api/mcp/token", () => {
     process.env.OIDC_ROLE_PREFIX = "team-";
     try {
       fixtures.writeSeedFile(dir, [
-        { id: "everyone", type: "sqlite", database: join(dir, "shop.db"), roles: ["*"], mcp: true },
-        { id: "billing", type: "sqlite", database: join(dir, "shop.db"), roles: ["team-billing"], mcp: true },
-        { id: "analytics", type: "sqlite", database: join(dir, "shop.db"), roles: ["team-analytics"], mcp: true },
+        seed("everyone", { roles: ["*"], mcp: true }),
+        seed("billing", { roles: ["team-billing"], mcp: true }),
+        seed("analytics", { roles: ["team-analytics"], mcp: true }),
       ]);
       await signIn("carol", "user", ["team-billing"]);
       const { token } = (await (await POST(mintRequest())).json()) as { token: string };

@@ -6,26 +6,32 @@ import {
   QueryError,
   TimeoutError,
   DatabaseError,
-  DatabaseConfigError,
   ConnectionError,
-  AuthenticationError,
   PoolExhaustedError,
   PermissionDeniedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
 } from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider, HealthInfo } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { HealthRecord } from "@/lib/provider-host/core/monitoring";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
-import { editorEntryOf } from "../../helpers/editor-session-entry";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { MockProviderSlot, packageEntryOf } from "../../helpers/mock-provider-session";
+import { servingCommittedPackageOver } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its committed provider package (#3177), its
+// implementation the provider double's (`MockProviderSlot` in tests/helpers/mock-provider-session.ts): the record and
+// grants are the package's own, and each session the double the route's open is handed. The cases ran a legacy double
+// through the legacy bridge before LibreDB, the last legacy engine, moved into its provider package (#3182); the bridge
+// goes with the legacy machinery in M18a (backlog PP398).
+const slot = new MockProviderSlot(createMockProvider());
+const fileCatalogValue = await servingCommittedPackageOver("provider-postgres", slot.impl as never);
+/** The factory cache's entry of a session over `provider`, opened for `connection` as the record `engine`. */
+const sessionEntry = (connection: unknown, engine: unknown, provider: unknown) =>
+  packageEntryOf(slot, provider as DatabaseProvider, connection as never, engine as never);
+beforeAll(() => installServerCatalog(fileCatalogValue));
+afterAll(forgetServerCatalog);
 
 // ─── Mock provider ──────────────────────────────────────────────────────────
 const mockProvider = createMockProvider();
@@ -73,43 +79,21 @@ mock.module("@/lib/seed/resolve-connection", () => {
   };
 });
 
-// ─── Mock @/lib/db BEFORE importing the route ───────────────────────────────
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: mockGetOrCreateProvider,
-  // The maintenance openings read a legacy provider's declarations through the barrel; no request here opens one.
-  readProviderDeclarations: () => Promise.reject(new Error("no request of this suite reads a provider's declarations")),
-  createDatabaseProvider: mock(),
-  removeProvider: mock(),
-  clearProviderCache: mock(),
-  getProviderCacheStats: mock(),
-  QueryError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-  BaseDatabaseProvider: class {},
-}));
-
 // ─── Mock @/lib/db/factory BEFORE importing the route ───────────────────────
 /**
- * The metadata session health is read on (docs/providers/CONTRACT.md, clause C-66), answered by default with the same
- * `mockProvider`, so a title written against the provider the route resolves passes unchanged. The route opens it
- * through `getOrCreateMetadataSession`, whose stand-in answers the entry a legacy record's open answers for the
- * provider this stand-in answers with the same arguments. The editor's stand-in above stays in the barrel's mock, and
- * the titles below hold that the route never calls it.
+ * The metadata session health is read on, answered by default with the same `mockProvider`, so a title written against
+ * the provider the route resolves passes unchanged. The route opens it through `getOrCreateMetadataSession`, whose
+ * stand-in answers the entry a legacy record's open answers for the provider this stand-in answers with the same
+ * arguments. The editor's stand-in above stays in the barrel's mock, and the titles below hold that the route never
+ * calls it.
  */
 const mockGetOrCreateMetadataProvider = mock<(...args: unknown[]) => Promise<DatabaseProvider>>(
   async () => mockProvider,
 );
+const realFactory = { ...(await import("@/lib/db/factory")) };
 mock.module("@/lib/db/factory", () => ({
+  // tests/helpers/mock-provider-session.ts opens each session through the factory's one open function.
+  openEngineOnce: realFactory.openEngineOnce,
   getOrCreateMetadataProvider: mockGetOrCreateMetadataProvider,
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route reads no cached entry.
   findCachedEditorEntry: mock(() => null),
@@ -117,8 +101,8 @@ mock.module("@/lib/db/factory", () => ({
   getOrCreateEditorSession: mock(async () => {
     throw new Error("getOrCreateEditorSession is not read by this route");
   }),
-  getOrCreateMetadataSession: async (connection: unknown, _engine: unknown, execution: unknown) =>
-    editorEntryOf(await mockGetOrCreateMetadataProvider(connection, {}, execution)),
+  getOrCreateMetadataSession: async (connection: unknown, engine: unknown, execution: unknown) =>
+    sessionEntry(connection, engine, await mockGetOrCreateMetadataProvider(connection, {}, execution)),
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route opens no read-only statement session.
   getOrCreateReadOnlyStatementSession: mock(async () => {
     throw new Error("getOrCreateReadOnlyStatementSession is not read by this route");
@@ -130,7 +114,6 @@ mock.module("@/lib/db/factory", () => ({
 
 // ─── Import route handlers AFTER mocking ────────────────────────────────────
 const { GET, POST } = await import("@/app/api/db/health/route");
-const { editorProvider } = await import("@/lib/api/editor-provider");
 
 // The route reads health through the process's host core (src/lib/provider-host/instance.ts), so this file composes
 // its own.
@@ -597,38 +580,7 @@ describe("the health route on the metadata session", () => {
     expect(editor.getHealth).not.toHaveBeenCalled();
   });
 
-  test("a health read's catalog reads on that database's session of the metadata session, and a catalog the connection cannot honour is refused in the editor's provider's words", async () => {
-    const serverLevel = { ...validConnection, database: "" };
-    const shop = createMockProvider();
-    const root = Object.assign(
-      createMockProvider({ config: serverLevel as never, capabilities: { catalogSessions: true } }),
-      { forCatalog: mock(async (catalog: string) => (catalog === "shop" ? shop : undefined)) },
-    );
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => root as never);
-
-    const inShop = await check(serverLevel, "shop");
-
-    expect(inShop.status).toBe(200);
-    expect(root.forCatalog.mock.calls).toEqual([["shop"]]);
-    expect((shop.getHealth as Mocked).mock.calls).toEqual([[]]);
-    expect(root.getHealth).not.toHaveBeenCalled();
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-
-    // A connection that names its database honours no catalog, on the metadata session as on the editor's.
-    const named = createMockProvider({ config: validConnection as never, capabilities: { catalogSessions: true } });
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => named);
-    mockGetOrCreateProvider.mockImplementation(async () => named);
-    const refused = await check(validConnection, "shop");
-    const body = await parseResponseJSON<{ error: string }>(refused);
-    expect(named.getHealth).not.toHaveBeenCalled();
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-
-    const editorRefusal = await editorProvider({ role: "admin" }, validConnection as never, "shop").then(
-      () => "no refusal",
-      (error: Error) => error.message,
-    );
-    expect(refused.status).toBe(400);
-    expect(body.error).toBe(editorRefusal);
-    expect(editorRefusal).toContain('cannot run one in "shop"');
-  });
+  // A catalog session was a legacy provider's declaration, which PostgreSQL's provider made; PostgreSQL moved into
+  // its provider package (#3177), and the host now opens a package's catalog sessions itself, so the case of a health
+  // read in a catalog's session is tests/api/db/objects/server-level-catalogs.test.ts's, over a planted package.
 });

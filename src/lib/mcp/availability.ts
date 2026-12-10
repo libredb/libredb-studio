@@ -2,7 +2,6 @@ import { editorExecutionContext } from "@/lib/api/execution-context";
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import { servedEngineRecord, servedEngineRefusal } from "@/lib/db/server-catalog";
 import type { ManagedConnection } from "@/lib/seed";
-import type { DatabaseType } from "@/lib/types";
 import type { McpCaller } from "./context";
 
 /**
@@ -17,8 +16,8 @@ import type { McpCaller } from "./context";
  * A connection whose type the server's engine catalog serves no record of has no grant to read: it answers the
  * catalog's refusal (`servedEngineRefusal` in src/lib/db/server-catalog.ts) before any grant or posture is read, the
  * type id refusal's own sentence for a type that names no provider this Studio has (FND-1), and the sentence naming the
- * refusal codes for an engine only refused provider packages name (C-107). A served record, legacy or package alike, is
- * read by its grants, never by a type-id branch:
+ * refusal codes for an engine only refused provider packages name. A served record is read by its grants,
+ * never by a type-id branch:
  * - its `exposable` grant first: an engine no MCP client is offered answers `MCP_ENGINE_NOT_OFFERED_TEXT`, the open's
  *   twin of the seed loader's refusal of `mcp: true` on such an engine (`refuseMcpWhereNotOffered` in
  *   src/lib/seed/types.ts), so a provider package's engine that no register row offers to MCP is refused before any
@@ -45,7 +44,7 @@ export const MCP_ENGINE_NOT_OFFERED_TEXT =
 export function mcpConnectionUnavailable(
   caller: McpCaller,
   connection: ManagedConnection,
-  grantsOf: (type: DatabaseType) => Pick<EngineGrants, "exposable" | "deniedFileAccessRefusal"> = (type) =>
+  grantsOf: (type: string) => Pick<EngineGrants, "exposable" | "deniedFileAccessRefusal"> = (type) =>
     servedEngineRecord(type).grants,
 ): string | null {
   const refusal = servedEngineRefusal(connection.type);

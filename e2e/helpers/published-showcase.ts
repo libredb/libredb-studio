@@ -1,17 +1,14 @@
 /**
  * The engines a served Studio's login showcase lists: every id distribution/showcase-order.json states, in its order,
- * each with its display name and whether it is embedded, a bundled engine's from `DB_UI_CONFIG` and its location, a
- * bundled provider package's from its manifest's engine declaration.
+ * each with its display name and whether it is embedded, read from its bundled provider package's manifest.
  *
- * The same rule as `loginShowcaseOf` in src/lib/catalog/login-showcase.ts over a server serving every bundled engine and
- * every package distribution/bundled-providers.json lists, read here from the files because Playwright loads a spec as
+ * The same rule as `loginShowcaseOf` in src/lib/catalog/login-showcase.ts over a server serving every package
+ * distribution/bundled-providers.json lists, read here from the files because Playwright loads a spec as
  * CommonJS and the published catalog helper under tests/ reads `import.meta`. Paths are read from the working
  * directory, the repository root Playwright runs from, as the other e2e helpers do.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { DB_UI_CONFIG } from "../../src/lib/db-ui-config";
-import { isExternalDatabaseType } from "../../src/lib/db/compatibility";
 
 /** One engine the showcase lists: its display name and whether it is embedded. */
 export interface PublishedShowcaseEntry {
@@ -29,7 +26,7 @@ function readJson(relative: string): unknown {
  * The showcase's engines in the distribution's order.
  *
  * @throws {Error} Naming the file, for a list with no packages array, or naming the id, for an engine the order lists
- *   that no bundled engine or bundled package serves.
+ *   that no bundled package serves.
  */
 export function publishedShowcase(): readonly PublishedShowcaseEntry[] {
   const list = readJson("distribution/bundled-providers.json") as { packages?: unknown };
@@ -45,13 +42,9 @@ export function publishedShowcase(): readonly PublishedShowcaseEntry[] {
   }
   const order = (readJson("distribution/showcase-order.json") as { engines: string[] }).engines;
   return order.map((id) => {
-    if (Object.hasOwn(DB_UI_CONFIG, id)) {
-      const bundled = id as keyof typeof DB_UI_CONFIG;
-      return { id, label: DB_UI_CONFIG[bundled].label, embedded: !isExternalDatabaseType(bundled) };
-    }
     const entry = packaged.get(id);
     if (entry === undefined)
-      throw new Error(`distribution/showcase-order.json lists ${id}, which nothing bundled serves`);
+      throw new Error(`distribution/showcase-order.json lists ${id}, which no bundled package serves`);
     return entry;
   });
 }

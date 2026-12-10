@@ -1,12 +1,9 @@
 /**
- * Probe vectors (vector-family spec 3.3): every expected field of both engines' fixtures gets a probe its own
- * check accepts, or null where its dimension is unknown.
+ * Probe vectors (vector-family spec 3.3): crafted fields of every kind and element type get a probe of the field's
+ * own shape, or null where its dimension is unknown. Each engine's captured fields are held by its own unit tests.
  */
 import { describe, expect, test } from "bun:test";
-import { checkDenseElements, checkMultiVector } from "@/lib/db/vector/dense";
-import { probeVector } from "@/lib/db/vector/probe";
-import { checkSparse } from "@/lib/db/vector/sparse";
-import { allFields, ENGINES, MULTIVECTOR_ELEMENTS, SPARSE_INDEX_BOUND } from "../../../helpers/vector-fixtures";
+import { probeVector } from "@libredb/provider-sdk/vector";
 
 describe("probeVector", () => {
   test("a float probe is a unit vector of float32 elements", () => {
@@ -56,23 +53,3 @@ describe("probeVector", () => {
     }
   });
 });
-
-for (const engine of ENGINES) {
-  describe(`a probe for every field of ${engine}'s fixture`, () => {
-    test("passes that field's own check", () => {
-      for (const { collection, field } of allFields(engine)) {
-        const probe = probeVector(field);
-        const where = `${collection}.${field.name}`;
-        if (probe === null) {
-          expect(field.dimension, where).toBeNull();
-        } else if (probe.kind === "sparse") {
-          expect(checkSparse(field, probe.vector, SPARSE_INDEX_BOUND[engine]), where).toBeNull();
-        } else if (probe.kind === "multi") {
-          expect(checkMultiVector(field, probe.rows, MULTIVECTOR_ELEMENTS[engine]), where).toBeNull();
-        } else {
-          expect(checkDenseElements(field, probe.values), where).toBeNull();
-        }
-      }
-    });
-  });
-}

@@ -6,11 +6,17 @@ import React from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, within, fireEvent, act, waitFor } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
-import { DataImportModal, IMPORT_NO_TARGET } from "@/components/DataImportModal";
+import {
+  DataImportModal,
+  generateImportSQL,
+  IMPORT_NO_SQL_WRITING,
+  IMPORT_NO_TARGET,
+  offersNewTableImport,
+} from "@/components/DataImportModal";
+import { withWritingForms } from "../helpers/package-catalog";
+import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import { pathKey } from "@/lib/db/object-path";
-import { INFLUXQL_OBJECT_KINDS } from "@/lib/db/providers/timeseries/influxdb/influxql-objects";
-import { INFLUXDB3_OBJECT_KINDS } from "@/lib/db/providers/timeseries/influxdb/sql-objects";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { TEST_CREATE_TABLE_SPEC } from "../helpers/mock-provider";
 
@@ -237,6 +243,62 @@ describe("DataImportModal", () => {
         fireEvent.click(body.getByText("Execute Import"));
       });
       expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("a package SQL engine's import", () => {
+    test("a package SQL engine's import writes its cells as the engine's declared literals", () => {
+      const { engine, catalog } = plantedSqlEngine({ edit: withPlantedSqlWriting });
+      const onImport = mock((_sql: string) => {});
+      const { baseElement } = render(
+        <DataImportModal isOpen onClose={noop} onImport={onImport} tables={[]} databaseType={engine.id} />,
+        { catalog },
+      );
+      act(() => simulateFileUpload(baseElement, "id,name\n1,it's", "data.csv"));
+      const body = within(baseElement);
+      fireEvent.click(body.getByText("Configure Import"));
+      fireEvent.click(body.getByText("New Table"));
+      fireEvent.click(body.getByText("Review SQL"));
+      fireEvent.click(body.getByText("Execute Import"));
+      expect(onImport.mock.calls[0]?.[0]).toContain("(1, N'it''s')");
+    });
+
+    test("a package engine that declares a Create Table form is offered an import into a new table", () => {
+      expect(offersNewTableImport(plantedSqlEngine({ edit: withWritingForms() }).capabilities)).toBe(true);
+      // One that states no forms, or forms that leave the Create Table form out, writes only into a table it has.
+      expect(offersNewTableImport(plantedSqlEngine().capabilities)).toBe(false);
+      const formless = withWritingForms({ inlineRowEdit: "offered", testData: "offered" });
+      expect(offersNewTableImport(plantedSqlEngine({ edit: formless }).capabilities)).toBe(false);
+    });
+
+    test("an engine whose entry states no SQL writing is refused the import by name, before any statement is written", () => {
+      const { engine, catalog } = plantedSqlEngine({
+        edit: (declared) => {
+          delete (declared as Record<string, unknown>).sqlWriting;
+          delete (declared as Record<string, unknown>).migrationDdl;
+        },
+      });
+      expect(engine.client.sqlWriting).toBeNull();
+      const onImport = mock((_sql: string) => {});
+      const { baseElement } = render(
+        <DataImportModal isOpen onClose={noop} onImport={onImport} tables={[]} databaseType={engine.id} />,
+        { catalog },
+      );
+      const body = within(baseElement);
+      expect(body.getByTestId("import-refused").textContent).toBe(IMPORT_NO_SQL_WRITING);
+      expect(IMPORT_NO_SQL_WRITING).toBe(
+        "Studio writes no import statement for this engine: its provider states no SQL writing.",
+      );
+      expect(() =>
+        generateImportSQL(
+          { headers: ["id"], rows: [["1"]], totalRows: 1 },
+          { kind: "new", name: "t" },
+          {},
+          engine,
+          undefined,
+        ),
+      ).toThrow(IMPORT_NO_SQL_WRITING);
+      expect(onImport).not.toHaveBeenCalled();
     });
   });
 
@@ -1191,16 +1253,15 @@ describe("DataImportModal target filtering", () => {
 
 /**
  * The import dialog quotes an EXISTING target's path through `quoteObjectPath`, and its targets are
- * `rowWritableObjects`: the objects whose kind declares row writes. No Prometheus kind declares
+ * `rowWritableObjects`: the objects whose kind declares row writes. No metric kind declares
  * them (#1085, section 4.5), so a metric is never offered and the SQL quoting that function
  * writes is never asked of a PromQL path. A new-table import names its table by the typed name
  * and quotes nothing.
  *
  * This describe pins the dialog's half: an object whose kind declares no `acceptsRowWrites` is not
  * offered as an import target, beside the control where the same kind declares it. The kind below
- * is this file's own; that no REAL Prometheus kind declares row writes is pinned where the kinds
- * are declared, by "no kind accepts a row write or an edited definition" in
- * tests/unit/db/prometheus/objects.test.ts.
+ * is this file's own; that no real metrics engine's kind declares row writes is pinned in that
+ * engine's own tests.
  */
 describe("DataImportModal on a PromQL connection (#1085)", () => {
   afterEach(() => {
@@ -1209,7 +1270,7 @@ describe("DataImportModal on a PromQL connection (#1085)", () => {
 
   const metricKind = { id: "metric", role: "relation", label: "Metric", labelPlural: "Metrics", hasColumns: true };
   // A declared `createTable` keeps the dialog's target step reachable, so the filter is what is pinned;
-  // the real Prometheus declaration takes no import at all, pinned with the Db2 shape below.
+  // a real metrics engine's declaration takes no import at all, pinned with the Db2 shape below.
   const promqlCapabilities = {
     queryLanguage: "promql",
     createTable: TEST_CREATE_TABLE_SPEC,
@@ -1251,62 +1312,6 @@ describe("DataImportModal on a PromQL connection (#1085)", () => {
 });
 
 // =============================================================================
-// An InfluxDB measurement or table is never an import target (InfluxDB spec I1)
-// =============================================================================
-
-/**
- * Both InfluxDB types are read-only in v1: neither the `measurement` kind of `influxdb` nor the `table` kind of
- * `influxdb3` declares `acceptsRowWrites`, so the dialog offers no object of either as an import target, and the
- * InfluxQL quoting is never asked of an import. The kinds below are the providers' own declarations, so this pins
- * the real ones, beside the control where the same objects take row writes.
- */
-describe("DataImportModal on an InfluxDB connection (InfluxDB spec I1)", () => {
-  afterEach(() => {
-    cleanup();
-  });
-
-  const objects: DetailedObject[] = [
-    { name: "cpu", kind: "measurement", path: ["telegraf", "cpu"], columns: [], indexes: [] },
-    { name: "home", kind: "table", path: ["home"], columns: [], indexes: [] },
-  ];
-
-  function targetNamesOver(capabilities: ProviderCapabilities): string[] {
-    const { baseElement } = render(
-      <DataImportModal isOpen onClose={noop} onImport={noop} tables={objects} capabilities={capabilities} />,
-    );
-    act(() => {
-      simulateFileUpload(baseElement, "room,temp\nkitchen,21", "data.csv");
-    });
-    act(() => {
-      fireEvent.click(within(baseElement).getByText("Configure Import"));
-    });
-    const select = within(baseElement).getByLabelText("Select Table") as HTMLSelectElement;
-    return Array.from(select.options)
-      .map((option) => option.textContent ?? "")
-      .filter((text) => text !== "-- Select a table --");
-  }
-
-  test.each([
-    ["influxdb", "influxql", INFLUXQL_OBJECT_KINDS],
-    ["influxdb3", "sql", INFLUXDB3_OBJECT_KINDS],
-  ] as const)("no %s object is offered as an import target", (_type, queryLanguage, objectKinds) => {
-    const capabilities = {
-      queryLanguage,
-      createTable: TEST_CREATE_TABLE_SPEC,
-      objectKinds,
-    } as unknown as ProviderCapabilities;
-    expect(targetNamesOver(capabilities)).toEqual([]);
-    // The control: the same objects under kinds that take row writes are offered.
-    cleanup();
-    const writable = {
-      ...capabilities,
-      objectKinds: objectKinds.map((kind) => ({ ...kind, acceptsRowWrites: true })),
-    } as unknown as ProviderCapabilities;
-    expect(targetNamesOver(writable).length).toBeGreaterThan(0);
-  });
-});
-
-// =============================================================================
 // The target an import is pointed at is an ADDRESS (#789, Task 36)
 // =============================================================================
 
@@ -1315,16 +1320,17 @@ describe("DataImportModal target addressing", () => {
     cleanup();
   });
 
-  // The live SQL Server on 1433 holds both of these. Keyed on the label, the two options
+  // A live SQL Server held both of these, read here on PostgreSQL's record, since the option's address is Studio's
+  // own. Keyed on the label, the two options
   // carried one React key and one value, and the INSERT named a bare `customers` that the
   // session default container answers.
   const namesakes: DetailedObject[] = [
     { name: "customers", kind: "table", path: ["libredb_objects", "app", "customers"], columns: [], indexes: [] },
     { name: "customers", kind: "table", path: ["shop", "dbo", "customers"], columns: [], indexes: [] },
   ];
-  const mssqlCapabilities = {
+  const namesakeCapabilities = {
     queryLanguage: "sql",
-    defaultPort: 1433,
+    defaultPort: 5432,
     objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true }],
   } as unknown as ProviderCapabilities;
 
@@ -1336,8 +1342,8 @@ describe("DataImportModal target addressing", () => {
         onClose={noop}
         onImport={onImport}
         tables={namesakes}
-        databaseType="mssql"
-        capabilities={mssqlCapabilities}
+        databaseType="postgres"
+        capabilities={namesakeCapabilities}
       />,
     );
     act(() => simulateFileUpload(baseElement, "id,email\n1,a@example.com", "data.csv"));
@@ -1355,7 +1361,7 @@ describe("DataImportModal target addressing", () => {
       errors.push(args.map(String).join(" "));
     };
     const { baseElement } = render(
-      <DataImportModal isOpen onClose={noop} onImport={noop} tables={namesakes} capabilities={mssqlCapabilities} />,
+      <DataImportModal isOpen onClose={noop} onImport={noop} tables={namesakes} capabilities={namesakeCapabilities} />,
     );
     act(() => simulateFileUpload(baseElement, "id,email\n1,a@example.com", "data.csv"));
     act(() => fireEvent.click(within(baseElement).getByText("Configure Import")));
@@ -1390,8 +1396,8 @@ describe("DataImportModal target addressing", () => {
         onClose={noop}
         onImport={noop}
         tables={namesakes}
-        databaseType="mssql"
-        capabilities={mssqlCapabilities}
+        databaseType="postgres"
+        capabilities={namesakeCapabilities}
       />,
     );
     act(() => simulateFileUpload(baseElement, "id,email\n1,a@example.com", "data.csv"));

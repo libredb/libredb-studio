@@ -1,6 +1,6 @@
 /**
- * The refusals of a providers directory's lock and of a package's artifact (docs/providers/CONTRACT.md, clauses C-91 to
- * C-94): the rules of the lock as a whole and of its shape, and the sentences of the lock's rules and of the rules the
+ * The refusals of a providers directory's lock and of a package's artifact:
+ * the rules of the lock as a whole and of its shape, and the sentences of the lock's rules and of the rules the
  * artifact module (`./provider-artifact`) answers. The lock command (scripts/providers-lock.ts) prints these sentences
  * and ships to operators, so this module imports by value only `quoteOneLine`, which imports nothing: the lock command
  * reaches neither the SDK nor Studio's engine catalog through it. The other refusals of a package, and the types of
@@ -23,7 +23,7 @@ import type {
 } from "./provider-refusals";
 
 /**
- * The rules of the lock's shape, in the vocabulary of the SDK's manifest validator, and the two code rules of the grant
+ * The rules of the lock's shape, in the vocabulary of the SDK's manifest validator, and the code rule of the grant
  * register's reader a lock entry's grant can break (`./providers-lock-format`).
  */
 export const LOCK_SHAPE_RULES = [
@@ -36,7 +36,6 @@ export const LOCK_SHAPE_RULES = [
   "too-few",
   "too-many",
   "duplicate",
-  "package-command-redaction",
   "package-language-unreviewed",
 ] as const;
 
@@ -95,8 +94,6 @@ const LOCK_SENTENCES: Readonly<Record<LockRule, string>> = {
   "too-few": "the list has fewer items than its form allows",
   "too-many": "the list has more items than its form allows",
   duplicate: "the value appears twice",
-  "package-command-redaction":
-    "a grant grants no command redaction, since Studio binds a command reader only for an engine its legacy adapter serves",
   "package-language-unreviewed":
     "a grant grants a statement language other than SQL, readsSqlText false or decidesAlone true only with the digest of the statement language data it reviewed",
 };

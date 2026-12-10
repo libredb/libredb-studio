@@ -11,8 +11,8 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { parseAllDocuments } from "yaml";
-import { KUBERNETES_CONTRACT } from "@/lib/seed/kubernetes-discovery-contract";
 import { DEFAULTS } from "../../docker/discover-kubernetes.mjs";
+import { declaredResourceKinds } from "../helpers/kubernetes-discovery-fixture";
 import { howItFailed } from "../helpers/spawn-outcome";
 
 const CHART_DIR = join(import.meta.dir, "../../charts/libredb-studio");
@@ -351,12 +351,17 @@ describe("the exporter's RBAC", () => {
     { apiGroups: [""], resources: ["services"], verbs: ["get"] },
   ];
 
-  test("per-kind list rules equal the contract's group and plural, in contract order, whatever order kinds names", () => {
-    expect(teamARules("mongo,pgo,edbpg,cnpg")).toEqual([
-      ...KUBERNETES_CONTRACT.map((row) => ({ apiGroups: [row.group], resources: [row.plural], verbs: ["list"] })),
-      ...READS,
-    ]);
-    for (const row of KUBERNETES_CONTRACT) {
+  // The chart lists the kinds in its own order, the bundled packages in theirs, so the rules compare as sets.
+  test("per-kind list rules equal the declared kinds' group and plural, in the chart's order, whatever order kinds names", () => {
+    const kinds = declaredResourceKinds();
+    const slugs = kinds.map((row) => row.slug);
+    const rules = teamARules(slugs.join(","));
+    expect(teamARules([...slugs].reverse().join(","))).toEqual(rules);
+    expect(rules.slice(kinds.length)).toEqual(READS);
+    expect(new Set(rules.slice(0, kinds.length).map((rule) => JSON.stringify(rule)))).toEqual(
+      new Set(kinds.map((row) => JSON.stringify({ apiGroups: [row.group], resources: [row.plural], verbs: ["list"] }))),
+    );
+    for (const row of kinds) {
       expect(teamARules(row.slug)).toEqual([
         { apiGroups: [row.group], resources: [row.plural], verbs: ["list"] },
         ...READS,
@@ -367,19 +372,22 @@ describe("the exporter's RBAC", () => {
   test("the default rules are the exporter's default kinds", () => {
     expect(DEFAULTS.kinds).toEqual(["cnpg"]);
     expect(teamARules()).toEqual([
-      ...KUBERNETES_CONTRACT.filter((row) => DEFAULTS.kinds.includes(row.slug)).map((row) => ({
-        apiGroups: [row.group],
-        resources: [row.plural],
-        verbs: ["list"],
-      })),
+      ...declaredResourceKinds()
+        .filter((row) => DEFAULTS.kinds.includes(row.slug))
+        .map((row) => ({
+          apiGroups: [row.group],
+          resources: [row.plural],
+          verbs: ["list"],
+        })),
       ...READS,
     ]);
   });
 
-  test("the schema's kinds are the contract's slugs, each at most once", async () => {
+  test("the schema's kinds are the declared kinds' slugs, each at most once", async () => {
     const schema = await Bun.file(join(CHART_DIR, "values.schema.json")).json();
     const kinds = schema.properties.discovery.properties.kubernetes.properties.kinds;
-    expect(kinds.items.enum).toEqual(KUBERNETES_CONTRACT.map((row) => row.slug));
+    expect(new Set(kinds.items.enum)).toEqual(new Set(declaredResourceKinds().map((row) => row.slug)));
+    expect(kinds.items.enum).toHaveLength(declaredResourceKinds().length);
     expect(kinds.uniqueItems).toBe(true);
     refused([...ON, "--set", "discovery.kubernetes.kinds={pgo,pgo}"], "kinds");
   });

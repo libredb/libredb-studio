@@ -36,17 +36,12 @@ import {
   waitedSeconds,
   connectPhase,
   buildPhase,
-  checkoutPhase,
   ExecutionProfileError,
 } from "@/lib/db/errors";
 import * as errorsModule from "@/lib/db/errors";
 import { errorKind, errorOutcome } from "@/lib/db/error-record";
 import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { rowBudgetSentence } from "@/lib/db/read-only-budget";
-import {
-  describeOracleClientLoadFailure,
-  describeOracleThinModeRefusal,
-} from "@/lib/db/providers/sql/oracle-driver-errors";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 
 // ============================================================================
@@ -320,14 +315,14 @@ describe("OffsetUnsupportedError", () => {
 describe("StudioOffsetRefusal", () => {
   test("is an OffsetUnsupportedError only Studio raises, outcome not-sent", () => {
     const sentence = `refused ${crypto.randomUUID()}`;
-    const err = new StudioOffsetRefusal(sentence, "sqlite");
+    const err = new StudioOffsetRefusal(sentence, "postgres");
     expect(err).toBeInstanceOf(OffsetUnsupportedError);
     expect(err).toBeInstanceOf(QueryError);
     expect(err).not.toBeInstanceOf(RefusedBeforeSendError);
     expect(err.name).toBe("OffsetUnsupportedError");
     expect(err.message).toBe(sentence);
     expect(err.code).toBe("QUERY_ERROR");
-    expect(err.provider).toBe("sqlite");
+    expect(err.provider).toBe("postgres");
     expect(err.query).toBeUndefined();
     expect(err.outcome).toBe("not-sent");
     expect(errorOutcome(err)).toBe("not-sent");
@@ -591,114 +586,6 @@ describe("mapDatabaseError", () => {
     expect(result2.query).toBe("SELECT SLEEP(100)");
   });
 
-  test("Oracle ORA-01017 maps to AuthenticationError", () => {
-    const err = new Error("ORA-01017: invalid username/password; logon denied");
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(AuthenticationError);
-  });
-
-  test("Oracle ORA-12541 maps to ConnectionError", () => {
-    const err = new Error("ORA-12541: TNS:no listener");
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(ConnectionError);
-  });
-
-  test("Oracle ORA-12154 maps to ConnectionError", () => {
-    const err = new Error("ORA-12154: TNS:could not resolve the connect identifier");
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(ConnectionError);
-  });
-
-  test("Oracle ORA-00942 maps to QueryError", () => {
-    const err = new Error("ORA-00942: table or view does not exist");
-    const query = "SELECT * FROM nonexistent";
-    const result = mapDatabaseError(err, "oracle", query);
-    expect(result).toBeInstanceOf(QueryError);
-  });
-
-  test("Oracle NJS-138 (pre-12.1 server, Thin mode incompatible) maps to non-retryable DatabaseConfigError", () => {
-    const err = new Error(
-      "NJS-138: connections to this database server version are not supported by node-oracledb in Thin mode",
-    );
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(DatabaseConfigError);
-    expect(result.message).toContain("ORACLE_CLIENT_LIB_DIR");
-  });
-
-  // NJS-138 was the first Thin-mode refusal to get this treatment (#228). The
-  // rest fell through to the generic retryable ConnectionError until #538,
-  // which is the same defect class: a DBA-visible "you must use Thick mode"
-  // arriving as "try again later".
-  test("Oracle NJS-116 (10G-only password verifier) maps to non-retryable DatabaseConfigError", () => {
-    const err = new Error("NJS-116: password verifier type 0x939 is not supported by node-oracledb in Thin mode");
-    const result = mapDatabaseError(err, "oracle");
-    // The driver's own text contains "password", so the generic authentication
-    // branch would swallow this one if the Oracle check did not run first.
-    expect(result).toBeInstanceOf(DatabaseConfigError);
-    expect(result.message).toContain("ORACLE_CLIENT_LIB_DIR");
-    // The DBA-side way out, which needs no Instant Client at all.
-    expect(result.message).toContain("12C");
-  });
-
-  test("Oracle NJS-533 (native network encryption) maps to non-retryable DatabaseConfigError", () => {
-    const err = new Error(
-      "NJS-533: Advanced Networking Option service negotiation failed. Native Network Encryption " +
-        "and DataIntegrity are only supported in node-oracledb thick mode",
-    );
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(DatabaseConfigError);
-    expect(result.message).toContain("ORACLE_CLIENT_LIB_DIR");
-  });
-
-  test("Oracle NJS-089 (unimplemented Thin-mode feature) maps to non-retryable DatabaseConfigError", () => {
-    const err = new Error("NJS-089: Kerberos authentication is not supported by node-oracledb in Thin mode");
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(DatabaseConfigError);
-    expect(result.message).toContain("ORACLE_CLIENT_LIB_DIR");
-  });
-
-  test("Oracle NJS-529 (sso-only wallet) maps to non-retryable DatabaseConfigError", () => {
-    // The driver's own text (ERR_WALLET_TYPE_NOT_SUPPORTED) says nothing about
-    // Thin mode, so the generic substring branch never sees it.
-    const err = new Error("NJS-529: Invalid wallet content format. Supported format is PEM");
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(DatabaseConfigError);
-    expect(result.message).toContain("PEM");
-    expect(result.message).toContain("ORACLE_CLIENT_LIB_DIR");
-  });
-
-  test('a bare "not supported by node-oracledb in Thin mode" with no NJS code still maps to DatabaseConfigError', () => {
-    const err = new Error("LDAP naming is not supported by node-oracledb in Thin mode");
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(DatabaseConfigError);
-  });
-
-  test('MSSQL "login failed" maps to AuthenticationError', () => {
-    const err = new Error('Login failed for user "sa"');
-    const result = mapDatabaseError(err, "mssql");
-    expect(result).toBeInstanceOf(AuthenticationError);
-  });
-
-  test('MSSQL "cannot open database" maps to ConnectionError', () => {
-    const err = new Error('Cannot open database "testdb" requested by the login');
-    const result = mapDatabaseError(err, "mssql");
-    expect(result).toBeInstanceOf(ConnectionError);
-  });
-
-  // The server's real 4060 sentence ENDS in "The login failed.", so it satisfies the
-  // "login failed" substring too - the more specific branch has to be read first (#1451).
-  test('the full 4060 sentence maps to ConnectionError, not the "login failed" it ends with', () => {
-    const err = new Error('Cannot open database "nope_db" requested by the login. The login failed.');
-    const result = mapDatabaseError(err, "mssql");
-    expect(result).toBeInstanceOf(ConnectionError);
-  });
-
-  test('"syntax error" maps to QueryError', () => {
-    const err = new Error('syntax error at or near "FORM"');
-    const result = mapDatabaseError(err, "postgres", "SELECT * FORM users");
-    expect(result).toBeInstanceOf(QueryError);
-  });
-
   test('"pool" in message maps to PoolExhaustedError', () => {
     const err = new Error("pool is full, cannot allocate connection");
     const result = mapDatabaseError(err, "postgres");
@@ -707,10 +594,10 @@ describe("mapDatabaseError", () => {
 
   test("generic error maps to base DatabaseError", () => {
     const err = new Error("something unexpected happened");
-    const result = mapDatabaseError(err, "sqlite", "SELECT 1");
+    const result = mapDatabaseError(err, "postgres", "SELECT 1");
     expect(result).toBeInstanceOf(DatabaseError);
     expect(result.message).toBe("something unexpected happened");
-    expect(result.provider).toBe("sqlite");
+    expect(result.provider).toBe("postgres");
     expect(result.query).toBe("SELECT 1");
   });
 
@@ -735,61 +622,41 @@ describe("mapDatabaseError", () => {
 });
 
 /**
- * `mssql` and `tedious` end a cancelled request with `RequestError('Canceled.', 'ECANCEL')`, a sentence that holds
- * none of the cancellation words, so the cancel is read from the driver's code. No other installed driver raises the
- * code `ECANCEL`; the POSIX `ECANCELED` is a different string and is not read as one.
+ * A cancel read from the driver: the cancellation words each installed driver's message carries, and a statement
+ * timeout's own code. SQL Server's cancel, read from its driver's `ECANCEL` code, and MySQL's `Query execution was
+ * interrupted` left with their rules into their provider packages, whose classification tests hold them.
  */
 describe("mapDatabaseError: a cancel read from the driver's code", () => {
   const shaped = (message: string, fields: Record<string, unknown>) => Object.assign(new Error(message), fields);
 
-  test("an ECANCEL error shaped like the mssql RequestError maps to QueryCancelledError", () => {
-    const error = Object.assign(shaped("Canceled.", { code: "ECANCEL" }), { name: "RequestError" });
-    const result = mapDatabaseError(error, "mssql", "WAITFOR DELAY '00:00:30'");
-    expect(result).toBeInstanceOf(QueryCancelledError);
-    expect(result.message).toBe("Query was cancelled");
-    expect(result.query).toBe("WAITFOR DELAY '00:00:30'");
-  });
-
-  test("the bare word Canceled. without the code stays a generic DatabaseError", () => {
-    const result = mapDatabaseError(new Error("Canceled."), "mssql");
-    expect(result).not.toBeInstanceOf(QueryCancelledError);
-    expect(result).toBeInstanceOf(DatabaseError);
-  });
-
-  test("the POSIX ECANCELED system code is not read as a query cancel", () => {
-    const result = mapDatabaseError(shaped("operation canceled", { code: "ECANCELED" }), "mssql");
-    expect(result).not.toBeInstanceOf(QueryCancelledError);
-  });
-
-  test.each([
-    ["canceling statement due to user request", "postgres"],
-    ["Query execution was interrupted", "mysql"],
-    ["query was cancelled by the operator", "clickhouse"],
-  ] as const)("the word-based cancel %p still maps to QueryCancelledError", (message, provider) => {
-    expect(mapDatabaseError(new Error(message), provider)).toBeInstanceOf(QueryCancelledError);
-  });
+  test.each([["query was cancelled by the operator", "clickhouse"]] as const)(
+    "the word-based cancel %p still maps to QueryCancelledError",
+    (message, provider) => {
+      expect(mapDatabaseError(new Error(message), provider)).toBeInstanceOf(QueryCancelledError);
+    },
+  );
 
   test("a PostgreSQL statement timeout keeps its TimeoutError", () => {
     const error = shaped("canceling statement due to statement timeout", { code: "57014" });
     expect(mapDatabaseError(error, "postgres")).toBeInstanceOf(TimeoutError);
   });
 
-  test("the SQL Server deadline's own budget QueryError passes through unchanged", () => {
+  test("a read-only deadline's own budget QueryError passes through unchanged", () => {
     const budget = new QueryError(
       "Read-only execution exceeded its time budget: the statement was cancelled after 500 ms",
-      "mssql",
+      "postgres",
       "SELECT 1",
     );
-    expect(mapDatabaseError(budget, "mssql")).toBe(budget);
+    expect(mapDatabaseError(budget, "postgres")).toBe(budget);
   });
 });
 
 /**
  * A statement's own fault is read from the driver's code fields, never its words (#1427). Each
  * shape below is the one the installed driver raises, measured on 2026-10-04: `pg` against
- * PostgreSQL 18.6 and CockroachDB v26.3.2, `mysql2` against MySQL 26.7.0 and TiDB v8.5.8,
- * `bun:sqlite` and `node:sqlite` in process. The messages hold none of the words the substring
- * branches match, which is exactly the population that used to reach the generic 500.
+ * PostgreSQL 18.6 and CockroachDB v26.3.2, and `mysql2` against MySQL 26.7.0 and TiDB v8.5.8. The
+ * messages hold none of the words the substring branches match, which is exactly the population that
+ * used to reach the generic 500.
  */
 describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", () => {
   const shaped = (message: string, fields: Record<string, unknown>) => Object.assign(new Error(message), fields);
@@ -821,29 +688,6 @@ describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", ()
       "Db2 syntax error (SQLSTATE 42601)",
       shaped('An unexpected token "SELEC" was found. SQLSTATE=42601', { sqlstate: "42601", sqlcode: -104 }),
     ],
-    [
-      "SQL Server unknown procedure (2812)",
-      shaped("Could not find stored procedure 'SELEC'.", { code: "EREQUEST", number: 2812, class: 16 }),
-    ],
-    [
-      "SQL Server unique key (2627)",
-      shaped("Violation of PRIMARY KEY constraint 'PK_t'.", { code: "EREQUEST", number: 2627, class: 14 }),
-    ],
-    ["Oracle invalid SQL statement (ORA-00900)", shaped("ORA-00900: invalid SQL statement", { errorNum: 900 })],
-    ["Oracle unique constraint (ORA-00001)", shaped("ORA-00001: unique constraint violated", { errorNum: 1 })],
-    [
-      "Oracle check constraint (ORA-02290)",
-      shaped("ORA-02290: check constraint violated", { errorNum: 2290, code: "ORA-02290" }),
-    ],
-    [
-      "bun:sqlite unique constraint",
-      shaped("UNIQUE constraint failed: t.a", { code: "SQLITE_CONSTRAINT_PRIMARYKEY", errno: 1555 }),
-    ],
-    ["bun:sqlite syntax error", shaped('near "SELEC": syntax-like refusal', { code: "SQLITE_ERROR", errno: 1 })],
-    [
-      "node:sqlite unique constraint (extended 1555)",
-      shaped("UNIQUE constraint failed: t.a", { code: "ERR_SQLITE_ERROR", errcode: 1555, errstr: "constraint failed" }),
-    ],
   ];
 
   for (const [name, error] of statementFaults) {
@@ -856,8 +700,8 @@ describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", ()
   }
 
   test("a statement error naming a table called pool_items is not a pool failure (B4)", () => {
-    const error = shaped("no such table: pool_items", { code: "SQLITE_ERROR", errno: 1 });
-    expect(mapDatabaseError(error, "sqlite")).toBeInstanceOf(QueryError);
+    const error = shaped("Table 'app.pool_items' doesn't exist", { errno: 1146, sqlState: "42S02" });
+    expect(mapDatabaseError(error, "mysql")).toBeInstanceOf(QueryError);
   });
 
   test("a statement error naming a table called timeouts is not a timeout", () => {
@@ -879,39 +723,7 @@ describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", ()
       shaped("OPTIMIZE TABLE is not supported", { errno: 8200, sqlState: "HY000" }),
       DatabaseError,
     ],
-    [
-      "SQL Server deadlock victim (1205)",
-      shaped("Transaction was deadlocked", { number: 1205, class: 13 }),
-      DatabaseError,
-    ],
-    [
-      "Oracle user cancel (ORA-01013)",
-      shaped("ORA-01013: user requested cancel of current operation", { errorNum: 1013 }),
-      DatabaseError,
-    ],
-    ["SQLite busy (SQLITE_BUSY)", shaped("database is locked", { code: "SQLITE_BUSY", errno: 5 }), DatabaseError],
-    [
-      "node:sqlite busy (errcode 5)",
-      shaped("database is locked", { code: "ERR_SQLITE_ERROR", errcode: 5 }),
-      DatabaseError,
-    ],
     ["a system error code", shaped("write EPIPE", { code: "EPIPE" }), DatabaseError],
-    [
-      "MySQL max_user_connections (1203, 42000)",
-      shaped("User u already has more than 'max_user_connections' active connections", {
-        errno: 1203,
-        sqlState: "42000",
-      }),
-      DatabaseError,
-    ],
-    [
-      "MySQL account resource limit (1226, 42000)",
-      shaped("User 'u' has exceeded the 'max_questions' resource (current value: 10)", {
-        errno: 1226,
-        sqlState: "42000",
-      }),
-      DatabaseError,
-    ],
   ];
 
   for (const [name, error, expected] of notStatementFaults) {
@@ -927,104 +739,18 @@ describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", ()
  * A refused privilege is not a refused credential, and the driver's code tells them apart wherever the driver gives
  * one. Answering a missing grant as an authentication failure sent a user whose password is right to re-enter it:
  * PostgreSQL's 42501 came back as HTTP 401 "Authentication failed: permission denied for table orders". Each shape is
- * the one the installed driver raises: `pg` puts the SQLSTATE in `code`, `mysql2` the error number in `errno` beside
- * `sqlState`, `mssql` the server's number in `number`, `oracledb` in `errorNum`, `db2-node` the SQLSTATE and SQLCODE
- * in `sqlstate` and `sqlcode`, and the MongoDB driver its code and name in `code` and `codeName`. The codes and
- * texts are each engine's reference: PostgreSQL's Appendix A, the MySQL 8.4 and MariaDB error references, SQL
- * Server's Database Engine errors, Oracle's error help, Db2's SQLSTATE and SQLCODE messages and MongoDB's error codes.
+ * the one the installed driver raises: `pg` puts the SQLSTATE in `code`, `db2-node` the SQLSTATE and SQLCODE in
+ * `sqlstate` and `sqlcode`. The codes and texts are each engine's reference: PostgreSQL's Appendix A and Db2's
+ * SQLSTATE and SQLCODE messages. SQL Server's, MongoDB's, MySQL's and Oracle's left with their rules into their
+ * provider packages, whose classification tests hold them, and so did Db2's two refusals read from its SQLCODE alone
+ * (SQL1060N and SQL30082N); its SQLSTATE refusals stay, the shared mapping's.
  */
 describe("mapDatabaseError: a refused privilege is not a refused credential", () => {
   const shaped = (message: string, fields: Record<string, unknown>) => Object.assign(new Error(message), fields);
-  const mysql = (message: string, errno: number, code: string, sqlState: string) =>
-    shaped(message, { code, errno, sqlState, sqlMessage: message });
-  const mssql = (message: string, number: number, severity: number) =>
-    shaped(message, { code: "EREQUEST", number, class: severity });
-  const oracle = (message: string, errorNum: number) =>
-    shaped(message, { errorNum, code: `ORA-${String(errorNum).padStart(5, "0")}` });
 
   const privilegeRefusals: [string, Error][] = [
     ["PostgreSQL insufficient_privilege (42501)", shaped("permission denied for table orders", { code: "42501" })],
     ["PostgreSQL ownership refusal (42501)", shaped("must be owner of table orders", { code: "42501" })],
-    [
-      "MySQL database access (1044)",
-      mysql("Access denied for user 'reader'@'%' to database 'shop'", 1044, "ER_DBACCESS_DENIED_ERROR", "42000"),
-    ],
-    [
-      "MySQL table privilege (1142)",
-      mysql(
-        "INSERT command denied to user 'reader'@'%' for table 'orders'",
-        1142,
-        "ER_TABLEACCESS_DENIED_ERROR",
-        "42000",
-      ),
-    ],
-    [
-      "MariaDB table privilege (1142), which qualifies the table",
-      mysql(
-        "INSERT command denied to user 'reader'@'%' for table `shop`.`orders`",
-        1142,
-        "ER_TABLEACCESS_DENIED_ERROR",
-        "42000",
-      ),
-    ],
-    [
-      "MySQL column privilege (1143)",
-      mysql(
-        "SELECT command denied to user 'reader'@'%' for column 'secret' in table 'orders'",
-        1143,
-        "ER_COLUMNACCESS_DENIED_ERROR",
-        "42000",
-      ),
-    ],
-    [
-      "MySQL global privilege (1227)",
-      mysql(
-        "Access denied; you need (at least one of) the SUPER privilege(s) for this operation",
-        1227,
-        "ER_SPECIFIC_ACCESS_DENIED_ERROR",
-        "42000",
-      ),
-    ],
-    [
-      "MySQL routine privilege (1370)",
-      mysql(
-        "EXECUTE command denied to user 'reader'@'%' for routine 'shop.refund'",
-        1370,
-        "ER_PROCACCESS_DENIED_ERROR",
-        "42000",
-      ),
-    ],
-    [
-      "SQL Server object permission (229)",
-      mssql("The INSERT permission was denied on the object 'orders', database 'shop', schema 'dbo'.", 229, 14),
-    ],
-    [
-      "SQL Server column permission (230)",
-      mssql(
-        "The SELECT permission was denied on the column 'secret' of the object 'orders', database 'shop', schema 'dbo'.",
-        230,
-        14,
-      ),
-    ],
-    ["SQL Server database permission (262)", mssql("CREATE TABLE permission denied in database 'shop'.", 262, 16)],
-    ["SQL Server action permission (297)", mssql("The user does not have permission to perform this action.", 297, 16)],
-    [
-      "SQL Server server permission (300)",
-      mssql("VIEW SERVER PERFORMANCE STATE permission was denied on object 'server', database 'master'.", 300, 14),
-    ],
-    [
-      "SQL Server database access (916)",
-      mssql(
-        'The server principal "reader" is not able to access the database "hr" under the current security context.',
-        916,
-        14,
-      ),
-    ],
-    ["Oracle insufficient privileges (ORA-01031)", oracle("ORA-01031: insufficient privileges", 1031)],
-    [
-      "Oracle CREATE SESSION missing (ORA-01045)",
-      oracle("ORA-01045: Login denied. User READER does not have CREATE SESSION privilege.", 1045),
-    ],
     [
       "Db2 SQL0551N (42501)",
       shaped(
@@ -1038,20 +764,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
         'SQL Error [SQLSTATE=42502, SQLCODE=-552]: "READER" does not have the privilege to perform operation "CREATE TABLE".',
         { sqlstate: "42502", sqlcode: -552 },
       ),
-    ],
-    [
-      "Db2 SQL1060N (no CONNECT privilege)",
-      shaped('SQL Error [SQLSTATE=08004, SQLCODE=-1060]: User "READER" does not have the CONNECT privilege.', {
-        sqlstate: "08004",
-        sqlcode: -1060,
-      }),
-    ],
-    [
-      "MongoDB Unauthorized (13)",
-      shaped('not authorized on shop to execute command { insert: "items", ordered: true }', {
-        code: 13,
-        codeName: "Unauthorized",
-      }),
     ],
   ];
 
@@ -1077,63 +789,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
       shaped('no pg_hba.conf entry for host "10.0.0.7", user "app", database "shop", no encryption', { code: "28000" }),
     ],
     ["PostgreSQL unknown role (28000)", shaped('role "ghost" does not exist', { code: "28000" })],
-    [
-      "MySQL wrong password (1045)",
-      mysql("Access denied for user 'app'@'10.0.0.7' (using password: YES)", 1045, "ER_ACCESS_DENIED_ERROR", "28000"),
-    ],
-    [
-      "MySQL no password given (1698)",
-      mysql("Access denied for user 'app'@'localhost'", 1698, "ER_ACCESS_DENIED_NO_PASSWORD_ERROR", "28000"),
-    ],
-    [
-      "MySQL expired password (1820)",
-      mysql("You must reset your password using ALTER USER statement", 1820, "ER_MUST_CHANGE_PASSWORD", "HY000"),
-    ],
-    [
-      "MySQL expired password at login (1862)",
-      mysql(
-        "Your password has expired. To log in you must change it using a client that supports expired passwords.",
-        1862,
-        "ER_MUST_CHANGE_PASSWORD_LOGIN",
-        "HY000",
-      ),
-    ],
-    [
-      "MySQL locked account (3118)",
-      mysql("Access denied for user 'app'@'%'. Account is locked.", 3118, "ER_ACCOUNT_HAS_BEEN_LOCKED", "HY000"),
-    ],
-    [
-      "MySQL account blocked after failed logins (3955)",
-      mysql(
-        "Access denied for user 'app'@'%'. Account is blocked for 1 day(s) (1 day(s) remaining) due to 3 consecutive failed logins.",
-        3955,
-        "ER_USER_ACCESS_DENIED_FOR_USER_ACCOUNT_BLOCKED_BY_PASSWORD_LOCK",
-        "HY000",
-      ),
-    ],
-    // tedious raises a refused login as ELOGIN without the server's error number (18456), so its words decide.
-    ["SQL Server refused login (ELOGIN)", shaped("Login failed for user 'app'.", { code: "ELOGIN" })],
-    [
-      "Oracle invalid credential (ORA-01017)",
-      oracle("ORA-01017: invalid credential or not authorized; logon denied", 1017),
-    ],
-    ["Oracle null password (ORA-01005)", oracle("ORA-01005: Login denied due to invalid password.", 1005)],
-    ["Oracle locked account (ORA-28000)", oracle("ORA-28000: The account is locked; login denied.", 28000)],
-    [
-      "Oracle expired account (ORA-28001)",
-      oracle("ORA-28001: The account has expired. The password must be changed.", 28001),
-    ],
-    [
-      "Db2 SQL30082N (security processing failed)",
-      shaped(
-        'SQL Error [SQLSTATE=08001, SQLCODE=-30082]: Security processing failed with reason "24" ("USERNAME AND/OR PASSWORD INVALID").',
-        { sqlstate: "08001", sqlcode: -30082 },
-      ),
-    ],
-    [
-      "MongoDB AuthenticationFailed (18)",
-      shaped("Authentication failed.", { code: 18, codeName: "AuthenticationFailed" }),
-    ],
   ];
 
   for (const [name, error] of credentialRefusals) {
@@ -1153,24 +808,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
       "PostgreSQL unknown relation (42P01)",
       shaped('relation "user_passwords" does not exist', { code: "42P01" }),
       QueryError,
-    ],
-    [
-      "MySQL unknown column (1054)",
-      mysql("Unknown column 'password' in 'field list'", 1054, "ER_BAD_FIELD_ERROR", "42S22"),
-      QueryError,
-    ],
-    ["SQL Server unknown column (207)", mssql("Invalid column name 'password'.", 207, 16), QueryError],
-    ["Oracle invalid identifier (ORA-00904)", oracle('ORA-00904: "PASSWORD": invalid identifier', 904), QueryError],
-    ["bun:sqlite unknown column", shaped("no such column: password", { code: "SQLITE_ERROR", errno: 1 }), QueryError],
-    [
-      "node:sqlite unknown column",
-      shaped("no such column: password", { code: "ERR_SQLITE_ERROR", errcode: 1, errstr: "SQL logic error" }),
-      QueryError,
-    ],
-    [
-      "a MongoDB server error whose code is neither (2, BadValue)",
-      shaped("the password field must be a string", { code: 2, codeName: "BadValue" }),
-      DatabaseError,
     ],
   ];
 
@@ -1194,72 +831,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
     // `pg` raises this one itself, before the server says anything, so it carries no SQLSTATE.
     const error = new Error("SASL: SCRAM-SERVER-FIRST-MESSAGE: client password must be a string");
     expect(mapDatabaseError(error, "postgres")).toBeInstanceOf(AuthenticationError);
-  });
-});
-
-// ============================================================================
-// Oracle Thick-mode diagnostics (#538)
-// ============================================================================
-
-describe("describeOracleThinModeRefusal", () => {
-  test("returns null for an error that has nothing to do with Thin mode", () => {
-    expect(describeOracleThinModeRefusal("ora-00942: table or view does not exist")).toBeNull();
-  });
-
-  test("names the pre-12.1 server for NJS-138", () => {
-    expect(describeOracleThinModeRefusal("njs-138: ...")).toContain("12.1");
-  });
-
-  test("names the verifier for NJS-116", () => {
-    expect(describeOracleThinModeRefusal("njs-116: password verifier type 0x939")).toContain("verifier");
-  });
-
-  test("names native network encryption for NJS-533", () => {
-    expect(describeOracleThinModeRefusal("njs-533: ...")).toContain("Native Network Encryption");
-  });
-
-  test("names both ways out of an sso-only wallet for NJS-529", () => {
-    const reason = describeOracleThinModeRefusal("njs-529: invalid wallet content format");
-    // Thin mode reads PEM only, so converting the wallet is a real alternative
-    // to installing an Instant Client.
-    expect(reason).toContain("PEM");
-    expect(reason).toContain("ewallet.pem");
-  });
-});
-
-describe("describeOracleClientLoadFailure", () => {
-  test("NJS-045 is reported as a packaging defect of the build, naming platform and arch", () => {
-    const message = describeOracleClientLoadFailure(
-      "/opt/oracle/instantclient_19_28",
-      "Error: NJS-045: cannot load a node-oracledb Thick mode binary for Node.js",
-    );
-
-    expect(message).toContain("NJS-045");
-    expect(message).toContain(`${process.platform}-${process.arch}`);
-    // The operator must not go hunting for a path problem that is not one.
-    expect(message).toContain("packaging");
-  });
-
-  test("DPI-1047 points at the loader path, libaio and the recipe", () => {
-    const message = describeOracleClientLoadFailure(
-      "/opt/oracle/instantclient_19_28",
-      'Error: DPI-1047: Cannot locate a 64-bit Oracle Client library: "libnnz19.so: cannot open shared object file"',
-    );
-
-    expect(message).toContain("/opt/oracle/instantclient_19_28");
-    expect(message).toContain("ldconfig");
-    expect(message).toContain("LD_LIBRARY_PATH");
-    expect(message).toContain("libaio.so.1");
-    expect(message).toContain("docs/providers/oracle.md");
-  });
-
-  test("any other failure keeps a generic message that still names the variable", () => {
-    const message = describeOracleClientLoadFailure("/tmp/ic", "Error: something else entirely");
-
-    expect(message).toContain("ORACLE_CLIENT_LIB_DIR");
-    expect(message).toContain("/tmp/ic");
-    expect(message).toContain("something else entirely");
-    expect(message).not.toContain("NJS-045");
   });
 });
 
@@ -1293,7 +864,7 @@ describe("connectPhase", () => {
   });
 
   test("a deadline in the connect is a ConnectionError naming the wait, with the provider and the cause, never a query", async () => {
-    const deadline = new TimeoutError("The API server did not answer the request within 10 s.", "kubernetes", 10000);
+    const deadline = new TimeoutError("The server did not answer the request within 10 s.", "postgres", 10000);
     const error = await connectPhase(async () => {
       await new Promise((resolve) => setTimeout(resolve, 250));
       throw deadline;
@@ -1305,14 +876,14 @@ describe("connectPhase", () => {
     expect(match).not.toBeNull();
     expect(Number(match?.[1])).toBeGreaterThanOrEqual(0.2);
     expect(Number(match?.[1])).toBeLessThan(2);
-    expect(failure.provider).toBe("kubernetes");
+    expect(failure.provider).toBe("postgres");
     expect(failure.cause).toBe(deadline);
     expect(failure.message.toLowerCase()).not.toContain("query");
   });
 
   test("every other failure passes through as it was raised", async () => {
-    const refused = new ConnectionError("No answer from db.test:6443 after 10 seconds: check the address.", "qdrant");
-    const denied = new AuthenticationError("bad token", "kubernetes");
+    const refused = new ConnectionError("No answer from db.test:6443 after 10 seconds: check the address.");
+    const denied = new AuthenticationError("bad token", "postgres");
     expect(await connectPhase(() => Promise.reject(refused)).catch((e: unknown) => e)).toBe(refused);
     expect(await connectPhase(() => Promise.reject(denied)).catch((e: unknown) => e)).toBe(denied);
   });
@@ -1320,7 +891,7 @@ describe("connectPhase", () => {
   test("a failure the connect raises keeps its identity and answers not-sent", async () => {
     const raised = [
       new ConnectionError("No answer from db.test:5432", "postgres"),
-      new AuthenticationError("bad token", "kubernetes"),
+      new AuthenticationError("bad token", "postgres"),
       new DatabaseConfigError("bad config", "postgres"),
       new StudioProfileRefusal("refused", "PROFILE_UNSUPPORTED_TARGET"),
     ];
@@ -1339,7 +910,7 @@ describe("connectPhase", () => {
   });
 
   test("a connect deadline becomes a ConnectionError that answers not-sent", async () => {
-    const deadline = new TimeoutError("The API server did not answer the request within 10 s.", "kubernetes", 10000);
+    const deadline = new TimeoutError("The server did not answer the request within 10 s.", "postgres", 10000);
     const error = await connectPhase(() => Promise.reject(deadline)).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ConnectionError);
     expect((error as ConnectionError).outcome).toBe("not-sent");
@@ -1373,94 +944,5 @@ describe("buildPhase", () => {
   test("resolves to what the build answers", async () => {
     const built = { built: true };
     expect(await buildPhase(async () => built)).toBe(built);
-  });
-});
-
-describe("checkoutPhase", () => {
-  const SENTENCE =
-    /^No connection of the pool came free or opened within (\d+(?:\.\d)?) seconds?, so the statement was not sent: every connection may be in use, or the server may not be answering\.$/;
-
-  test("a checkout that answers resolves to its value and maps nothing", async () => {
-    const connection = { taken: true };
-    let mapped = 0;
-    const answer = await checkoutPhase(
-      async () => connection,
-      (error) => {
-        mapped += 1;
-        return error;
-      },
-    );
-    expect(answer).toBe(connection);
-    expect(mapped).toBe(0);
-  });
-
-  test("a failure the checkout raises is thrown as its mapped class and answers not-sent", async () => {
-    const raw = new Error("connect ECONNREFUSED 127.0.0.1:5432");
-    const mapped = [
-      new ConnectionError("connect ECONNREFUSED 127.0.0.1:5432", "postgres"),
-      new AuthenticationError("password authentication failed", "postgres"),
-      new PoolExhaustedError("Pool is closed.", "mysql"),
-      new DatabaseConfigError("bad config", "oracle"),
-    ];
-    const seen: unknown[] = [];
-    const rejections = await Promise.all(
-      mapped.map((error) =>
-        checkoutPhase(
-          () => Promise.reject(raw),
-          (cause) => {
-            seen.push(cause);
-            return error;
-          },
-        ).catch((e: unknown) => e),
-      ),
-    );
-    rejections.forEach((rejection, index) => expect(rejection).toBe(mapped[index]));
-    for (const error of mapped) expect(error.outcome).toBe("not-sent");
-    for (const cause of seen) expect(cause).toBe(raw);
-    expect(Object.keys(raw)).toEqual([]);
-  });
-
-  test("a checkout deadline becomes a ConnectionError naming the wait that answers not-sent, the deadline kept as its cause", async () => {
-    const deadline = new TimeoutError("Query timeout: timeout exceeded when trying to connect", "postgres");
-    const error = await checkoutPhase(
-      async () => {
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        throw new Error("timeout exceeded when trying to connect");
-      },
-      () => deadline,
-    ).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ConnectionError);
-    expect(error).not.toBeInstanceOf(TimeoutError);
-    const failure = error as ConnectionError;
-    const match = SENTENCE.exec(failure.message);
-    expect(match).not.toBeNull();
-    expect(Number(match?.[1])).toBeGreaterThanOrEqual(0.2);
-    expect(Number(match?.[1])).toBeLessThan(2);
-    expect(failure.provider).toBe("postgres");
-    expect(failure.cause).toBe(deadline);
-    expect(failure.outcome).toBe("not-sent");
-    expect(deadline.outcome).toBeUndefined();
-    expect(Object.keys(deadline)).not.toContain("outcome");
-  });
-
-  test("a mapped value outside the database classes passes unmarked and answers unknown", async () => {
-    const raw = new Error("socket hang up");
-    expect(
-      await checkoutPhase(
-        () => Promise.reject(new Error("first")),
-        () => raw,
-      ).catch((e: unknown) => e),
-    ).toBe(raw);
-    expect(Object.keys(raw)).toEqual([]);
-    const broken = new Error("the map itself failed");
-    expect(
-      await checkoutPhase(
-        () => Promise.reject(new Error("first")),
-        () => {
-          throw broken;
-        },
-      ).catch((e: unknown) => e),
-    ).toBe(broken);
-    expect(Object.keys(broken)).toEqual([]);
   });
 });

@@ -38,7 +38,7 @@ import {
 } from "./use-connection-payload";
 
 /**
- * The connections of `list` whose type names an engine `catalog` serves, legacy or package alike (FND-1,
+ * The connections of `list` whose type names an engine `catalog` serves (FND-1,
  * `engineRefusal`). Every selection the hook makes by itself chooses among these: a stored connection whose type names
  * no served engine is listed, marked unavailable by each list, and never made active, so no per-engine table, editor or
  * agent surface is ever handed its type. Availability is derived here and never written into the record, so a later
@@ -91,8 +91,8 @@ function takeLinkedConnectionId(): string | null {
  * two-level engine so a multi-catalog cluster is not walked whole on every connect (#1402).
  *
  * Left unscoped (`undefined`), `/api/db/objects/inventory` enumerates every container itself: on a
- * depth-2 engine (catalog → schema) that is one `listContainers()` call per catalog, which on a
- * Trino cluster with Hive or Iceberg catalogs is a full metastore walk on every page load. The top
+ * depth-2 engine (catalog to schema) that is one `listContainers()` call per catalog, which on a
+ * federated cluster with metastore-backed catalogs is a full metastore walk on every page load. The top
  * level alone marks which catalog is the session default (every provider sets `isSessionDefault`
  * there, #789), so one cheap top-level listing decides whether a second, narrower listing is worth
  * making at all - the other catalogs are left for the tree to read lazily, same as it always has.
@@ -162,7 +162,7 @@ export function useConnectionManager(storageReady = false) {
    *
    * A connection the page made active by itself (the one open last time at sign-in or on a reload, a linked one, a
    * fallback) has not been used, and while it has not, a connection whose provider declares `resumesBilledCompute`
-   * reads nothing past its declaration (CL-CORE-2): measured on Databend Cloud, a sign-in with no click read the
+   * reads nothing past its declaration (CL-CORE-2): measured on one shipped cloud engine, a sign-in with no click read the
    * inventory twice, and each read resumes a suspended warehouse, which is billed while it runs. The ref is what a read
    * already in flight asks, so a pick made while it waits for the declaration is honoured by it.
    */
@@ -268,7 +268,7 @@ export function useConnectionManager(storageReady = false) {
     engine it composes them from its record, opening nothing. Its answer decides which kinds are
     asked for, and whether any is: an engine whose session offers no object tree is read nothing.
 
-    ONLY THE RELATION KINDS ARE ASKED FOR. Measured against dvdrental on PostgreSQL 18 while the
+    ONLY THE RELATION KINDS ARE ASKED FOR. Measured against the dvdrental sample on one shipped engine while the
     join still existed: 7 listings returning 59 objects for every kind against 3 listings
     returning 22 for the relation kinds, per container, on every connection select and every
     DDL-triggered refresh (`use-query-execution.ts`). The consumers of this list draw rows,
@@ -591,7 +591,7 @@ export function useConnectionManager(storageReady = false) {
    * The schema as the AI panels and the agent rail are handed it.
    *
    * MEASURED after the object surface was joined in, because the review asked what the two
-   * new fields cost the prompt (#789). Against the live PostgreSQL 18 `dvdrental` database,
+   * new fields cost the prompt (#789). Against a live `dvdrental` database on one shipped engine,
    * 15 objects with their columns, indexes and foreign keys: 13,179 bytes before, 13,825
    * after. That is 646 bytes, +4.9 percent, roughly 160 tokens, and it is a per-OBJECT
    * constant of about 43 bytes rather than anything that scales with columns, so a 500-object
@@ -603,7 +603,7 @@ export function useConnectionManager(storageReady = false) {
    * have to measure it again.
    *
    * `schemaContextOf` rather than a bare `JSON.stringify`, for the one field a prompt may not
-   * carry: a group's `readRanges`, which can name a key (etcd spec E13). Every other byte is
+   * carry: a group's `readRanges`, which can name a key (spec E13). Every other byte is
    * the same.
    */
   const schemaContext = useMemo(() => schemaContextOf(schema), [schema]);
@@ -736,7 +736,7 @@ export function useConnectionManager(storageReady = false) {
       };
     };
 
-    // A seed being created asynchronously on the server (e.g. the SQLite
+    // A seed being created asynchronously on the server (e.g. the embedded
     // sample file copy at boot) is advertised via pendingSeeds. Poll quietly
     // until it appears so the sample shows up without a page refresh; give up
     // after the attempt budget and never surface errors — the sample is a

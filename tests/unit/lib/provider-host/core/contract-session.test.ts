@@ -1,8 +1,8 @@
 /**
- * The open of a session on an admitted provider package (src/lib/provider-host/core/contract-session.ts;
- * docs/providers/CONTRACT.md, clauses C-109 and C-111): the answer becomes a session whose members are the calls it
- * offers, its refinement narrows it or is refused with the handle closed, an answer the host cannot read throws by
- * name, a late answer is closed and never admitted, and the host core's own calls run on the session unchanged.
+ * The open of a session on an admitted provider package (src/lib/provider-host/core/contract-session.ts):
+ * the answer becomes a session whose members are the calls it offers, its refinement narrows it or is refused with the
+ * handle closed, an answer the host cannot read throws by name, a late answer is closed and never admitted, and the
+ * host core's own calls run on the session unchanged.
  *
  * The implementation is written here by hand and records every call; no timer is awaited, and every wait settles on a
  * promise a case resolves itself.
@@ -10,10 +10,15 @@
 // oxlint-disable no-await-in-loop -- each open of a case runs after the one before, so its log reads one open.
 import { describe, expect, jest, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import {
+  type AgentReadingRequest,
   type CallContext,
+  CallRefusalError,
   CLEANUP_DEADLINE_MS,
   deadlineSignal,
+  defineProvider,
   type EngineMaintenance,
   envReader,
   type ExecuteRequest,
@@ -28,23 +33,33 @@ import {
   type SourceRequest,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, MonitoringPanels, ObjectModel } from "@libredb/provider-sdk/manifest";
+import {
+  type ComposedCalls,
+  type Caution,
+  type ComposedObjectModel,
+  composeCalls,
+  composeMaintenance,
+  composeObjectModel,
+  type MonitoringPanels,
+} from "@libredb/provider-sdk/manifest";
+import { serve } from "@libredb/provider-sdk/testing";
 import {
   type ContractSession,
   openContractSession,
   teardownContractSession,
 } from "@/lib/provider-host/core/contract-session";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { acmereadReading, acmereadReadingData } from "../../../../helpers/declared-agent-language";
 
 const NOT = "not-offered" as const;
 const OFFERED = "offered" as const;
 
 /** Calls offering exactly `offered`, by their contract names, and honouring `honours`. */
-function callsOf(offered: readonly string[] = [], honours: readonly string[] = []): Calls {
+function callsOf(offered: readonly string[] = [], honours: readonly string[] = []): ComposedCalls {
   const offer = (name: string) => (offered.includes(name) ? OFFERED : NOT);
   return {
     console: {
-      execute: { honours: honours as Calls["console"]["execute"]["honours"] },
+      execute: { honours: honours as ComposedCalls["console"]["execute"]["honours"] },
       cancel: offer("console.cancel"),
       endScope: offer("console.endScope"),
       transaction: offer("console.transaction"),
@@ -133,13 +148,13 @@ function implOf(
       } as never,
     },
     objects: {
-      // An empty answer of the form each request's action answers, which the host core holds it to (clause C-62).
+      // An empty answer of the form each request's action answers, which the host core holds it to.
       tree: function (this: unknown, ...args: unknown[]) {
         log.push({ name: "tree", self: this === impl.objects, args });
         const { action } = args[1] as TreeRequest;
         return Promise.resolve(action === "containers" ? { containers: [] } : { objects: [] });
       } as never,
-      // The request's own path and kind with one readable part, the closed document the host core holds it to (C-115).
+      // The request's own path and kind with one readable part, the closed document the host core holds it to.
       source: function (this: unknown, ...args: unknown[]) {
         log.push({ name: "source", self: this === impl.objects, args });
         const { path, kind } = args[1] as SourceRequest;
@@ -149,6 +164,10 @@ function implOf(
       keyScan: function (this: unknown, ...args: unknown[]) {
         log.push({ name: "keyScan", self: this === impl.objects, args });
         return Promise.resolve({ keys: [], cursor: "0", types: {}, total: 0 });
+      } as never,
+      edit: function (this: unknown, ...args: unknown[]) {
+        log.push({ name: "edit", self: this === impl.objects, args });
+        return Promise.resolve({ current: { text: "", language: "sql" } });
       } as never,
     },
     maintenance: {
@@ -198,8 +217,11 @@ function callContext(signal?: AbortSignal): CallContext {
   return { deadline, signal: signal ?? deadlineSignal(deadline), env: NO_ENV };
 }
 
-/** The engine's object model: one container level, addressed exactly, holding the one kind `item`. */
-const MODEL: ObjectModel = {
+/**
+ * The engine's object model, composed as a declared session holds it: one container level, addressed exactly, holding
+ * the one kind `item`.
+ */
+const MODEL: ComposedObjectModel = composeObjectModel({
   containerLevels: [{ id: "schema", label: "Folder", labelPlural: "Folders" }],
   containerPathShapes: "exact",
   containerNameSpelling: null,
@@ -209,34 +231,23 @@ const MODEL: ObjectModel = {
       role: "relation",
       label: "Item",
       labelPlural: "Items",
-      hasSource: false,
-      sourceLanguage: null,
       hasColumns: true,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
-      group: null,
     },
   ],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
-};
+});
 
-const declared = (calls: Calls) => ({ calls, maintenance: MAINTENANCE, panels: PANELS, objectModel: MODEL });
+const declared = (calls: ComposedCalls) => ({ calls, maintenance: MAINTENANCE, panels: PANELS, objectModel: MODEL });
 const late: unknown[] = [];
 const onLate = (error: unknown) => late.push(error);
 
 /** The session an open of `impl` answered. */
-async function sessionOf(impl: ProviderImpl<unknown>, calls: Calls): Promise<ContractSession> {
+async function sessionOf(impl: ProviderImpl<unknown>, calls: ComposedCalls): Promise<ContractSession> {
   const record = await openContractSession(impl, contextOf(), declared(calls), onLate);
   if (record.kind !== "opened") throw new Error(`the open answered ${record.kind}`);
   return record.session;
@@ -302,6 +313,133 @@ describe("a session opened on a provider package", () => {
       onLate,
     );
     expect(readOnly.kind === "opened" && readOnly.session.readOnlyStatements).toBe(true);
+  });
+
+  test("an open's cautions are read by own data property and checked against its declaration, and a refused list keeps the session", async () => {
+    const quiet: Caution = {
+      id: "quiet-plant",
+      sentence: "Nothing for {seconds} seconds.",
+      values: [{ name: "seconds", kind: "count" }],
+    };
+    const cautioned = { ...declared(callsOf()), cautions: [quiet] };
+    const openWith = async (answer: object, log: Recorded[] = []) => {
+      const record = await openContractSession(
+        implOf(async () => answer, log),
+        contextOf(),
+        cautioned,
+        onLate,
+      );
+      if (record.kind !== "opened") throw new Error(`the open answered ${record.kind}`);
+      return record;
+    };
+
+    const plain = await openWith({ handle: 1 });
+    expect("cautions" in plain).toBe(false);
+
+    const named = await openWith({ handle: 1, cautions: [{ id: "quiet-plant", values: { seconds: 4 } }] });
+    expect(named.cautions).toEqual({ kind: "named", named: [{ caution: quiet, values: { seconds: 4 } }] });
+    expect(named.cautions?.kind === "named" && named.cautions.named[0]?.caution).toBe(quiet);
+
+    const log: Recorded[] = [];
+    const refused = await openWith({ handle: 1, cautions: [{ id: randomUUID() }] }, log);
+    expect(refused.cautions).toEqual({
+      kind: "refused",
+      refusals: [{ rule: "open-answer-unreadable", pointer: "/cautions/0/id" }],
+    });
+    expect(log.map(({ name }) => name)).toEqual(["open"]);
+
+    let read = false;
+    const accessor = await openWith({
+      handle: 1,
+      get cautions() {
+        read = true;
+        return [];
+      },
+    });
+    expect(accessor.cautions).toEqual({
+      kind: "refused",
+      refusals: [{ rule: "open-answer-unreadable", pointer: "/cautions" }],
+    });
+    expect(read).toBe(false);
+
+    // A declaration that states no caution refuses any the open names.
+    const undeclared = await openContractSession(
+      implOf(async () => ({ handle: 1, cautions: [{ id: "quiet-plant" }] }), []),
+      contextOf(),
+      declared(callsOf()),
+      onLate,
+    );
+    expect(undeclared.kind === "opened" && undeclared.cautions).toEqual({
+      kind: "refused",
+      refusals: [{ rule: "open-answer-unreadable", pointer: "/cautions" }],
+    });
+  });
+
+  test("an open answer's cautions member and an item's values member, each an own undefined, read as absent", async () => {
+    const empty: Caution = { id: "empty-map", sentence: "No register map is declared." };
+    const cautioned = { ...declared(callsOf()), cautions: [empty] };
+    const openWith = async (answer: object) => {
+      const record = await openContractSession(
+        implOf(async () => answer, []),
+        contextOf(),
+        cautioned,
+        onLate,
+      );
+      if (record.kind !== "opened") throw new Error(`the open answered ${record.kind}`);
+      return record;
+    };
+
+    const undefinedList = await openWith({ handle: 1, cautions: undefined });
+    expect("cautions" in undefinedList).toBe(false);
+
+    const undefinedValues = await openWith({ handle: 1, cautions: [{ id: "empty-map", values: undefined }] });
+    expect(undefinedValues.cautions).toEqual({ kind: "named", named: [{ caution: empty, values: {} }] });
+  });
+
+  test("an open answer refused for its refinement and for its cautions answers the same first refusal through serve and through the host core", async () => {
+    const manifest = JSON.parse(
+      readFileSync(
+        path.join(import.meta.dir, "../../../../../packages/provider-sdk/tests/fixtures/minimal-manifest.json"),
+        "utf8",
+      ),
+    );
+    const cautions: Caution[] = [{ id: "empty-map", sentence: "No register map is declared." }];
+    manifest.engines[0].cautions = cautions;
+    const engine = manifest.engines[0];
+    // One answer, refused for its refinement's unknown key and for its undeclared caution.
+    const refine = { [randomUUID()]: true };
+    const named = [{ id: randomUUID() }];
+    const impl = {
+      open: async () => ({ handle: 1, refine, cautions: named }),
+      close: async () => undefined,
+      health: async () => HEALTH,
+      console: { execute: async () => ({ results: [], warnings: [], executionTimeMs: 0, pageApplied: false }) },
+      monitoring: { panel: async () => OVERVIEW },
+    } as unknown as ProviderImpl<unknown>;
+    const ctx = { ...contextOf(), engine: engine.id };
+
+    const core = await openContractSession(
+      impl,
+      ctx,
+      {
+        calls: composeCalls(manifest.calls),
+        maintenance: composeMaintenance(engine.facets),
+        panels: engine.facets.monitoring,
+        cautions,
+      },
+      onLate,
+    );
+    if (core.kind !== "refused") throw new Error(`the host core answered ${core.kind}`);
+
+    let served: unknown;
+    try {
+      await serve(defineProvider(manifest, impl)).open({ ...contextOf(), engine: engine.id });
+    } catch (error) {
+      served = error;
+    }
+    expect(served).toBeInstanceOf(CallRefusalError);
+    expect(core.refusals.map(({ rule }) => rule)).toEqual(["refinement-key-unknown"]);
+    expect((served as CallRefusalError).refusals).toEqual(core.refusals);
   });
 
   test("a package session states the object model its declaration states", async () => {
@@ -383,6 +521,44 @@ describe("a session opened on a provider package", () => {
     expect(undeclared.kind === "opened" && Object.hasOwn(undeclared.session, "metadataOnly")).toBe(false);
   });
 
+  test("a session opened under a read-only policy on an engine whose object model states an agent walk scope of none withholds its inventory, and no other session does", async () => {
+    const handle = { session: randomUUID() };
+    const log: Recorded[] = [];
+    const withheld: ComposedObjectModel = {
+      ...MODEL,
+      agentWalkScope: { mode: "none", alsoWalk: [], whenNoDefault: null },
+    };
+    const sessionDefault: ComposedObjectModel = {
+      ...MODEL,
+      agentWalkScope: { mode: "session-default", alsoWalk: [], whenNoDefault: null },
+    };
+    const metadata = { ...contextOf().policy, readOnly: true, sendsStatements: false };
+    const statements = { ...contextOf().policy, readOnly: true, sendsStatements: true };
+    const open = async (
+      policy: OpenContext["policy"],
+      objectModel: ComposedObjectModel,
+      offered = ["objects.tree"],
+    ) => {
+      const record = await openContractSession(
+        implOf(async () => ({ handle }), log),
+        { ...contextOf(), policy },
+        { ...declared(callsOf(offered, ["readOnly"])), objectModel },
+        onLate,
+      );
+      if (record.kind !== "opened") throw new Error(`the open answered ${record.kind}`);
+      return record.session;
+    };
+
+    // Both read-only sessions, the metadata session and the read-only statement session, withhold it.
+    expect((await open(metadata, withheld)).withholdsInventory).toBe(true);
+    expect((await open(statements, withheld)).withholdsInventory).toBe(true);
+    // The editor's session, a session-default or no scope, and a session that offers no tree do not.
+    expect(Object.hasOwn(await open(contextOf().policy, withheld), "withholdsInventory")).toBe(false);
+    expect(Object.hasOwn(await open(metadata, sessionDefault), "withholdsInventory")).toBe(false);
+    expect(Object.hasOwn(await open(metadata, MODEL), "withholdsInventory")).toBe(false);
+    expect(Object.hasOwn(await open(metadata, withheld, ["objects.source"]), "withholdsInventory")).toBe(false);
+  });
+
   test("a package session that offers objects.source binds it with its handle first and states its declaration's object model", async () => {
     const handle = { session: randomUUID() };
     const log: Recorded[] = [];
@@ -438,6 +614,197 @@ describe("a session opened on a provider package", () => {
     const ctx = callContext();
     await offering.keyScan?.(request, ctx);
     expect(log.at(-1)).toEqual({ name: "keyScan", self: true, args: [handle, request, ctx] });
+  });
+
+  test("a session binds edit exactly where its calls offer objects.edit", async () => {
+    const handle = { session: randomUUID() };
+    const log: Recorded[] = [];
+    const sourced = callsOf(["objects.source"]);
+    const editing: ComposedCalls = { ...sourced, objects: { ...sourced.objects, edit: OFFERED } };
+    const offering = await sessionOf(
+      implOf(async () => ({ handle }), log),
+      editing,
+    );
+    const withdrawn = await sessionOf(
+      implOf(async () => ({ handle, refine: { calls: { objects: { edit: NOT } } } }), log),
+      editing,
+    );
+    const leftOut = await sessionOf(
+      implOf(async () => ({ handle }), log),
+      sourced,
+    );
+
+    expect(offering.objectModel).toBe(MODEL);
+    expect(Object.hasOwn(offering, "edit")).toBe(true);
+    expect(Object.hasOwn(withdrawn, "edit")).toBe(false);
+    expect(Object.hasOwn(withdrawn, "source")).toBe(true);
+    expect(Object.hasOwn(leftOut, "edit")).toBe(false);
+
+    const request = { action: "current", path: ["a"], kind: "routine", partId: "body" } as const;
+    const ctx = callContext();
+    await offering.edit?.(request, ctx);
+    expect(log.at(-1)).toEqual({ name: "edit", self: true, args: [handle, request, ctx] });
+  });
+
+  test("a session holds its package's Test Connection check exactly where its calls offer it", async () => {
+    const handle = { session: randomUUID() };
+    const log: Recorded[] = [];
+    const answer = { cautions: [{ text: `a caution ${randomUUID()}` }] };
+    const testConnection = {
+      check(this: unknown, ...args: unknown[]) {
+        log.push({ name: "check", self: this === testConnection, args });
+        return Promise.resolve(answer);
+      },
+    };
+    const impl = { ...implOf(async () => ({ handle }), log), testConnection } as ProviderImpl<unknown>;
+    const offering = await sessionOf(impl, { ...callsOf(), testConnection: { check: OFFERED } });
+    const notOffered = await sessionOf(impl, { ...callsOf(), testConnection: { check: NOT } });
+    const leftOut = await sessionOf(impl, callsOf());
+
+    expect(typeof offering.testConnectionCheck).toBe("function");
+    expect(Object.hasOwn(notOffered, "testConnectionCheck")).toBe(false);
+    expect(Object.hasOwn(leftOut, "testConnectionCheck")).toBe(false);
+    const ctx = callContext();
+    expect(await offering.testConnectionCheck?.(ctx)).toBe(answer);
+    expect(log.at(-1)).toEqual({ name: "check", self: true, args: [handle, ctx] });
+
+    // The host core's call runs on the session unchanged, and answers Studio's copy of the cautions.
+    const record = await createHostCore().testConnectionCheckCall(offering, callContext(), { late: onLate });
+    expect(record).toEqual({ kind: "answered", cautions: answer.cautions });
+    const refused = await createHostCore().testConnectionCheckCall(leftOut, callContext(), { late: onLate });
+    expect(refused).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "facet-not-offered", pointer: "/testConnection/check", name: "testConnection.check" }],
+    });
+  });
+
+  test("a session binds the agent reading exactly where its calls offer it, with the readings its engine is granted", async () => {
+    const handle = { session: randomUUID() };
+    const log: Recorded[] = [];
+    const answer = { kind: "refused", code: "SAMPLER_OFFLINE" };
+    const agent = {
+      reading(this: unknown, ...args: unknown[]) {
+        log.push({ name: "reading", self: this === agent, args });
+        return Promise.resolve(answer);
+      },
+    };
+    const impl = { ...implOf(async () => ({ handle }), log), agent } as ProviderImpl<unknown>;
+    const offering = { ...callsOf(), agent: { reading: OFFERED } };
+    const readings = [acmereadReading()];
+    const openAs = async (calls: ComposedCalls, granted: typeof readings | undefined, sendsStatements = true) => {
+      const ctx = contextOf();
+      const record = await openContractSession(
+        impl,
+        { ...ctx, policy: { ...ctx.policy, readOnly: true, sendsStatements } },
+        { ...declared(calls), ...(granted === undefined ? {} : { readings: granted }) },
+        onLate,
+      );
+      if (record.kind !== "opened") throw new Error(`the open answered ${record.kind}`);
+      return record.session;
+    };
+    const request: AgentReadingRequest = { reading: "sample", input: { space: "a" }, maxRows: 50, maxBytes: 1024 };
+    const core = createHostCore();
+    const refusedAs = async (session: ContractSession) => {
+      const record = await core.agentReadingCall(session, { ...request }, callContext(), { late: onLate });
+      return record.kind === "refused" ? record.refusals.map(({ rule }) => rule) : record.kind;
+    };
+
+    // Offered, on the read-only statement session, under the readings its engine is granted, by reference.
+    const granted = await openAs(offering, readings);
+    expect(typeof granted.agentReading).toBe("function");
+    expect(granted.readings).toBe(readings);
+    expect(granted.readOnlyStatements).toBe(true);
+    const ctx = callContext();
+    expect(await granted.agentReading?.(request, ctx)).toBe(answer as never);
+    expect(log.at(-1)).toEqual({ name: "reading", self: true, args: [handle, request, ctx] });
+    expect(await core.agentReadingCall(granted, { ...request }, callContext(), { late: onLate })).toEqual({
+      kind: "answered",
+      answer,
+    } as never);
+
+    // Offered with no reading granted: bound, its readings none, every request refused as not stated.
+    const ungranted = await openAs(offering, undefined);
+    expect(typeof ungranted.agentReading).toBe("function");
+    expect(ungranted.readings).toEqual([]);
+    expect(Object.isFrozen(ungranted.readings)).toBe(true);
+    expect(await refusedAs(ungranted)).toEqual(["request-reading-not-stated"]);
+
+    // Not offered: no function, and the call refused for its facet.
+    const notOffered = await openAs({ ...callsOf(), agent: { reading: NOT } }, readings);
+    const leftOut = await openAs(callsOf(), readings);
+    expect(Object.hasOwn(notOffered, "agentReading")).toBe(false);
+    expect(Object.hasOwn(leftOut, "agentReading")).toBe(false);
+    expect(await refusedAs(leftOut)).toEqual(["facet-not-offered"]);
+
+    // A session opened under the read-only metadata policy sends no statement, so it takes no reading.
+    const metadata = await openAs(offering, readings, false);
+    expect(metadata.readOnlyStatements).toBe(false);
+    expect(await refusedAs(metadata)).toEqual(["request-reading-session-not-read-only"]);
+    expect(log.filter(({ name }) => name === "reading")).toHaveLength(2);
+  });
+
+  test("an agent reading refused for its session answers the same first refusal through serve and through the host core", async () => {
+    const manifest = JSON.parse(
+      readFileSync(
+        path.join(import.meta.dir, "../../../../../packages/provider-sdk/tests/fixtures/minimal-manifest.json"),
+        "utf8",
+      ),
+    );
+    const engine = manifest.engines[0];
+    engine.agent = { statementLanguage: "acmeread" };
+    engine.statementLanguageData = acmereadReadingData();
+    manifest.calls.agent = { reading: OFFERED };
+    let called = 0;
+    const impl = {
+      open: async () => ({ handle: 1 }),
+      close: async () => undefined,
+      health: async () => HEALTH,
+      console: { execute: async () => ({ results: [], warnings: [], executionTimeMs: 0, pageApplied: false }) },
+      monitoring: { panel: async () => OVERVIEW },
+      agent: {
+        reading: async () => {
+          called += 1;
+          return { kind: "over-ceiling" };
+        },
+      },
+    } as unknown as ProviderImpl<unknown>;
+    // The read-only metadata policy, and a reading the engine does not state: the session is refused first.
+    const ctx = contextOf();
+    const metadataCtx = (): OpenContext => ({
+      ...contextOf(),
+      engine: engine.id,
+      policy: { ...ctx.policy, readOnly: true },
+    });
+    const request = (): AgentReadingRequest => ({ reading: "gauge", input: {}, maxRows: 0, maxBytes: 0 });
+
+    const opened = await openContractSession(
+      impl,
+      metadataCtx(),
+      {
+        calls: composeCalls(manifest.calls),
+        maintenance: composeMaintenance(engine.facets),
+        panels: engine.facets.monitoring,
+        readings: engine.statementLanguageData.agent.readings,
+      },
+      onLate,
+    );
+    if (opened.kind !== "opened") throw new Error(`the host core answered ${opened.kind}`);
+    const core = await createHostCore().agentReadingCall(opened.session, request(), callContext(), { late: onLate });
+    if (core.kind !== "refused") throw new Error(`the host core answered ${core.kind}`);
+
+    const served = serve(defineProvider(manifest, impl));
+    const handle = (await served.open(metadataCtx())).handle;
+    let refused: unknown;
+    try {
+      await served.agent?.reading?.(handle, request(), callContext());
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(CallRefusalError);
+    expect(core.refusals).toEqual([{ rule: "request-reading-session-not-read-only", pointer: "" }]);
+    expect((refused as CallRefusalError).refusals).toEqual(core.refusals);
+    expect(called).toBe(0);
   });
 
   test("a refinement narrows the calls and the maintenance; a widening one is refused and the handle is closed under a cleanup context", async () => {
@@ -505,6 +872,88 @@ describe("a session opened on a provider package", () => {
     expect(getter).toMatchObject({ kind: "refused", called: true, refusals: [{ rule: "refinement-unreadable" }] });
   });
 
+  test("an opened session keeps the explain format its open stated among its engine's, and a format its engine does not declare is refused", async () => {
+    const handle = { session: randomUUID() };
+    const formats = Object.freeze(["acme-json", "acme-text"]);
+    const opened = async (refine: unknown, explainFormats?: readonly string[]) =>
+      openContractSession(
+        implOf(async () => ({ handle, ...(refine === undefined ? {} : { refine }) }), []),
+        contextOf(),
+        { ...declared(callsOf()), ...(explainFormats === undefined ? {} : { explainFormats }) },
+        onLate,
+      );
+
+    const measured = await opened({ explain: "acme-text" }, formats);
+    const withdrawn = await opened({ explain: null }, formats);
+    const plain = await opened(undefined, formats);
+    if (measured.kind !== "opened" || withdrawn.kind !== "opened" || plain.kind !== "opened") {
+      throw new Error("an open that states a declared format, or none, was refused");
+    }
+    expect(measured.session.explainFormat).toBe("acme-text");
+    expect(withdrawn.session.explainFormat).toBeNull();
+    expect(Object.hasOwn(plain.session, "explainFormat")).toBe(false);
+
+    for (const [refine, explainFormats] of [
+      [{ explain: "acme-tree" }, formats],
+      [{ explain: "acme-json" }, undefined],
+    ] as const) {
+      expect(await opened(refine, explainFormats)).toEqual({
+        kind: "refused",
+        called: true,
+        refusals: [{ rule: "refinement-widens", pointer: "/explain" }],
+      });
+    }
+  });
+
+  test("an opened session keeps the claim its open stated, and a value outside the form is the open's defect", async () => {
+    const handle = { session: randomUUID() };
+    const offersCancel = callsOf(["console.cancel"]);
+    const claimed = await sessionOf(
+      implOf(
+        async () => ({
+          handle,
+          refine: { calls: { console: { cancel: NOT } }, runsStatements: "on-host-thread" },
+        }),
+        [],
+      ),
+      offersCancel,
+    );
+    const plain = await sessionOf(
+      implOf(async () => ({ handle }), []),
+      offersCancel,
+    );
+
+    expect(claimed.runsStatementsOnHostThread).toBe(true);
+    expect(claimed.calls.console.cancel).toBe(NOT);
+    expect(Object.isFrozen(claimed)).toBe(true);
+    expect(Object.hasOwn(plain, "runsStatementsOnHostThread")).toBe(false);
+    expect(plain.calls.console.cancel).toBe(OFFERED);
+
+    const planted = `planted-${randomUUID()}`;
+    for (const value of [true, planted]) {
+      const log: Recorded[] = [];
+      const start = Date.now();
+      const record = await openContractSession(
+        implOf(async () => ({ handle, refine: { runsStatements: value } }), log),
+        contextOf(),
+        declared(offersCancel),
+        onLate,
+      );
+      expect(record).toEqual({
+        kind: "refused",
+        called: true,
+        refusals: [{ rule: "refinement-unreadable", pointer: "/runsStatements" }],
+      });
+      expect(JSON.stringify(record)).not.toContain(planted);
+      const closes = log.filter(({ name }) => name === "close");
+      expect(closes).toHaveLength(1);
+      const [close] = closes;
+      if (close === undefined) throw new Error("the refused open's handle was not closed");
+      expect(close.args[0]).toBe(handle);
+      expect((close.args[1] as CallContext).deadline).toBeGreaterThanOrEqual(start + CLEANUP_DEADLINE_MS);
+    }
+  });
+
   test("the host core's execute, cancel, endScope, tree, source, panel, pool statistics and health run on the session unchanged", async () => {
     const core = createHostCore();
     const log: Recorded[] = [];
@@ -520,11 +969,15 @@ describe("a session opened on a provider package", () => {
       "monitoring.panel",
       "monitoring.poolStats",
     ];
-    // The one kind states its source here, so the host core admits a source call for it (clause C-115).
-    const sourced: ObjectModel = {
+    // The one kind states its source here, so the host core admits a source call for it.
+    const sourced: ComposedObjectModel = {
       ...MODEL,
       objectKinds: [
-        { ...MODEL.objectKinds[0], hasSource: true, sourceLanguage: "sql" } as ObjectModel["objectKinds"][number],
+        {
+          ...MODEL.objectKinds[0],
+          hasSource: true,
+          sourceLanguage: "sql",
+        } as ComposedObjectModel["objectKinds"][number],
       ],
     };
     const opened = await openContractSession(
@@ -749,10 +1202,46 @@ describe("a session opened on a provider package", () => {
       },
       NO_ENV,
       socketEgress,
+      undefined,
     );
     expect(outcome).toEqual({ rollback: "none", close: "done" });
     expect(handed.map((ctx) => [ctx.env, ctx.socketEgress])).toEqual([[NO_ENV, socketEgress]]);
     expect(handed[0]?.socketEgress).toBe(socketEgress);
+  });
+
+  test("a cleanup close of a handle Studio does not admit carries the Studio version of the session's open, and a teardown the one it is handed, and neither carries one where none is given", async () => {
+    const studioVersion = randomUUID();
+    const cleanupOf = async (ctx: OpenContext): Promise<CallContext> => {
+      const log: Recorded[] = [];
+      const refused = await openContractSession(
+        implOf(async () => ({ handle: 5, refine: { calls: { console: { cancel: OFFERED } } } }), log),
+        ctx,
+        declared(callsOf()),
+        onLate,
+      );
+      expect(refused.kind).toBe("refused");
+      return log.find(({ name }) => name === "close")?.args[1] as CallContext;
+    };
+    const teardownOf = async (version: string | undefined): Promise<CallContext> => {
+      const handed: CallContext[] = [];
+      await teardownContractSession(
+        {
+          close: (ctx) => {
+            handed.push(ctx);
+            return Promise.resolve();
+          },
+        },
+        NO_ENV,
+        undefined,
+        version,
+      );
+      return handed[0] as CallContext;
+    };
+
+    expect((await cleanupOf({ ...contextOf(), studioVersion })).studioVersion).toBe(studioVersion);
+    expect(Object.hasOwn(await cleanupOf(contextOf()), "studioVersion")).toBe(false);
+    expect((await teardownOf(studioVersion)).studioVersion).toBe(studioVersion);
+    expect(Object.hasOwn(await teardownOf(undefined), "studioVersion")).toBe(false);
   });
 
   test("an open refused at its start calls nothing", async () => {

@@ -220,7 +220,7 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/_next") ||
     isStaticAsset ||
     pathname === "/favicon.ico" ||
-    // Health check endpoints for load balancers (Render, K8s, etc.). Three paths, because
+    // Health check endpoints for load balancers and orchestrators' probes. Three paths, because
     // an operator reaches for whichever one their platform's form defaults to, and a health
     // path that answers with a redirect to the login screen reads as healthy to any check
     // that follows redirects (#909).

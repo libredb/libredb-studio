@@ -1,23 +1,22 @@
 /**
- * The sessions of an admitted provider package's engine in the provider factory's editor cache (src/lib/db/factory.ts;
- * docs/providers/CONTRACT.md, clauses C-109 and C-111): opened through the package's own `open` with the context core
- * builds, never through a legacy provider class, once per key, swept, removed and closed with every other entry, torn
- * down under the teardown's deadlines, and refused before the open by every check core holds for what it cannot hand a
- * package.
+ * The sessions of an admitted provider package's engine in the provider factory's editor cache (src/lib/db/factory.ts):
+ * opened through the package's own `open` with the context core builds, once per key, swept, removed and closed with
+ * every other entry, torn down under the teardown's deadlines, and refused before the open by every check core holds
+ * for what it cannot hand a package.
  *
  * Fixture packages are written into a scratch providers directory and admitted by Studio's boot admission
- * (tests/helpers/package-session-fixture.ts); each function of a package calls the hook the case sets. Every module the
- * legacy adapter's open (src/lib/provider-host/legacy-adapter/open.ts) imports a legacy provider from is replaced by a
- * module that records its import, so a case reads whether the legacy path was reached. Nothing awaits a timer: every
+ * (tests/helpers/package-session-fixture.ts); each function of a package calls the hook the case sets. The generated
+ * legacy provider index holds no row since LibreDB, the last legacy engine, moved into its provider package (#3182), so
+ * no legacy provider build is left for a case to watch for an import of.
+ * Nothing awaits a timer: every
  * wait settles on a promise a case resolves, the deadline cases run on a record whose budget is 50 ms, and the cut of a
  * close is read under fake timers here and in a bounded child. The names a close reports not closed are read from the
  * shutdown's close of the caches (`closeProviderCaches` in src/lib/shutdown.ts), as the shutdown logs them. The child
  * prints JSON lines, read after `trimEnd()` (CRLF on Windows); no file mode or link is used.
  */
 // oxlint-disable no-await-in-loop -- each check runs after the one before, so its hooks read one open at a time.
-import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, jest, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   type CallContext,
@@ -26,7 +25,8 @@ import {
   type OpenContext,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
-import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import { composeObjectModel, type ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { DatabaseConnection } from "@/lib/types";
 import { boundedChild } from "../helpers/bounded-node-child";
 import { setEgressFlag } from "../helpers/egress-flag";
 import { admitSessionPackages, hooksKey, type SessionHooks, setHooks } from "../helpers/package-session-fixture";
@@ -34,35 +34,14 @@ import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
-const OPEN_SOURCE = readFileSync(
-  path.join(REPOSITORY_ROOT, "src", "lib", "provider-host", "legacy-adapter", "open.ts"),
-  "utf8",
-);
-
-/** Every module the legacy adapter's open imports a legacy provider from, as the open module names it. */
-const LEGACY_MODULES = [...OPEN_SOURCE.matchAll(/await import\("(@\/lib\/db\/providers\/[^"]+)"\)/g)].map(
-  (match) => match[1] as string,
-);
-const imported: string[] = [];
-for (const specifier of LEGACY_MODULES) {
-  mock.module(specifier, () => {
-    imported.push(specifier);
-    return {};
-  });
-}
 
 const factory = await import("@/lib/db/factory");
 const { IDLE_TIMEOUT_MS } = await import("@/lib/db/idle-sweep");
-const { openedSession } = await import("@/lib/provider-host/open-engine");
 const { closeProviderCaches, resetShutdownHooks } = await import("@/lib/shutdown");
 const { assertOpenable } = await import("@/lib/db/open-check");
-const {
-  DatabaseConfigError,
-  ConnectionError,
-  FacetNotOfferedError,
-  PackageEngineUnsupportedError,
-  StudioTimeoutRefusal,
-} = await import("@/lib/db/errors");
+const { DatabaseConfigError, ConnectionError, FacetNotOfferedError, StudioTimeoutRefusal } = await import(
+  "@/lib/db/errors"
+);
 const { errorKind, errorOutcome } = await import("@/lib/db/error-record");
 const { openDeadlineSentence } = await import("@/lib/db/connect-budget");
 const { LINK_LOCAL_HOST } = await import("@/lib/db/http/egress-policy");
@@ -73,7 +52,6 @@ const { installHostCore } = await import("@/lib/provider-host/instance");
 const { runEditorQuery } = await import("@/lib/api/editor-query");
 const { entryConsoleTarget } = await import("@/lib/api/session-target");
 const { providerTextScrub } = await import("@/lib/db/operations/provider-text");
-const { encodeValue } = await import("@libredb/provider-sdk/values");
 type EngineRecord = import("@/lib/db/server-catalog").EngineRecord;
 type EngineConnection = import("@/lib/db/server-catalog").EngineConnection;
 
@@ -94,26 +72,15 @@ const TREE_MODEL: ObjectModel = {
       role: "relation",
       label: "Item",
       labelPlural: "Items",
-      hasSource: false,
-      sourceLanguage: null,
       hasColumns: true,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
-      group: null,
     },
   ],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 };
 const providers = scratchDirectory("studio-editor-cache-package-engines-");
 let engines: Map<string, EngineRecord>;
@@ -256,29 +223,15 @@ async function rejection(work: Promise<unknown>): Promise<unknown> {
 }
 
 describe("the sessions of a provider package's engine", () => {
-  test("an engine an admitted package serves opens through the package's open with core's context, and no legacy class is built", async () => {
-    expect(LEGACY_MODULES.length).toBeGreaterThan(30);
+  test("an engine an admitted package serves opens through the package's open with core's context", async () => {
     const connection = connectionOf(MAIN, {
       user: "writer",
       sshTunnel: { enabled: false, host: "bastion", port: 22, username: "u", authMethod: "password" },
     });
-    const asLegacy = connection as never;
-    const entries: (() => Promise<unknown>)[] = [
-      () => factory.createDatabaseProvider(asLegacy),
-      () => factory.readProviderDeclarations(asLegacy),
-      () => factory.withOneShotTunnel(asLegacy, async () => undefined),
-      () => factory.getOrCreateProvider(asLegacy),
-      () => factory.getOrCreateMetadataProvider(asLegacy),
-      () => factory.acquireExecutionProfileProvider(asLegacy, "agent-read-only"),
-    ];
-    for (const entry of entries) {
-      const error = await rejection(entry());
-      expect(error).toBeInstanceOf(PackageEngineUnsupportedError);
-      expect((error as Error).message).toBe(
-        "LibreDB Studio's provider factory builds no provider for an engine of a provider package; that engine's session opens through its package, and this caller does not serve one.",
-      );
-    }
-    expect(imported).toEqual([]);
+    // The provider factory's legacy entry points refused a package's engine by name until they went in M18a (#3204).
+    // The one-shot tunnel scope serves any record: a connection whose tunnel is off is handed to its callback as it is.
+    const plain = connection as DatabaseConnection;
+    expect(await factory.withOneShotTunnel(plain, async (effective) => effective)).toBe(plain);
 
     const hooks = record(MAIN);
     const start = Date.now();
@@ -293,12 +246,8 @@ describe("the sessions of a provider package's engine", () => {
     expect(ctx.deadline).toBeLessThanOrEqual(end + DEFAULT_CONNECT_BUDGET_MS);
     expect(ctx.policy).toMatchObject({ readOnly: false, sendsStatements: false, allowExternalFileAccess: true });
     expect(cached.connectionId).toBe(connection.id);
-    expect(imported).toEqual([]);
-
-    // The control: a bundled engine's build imports its own legacy module.
-    await rejection(factory.createDatabaseProvider({ id: "c", name: "c", type: "postgres", host: "h" } as never));
-    expect(imported).toEqual(["@/lib/db/providers/sql/postgres"]);
-    imported.length = 0;
+    // The import watch over the legacy provider builds and its control, a legacy engine's build importing its own
+    // module, left with LibreDB, the last legacy engine (#3182): the generated legacy provider index holds no row.
   });
 
   test("two concurrent first opens open one session", async () => {
@@ -360,7 +309,7 @@ describe("the sessions of a provider package's engine", () => {
         execute: (...args) => {
           hooks.calls.push({ name: "execute", args });
           running = cached.running;
-          return Promise.resolve({ results: [source()], warnings: [], executionTimeMs: 7, pageApplied: false });
+          return Promise.resolve({ results: [source()], warnings: [], executionTimeMs: 7, pageApplied: true });
         },
       });
       const queryId = randomUUID();
@@ -368,13 +317,14 @@ describe("the sessions of a provider package's engine", () => {
       expect(body).toEqual({
         rows: [
           { key: "alpha", value: 1 },
-          { key: "beta", value: encodeValue(BigInt(10)) },
+          { key: "beta", value: "10" },
         ],
         fields: ["key", "value"],
         columnTypes: { value: "text" },
         rowCount: 2,
         executionTime: 7,
-        // The probe row came back, so the page was bounded; a next page only where the package takes an offset.
+        // The probe row came back, so the page was bounded; a next page only where the package takes an offset, and
+        // here it says it applied the page.
         pagination: { limit: 2, offset: 0, hasMore: honoursOffset, totalReturned: 2, wasLimited: true },
       });
       // The package was asked for one row past the page under the run's id, with its declared environment.
@@ -398,7 +348,7 @@ describe("the sessions of a provider package's engine", () => {
       const cached = await factory.getOrCreateEditorSession(connection, engineOf(BARE), ADMIN);
       const [openCtx] = argsOf(hooks, "open") as [OpenContext];
       const service = openCtx.socketEgress as SocketEgress;
-      expect(openedSession(cached.opened).socketEgress).toBe(service);
+      expect(cached.opened.socketEgress).toBe(service);
 
       await runEditorQuery(entryConsoleTarget(cached, connection), {
         statement: "list",
@@ -510,9 +460,7 @@ describe("the sessions of a provider package's engine", () => {
 
   test("a call the package does not offer is refused before the call", async () => {
     const hooks = record(BARE);
-    const { session } = openedSession(
-      (await factory.getOrCreateEditorSession(connectionOf(BARE), engineOf(BARE), ADMIN)).opened,
-    );
+    const { session } = (await factory.getOrCreateEditorSession(connectionOf(BARE), engineOf(BARE), ADMIN)).opened;
     const core = createHostCore();
     const ports = { late: () => undefined, cancelFailed: () => undefined };
     const ctx = () => ({ deadline: Date.now() + 60_000, signal: new AbortController().signal, env: hooksEnv() });
@@ -552,14 +500,12 @@ describe("the sessions of a provider package's engine", () => {
         return Promise.resolve(answered);
       },
     });
-    const { session } = openedSession(
-      (await factory.getOrCreateEditorSession(connectionOf(TREE), engineOf(TREE), ADMIN)).opened,
-    );
+    const { session } = (await factory.getOrCreateEditorSession(connectionOf(TREE), engineOf(TREE), ADMIN)).opened;
     const core = createHostCore();
     const ports = { late: () => undefined };
     const ctx = () => ({ deadline: Date.now() + 60_000, signal: new AbortController().signal, env: hooksEnv() });
 
-    expect(session.objectModel).toEqual(TREE_MODEL);
+    expect(session.objectModel).toEqual(composeObjectModel(TREE_MODEL));
     const refused = await core.treeCall(
       session,
       { action: "list", container: ["main"], kind: randomUUID() },
@@ -780,7 +726,7 @@ describe("the sessions of a provider package's engine", () => {
         connectionOf(MAIN, { clientCertificatePath: "/etc/x.pem" }),
         { ...main, grants: { ...main.grants, hostPathFields: ["clientCertificatePath"] } } as EngineRecord,
         ADMIN,
-        "This LibreDB Studio admits no host file for an engine of a provider package, so it does not hand on clientCertificatePath.",
+        "No grant of this LibreDB Studio admits a host file for this provider package's engine, so it does not hand on clientCertificatePath.",
       ],
       [
         connectionOf(MAIN, { database: "d" }),
@@ -828,7 +774,9 @@ describe("the sessions of a provider package's engine", () => {
       "The execution context must be a plain object of data fields; no provider was built.",
     );
 
-    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres";
+    // Another engine the catalog serves is the one enabled: LibreDB, the legacy engine this named, is served by its
+    // provider package since #3182, which this catalog does not admit.
+    process.env.LIBREDB_ENABLED_PROVIDERS = BARE;
     try {
       const error = await rejection(factory.getOrCreateEditorSession(connectionOf(MAIN), main, ADMIN));
       expect((error as Error).message).toBe(
@@ -855,17 +803,15 @@ describe("the sessions of a provider package's engine", () => {
     expect(errorKind(error)).toBe("internal");
 
     record(MAIN);
-    const once = openedSession(
-      await factory.openEngineOnce(
-        connectionOf(MAIN),
-        engineOf(MAIN),
-        ADMIN,
-        {
-          deadline: Date.now() + 1_000,
-          signal: new AbortController().signal,
-        },
-        {},
-      ),
+    const once = await factory.openEngineOnce(
+      connectionOf(MAIN),
+      engineOf(MAIN),
+      ADMIN,
+      {
+        deadline: Date.now() + 1_000,
+        signal: new AbortController().signal,
+      },
+      60_000,
     );
     expect(typeof once.session.health).toBe("function");
     expect(factory.getProviderCacheStats().size).toBe(0);
@@ -888,7 +834,7 @@ describe("the sessions of a provider package's engine", () => {
         engineOf(MAIN),
         ADMIN,
         { deadline: Date.now() + 1_000, signal: new AbortController().signal },
-        {},
+        60_000,
       );
       expect(open).toHaveBeenCalledTimes(2);
       expect(open.mock.calls[1]?.[0]).toBe(engineOf(MAIN));
@@ -899,11 +845,18 @@ describe("the sessions of a provider package's engine", () => {
     }
   });
 
-  test("an absent file-access posture is not refused by the open check and reaches the package's open as false, as before", async () => {
+  test("an absent file-access posture reads as denied: refused by the grant that refuses a denied one before the package's open, and handed to an open the grant takes as false", async () => {
     const hooks = record(MAIN);
+    const main = engineOf(MAIN);
+    const refused = await rejection(factory.getOrCreateEditorSession(connectionOf(MAIN), main, {}));
+    expect((refused as Error).message).toBe(main.grants.deniedFileAccessRefusal as string);
+    expect(errorOutcome(refused)).toBe("not-sent");
+    expect(names(hooks)).toEqual([]);
+
+    const open = { ...main, grants: { ...main.grants, deniedFileAccessRefusal: null } } as EngineRecord;
     const connection = connectionOf(MAIN);
     try {
-      await factory.getOrCreateEditorSession(connection, engineOf(MAIN), {});
+      await factory.getOrCreateEditorSession(connection, open, {});
       expect(names(hooks)).toEqual(["open"]);
       expect((argsOf(hooks, "open")[0] as OpenContext).policy.allowExternalFileAccess).toBe(false);
     } finally {
@@ -943,7 +896,7 @@ const child = boundedChild({
   runCase: async (deps: { teardownContractSession: (...args: unknown[]) => Promise<unknown> }) => {
     const env = { get: () => undefined };
     const session = { close: () => new Promise<void>(() => {}) };
-    return deps.teardownContractSession(session, env, undefined, { rollbackMs: 50, closeMs: 100 });
+    return deps.teardownContractSession(session, env, undefined, undefined, { rollbackMs: 50, closeMs: 100 });
   },
   heapLimitMiB: 128,
   timeoutMs: 3_000,

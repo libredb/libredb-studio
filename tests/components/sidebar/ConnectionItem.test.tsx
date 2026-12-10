@@ -46,7 +46,8 @@ mock.module("framer-motion", () => {
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { fireEvent, cleanup } from "@testing-library/react";
-import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { withGrants } from "../../helpers/planted-client-catalog";
 import React from "react";
 
 import { ConnectionItem } from "@/components/sidebar/ConnectionItem";
@@ -528,13 +529,15 @@ describe("ConnectionItem", () => {
     });
 
     test("a connection to an engine Studio has no write path on carries it without the field", () => {
+      // The mock's own engine, in a catalog that grants it no write path: the marker follows the catalog's grant.
       const { getByText } = render(
         <ConnectionItem
-          connection={{ ...mockPostgresConnection, type: "qdrant", readOnly: undefined }}
+          connection={{ ...mockPostgresConnection, readOnly: undefined }}
           isActive={false}
           onSelect={defaultOnSelect}
           onDelete={defaultOnDelete}
         />,
+        { catalog: withGrants(defaultClientCatalog(), "postgres", { writeReach: "none" }) },
       );
 
       expect(getByText("Read-only").closest("[title]")?.getAttribute("title")).toBe(title);

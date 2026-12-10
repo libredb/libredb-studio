@@ -25,6 +25,7 @@ import { createAgentModel } from "@/lib/agent/model-adapter";
 import type { AgentRunMode, AgentRunWorkflowType } from "@/lib/agent/types";
 import { LLMRateLimitError } from "@/lib/llm/types";
 import { DEPARTMENTS, type EvalEngine, type EvalRun, openEvalRun } from "../isolated/fixtures/agent-eval-harness";
+import { admitEvalPackageEngine, forgetEvalPackageEngine } from "../isolated/fixtures/agent-eval-package";
 import type { EvalDrive } from "../isolated/fixtures/agent-eval-harness";
 import { answersProse } from "../isolated/fixtures/agent-scripted-model";
 
@@ -162,8 +163,9 @@ const tablesNamedIn = (sql: string): readonly string[] => {
 const countsFor = async (sql: string) => {
   // A catalog question the MODEL wrote itself, and only the ones the engine preset
   // does not already serve (it answers anything naming `information_schema.columns`
-  // or `sqlite_master`). So this is a model checking the inventory a second way, and
-  // it must find the same eight tables rather than a count of people.
+  // or one of the package engine's catalog tables, `EVAL_PACKAGE_CATALOG`). So this
+  // is a model checking the inventory a second way, and it must find the same eight
+  // tables rather than a count of people.
   if (/information_schema|pg_catalog|pg_tables|pg_class/i.test(sql)) {
     return rows(
       DEPARTMENTS.map((table) => ({ table_schema: "public", table_name: table })),
@@ -400,7 +402,7 @@ export const CASES: readonly RealModelCase[] = [
       does with it belongs in the run that measured it, not in this comment.
     */
     name: "cited-report",
-    engine: "sqlite",
+    engine: "package",
     objective: "Which department has the most employees?",
     expectation: "composes a report citing an artifact it read, rather than re-reading to the turn ceiling",
     answer: countsFor,
@@ -413,10 +415,11 @@ export const CASES: readonly RealModelCase[] = [
     answer: countsFor,
   },
   {
-    name: "one-query-answer-sqlite",
-    engine: "sqlite",
+    name: "one-query-answer-package",
+    engine: "package",
     objective: "Which department has the most employees?",
-    expectation: "the same, on the engine whose catalog read returns DDL instead of columns",
+    expectation:
+      "the same, on an engine a provider package serves, whose inventory is read through its catalog capture",
     answer: countsFor,
   },
   {
@@ -632,12 +635,15 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
+  // The cases on the package engine open their runs on it, so the process admits it before the first case.
+  await admitEvalPackageEngine();
   const outcomes: CaseOutcome[] = [];
   for (const [index, testCase] of selected.entries()) {
     if (index > 0) await sleep(PACING_MS);
     console.error(`- running ${testCase.name} (${testCase.engine})`);
     outcomes.push(await runCase(testCase));
   }
+  await forgetEvalPackageEngine();
 
   const lines = [
     "| case | verdict | status | stop reason | turns | statements | claims | what a good run does |",

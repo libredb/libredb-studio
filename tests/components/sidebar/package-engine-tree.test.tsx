@@ -8,12 +8,11 @@ import userEvent from "@testing-library/user-event";
 import { Sidebar } from "@/components/sidebar/Sidebar";
 import { OBJECT_TREE_NOT_OFFERED_SENTENCE, OBJECT_TREE_NOT_OFFERED_TITLE } from "@/components/object-tree/not-offered";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
-import type { Calls, ObjectModel } from "@libredb/provider-sdk/manifest";
+import { type ComposedCalls, composeObjectModel, type ObjectModel } from "@libredb/provider-sdk/manifest";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { servedPackage } from "@/lib/db/server-catalog";
 import type { DatabaseObject, ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
-import { expectNoBundledRows } from "../../helpers/bundled-rows";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import {
   PLANTED_CAPABILITY_ENGINES,
@@ -45,7 +44,11 @@ const items: DatabaseObject[] = [{ path: ["shelf", "crate"], name: "crate", kind
 /** Every request the stub saw, by path, with its body. */
 let requests: { route: string; body: Record<string, unknown> }[] = [];
 
-function installFetch(): void {
+/**
+ * Answers the tree's reads as a package session's routes answer them; where `shelves` is given, the kind `shelf` is
+ * counted and listed as those rows, for an engine whose model states no container level.
+ */
+function installFetch(shelves?: readonly DatabaseObject[]): void {
   requests = [];
   globalThis.fetch = mock(async (url: string | URL, init?: RequestInit) => {
     const route = new URL(String(url), "http://localhost:3000").pathname;
@@ -54,8 +57,14 @@ function installFetch(): void {
     if (route === "/api/db/objects/containers") {
       return Response.json([{ path: ["shelf"], name: "shelf", level: 0, isSessionDefault: true }]);
     }
+    if (route === "/api/db/objects/counts" && shelves !== undefined) {
+      return Response.json({ shelf: { count: shelves.length } });
+    }
     if (route === "/api/db/objects/counts") return Response.json({ item: { count: 1 } });
     if (route === "/api/db/objects/list" && body.kind === "item") return Response.json(items);
+    if (route === "/api/db/objects/list" && body.kind === "shelf" && shelves !== undefined) {
+      return Response.json(shelves);
+    }
     if (route === "/api/db/keys/scan") {
       return Response.json({ keys: ["plant/a"], cursor: "0", types: { "plant/a": "retained" }, total: 0 });
     }
@@ -104,26 +113,14 @@ const KEY_MODEL: ObjectModel = {
       role: "config",
       label: "Acme entry",
       labelPlural: "Acme entries",
-      hasSource: false,
-      sourceLanguage: null,
-      hasColumns: false,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: "key-browser",
-      countIsListing: false,
       machineNames: null,
-      group: null,
     },
   ],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
   keyScan: {
     defaultCount: 25,
     maxCount: 50,
@@ -142,8 +139,40 @@ function keyScanCapabilities(tree: boolean): ProviderCapabilities {
   const planted = plantedRecord(plantedCapabilitiesCatalog(), PLAIN);
   const declared = servedPackage(planted).session.calls;
   const objects = { ...declared.objects, tree: tree ? "offered" : "not-offered", keyScan: "offered" } as const;
-  const calls: Calls = { ...declared, objects };
-  return JSON.parse(JSON.stringify(recordCapabilities(planted, KEY_MODEL, calls))) as ProviderCapabilities;
+  const calls: ComposedCalls = { ...declared, objects };
+  return JSON.parse(
+    JSON.stringify(
+      recordCapabilities(planted, composeObjectModel(KEY_MODEL), { ...servedPackage(planted).session, calls }),
+    ),
+  ) as ProviderCapabilities;
+}
+
+/**
+ * KEY_MODEL with a kind `shelf` the object tree lists beside its key browser kind, and its walk answering one level at a
+ * time with `shelf` as the kind whose tree rows are the walk's first segment.
+ */
+const ROOTED_MODEL: ObjectModel = {
+  ...KEY_MODEL,
+  objectKinds: [
+    { ...KEY_MODEL.objectKinds[0], id: "shelf", label: "Acme shelf", labelPlural: "Acme shelves", enumeratedBy: null },
+    ...KEY_MODEL.objectKinds,
+  ],
+  keyScan: { ...KEY_MODEL.keyScan!, cursor: "opaque", levels: { rootKind: "shelf" } },
+};
+
+/**
+ * What provider-meta composes for the planted engine PLAIN when its package offers the tree and the key scan, with
+ * ROOTED_MODEL as its model, after the browser's JSON round trip.
+ */
+function rootedCapabilities(): ProviderCapabilities {
+  const planted = plantedRecord(plantedCapabilitiesCatalog(), PLAIN);
+  const declared = servedPackage(planted).session.calls;
+  const calls: ComposedCalls = { ...declared, objects: { ...declared.objects, tree: "offered", keyScan: "offered" } };
+  return JSON.parse(
+    JSON.stringify(
+      recordCapabilities(planted, composeObjectModel(ROOTED_MODEL), { ...servedPackage(planted).session, calls }),
+    ),
+  ) as ProviderCapabilities;
 }
 
 afterEach(() => {
@@ -156,7 +185,6 @@ describe("a provider package's engine in the sidebar", () => {
     installFetch();
     const connection = connectionOf(TREE);
     // The engine has no row in any table of bundled rows: the tree draws it from its session's model alone.
-    expectNoBundledRows(TREE);
     renderSidebar(connection);
 
     // The declared kind's folder in its declared words, and its object once the folder opens.
@@ -223,6 +251,29 @@ describe("a provider package's engine in the sidebar", () => {
     }
     expect(requests.filter(({ route }) => route.startsWith("/api/db/objects/"))).toEqual([]);
   });
+
+  test("a package engine's root kind row offers Browse Keys, which opens its level walk at the row's name and separator", async () => {
+    const name = `shelf-${randomUUID()}`;
+    installFetch([{ path: [name], name, kind: "shelf" }]);
+    const connection = connectionOf(PLAIN);
+    renderSidebar(connection, rootedCapabilities());
+
+    // The root kind's folder, its row once the folder opens, and the row's menu offering Browse Keys.
+    await userEvent.click(await screen.findByRole("treeitem", { name: /Acme shelves/ }));
+    await userEvent.click(await screen.findByRole("button", { name: `Actions for ${name}` }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Browse Keys" }));
+
+    // The Keys view is chosen, and its walk asks for one level under the row's name and the declared separator.
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Keys" }).getAttribute("aria-selected")).toBe("true"));
+    const separator = ROOTED_MODEL.keyScan!.separator;
+    await waitFor(() => expect(requests.some(({ route }) => route === "/api/db/keys/scan")).toBe(true));
+    const walk = requests.find(({ route }) => route === "/api/db/keys/scan");
+    expect(walk?.body.pattern).toBe(`${name}${separator}`);
+    expect(walk?.body.level).toBe(true);
+    expect(Object.hasOwn(walk?.body ?? {}, "database")).toBe(false);
+    expect((walk?.body.connection as DatabaseConnection | undefined)?.id).toBe(connection.id);
+  });
+
   test("a package engine that offers the key scan and no tree has the Keys panel as its sidebar", async () => {
     installFetch();
     const connection = connectionOf(PLAIN);

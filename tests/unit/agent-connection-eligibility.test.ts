@@ -17,7 +17,10 @@
  * container.
  */
 
-import { describe, expect, test, beforeAll } from "bun:test";
+import { describe, expect, test, afterAll, beforeAll } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { DatabaseConnection } from "@/lib/types";
 import {
   buildConnectionPayload,
@@ -26,6 +29,16 @@ import {
   type ManagedConnectionPayload,
   type ServedSeeds,
 } from "@/hooks/use-connection-payload";
+import { declaredFieldNames } from "@/lib/catalog/client-catalog";
+import {
+  PLANTED_FIRST_ORDER,
+  PLANTED_SAMPLE_PATH,
+  plantDeclaredSample,
+  plantSecondDeclaredSample,
+  SECOND_SAMPLE_PATH,
+} from "../helpers/planted-declared-sample";
+import { DECLARED_FIELD_NAMES, DECLARING_ENGINE, declaredFieldsCatalog } from "../helpers/planted-declared-fields";
+import { publishedClientCatalog } from "../helpers/planted-client-catalog";
 
 /** A seed descriptor as `GET /api/connections/managed` serializes it. */
 function descriptor(overrides: Partial<ManagedConnectionPayload> = {}): ManagedConnectionPayload {
@@ -58,7 +71,7 @@ function loaded(...seeds: ManagedConnectionPayload[]): ServedSeeds {
 
 /** The id a run may be started on, dropping the reason the tests below do not read. */
 function startableId(conn: DatabaseConnection, servedSeeds: ServedSeeds): string | null {
-  return resolveAgentRunConnectionId(conn, servedSeeds).id;
+  return resolveAgentRunConnectionId(conn, servedSeeds, []).id;
 }
 
 describe("which connection a run may be started on", () => {
@@ -122,37 +135,64 @@ describe("which connection a run may be started on", () => {
 
   test("a Kafka copy that authenticates by another SASL mechanism is not startable by the seed id", () => {
     // A broker keeps a SCRAM credential per mechanism, so the same user and password under another
-    // mechanism are another principal's secret (#1088): the mechanism is a resolution field.
-    const server = descriptor({ type: "kafka", port: 9092, database: undefined, saslMechanism: "SCRAM-SHA-512" });
-    expect(startableId(browserCopy(server), loaded(server))).toBe("seed:sales");
-    expect(startableId(browserCopy(server, { saslMechanism: "SCRAM-SHA-256" }), loaded(server))).toBeNull();
-    expect(startableId(browserCopy(server, { saslMechanism: undefined }), loaded(server))).toBeNull();
-  });
-
-  test("a copy that lists other data servers is not startable by the seed id", () => {
-    // Which addresses a read may reach and the token may be sent to: a resolution field.
-    const server = descriptor({ dataServers: "a.internal:6648,b.internal:6648" });
-    expect(startableId(browserCopy(server), loaded(server))).toBe("seed:sales");
-    expect(startableId(browserCopy(server, { dataServers: "a.internal:6648" }), loaded(server))).toBeNull();
-    expect(startableId(browserCopy(server, { dataServers: undefined }), loaded(server))).toBeNull();
+    // mechanism are another principal's secret (#1088). Kafka declares the mechanism for itself, and every field an
+    // engine declares is a resolution field, so the page hands the engine's declared names in.
+    const declared = ["saslMechanism"];
+    const startable = (conn: DatabaseConnection, served: ServedSeeds) =>
+      resolveAgentRunConnectionId(conn, served, declared).id;
+    const server = descriptor({
+      type: "kafka",
+      port: 9092,
+      database: undefined,
+      saslMechanism: "SCRAM-SHA-512",
+    } as never);
+    expect(startable(browserCopy(server), loaded(server))).toBe("seed:sales");
+    expect(startable(browserCopy(server, { saslMechanism: "SCRAM-SHA-256" } as never), loaded(server))).toBeNull();
+    expect(startable(browserCopy(server, { saslMechanism: undefined } as never), loaded(server))).toBeNull();
   });
 
   test("a copy naming another warehouse, or none, is not startable by the seed id (X21)", () => {
-    // Which compute a statement runs on, and which warehouse it resumes and bills: a resolution field, on the
-    // dataServers reasoning.
+    // Which compute a statement runs on, and which warehouse it resumes and bills: two copies differing only here reach
+    // different compute, so it is a resolution field.
     const server = descriptor({ type: "databend", port: 443, warehouse: "small-xy2t" });
     expect(startableId(browserCopy(server), loaded(server))).toBe("seed:sales");
     expect(startableId(browserCopy(server, { warehouse: "large-ab12" }), loaded(server))).toBeNull();
     expect(startableId(browserCopy(server, { warehouse: undefined }), loaded(server))).toBeNull();
   });
 
-  test("a copy naming another region, or none, is not startable by the seed id", () => {
+  test("an S3 copy naming another region, or none, is not startable by the seed id, since S3 declares the region for itself (#3309)", () => {
     // The scope every S3 request is signed for: a server with a region of its own refuses another one, so the
-    // region is a resolution field, on the warehouse reasoning. The field is read the same way on every type.
-    const server = descriptor({ region: "eu-central-1" });
-    expect(startableId(browserCopy(server), loaded(server))).toBe("seed:sales");
-    expect(startableId(browserCopy(server, { region: "us-east-1" }), loaded(server))).toBeNull();
-    expect(startableId(browserCopy(server, { region: undefined }), loaded(server))).toBeNull();
+    // region is a resolution field, on the warehouse reasoning, read as a field S3's package declares.
+    const declared = declaredFieldNames(publishedClientCatalog(), "s3");
+    expect(declared).toContain("region");
+    const server = descriptor({ type: "s3", region: "eu-central-1" } as Partial<ManagedConnectionPayload>);
+    const startableS3 = (edits: Record<string, unknown>) =>
+      resolveAgentRunConnectionId(browserCopy(server, edits as Partial<DatabaseConnection>), loaded(server), declared)
+        .id;
+    expect(startableS3({})).toBe("seed:sales");
+    expect(startableS3({ region: "us-east-1" })).toBeNull();
+    expect(startableS3({ region: undefined })).toBeNull();
+  });
+
+  test("a Kubernetes copy listing other namespaces is startable by the seed id, and one naming another TLS server name is not, since Kubernetes declares both for itself and the namespace list as cosmetic (#3309)", () => {
+    // The namespace list changes only which namespaces the tree draws; the TLS server name picks which cluster answers
+    // behind one host and port. The page's catalog leaves the cosmetic field out of the names a key reads.
+    const declared = declaredFieldNames(publishedClientCatalog(), "kubernetes");
+    expect(declared).toEqual(["tlsServerName"]);
+    const server = descriptor({
+      type: "kubernetes",
+      port: 6443,
+      namespaces: "shop",
+      tlsServerName: "api.cluster.internal",
+    } as Partial<ManagedConnectionPayload>);
+    const startableKubernetes = (edits: Record<string, unknown>) =>
+      resolveAgentRunConnectionId(browserCopy(server, edits as Partial<DatabaseConnection>), loaded(server), declared)
+        .id;
+    expect(startableKubernetes({})).toBe("seed:sales");
+    expect(startableKubernetes({ namespaces: "shop billing" })).toBe("seed:sales");
+    expect(startableKubernetes({ namespaces: undefined })).toBe("seed:sales");
+    expect(startableKubernetes({ tlsServerName: "other.cluster.internal" })).toBeNull();
+    expect(startableKubernetes({ tlsServerName: undefined })).toBeNull();
   });
 
   // The field a hand-written comparison forgets: it changes which role the agent
@@ -193,7 +233,7 @@ describe("which connection a run may be started on", () => {
   test("a seed copy is not judged browser-only while the served list is unread", () => {
     const copy = browserCopy(descriptor());
 
-    expect(resolveAgentRunConnectionId(copy, { loaded: false })).toEqual({
+    expect(resolveAgentRunConnectionId(copy, { loaded: false }, [])).toEqual({
       id: null,
       reason: "seed-config-unreadable",
     });
@@ -204,7 +244,7 @@ describe("which connection a run may be started on", () => {
   test("a seed copy the server does not serve is browser-only, empty list and all", () => {
     const copy = browserCopy(descriptor());
 
-    expect(resolveAgentRunConnectionId(copy, loaded())).toEqual({ id: null, reason: "browser-only" });
+    expect(resolveAgentRunConnectionId(copy, loaded(), [])).toEqual({ id: null, reason: "browser-only" });
   });
 
   // An unread list changes nothing for a MANAGED connection: it only exists in the list
@@ -219,7 +259,7 @@ describe("which connection a run may be started on", () => {
       createdAt: new Date(0),
     };
 
-    expect(resolveAgentRunConnectionId(managed, { loaded: false })).toEqual({ id: "seed:sales" });
+    expect(resolveAgentRunConnectionId(managed, { loaded: false }, [])).toEqual({ id: "seed:sales" });
   });
 
   describe("nested transport settings", () => {
@@ -270,15 +310,30 @@ describe("which connection a run may be started on", () => {
  */
 describe("the connections a default deployment ships", () => {
   let builders: { seedId: string; build: () => { seedId: string } }[] = [];
+  // Two samples bundled packages declare, as SQLite's and LibreDB's packages do (tests/helpers/planted-declared-sample.ts):
+  // a default deployment ships both.
+  const artifact = mkdtempSync(path.join(tmpdir(), "libredb-eligibility-artifact-"));
+  const secondArtifact = mkdtempSync(path.join(tmpdir(), "libredb-eligibility-second-artifact-"));
 
   beforeAll(async () => {
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = "/tmp/libredb-eligibility-sample.libredb";
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = "/tmp/libredb-eligibility-sample.db";
-    const { SAMPLES, sampleConnection, sampleTarget } = await import("@/lib/seed/samples");
-    builders = [...SAMPLES].map(([type, spec]) => ({
+    process.env[PLANTED_SAMPLE_PATH] = "/tmp/libredb-eligibility-sample.db";
+    process.env[SECOND_SAMPLE_PATH] = "/tmp/libredb-eligibility-second-sample.db";
+    const { sampleAdmissions, sampleConnection } = await import("@/lib/seed/samples");
+    const packages = {
+      declared: [plantDeclaredSample(artifact).declared, plantSecondDeclaredSample(secondArtifact).declared],
+      refused: new Map(),
+    };
+    builders = sampleAdmissions(packages, PLANTED_FIRST_ORDER).map(({ type, spec, target }) => ({
       seedId: spec.seedId,
-      build: () => sampleConnection(type, spec, sampleTarget(spec)),
+      build: () => sampleConnection(type, spec, target),
     }));
+  });
+
+  afterAll(() => {
+    delete process.env[PLANTED_SAMPLE_PATH];
+    delete process.env[SECOND_SAMPLE_PATH];
+    rmSync(artifact, { recursive: true, force: true });
+    rmSync(secondArtifact, { recursive: true, force: true });
   });
 
   test("both built-in samples can start a run", () => {
@@ -364,31 +419,31 @@ describe("which database a connection would be read from", () => {
     // key exists is that a panel keyed on the connection OBJECT re-read whenever a parent
     // rebuilt it. `queryTimeout` is the one that got past a hand-written list and destroyed
     // a snapshot whose read was still in flight.
-    const same = connectionResolutionKey(base);
+    const same = connectionResolutionKey(base, []);
 
-    expect(connectionResolutionKey({ ...base, name: "Sales (prod)" })).toBe(same);
-    expect(connectionResolutionKey({ ...base, queryTimeout: 60_000 })).toBe(same);
-    expect(connectionResolutionKey({ ...base, id: "c2" })).toBe(same);
-    expect(connectionResolutionKey({ ...base, createdAt: new Date(1) })).toBe(same);
-    expect(connectionResolutionKey({ ...base, color: "red", group: "prod", environment: "production" })).toBe(same);
+    expect(connectionResolutionKey({ ...base, name: "Sales (prod)" }, [])).toBe(same);
+    expect(connectionResolutionKey({ ...base, queryTimeout: 60_000 }, [])).toBe(same);
+    expect(connectionResolutionKey({ ...base, id: "c2" }, [])).toBe(same);
+    expect(connectionResolutionKey({ ...base, createdAt: new Date(1) }, [])).toBe(same);
+    expect(connectionResolutionKey({ ...base, color: "red", group: "prod", environment: "production" }, [])).toBe(same);
   });
 
   test("the read-only mode does not move the key (#1089)", () => {
     // What a connection may do is not which database a read reaches: a panel keyed on this must not
     // read again because the mode was switched.
-    const same = connectionResolutionKey(base);
+    const same = connectionResolutionKey(base, []);
 
-    expect(connectionResolutionKey({ ...base, readOnly: true })).toBe(same);
-    expect(connectionResolutionKey({ ...base, readOnly: false })).toBe(same);
+    expect(connectionResolutionKey({ ...base, readOnly: true }, [])).toBe(same);
+    expect(connectionResolutionKey({ ...base, readOnly: false }, [])).toBe(same);
   });
 
   test("a field that moves the database moves the key", () => {
-    const same = connectionResolutionKey(base);
+    const same = connectionResolutionKey(base, []);
 
-    expect(connectionResolutionKey({ ...base, host: "elsewhere" })).not.toBe(same);
-    expect(connectionResolutionKey({ ...base, database: "other" })).not.toBe(same);
-    expect(connectionResolutionKey({ ...base, user: "someone-else" })).not.toBe(same);
-    expect(connectionResolutionKey({ ...base, port: 5433 })).not.toBe(same);
+    expect(connectionResolutionKey({ ...base, host: "elsewhere" }, [])).not.toBe(same);
+    expect(connectionResolutionKey({ ...base, database: "other" }, [])).not.toBe(same);
+    expect(connectionResolutionKey({ ...base, user: "someone-else" }, [])).not.toBe(same);
+    expect(connectionResolutionKey({ ...base, port: 5433 }, [])).not.toBe(same);
   });
 
   test("a register map moves the key, because the panels keyed on it hold the previous map's tree", () => {
@@ -401,7 +456,12 @@ describe("which database a connection would be read from", () => {
     // And the map DEFINES the names rather than filtering them, which is why Kubernetes' namespace
     // list is `cosmetic` and this is not: `volts` is one address under one document and another
     // under the next, so the two are not two views of one answer.
-    const same = connectionResolutionKey({ ...base, type: "modbus" });
+    // Modbus declares the map for itself, so the key reads it among the engine's declared names, as the browser
+    // passes them from the engine's catalog entry.
+    const declared = ["registerMap"];
+    const modbus = (registerMap?: string) =>
+      ({ ...base, type: "modbus", ...(registerMap === undefined ? {} : { registerMap }) }) as DatabaseConnection;
+    const same = connectionResolutionKey(modbus(), declared);
     const one = JSON.stringify([{ name: "volts", unitId: 1, table: "holding_register", address: 100, type: "uint16" }]);
     // The same NAME over a different address is what the key has to separate, so the two documents
     // are made the SAME LENGTH and the test MEASURES that rather than claiming it: any byte of
@@ -414,31 +474,29 @@ describe("which database a connection would be read from", () => {
     ]);
     expect(Buffer.byteLength(other, "utf8")).toBe(Buffer.byteLength(one, "utf8"));
 
-    expect(connectionResolutionKey({ ...base, type: "modbus", registerMap: one })).not.toBe(same);
-    expect(connectionResolutionKey({ ...base, type: "modbus", registerMap: other })).not.toBe(
-      connectionResolutionKey({ ...base, type: "modbus", registerMap: one }),
-    );
+    expect(connectionResolutionKey(modbus(one), declared)).not.toBe(same);
+    expect(connectionResolutionKey(modbus(other), declared)).not.toBe(connectionResolutionKey(modbus(one), declared));
   });
 
   test("a container present on one side only is a difference, and so is a field inside it", () => {
     // The nested tables are read the same way as the top one, and an absent container is
     // not an empty one: adding SSL changes where and as whom the connection connects.
-    const plain = connectionResolutionKey(base);
-    const withSsl = connectionResolutionKey({ ...base, ssl: { mode: "require" } });
+    const plain = connectionResolutionKey(base, []);
+    const withSsl = connectionResolutionKey({ ...base, ssl: { mode: "require" } }, []);
 
     expect(withSsl).not.toBe(plain);
-    expect(connectionResolutionKey({ ...base, ssl: { mode: "disable" } })).not.toBe(withSsl);
+    expect(connectionResolutionKey({ ...base, ssl: { mode: "disable" } }, [])).not.toBe(withSsl);
 
     const tunnel: DatabaseConnection = {
       ...base,
       sshTunnel: { enabled: true, host: "bastion", port: 22, username: "ops", authMethod: "password" },
     };
-    expect(connectionResolutionKey(tunnel)).not.toBe(plain);
+    expect(connectionResolutionKey(tunnel, [])).not.toBe(plain);
     // ...but the fingerprint is classified cosmetic: pinning the bastion we were already
     // going to use does not repoint anything.
     expect(
-      connectionResolutionKey({ ...tunnel, sshTunnel: { ...tunnel.sshTunnel!, hostKeyFingerprint: "ab:cd" } }),
-    ).toBe(connectionResolutionKey(tunnel));
+      connectionResolutionKey({ ...tunnel, sshTunnel: { ...tunnel.sshTunnel!, hostKeyFingerprint: "ab:cd" } }, []),
+    ).toBe(connectionResolutionKey(tunnel, []));
   });
 
   test("insertion order does not change the key", () => {
@@ -455,6 +513,58 @@ describe("which database a connection would be read from", () => {
       id: base.id,
     };
 
-    expect(connectionResolutionKey(reordered)).toBe(connectionResolutionKey(base));
+    expect(connectionResolutionKey(reordered, [])).toBe(connectionResolutionKey(base, []));
+  });
+});
+
+describe("a field an engine declares for itself decides where a connection reaches", () => {
+  const CATALOG = declaredFieldsCatalog();
+  const DECLARED = declaredFieldNames(CATALOG, DECLARING_ENGINE);
+  const declaring = {
+    id: "c1",
+    name: "Declared",
+    type: DECLARING_ENGINE,
+    host: "db.internal",
+    port: 7000,
+    createdAt: new Date(0),
+    tenantRegion: "eu",
+    viewNote: "a view",
+  } as unknown as DatabaseConnection;
+  const withFields = (fields: Record<string, unknown>) =>
+    ({ ...declaring, ...fields }) as unknown as DatabaseConnection;
+
+  test("a declared resolution field decides the resolution key and whether a copy resolves to its seed", () => {
+    // The page's catalog names the engine's declared fields, in declaration order; every one decides where a
+    // connection reaches until an engine can declare one that does not.
+    expect(DECLARED).toEqual([...DECLARED_FIELD_NAMES]);
+    const same = connectionResolutionKey(declaring, DECLARED);
+    expect(connectionResolutionKey(withFields({ tenantRegion: "us" }), DECLARED)).not.toBe(same);
+    expect(connectionResolutionKey(withFields({ viewNote: "another view" }), DECLARED)).not.toBe(same);
+    expect(connectionResolutionKey(withFields({ routeMap: "a -> b" }), DECLARED)).not.toBe(same);
+    // A cosmetic core field still moves nothing, and key order follows the declaration, not the object.
+    expect(connectionResolutionKey(withFields({ name: "Renamed" }), DECLARED)).toBe(same);
+    const { tenantRegion, ...rest } = declaring as unknown as Record<string, unknown>;
+    expect(connectionResolutionKey({ tenantRegion, ...rest } as unknown as DatabaseConnection, DECLARED)).toBe(same);
+
+    // An editable copy of a seed of the engine resolves to the seed while every declared field matches it.
+    const seed = descriptor({ type: DECLARING_ENGINE, host: "db.internal", port: 7000, routeMap: "a -> b" } as never);
+    const seeds = loaded(seed);
+    expect(resolveAgentRunConnectionId(browserCopy(seed), seeds, DECLARED)).toEqual({ id: "seed:sales" });
+    expect(resolveAgentRunConnectionId(browserCopy(seed, { routeMap: "c -> d" } as never), seeds, DECLARED)).toEqual({
+      id: null,
+      reason: "browser-only",
+    });
+    expect(resolveAgentRunConnectionId(browserCopy(seed, { viewNote: "noted" } as never), seeds, DECLARED)).toEqual({
+      id: null,
+      reason: "browser-only",
+    });
+  });
+
+  test("a connection with no declared field keys on core's three groups, and a type the page does not serve names none", () => {
+    // With no declared field the key is core's three groups, as it was before any engine could declare one.
+    const postgres = { ...declaring, type: "postgres", database: "sales" } as DatabaseConnection;
+    expect(JSON.parse(connectionResolutionKey(postgres, []))).toHaveLength(3);
+    // A type the page does not serve names no declared field, so its key reads core's fields only.
+    expect(declaredFieldNames(CATALOG, "acmegone")).toEqual([]);
   });
 });

@@ -33,6 +33,7 @@ import { join } from "node:path";
 import tls from "node:tls";
 import { pathToFileURL } from "node:url";
 import type { TlsSettings } from "@libredb/provider-sdk/calls";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { KafkaError } from "../../src/client";
 import { kafkaConnectionOptions } from "../../src/connection-options";
 import { createPlatformaticClient, loadPlatformatic, translateError } from "../../src/platformatic-client";
@@ -425,14 +426,10 @@ describe("transport failures through the real client", () => {
   }, 20_000);
 
   test("the address a failure names is read from the library's text, so an advertised broker is named, not the bootstrap", async () => {
-    const closed = net.createServer();
-    await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
-    const closedPort = (closed.address() as AddressInfo).port;
-    await new Promise<void>((resolve) => closed.close(() => resolve()));
     const lib = await loadPlatformatic();
     const admin = new lib.Admin({
       clientId: "libredb-studio",
-      bootstrapBrokers: [{ host: "localhost", port: closedPort }],
+      bootstrapBrokers: [{ host: "localhost", port: REFUSED_LOOPBACK_PORT }],
       retries: 0,
       // Windows retries a refused connect for about 1 to 2 s; a 1 s timer would fire first
       // and turn ECONNREFUSED into connect-timeout on the Cross-platform leg.
@@ -445,7 +442,7 @@ describe("transport failures through the real client", () => {
     // is the library's "Connection to <host>:<port> failed.", since Node names the address it resolved.
     expect(translateError(raw, { host: "127.0.0.2", port: 1 })).toMatchObject({
       category: "advertised-unreachable",
-      detail: { host: "localhost", port: closedPort, nodeCode: "ECONNREFUSED" },
+      detail: { host: "localhost", port: REFUSED_LOOPBACK_PORT, nodeCode: "ECONNREFUSED" },
     });
   }, 20_000);
 

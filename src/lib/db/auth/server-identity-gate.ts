@@ -7,7 +7,7 @@
  * sentences; nothing here reads more of the environment than that one variable.
  */
 import { DatabaseConfigError } from "@/lib/db/errors";
-import { type DatabaseConnection, type DatabaseType, LITERAL_SEED_FILE, type WithLiteralSeedFile } from "@/lib/types";
+import { type DatabaseConnection, LITERAL_SEED_FILE, type WithLiteralSeedFile } from "@/lib/types";
 
 /** The environment as a value: the caller decides whether it is a snapshot or read at each call. */
 export type AuthEnv = Readonly<Record<string, string | undefined>>;
@@ -40,7 +40,7 @@ export function admitServerIdentity(
   gate: ServerIdentityGate,
   connection: ServerIdentityRecord,
   env: AuthEnv,
-  provider: DatabaseType | undefined,
+  provider: string | undefined,
 ): void {
   if (!isServerWritten(connection)) {
     throw new DatabaseConfigError(connection.managed === true ? gate.literalSeedFile : gate.unmanaged, provider);

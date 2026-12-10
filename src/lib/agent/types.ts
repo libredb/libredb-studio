@@ -50,16 +50,47 @@ import type { PolicyDenyCode } from "@/lib/db/operations/policy";
 import type { AgentStatementViolation } from "@/lib/db/operations/statement-guard";
 import type { AgentChartSpec, ColumnSchema, ForeignKeySchema, IndexSchema } from "@/lib/types";
 import type { ObjectRole } from "@/lib/db/types";
-import type { editorLanguageForTabType } from "@/lib/editor/tab-language";
+import type { EditorLanguage } from "@/lib/db/editor-language";
 import type { AgentStatementLanguageId } from "./agent-manifest";
 import type { AgentContextCharge, AgentContextRowBudget, AgentContextUnavailableCode } from "./context-snapshot";
 import type { AgentPackEvidenceEvent, AgentPackReadingDenyCode } from "./languages/pack";
 import type { AgentGoalShortfall, AgentGoalVerifierId } from "./goal-verifier";
 import type { AgentToolName } from "./tools";
 import type { AgentInventoryNoun } from "./inventory-noun";
-import type { PlanStatementIdentifiers } from "./plan-statement";
+import type { PlanDraftRequestCheck, PlanStatementIdentifiers } from "./plan-statement";
 import type { AgentPlanSummary } from "./plan-summary";
 import type { AgentTableProfile } from "./table-profile";
+
+declare const declaredReadingDenyCode: unique symbol;
+
+/**
+ * A code a provider package's curated reading is refused with (`refusals[].code` of the reading), stored bare in a
+ * `reading-refused` refusal's `reasonCode`: the package's spelling, byte-equal, branded so a bare string is not one.
+ * A ledger line holding one is read by the run's language whatever the installed catalog states, so a reader indexes
+ * no record of Studio's with it, and resolves it with `Object.hasOwn` first (the timeline's `describeRefusal`).
+ */
+export type AgentDeclaredReadingDenyCode = string & { readonly [declaredReadingDenyCode]: true };
+
+declare const declaredEvidenceKind: unique symbol;
+
+/**
+ * The kind a provider package's curated reading states for an event it writes (`evidence.event`, or a refusal's
+ * `event.kind`), stored byte-equal as the `event` of Studio's `declared-evidence` event, branded so a bare string is
+ * not one. Only `composeDeclaredReadings` in `languages/declared-readings.ts` brands a spelling it reads from the
+ * installed catalog; a stored spelling the run's language no longer states is still read, and said in Studio's
+ * sentence.
+ */
+export type AgentDeclaredEvidenceKind = string & { readonly [declaredEvidenceKind]: true };
+
+declare const declaredCardChange: unique symbol;
+
+/**
+ * The change word a provider package's recommendation card states (`statementLanguageData.agent.card.change`), stored
+ * byte-equal as the `change` of a `recommendation` event the card records, branded so a bare string is not one. Only
+ * `composeDeclaredCard` in `languages/declared-card.ts` brands the word it reads from the installed catalog; a stored
+ * word the run's language no longer declares is still read, and said in Studio's sentence.
+ */
+export type AgentDeclaredCardChange = string & { readonly [declaredCardChange]: true };
 
 /**
  * Where the settings that drove a run came from — for THIS model, not for the server.
@@ -251,9 +282,9 @@ export const AGENT_WORKFLOW_PRESENTS_ANSWER: Readonly<Record<AgentRunWorkflowTyp
  * `operations` is the false one, and it is the whole reason this record exists rather
  * than a blanket rule about agent mode. Its tools are the curated provider readings
  * the run's engine offers (Studio's grant of its agent readings, its engine record's `grants.agentReadings`),
- * served under `AGENT_OPERATIONS_PROFILE`, whose acquisition does not require `queryReadOnly`
- * (`PROFILE_ACQUISITION` in `src/lib/db/factory.ts`). A refusal that ignored this axis
- * would withhold from MySQL, Oracle, SQL Server, MongoDB, Redis and the rest a workflow
+ * served on the engine's read-only metadata session, which does not require read-only statements
+ * (`getOrCreateReadOnlyMetadataSession` in `src/lib/db/factory.ts`). A refusal that ignored this axis
+ * would withhold from most relational, document and key-value engines a workflow
  * that runs on them today (#411). Where it does not open is decided by the other axis,
  * the `agent-readings` requirement in `agent-manifest.ts`: an engine that offers no
  * reading is refused the workflow in agent mode.
@@ -292,6 +323,36 @@ export type AgentToolProtocol = "native" | "prompted";
 
 export type AgentRunStatus = "queued" | "running" | "paused" | AgentRunTerminalStatus;
 
+/** A `recommendation` event a card of Studio's own recorded, told apart from a declared card's by its change word. */
+export type AgentStudioRecommendation = Exclude<
+  Extract<AgentRunEvent, { kind: "recommendation" }>,
+  { readonly change: AgentDeclaredCardChange }
+>;
+
+/**
+ * The change words Studio's own card records, total over the event's arms, so an arm added to the contract does not
+ * compile until it is listed: the statement card's two, the words the provider SDK reserves for Studio's card
+ * (`AGENT_STUDIO_CARD_CHANGES`, refused to a declared card as `agent-card-change-studio`), so no declared card shares
+ * one. A stored card of any other word, one an earlier Studio's own card recorded included, is read as a declared card.
+ */
+const STUDIO_RECOMMENDATION_CHANGES: Readonly<Record<AgentStudioRecommendation["change"], true>> = Object.freeze({
+  index: true,
+  rewrite: true,
+});
+
+/**
+ * Whether `event`, a stored recommendation, carries a change word of one of Studio's own cards. A reader asks first
+ * whether the run's language declares a card of the event's word (`readDeclaredCardEvent` in
+ * `languages/declared-words.ts`, with the card the installed catalog's language states on the server and the run's
+ * engine's card words in the browser); a word that is neither is a card its provider package no longer declares, said
+ * in Studio's sentence.
+ */
+export function isStudioRecommendation(
+  event: Extract<AgentRunEvent, { kind: "recommendation" }>,
+): event is AgentStudioRecommendation {
+  return Object.hasOwn(STUDIO_RECOMMENDATION_CHANGES, event.change);
+}
+
 /**
  * The terminal statuses as a set, EXHAUSTIVE by construction.
  *
@@ -323,7 +384,9 @@ export const AGENT_TERMINAL_STATUSES: ReadonlySet<AgentRunStatus> = new Set(
  * resolver, and none of them promise to keep a credential, a host name or an
  * internal path out of it. What reaches the rail is one of these labels, chosen
  * from the error's TYPE; the message stays in the server log where the operator
- * who can act on it already looks.
+ * who can act on it already looks. The one exception is a provider package's own
+ * profile refusal sentence, recorded beside the label under the engine's grant of
+ * its own words and through core's scrub (`run-finished.packageSentence`).
  *
  * `internal` is the honest default. A reason is added here only when a user could
  * do something different knowing it — collapsing an unrecognised failure into a
@@ -351,7 +414,7 @@ export type AgentRunFailureReason =
    * workflow's own reads go through the curated provider methods its engine offers to
    * agent mode (Studio's grant of its agent readings, its engine record's `grants.agentReadings`; an engine granted none is
    * refused the workflow by the `agent-readings` requirement, not by this reason),
-   * under `AGENT_OPERATIONS_PROFILE`, so it never asks for a read-only
+   * on the read-only metadata session, so it never asks for a read-only
    * STATEMENT path; and since #411 it takes a server-side catalog capture before its
    * first turn, which does acquire a profile. WHICH profile depends on the reading, and
    * that is what keeps this reason out of an operations run (#414): the composed catalog
@@ -374,7 +437,7 @@ export type AgentRunFailureReason =
   /**
    * The engine runs agent mode, and the profile cannot be granted against THIS target:
    * a server on the engine's wire protocol whose read-only enforcement is not measured
-   * (FerretDB on the MongoDB wire, Percona on the MySQL wire), or an in-memory database.
+   * (a compatible server on a document or a relational engine's wire), or an in-memory database.
    *
    * Split out of `engine-unsupported` because that sentence ("it offers no read-only
    * execution profile") is false of the engine and sends the user away from one that
@@ -391,7 +454,7 @@ export type AgentRunFailureReason =
    * same `ExecutionProfileError` for a credential that is half-configured, sealed under
    * a key that no longer decrypts, or set alongside a connection string. Told the engine
    * sentence, an operator who had rotated the secret key read something false about
-   * their PostgreSQL and nothing about the one field they could fix. The error's reason
+   * their database and nothing about the one field they could fix. The error's reason
    * codes (`AGENT_CREDENTIAL_UNRESOLVABLE`, `AGENT_CREDENTIAL_WITH_CONNECTION_STRING`)
    * already carried the distinction; this is where it becomes visible.
    */
@@ -411,12 +474,12 @@ export type AgentRunFailureReason =
    *
    * Split out of `engine-unsupported` the same way and for the same reason B47 split
    * `agent-credential-unusable` out of it. `PROFILE_PRIVILEGES_TOO_BROAD` is the one code
-   * that reaches it: raised by PostgreSQL for a superuser, by SQL Server for a principal
-   * that is unverified or too broad, and by MongoDB for a user whose privileges reach past
+   * that reaches it: raised by an engine's execution profile for a superuser, for a principal
+   * that is unverified or too broad, or for a user whose privileges reach past
    * reads of the connection's own database. Folded into the engine reason, every one of
    * those told the user to investigate a different connection while the fix was one user:
-   * measured on the SQL Server fixture, where `sa`, the only credential this repository's
-   * own `database-compose.yml` ships, is refused by the profile, and the least-privilege
+   * measured on one engine's fixture, where the administrator, the only credential this repository's
+   * own `database-compose.yml` ships for it, is refused by the profile, and the least-privilege
    * `libredb_agent` principal beside it is accepted.
    *
    * Ledgers written before the two reasons below existed recorded those causes here too,
@@ -426,8 +489,8 @@ export type AgentRunFailureReason =
   /**
    * The database principal this run would have executed as LACKS a privilege the
    * read-only path itself needs, so the execution profile refused it rather than run
-   * without that layer: SQL Server's admission step compiles a candidate under
-   * `SHOWPLAN`, so a plain reader cannot be admitted. It also covers a MongoDB connection
+   * without that layer: one engine's admission step compiles a candidate under a
+   * plan privilege, so a plain reader cannot be admitted. It also covers a document engine's connection
    * that authenticated no user at all, which holds no read privilege to run under.
    *
    * Its own reason because the repair is the opposite of `agent-principal-refused`'s:
@@ -437,7 +500,7 @@ export type AgentRunFailureReason =
   | "agent-principal-underprivileged"
   /**
    * The server does not enforce authorization, so no user is held read-only there and
-   * the profile refused the connection whoever its user is. Measured on MongoDB started
+   * the profile refused the connection whoever its user is. Measured on a document engine started
    * without authorization: a user holding only the `read` role wrote, while its own
    * privileges still read as read-only (issue #1614).
    *
@@ -537,18 +600,6 @@ export type AgentEvidenceReference =
   | { readonly source: "artifact"; readonly correlationId: string; readonly locator?: string }
   | { readonly source: "context-snapshot"; readonly fingerprint: string; readonly locator?: string };
 
-/** CPU and memory as Kubernetes quantities, as the user would write them into a manifest. Either may be unset. */
-export interface AgentResourceQuantities {
-  readonly cpu?: string;
-  readonly memory?: string;
-}
-
-/** One container's requests and limits, the two halves a resources recommendation states before and after. */
-export interface AgentResourceSettings {
-  readonly requests: AgentResourceQuantities;
-  readonly limits: AgentResourceQuantities;
-}
-
 /**
  * One side of a before/after plan comparison (#330 T3).
  *
@@ -597,7 +648,7 @@ export type { AgentChartSpec } from "@/lib/types";
  * `kind` is the whole point of the widening. An entry with no kind was handed to a model
  * under whatever noun the engine's labels supplied, so a view arrived under the word
  * "table" and a run drafted an `INSERT` against it, which is the class #414 measured on
- * Redis. Absent means the object surface did not answer for this entry, and absent is
+ * a key-value engine. Absent means the object surface did not answer for this entry, and absent is
  * rendered as nothing at all rather than as "table": a missing fact must not be filled in
  * with the most common value.
  *
@@ -628,17 +679,17 @@ export interface AgentInventoryObject {
    * object surface supplied segments, because four consumers resolve a model's spelling
    * against it: `planTableProfile` reads a bare name as an unqualified target and lets the
    * engine's search path choose the relation (#345), and `er-diagram.ts` compares it to
-   * still-qualified foreign key targets. Ruling 2 of #789 lets the two differ - a
-   * PostgreSQL routine's last path segment carries its overload form while its label is
+   * still-qualified foreign key targets. Ruling 2 of #789 lets the two differ - an
+   * overloaded routine's last path segment carries its overload form while its label is
    * the bare name - so the label is carried beside the address rather than instead of it.
    */
   readonly label?: string;
   /**
    * Present where this connection may read only part of the object, so a read of the whole object
    * is refused: a listed object that carried `DatabaseObject.readRanges` (#1089 4.7), which is an
-   * etcd group the user's grants do not cover. Absent means only that the listing carried no
-   * `readRanges`: on etcd, the user's grants cover the group. No other engine declares a partial
-   * read, so on any other engine absence does not state that a read is granted.
+   * key group the user's grants do not cover. Absent means only that the listing carried no
+   * `readRanges`: on an engine that declares partial reads, the user's grants cover the group. On an engine
+   * that declares none, absence does not state that a read is granted.
    *
    * A mark and never the ranges: they are the connection's grants and a piece may name a key, so
    * the walk derives this from them and copies none of them (E13).
@@ -648,8 +699,8 @@ export interface AgentInventoryObject {
 
 /**
  * A container above the deepest level whose children a scoped walk could not list, where the scope reads nothing
- * below it (`scopeReadsUnder` in `src/lib/db/container-walk.ts`), so the walk went on without it rather than losing
- * the whole capture.
+ * below it (`scopeReadsUnder` in `src/lib/db/container-walk.ts`), so the walk went on without it. A parent the walk
+ * would have read below is an `AgentUnreadPart` instead.
  */
 export interface AgentUnlistedParent {
   /** Its path, dotted as `unreadContainers.read` is. */
@@ -661,6 +712,49 @@ export interface AgentUnlistedParent {
    * surrogate as U+FFFD, and cut at 200 code points, the cut marked "...".
    */
   readonly reason: string;
+}
+
+/**
+ * One read of the grounding walk that its provider package raised a refusal or a failure of the read for, so what it
+ * would have answered is not in the inventory, while the walk went on with the rest (`readObjectInventoryForGrounding`
+ * in tools.ts). A failure that says the connection or the configuration is gone, and Studio's own refusals, end the
+ * walk instead.
+ */
+export interface AgentUnreadPart {
+  /** The tree read that failed, by the SDK's name of its action. */
+  readonly read: "containers" | "count" | "list" | "describeMany";
+  /**
+   * The address the read was of, dotted as `unreadContainers.read` is: the parent of `containers`, the container of
+   * the others. Absent for the one container of an engine with no container level.
+   */
+  readonly container?: string;
+  /** That container's level's own word, singular: "Catalog", "Database". Absent with `container`. */
+  readonly containerLabel?: string;
+  /** The declared kind id the read was of: `list` and `describeMany` only. */
+  readonly kind?: string;
+  /**
+   * Studio's answer of the failure: the package's sentence through core's scrub where the engine's record grants it
+   * its own words, and Studio's sentence naming the code where it does not; on one line and cut as
+   * `AgentUnlistedParent.reason` is.
+   */
+  readonly reason: string;
+}
+
+/**
+ * One part of an inventory its reading did not read, in Studio's words (`inventoryGaps` in inventory-objects.ts): a kind
+ * whose count was refused, a parent a scoped walk could not list, or a read the walk could not make (`AgentUnreadPart`).
+ */
+export interface AgentInventoryGap {
+  /** The part, named from the declared labels with a container's path quoted: `the Function Libraries of the Database "0"`. */
+  readonly part: string;
+  /** The sentence the part was not read with, as the inventory carries it. */
+  readonly reason: string;
+}
+
+/** What an inventory's reading did not read: the parts it names and how many more it only counted. */
+export interface AgentInventoryGaps {
+  readonly named: readonly AgentInventoryGap[];
+  readonly notNamed: number;
 }
 
 /**
@@ -681,8 +775,8 @@ export interface AgentUnlistedParentsNotNamed {
  * what the model is told about this kind is TRUE, none of which lives on the spec:
  *
  *  - `sampledFrom` is the provider's own sentence from `KindCount`'s fourth state, and its
- *    presence means every count and every listing of this kind is a FLOOR. Redis counts
- *    its key groupings from a bounded `SCAN` and LibreDB its keyspaces from a bounded key
+ *    presence means every count and every listing of this kind is a FLOOR. A key-value engine counts
+ *    its key groupings from a bounded `SCAN` or its keyspaces from a bounded key
  *    walk; a run told "17 key patterns" over either has been handed a sample as a
  *    population, which is #414 in one number.
  *  - `derivedGroupings` says the rows of this kind are prefix groupings this SERVER
@@ -693,8 +787,8 @@ export interface AgentUnlistedParentsNotNamed {
  *  - `unavailable` is the provider's own sentence for a kind the walk could not read at all: a
  *    kind that declares `countIsListing` and whose count was refused, so its listing was never
  *    sent (#1089 4.7). Its presence means none of the kind is among the objects, and that
- *    absence is no absence in the database; it is what lets plan mode ground an etcd user who
- *    is not root, where listing that kind would have lost the whole capture. It is also every
+ *    absence is no absence in the database; it is what lets plan mode ground a key-value engine's user who
+ *    is not root without a listing that would only meet the same refusal. It is also every
  *    kind's sentence where the provider declared through `inventoryNeedsConfiguration` that
  *    nothing can be listed without configuration the connection lacks (U189), and the packing
  *    then says nothing was listed rather than that the database reported none.
@@ -769,6 +863,14 @@ export interface AgentInventory {
     readonly unlistedParentsNotNamed?: AgentUnlistedParentsNotNamed;
   };
   /**
+   * The reads of the walk its provider package refused or failed, in walk order, the first `UNREAD_PARTS_NAMED_MAX`
+   * (tools.ts) it met: what each would have answered is not among the objects, and that absence is no absence in the
+   * database. Absent where every read answered.
+   */
+  readonly unreadParts?: readonly AgentUnreadPart[];
+  /** How many reads past the first `UNREAD_PARTS_NAMED_MAX` failed as well, counted. Absent where it named every one. */
+  readonly unreadPartsNotNamed?: number;
+  /**
    * The container the session is IN, where the reading that produced this knew it (#789).
    *
    * It is the tie-breaker for every consumer of the address rule, and it is carried on the
@@ -827,9 +929,14 @@ export interface AgentContextSnapshot extends AgentInventory {
  * it never reaches a settlement either.
  *
  * A code only one language's readings raise is that pack's own (`AgentPackReadingDenyCode`), declared beside the words
- * it is said in; the ledger persists it like the core's.
+ * it is said in; the ledger persists it like the core's. A code a provider package's curated reading states is the
+ * package's own (`AgentDeclaredReadingDenyCode`), stored bare and read by the run's language.
  */
-export type AgentReadingDenyCode = "KIND_UNSUPPORTED_BY_PROVIDER" | "READING_OVER_BUDGET" | AgentPackReadingDenyCode;
+export type AgentReadingDenyCode =
+  | "KIND_UNSUPPORTED_BY_PROVIDER"
+  | "READING_OVER_BUDGET"
+  | AgentPackReadingDenyCode
+  | AgentDeclaredReadingDenyCode;
 
 /**
  * Why a tool call produced no result. The four variants are distinct in TYPE,
@@ -843,8 +950,9 @@ export type AgentReadingDenyCode = "KIND_UNSUPPORTED_BY_PROVIDER" | "READING_OVE
  *
  * `reading-refused` carries no message at all: nothing an engine wrote is in it. It
  * is the server's own decision about a curated reading it will not deliver, and its
- * reason code is a closed union rather than prose for the same reason the policy
- * variant's is.
+ * reason code is a code rather than prose for the same reason the policy variant's
+ * is: one of Studio's or a language pack's closed union, or a code a provider
+ * package's curated reading states (`AgentDeclaredReadingDenyCode`), its own spelling.
  *
  * `elapsedMs` is on exactly the two variants that COST the run database time, and the
  * split is the accounting's and not a style choice (#512). Both are decided inside the
@@ -928,9 +1036,9 @@ export type AgentToolRefusal =
    * none, the whole sentence the model was told. Required, because no ledger written before this class carries it.
    *
    * These used to settle nothing, which left a lone `tool-invoked` on the timeline with no outcome and no reason: the
-   * model was told why and the user was not. Measured 2026-10-17, MongoDB runs met 19 of their 21 refusals here (a
-   * command envelope is checked before the engine), against 2 on PostgreSQL. Nothing reached a database, so no
-   * statement and no repair attempt is counted for it.
+   * model was told why and the user was not. Measured 2026-10-17, runs on a document engine met 19 of their 21
+   * refusals here (a command envelope is checked before the engine), against 2 on a relational engine. Nothing
+   * reached a database, so no statement and no repair attempt is counted for it.
    */
   | { readonly class: "not-sent"; readonly reasonCode: string; readonly detail: string };
 
@@ -1016,9 +1124,11 @@ export type AgentGuidanceNotice =
    */
   | "plan-bar"
   /**
-   * A resource-efficiency run that has just READ usage, told what its report will be judged on. The `plan-bar`
-   * pattern for the cluster's optimization: delivered as a `user` message riding on the turn about to be taken, once
-   * per run, and bounded across a resume by the ledger.
+   * A run that has just taken a curated reading's evidence, told what its report will be judged on in the reading's
+   * declared held notice (`evidence.heldNotice` of a reading its language states as data). The `plan-bar` pattern:
+   * delivered as a `user` message riding on the turn about to be taken, once per run, and bounded across a resume by the
+   * ledger. Named for a command-line language's usage reading, the first to say it, so a ledger written then reads as
+   * it did.
    */
   | "usage-bar"
   /**
@@ -1176,7 +1286,7 @@ export type AgentRunEvent =
        *
        * `heldSnapshotForConnection` is consulted before any capture and has no expiry:
        * newest reading wins, eviction is by use, nothing re-reads. Measured 2026-08-22,
-       * twice in one session — MongoDB's schema inference was changed, the schema tree
+       * twice in one session - a document engine's schema inference was changed, the schema tree
        * showed the new dotted paths immediately, and two plan runs afterwards still
        * grouped by the old field. Their ledgers carried NO context event at all, so the
        * record could not distinguish "held, hours old" from "captured just now", and the
@@ -1205,6 +1315,12 @@ export type AgentRunEvent =
       /** How old the reading was when this run took it, in milliseconds. */
       readonly ageMs: number;
       /**
+       * What that inventory's reading did not read (#3377), since the entry carries no snapshot: the reused reading's
+       * gaps through core's scrub, so the rail can say which parts the run was not given. Absent where it read every
+       * part.
+       */
+      readonly unread?: AgentInventoryGaps;
+      /**
        * What this engine calls the rows of that inventory, from the same source the
        * capture entry takes it from (#414) and optional for the same reason.
        */
@@ -1231,10 +1347,9 @@ export type AgentRunEvent =
        * was not: the refusal branch pushed a sentence into the prompt and returned, so a
        * plan run whose capture was refused left four events and nothing between the
        * second and the third. The measured cost at the time was the grounding refusal
-       * B52 later fixed — 536 rows against a 200-row budget on a live AlloyDB Omni —
-       * where the reason code, the numbers and the
-       * catalog read were all computed, handed to the model, and then dropped. And a
-       * missing event is worse here than missing telemetry: it reads as work that was
+       * B52 later fixed - 536 rows against a 200-row budget on a live wire-compatible server -
+       * where the reason code, the numbers and the catalog read were all computed, handed to the model, and then
+       * dropped. And a missing event is worse here than missing telemetry: it reads as work that was
        * not needed rather than knowledge that was lost.
        *
        * `detail` is the capture's OWN sentence — the same one the model was given — so
@@ -1493,14 +1608,14 @@ export type AgentRunEvent =
       /** The engine it was written for, the connection this drive was given, by its id in the server catalog. */
       readonly dialect: string;
       /**
-       * The editor language this connection's statements render in, resolved from the drive's
-       * capabilities by the ladder `tab-language.ts` walks (#1089).
+       * The editor language this connection's statements render in: the Monaco id the served
+       * records state for the tab type the engine's record states (`servedEditorLanguageOf`, #1089).
        *
        * Recorded because the rail renders the answer card with no engine, so without it the
-       * card had only `guardApplicable` to go on and drew every etcd or PromQL draft as "unknown".
+       * card had only `guardApplicable` to go on and drew every key-value command or metrics query draft as "unknown".
        * OPTIONAL for the reason `guardApplicable` is: a ledger recorded before it carries none.
        */
-      readonly language?: ReturnType<typeof editorLanguageForTabType>;
+      readonly language?: EditorLanguage;
       readonly readOnly: boolean;
       /**
        * Whether the guard could read this draft's language at all (#414).
@@ -1509,7 +1624,7 @@ export type AgentRunEvent =
        * an inconsistency: the validation is written now and always carries it, while
        * the event is also read back out of `.workflow-data` ledgers recorded before
        * #414. An absent value reads as `true` there, and truthfully — plan mode was
-       * grounded on PostgreSQL and SQLite alone, so every draft those runs recorded
+       * grounded on two SQL engines alone, so every draft those runs recorded
        * was SQL and every one of them was examined. Widening `readOnly` or renaming
        * anything here was the alternative, and it breaks those ledgers: the store's
        * `parseEntry` establishes only that a line is JSON, is an object and carries a
@@ -1520,6 +1635,16 @@ export type AgentRunEvent =
       /** The guard's own reason, present exactly when `readOnly` is false AND the guard applied. */
       readonly guardViolation?: AgentStatementViolation;
       readonly identifiers: PlanStatementIdentifiers;
+      /**
+       * What the engine's request check said of a draft the guard cannot read (#3379): which check read it (the
+       * editor's reader or agent mode's request rules, `planDraftRequestReader`), and its verdict, with the check's
+       * own sentence for a refusal, scrubbed of the connection's secrets before it was recorded.
+       *
+       * No verdict is a safety claim: not refused says only that the check refused nothing, never what the draft does.
+       * Absent means no request check read the draft: a SQL draft, an engine that states none, or a ledger recorded
+       * before #3379. No reader may default it to anything else.
+       */
+      readonly requestCheck?: PlanDraftRequestCheck;
     })
   | (AgentRunEventBase & {
       /**
@@ -1557,48 +1682,20 @@ export type AgentRunEvent =
     })
   | (AgentRunEventBase & {
       /**
-       * A change to one container's CPU and memory requests and limits, proposed and NOT made.
+       * A change a provider package's recommendation card proposes, proposed and NOT made: the card its statement
+       * language states as data (`declared-card.ts`).
        *
-       * The same event kind as an index or a rewrite, because it is the same act: the run proposes, the user decides.
-       * It carries no `statement`, since there is nothing to hand an editor: the change is to a workload's manifest,
-       * which this runtime never writes. `current` and `proposed` are Kubernetes quantities the schema validated as
-       * such, and the owner is named so the user knows which manifest to edit. Its kind is whatever owns the pod, a
-       * database operator's custom resource included, so it is any non-empty kind and not a closed list.
+       * Flat, as every other card's event: the card's own fields are own members of this object beside these, each
+       * named as the card states it, and are read only through the SDK's reader of a card's values
+       * (`readAgentCardValues`), never by a typed member, since only the card knows them. Every reader of `change` asks
+       * first whether the run's language declares a card of that word, so a word that equals another card's is read
+       * as the declared card in that language's run. It carries no `statement`: nothing is handed to an editor. A
+       * stored card of a word an earlier Studio's own card recorded is read as this arm: by an installed package's card
+       * of the word, else in Studio's sentence for a card no installed package declares.
        */
       readonly kind: "recommendation";
-      readonly change: "resources";
-      readonly namespace: string;
-      readonly ownerKind: string;
-      readonly ownerName: string;
-      readonly container: string;
-      readonly current: AgentResourceSettings;
-      readonly proposed: AgentResourceSettings;
+      readonly change: AgentDeclaredCardChange;
       readonly rationale: string;
-      readonly evidence: readonly [AgentEvidenceReference, ...AgentEvidenceReference[]];
-    })
-  | (AgentRunEventBase & {
-      /**
-       * One MongoDB index, proposed and NOT created (issue #1614).
-       *
-       * The same event kind as a statement's index recommendation, because it is the same act: the run proposes, the
-       * user decides. Its own `change`, as the resources card has, so every reader tells the three cards apart by that
-       * one field. It carries no `statement`, for the reason the resources card carries none - there is nothing to
-       * hand an editor, because the editor's command envelope runs reads and writes on documents and creates no
-       * index. The change is stated as DATA the user reads and applies in their own tool: the collection, the keys
-       * in the engine's own form (`{"field": 1}`), and any options. `keys` and `options` are validated by the card's
-       * schema, not by this type, which says only that they are records - the engine's spelling of a key is its own.
-       *
-       * `database` is stamped by the server, never written by the model: the database the run's captured inventory
-       * read the collection in, or, for a spelling the inventory does not resolve, the session's database where the
-       * capture read one. It is absent when neither is known.
-       */
-      readonly kind: "recommendation";
-      readonly change: "document-index";
-      readonly collection: string;
-      readonly database?: string;
-      readonly keys: Record<string, string | number>;
-      readonly options?: Record<string, unknown>;
-      readonly rationale?: string;
       readonly evidence: readonly [AgentEvidenceReference, ...AgentEvidenceReference[]];
     })
   | (AgentRunEventBase & {
@@ -1632,6 +1729,26 @@ export type AgentRunEvent =
     `AGENT_EVIDENCE_EVENTS` in `languages/client.ts` and names none of their kinds.
   */
   | (AgentRunEventBase & AgentPackEvidenceEvent)
+  | (AgentRunEventBase & {
+      /**
+       * An event a provider package's curated reading wrote, under Studio's own tag: the reading's evidence, written
+       * with the artifact a report cites, or the event a refusal of the reading states, written with none. One kind of
+       * Studio's rather than the package's spelling as the kind, so the union stays narrowed by `kind` and a line
+       * reads with no catalog at hand; the SDK refuses a reading that spells its event as this tag
+       * (`AGENT_STUDIO_EVENT_KINDS`).
+       *
+       * Read by the run's language (`languages/declared-readings.ts` on the server): what a resumed run is told and
+       * what the declared goal rule counts. A spelling the language no longer states is still a readable line, which
+       * the timeline and a resumed run state in Studio's own sentence naming it.
+       */
+      readonly kind: "declared-evidence";
+      /** The package's spelling of the event, byte-equal. */
+      readonly event: AgentDeclaredEvidenceKind;
+      /** The reading's result, present exactly on a reading's evidence. */
+      readonly artifact?: AgentArtifactReference;
+      /** The input fields the model wrote for the reading, by field name, as written. */
+      readonly values: Readonly<Record<string, string>>;
+    })
   | (AgentRunEventBase & {
       /**
        * This artifact IS the answer, and this is how it should be shown.
@@ -1700,6 +1817,18 @@ export type AgentRunEvent =
        */
       readonly reason?: AgentRunFailureReason;
       /**
+       * The provider package's own sentence for the execution profile refusal `reason` names, the one member of this
+       * event Studio did not write. Written only by the drive's failure record (`recordDriveFailure` in runtime.ts),
+       * only beside `reason`, only for a refusal the package raised itself (never a `StudioProfileRefusal`) after the
+       * run's connection resolved, only where the engine's record grants the package's own words
+       * (`grants.ownWords` `"scrubbed"`), and only through core's scrub of every secret of the run's connection, so a
+       * sentence holding one is recorded as `PROVIDER_TEXT_WITHHELD`. Never carried into a prompt. Where it is
+       * present, the package's sentence states the repair, and the sentence a `reason` member's docblock says names
+       * the repair is shown only as a heading beside it. Absent on every other ending, and on every ledger written
+       * before it existed.
+       */
+      readonly packageSentence?: string;
+      /**
        * Whether the run met the goal its workflow was opened for (ratified 2026-08-13
        * in #347).
        *
@@ -1727,6 +1856,12 @@ export type AgentRunEvent =
         readonly verifier: AgentGoalVerifierId;
         readonly unmet?: readonly AgentGoalShortfall[];
       };
+      /**
+       * The goal rule this run's header names, where it is a rule a provider package's curated reading stated and the
+       * run's language no longer states (`withheldGoalRule` in `goal-verifier.ts`): the run is judged by no rule, so
+       * no `goalVerdict` is written, and the timeline says why in Studio's sentence. Absent on every other ending.
+       */
+      readonly goalRuleWithdrawn?: AgentGoalVerifierId;
       /**
        * How the loop itself ended, when the loop is what ended it. Absent on a run
        * the drive failed out of — those carry `reason` instead, and the two are
@@ -1919,7 +2054,7 @@ export interface AgentRunRecord {
    */
   readonly statementLanguage?: AgentStatementLanguageId;
   /**
-   * The engine id of the run's connection when it opened, a legacy engine's or a provider package's, which picks
+   * The engine id of the run's connection when it opened, a provider package's engine's, which picks
    * the curated `inspect_operations` readings the run is offered (Studio's grant of its agent readings, its engine
    * record's `grants.agentReadings`).
    *
@@ -1943,7 +2078,9 @@ export interface AgentRunRecord {
    * the SQL workflow's verifier), which is what judged every run written then. An agent-mode header naming a
    * verifier with no rule, or a retired one, or a workflow with no variant on its language, is refused when the
    * ledger is read (`runHeaderRefusal`), so a folded agent-mode record only ever resolves to a rule `goalOf`
-   * judges. A plan is judged by the planning rule whatever this field holds, so it is not checked on a plan.
+   * judges, with one exception: a rule a provider package's curated reading stated and no longer states is read
+   * with its verdict withheld (`withheldGoalRule` in `goal-verifier.ts`), and with no variant where the package
+   * dropped the reading, whose variant goes with it. A plan is judged by the planning rule whatever this field holds, so it is not checked on a plan.
    */
   readonly verifier?: AgentGoalVerifierId;
   /**
@@ -1967,7 +2104,7 @@ export interface AgentRunRecord {
   /**
    * WHICH DATABASE that connection addressed when this run opened, as
    * `connectionIdentity` fingerprints it: engine, host, port, database, service,
-   * instance, role, BigQuery location and the SSH tunnel it is reached through, and deliberately not the
+   * instance, role, the declared location and the SSH tunnel it is reached through, and deliberately not the
    * password.
    *
    * The id above names the RECORD; this names the database behind it, and the two

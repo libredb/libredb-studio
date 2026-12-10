@@ -1,16 +1,24 @@
 /**
  * The vector family's seam guard (vector-family spec 3.2): the browser-safe set imports nothing but itself.
  *
- * The set is every file of src/lib/db/vector/ and src/lib/db/console/, and src/lib/editor/console-language.ts. A
- * member may import another member; types, and only types, from @/lib/types; the error classes of @/lib/db/errors;
- * and, for the editor file alone, types from monaco-editor. Nothing else: no Node built-in, no provider module, no
+ * The set is every file of src/lib/db/vector/ and src/lib/db/console/, every file of the SDK's vector and console
+ * entries (packages/provider-sdk/src/vector/ and packages/provider-sdk/src/console/), which core's vector modules and
+ * its tagged JSON module re-export, and
+ * src/lib/editor/console-language.ts. A member may import another member; types, and only types, from @/lib/types and
+ * from the SDK's calls (packages/provider-sdk/src/calls/index.ts and types.ts); the error classes of @/lib/db/errors;
+ * the SDK's table of absent readings (packages/provider-sdk/src/manifest/absent-readings.ts), a leaf that imports
+ * nothing, through which the console parser reads a left-out member as every composer does; and, for the editor
+ * file alone, types from monaco-editor. Nothing else: no Node built-in, no provider module, no
  * other module of the repository, and no engine's name anywhere in the file, in any case and inside an identifier
- * too. Module names are resolved as TypeScript resolves them, with the repository's tsconfig, so an alias counts as
- * well as a relative path.
+ * too. The refused names are the id of every external engine the repository ships, as tests/helpers/shipped-engines.ts
+ * lists them, so an engine is refused from the day it ships, and the vendor names no declaration states. Module names
+ * are resolved as TypeScript resolves them, with the repository's tsconfig, so an alias counts as well as a relative
+ * path.
  *
  * Each rule is proven both ways: the real sources pass, and a violation planted in a copy of a real file's text
- * fails by name. The guard is syntactic, as etcd's is (tests/unit/db/etcd/seam-guard.test.ts): a module name built
- * at run time is refused as not a plain string rather than chased.
+ * fails by name. The guard is syntactic, as the Neo4j package's seam guard is
+ * (packages/provider-neo4j/tests/unit/seam-guard.test.ts): a module name built at run time is refused as not a plain
+ * string rather than chased.
  */
 import { describe, expect, test } from "bun:test";
 import {
@@ -27,14 +35,56 @@ import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
-const DIRECTORIES = ["src/lib/db/vector", "src/lib/db/console"];
+const DIRECTORIES = [
+  "src/lib/db/vector",
+  "src/lib/db/console",
+  "packages/provider-sdk/src/vector",
+  "packages/provider-sdk/src/console",
+];
 const EDITOR_FILE = "src/lib/editor/console-language.ts";
-const TYPES_ONLY = new Set(["src/lib/types.ts"]);
-const ANY_IMPORT = new Set(["src/lib/db/errors.ts"]);
-/** An engine's name in any case and anywhere, inside an identifier included: `isQdrant` names one as a comment does. */
-const ENGINE_NAMES = /(milvus|qdrant|zilliz)/i;
+const TYPES_ONLY = new Set([
+  "src/lib/types.ts",
+  "packages/provider-sdk/src/calls/index.ts",
+  "packages/provider-sdk/src/calls/types.ts",
+]);
+const ANY_IMPORT = new Set(["src/lib/db/errors.ts", "packages/provider-sdk/src/manifest/absent-readings.ts"]);
+/** Vendor names no engine declaration states, refused beside the engines' ids. */
+const VENDOR_NAMES: readonly string[] = ["zilliz"];
+
+/** The id of every external engine the repository ships, as tests/helpers/shipped-engines.ts lists them. */
+function externalEngineIds(): string[] {
+  return shippedEngines()
+    .filter(({ declaration }) => declaration.location === "external")
+    .map(({ id }) => id);
+}
+
+/**
+ * Every refused name: each external engine's id and each vendor name, longest first, so a name holding another
+ * matches whole.
+ */
+function refusedNames(): string[] {
+  return [...externalEngineIds(), ...VENDOR_NAMES].sort((left, right) => right.length - left.length);
+}
+
+/**
+ * One external engine id that holds no other refused name, chosen at run time, so a planted form yields one
+ * finding.
+ */
+function isolatedEngineId(): string {
+  const names = refusedNames();
+  const word = externalEngineIds().find((id) => names.every((other) => other === id || !id.includes(other)));
+  if (word === undefined) throw new Error("every external engine id holds another refused name");
+  return word;
+}
+
+/**
+ * A refused name in any case and anywhere, inside an identifier included: an identifier's part names an engine as a
+ * comment's word does.
+ */
+const ENGINE_NAMES = new RegExp(`(${refusedNames().join("|")})`, "i");
 
 /**
  * Every file of the browser-safe set, as repository-relative paths: every file under the two directories, whatever
@@ -127,9 +177,7 @@ function seamFindings(file: string, text: string): string[] {
       continue;
     }
     const target = resolved(specifier, join(ROOT, file));
-    if (target?.includes("/src/lib/db/providers/")) {
-      findings.push(`browser-safe set: ${file} imports ${specifier}, a provider module`);
-    } else if (target !== undefined && typesOnly.has(target)) {
+    if (target !== undefined && typesOnly.has(target)) {
       if (!typeOnly)
         findings.push(
           `browser-safe set: ${file} imports a value from ${specifier}; it takes types, and only types, from it`,
@@ -150,16 +198,27 @@ describe("the browser-safe set imports nothing but itself (spec 3.2)", () => {
     const files = browserSafeFiles();
     expect(files).toContain(EDITOR_FILE);
     expect(files).toContain("src/lib/db/console/parser.ts");
-    expect(files).toContain("src/lib/db/vector/dense.ts");
+    expect(files).toContain("src/lib/db/vector/sparse.ts");
+    expect(files).toContain("packages/provider-sdk/src/console/tagged-json.ts");
+    expect(files).toContain("packages/provider-sdk/src/vector/dense.ts");
     expect(files.flatMap((file) => seamFindings(file, read(file)))).toEqual([]);
+  });
+
+  test("the table of absent readings a member may import is a leaf that imports nothing", () => {
+    const file = "packages/provider-sdk/src/manifest/absent-readings.ts";
+    expect(references(file, read(file))).toEqual([]);
   });
 
   test("the detector reads real code: the set's own imports resolve to members and to the shared modules", () => {
     expect(
-      references("dense.ts", read("src/lib/db/vector/dense.ts")).map((reference) => reference.specifier),
+      references("dense.ts", read("packages/provider-sdk/src/vector/dense.ts")).map((reference) => reference.specifier),
     ).toContain("../console/tagged-json");
-    expect(references("score.ts", read("src/lib/db/vector/score.ts"))).toContainEqual({
-      specifier: "@/lib/types",
+    expect(references("score.ts", read("packages/provider-sdk/src/vector/score.ts"))).toContainEqual({
+      specifier: "../calls/types",
+      typeOnly: true,
+    });
+    expect(references("types.ts", read("src/lib/db/vector/types.ts"))).toContainEqual({
+      specifier: "@libredb/provider-sdk/calls",
       typeOnly: true,
     });
     expect(references("dialect.ts", read("src/lib/db/console/dialect.ts"))).toContainEqual({
@@ -167,35 +226,58 @@ describe("the browser-safe set imports nothing but itself (spec 3.2)", () => {
       typeOnly: false,
     });
     expect(references(EDITOR_FILE, read(EDITOR_FILE))).toContainEqual({ specifier: "monaco-editor", typeOnly: true });
+    expect(
+      references("tagged-json.ts", read("src/lib/db/console/tagged-json.ts")).map((reference) => reference.specifier),
+    ).toEqual(["@libredb/provider-sdk/console"]);
   });
 });
 
 describe("planted violations fail by name", () => {
   test.each([
     [
-      "src/lib/db/vector/dense.ts",
+      "src/lib/db/vector/sparse.ts",
       'import { readFileSync } from "node:fs";\n',
-      "browser-safe set: src/lib/db/vector/dense.ts imports node:fs, a runtime built-in",
+      "browser-safe set: src/lib/db/vector/sparse.ts imports node:fs, a runtime built-in",
     ],
     [
-      "src/lib/db/console/bounds.ts",
-      'import { Buffer } from "buffer";\n',
-      "browser-safe set: src/lib/db/console/bounds.ts imports buffer, a runtime built-in",
+      "packages/provider-sdk/src/vector/sparse.ts",
+      'import { cn } from "@/lib/utils";\n',
+      "browser-safe set: packages/provider-sdk/src/vector/sparse.ts imports @/lib/utils, which the browser-safe set does not allow",
+    ],
+    [
+      "packages/provider-sdk/src/vector/score.ts",
+      'import { checkExecuteAnswer } from "../calls/answers";\n',
+      "browser-safe set: packages/provider-sdk/src/vector/score.ts imports ../calls/answers, which the browser-safe set does not allow",
+    ],
+    [
+      "packages/provider-sdk/src/vector/score.ts",
+      'import { PROVIDER_CONTRACT } from "../calls/types";\n',
+      "browser-safe set: packages/provider-sdk/src/vector/score.ts imports a value from ../calls/types; it takes types, and only types, from it",
+    ],
+    [
+      "packages/provider-sdk/src/console/tagged-json.ts",
+      'import { readFileSync } from "node:fs";\n',
+      "browser-safe set: packages/provider-sdk/src/console/tagged-json.ts imports node:fs, a runtime built-in",
+    ],
+    [
+      "packages/provider-sdk/src/console/index.ts",
+      'import { validateManifest } from "@libredb/provider-sdk/manifest";\n',
+      "browser-safe set: packages/provider-sdk/src/console/index.ts imports @libredb/provider-sdk/manifest, which the browser-safe set does not allow",
     ],
     [
       "src/lib/db/console/lexer.ts",
-      'import { tokenizeLine as etcdLine } from "@/lib/db/providers/keyvalue/etcd/lexer";\n',
-      "browser-safe set: src/lib/db/console/lexer.ts imports @/lib/db/providers/keyvalue/etcd/lexer, a provider module",
+      'import { Buffer } from "buffer";\n',
+      "browser-safe set: src/lib/db/console/lexer.ts imports buffer, a runtime built-in",
     ],
     [
-      "src/lib/db/vector/score.ts",
+      "src/lib/db/vector/types.ts",
       'import { cn } from "@/lib/utils";\n',
-      "browser-safe set: src/lib/db/vector/score.ts imports @/lib/utils, which the browser-safe set does not allow",
+      "browser-safe set: src/lib/db/vector/types.ts imports @/lib/utils, which the browser-safe set does not allow",
     ],
     [
-      "src/lib/db/vector/score.ts",
+      "src/lib/db/vector/types.ts",
       'import { QueryWarning as Warning } from "@/lib/types";\n',
-      "browser-safe set: src/lib/db/vector/score.ts imports a value from @/lib/types; it takes types, and only types, from it",
+      "browser-safe set: src/lib/db/vector/types.ts imports a value from @/lib/types; it takes types, and only types, from it",
     ],
     [
       EDITOR_FILE,
@@ -203,9 +285,9 @@ describe("planted violations fail by name", () => {
       "browser-safe set: src/lib/editor/console-language.ts imports a value from monaco-editor; it takes types, and only types, from it",
     ],
     [
-      "src/lib/db/vector/probe.ts",
+      "src/lib/db/vector/sparse.ts",
       'import type * as Monaco from "monaco-editor";\n',
-      "browser-safe set: src/lib/db/vector/probe.ts imports monaco-editor, which the browser-safe set does not allow",
+      "browser-safe set: src/lib/db/vector/sparse.ts imports monaco-editor, which the browser-safe set does not allow",
     ],
     [
       "src/lib/db/console/guard.ts",
@@ -213,44 +295,52 @@ describe("planted violations fail by name", () => {
       "browser-safe set: src/lib/db/console/guard.ts loads a module whose name is not a plain string",
     ],
     [
-      EDITOR_FILE,
-      "// reads Qdrant answers\n",
-      "browser-safe set: src/lib/editor/console-language.ts names the engine Qdrant",
-    ],
-    [
-      "src/lib/db/vector/count.ts",
-      'const label = "milvus";\n',
-      "browser-safe set: src/lib/db/vector/count.ts names the engine milvus",
-    ],
-    [
-      "src/lib/db/vector/count.ts",
-      "const milvusRoutes = 1;\n",
-      "browser-safe set: src/lib/db/vector/count.ts names the engine milvus",
-    ],
-    [
-      "src/lib/db/vector/count.ts",
-      "const isQdrant = false;\n",
-      "browser-safe set: src/lib/db/vector/count.ts names the engine Qdrant",
-    ],
-    [
-      "src/lib/db/vector/count.ts",
-      'const MILVUS_PREFIX = "";\n',
-      "browser-safe set: src/lib/db/vector/count.ts names the engine MILVUS",
-    ],
-    [
-      "src/lib/db/vector/count.ts",
+      "src/lib/db/vector/sparse.ts",
       "// zillizcloud\n",
-      "browser-safe set: src/lib/db/vector/count.ts names the engine zilliz",
+      "browser-safe set: src/lib/db/vector/sparse.ts names the engine zilliz",
     ],
   ])("%s with %p fails", (file, planted, finding) => {
     expect(seamFindings(file, planted + read(file))).toEqual([finding]);
   });
 
+  test("an external engine's name planted in a real file fails by name, for every engine the repository ships", () => {
+    const file = "packages/provider-sdk/src/vector/count.ts";
+    for (const word of externalEngineIds()) {
+      expect(seamFindings(file, `const label = "${word}";\n${read(file)}`)).toContain(
+        `browser-safe set: ${file} names the engine ${word}`,
+      );
+    }
+  });
+
+  test("an engine's name fails in any case and inside an identifier: lower and upper case, an identifier's first and later part, a constant", () => {
+    const word = isolatedEngineId();
+    const capitalised = word[0].toUpperCase() + word.slice(1);
+    const file = "src/lib/db/vector/sparse.ts";
+    for (const [planted, named] of [
+      [`const label = "${word}";\n`, word],
+      [`// reads ${capitalised} answers\n`, capitalised],
+      [`const ${word}Routes = 1;\n`, word],
+      [`const is${capitalised} = false;\n`, capitalised],
+      [`const ${word.toUpperCase()}_PREFIX = "";\n`, word.toUpperCase()],
+    ]) {
+      expect(seamFindings(file, planted + read(file))).toEqual([`browser-safe set: ${file} names the engine ${named}`]);
+    }
+  });
+
+  test("the refused names are every external shipped engine's id, and no embedded one", () => {
+    const engines = shippedEngines();
+    const external = engines.filter(({ declaration }) => declaration.location === "external").map(({ id }) => id);
+    const embedded = engines.filter(({ declaration }) => declaration.location === "embedded").map(({ id }) => id);
+    expect(refusedNames().length).toBeGreaterThan(1);
+    expect(refusedNames()).toEqual(expect.arrayContaining(external));
+    for (const id of embedded) expect(refusedNames()).not.toContain(id);
+  });
+
   test.each([
-    ["src/lib/db/vector/score.ts", 'import type { QueryResult } from "@/lib/types";\n'],
-    ["src/lib/db/vector/count.ts", 'import { QueryError } from "@/lib/db/errors";\n'],
-    ["src/lib/db/vector/count.ts", 'import { utf8ByteLength } from "../console/bounds";\n'],
-    ["src/lib/db/console/guard.ts", 'import type { VectorTarget } from "@/lib/db/vector/dense";\n'],
+    ["src/lib/db/vector/types.ts", 'import type { QueryResult } from "@/lib/types";\n'],
+    ["src/lib/db/vector/sparse.ts", 'import { QueryError } from "@/lib/db/errors";\n'],
+    ["src/lib/db/vector/sparse.ts", 'import { taggedNumber } from "../console/tagged-json";\n'],
+    ["src/lib/db/console/guard.ts", 'import type { SparseVector } from "@/lib/db/vector/sparse";\n'],
   ])("%s with %p passes", (file, planted) => {
     expect(seamFindings(file, planted + read(file))).toEqual([]);
   });
@@ -262,6 +352,8 @@ describe("the set is every file under its directories", () => {
     try {
       mkdirSync(join(root, "src/lib/db/vector/nested"), { recursive: true });
       mkdirSync(join(root, "src/lib/db/console"), { recursive: true });
+      mkdirSync(join(root, "packages/provider-sdk/src/vector"), { recursive: true });
+      mkdirSync(join(root, "packages/provider-sdk/src/console"), { recursive: true });
       writeFileSync(join(root, "src/lib/db/vector/a.ts"), "");
       writeFileSync(join(root, "src/lib/db/vector/nested/b.ts"), "");
       writeFileSync(join(root, "src/lib/db/console/cell.tsx"), "");

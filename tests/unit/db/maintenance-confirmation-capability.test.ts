@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import type { MaintenanceOperationSpec } from "@/lib/db/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 
 /**
  * A typed confirmation on a maintenance spec, held to the one place that asks for it (#1089, section 7.2).
@@ -39,7 +36,7 @@ function typedConfirmationProblems(spec: MaintenanceOperationSpec): string[] {
   return problems;
 }
 
-/** A typed confirmation the Operations tab can ask for: etcd's compaction, in its provider's words. */
+/** A typed confirmation the Operations tab can ask for: a whole-history compaction, as a provider words it. */
 const ASKS_FROM_ITS_CARD: MaintenanceOperationSpec = {
   label: "Compact history",
   title: "Compact history",
@@ -78,17 +75,6 @@ describe("typedConfirmationProblems (#1089)", () => {
     ],
   ])("refuses a typed confirmation with %s", (_label, spec, problem) => {
     expect(typedConfirmationProblems(spec)).toEqual([problem]);
-  });
-});
-
-describe("every shipped provider's typed confirmations can be asked for (#1089)", () => {
-  test.each([...SHIPPED_DATABASE_TYPES])("%s", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-    const specs = provider.getCapabilities().maintenanceOperationSpecs ?? {};
-    const problems = Object.entries(specs).flatMap(([operation, spec]) =>
-      spec === undefined ? [] : typedConfirmationProblems(spec).map((problem) => `${operation}: ${problem}`),
-    );
-    expect(problems).toEqual([]);
   });
 });
 
@@ -157,17 +143,5 @@ describe("previewProblems (spec 3.11)", () => {
       "perEntity is false, and the preview is drawn by a per-row control only",
       "the provider has no previewMaintenance to answer it",
     ]);
-  });
-});
-
-describe("every shipped provider's previews can be shown (spec 3.11)", () => {
-  test.each([...SHIPPED_DATABASE_TYPES])("%s", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-    const specs = provider.getCapabilities().maintenanceOperationSpecs ?? {};
-    const hasPreviewMethod = typeof provider.previewMaintenance === "function";
-    const problems = Object.entries(specs).flatMap(([operation, spec]) =>
-      spec === undefined ? [] : previewProblems(spec, hasPreviewMethod).map((problem) => `${operation}: ${problem}`),
-    );
-    expect(problems).toEqual([]);
   });
 });
