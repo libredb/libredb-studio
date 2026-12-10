@@ -21,7 +21,7 @@ const EXPECTED_TIMEOUTS: Record<string, Record<string, number>> = {
   // Both jobs call reusable workflows, whose own jobs carry their timeouts.
   "macos-daily.yml": {},
   "npm-publish.yml": { validate: 25, publish: 15, "tag-next": 5, "dispatch-smoke": 5 },
-  "npx-engine-smoke.yml": { "npx-smoke": 30 },
+  "npx-engine-smoke.yml": { "npx-smoke": 55 },
   "operator-release.yml": { "build-and-push": 30, "submit-catalogs": 30 },
   "package-rehearsal.yml": {
     version: 5,

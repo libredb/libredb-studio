@@ -45,7 +45,8 @@ jobs:
     name: bare npx on Node ${{ matrix.node-version }} (${{ matrix.expect }})
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The registry wait (up to 40 minutes) and the npx health poll (up to 5) run one after the other.
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -124,17 +125,24 @@ jobs:
         if: steps.expected.outputs.version != ''
         env:
           EXPECTED_VERSION: ${{ steps.expected.outputs.version }}
+          # npx fetches the tarball, so the wait ends when the tarball answers, not when the version is
+          # listed. Measured on 2.0.0-rc.1 (2026-12-10): npm publish returned at 00:01:22Z, the version
+          # was listed at 00:19:51Z, and its tarball answered 404 at 00:21:45Z and 200 at 00:27:30Z;
+          # 1.3.0 was listed after 8 minutes. 120 attempts 20 s apart wait up to 40 minutes.
+          WAIT_ATTEMPTS: "120"
+          WAIT_SECONDS: "20"
         run: |
           set -euo pipefail
-          for i in $(seq 1 30); do
-            if npm view "@libredb/studio@${EXPECTED_VERSION}" version >/dev/null 2>&1; then
-              echo "registry serves ${EXPECTED_VERSION}"
+          for i in $(seq 1 "$WAIT_ATTEMPTS"); do
+            TARBALL=$(npm view "@libredb/studio@${EXPECTED_VERSION}" dist.tarball 2>/dev/null || true)
+            if [ -n "$TARBALL" ] && curl -fsI -o /dev/null "$TARBALL"; then
+              echo "registry serves ${EXPECTED_VERSION} and its tarball"
               exit 0
             fi
-            echo "waiting for the registry to serve ${EXPECTED_VERSION} (attempt ${i}/30)"
-            sleep 20
+            echo "waiting for the registry to serve ${EXPECTED_VERSION} and its tarball (attempt ${i}/${WAIT_ATTEMPTS})"
+            sleep "$WAIT_SECONDS"
           done
-          echo "FAIL: registry never served ${EXPECTED_VERSION} within 10 minutes" >&2
+          echo "FAIL: the registry did not serve ${EXPECTED_VERSION} with its tarball after ${WAIT_ATTEMPTS} attempts ${WAIT_SECONDS} s apart" >&2
           exit 1
 
       - name: The default tag did not move
