@@ -615,6 +615,47 @@ describe("Firebird's confirm forms", () => {
   });
 });
 
+describe("PostgreSQL's table rewrites", () => {
+  /** PostgreSQL's entry as its provider package's catalog composes it (packages/provider-postgres). */
+  const postgres = committedPackageEngine("provider-postgres", "postgres").engine;
+
+  // REPACK, CLUSTER and VACUUM FULL write a new copy of the table and hold an ACCESS EXCLUSIVE lock on it meanwhile, so
+  // every read and write of it waits; they change no row, and each ran from the editor with no confirmation.
+  test("a REPACK, a CLUSTER and a VACUUM that names FULL ask, alone and as a later statement of a script", () => {
+    const texts = [
+      "REPACK t",
+      "REPACK (CONCURRENTLY) t",
+      "CLUSTER",
+      "CLUSTER t USING t_pkey",
+      "VACUUM FULL t",
+      "VACUUM (FULL) t",
+      "VACUUM (ANALYZE, FULL true) t",
+      "-- nightly\nVACUUM FULL",
+      "SELECT 1; REPACK t",
+      "SELECT 1; VACUUM (FULL) t",
+    ];
+    expect(texts.map((text) => [text, gateAsks(text, postgres)])).toEqual(texts.map((text) => [text, true]));
+  });
+
+  test("a VACUUM without FULL, an ANALYZE and a read that names one of the words do not ask", () => {
+    const texts = [
+      "VACUUM",
+      "VACUUM t",
+      "VACUUM (ANALYZE) t",
+      "VACUUM (VERBOSE, ANALYZE) t",
+      "ANALYZE t",
+      "SELECT cluster FROM t",
+      "SELECT 1 AS repack",
+      "SELECT 'VACUUM FULL'",
+    ];
+    expect(texts.map((text) => [text, gateAsks(text, postgres)])).toEqual(texts.map((text) => [text, false]));
+  });
+
+  test("a VACUUM whose FULL is switched off asks too: the form reads the word, not its value", () => {
+    expect(gateAsks("VACUUM (FULL false) t", postgres)).toBe(true);
+  });
+});
+
 describe("the browser's reading of an engine's catalog entry", () => {
   test("the browser's gate reads a package engine's statements under its served grammar, and asks about every statement where none is served", () => {
     const planted = plantedGateCatalog();
