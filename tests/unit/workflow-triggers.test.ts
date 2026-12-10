@@ -87,7 +87,9 @@ function groupPrefix(group: string): string {
 function evaluate(expression: string, context: Record<string, unknown>): unknown {
   const body = expression.match(/^\$\{\{([\s\S]*)\}\}$/)?.[1];
   if (body === undefined) throw new Error(`not a single expression: ${expression}`);
-  return runInNewContext(body, context, { timeout: 100 });
+  // The bound only stops a loop in a one-line expression. It is wall clock, and a loaded windows-latest runner once
+  // stalled a trivial expression past 100 ms, so it is sized for a loaded runner rather than for the expression.
+  return runInNewContext(body, context, { timeout: 10_000 });
 }
 
 describe("superseded runs", () => {

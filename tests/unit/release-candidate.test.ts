@@ -99,7 +99,9 @@ describe("the release track in release-artifacts.yml", () => {
 /** Evaluates a job's `if:`, written with or without `${{ }}`, over fake contexts. */
 function evaluateIf(expression: string, context: Record<string, unknown>): unknown {
   const body = expression.match(/^\$\{\{([\s\S]*)\}\}$/)?.[1] ?? expression;
-  return runInNewContext(body, context, { timeout: 100 });
+  // The bound only stops a loop in a one-line expression. It is wall clock, and a loaded windows-latest runner once
+  // stalled a trivial expression past 100 ms, so it is sized for a loaded runner rather than for the expression.
+  return runInNewContext(body, context, { timeout: 10_000 });
 }
 
 describe("the stores a release candidate reaches in release-artifacts.yml", () => {
