@@ -13,7 +13,8 @@
  * package's errors come from that driver only. Its steps and their order are the mapping's: the connection words, the
  * access refusals read from the SQLSTATE before the words, the statement's own fault by its SQLSTATE, the engine's own
  * timeout report, the cancel words, the generic timeout words, the row's late statement words, the pool words, and the
- * engine's error kept as it is. The SQLSTATE a driver error carries rides on the raised record. The steps the row
+ * engine's error kept as it is. One step is the package's own: an error whose SQLSTATE says it is no elapsed time
+ * budget (`isNoTimeout`) is read by neither timeout step, and one the statement raised itself by no cancel step. The SQLSTATE a driver error carries rides on the raised record. The steps the row
  * answers nothing for (a configuration refusal, a missing database, a driver code other than the SQLSTATE) are left
  * out. The position the shared mapping kept on a statement error is not: the SDK's error record carries none.
  */
@@ -216,6 +217,32 @@ function accessRefusalOf(fields: DriverErrorFields): AccessRefusal | null | unde
   return null;
 }
 
+/**
+ * SQLSTATE class `P0`, PL/pgSQL's own: an error the statement raised itself, `P0001` a `RAISE EXCEPTION`, `P0004` an
+ * `ASSERT` that failed. Its words are its author's, so they never say what the server did.
+ */
+const RAISED_SQLSTATE = /^P0[0-9A-Z]{3}$/;
+
+/** `query_canceled`, the SQLSTATE of a cancelled statement, an elapsed statement or lock timeout among them. */
+const QUERY_CANCELED_SQLSTATE = "57014";
+
+/** Whether the driver's SQLSTATE says the statement raised the error itself. */
+function isRaised(fields: DriverErrorFields): boolean {
+  const sqlstate = driverSqlstate(fields);
+  return sqlstate !== undefined && RAISED_SQLSTATE.test(sqlstate);
+}
+
+/**
+ * Whether the driver's SQLSTATE says the error is no time budget that elapsed, whatever its words: an error the
+ * statement raised itself (`RAISE EXCEPTION 'timed out while waiting'`), and a `query_canceled` that names no timeout,
+ * which is an operator's cancel or the limit a statement set on its own wait. PostgreSQL's two budgets say "timeout"
+ * in their own words ("due to statement timeout", "due to lock timeout"). Neither the row's timeout report nor the
+ * generic timeout words are then read, and the engine's text reaches the reader as it is.
+ */
+function isNoTimeout(message: string, fields: DriverErrorFields): boolean {
+  return isRaised(fields) || (driverSqlstate(fields) === QUERY_CANCELED_SQLSTATE && !message.includes("timeout"));
+}
+
 /** The class of a driver error, by the mapping's steps in their order. */
 function mapNativeError(error: Error): PostgresError {
   const message = error.message.toLowerCase();
@@ -241,14 +268,21 @@ function mapNativeError(error: Error): PostgresError {
   // The statement's own fault, its message kept unprefixed, since the reader corrects the statement from it.
   if (isStatementFault(fields)) return new QueryError(error.message);
 
-  // The engine's own report of a time budget that elapsed, read before the cancel words it shares.
-  if (POSTGRES_DRIVER_ERRORS.timeout(message)) return new TimeoutError(error.message);
+  // An error whose SQLSTATE says it is no elapsed time budget is never read as a timeout by its words, and one the
+  // statement raised itself is no cancel either.
+  const mayBeTimeout = !isNoTimeout(message, fields);
 
-  if (POSTGRES_DRIVER_ERRORS.cancelled(message) || CANCELLED_WORDS.some((word) => message.includes(word))) {
+  // The engine's own report of a time budget that elapsed, read before the cancel words it shares.
+  if (mayBeTimeout && POSTGRES_DRIVER_ERRORS.timeout(message)) return new TimeoutError(error.message);
+
+  if (
+    !isRaised(fields) &&
+    (POSTGRES_DRIVER_ERRORS.cancelled(message) || CANCELLED_WORDS.some((word) => message.includes(word)))
+  ) {
     return new QueryCancelledError("Query was cancelled");
   }
 
-  if (message.includes("timeout") || message.includes("timed out")) {
+  if (mayBeTimeout && (message.includes("timeout") || message.includes("timed out"))) {
     return new TimeoutError(`Query timeout: ${error.message}`);
   }
 

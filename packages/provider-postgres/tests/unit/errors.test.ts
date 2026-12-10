@@ -38,9 +38,15 @@ describe("mapDriverError", () => {
    * written as the kind Studio answers it as. The corpus messages only another driver raises (node-oracledb's,
    * Oracle's and MySQL's) are left out of it, since in the shared mapping their own driver's row answers them and the
    * package classifies the `pg` driver's errors alone.
+   *
+   * One input of the cross is answered otherwise than the legacy mapping answered it, on purpose: a `57014`
+   * (query_canceled) whose words name no "timeout" is no elapsed time budget (the cases below), so the corpus message
+   * "Connection timed out" under that code keeps its text as the database kind, where the legacy mapping read its
+   * words as a timeout.
    */
-  test("answers every legacy corpus input with the kind, words and SQLSTATE Studio's mapping gave it", () => {
+  test("answers every legacy corpus input with the kind, words and SQLSTATE Studio's mapping gave it, but for a query_canceled that names no timeout", () => {
     expect(legacy.entries.length).toBe(legacy.messages.length * legacy.fields.length);
+    const departures: { message: string; code: unknown; kind: string; answer: string }[] = [];
     for (const entry of legacy.entries) {
       const result = mapDriverError(Object.assign(new Error(entry.message), entry.fields));
       const answered: { kind: string; answer: string; sqlState: string | null } = {
@@ -48,8 +54,21 @@ describe("mapDriverError", () => {
         answer: result.message,
         sqlState: result.sqlState ?? null,
       };
-      expect({ ...entry, ...answered }).toEqual(entry);
+      if (answered.kind === entry.kind && answered.answer === entry.answer) {
+        expect({ ...entry, ...answered }).toEqual(entry);
+      } else {
+        expect(answered.sqlState).toBe(entry.sqlState);
+        departures.push({
+          message: entry.message,
+          code: (entry.fields as { code?: unknown }).code,
+          kind: answered.kind,
+          answer: answered.answer,
+        });
+      }
     }
+    expect(departures).toEqual([
+      { message: "Connection timed out", code: "57014", kind: "database", answer: "Connection timed out" },
+    ]);
   });
 
   test("an unreachable server is the connection kind, named as Studio named it", () => {
@@ -103,6 +122,50 @@ describe("mapDriverError", () => {
       kind: "cancelled",
       message: "Query was cancelled",
     });
+  });
+
+  // An error of SQLSTATE class P0 is one the statement raised itself (P0001 a RAISE EXCEPTION, P0004 a failed ASSERT),
+  // so its words are its author's and say nothing of what the server did. Read by its words, a
+  // `RAISE EXCEPTION 'timed out while waiting'` was answered as a timeout and one saying "query was cancelled" as a
+  // cancel, and the reader never saw the text the statement raised.
+  test("an error the statement raised is neither a timeout nor a cancel, whatever its words, and keeps its text", () => {
+    const raised: readonly (readonly [string, string])[] = [
+      ["timed out while waiting for the job", "P0001"],
+      ["operation timeout", "P0001"],
+      ["canceling statement due to statement timeout", "P0001"],
+      ["canceling statement due to user request", "P0001"],
+      ["query was cancelled by the batch", "P0001"],
+      ["assertion failed: no timeout was set", "P0004"],
+    ];
+    expect(raised.map(([message, code]) => [message, code, mapped(shaped(message, { code }))])).toEqual(
+      raised.map(([message, code]) => [message, code, { kind: "database", message }]),
+    );
+    // The late statement words are still read, so a raised text naming a column is the query kind, as it was.
+    expect(mapped(shaped('column "timeout" is out of range', { code: "P0001" }))).toEqual({
+      kind: "query",
+      message: 'column "timeout" is out of range',
+    });
+  });
+
+  // 57014 is query_canceled. PostgreSQL's two elapsed budgets say "timeout" in their own words ("due to statement
+  // timeout", "due to lock timeout"); a 57014 that does not is an operator's cancel, or the limit a statement set on
+  // its own wait, whose text is then the engine's answer and no elapsed budget of the session.
+  test("a query_canceled that names no timeout is no timeout: a cancel by its words, else the engine's text", () => {
+    expect(mapped(shaped("timed out while waiting for target LSN 0/3000000", { code: "57014" }))).toEqual({
+      kind: "database",
+      message: "timed out while waiting for target LSN 0/3000000",
+    });
+    expect(mapped(shaped("canceling statement due to user request", { code: "57014" }))).toEqual({
+      kind: "cancelled",
+      message: "Query was cancelled",
+    });
+    // The two budgets are still timeouts under the same code, with the engine's words.
+    expect(mapped(shaped("canceling statement due to lock timeout", { code: "57014" }))).toEqual({
+      kind: "timeout",
+      message: "canceling statement due to lock timeout",
+    });
+    // An error with no code is still read by its words, as it was.
+    expect(mapped(new Error("the read timed out")).kind).toBe("timeout");
   });
 
   test("an internal error and a system code keep the database kind; the pool words are the pool kind", () => {
