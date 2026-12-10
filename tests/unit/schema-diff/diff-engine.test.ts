@@ -497,6 +497,19 @@ describe("diffSchemas: foreign keys", () => {
     expect(diffSchemas(withPath, stored).hasChanges).toBe(false);
   });
 
+  // A table neither reading holds, such as one an extension owns that the listing leaves out, is compared by the path
+  // its package gave, below each reading's root where it is under it, as an object's key is.
+  test("a key into a table neither reading holds is compared by its path", () => {
+    const outside = (schema: string) =>
+      pathed([schema, "orders"], [toCustomers("public.spatial_ref_sys", ["public", "spatial_ref_sys"])]);
+    const below = (schema: string, table: string) =>
+      pathed([schema, "orders"], [toCustomers(`${schema}.${table}`, [schema, table])]);
+
+    expect(diffSchemas([outside("prod")], [outside("staging")]).hasChanges).toBe(false);
+    expect(diffSchemas([below("prod", "ghost")], [below("staging", "ghost")]).hasChanges).toBe(false);
+    expect(diffSchemas([below("prod", "ghost")], [below("staging", "other")]).hasChanges).toBe(true);
+  });
+
   test("a key that now references another table is still a change", () => {
     const here = pathed(["app", "customers"]);
     const there = pathed(["public", "customers"]);
