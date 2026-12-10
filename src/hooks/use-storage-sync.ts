@@ -81,6 +81,13 @@ export function useStorageSync(): StorageSyncState {
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingCollectionsRef = useRef<Set<string>>(new Set());
   const blockedCollectionsRef = useRef<Map<string, string>>(new Map());
+  /**
+   * The collections whose local copy the server has not taken yet and that must survive a reload:
+   * each one a push refused, and each one a sign-in found kept. Recorded in the browser copy
+   * (`keepUnsavedCollections`) so the next mount pushes them before it pulls, and so a pull never
+   * replaces their local copy; a collection leaves the record only when its push lands.
+   */
+  const keptCollectionsRef = useRef<Set<string>>(new Set());
   const retryDelayRef = useRef(RETRY_BASE_MS);
   const serverModeRef = useRef(false);
   /** The push in flight, so a sign-out can wait for it while the session cookie is still valid. */
@@ -146,9 +153,13 @@ export function useStorageSync(): StorageSyncState {
       inFlightRef.current = pushes;
       const outcomes = await pushes;
 
+      const keptBefore = keptCollectionsRef.current.size;
       for (const [col, outcome] of outcomes) {
-        if (outcome.ok) blockedCollectionsRef.current.delete(col);
+        if (!outcome.ok) continue;
+        blockedCollectionsRef.current.delete(col);
+        keptCollectionsRef.current.delete(col);
       }
+      let keptChanged = keptCollectionsRef.current.size !== keptBefore;
 
       const failed = outcomes.filter(([, outcome]) => !outcome.ok);
       const retryFailures = failed.filter(([, outcome]) => outcome.retry);
@@ -158,7 +169,12 @@ export function useStorageSync(): StorageSyncState {
       for (const [col, outcome] of blockedFailures) {
         pendingCollectionsRef.current.add(col);
         blockedCollectionsRef.current.set(col, outcome.message);
+        keptCollectionsRef.current.add(col);
+        keptChanged = true;
       }
+      // Written only when this push changed it, so a tab that keeps nothing never touches the
+      // record another tab of the same account keeps.
+      if (keptChanged) recordKeptCollections(keptCollectionsRef.current);
 
       const shownFailure = blockedFailures[0] ?? retryFailures[0];
       setSyncError(shownFailure ? shownFailure[1].message : firstBlockedMessage(blockedCollectionsRef.current));
@@ -352,8 +368,15 @@ export function useStorageSync(): StorageSyncState {
           // Migration first, then the changes a sign-out of this account could not push, then pull
           await migrateToServer();
           const unsaved = takeUnsavedCollections();
-          for (const collection of unsaved) pendingCollectionsRef.current.add(collection);
-          if (unsaved.length > 0) await pushPending(true);
+          for (const collection of unsaved) {
+            pendingCollectionsRef.current.add(collection);
+            keptCollectionsRef.current.add(collection);
+          }
+          if (unsaved.length > 0) {
+            // Recorded again until each push lands, so a reload before then still keeps them.
+            recordKeptCollections(keptCollectionsRef.current);
+            await pushPending(true);
+          }
           if (!cancelled) {
             await pullFromServer(username);
           }
@@ -399,8 +422,9 @@ export function useStorageSync(): StorageSyncState {
       },
       resume: () => {
         signingOutRef.current = false;
-        // Held here again, so nothing is left for a later sign-in to push.
+        // Held here again, so a later sign-in pushes only what still has to survive a reload.
         takeUnsavedCollections();
+        recordKeptCollections(keptCollectionsRef.current);
         const held = Array.from(pendingCollectionsRef.current);
         for (const collection of held) schedulePush(collection);
       },
@@ -441,6 +465,12 @@ function boundMessage(message: string): string {
 /** The message of a refused collection, or null when none is refused. */
 function firstBlockedMessage(blocked: ReadonlyMap<string, string>): string | null {
   return blocked.values().next().value ?? null;
+}
+
+/** Write the kept collections to the browser copy, or remove the record when none is left. */
+function recordKeptCollections(kept: ReadonlySet<string>): void {
+  if (kept.size > 0) keepUnsavedCollections(Array.from(kept));
+  else takeUnsavedCollections();
 }
 
 /** Read a collection's current data from the storage facade */

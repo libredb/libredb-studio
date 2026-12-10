@@ -965,6 +965,71 @@ describe("useStorageSync", () => {
       expect(connectionPushes).toBe(1);
     });
 
+    test("keeps a refused collection's local edit across a reload, pushes it first and shows the refusal", async () => {
+      localStorage.setItem("libredb_server_migrated", "true");
+      const order: string[] = [];
+      mockGlobalFetch({
+        "/api/storage/config": { ok: true, status: 200, json: { provider: "postgres", serverMode: true } },
+        ...SIGNED_IN,
+        "/api/storage/connections": () => {
+          order.push("push");
+          return { ok: false, status: 400, json: { error: "Value cannot be sealed" } };
+        },
+        "/api/storage": () => {
+          order.push("pull");
+          return { ok: true, status: 200, json: { connections: [{ id: "server-copy" }] } };
+        },
+      });
+
+      const first = renderHook(() => useStorageSync());
+      await waitFor(() => expect(first.result.current.isReady).toBe(true));
+      localStorage.setItem("libredb_connections", JSON.stringify([{ id: "local-edit" }]));
+      act(() => {
+        window.dispatchEvent(new CustomEvent("libredb-storage-change", { detail: { collection: "connections" } }));
+      });
+      await waitFor(() => expect(first.result.current.syncError).toBe("Value cannot be sealed"), { timeout: 3000 });
+      first.unmount();
+      // A reload starts the page's owner check afresh.
+      holdWorkspaceOwner(null);
+      order.length = 0;
+
+      const second = renderHook(() => useStorageSync());
+      await waitFor(() => expect(second.result.current.isReady).toBe(true));
+
+      expect(order).toEqual(["push", "pull"]);
+      expect(JSON.parse(localStorage.getItem("libredb_connections")!)).toEqual([{ id: "local-edit" }]);
+      expect(second.result.current.syncError).toBe("Value cannot be sealed");
+    });
+
+    test("drops a refused collection from the kept record once its push lands", async () => {
+      localStorage.setItem("libredb_server_migrated", "true");
+      let refuse = true;
+      mockGlobalFetch({
+        "/api/storage/config": { ok: true, status: 200, json: { provider: "postgres", serverMode: true } },
+        ...SIGNED_IN,
+        "/api/storage/connections": () =>
+          refuse
+            ? { ok: false, status: 400, json: { error: "Value cannot be sealed" } }
+            : { ok: true, status: 200, json: { ok: true } },
+        "/api/storage": { ok: true, status: 200, json: {} },
+      });
+
+      const { result } = renderHook(() => useStorageSync());
+      await waitFor(() => expect(result.current.isReady).toBe(true));
+      act(() => {
+        window.dispatchEvent(new CustomEvent("libredb-storage-change", { detail: { collection: "connections" } }));
+      });
+      await waitFor(() => expect(result.current.syncError).toBe("Value cannot be sealed"), { timeout: 3000 });
+      expect(JSON.parse(localStorage.getItem("libredb_unsaved_collections")!)).toEqual(["connections"]);
+
+      refuse = false;
+      act(() => {
+        window.dispatchEvent(new CustomEvent("libredb-storage-change", { detail: { collection: "connections" } }));
+      });
+      await waitFor(() => expect(result.current.syncError).toBeNull(), { timeout: 3000 });
+      expect(localStorage.getItem("libredb_unsaved_collections")).toBeNull();
+    });
+
     test("shows a refusal of a kept unsaved collection at sign-in", async () => {
       localStorage.setItem("libredb_server_migrated", "true");
       localStorage.setItem("libredb_workspace_owner", USERNAME);
@@ -986,6 +1051,23 @@ describe("useStorageSync", () => {
       await act(async () => await new Promise((r) => setTimeout(r, 1200)));
       expect(attempts).toBe(1);
       expect(result.current.syncError).toBe("Value cannot be sealed");
+    });
+
+    test("keeps a kept unsaved collection recorded while its push at sign-in fails on the store", async () => {
+      localStorage.setItem("libredb_server_migrated", "true");
+      localStorage.setItem("libredb_workspace_owner", USERNAME);
+      localStorage.setItem("libredb_unsaved_collections", JSON.stringify(["connections"]));
+      mockGlobalFetch({
+        "/api/storage/config": { ok: true, status: 200, json: { provider: "postgres", serverMode: true } },
+        ...SIGNED_IN,
+        "/api/storage/connections": { ok: false, status: 503, json: { error: "Storage unreachable" } },
+        "/api/storage": { ok: true, status: 200, json: { connections: [{ id: "server-copy" }] } },
+      });
+
+      const { result } = renderHook(() => useStorageSync());
+      await waitFor(() => expect(result.current.isReady).toBe(true));
+      expect(JSON.parse(localStorage.getItem("libredb_unsaved_collections")!)).toEqual(["connections"]);
+      expect(localStorage.getItem("libredb_connections")).toBeNull();
     });
 
     test("retries a push refused for a missing session once the session is back", async () => {
@@ -1782,6 +1864,29 @@ describe("useStorageSync", () => {
         },
         { timeout: 3000 },
       );
+    });
+
+    test("a sign-out the server refused keeps a refused collection recorded for a reload", async () => {
+      localStorage.setItem("libredb_workspace_owner", USERNAME);
+      localStorage.setItem("libredb_server_migrated", "2026-10-01");
+      setupSignOut({
+        "/api/storage/connections": { ok: false, status: 400, json: { error: "Value cannot be sealed" } },
+        "/api/storage": { ok: true, status: 200, json: {} },
+      });
+
+      const { result } = renderHook(() => useStorageSync());
+      await waitFor(() => expect(result.current.isReady).toBe(true));
+      act(() => {
+        window.dispatchEvent(new CustomEvent("libredb-storage-change", { detail: { collection: "connections" } }));
+      });
+      await waitFor(() => expect(result.current.syncError).toBe("Value cannot be sealed"), { timeout: 3000 });
+
+      await act(async () => {
+        await releaseAccountWorkspace(signOutAnswering(500));
+      });
+
+      expect(localStorage.getItem("libredb_workspace_owner")).toBe(USERNAME);
+      expect(JSON.parse(localStorage.getItem("libredb_unsaved_collections")!)).toEqual(["connections"]);
     });
 
     test("a sign-out the server refused, with nothing held, pushes nothing", async () => {
