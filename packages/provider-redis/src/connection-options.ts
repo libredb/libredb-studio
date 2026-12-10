@@ -43,6 +43,15 @@ import { type TlsConnectOptions, tlsIdentityOptions, validatePort } from "@libre
 import { DatabaseConfigError, TimeoutError } from "./kinds";
 import { type Clock, callTimeMs } from "./time";
 
+/**
+ * The one spelling of a Sentinel node list (#2314): `host:port` entries joined by single commas, no whitespace, a port
+ * on every node, at most 16. A host is a DNS name, an IPv4 literal or a bracketed IPv6 literal. The manifest's field rule
+ * states the same source, so the dialog, the seed load and the provider refuse the same lists, and two lists that name
+ * the same nodes in the same order are one text in the fingerprint, the agent identity and the provider cache key.
+ */
+export const SENTINEL_NODES_PATTERN =
+  /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\[[0-9A-Fa-f:.]{2,45}\]):[0-9]{1,5}(?:,(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\[[0-9A-Fa-f:.]{2,45}\]):[0-9]{1,5}){0,15}$/;
+
 /** The port a connection that names none is dialled at. */
 const REDIS_DEFAULT_PORT = 6379;
 
