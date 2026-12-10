@@ -171,6 +171,26 @@ describe("a Sentinel connection over the real driver (#2314)", () => {
     expect(await get(session, "k")).toEqual([{ result: "primary:k" }]);
   });
 
+  test("a master name no listed sentinel monitors is the open's failure, naming the group, while every sentinel answers", async () => {
+    const primary = await master("primary");
+    const first = await sentinel(() => primary.port);
+    const second = await sentinel(() => primary.port);
+    const error = await openRedisSession(
+      ioredisDriver,
+      sentinelOptions([first, second], { masterName: "mymastr" }),
+      false,
+      testCall(),
+    ).then(
+      () => new Error("the open resolved"),
+      (failure: Error) => failure,
+    );
+    expect(error).toBeInstanceOf(ConnectionError);
+    expect(error.message).toBe(
+      'Failed to connect to the Redis master "mymastr" through its sentinels: no listed sentinel names a master for the group "mymastr".',
+    );
+    expect(primary.sent("GET")).toEqual([]);
+  });
+
   test("a wrong Sentinel password fails the open, and no failure carries either password", async () => {
     const sentinelUser = "watcher";
     const password = randomUUID();

@@ -188,6 +188,12 @@ export interface RedisClientHold {
 const NO_MASTER_FOUND = "All sentinels are unreachable";
 
 /**
+ * How ioredis 5.11.1 ends the `sentinelError` event of a sentinel that answered but named no master for the group: a
+ * plain error built from this sentence, the sentinel's nil reply printed as `null`, and never the reply itself.
+ */
+const NO_MASTER_NAMED = "successfully, but got an invalid reply: null";
+
+/**
  * A command the driver or the server failed on `hold`'s client, worded as the editor words its own: `"Redis error: "`
  * and the message. A reset while the command waited is one such failure, since ioredis does not send it again
  * (`redisDriverOptions`). On a client closed because a reconnect's `SELECT` of its database was refused, every command
@@ -242,6 +248,11 @@ function answeredCommand(error: Error): unknown {
  * A database other than 0 is selected once the connect resolves, and a refusal of it is the server's words; a `SELECT`
  * the driver failed without a reply (one it could not read, a closed connection) is a connect that failed.
  *
+ * A Sentinel connection's sentinels are heard while connecting too: ioredis reports a sentinel that answered without a
+ * master for the group only as a `sentinelError` event and then fails the connect as if every sentinel were
+ * unreachable, so when every listed sentinel answered that way the failure says no listed sentinel names a master for
+ * the group, which is a Master name no sentinel monitors.
+ *
  * ioredis reports a one-command connection ready once its client-info commands settle, even when its sign-in timed out
  * and closed it in the same turn, so a one-command connection that failed while connecting is refused here, before
  * anything is sent on it: a timed-out sign-in as the call's deadline, anything else as the connect's failure.
@@ -276,6 +287,22 @@ export async function openRedisClient(
       client.disconnect();
     }
   });
+  let unnamed = 0;
+  if (options.address.kind === "sentinel") {
+    client.on("sentinelError", (error: Error) => {
+      if (connecting && error.message.endsWith(NO_MASTER_NAMED)) unnamed += 1;
+    });
+  }
+  const failed = (cause: unknown): AuthenticationError | ConnectionError => {
+    const { address } = options;
+    if (address.kind === "sentinel" && unnamed === address.nodes.length) {
+      const group = JSON.stringify(address.masterName);
+      return new ConnectionError(
+        `Failed to connect to the Redis master ${group} through its sentinels: no listed sentinel names a master for the group ${group}.`,
+      );
+    }
+    return connectFailure(cause, address);
+  };
   const close = (): void => client.disconnect();
   try {
     await within(
@@ -285,7 +312,7 @@ export async function openRedisClient(
         client
           .connect()
           .catch((error: unknown) => {
-            throw connectFailure(firstError ?? error, options.address);
+            throw failed(firstError ?? error);
           })
           .finally(() => {
             connecting = false;
@@ -293,9 +320,7 @@ export async function openRedisClient(
       close,
     );
     if (open.oneCommand && firstError !== undefined) {
-      throw firstError.message === REDIS_COMMAND_TIMED_OUT
-        ? deadlineError("connect")
-        : connectFailure(firstError, options.address);
+      throw firstError.message === REDIS_COMMAND_TIMED_OUT ? deadlineError("connect") : failed(firstError);
     }
     if (open.db !== 0) {
       await within(
