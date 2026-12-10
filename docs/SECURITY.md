@@ -685,6 +685,7 @@ These are real, current, and not oversights. Each is a decision with a reason.
   Each engine's register row reviews the claims that loosen the gate for the grammar it names, a package's row keyed by its name, version and digest, and a reviewed vocabulary row's reader is trusted as shipped.
   A token is accepted once per process: behind several replicas it is accepted at most once by each replica within its five minutes.
   In the default `advisory` mode a caller that sends no `confirmation` field is reported and not refused, until `required` becomes the default (backlog D493), except on a production connection, where it is answered 428 as a caller that asks is.
+  A caller that asks with `"ask-as-result"`, as Studio's editor does, is gated exactly as one that sends `"ask"` and gets the same offer as a 200 result, so a browser logs no error for a confirmed write.
   The production escalation reads the environment of the connection the request resolved: a seed's or governed connection's is the operator's record, but an inline connection's is what the caller sent, so there it guards against a mistake and is no control.
   A typed value proves that the request carries the expected text, the connection's name for production, not that a person typed it.
   In the VS Code extension the environment is the person's own `libredb.connections` entry, so production there guards against a mistake and is no control, and a token is accepted once by the child that issued it.
