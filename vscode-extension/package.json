@@ -363,7 +363,9 @@
   "overrides": {
     "@vscode/test-cli": {
       "mocha": "$mocha"
-    }
+    },
+    "glob": "^14.0.9",
+    "minimatch": "^11.0.12"
   },
   "dependencies": {
     "vscode-jsonrpc": "10.0.2"
