@@ -791,6 +791,7 @@ function defaultMockQuery(sql: string): Promise<{ rows: unknown[]; fields?: { na
           query_start: new Date().toISOString(),
           wait_event_type: null,
           wait_event: null,
+          blocked: false,
           duration: "1.2s",
           duration_ms: "1200",
         },
@@ -3987,6 +3988,93 @@ describe("PostgresProvider", () => {
       await provider.connect();
       const sessions = await provider.getActiveSessions({ limit: 10 });
       expect(Array.isArray(sessions)).toBe(true);
+    });
+
+    /** One pg_stat_activity row of the sessions statement, `blocked` as the server answered it, left out for none. */
+    const sessionRow = (pid: number, waitEventType: string | null, blocked?: boolean) => ({
+      pid,
+      user: "a",
+      database: "testdb",
+      state: "active",
+      wait_event_type: waitEventType,
+      query: "UPDATE t SET a = 1",
+      duration: "1s",
+      duration_ms: "1000",
+      ...(blocked === undefined ? {} : { blocked }),
+    });
+
+    // `blocked` was the constant false, so a session queued behind another's lock read as not blocked by anyone. The
+    // engine knows: `pg_blocking_pids(pid)` names the sessions holding the lock a waiting one is queued behind.
+    test("a session waiting on a lock another session holds is blocked, as pg_blocking_pids says", async () => {
+      let sql = "";
+      mockQueryFn = (query: string) => {
+        if (query.includes("wait_event_type") && query.includes("clock_timestamp()")) {
+          sql = query;
+          return Promise.resolve({
+            rows: [sessionRow(101, "Lock", true), sessionRow(94, null, false), sessionRow(95, "IO", false)],
+            fields: [],
+            rowCount: 3,
+          });
+        }
+        return defaultMockQuery(query);
+      };
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const sessions = await provider.getActiveSessions();
+
+      expect(sessions.map((session) => [session.pid, session.blocked])).toEqual([
+        [101, true],
+        [94, false],
+        [95, false],
+      ]);
+      // The function takes the lock manager's shared state on every call, so it is asked only of a session waiting on
+      // a heavyweight lock, the one wait it answers for.
+      expect(sql.replace(/\s+/g, " ")).toContain(
+        "CASE WHEN wait_event_type = 'Lock' THEN cardinality(pg_blocking_pids(pid)) > 0 ELSE false END AS blocked",
+      );
+    });
+
+    test("a server without pg_blocking_pids is asked again without it, and its sessions say nothing of blocking", async () => {
+      const asked: string[] = [];
+      mockQueryFn = (query: string) => {
+        if (query.includes("wait_event_type") && query.includes("clock_timestamp()")) {
+          asked.push(query);
+          if (query.includes("pg_blocking_pids")) {
+            return Promise.reject(
+              Object.assign(new Error("function pg_blocking_pids(integer) does not exist"), { code: "42883" }),
+            );
+          }
+          return Promise.resolve({ rows: [sessionRow(7, "Lock")], fields: [], rowCount: 1 });
+        }
+        return defaultMockQuery(query);
+      };
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const sessions = await provider.getActiveSessions();
+
+      expect(asked.map((query) => query.includes("pg_blocking_pids"))).toEqual([true, false]);
+      expect(sessions).toHaveLength(1);
+      expect(sessions[0]).toMatchObject({ pid: 7, activity: "waiting", waitEventType: "Lock" });
+      // Left out, not false: this read could not say.
+      expect(Object.hasOwn(sessions[0] as object, "blocked")).toBe(false);
+    });
+
+    test("any other refusal of the sessions statement is not asked again and is still an empty list", async () => {
+      const asked: string[] = [];
+      mockQueryFn = (query: string) => {
+        if (query.includes("wait_event_type") && query.includes("clock_timestamp()")) {
+          asked.push(query);
+          return Promise.reject(Object.assign(new Error('column "state" does not exist'), { code: "42703" }));
+        }
+        return defaultMockQuery(query);
+      };
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      expect(await provider.getActiveSessions()).toEqual([]);
+      expect(asked).toHaveLength(1);
     });
 
     test("an idle client wait is idle, a lock wait is waiting, and Studio's own connections are filtered out", async () => {
