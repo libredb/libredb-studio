@@ -18,11 +18,11 @@
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "node-opcua-certificate-manager": "2.187.26",
-    "node-opcua-client": "2.187.26",
-    "node-opcua-nodesets": "2.187.4",
-    "node-opcua-server": "2.187.26",
-    "node-opcua-transport": "2.187.19",
+    "node-opcua-certificate-manager": "2.190.0",
+    "node-opcua-client": "2.191.0",
+    "node-opcua-nodesets": "2.189.0",
+    "node-opcua-server": "2.191.0",
+    "node-opcua-transport": "2.190.0",
     "typescript": "^6.0.3"
   }
 }
