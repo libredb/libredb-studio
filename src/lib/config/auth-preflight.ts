@@ -19,11 +19,11 @@
  * The same reasoning covers `STORAGE_ENCRYPTION_KEY` (backlog K3): too short, it
  * throws only at the first storage write - after login, after the migration
  * attempt - and reaches the operator only as an "Unhandled error" line in the
- * server log, while the browser keeps the change, sets a `syncError` no
- * component renders and retries the push in the background, so the user sees
- * nothing. It is checked only when a server storage
- * provider is configured, because with STORAGE_PROVIDER=local (the default) the
- * variable is inert and refusing to boot over it would be plainly wrong.
+ * server log, while the browser keeps the change, sets a `syncError` the Studio
+ * page renders, and retries retryable pushes in the background. It is checked
+ * only when a server storage provider is configured, because with
+ * STORAGE_PROVIDER=local (the default) the variable is inert and refusing to
+ * boot over it would be plainly wrong.
  *
  * Runs only on standalone boot (called from instrumentation.ts `register()`),
  * so a host that embeds the @libredb/studio library is unaffected.
