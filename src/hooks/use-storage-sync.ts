@@ -26,6 +26,12 @@ const RETRY_BASE_MS = 1000;
 /** Ceiling for the backoff, so a long outage settles into a slow poll. */
 const RETRY_MAX_MS = 30_000;
 
+interface PushResult {
+  ok: boolean;
+  retry: boolean;
+  message: string;
+}
+
 export interface StorageSyncState {
   isServerMode: boolean;
   isSyncing: boolean;
@@ -65,6 +71,7 @@ export function useStorageSync(): StorageSyncState {
    */
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingCollectionsRef = useRef<Set<string>>(new Set());
+  const blockedCollectionsRef = useRef<Map<string, string>>(new Map());
   const retryDelayRef = useRef(RETRY_BASE_MS);
   const serverModeRef = useRef(false);
   /** The push in flight, so a sign-out can wait for it while the session cookie is still valid. */
@@ -88,14 +95,13 @@ export function useStorageSync(): StorageSyncState {
   const flushPendingRef = useRef<() => void>(() => {});
 
   // ── Push pending collections ──
-  const pushPending = useCallback(async () => {
+  const pushPending = useCallback(async (includeBlocked = false) => {
     // Declared inside the flush rather than as its own `useCallback`: it has
     // exactly one caller, and hoisting it only bought this memo a dependency
     // that could never change. It closes over nothing but refs, module-level
     // helpers and stable setters, so a fresh closure per flush costs one
     // allocation per debounce window and can hold nothing stale.
-    /** Resolves to whether the collection actually reached the server. */
-    const pushToServer = async (collection: string, data: unknown): Promise<boolean> => {
+    const pushToServer = async (collection: string, data: unknown): Promise<PushResult> => {
       try {
         const res = await appFetch(`/api/storage/${collection}`, {
           method: "PUT",
@@ -103,22 +109,24 @@ export function useStorageSync(): StorageSyncState {
           body: JSON.stringify({ data }),
         });
         if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || `HTTP ${res.status}`);
+          const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+          const message = typeof body.error === "string" && body.error.length > 0 ? body.error : `HTTP ${res.status}`;
+          logger.warn("StorageSync push failed", { collection, error: message, status: res.status });
+          return { ok: false, retry: isRetryableStatus(res.status), message };
         }
         setLastSyncedAt(new Date());
-        setSyncError(null);
-        return true;
+        return { ok: true, retry: false, message: "" };
       } catch (err) {
-        logger.warn("StorageSync push failed", { collection, error: err instanceof Error ? err.message : String(err) });
-        setSyncError(err instanceof Error ? err.message : "Sync failed");
-        return false;
+        const message = err instanceof Error ? err.message : "Sync failed";
+        logger.warn("StorageSync push failed", { collection, error: message });
+        return { ok: false, retry: true, message };
       }
     };
 
-    const collections = Array.from(pendingCollectionsRef.current);
-    pendingCollectionsRef.current.clear();
+    const queued = Array.from(pendingCollectionsRef.current);
+    const collections = queued.filter((col) => includeBlocked || !blockedCollectionsRef.current.has(col));
     if (collections.length === 0) return;
+    for (const col of collections) pendingCollectionsRef.current.delete(col);
 
     setIsSyncing(true);
     try {
@@ -128,15 +136,26 @@ export function useStorageSync(): StorageSyncState {
       inFlightRef.current = pushes;
       const outcomes = await pushes;
 
-      // A collection that failed to push is still only in localStorage. Putting
-      // it back in the queue is what keeps the write recoverable — without this
-      // it stays local until the user happens to mutate that same collection
-      // again, which for a one-off edit is never.
-      const failed = outcomes.filter(([, ok]) => !ok).map(([col]) => col);
-      if (failed.length > 0) {
-        for (const col of failed) {
-          pendingCollectionsRef.current.add(col);
-        }
+      for (const [col, outcome] of outcomes) {
+        if (outcome.ok) blockedCollectionsRef.current.delete(col);
+      }
+
+      const failed = outcomes.filter(([, outcome]) => !outcome.ok);
+      const retryFailures = failed.filter(([, outcome]) => outcome.retry);
+      const blockedFailures = failed.filter(([, outcome]) => !outcome.retry);
+
+      for (const [col] of retryFailures) pendingCollectionsRef.current.add(col);
+      for (const [col, outcome] of blockedFailures) {
+        pendingCollectionsRef.current.add(col);
+        blockedCollectionsRef.current.set(col, outcome.message);
+      }
+
+      const shownFailure = blockedFailures[0] ?? retryFailures[0];
+      if (shownFailure) setSyncError(shownFailure[1].message);
+      else if (blockedCollectionsRef.current.size === 0) setSyncError(null);
+      else setSyncError(blockedCollectionsRef.current.values().next().value ?? null);
+
+      if (retryFailures.length > 0) {
         // Requeued above regardless, so the write is still recoverable if this
         // hook mounts again; what must not happen is arming a timer after
         // teardown, when nothing is left to clear it.
@@ -173,6 +192,7 @@ export function useStorageSync(): StorageSyncState {
   // ── Schedule debounced push ──
   const schedulePush = useCallback(
     (collection: string) => {
+      blockedCollectionsRef.current.delete(collection);
       pendingCollectionsRef.current.add(collection);
       if (signingOutRef.current) return;
       if (debounceTimerRef.current) {
@@ -324,7 +344,7 @@ export function useStorageSync(): StorageSyncState {
           await migrateToServer();
           const unsaved = takeUnsavedCollections();
           for (const collection of unsaved) pendingCollectionsRef.current.add(collection);
-          if (unsaved.length > 0) await pushPending();
+          if (unsaved.length > 0) await pushPending(true);
           if (!cancelled) {
             await pullFromServer(username);
           }
@@ -360,7 +380,7 @@ export function useStorageSync(): StorageSyncState {
         // The push awaited above arms a retry when it failed: cleared again, and after this
         // flush's own push for the same reason.
         clearTimers();
-        await pushPending();
+        await pushPending(true);
         clearTimers();
         if (pendingCollectionsRef.current.size > 0) {
           // Kept in the copy for this account's next sign-in here, which pushes them first.
@@ -399,6 +419,10 @@ export function useStorageSync(): StorageSyncState {
 }
 
 // ── Helpers ──
+
+function isRetryableStatus(status: number): boolean {
+  return status >= 500 || status === 408 || status === 429;
+}
 
 /** Read a collection's current data from the storage facade */
 function getCollectionData(collection: string): unknown {
