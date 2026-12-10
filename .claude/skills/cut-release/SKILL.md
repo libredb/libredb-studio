@@ -323,7 +323,7 @@ What to assert, in order, stopping at the first failure:
 | A query on each | row count, values and column types match what the engine itself returns. Run the same SQL through `psql` and compare, rather than eyeballing the grid |
 | **A row-identity edit on each** | see below. This is the check worth the most |
 | Container logs | no `[ERROR`, no stack trace, no unhandled rejection |
-| Browser console | zero errors |
+| Browser console | zero errors, except one `428 (Precondition Required) @ /api/db/query` line per grid apply: the run gate asks for confirmation with a 428 that the client answers, and a browser logs every 4xx answer |
 
 **The row-identity edit is the probe that earns this phase.** Everything above passes on an app that
 renders correctly and writes to the wrong place, which is exactly the defect 0.16.1 shipped to fix
