@@ -3861,7 +3861,8 @@ export class PostgresSession {
       } catch {
         /* the release below is what matters: a client that could not roll back is not handed out holding it */
       } finally {
-        this.txClient.release();
+        // Destroyed, not returned: see `releaseHeldClient()`.
+        this.txClient.release(true);
         this.txClient = null;
         this.txActive = false;
       }
@@ -3944,14 +3945,23 @@ export class PostgresSession {
   }
 
   /**
-   * Hand `client` back and forget the session, but only while it is still THE session's
+   * Destroy `client` and forget the session, but only while it is still THE session's
    * client. A COMMIT or ROLLBACK queued behind an in-flight `queryInTransaction()` can find
    * that statement's `endHeldTransaction()` already released it, and releasing a client twice
    * (or `null`) is a crash rather than a no-op.
+   *
+   * Destroyed, never returned to the pool. The transaction is one person's session, and what it
+   * leaves on the session outlives it: a session-level advisory lock taken inside it survives
+   * its ROLLBACK, and a temporary table and a `SET SESSION` survive its COMMIT. Returned, the
+   * client was handed to the next ordinary statement of anybody on this connection, which read
+   * all three (measured on PostgreSQL 18.6: six of six later statements ran on the
+   * transaction's backend). Not `DISCARD ALL`: it would also undo what the pool's `connect`
+   * handler sets on every session, and a wire-compatible relative may not have it. The pool
+   * opens a fresh client on the next borrow.
    */
   private releaseHeldClient(client: PoolClient): void {
     if (this.txClient !== client) return;
-    client.release();
+    client.release(true);
     this.txClient = null;
     this.txActive = false;
   }

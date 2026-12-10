@@ -2084,6 +2084,84 @@ describe("PostgresProvider", () => {
       await expect(provider.queryInTransaction("SELECT 1")).rejects.toThrow("No active transaction");
     });
 
+    // A transaction is one person's session, and what it leaves on the session outlives it: a session-level advisory
+    // lock survives its ROLLBACK, and a temporary table and a `SET SESSION` survive its COMMIT. Returned to the pool,
+    // the client was handed to the next ordinary statement, which read all three.
+    describe("the transaction's client is destroyed, never returned to the pool", () => {
+      /** Every argument the fake client's `release` was called with while `run` ran. */
+      async function releasesDuring(run: () => Promise<unknown>): Promise<unknown[][]> {
+        const release = spyOn(mockClient, "release");
+        try {
+          await run();
+          return release.mock.calls.map((call) => [...call]);
+        } finally {
+          release.mockRestore();
+        }
+      }
+
+      test("after a COMMIT and after a ROLLBACK", async () => {
+        provider = newSession(makePgConfig());
+        await provider.connect();
+
+        for (const end of ["commitTransaction", "rollbackTransaction"] as const) {
+          await provider.beginTransaction();
+          await provider.queryInTransaction("SELECT pg_advisory_lock(424242)");
+          expect([end, await releasesDuring(() => provider[end]())]).toEqual([end, [[true]]]);
+          expect(provider.isInTransaction()).toBe(false);
+        }
+      });
+
+      test("after a COMMIT the server refused", async () => {
+        provider = newSession(makePgConfig());
+        await provider.connect();
+        await provider.beginTransaction();
+        const originalMock = mockQueryFn;
+        mockQueryFn = async (sql: string) => {
+          if (/^\s*COMMIT/i.test(sql)) throw new Error("could not serialize access");
+          return defaultMockQuery(sql);
+        };
+        try {
+          const releases = await releasesDuring(() => provider.commitTransaction().catch(() => undefined));
+          expect(releases).toEqual([[true]]);
+        } finally {
+          mockQueryFn = originalMock;
+        }
+      });
+
+      test("when the record closes the session under an open transaction", async () => {
+        provider = newSession(makePgConfig());
+        await provider.connect();
+        await provider.beginTransaction();
+
+        expect(await releasesDuring(() => provider.expireTransaction())).toEqual([[true]]);
+      });
+
+      test("when a statement ends the transaction itself", async () => {
+        provider = newSession(makePgConfig());
+        await provider.connect();
+        await provider.beginTransaction();
+        const originalMock = mockQueryFn;
+        mockQueryFn = async (sql: string) => {
+          if (/^\s*COMMIT/i.test(sql)) mockTxStatus = "I";
+          return defaultMockQuery(sql);
+        };
+        try {
+          const releases = await releasesDuring(() => provider.queryInTransaction("COMMIT"));
+          expect(releases).toEqual([[true]]);
+          expect(provider.isInTransaction()).toBe(false);
+        } finally {
+          mockQueryFn = originalMock;
+        }
+      });
+
+      test("an ordinary statement's client still goes back to the pool", async () => {
+        provider = newSession(makePgConfig());
+        await provider.connect();
+
+        expect(await releasesDuring(() => provider.query("SELECT 1"))).toEqual([[]]);
+      });
+    });
+
     test("expireTransaction is no-op when no active transaction", async () => {
       provider = newSession(makePgConfig());
       await provider.connect();
