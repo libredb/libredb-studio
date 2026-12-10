@@ -69,7 +69,9 @@ jobs:
 
       - name: Install Chromium for the browser leg, through the root's Playwright
         working-directory: .
-        run: bunx playwright install --with-deps chromium
+        # No --with-deps (apt): ubuntu-latest's Google Chrome already carries chromium's libraries.
+        # Not the Playwright image either: the later legs start database containers on the host's Docker.
+        run: bunx playwright install chromium
 
       - name: Browser leg, the results webview in Chromium
         run: npm run test:browser
