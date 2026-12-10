@@ -134,6 +134,8 @@ describe("the manifest", () => {
   test("the grammar states Firebird's script blocks and the statements that ask before they run", () => {
     const grammar = engine.sqlText.grammar;
     expect(grammar.script.blocks.openers).toContainEqual(["EXECUTE", "BLOCK"]);
+    // Every BEGIN of a body statement opens a block: BEGIN is a reserved word here, so no name carries it.
+    expect(grammar.script.blocks.bodyStart).toEqual(["BEGIN"]);
     expect(grammar.script.blocks.declarationsAfter).toBe("AS");
     expect(grammar.alternateQuoting).toBe(true);
     expect(grammar.dollarTags).toBe(false);

@@ -656,6 +656,29 @@ describe("PostgreSQL's table rewrites", () => {
   });
 });
 
+// Guards that the gate's answer does not depend on how the engine's grammar cuts a routine: the gate reads a text's
+// statements with every body cut open (`writesInLaterStatements`), so each case answers the same whether PostgreSQL's
+// manifest states a body form or none. They pin that independence; the cutting itself is the package's script-blocks
+// test and the run target's.
+describe("PostgreSQL's routines: the gate's answer does not depend on how a body is cut", () => {
+  /** PostgreSQL's entry as its provider package's catalog composes it (packages/provider-postgres). */
+  const postgres = committedPackageEngine("provider-postgres", "postgres").engine;
+
+  // Creating a routine whose body deletes deletes nothing, and a write after the routine asks.
+  test("creating a routine whose body writes does not ask, and a write after the routine does", () => {
+    const routine = "CREATE PROCEDURE p() LANGUAGE sql BEGIN ATOMIC DELETE FROM t; END";
+    expect(gateAsks(routine, postgres)).toBe(false);
+    expect(gateAsks(`${routine};\nDELETE FROM t`, postgres)).toBe(true);
+    expect(gateAsks(`${routine};\nSELECT 1`, postgres)).toBe(false);
+  });
+
+  test("a write after a routine that only names begin asks, and a read after it does not", () => {
+    const routine = "CREATE FUNCTION f(begin int) RETURNS int LANGUAGE sql RETURN 1";
+    expect(gateAsks(`${routine}; DELETE FROM t`, postgres)).toBe(true);
+    expect(gateAsks(`${routine}; SELECT 2`, postgres)).toBe(false);
+  });
+});
+
 describe("the browser's reading of an engine's catalog entry", () => {
   test("the browser's gate reads a package engine's statements under its served grammar, and asks about every statement where none is served", () => {
     const planted = plantedGateCatalog();

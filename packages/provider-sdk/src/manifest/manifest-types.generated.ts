@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "7edd8d4b0b7b87c88f0f684941b724267b83790062c963d39cc5c00285615087";
+export const MANIFEST_SCHEMA_SHA256 = "ec179946b8fc2016565ede5bf67cabfdf4ba280176ad07b9a767412c53591c08";
 
 /** A provider package's manifest under provider contract 0.1 (CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -2030,9 +2030,10 @@ export interface ScriptFacts {
 /** Which statements carry a procedural body, inside which a ; ends a body statement. none: no statement does. trigger-body: CREATE TRIGGER ... BEGIN ... END is the one statement with a body. pl-sql: an anonymous block and every stored unit with a procedural body. A record: the statements its openers name, each body read as procedureBodyOpeners says. */
 export type ProcedureBodies = "none" | "trigger-body" | "pl-sql" | ProcedureBodyOpeners;
 
-/** The body statements of a dialect whose bodies are BEGIN ... END blocks with no paired closer. openers: the keyword sequences a body statement's leading code words open with; any other statement is cut at its first ; as before. Inside a body statement a BEGIN and a CASE each open one level and an END closes one, so in END IF the END closes a level and the IF starts the body's next statement. Every ; is held from the first BEGIN until the level returns to zero, and also from declarationsAfter, the word read outside parentheses before that BEGIN that opens the body's declarations, where it is stated. Read again inside open declarations, the word opens a sub-routine's own declarations, whose BEGIN and END close only them; inside a body or a CASE it opens nothing. A body statement drops its terminating ; like any statement, and one whose levels never close holds to the end of the input or the next separator line. */
+/** The body statements of a dialect whose bodies are blocks an END closes, with no paired closer. openers: the keyword sequences a body statement's leading code words open with; any other statement is cut at its first ; as before. bodyStart: the keyword sequence that opens a body, BEGIN alone or BEGIN ATOMIC, its words read in order with white space or comments between them and only outside parentheses, holding neither END nor CASE and no word twice; where it is longer than one word, its first word alone opens nothing and is a word like any other, a name among them. Inside a body statement a body start and a CASE each open one level and an END closes one, so in END IF the END closes a level and the IF starts the body's next statement. Every ; is held from the first body start until the level returns to zero, and also from declarationsAfter, the word read outside parentheses before that body start that opens the body's declarations, where it is stated. Read again inside open declarations, the word opens a sub-routine's own declarations, whose body start and END close only them; inside a body or a CASE it opens nothing. A body statement drops its terminating ; like any statement, and one whose levels never close holds to the end of the input or the next separator line. */
 export interface ProcedureBodyOpeners {
   readonly openers: readonly KeywordSequence[];
+  readonly bodyStart: readonly SqlKeyword[];
   readonly declarationsAfter?: SqlKeyword;
 }
 
