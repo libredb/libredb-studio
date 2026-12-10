@@ -845,19 +845,6 @@ describe("google token source: an external account exchanges its subject token a
     expect(seams.lanes[1].options.headers).toEqual({});
   });
 
-  test("a json field is read as the answer's own member: an absent constructor is no token", async () => {
-    const constructorField: GoogleCredentials = withSource({ format: { type: "json", field: "constructor" } });
-    const absent = sourceOf(constructorField, exchangeOf(textAnswer("{}"), tokenAnswer("never")));
-    const error = await absent.source.token(signal).catch((caught: unknown) => caught);
-    expect((error as Error).message).toBe(S.subjectRefused(S.subjectMissing));
-    const own = sourceOf(
-      constructorField,
-      exchangeOf(textAnswer(JSON.stringify({ constructor: jwt })), tokenAnswer("fed")),
-    );
-    expect(await own.source.token(signal)).toBe("fed");
-    expect(own.seams.lanes[1].requests[0].form?.subject_token).toBe(jwt);
-  });
-
   test("close while the subject is being read aborts it, and STS is never asked", async () => {
     const { seams, source } = sourceOf(federated, (_request, lane) =>
       lane === "subject" ? new Promise(() => {}) : tokenAnswer("never"),

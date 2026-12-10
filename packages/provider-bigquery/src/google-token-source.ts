@@ -285,8 +285,7 @@ async function subjectToken(source: GoogleSubjectSource, context: StrategyContex
   });
   const failed = (reason: string) => new AuthenticationError(S.subjectRefused(reason));
   if (response.status !== 200) throw failed(`HTTP ${response.status}`);
-  const token =
-    source.format.type === "text" ? response.text.trim() : ownMember(tokenBody(response.text), source.format.field);
+  const token = source.format.type === "text" ? response.text.trim() : tokenBody(response.text)[source.format.field];
   if (typeof token !== "string" || !SUBJECT_TOKEN.test(token)) throw failed(S.subjectMissing);
   return token;
 }
@@ -330,11 +329,6 @@ function exchange<K extends RefreshingKind>(
   context: StrategyContext,
 ): Promise<TextResponse> {
   return STRATEGIES[kind](credentials, context);
-}
-
-/** The member `name` of a JSON object when it is the object's own, never one inherited from Object.prototype. */
-function ownMember(body: Readonly<Record<string, unknown>>, name: string): unknown {
-  return Object.hasOwn(body, name) ? body[name] : undefined;
 }
 
 function tokenBody(text: string): Readonly<Record<string, unknown>> {
