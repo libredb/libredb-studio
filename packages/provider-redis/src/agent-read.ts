@@ -71,7 +71,7 @@ export async function proveRedisSession(session: RedisSession, user: string, cal
   } catch (error) {
     client.disconnect();
     if (error instanceof ExecutionProfileError || isStop(error)) throw error;
-    throw connectFailure(error);
+    throw connectFailure(error, session.options.address);
   }
 }
 

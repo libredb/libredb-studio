@@ -15,7 +15,7 @@
  */
 import type Redis from "ioredis";
 import type { RedisOptions } from "ioredis";
-import type { RedisConnectionOptions } from "./connection-options";
+import type { RedisAddress, RedisConnectionOptions } from "./connection-options";
 import { AuthenticationError, ConnectionError, QueryError } from "./kinds";
 import { REDIS_COMMAND_TIMED_OUT } from "./metadata-read";
 import { type CallTime, callTimeMs, deadlineError, stoppedError, within } from "./time";
@@ -58,13 +58,8 @@ export function redisDriverOptions(
   db: number,
   commandTimeoutMs?: number,
 ): RedisOptions {
-  const { address } = options;
-  if (address.kind === "sentinel") {
-    throw new ConnectionError("Sentinel connections are not dialled yet.");
-  }
   return {
-    host: address.host,
-    port: address.port,
+    ...addressOptions(options),
     ...(options.username === undefined ? {} : { username: options.username }),
     ...(options.password === undefined ? {} : { password: options.password }),
     connectTimeout: options.connectTimeoutMs,
@@ -73,7 +68,6 @@ export function redisDriverOptions(
     stringNumbers: true,
     autoResendUnfulfilledCommands: false,
     ...(options.readOnlyProfile ? { enableReadyCheck: false } : {}),
-    ...(options.tls === undefined ? {} : { tls: options.tls }),
     ...(commandTimeoutMs === undefined
       ? { db }
       : {
@@ -82,6 +76,39 @@ export function redisDriverOptions(
           maxRetriesPerRequest: 0,
           enableOfflineQueue: false,
         }),
+  };
+}
+
+/**
+ * Where ioredis dials, and its TLS: a standalone connection's host and port with the panel's `tls`; a Sentinel
+ * connection's (#2314) master group, asked of the listed sentinels on every connect, ioredis's SentinelConnector
+ * (5.11.1), selected by `sentinels` alone:
+ * - `role` `master`, ioredis's own default, stated so no later default reads a replica.
+ * - `sentinelUsername` and `sentinelPassword` only where the connection sets them: the sentinels' own ACL login. The
+ *   master's `username` and `password` are never sent to a sentinel, and nothing is where the connection sets none.
+ * - `updateSentinels` off: ioredis otherwise adds every sentinel a sentinel reports to its list, so the sentinels'
+ *   password would reach a host the connection never named.
+ * - `sentinelRetryStrategy` answering null: one pass over the list per connect, so every sentinel down fails the
+ *   connect with ioredis's "All sentinels are unreachable and retry is disabled." and the last error it saw, never a
+ *   retry for ever; the session's own reconnect and the call's deadline bound the rest.
+ * - The one SSL / TLS panel covers both hops: `sentinelTLS` for the sentinels, and `tls` with
+ *   `enableTLSForSentinelMode` for the master, which ioredis dials in plaintext without it whatever `tls` says. The
+ *   master's certificate is checked against the address the sentinels report.
+ */
+function addressOptions(options: RedisConnectionOptions): RedisOptions {
+  const { address, tls } = options;
+  if (address.kind === "standalone") {
+    return { host: address.host, port: address.port, ...(tls === undefined ? {} : { tls }) };
+  }
+  return {
+    sentinels: address.nodes.map(({ host, port }) => ({ host, port })),
+    name: address.masterName,
+    role: "master",
+    ...(address.sentinelUser === undefined ? {} : { sentinelUsername: address.sentinelUser }),
+    ...(address.sentinelPassword === undefined ? {} : { sentinelPassword: address.sentinelPassword }),
+    updateSentinels: false,
+    sentinelRetryStrategy: () => null,
+    ...(tls === undefined ? {} : { tls, sentinelTLS: tls, enableTLSForSentinelMode: true }),
   };
 }
 
@@ -128,9 +155,12 @@ const REDIS_AUTH_REPLIES: readonly string[] = Object.freeze(["WRONGPASS ", "NOAU
  * certificate in certificate chain") travels only on the event. Only its message is carried (the module's docblock).
  * None of the measured messages contains a credential; the host and port in a network one are the ones the user typed.
  */
-export function connectFailure(cause: unknown): AuthenticationError | ConnectionError {
+export function connectFailure(cause: unknown, address?: RedisAddress): AuthenticationError | ConnectionError {
   const reason = cause instanceof Error ? cause.message : String(cause);
-  const message = `Failed to connect to Redis: ${reason}`;
+  const message =
+    address?.kind === "sentinel"
+      ? `Failed to connect to the Redis master ${JSON.stringify(address.masterName)} through its sentinels: ${reason}`
+      : `Failed to connect to Redis: ${reason}`;
   if (isServerErrorReply(cause) && REDIS_AUTH_REPLIES.some((prefix) => reason.startsWith(prefix))) {
     return new AuthenticationError(message);
   }
@@ -230,7 +260,7 @@ export async function openRedisClient(
         client
           .connect()
           .catch((error: unknown) => {
-            throw connectFailure(firstError ?? error);
+            throw connectFailure(firstError ?? error, options.address);
           })
           .finally(() => {
             connecting = false;
@@ -238,7 +268,9 @@ export async function openRedisClient(
       close,
     );
     if (open.oneCommand && firstError !== undefined) {
-      throw firstError.message === REDIS_COMMAND_TIMED_OUT ? deadlineError("connect") : connectFailure(firstError);
+      throw firstError.message === REDIS_COMMAND_TIMED_OUT
+        ? deadlineError("connect")
+        : connectFailure(firstError, options.address);
     }
     if (open.db !== 0) {
       await within(
@@ -246,7 +278,7 @@ export async function openRedisClient(
         "connect",
         () =>
           client.select(open.db).catch((error: unknown) => {
-            if (!isServerErrorReply(error)) throw connectFailure(error);
+            if (!isServerErrorReply(error)) throw connectFailure(error, options.address);
             throw new QueryError(`Redis refused database ${open.db}: ${word(error)}`);
           }),
         close,
