@@ -109,6 +109,16 @@ Return your analysis as a JSON code block.`;
         { status: 504 },
       );
     }
+    // The dialog drops its request when the person decides before the analysis is done. The provider reports that
+    // abort as a stream error too, and it is the caller's cancel, not a failure of the provider: answered as one,
+    // every early decision was a 502 and an error line in the log.
+    if (req.signal.aborted) {
+      logger.info("Query safety analysis cancelled by the caller");
+      return NextResponse.json(
+        { error: "The AI safety analysis was cancelled.", code: ApiErrorCode.QUERY_CANCELLED },
+        { status: 499 },
+      );
+    }
     return createErrorResponse(error, { route: "api/ai/query-safety" });
   }
 }
