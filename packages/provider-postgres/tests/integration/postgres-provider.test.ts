@@ -675,6 +675,11 @@ function defaultMockQuery(sql: string): Promise<{ rows: unknown[]; fields?: { na
     });
   }
 
+  // Monitoring resolves the optional extension relation before reading it.
+  if (normalized.includes("to_regclass('pg_stat_statements')")) {
+    return Promise.resolve({ rows: [{ present: true }], fields: [{ name: "present" }], rowCount: 1 });
+  }
+
   // pg_stat_statements with total_exec_time (getHealth slow queries)
   if (
     normalized.includes("pg_stat_statements") &&
@@ -3002,6 +3007,79 @@ describe("PostgresProvider", () => {
       expect(health.slowQueries[0].query).toContain("pg_stat_statements extension not enabled");
     });
 
+    test("does not read pg_stat_statements when its relation is absent", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const spoken: string[] = [];
+      const originalMock = mockQueryFn;
+      mockQueryFn = async (sql: string, params?: unknown[]) => {
+        const normalized = sql.trim().toLowerCase();
+        spoken.push(normalized);
+        if (normalized.includes("to_regclass('pg_stat_statements')")) {
+          return { rows: [{ present: false }], fields: [], rowCount: 1 };
+        }
+        return originalMock(sql, params);
+      };
+
+      try {
+        const health = await provider.getHealth();
+        expect(health.slowQueries).toEqual([
+          { query: "pg_stat_statements extension not enabled", calls: 0, avgTime: "N/A" },
+        ]);
+        expect(health.activeConnections).toBe(5);
+        expect(health.databaseSize).toBe("256 MB");
+        expect(health.cacheHitRatio).toContain("99.5");
+        expect(health.activeSessions).toHaveLength(1);
+        expect(spoken.some((sql) => sql.includes("from pg_stat_statements"))).toBe(false);
+      } finally {
+        mockQueryFn = originalMock;
+      }
+    });
+
+    test("reads pg_stat_statements when its relation exists", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const spoken: string[] = [];
+      const originalMock = mockQueryFn;
+      mockQueryFn = async (sql: string, params?: unknown[]) => {
+        spoken.push(sql.trim().toLowerCase());
+        return originalMock(sql, params);
+      };
+
+      try {
+        const health = await provider.getHealth();
+        expect(health.slowQueries).toEqual([{ query: "SELECT * FROM users", calls: 100, avgTime: "12.5ms" }]);
+        expect(spoken.some((sql) => sql.includes("to_regclass('pg_stat_statements')"))).toBe(true);
+        expect(spoken.some((sql) => sql.includes("from pg_stat_statements"))).toBe(true);
+      } finally {
+        mockQueryFn = originalMock;
+      }
+    });
+
+    test("tries the original health query if the existence check itself errors", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const spoken: string[] = [];
+      const originalMock = mockQueryFn;
+      mockQueryFn = async (sql: string, params?: unknown[]) => {
+        const normalized = sql.trim().toLowerCase();
+        spoken.push(normalized);
+        if (normalized.includes("to_regclass('pg_stat_statements')")) throw new Error("permission denied");
+        return originalMock(sql, params);
+      };
+
+      try {
+        const health = await provider.getHealth();
+        expect(health.slowQueries[0].query).toBe("SELECT * FROM users");
+        expect(spoken.some((sql) => sql.includes("from pg_stat_statements"))).toBe(true);
+      } finally {
+        mockQueryFn = originalMock;
+      }
+    });
+
     // Engines with no pg statistics catalog at all (Materialize, RisingWave)
     // reject every query below, not just pg_stat_statements. Each must degrade
     // its own panel instead of failing the whole health check (#38680).
@@ -3674,6 +3752,88 @@ describe("PostgresProvider", () => {
       // Fallback rows have no minTime/maxTime
       expect(slowQueries[0].minTime).toBeUndefined();
       expect(slowQueries[0].maxTime).toBeUndefined();
+    });
+
+    test("skips pg_stat_statements and uses pg_stat_activity when the relation is absent", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const spoken: string[] = [];
+      const originalMock = mockQueryFn;
+      mockQueryFn = async (sql: string, params?: unknown[]) => {
+        const normalized = sql.trim().toLowerCase();
+        spoken.push(normalized);
+        if (normalized.includes("to_regclass('pg_stat_statements')")) {
+          return { rows: [{ present: false }], fields: [], rowCount: 1 };
+        }
+        return originalMock(sql, params);
+      };
+
+      try {
+        const slowQueries = await provider.getSlowQueries();
+        expect(slowQueries).toHaveLength(1);
+        expect(slowQueries[0]).toMatchObject({ queryId: "999", calls: 1, query: "SELECT * FROM slow_table" });
+        expect(slowQueries[0].minTime).toBeUndefined();
+        expect(spoken.some((sql) => sql.includes("from pg_stat_statements"))).toBe(false);
+        expect(spoken.some((sql) => sql.includes("from pg_stat_activity"))).toBe(true);
+      } finally {
+        mockQueryFn = originalMock;
+      }
+    });
+
+    test("reads pg_stat_statements and keeps its detailed result when the relation exists", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const spoken: string[] = [];
+      const originalMock = mockQueryFn;
+      mockQueryFn = async (sql: string, params?: unknown[]) => {
+        spoken.push(sql.trim().toLowerCase());
+        return originalMock(sql, params);
+      };
+
+      try {
+        const slowQueries = await provider.getSlowQueries();
+        expect(slowQueries).toEqual([
+          {
+            queryId: "12345",
+            query: "SELECT * FROM users WHERE id = $1",
+            calls: 200,
+            totalTime: 5000,
+            avgTime: 25,
+            minTime: 1,
+            maxTime: 150,
+            rows: 200,
+            sharedBlksHit: 8000,
+            sharedBlksRead: 50,
+          },
+        ]);
+        expect(spoken.some((sql) => sql.includes("to_regclass('pg_stat_statements')"))).toBe(true);
+        expect(spoken.some((sql) => sql.includes("from pg_stat_statements"))).toBe(true);
+      } finally {
+        mockQueryFn = originalMock;
+      }
+    });
+
+    test("tries the original slow-query query if the existence check itself errors", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const spoken: string[] = [];
+      const originalMock = mockQueryFn;
+      mockQueryFn = async (sql: string, params?: unknown[]) => {
+        const normalized = sql.trim().toLowerCase();
+        spoken.push(normalized);
+        if (normalized.includes("to_regclass('pg_stat_statements')")) throw new Error("permission denied");
+        return originalMock(sql, params);
+      };
+
+      try {
+        expect(await provider.getSlowQueries()).toHaveLength(1);
+        expect(spoken.some((sql) => sql.includes("from pg_stat_statements"))).toBe(true);
+      } finally {
+        mockQueryFn = originalMock;
+      }
     });
 
     test("no pg_stat_statements and no readable pg_stat_activity is an empty list, not a failure", async () => {
