@@ -155,6 +155,9 @@ describe("LLM Factory", () => {
         const line = consoleInfo.mock.calls[0]?.[0] as string;
         expect(line).toContain("[INFO ]");
         expect(line).not.toContain("\n");
+        expect(line).toContain("route=llm/factory");
+        expect(line).toContain("Creating LLM provider");
+        expect(line).not.toContain("[LLM]");
         expect(line).toContain("provider=gemini");
         expect(line).toContain("model=gemini-2.0-flash");
         expect(line).toContain("apiKey=***");

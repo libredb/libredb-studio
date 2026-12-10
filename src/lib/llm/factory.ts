@@ -37,7 +37,7 @@ export async function createLLMProvider(config?: Partial<LLMConfig>): Promise<LL
 
   // Log configuration (safely)
   const safeConfig = getSafeConfigForLogging(resolvedConfig);
-  logger.info("[LLM] Creating provider", { ...safeConfig });
+  logger.info("Creating LLM provider", { route: "llm/factory", ...safeConfig });
 
   try {
     switch (resolvedConfig.provider) {

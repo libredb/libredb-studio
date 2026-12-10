@@ -192,11 +192,16 @@ describe("the SEED_CONFIG_PATH source", () => {
   it("keeps no cache of its own: every load reads the file again", async () => {
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "valid-config.yaml");
 
-    const first = await load();
-    const second = await load();
+    const readFile = spyOn(fsPromises, "readFile");
+    try {
+      const first = await load();
+      const second = await load();
 
-    expect(second.entries).not.toBe(first.entries);
-    expect(callsOf(info, LOADED)).toHaveLength(1);
+      expect(second.entries).not.toBe(first.entries);
+      expect(readFile).toHaveBeenCalledTimes(2);
+    } finally {
+      readFile.mockRestore();
+    }
   });
 
   it("reports an explicit path that does not exist as missing", async () => {
@@ -378,6 +383,42 @@ describe("the SEED_CONFIG_PATH source", () => {
       ]);
     });
 
+    it("logs an unchanged reload at DEBUG, with the same fields", async () => {
+      process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "valid-config.yaml");
+
+      await load();
+      await load();
+      await load();
+
+      expect(callsOf(debug, LOADED)).toEqual([
+        [LOADED, { route: "seed/sources/file", connectionCount: 4, unavailableCount: 0 }],
+        [LOADED, { route: "seed/sources/file", connectionCount: 4, unavailableCount: 0 }],
+      ]);
+    });
+
+    it("logs again when the same file is read in the other mode", async () => {
+      process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "valid-config.yaml");
+
+      await load(false);
+      await load(true);
+
+      expect(callsOf(info, LOADED)).toHaveLength(2);
+    });
+
+    it("logs again when the same content comes back after a file that does not parse", async () => {
+      const file = path.join(dir, "seed-connections.yaml");
+      copyFileSync(path.join(FIXTURES, "valid-config.yaml"), file);
+      process.env.SEED_CONFIG_PATH = file;
+
+      await load();
+      writeFileSync(file, "connections: [unclosed");
+      expect((await sourceErrorOf(() => load())).code).toBe("unparseable");
+      copyFileSync(path.join(FIXTURES, "valid-config.yaml"), file);
+      await load();
+
+      expect(callsOf(info, LOADED)).toHaveLength(2);
+    });
+
     it("logs again when the file content changes even if counts stay equal", async () => {
       const file = path.join(dir, "seed-connections.json");
       process.env.SEED_CONFIG_PATH = file;
@@ -405,7 +446,7 @@ describe("the SEED_CONFIG_PATH source", () => {
       expect(callsOf(info, LOADED)).toHaveLength(2);
     });
 
-    it("logs again when connectionCount or unavailableCount changes", async () => {
+    it("logs the new counts when a change adds a connection", async () => {
       const file = path.join(dir, "seed-connections.json");
       process.env.SEED_CONFIG_PATH = file;
       writeFileSync(

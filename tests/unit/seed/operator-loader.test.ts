@@ -190,7 +190,8 @@ describe("operator-loader with the file source", () => {
       expect(shape(again)).toEqual([[false, "resolved-password"]]);
       expect(await loadOperatorSources()).toBe(again);
       expect(readFile).toHaveBeenCalledTimes(3);
-      expect(callsOf(info, LOADED)).toHaveLength(1);
+      // Each fill read the file in a mode the one before it did not, so each is logged at INFO.
+      expect(callsOf(info, LOADED)).toHaveLength(3);
     } finally {
       readFile.mockRestore();
     }
