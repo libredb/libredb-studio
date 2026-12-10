@@ -104,6 +104,28 @@ describe("the options a Sentinel connection is handed (#2314)", () => {
     expect((handed.sentinelRetryStrategy as (attempt: number) => unknown)(1)).toBeNull();
   });
 
+  test("each listed sentinel's dial and answer and the master's dial share the connect's wait, so a dead sentinel never holds the next", () => {
+    // Two sentinels and the master: five shares of the 10 s wait, one for each sentinel's dial, one for each
+    // sentinel's answer and one for the master's dial, so a whole pass over the list ends within the wait.
+    const handed = redisDriverOptions({ ...sentinelOptions(), connectTimeoutMs: 10_000 }, 0) as Record<string, unknown>;
+    expect(handed).toMatchObject({ connectTimeout: 2000, sentinelCommandTimeout: 2000 });
+    const sixteen = Array.from({ length: 16 }, (_, index) => `sentinel-${index}:26379`).join(",");
+    const crowded = redisDriverOptions(
+      { ...sentinelOptions({ sentinelNodes: sixteen }), connectTimeoutMs: 1000 },
+      0,
+    ) as Record<string, unknown>;
+    expect(crowded).toMatchObject({ connectTimeout: 30, sentinelCommandTimeout: 30 });
+    // A wait shorter than the shares still gives every dial a millisecond, never a zero ioredis reads as no timeout.
+    const tight = redisDriverOptions({ ...sentinelOptions(), connectTimeoutMs: 3 }, 0) as Record<string, unknown>;
+    expect(tight).toMatchObject({ connectTimeout: 1, sentinelCommandTimeout: 1 });
+  });
+
+  test("a standalone connection's dial keeps the whole wait and sets no sentinel timeout", () => {
+    const handed = redisDriverOptions({ ...buildRedisConnectionOptions(redisInput()), connectTimeoutMs: 10_000 }, 0);
+    expect(handed.connectTimeout).toBe(10_000);
+    expect("sentinelCommandTimeout" in handed).toBe(false);
+  });
+
   test("the sentinels' credentials are their own: none is sent where none is set, and the master's never", () => {
     const password = randomUUID();
     const sentinelPassword = randomUUID();

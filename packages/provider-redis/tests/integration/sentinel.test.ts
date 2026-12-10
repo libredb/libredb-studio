@@ -58,7 +58,8 @@ function sentinel(
     if (command !== "SENTINEL") return undefined;
     const subcommand = words[1]?.toLowerCase();
     if (subcommand === "get-master-addr-by-name") {
-      return words[2] === MASTER_GROUP ? ["127.0.0.1", String(masterPort())] : null;
+      // The peer reads an undefined or null answer as its own, so the nil reply is held in a promise.
+      return words[2] === MASTER_GROUP ? ["127.0.0.1", String(masterPort())] : Promise.resolve(null);
     }
     if (subcommand === "sentinels" && options.reported !== undefined) {
       return [["name", "reported", "ip", "127.0.0.1", "port", String(options.reported), "flags", "sentinel"]];
@@ -149,6 +150,25 @@ describe("a Sentinel connection over the real driver (#2314)", () => {
     expect(error.message).toStartWith(
       `Failed to connect to the Redis master "${MASTER_GROUP}" through its sentinels: All sentinels are unreachable and retry is disabled.`,
     );
+  });
+
+  test("a first sentinel that takes the connection and never answers holds the open only its share, and the second names the master", async () => {
+    const primary = await master("primary");
+    const hung = await peer((words) =>
+      words[0]?.toUpperCase() === "SENTINEL" ? new Promise<never>(() => undefined) : undefined,
+    );
+    const watcher = await sentinel(() => primary.port);
+    const started = performance.now();
+    // Three seconds to the deadline: two sentinels and the master share it five ways, 600 ms each.
+    session = await openRedisSession(
+      ioredisDriver,
+      sentinelOptions([hung, watcher]),
+      false,
+      testCall({ deadline: 3000 }),
+    );
+    expect(performance.now() - started).toBeLessThan(3000);
+    expect(hung.sent("SENTINEL")).toEqual([["sentinel", "get-master-addr-by-name", MASTER_GROUP]]);
+    expect(await get(session, "k")).toEqual([{ result: "primary:k" }]);
   });
 
   test("a wrong Sentinel password fails the open, and no failure carries either password", async () => {

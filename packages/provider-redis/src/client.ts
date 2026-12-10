@@ -59,10 +59,10 @@ export function redisDriverOptions(
   commandTimeoutMs?: number,
 ): RedisOptions {
   return {
+    connectTimeout: options.connectTimeoutMs,
     ...addressOptions(options),
     ...(options.username === undefined ? {} : { username: options.username }),
     ...(options.password === undefined ? {} : { password: options.password }),
-    connectTimeout: options.connectTimeoutMs,
     lazyConnect: true,
     readOnly: true,
     stringNumbers: true,
@@ -94,14 +94,22 @@ export function redisDriverOptions(
  * - The one SSL / TLS panel covers both hops: `sentinelTLS` for the sentinels, and `tls` with
  *   `enableTLSForSentinelMode` for the master, which ioredis dials in plaintext without it whatever `tls` says. The
  *   master's certificate is checked against the address the sentinels report.
+ * - The connect's wait is split into equal shares, one for each listed sentinel's dial, one for each sentinel's answer
+ *   and one for the master's dial: `connectTimeout`, which ioredis gives each sentinel's dial and the master's alike,
+ *   and `sentinelCommandTimeout` are one share each (at least 1 ms, since ioredis reads 0 as none). ioredis otherwise
+ *   gave one sentinel that drops packets, or takes the connection and never answers, the whole wait, so the open
+ *   never reached the next sentinel; with the shares a whole pass over the list ends within the wait.
  */
 function addressOptions(options: RedisConnectionOptions): RedisOptions {
   const { address, tls } = options;
   if (address.kind === "standalone") {
     return { host: address.host, port: address.port, ...(tls === undefined ? {} : { tls }) };
   }
+  const shareMs = Math.max(1, Math.floor(options.connectTimeoutMs / (2 * address.nodes.length + 1)));
   return {
     sentinels: address.nodes.map(({ host, port }) => ({ host, port })),
+    connectTimeout: shareMs,
+    sentinelCommandTimeout: shareMs,
     name: address.masterName,
     role: "master",
     ...(address.sentinelUser === undefined ? {} : { sentinelUsername: address.sentinelUser }),
