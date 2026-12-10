@@ -605,6 +605,57 @@ describe("health, monitoring and maintenance", () => {
     expect(answers.map((answer) => Object.keys(answer ?? {}))).toEqual(panels.map((panel) => [panel]));
   });
 
+  // A session over a local socket has no client address, and one that waits on nothing no wait event: the engine
+  // answers each NULL. The panel answered such a member as `undefined`, which does not cross to Studio as it was
+  // handed, so the transport refused the whole answer.
+  test("the active sessions panel leaves out what the engine answered NULL, so the answer crosses as it is", async () => {
+    fake.answer = (sql) =>
+      sql.includes("wait_event_type") && sql.includes("clock_timestamp()")
+        ? {
+            rows: [
+              {
+                pid: 101,
+                user: "app",
+                database: "postgres",
+                application_name: null,
+                client_addr: null,
+                state: "active",
+                query: "SELECT 1",
+                query_start: null,
+                wait_event_type: null,
+                wait_event: null,
+                blocked: false,
+                duration: "N/A",
+                duration_ms: "0",
+              },
+            ],
+          }
+        : { rows: [] };
+    const { provider, handle } = await opened();
+
+    const answer = await provider.monitoring?.panel?.(
+      handle,
+      { panel: "activeSessions", limit: 10 } as never,
+      callContext(),
+    );
+
+    expect(answer).toEqual({
+      activeSessions: [
+        {
+          pid: 101,
+          user: "app",
+          database: "postgres",
+          state: "active",
+          activity: "active",
+          query: "SELECT 1",
+          duration: "N/A",
+          durationMs: 0,
+          blocked: false,
+        },
+      ],
+    } as never);
+  });
+
   test("pool statistics count the pool's clients and name its configured ceiling", async () => {
     const { provider, handle } = await opened();
 
