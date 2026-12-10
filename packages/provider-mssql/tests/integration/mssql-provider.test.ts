@@ -3740,12 +3740,50 @@ const FIXTURE_TRIGGERS = [
   { name: "stamp_order", parent_schema: "reporting", parent_name: "daily", is_disabled: true },
 ];
 
+/** Which of the three facts a declaration is built from `sql` selects, in the order the statement names them. */
+function reads0Selects(sql: string): string[] {
+  return ["c.max_length", "c.precision", "c.scale"].filter((column) => sql.includes(column));
+}
+
 const FIXTURE_COLUMNS: Record<string, Array<Record<string, unknown>>> = {
   orders: [
-    { name: "id", data_type: "int", is_nullable: false, default_definition: null },
-    { name: "customer_id", data_type: "int", is_nullable: true, default_definition: null },
-    { name: "total", data_type: "decimal", is_nullable: true, default_definition: "((0))" },
-    { name: "note", data_type: "nvarchar", is_nullable: true, default_definition: null },
+    // `max_length` is in bytes, as `sys.columns` answers it: 400 bytes of nvarchar are 200 characters.
+    {
+      name: "id",
+      data_type: "int",
+      max_length: 4,
+      precision: 10,
+      scale: 0,
+      is_nullable: false,
+      default_definition: null,
+    },
+    {
+      name: "customer_id",
+      data_type: "int",
+      max_length: 4,
+      precision: 10,
+      scale: 0,
+      is_nullable: true,
+      default_definition: null,
+    },
+    {
+      name: "total",
+      data_type: "decimal",
+      max_length: 9,
+      precision: 12,
+      scale: 2,
+      is_nullable: true,
+      default_definition: "((0))",
+    },
+    {
+      name: "note",
+      data_type: "nvarchar",
+      max_length: 400,
+      precision: 0,
+      scale: 0,
+      is_nullable: true,
+      default_definition: null,
+    },
   ],
   daily: [
     { name: "day", data_type: "date", is_nullable: false, default_definition: null },
@@ -4771,10 +4809,20 @@ describe("SQL Server object containers, listings and detail", () => {
     expect(detail.columns[0]).toEqual({
       name: "id",
       type: "int",
+      declaredType: "int",
       nullable: false,
       isPrimary: true,
       defaultValue: undefined,
     });
+    // `type` stays the bare word `sys.types.name` gives, and the declaration carries the length, the precision and the
+    // scale: a migration written from the bare word re-created `nvarchar(200)` as `nvarchar`, which is one character.
+    expect(detail.columns.map((column) => [column.name, column.type, column.declaredType])).toEqual([
+      ["id", "int", "int"],
+      ["customer_id", "int", "int"],
+      ["total", "decimal", "decimal(12,2)"],
+      ["note", "nvarchar", "nvarchar(200)"],
+    ]);
+    expect(reads0Selects(issued[1].sql)).toEqual(["c.max_length", "c.precision", "c.scale"]);
     expect(detail.columns[2].defaultValue).toBe("((0))");
     expect(detail.columns[3].isPrimary).toBe(false);
     expect(detail.indexes).toEqual([{ name: "app_orders_total_ix", columns: ["total"], unique: false }]);
@@ -5586,10 +5634,32 @@ describe("SQL Server bulk column read", () => {
     ]);
     const orders = batch.details[3];
     expect(orders.columns).toEqual([
-      { name: "id", type: "int", nullable: false, isPrimary: true, defaultValue: undefined },
-      { name: "customer_id", type: "int", nullable: true, isPrimary: false, defaultValue: undefined },
-      { name: "total", type: "decimal", nullable: true, isPrimary: false, defaultValue: "((0))" },
-      { name: "note", type: "nvarchar", nullable: true, isPrimary: false, defaultValue: undefined },
+      // The bulk read builds each declaration from the same three facts the single read selects.
+      { name: "id", type: "int", declaredType: "int", nullable: false, isPrimary: true, defaultValue: undefined },
+      {
+        name: "customer_id",
+        type: "int",
+        declaredType: "int",
+        nullable: true,
+        isPrimary: false,
+        defaultValue: undefined,
+      },
+      {
+        name: "total",
+        type: "decimal",
+        declaredType: "decimal(12,2)",
+        nullable: true,
+        isPrimary: false,
+        defaultValue: "((0))",
+      },
+      {
+        name: "note",
+        type: "nvarchar",
+        declaredType: "nvarchar(200)",
+        nullable: true,
+        isPrimary: false,
+        defaultValue: undefined,
+      },
     ]);
     expect(orders.indexes).toEqual([{ name: "app_orders_total_ix", columns: ["total"], unique: false }]);
     // Bare inside the object's OWN schema, qualified outside it, which is per object rather
