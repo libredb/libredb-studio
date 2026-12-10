@@ -603,8 +603,8 @@ describe("an external-account JSON is accepted only on a server-written connecti
     }
   });
 
-  test("its secrets are its subject header values, and it sends no quota project", () => {
-    expect(googleCredentialSecrets(parsed)).toEqual([HEADER_SECRET]);
+  test("it holds no secret a quoted STS reason is checked against, and sends no quota project", () => {
+    expect(googleCredentialSecrets(parsed)).toEqual([]);
     expect(quotaProjectHeaders(parsed)).toEqual({});
   });
 });

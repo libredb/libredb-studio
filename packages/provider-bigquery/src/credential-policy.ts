@@ -5,7 +5,8 @@
  * - A credential in the password field: a service-account key JSON, an authorized-user JSON or an access token,
  *   parsed and used; it needs no server setting.
  * - An external-account JSON (Workload Identity Federation) in the password field: accepted only on a server-written
- *   connection (the open's policy says `managed` and not `literalSeedFile`: an operator seed or a governed connection),
+ *   connection (the open's policy says `managed` and not `literalSeedFile`: a seed file's row not read in literal mode,
+ *   a governed connection or a discovered one),
  *   refused by name on any other before any of its other fields is read; it needs no server setting either.
  * - An empty field: refused for a connection a browser sent and for a row of a seed file read in literal mode (the
  *   open's policy says `literalSeedFile`); for an operator seed (the open's policy says `managed`, which Studio's host

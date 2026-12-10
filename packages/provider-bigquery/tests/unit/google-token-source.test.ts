@@ -11,7 +11,7 @@ import { createPublicKey, generateKeyPairSync, randomUUID, verify } from "node:c
 import type { SocketEgress } from "@libredb/provider-sdk/calls";
 import { createTextTransport, type LookupSource } from "@libredb/provider-sdk/net";
 import { AuthenticationError } from "../../src/errors";
-import { GOOGLE_STS_URL } from "../../src/external-account";
+import { GOOGLE_STS_URL, type GoogleExternalAccount } from "../../src/external-account";
 import {
   type GoogleCredentials,
   googleCredentialSecrets,
@@ -597,6 +597,11 @@ const federated: GoogleCredentials = {
     format: { type: "text" },
   },
 };
+/** The federated credential with its subject source's members replaced. */
+const withSource = (over: Partial<GoogleExternalAccount["source"]>): GoogleCredentials => {
+  const base = federated as GoogleExternalAccount;
+  return { ...base, source: { ...base.source, ...over } };
+};
 /** The same credential reading one string field of a JSON answer. */
 const federatedJson: GoogleCredentials = {
   ...federated,
@@ -782,7 +787,7 @@ describe("google token source: an external account exchanges its subject token a
     }
   });
 
-  test("an STS refusal is quoted, but never with the subject token or a subject header's value in it", async () => {
+  test("an STS refusal is quoted, but never with the subject token in it", async () => {
     const quoted = sourceOf(
       federated,
       exchangeOf(
@@ -792,7 +797,7 @@ describe("google token source: an external account exchanges its subject token a
     );
     const plain = await quoted.source.token(signal).catch((caught: unknown) => caught);
     expect((plain as Error).message).toBe(S.refused("The audience does not match."));
-    for (const echoed of [jwt, Buffer.from(jwt).toString("base64"), HEADER_SECRET, encodeURIComponent(HEADER_SECRET)]) {
+    for (const echoed of [jwt, Buffer.from(jwt).toString("base64")]) {
       const { source } = sourceOf(
         federated,
         exchangeOf(textAnswer(jwt), jsonAnswer({ error_description: `bad token ${echoed} given` }, 400)),
@@ -802,10 +807,55 @@ describe("google token source: an external account exchanges its subject token a
       const message = (error as Error).message;
       expect(message).toStartWith("Google token request failed: ");
       expect(message).not.toContain(jwt);
-      expect(message).not.toContain(HEADER_SECRET);
       expect(message).not.toContain(echoed);
     }
-    expect(googleCredentialSecrets(federated)).toEqual([HEADER_SECRET]);
+  });
+
+  test("a subject header's value is no secret of the STS lane, which never carries it: a reason sharing its word is shown", async () => {
+    const flagged: GoogleCredentials = withSource({ headers: { metadata: "true" } });
+    const reason = "The attribute condition must evaluate to true for the given credential.";
+    const { source } = sourceOf(
+      flagged,
+      exchangeOf(textAnswer(jwt), jsonAnswer({ error: "invalid_request", error_description: reason }, 400)),
+    );
+    const error = await source.token(signal).catch((caught: unknown) => caught);
+    expect((error as Error).message).toBe(S.refused(reason));
+    expect(googleCredentialSecrets(flagged)).toEqual([]);
+  });
+
+  test("nothing the subject endpoint answers is quoted, so an answer echoing a header value never reaches an error", async () => {
+    for (const status of [200, 401]) {
+      const { source } = sourceOf(
+        federated,
+        exchangeOf(textAnswer(`denied for ${HEADER_SECRET} please retry`, status), tokenAnswer("never")),
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one status at a time, so a failure names it.
+      const message = ((await source.token(signal).catch((caught: unknown) => caught)) as Error).message;
+      expect(message).not.toContain(HEADER_SECRET);
+      expect(message).toBe(S.subjectRefused(status === 200 ? S.subjectMissing : "HTTP 401"));
+    }
+  });
+
+  test("an authorization header of the config reaches the subject request as a lane header, and never the STS lane", async () => {
+    const bearer = `Bearer ${randomUUID()}`;
+    const issuer: GoogleCredentials = withSource({ headers: { authorization: bearer } });
+    const { seams, source } = sourceOf(issuer, exchangeOf(textAnswer(jwt), tokenAnswer("fed-token")));
+    expect(await source.token(signal)).toBe("fed-token");
+    expect(seams.lanes[0].options.headers).toEqual({ authorization: bearer });
+    expect(seams.lanes[1].options.headers).toEqual({});
+  });
+
+  test("a json field is read as the answer's own member: an absent constructor is no token", async () => {
+    const constructorField: GoogleCredentials = withSource({ format: { type: "json", field: "constructor" } });
+    const absent = sourceOf(constructorField, exchangeOf(textAnswer("{}"), tokenAnswer("never")));
+    const error = await absent.source.token(signal).catch((caught: unknown) => caught);
+    expect((error as Error).message).toBe(S.subjectRefused(S.subjectMissing));
+    const own = sourceOf(
+      constructorField,
+      exchangeOf(textAnswer(JSON.stringify({ constructor: jwt })), tokenAnswer("fed")),
+    );
+    expect(await own.source.token(signal)).toBe("fed");
+    expect(own.seams.lanes[1].requests[0].form?.subject_token).toBe(jwt);
   });
 
   test("close while the subject is being read aborts it, and STS is never asked", async () => {

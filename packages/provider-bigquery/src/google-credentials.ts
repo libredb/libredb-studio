@@ -350,8 +350,9 @@ export function resolveGoogleCredential<K extends GooglePastedKind>(
 
 /**
  * The secrets a credential holds, for secretForms: an access token's token; a service account's private key, then its
- * key id when present; an authorized user's client secret, then its refresh token; an external account's subject
- * header values, which may carry a credential of the subject endpoint; nothing for the metadata server.
+ * key id when present; an authorized user's client secret, then its refresh token; nothing for an external account,
+ * whose one quoted text, an STS reason, is checked against the subject token of its refresh (the STS lane never carries
+ * the subject headers, and nothing the subject endpoint answers is quoted); nothing for the metadata server.
  * An exhaustive switch, so a new kind does not compile without its row.
  */
 export function googleCredentialSecrets(credentials: GoogleCredentials): readonly string[] {
@@ -363,7 +364,6 @@ export function googleCredentialSecrets(credentials: GoogleCredentials): readonl
     case "authorized_user":
       return [credentials.clientSecret, credentials.refreshToken];
     case "external_account":
-      return Object.values(credentials.source.headers);
     case "metadata":
       return [];
   }

@@ -6,13 +6,17 @@
  * The parse is a closed world. A field this module does not read is refused, never ignored, so nothing the config
  * carries can change what is sent without this file saying so: the exchange goes to the fixed STS URL, the subject
  * comes from `credential_source.url` and from no file, command or cloud metadata source, the subject is an OIDC token,
- * a workforce pool is refused, and there is no service-account impersonation. A header the transport sets is refused,
- * as is a name written twice. The subject token is a credential, so its URL is https unless its host is this machine.
+ * a workforce pool is refused, and there is no service-account impersonation. The subject URL's query is sent as
+ * written. A header that frames the request or governs the connection is refused, as is a header name repeated in
+ * another letter case (JSON.parse keeps the last of two keys spelled exactly alike, so that repeat is not seen here);
+ * an authorization header is the subject endpoint's own credential and passes, since the subject lane carries no
+ * credential of its own. The subject token is a credential, so its URL is https unless its host is this machine.
  * No refusal repeats a header value or the config's own text; a field name is quoted only when it is shaped like one.
  *
  * Ported from #2288 (src/lib/db/auth/google/external-account.ts there). The package imports nothing of Studio's and the
  * SDK keeps its header rule private, so the header rule is a copy of the SDK's (packages/provider-sdk/src/net/headers.ts:
- * the owned names, the token form of a name, the visible-ASCII value of at most 1024 bytes), and the loopback predicate
+ * its owned names but authorization, the token form of a name, the visible-ASCII value of at most 1024 bytes), the
+ * connection-header rule of the SDK's text transport refusing a subset of them, and the loopback predicate
  * a copy of the InfluxDB package's (src/plaintext.ts there). Where the subject's host may be dialled is not this
  * module's: every socket goes through the call's socket egress service, which refuses a link-local address always and
  * a non-public one where Studio's private-host block is on.
@@ -29,10 +33,14 @@ export type GoogleSubjectFormat = { readonly type: "text" } | { readonly type: "
 
 /** Where the subject token is read: one URL on one origin, the headers sent with it, and the answer's format. */
 export interface GoogleSubjectSource {
-  /** Built by endpointUrl from the origin, the path and the query; never the config's own text. */
+  /**
+   * Built by endpointUrl from the origin and the path, then the query as the config wrote it (as the URL reader keeps
+   * it): endpointUrl takes a query only as URLSearchParams, whose serialisation rewrites `?a=b+c&d` as `?a=b+c&d=`.
+   * The transport checks the whole URL against the origin again before it sends it.
+   */
   readonly url: string;
   readonly origin: HttpOrigin;
-  /** Lower-case names; none the transport owns and none written twice. */
+  /** Lower-case names; none that frames the request or governs the connection, and none repeated in another case. */
   readonly headers: Readonly<Record<string, string>>;
   readonly format: GoogleSubjectFormat;
 }
@@ -72,7 +80,10 @@ const TOP_FIELDS: readonly string[] = Object.freeze([
 const SOURCE_FIELDS: readonly string[] = Object.freeze(["url", "headers", "format"]);
 const FORMAT_FIELDS: readonly string[] = Object.freeze(["type", "subject_token_field_name"]);
 
-/** The SDK's owned header names: set by node:http or the transport for each request, or the connection's credential. */
+/**
+ * The SDK's owned header names but authorization: set by node:http or the transport for each request, or framing or
+ * governing the connection rather than one request.
+ */
 const OWNED_HEADERS: readonly string[] = Object.freeze([
   "host",
   "transfer-encoding",
@@ -83,7 +94,6 @@ const OWNED_HEADERS: readonly string[] = Object.freeze([
   "trailer",
   "upgrade",
   "expect",
-  "authorization",
 ]);
 const OWNED_HEADER_PREFIXES: readonly string[] = Object.freeze(["content-", "proxy-"]);
 /** An HTTP field name (RFC 9110 token) in lower case. */
@@ -94,7 +104,7 @@ const MAX_HEADER_VALUE_BYTES = 1024;
 
 export const GOOGLE_EXTERNAL_ACCOUNT_SENTENCES = Object.freeze({
   serverWrittenOnly:
-    "An external-account credential is accepted only on a connection the server wrote (an operator seed or a governed connection), never on one typed in the browser or read from a seed file in literal mode",
+    "An external-account credential is accepted only on a connection the server wrote (a seed file not read in literal mode, a governed connection or a discovered one), never on one typed in the browser or read from a seed file in literal mode",
   serverFile:
     "An external-account credential is accepted only as a connection's own credential, never as the server's credentials file",
   unreadField: (field: string) =>
@@ -117,9 +127,9 @@ export const GOOGLE_EXTERNAL_ACCOUNT_SENTENCES = Object.freeze({
   headersShape:
     "The external-account credential's credential_source.headers must be a record of header names and single-line values of at most 1024 bytes",
   headerOwned: (name: string) =>
-    `The external-account credential's credential_source.headers sets ${name}, which the transport sets itself`,
+    `The external-account credential's credential_source.headers sets ${name}, which frames the request or governs the connection, so only the transport sets it`,
   headerRepeated: (name: string) =>
-    `The external-account credential's credential_source.headers names ${name} more than once`,
+    `The external-account credential's credential_source.headers names ${name} more than once, in different letter cases`,
   format:
     'The external-account credential\'s credential_source.format must be {"type":"text"}, or {"type":"json","subject_token_field_name":"<field>"}',
 });
@@ -181,7 +191,7 @@ function subjectUrl(value: unknown): Pick<GoogleSubjectSource, "url" | "origin">
   const port = parsed.port === "" ? (scheme === "https" ? 443 : 80) : parsed.port;
   const origin = httpOrigin(scheme, parsed.hostname, port, invalid);
   if (scheme === "http" && !isLoopbackHost(origin.host)) throw new DatabaseConfigError(S.sourceUrlPlaintext);
-  return { url: endpointUrl(origin, parsed.pathname, invalid, parsed.searchParams), origin };
+  return { url: `${endpointUrl(origin, parsed.pathname, invalid)}${parsed.search}`, origin };
 }
 
 function subjectHeaders(value: unknown): Readonly<Record<string, string>> {
@@ -204,9 +214,12 @@ function subjectFormat(value: unknown): GoogleSubjectFormat {
   if (value === undefined) return { type: "text" };
   const invalid = new DatabaseConfigError(S.format);
   if (!isRecord(value) || unreadField(value, FORMAT_FIELDS) !== undefined) throw invalid;
-  const field = value.subject_token_field_name;
-  if (value.type === "text" && field === undefined) return { type: "text" };
-  if (value.type === "json" && typeof field === "string" && field !== "" && field.length <= MAX_FIELD_NAME_CHARACTERS) {
+  // Own members only: an inherited name is not the config's.
+  const own = (name: string): unknown => (Object.hasOwn(value, name) ? value[name] : undefined);
+  const field = own("subject_token_field_name");
+  const type = own("type");
+  if (type === "text" && field === undefined) return { type: "text" };
+  if (type === "json" && typeof field === "string" && field !== "" && field.length <= MAX_FIELD_NAME_CHARACTERS) {
     return { type: "json", field };
   }
   throw invalid;

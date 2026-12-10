@@ -450,6 +450,23 @@ describe("an external-account credential (workload identity federation)", () => 
     for (const { options } of google.built) expect(typeof options.lookup).toBe("function");
   });
 
+  test("a token service's own bearer and a query written by hand reach the subject request as written", async () => {
+    google.subjectText = jwt;
+    const bearer = `Bearer ${randomUUID()}`;
+    const password = JSON.stringify({
+      ...(JSON.parse(federation("https://tokens.example/id?audience=api%3A%2F%2Fstudio&a=b+c&flag")) as Wire),
+      credential_source: {
+        url: "https://tokens.example/id?audience=api%3A%2F%2Fstudio&a=b+c&flag",
+        headers: { Authorization: bearer },
+      },
+    });
+    await open({ password }, GOVERNED);
+    expect(google.subjectRequests).toEqual([
+      { url: "https://tokens.example/id?audience=api%3A%2F%2Fstudio&a=b+c&flag", headers: { authorization: bearer } },
+    ]);
+    expect(google.exchanges).toHaveLength(1);
+  });
+
   test("a connection a browser sent, and a seed-file row read in literal mode, send nothing, opt-in or not", async () => {
     const openings: readonly Omit<Opening, "connection">[] = [
       { policy: { managed: false, literalSeedFile: false }, env: {} },

@@ -94,6 +94,18 @@ describe("an external-account config that parses", () => {
     expect(parse(config({}, { format: { type: "text" } })).source.format).toEqual({ type: "text" });
   });
 
+  test("the query is sent as written, not re-serialised", () => {
+    for (const url of [
+      "https://tokens.example/subject?a=b+c&d",
+      "https://tokens.example/subject?audience=api%3A%2F%2Fx&x=%20y",
+      "https://tokens.example/subject?",
+    ]) {
+      expect(parse(config({}, { url })).source.url).toBe(
+        url === "https://tokens.example/subject?" ? "https://tokens.example/subject" : url,
+      );
+    }
+  });
+
   test("plain http is accepted when the host is this machine, on its default port or another", () => {
     expect(parse(config({}, { url: "http://127.0.0.1:8099/subject" })).source.origin).toEqual({
       scheme: "http",
@@ -200,7 +212,6 @@ describe("the subject headers", () => {
   });
 
   test.each([
-    "authorization",
     "Host",
     "transfer-encoding",
     "accept-encoding",
@@ -213,21 +224,35 @@ describe("the subject headers", () => {
     "content-type",
     "Content-Length",
     "proxy-authorization",
-  ])("%s is the transport's own", (name) => {
+  ])("%s frames the request or governs the connection", (name) => {
     expect(refusal(config({}, { headers: { [name]: "x" } }))).toBe(S.headerOwned(name.toLowerCase()));
   });
 
-  test("one name written twice, in two cases", () => {
+  test("an authorization header is the subject endpoint's own credential, kept in any case", () => {
+    const parsed = parse(config({}, { headers: { Authorization: "Bearer issuer-credential", "x-pool": "acme" } }));
+    expect(parsed.source.headers).toEqual({ authorization: "Bearer issuer-credential", "x-pool": "acme" });
+  });
+
+  test("a header name repeated in another letter case", () => {
     expect(refusal(config({}, { headers: { "X-Pool": "a", "x-pool": "b" } }))).toBe(S.headerRepeated("x-pool"));
   });
 
   test("no refusal repeats a header's value", () => {
     const hidden = "hidden-value-of-a-header";
-    expect(refusal(config({}, { headers: { "x-pool": hidden, authorization: hidden } }))).not.toContain(hidden);
+    expect(refusal(config({}, { headers: { "x-pool": hidden, host: hidden } }))).not.toContain(hidden);
   });
 });
 
 describe("the subject format", () => {
+  test("a field name is read as the format's own member, never an inherited one", () => {
+    const inherited = Object.assign(Object.create({ subject_token_field_name: "id_token" }) as object, {
+      type: "json",
+    });
+    expect(refusal(config({}, { format: inherited }))).toBe(S.format);
+    const own = JSON.parse('{"type":"json","subject_token_field_name":"constructor"}') as Json;
+    expect(parse(config({}, { format: own })).source.format).toEqual({ type: "json", field: "constructor" });
+  });
+
   test.each([
     ["not a record", "json"],
     ["json with no field name", { type: "json" }],
