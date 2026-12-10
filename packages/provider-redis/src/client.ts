@@ -172,18 +172,31 @@ export interface RedisClientHold {
   readonly client: Redis;
   /** The sentence every command on the client fails with once the refusal closed it; undefined until then. */
   refusedDatabase: string | undefined;
+  /** The master group a Sentinel connection's client asks its sentinels for (#2314); absent for a standalone one. */
+  readonly sentinelMaster?: string;
 }
+
+/** How ioredis 5.11.1 begins the failure of a Sentinel connect that found no master to dial. */
+const NO_MASTER_FOUND = "All sentinels are unreachable";
 
 /**
  * A command the driver or the server failed on `hold`'s client, worded as the editor words its own: `"Redis error: "`
  * and the message. A reset while the command waited is one such failure, since ioredis does not send it again
  * (`redisDriverOptions`). On a client closed because a reconnect's `SELECT` of its database was refused, every command
- * fails with "Connection is closed.", so the refusal is the error instead.
+ * fails with "Connection is closed.", so the refusal is the error instead. On a Sentinel connection's client, a
+ * reconnect that found no master fails a command with ioredis's "All sentinels are unreachable ...", also while the
+ * sentinels answer and the master they name is down (measured live, redis 8.10.2), so the error names the master group
+ * and keeps the driver's words as its last error rather than saying every sentinel is down.
  */
 export function redisError(hold: RedisClientHold, cause: unknown): QueryError {
-  return new QueryError(
-    hold.refusedDatabase ?? `Redis error: ${cause instanceof Error ? cause.message : String(cause)}`,
-  );
+  const reason = cause instanceof Error ? cause.message : String(cause);
+  if (hold.refusedDatabase !== undefined) return new QueryError(hold.refusedDatabase);
+  if (hold.sentinelMaster !== undefined && reason.startsWith(NO_MASTER_FOUND)) {
+    return new QueryError(
+      `Redis error: the connection to the Redis master ${JSON.stringify(hold.sentinelMaster)} was lost and its sentinels named no reachable master. Last error: ${reason}`,
+    );
+  }
+  return new QueryError(`Redis error: ${reason}`);
 }
 
 /** What one open is for: the database it is in, how a refusal naming the ACL user is worded, and its one command. */
@@ -237,7 +250,11 @@ export async function openRedisClient(
   const client = driver(
     redisDriverOptions({ ...options, connectTimeoutMs: waitMs }, open.db, open.oneCommand ? waitMs : undefined),
   );
-  const hold: RedisClientHold = { client, refusedDatabase: undefined };
+  const hold: RedisClientHold = {
+    client,
+    refusedDatabase: undefined,
+    ...(options.address.kind === "sentinel" ? { sentinelMaster: options.address.masterName } : {}),
+  };
   const word = (error: Error): string => (open.agentProfile ? agentRefusalReason(error) : error.message);
   let connecting = true;
   let firstError: Error | undefined;

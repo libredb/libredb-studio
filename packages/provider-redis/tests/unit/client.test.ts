@@ -8,7 +8,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { connectFailure, openRedisClient, redisDriverOptions } from "../../src/client";
+import { connectFailure, openRedisClient, redisDriverOptions, redisError } from "../../src/client";
 import { buildRedisConnectionOptions, type RedisConnectionOptions } from "../../src/connection-options";
 import {
   AuthenticationError,
@@ -497,5 +497,29 @@ describe("the waits are each call's own", () => {
     expect(refused).toBeInstanceOf(AuthenticationError);
     expect(server.clients.every((client) => client.disconnected)).toBe(true);
     expect(server.calls.filter((call) => call.command !== "READONLY")).toEqual([]);
+  });
+});
+
+describe("a Sentinel session's lost master (#2314)", () => {
+  // Measured live on redis 8.10.2 (one master, one replica, three Sentinels): with the master stopped and the
+  // Sentinels up, the session's call failed with ioredis's bare "All sentinels are unreachable and retry is disabled."
+  test("a reconnect that found no master is worded by the master group, the driver's reason kept as its last error", async () => {
+    const session = await openRedisSession(server.driver, sentinelOptions(), false, testCall());
+    const lost = redisError(session.hold, new Error("All sentinels are unreachable and retry is disabled."));
+    expect(lost).toBeInstanceOf(QueryError);
+    expect(lost.message).toBe(
+      'Redis error: the connection to the Redis master "mymaster" was lost and its sentinels named no reachable master. Last error: All sentinels are unreachable and retry is disabled.',
+    );
+    // Any other failure on the same session keeps the editor's own wording.
+    expect(redisError(session.hold, new Error("Connection is closed.")).message).toBe(
+      "Redis error: Connection is closed.",
+    );
+  });
+
+  test("a standalone session's failure keeps its words, whatever the driver says", async () => {
+    const session = await openSession();
+    expect(redisError(session.hold, new Error("All sentinels are unreachable and retry is disabled.")).message).toBe(
+      "Redis error: All sentinels are unreachable and retry is disabled.",
+    );
   });
 });
