@@ -420,8 +420,9 @@ export function useStorageSync(): StorageSyncState {
 
 // ── Helpers ──
 
+/** A 401 is retried: the session can come back without the collection changing. */
 function isRetryableStatus(status: number): boolean {
-  return status >= 500 || status === 408 || status === 429;
+  return status >= 500 || status === 401 || status === 408 || status === 429;
 }
 
 /** Read a collection's current data from the storage facade */

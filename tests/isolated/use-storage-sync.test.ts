@@ -961,6 +961,37 @@ describe("useStorageSync", () => {
       expect(connectionPushes).toBe(1);
     });
 
+    test("retries a push refused for a missing session once the session is back", async () => {
+      localStorage.setItem("libredb_server_migrated", "true");
+      let attempts = 0;
+      let expired = true;
+      mockGlobalFetch({
+        "/api/storage/config": { ok: true, status: 200, json: { provider: "postgres", serverMode: true } },
+        ...SIGNED_IN,
+        "/api/storage/migrate": { ok: true, status: 200, json: { ok: true, migrated: [] } },
+        "/api/storage/connections": () => {
+          attempts += 1;
+          return expired
+            ? { ok: false, status: 401, json: { error: "Authentication required", code: "SESSION_REQUIRED" } }
+            : { ok: true, status: 200, json: { ok: true } };
+        },
+        "/api/storage": { ok: true, status: 200, json: {} },
+      });
+
+      const { result } = renderHook(() => useStorageSync());
+      await waitFor(() => expect(result.current.isServerMode).toBe(true));
+      act(() => {
+        window.dispatchEvent(new CustomEvent("libredb-storage-change", { detail: { collection: "connections" } }));
+      });
+      await waitFor(() => expect(result.current.syncError).toBe("Authentication required"), { timeout: 3000 });
+      expired = false;
+
+      // No further edit: the retry comes from the hook.
+      await waitFor(() => expect(attempts).toBe(2), { timeout: 3000 });
+      await waitFor(() => expect(result.current.syncError).toBeNull());
+      expect(localStorage.getItem("libredb_unsaved_collections")).toBeNull();
+    });
+
     test("updates lastSyncedAt after successful push", async () => {
       localStorage.setItem("libredb_server_migrated", "true");
       setupServerMode();
