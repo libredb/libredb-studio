@@ -920,11 +920,15 @@ describe("useStorageSync", () => {
     test("keeps a refused collection's message while another collection syncs", async () => {
       localStorage.setItem("libredb_server_migrated", "true");
       let historyPushes = 0;
+      let connectionPushes = 0;
       mockGlobalFetch({
         "/api/storage/config": { ok: true, status: 200, json: { provider: "postgres", serverMode: true } },
         ...SIGNED_IN,
         "/api/storage/migrate": { ok: true, status: 200, json: { ok: true, migrated: [] } },
-        "/api/storage/connections": { ok: false, status: 400, json: { error: "Value cannot be sealed" } },
+        "/api/storage/connections": () => {
+          connectionPushes += 1;
+          return { ok: false, status: 400, json: { error: "Value cannot be sealed" } };
+        },
         "/api/storage/history": () => {
           historyPushes += 1;
           return { ok: true, status: 200, json: { ok: true } };
@@ -952,6 +956,9 @@ describe("useStorageSync", () => {
         expect(historyPushes).toBe(1);
       });
       expect(result.current.syncError).toBe("Value cannot be sealed");
+      // The history push carries only history: the refused collection is not sent again with it.
+      await act(async () => await new Promise((r) => setTimeout(r, 1200)));
+      expect(connectionPushes).toBe(1);
     });
 
     test("updates lastSyncedAt after successful push", async () => {
