@@ -273,11 +273,15 @@ class BodyReader {
     }
     if (this.state !== "unit") return word.end;
 
+    // A body form opens a block where its whole body start is read, never at the first word of a longer one.
+    const started = typeof this.rule === "object" ? bodyStartEnd(this.rule.bodyStart, word, peek) : null;
+    if (started !== null || (typeof this.rule !== "object" && word.text === "BEGIN")) {
+      if (this.frames.at(-1) === "declare") this.frames[this.frames.length - 1] = "body";
+      else this.open("body");
+      return started ?? word.end;
+    }
+
     switch (word.text) {
-      case "BEGIN":
-        if (this.frames.at(-1) === "declare") this.frames[this.frames.length - 1] = "body";
-        else this.open("body");
-        return word.end;
       case "CASE":
         this.open("case");
         return word.end;
@@ -388,6 +392,21 @@ class BodyReader {
     if (begun.length === 0) this.state = "plain";
     else if (begun.some((opener) => opener.length === lead.length)) this.state = "unit";
   }
+}
+
+/**
+ * Where a body form's `bodyStart` ends when it is read at `word`: `word` is its first word and the code words after it,
+ * past white space and comments, are its other words in order. Null where it is not read there.
+ */
+function bodyStartEnd(bodyStart: readonly string[], word: SqlWord, peek: Peek): number | null {
+  if (word.text !== bodyStart[0]) return null;
+  let end = word.end;
+  for (const expected of bodyStart.slice(1)) {
+    const next = peek(end);
+    if (next === null || next.text !== expected) return null;
+    end = next.end;
+  }
+  return end;
 }
 
 /** A statement and the batch it belongs to: the count of separator lines before it. */

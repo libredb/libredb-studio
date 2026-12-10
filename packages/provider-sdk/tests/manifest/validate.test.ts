@@ -2965,23 +2965,31 @@ describe("schema refusals", () => {
     }
   });
 
-  test("a body form stating no opener, a keyword that is not one upper-case word or a member of its own is refused", () => {
+  test("a body form stating no opener, no body start, a keyword that is not one upper-case word or a member of its own is refused", () => {
+    const START = ["BEGIN"];
     for (const blocks of [
       "plpgsql",
-      { openers: [] },
+      { openers: [], bodyStart: START },
       {},
-      { openers: [["execute", "BLOCK"]] },
-      { openers: [[]] },
-      { openers: [["EXECUTE", "BLOCK"]], declarationsAfter: "as" },
-      { openers: [["EXECUTE", "BLOCK"]], closers: ["END"] },
+      { openers: [["execute", "BLOCK"]], bodyStart: START },
+      { openers: [[]], bodyStart: START },
+      { openers: [["EXECUTE", "BLOCK"]], bodyStart: START, declarationsAfter: "as" },
+      { openers: [["EXECUTE", "BLOCK"]], bodyStart: START, closers: ["END"] },
+      // The body start is required: a form that left it out would read where a body opens by a default.
+      { openers: [["EXECUTE", "BLOCK"]] },
+      { openers: [["EXECUTE", "BLOCK"]], bodyStart: [] },
+      { openers: [["EXECUTE", "BLOCK"]], bodyStart: ["begin"] },
+      { openers: [["EXECUTE", "BLOCK"]], bodyStart: "BEGIN" },
     ]) {
       const changed = manifest((m) => (grammarOf(m).script.blocks = blocks));
 
       expect(refusalsFor(changed)).toEqual([refusal("no-variant", `${SQL_TEXT}/grammar/script/blocks`)]);
     }
-    const stated = manifest((m) => (grammarOf(m).script.blocks = { openers: [["EXECUTE", "BLOCK"]] }));
+    for (const bodyStart of [["BEGIN"], ["BEGIN", "ATOMIC"]]) {
+      const stated = manifest((m) => (grammarOf(m).script.blocks = { openers: [["EXECUTE", "BLOCK"]], bodyStart }));
 
-    expect(refusalsFor(stated)).toEqual([]);
+      expect(refusalsFor(stated)).toEqual([]);
+    }
   });
 
   test("a row bound value holding whitespace is refused as pattern-mismatch, and a word listed twice in a set as duplicate at the later", () => {

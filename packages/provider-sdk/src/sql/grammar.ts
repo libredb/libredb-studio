@@ -78,32 +78,43 @@ export type BlockCommentGrammar = "flat" | "nesting";
  *   is one procedural unit, and the `;` after its closing `END` belongs to the unit:
  *   the engine refuses the unit without it.
  * - a record (`ProceduralBodyOpeners`) - the statements whose leading code words open
- *   with one of its `openers` carry a body of plain `BEGIN … END` blocks, as a dialect
- *   with no paired closer (`END IF`, `END LOOP`) writes them.
+ *   with one of its `openers` carry a body of blocks its `bodyStart` opens and an `END`
+ *   closes, as a dialect with no paired closer (`END IF`, `END LOOP`) writes them.
  */
 export type ProceduralBlockGrammar = "none" | "trigger-body" | "pl-sql" | ProceduralBodyOpeners;
 
 /**
- * The body statements of a dialect whose bodies are `BEGIN … END` blocks with no paired
+ * The body statements of a dialect whose bodies are blocks an `END` closes, with no paired
  * closer, stated as data.
  *
  * - `openers` - the keyword sequences a body statement's leading code words open with
  *   (`EXECUTE BLOCK`, `CREATE OR ALTER PROCEDURE`); any other statement reads exactly as
  *   under `none`.
+ * - `bodyStart` - the keyword sequence that opens a body: `BEGIN` where every `BEGIN` of
+ *   a body statement opens a block, `BEGIN ATOMIC` where a body opens with both words.
+ *   Its words are read in order, with white space or comments between them, wherever
+ *   they are code. Where it is longer than one word its first word alone opens nothing:
+ *   a dialect in which `BEGIN` is no reserved word lets a parameter, a column or a
+ *   returned value carry that name (`RETURNS TABLE (begin timestamptz)`, `RETURN begin`),
+ *   and read as an opener there it opened a level no `END` closes, so the rest of the
+ *   text became one statement. The whole sequence is still read inside parentheses, so
+ *   a parameter named by its first word and typed by its second would open a level.
  * - `declarationsAfter` - the word that opens a body's declarations
  *   (`AS DECLARE VARIABLE x INTEGER; BEGIN … END`), read only outside parentheses and
- *   before the first `BEGIN`; left out where declarations hold no `;`. Read again inside
- *   open declarations it opens a sub-routine's own (`DECLARE FUNCTION f AS BEGIN … END`),
- *   whose `BEGIN` and `END` close only them, so the outer declarations still run; inside
- *   a body or a `CASE` it opens nothing.
+ *   before the first body start; left out where declarations hold no `;`. Read again
+ *   inside open declarations it opens a sub-routine's own (`DECLARE FUNCTION f AS BEGIN …
+ *   END`), whose body start and `END` close only them, so the outer declarations still
+ *   run; inside a body or a `CASE` it opens nothing.
  *
- * Inside a body statement a `BEGIN` and a `CASE` each open one level and an `END` closes
- * one: `END IF` is an `END` that closes a level and an `IF` that starts the body's next
- * statement. Every `;` is held from the first `BEGIN`, or from `declarationsAfter`, until
- * the level returns to zero. The statement drops its terminating `;` like any other.
+ * Inside a body statement a body start and a `CASE` each open one level and an `END`
+ * closes one: `END IF` is an `END` that closes a level and an `IF` that starts the body's
+ * next statement. Every `;` is held from the first body start, or from
+ * `declarationsAfter`, until the level returns to zero. The statement drops its
+ * terminating `;` like any other.
  */
 export interface ProceduralBodyOpeners {
   readonly openers: readonly (readonly string[])[];
+  readonly bodyStart: readonly string[];
   readonly declarationsAfter?: string;
 }
 
