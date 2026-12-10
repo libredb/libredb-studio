@@ -398,8 +398,7 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
 
   // Where a referenced table the target reading does not hold is placed, from the path its package gave: under the
   // source's root, as an added table is, when the path is under the target's root, and otherwise where it is, a table
-  // outside what was compared (PostgreSQL's listings leave out an extension's tables, PostGIS's
-  // `public.spatial_ref_sys` among them).
+  // outside what was compared (an engine's listing may leave out the tables an extension owns).
   const absentPath = (path: readonly string[]): readonly string[] => {
     const relative = belowRoot(path, readings.targetRoot);
     if (relative === undefined) return path;
