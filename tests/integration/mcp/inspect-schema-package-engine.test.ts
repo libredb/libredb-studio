@@ -26,7 +26,7 @@ import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { metadataTreeTarget } from "@/lib/api/editor-provider";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearProviderCache, getExecutionProfileCacheStats, getProviderCacheStats } from "@/lib/db/factory";
-import { PACKAGE_SENTENCE_WITHHELD } from "@/lib/db/operations/provider-text";
+import { PACKAGE_SENTENCE_WITHHELD, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { type EngineConnection, forgetServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { McpConnectionContext, type MCP_CONNECTIONS_UNREADABLE } from "@/lib/mcp/context";
@@ -488,7 +488,7 @@ describe("inspect_schema on a provider package's engine", () => {
           if (granted) {
             expect(result.content.map(({ text }) => text)).toEqual([
               databaseContentNotice(author),
-              `${MCP_ENGINE_ERROR_PREFIX}${secret ? words.replaceAll(String(listed.password), "***") : words}`,
+              `${MCP_ENGINE_ERROR_PREFIX}${secret ? PROVIDER_TEXT_WITHHELD : words}`,
             ]);
           } else {
             expect(result.content).toHaveLength(1);
@@ -568,8 +568,8 @@ describe("inspect_schema on a provider package's engine", () => {
               label,
             ).toHaveLength(1);
             expect(JSON.stringify(result).includes(String(listed.password)), label).toBe(false);
-            // Granted: the notice naming the package, then the tool's sentence around its words, with the secret masked
-            // where they hold it. Code-only: Studio's sentence naming the code, with no notice.
+            // Granted: the notice naming the package, then the tool's sentence around its words, withheld whole where
+            // they hold the secret. Code-only: Studio's sentence naming the code, with no notice.
             expect(
               result.content.map(({ text }) => text),
               label,
@@ -577,7 +577,7 @@ describe("inspect_schema on a provider package's engine", () => {
               engine === WORDS
                 ? [
                     providerTextNotice(authorOf(engine, "acme-mcp-words")),
-                    `inspect_schema cannot run on this connection: ${secret ? words.replaceAll(String(listed.password), "***") : words}.`,
+                    `inspect_schema cannot run on this connection: ${secret ? PROVIDER_TEXT_WITHHELD : words}.`,
                   ]
                 : [`The provider package's open failed (${code}); the server's log holds its words.`],
             );

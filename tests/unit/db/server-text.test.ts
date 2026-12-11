@@ -5,14 +5,7 @@
  * mask still shows the secret's length and its neighbours.
  */
 import { describe, expect, test } from "bun:test";
-import {
-  holdsSecretForm,
-  literalSecretForms,
-  maskSecretForms,
-  SECRET_MARK,
-  secretForms,
-  serverText,
-} from "@/lib/db/utils/server-text";
+import { holdsSecretForm, secretForms, serverText } from "@/lib/db/utils/server-text";
 import { withoutDroppedControls } from "@/lib/logged-text";
 
 const WITHHELD = "(the server's text was withheld because it contained the configured credential)";
@@ -76,14 +69,6 @@ describe("secretForms", () => {
 
   test("skips an empty secret", () => {
     expect(secretForms([""])).toEqual([]);
-  });
-
-  test("lists no encoded form of a single character, which every text holds, and keeps the secret itself", () => {
-    // `x`'s base64 at offsets 1 and 2 are `g` and `4`: an error class named DatabaseConfigError held one, so 1.3.0's
-    // Kafka sentence for the password `x` was withheld whole though it holds no form of the password.
-    expect(secretForms(["x"])).toEqual(["x", "eA"]);
-    const sentence = "A Kafka user or password needs a SASL mechanism: choose PLAIN or SCRAM, or clear both fields";
-    expect(holdsSecretForm(`DatabaseConfigError: ${sentence}`, secretForms(["x"]))).toBe(false);
   });
 });
 
@@ -156,68 +141,6 @@ describe("serverText", () => {
 
   test("serverText ignores an empty form", () => {
     expect(serverText("the server's own sentence", [""])).toBe("the server's own sentence");
-  });
-});
-
-describe("maskSecretForms", () => {
-  const masked = (raw: string, secrets: readonly string[]) =>
-    maskSecretForms(raw, secretForms(secrets), literalSecretForms(secrets));
-
-  test("masks the secret where it is also the user name, and keeps the server's sentence", () => {
-    // HATA-010: user postgres with the wrong password postgres; 1.3 answered the server's sentence, 2.0 withheld it.
-    expect(masked('password authentication failed for user "postgres"', ["postgres"])).toBe(
-      'password authentication failed for user "***"',
-    );
-  });
-
-  test("masks a password that is a word of the sentence, every occurrence, with a mark that shows no length", () => {
-    expect(
-      masked("A Kafka user or password needs a SASL mechanism: choose PLAIN or SCRAM, or clear both fields", [
-        "password",
-      ]),
-    ).toBe("A Kafka user or *** needs a SASL mechanism: choose PLAIN or SCRAM, or clear both fields");
-    expect(masked("a ab abc", ["abc"])).toBe("a ab ***");
-    expect(masked("x pw y pw", ["pw"])).toBe(`x ${SECRET_MARK} y ${SECRET_MARK}`);
-  });
-
-  test("masks the URI-encoded form and the longer of two overlapping secrets first", () => {
-    const secret = `${hex(6)}/pass word`;
-    expect(masked(`GET /x?key=${encodeURIComponent(secret)}&a=1`, [secret])).toBe("GET /x?key=***&a=1");
-    expect(masked("denied for password1", ["pass", "password1"])).toBe("denied for ***");
-  });
-
-  test("answers null where a form is left that the mark cannot cover: an encoded form, a JWT segment, an escaped reading", () => {
-    const secret = `${crypto.randomUUID()}"\\`;
-    expect(masked(`header Basic ${base64(secret)}`, [secret])).toBeNull();
-    expect(masked(`Authorization: Basic ${base64(`user:${secret}`)}`, [secret])).toBeNull();
-    expect(masked(JSON.stringify(JSON.stringify(`rejected ${secret}`)), [secret])).toBeNull();
-    expect(masked(`rejected ${secret.split("").join("\u0000")}`, [secret])).toBeNull();
-    const token = fabricatedJwt();
-    expect(masked("bad signature c2lnbmF0dXJl", [token])).toBeNull();
-    // A secret the mark itself spells is never answered as masked.
-    expect(masked("rejected ***", ["***"])).toBeNull();
-  });
-
-  test("answers a text with no form byte-identical, and masks nothing it is not told it may", () => {
-    expect(masked("collection not found: docs", ["postgres"])).toBe("collection not found: docs");
-    expect(maskSecretForms("auth failed for postgres", secretForms(["postgres"]), [])).toBeNull();
-  });
-
-  test("the masked text holds no form of the secret", () => {
-    for (let index = 0; index < 20; index++) {
-      const secret = index % 2 === 0 ? hex(8) : `${hex(4)}"<&/${hex(4)}`;
-      const text = masked(`user ${secret} rejected ${secret}; uri ${encodeURIComponent(secret)}`, [secret]);
-      expect(text).not.toBeNull();
-      expect(holdsSecretForm(text ?? "", secretForms([secret]))).toBe(false);
-    }
-  });
-
-  test("serverText masks the literal forms it is given and withholds whole otherwise", () => {
-    const forms = secretForms(["postgres"]);
-    expect(serverText('failed for user "postgres"', forms, literalSecretForms(["postgres"]))).toBe(
-      'failed for user "***"',
-    );
-    expect(serverText('failed for user "postgres"', forms)).toBe(WITHHELD);
   });
 });
 

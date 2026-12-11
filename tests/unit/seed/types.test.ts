@@ -13,6 +13,7 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { type CredentialWarning } from "@/lib/db/credential-warnings";
+import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { readRootsShapeRefusal } from "@/lib/db/read-roots";
 import { admittedFile } from "@/lib/db/provider-files";
 import {
@@ -2326,7 +2327,7 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     }
   });
 
-  it("a seed check's sentence reaches the load's refusal only under the grant of its package's own words, and never with a credential of the entry unmasked", () => {
+  it("a seed check's sentence reaches the load's refusal only under the grant of its package's own words, and never with a credential of the entry", () => {
     // With no register row the package's own words are not granted: Studio's sentence names the field alone.
     installSeedCheck(refusing({ field: "host", sentence: "Enter the host." }) as ProviderFunction, null);
     expect(servedEngineRecord("acmeseedcheck").grants.ownWords).toBe("code-only");
@@ -2339,7 +2340,7 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     ]);
     expect(JSON.stringify(codeOnly)).not.toContain("Enter the host");
 
-    // Under the grant, a sentence holding a credential of the entry is masked, in either file mode.
+    // Under the grant, a sentence holding a credential of the entry is withheld whole, in either file mode.
     for (const field of ["password", "agentPassword"] as const) {
       const secret = randomUUID();
       forgetServerCatalog();
@@ -2347,14 +2348,14 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
       const pair = { password: randomUUID(), agentUser: "agent", agentPassword: randomUUID() };
       const entry = { ...seedEntry, user: "reader", ...pair, [field]: secret };
       for (const read of [issues, literalIssues]) {
-        const masked = read([entry]);
-        expect({ field, masked }).toEqual({
+        const withheld = read([entry]);
+        expect({ field, withheld }).toEqual({
           field,
-          masked: [
-            [`connections.0.${field}`, `Seed connection "acme": ${field} is refused: The value *** is refused.`],
+          withheld: [
+            [`connections.0.${field}`, `Seed connection "acme": ${field} is refused: ${PROVIDER_TEXT_WITHHELD}`],
           ],
         });
-        expect(JSON.stringify(masked)).not.toContain(secret);
+        expect(JSON.stringify(withheld)).not.toContain(secret);
       }
     }
   });

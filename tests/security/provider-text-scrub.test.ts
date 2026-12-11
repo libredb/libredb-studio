@@ -34,7 +34,7 @@ import {
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
 import type { ObjectEditOutcome, ObjectEditPlan, ObjectSourceDocument } from "@/lib/db/types";
-import { literalSecretForms, secretForms } from "@/lib/db/utils/server-text";
+import { secretForms } from "@/lib/db/utils/server-text";
 import { logger } from "@/lib/logger";
 import type { QueryResult } from "@/lib/types";
 import {
@@ -113,12 +113,6 @@ function expectNoForm(where: string, text: string): void {
 }
 
 describe("on the agent path", () => {
-  /** What each scenario's text becomes where its form is literal (as written, URI-encoded): the sentence with `***`. */
-  const masked: Record<string, string> = {
-    "an engine error": "password authentication failed for ***",
-    "a refusal before sending": "refused for the login ***",
-    "a result's warnings": "notice from ***",
-  };
   const scenarios: [string, (form: string) => (sql: string) => Promise<QueryResult>][] = [
     [
       "an engine error",
@@ -145,7 +139,7 @@ describe("on the agent path", () => {
   ];
 
   test.each(scenarios.flatMap(([label, make]) => forms.map((form) => [label, form, make] as const)))(
-    "%s holding %s reaches no prompt, ledger, timeline or log line, masked where the form is literal",
+    "%s holding %s reaches no prompt, ledger, timeline or log line",
     async (_label, form, make) => {
       const run = await openEvalRun({
         objective: "How many orders are there?",
@@ -178,10 +172,8 @@ describe("on the agent path", () => {
       expectNoForm("the ledger", JSON.stringify(events));
       expectNoForm("the timeline", JSON.stringify(foldLedgerEntries(entries)));
       expectNoForm("a log line", written.join("\n"));
-      // A literal form is masked in place; any other form withholds the text whole.
-      const shown = literalSecretForms([password]).includes(form) ? masked[_label] : PROVIDER_TEXT_WITHHELD;
-      expect(prompts).toContain(shown);
-      if (_label !== "a result's warnings") expect(JSON.stringify(events)).toContain(shown);
+      expect(prompts).toContain(PROVIDER_TEXT_WITHHELD);
+      if (_label !== "a result's warnings") expect(JSON.stringify(events)).toContain(PROVIDER_TEXT_WITHHELD);
     },
   );
 });
@@ -248,12 +240,8 @@ describe("on the editor routes and the connection test", () => {
   });
 });
 
-/** A literal form (as written, URI-encoded) is masked in place by `***`; any other form withholds the text whole. */
-const shownFor = (form: string, before: string, after = ""): string =>
-  literalSecretForms([password]).includes(form) ? `${before}***${after}` : PROVIDER_TEXT_WITHHELD;
-
 describe("on every route that resolves the calling connection", () => {
-  test("an object read's sentences that hold the connection's credential in any form secretForms derives are masked where literal and withheld otherwise", () => {
+  test("an object read's sentences that hold the connection's credential in any form secretForms derives are withheld", () => {
     const scrub = providerTextScrub(
       { id: "c1", name: "Prod", type: "postgres", host: "db.internal", password, createdAt: new Date(0) },
       "any",
@@ -267,8 +255,8 @@ describe("on every route that resolves the calling connection", () => {
         },
       );
       expect(counts).toEqual({
-        table: { unavailable: shownFor(form, "refused for ") },
-        view: { count: 4, sampledFrom: shownFor(form, "sampled as ") },
+        table: { unavailable: PROVIDER_TEXT_WITHHELD },
+        view: { count: 4, sampledFrom: PROVIDER_TEXT_WITHHELD },
       });
       const detail = scrubObjectDetail(
         { scrub, ownWords: "scrubbed", route: "provider-text-scrub" },
@@ -279,7 +267,7 @@ describe("on every route that resolves the calling connection", () => {
           foreignKeys: [],
         },
       );
-      expect(detail.indexes).toEqual({ unavailable: shownFor(form, "index read refused for ") });
+      expect(detail.indexes).toEqual({ unavailable: PROVIDER_TEXT_WITHHELD });
       const document: ObjectSourceDocument = {
         path: ["report"],
         kind: "function",
@@ -302,7 +290,7 @@ describe("on every route that resolves the calling connection", () => {
     }
   });
 
-  test("a success sentence of a monitoring, maintenance, key walk or object edit answer that holds the connection's credential in any form secretForms derives is masked where literal and withheld otherwise", () => {
+  test("a success sentence of a monitoring, maintenance, key walk or object edit answer that holds the connection's credential in any form secretForms derives is withheld", () => {
     const scrub = providerTextScrub(
       { id: "c1", name: "Prod", type: "postgres", host: "db.internal", password, createdAt: new Date(0) },
       "any",
@@ -325,14 +313,14 @@ describe("on every route that resolves the calling connection", () => {
           errors: { slowQueries: `permission denied for ${form}` },
         },
       );
-      expect(monitoring.errors).toEqual({ slowQueries: shownFor(form, "permission denied for ") });
-      expect(monitoring.overview?.tableCountSampledFrom).toBe(shownFor(form, "sampled by "));
-      expect(monitoring.performance).toEqual({ cacheHitAdvice: shownFor(form, "raise it for ") });
+      expect(monitoring.errors).toEqual({ slowQueries: PROVIDER_TEXT_WITHHELD });
+      expect(monitoring.overview?.tableCountSampledFrom).toBe(PROVIDER_TEXT_WITHHELD);
+      expect(monitoring.performance).toEqual({ cacheHitAdvice: PROVIDER_TEXT_WITHHELD });
       const result = scrubMaintenanceResult(
         { scrub, ownWords: "scrubbed", route: "provider-text" },
         { success: false, executionTime: 1, message: `refused ${form}` },
       );
-      expect(result.message).toBe(shownFor(form, "refused "));
+      expect(result.message).toBe(PROVIDER_TEXT_WITHHELD);
       const preview = scrubMaintenancePreview(
         { scrub, ownWords: "scrubbed", route: "provider-text" },
         {
@@ -343,10 +331,10 @@ describe("on every route that resolves the calling connection", () => {
         },
       );
       expect(preview).toEqual({
-        summary: shownFor(form, "Loads "),
+        summary: PROVIDER_TEXT_WITHHELD,
         facts: [],
-        refusal: shownFor(form, "refused "),
-        note: shownFor(form, "stale for "),
+        refusal: PROVIDER_TEXT_WITHHELD,
+        note: PROVIDER_TEXT_WITHHELD,
       });
       const page = scrubKeyScanPage(
         { scrub, ownWords: "scrubbed", route: "provider-text" },
@@ -368,15 +356,15 @@ describe("on every route that resolves the calling connection", () => {
         at: { within: "none" },
       });
       expect([refusal.sentence, refusal.code, refusal.hint]).toEqual([
-        shownFor(form, "denied "),
-        shownFor(form, "E"),
-        shownFor(form, "ask "),
+        PROVIDER_TEXT_WITHHELD,
+        PROVIDER_TEXT_WITHHELD,
+        PROVIDER_TEXT_WITHHELD,
       ]);
       const plan = readObjectEditPlan(words, {
         ...EDIT_PLAN,
         revision: { check: "unavailable", reason: `unreadable for ${form}` },
       });
-      expect(plan.revision).toEqual({ check: "unavailable", reason: shownFor(form, "unreadable for ") });
+      expect(plan.revision).toEqual({ check: "unavailable", reason: PROVIDER_TEXT_WITHHELD });
       const outcomes = (
         [
           {

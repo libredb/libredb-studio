@@ -3,6 +3,7 @@ import { type CallContext, envReader, type SocketEgress } from "@libredb/provide
 import type { Calls } from "@libredb/provider-sdk/manifest";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { ConnectionError, DatabaseConfigError } from "@/lib/db/errors";
+import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider, EditorExecutionContext } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
@@ -211,7 +212,7 @@ describe("testConnection", () => {
     const password = crypto.randomUUID();
     const holding = { ...connection, password } as DatabaseConnection;
 
-    test("a health failure that holds the connection's credential answers a degraded success with the credential masked", async () => {
+    test("a health failure that holds the connection's credential answers a degraded success with the withheld sentence", async () => {
       built = recording({
         getHealth: async () => {
           throw new ConnectionError(`health read as ${password} failed`, "libredb");
@@ -221,7 +222,7 @@ describe("testConnection", () => {
       expect(answer).toEqual({
         success: true,
         degraded: true,
-        message: "Connected, but this server answered no health data: health read as *** failed",
+        message: `Connected, but this server answered no health data: ${withheldErrorMessage("ConnectionError")}`,
       });
       expect(answer.message).not.toContain(password);
     });

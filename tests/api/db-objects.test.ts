@@ -24,7 +24,7 @@ import { ApiErrorCode } from "@/lib/api/error-codes";
 import { TIMEOUT_SENTENCE } from "@/lib/api/error-body";
 import { PermissionDeniedError, QueryError } from "@/lib/db/errors";
 import { errorKind } from "@/lib/db/error-record";
-import { providerTextScrub } from "@/lib/db/operations/provider-text";
+import { PROVIDER_TEXT_WITHHELD, providerTextScrub, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type {
   Container,
   ContainerLevels,
@@ -3046,7 +3046,6 @@ describe("the connection's scrub on the object routes", () => {
         "QUERY_ERROR",
         "query",
         undefined,
-        "relation near *** does not exist",
       ],
       [
         "ops",
@@ -3055,7 +3054,6 @@ describe("the connection's scrub on the object routes", () => {
         "CONNECTION_ERROR",
         "connection",
         true,
-        "could not connect as ***",
       ],
     ] as const;
     activeProvider = objectProvider({
@@ -3069,10 +3067,10 @@ describe("the connection's scrub on the object routes", () => {
         return { status: response.status, body: await parseResponseJSON<Record<string, unknown>>(response) };
       }),
     );
-    cases.forEach(([, , status, code, kind, retryable, message], index) => {
+    cases.forEach(([, error, status, code, kind, retryable], index) => {
       const { status: answered, body } = answers[index];
       expect(answered).toBe(status);
-      expect(body).toMatchObject({ code, kind, error: message });
+      expect(body).toMatchObject({ code, kind, error: withheldErrorMessage(error.name) });
       expect(body.retryable).toBe(retryable);
       expect(JSON.stringify(body)).not.toContain(password);
       expect(JSON.stringify(body)).not.toContain(encodeURIComponent(password));
@@ -3088,7 +3086,7 @@ describe("the connection's scrub on the object routes", () => {
     expect(await parseResponseJSON(clean)).toMatchObject({ code: "QUERY_ERROR", error: "relation does not exist" });
   });
 
-  test("counts answers an unavailable and a sampled sentence that hold the connection's credential masked", async () => {
+  test("counts answers an unavailable and a sampled sentence that hold the connection's credential withheld", async () => {
     activeProvider = objectProvider({
       countObjects: mock(async () => ({
         table: { count: 9, sampledFrom: `sampled as ${password}` },
@@ -3098,12 +3096,12 @@ describe("the connection's scrub on the object routes", () => {
     const response = await call(countsRoute, "counts", { connection: scrubbed, container: ["app"] });
     expect(response.status).toBe(200);
     expect(await parseResponseJSON(response)).toEqual({
-      table: { count: 9, sampledFrom: "sampled as ***" },
-      view: { unavailable: "permission denied for ***" },
+      table: { count: 9, sampledFrom: PROVIDER_TEXT_WITHHELD },
+      view: { unavailable: PROVIDER_TEXT_WITHHELD },
     });
   });
 
-  test("describe answers an unavailable index sentence that holds the connection's credential masked", async () => {
+  test("describe answers an unavailable index sentence that holds the connection's credential withheld", async () => {
     activeProvider = objectProvider({
       describeObject: mock(async (path: readonly string[]) => ({
         ...emptyDetail(path),
@@ -3118,11 +3116,11 @@ describe("the connection's scrub on the object routes", () => {
     expect(response.status).toBe(200);
     expect(await parseResponseJSON(response)).toEqual({
       ...emptyDetail(["app", "orders"]),
-      indexes: { unavailable: "index read refused for ***" },
+      indexes: { unavailable: PROVIDER_TEXT_WITHHELD },
     });
   });
 
-  test("inventory answers its details' and the provider's column bound sentences masked, and keeps Studio's own bound sentence", async () => {
+  test("inventory answers its details' and the provider's column bound sentences withheld, and keeps Studio's own bound sentence", async () => {
     activeProvider = objectProvider({
       objectKinds: [TABLE_KIND],
       listContainers: mock(async () => [{ path: ["app"], name: "app", level: 0 }]),
@@ -3137,8 +3135,10 @@ describe("the connection's scrub on the object routes", () => {
       response,
     );
     expect(response.status).toBe(200);
-    expect(body.details).toEqual([{ ...emptyDetail(["app", "orders"]), indexes: { unavailable: "refused for ***" } }]);
-    expect(body.truncated).toEqual({ limit: 1, reason: "bounded for ***" });
+    expect(body.details).toEqual([
+      { ...emptyDetail(["app", "orders"]), indexes: { unavailable: PROVIDER_TEXT_WITHHELD } },
+    ]);
+    expect(body.truncated).toEqual({ limit: 1, reason: PROVIDER_TEXT_WITHHELD });
 
     activeProvider = objectProvider({
       objectKinds: [TABLE_KIND],
@@ -3189,14 +3189,11 @@ describe("the connection's scrub on the object routes", () => {
     expect(Object.hasOwn(answered, "unavailable")).toBe(false);
     if (!("text" in answered)) throw new Error("the part is a readable part");
     expect(answered.text).toHaveLength(SOURCE_CHARACTER_LIMIT);
-    expect(answered.truncated).toEqual({
-      limit: SOURCE_CHARACTER_LIMIT,
-      reason: "cut for ***; the source read was bounded at 1,000,000 characters by its caller",
-    });
+    expect(answered.truncated).toEqual({ limit: SOURCE_CHARACTER_LIMIT, reason: PROVIDER_TEXT_WITHHELD });
     expect(JSON.stringify(body)).not.toContain(password);
   });
 
-  test("source answers a part's refusal, truncation and refused edit sentences masked, a provider's truncation sentence masked with the bound sentence the host core joined to it", async () => {
+  test("source answers a part's refusal, truncation and refused edit sentences withheld, a provider's truncation sentence withheld with the bound sentence the host core joined to it", async () => {
     const document: ObjectSourceDocument = {
       path: ["app", "order_total(integer)"],
       kind: "function",
@@ -3233,18 +3230,15 @@ describe("the connection's scrub on the object routes", () => {
     });
     const body = await parseResponseJSON<ObjectSourceDocument>(response);
     expect(response.status).toBe(200);
-    expect(body.parts[0]).toEqual({ id: "definition", label: "Definition", unavailable: "refused for ***" });
+    expect(body.parts[0]).toEqual({ id: "definition", label: "Definition", unavailable: PROVIDER_TEXT_WITHHELD });
     // The host core cuts before the route scrubs, so the provider's sentence and Studio's bound sentence the core
-    // joined to it are one sentence by then, masked as one; the mark's limit still states the bound.
+    // joined to it are one sentence by then, withheld whole; the mark's limit still states the bound.
     expect(body.parts[1]).toMatchObject({
-      truncated: {
-        limit: SOURCE_CHARACTER_LIMIT,
-        reason: "cut for ***; the source read was bounded at 1,000,000 characters by its caller",
-      },
+      truncated: { limit: SOURCE_CHARACTER_LIMIT, reason: PROVIDER_TEXT_WITHHELD },
     });
     expect(body.parts[2]).toMatchObject({
       text: "COMMENT ON FUNCTION order_total(integer) IS 'kept'",
-      edit: { offered: false, reason: "owned by ***" },
+      edit: { offered: false, reason: PROVIDER_TEXT_WITHHELD },
     });
     expect(JSON.stringify(body)).not.toContain(password);
   });

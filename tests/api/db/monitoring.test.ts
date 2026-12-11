@@ -13,6 +13,7 @@ import {
   PermissionDeniedError,
 } from "@/lib/db/errors";
 import type { DatabaseProvider, MonitoringOptions } from "@/lib/db/types";
+import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { logger } from "@/lib/logger";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { PanelRecord } from "@/lib/provider-host/core/monitoring";
@@ -343,7 +344,7 @@ describe("POST /api/db/monitoring", () => {
     const withheld = await send();
     const body = await parseResponseJSON<Record<string, unknown>>(withheld);
     expect(withheld.status).toBe(400);
-    expect(body).toMatchObject({ code: "QUERY_ERROR", error: "permission denied for ***" });
+    expect(body).toMatchObject({ code: "QUERY_ERROR", error: withheldErrorMessage("QueryError") });
     expect(JSON.stringify(body)).not.toContain(password);
 
     failEveryOnce(mockProvider, new QueryError("permission denied", "postgres"));
@@ -352,7 +353,7 @@ describe("POST /api/db/monitoring", () => {
     expect(await parseResponseJSON(clean)).toMatchObject({ code: "QUERY_ERROR", error: "permission denied" });
   });
 
-  test("a panel error that holds the connection's credential answers with the credential masked, and the clean panel errors and the figures as the provider answered them", async () => {
+  test("a panel error that holds the connection's credential answers the withheld sentence, and the clean panel errors and the figures as the provider answered them", async () => {
     const password = crypto.randomUUID();
     const connection = { ...validConnection, password };
     const overview = {
@@ -375,13 +376,13 @@ describe("POST /api/db/monitoring", () => {
     expect(res.status).toBe(200);
     expect(body.errors).toEqual({
       tables: "relation pg_stat_user_tables is not readable",
-      storage: "permission denied for ***",
+      storage: PROVIDER_TEXT_WITHHELD,
     });
     expect(body.overview).toEqual(overview);
     expect(JSON.stringify(body)).not.toContain(password);
   });
 
-  test("a panel sentence a legacy provider writes that holds a form of the connection's credential is masked, and a clean one is answered as given", async () => {
+  test("a panel sentence a legacy provider writes that holds a form of the connection's credential is withheld, and a clean one is answered as given", async () => {
     const password = crypto.randomUUID();
     const connection = { ...validConnection, password };
     const overview = {
@@ -407,7 +408,7 @@ describe("POST /api/db/monitoring", () => {
     };
 
     const sampledHolding = await dashboard(`sampled by ${password}`);
-    expect(sampledHolding.overview).toEqual({ ...overview, tableCountSampledFrom: "sampled by ***" });
+    expect(sampledHolding.overview).toEqual({ ...overview, tableCountSampledFrom: PROVIDER_TEXT_WITHHELD });
     expect(JSON.stringify(sampledHolding)).not.toContain(password);
 
     const cleanAnswer = await dashboard(clean);

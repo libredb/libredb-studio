@@ -43,6 +43,7 @@ import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
 import { removeScratch } from "../../helpers/provider-artifacts";
 import { providerError } from "@libredb/provider-sdk/errors";
+import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider } from "@/lib/db/types";
 import { connectionFieldRefusal, engineConnectionForm } from "@/lib/db-ui-config";
 import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
@@ -567,16 +568,15 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
         true,
         `Connected, but this server answered no health data: ${words}`,
       ]);
-      // Words holding the connection's password are masked in each answer, the rest of the sentence kept.
+      // Words holding the connection's password are withheld whole, in each answer.
       hooks.open = () => Promise.reject(new Error(`${words} for ${secret}`));
-      const maskedOpen = await routeAnswer(granted);
+      const withheldOpen = await routeAnswer(granted);
       hooks = { ...healthyHooks(), health: () => Promise.reject(new Error(`${words} for ${secret}`)) };
-      const maskedHealth = await routeAnswer(granted);
-      expect([maskedOpen.status, maskedOpen.body.outcome, maskedHealth.status]).toEqual([503, "not-sent", 200]);
-      expect(maskedOpen.body.error).toBe(`${words} for ***`);
-      expect(maskedHealth.body.message).toBe(`Connected, but this server answered no health data: ${words} for ***`);
-      for (const answer of [maskedOpen.body, maskedHealth.body]) {
+      const withheldHealth = await routeAnswer(granted);
+      expect([withheldOpen.status, withheldOpen.body.outcome, withheldHealth.status]).toEqual([503, "not-sent", 200]);
+      for (const answer of [withheldOpen.body, withheldHealth.body]) {
         expect(JSON.stringify(answer)).not.toContain(secret);
+        expect(JSON.stringify(answer)).not.toContain(words);
       }
 
       // No row: Studio's sentence naming the code.
@@ -952,12 +952,12 @@ describe("Test Connection's cautions for a provider package's engine", () => {
 
   test("a package engine's caution passes core's scrub of the connection", async () => {
     hooks = naming([{ id: "leaky" }, { id: "empty-map" }]);
-    const masked = await routeAnswer({ ...CAUTIONED, password: declaredSecret });
-    expect(masked.body.warnings).toEqual([
-      { message: "The server named *** in its greeting." },
+    const withheld = await routeAnswer({ ...CAUTIONED, password: declaredSecret });
+    expect(withheld.body.warnings).toEqual([
+      { message: PROVIDER_TEXT_WITHHELD },
       { message: "No register map is declared." },
     ]);
-    expect(JSON.stringify(masked.body)).not.toContain(declaredSecret);
+    expect(JSON.stringify(withheld.body)).not.toContain(declaredSecret);
 
     // The same sentence on a connection whose credential it does not hold is shown as declared.
     const shown = await routeAnswer({ ...CAUTIONED, password: randomUUID() });
@@ -1107,9 +1107,9 @@ describe("Test Connection's check of a provider package's engine", () => {
     const password = randomUUID();
     const other = `The broker raised a resource alarm ${randomUUID()}.`;
     hooks = checking([{ text: `The server greeted the account ${password}.` }, { text: other }]);
-    const masked = await routeAnswer({ ...CHECKED, password });
-    expect(masked.body.warnings).toEqual([{ message: "The server greeted the account ***." }, { message: other }]);
-    expect(JSON.stringify(masked.body)).not.toContain(password);
+    const withheld = await routeAnswer({ ...CHECKED, password });
+    expect(withheld.body.warnings).toEqual([{ message: PROVIDER_TEXT_WITHHELD }, { message: other }]);
+    expect(JSON.stringify(withheld.body)).not.toContain(password);
   });
 
   test("a package with no words grant has its check's cautions counted in Studio's sentence and logged", async () => {

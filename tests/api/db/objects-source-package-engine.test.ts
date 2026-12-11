@@ -32,7 +32,7 @@ import { handleObjectRequest } from "@/lib/api/object-route";
 import { sourceModel } from "@/lib/api/object-source";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { PACKAGE_SENTENCE_WITHHELD } from "@/lib/db/operations/provider-text";
+import { PACKAGE_SENTENCE_WITHHELD, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
@@ -331,7 +331,7 @@ describe("the object source route on a provider package's engine", () => {
       try {
         const granted = engine === WORDS;
         const sentence = (text: string) =>
-          granted ? (text === secret ? "refused for ***" : text) : PACKAGE_SENTENCE_WITHHELD;
+          granted ? (text === secret ? PROVIDER_TEXT_WITHHELD : text) : PACKAGE_SENTENCE_WITHHELD;
         const answer = await post({ connection, path: ["s1", "thing"], kind: "item" });
         expect(answer.status).toBe(200);
         expect((answer.body as ObjectSourceDocument).parts).toEqual([
@@ -363,7 +363,7 @@ describe("the object source route on a provider package's engine", () => {
             ? []
             : [
                 { route: "api/db/objects/source", reason: own },
-                { route: "api/db/objects/source", reason: "refused for ***" },
+                { route: "api/db/objects/source", reason: PROVIDER_TEXT_WITHHELD },
                 { route: "api/db/objects/source", reason: own },
                 { route: "api/db/objects/source", reason: `${own}; ${bound}` },
               ],

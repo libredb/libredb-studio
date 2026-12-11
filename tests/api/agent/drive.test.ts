@@ -26,7 +26,7 @@ import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { createErrorResponse } from "@/lib/api/errors";
 import { AuthenticationError, ConnectionError, QueryError, RowBudgetRefusal } from "@/lib/db/errors";
 import { providerTextScrub, withheldErrorMessage, withholdProviderError } from "@/lib/db/operations/provider-text";
-import { literalSecretForms, secretForms } from "@/lib/db/utils/server-text";
+import { secretForms } from "@/lib/db/utils/server-text";
 import { LLMRateLimitError } from "@/lib/llm/types";
 import { logger } from "@/lib/logger";
 import type { DatabaseConnection } from "@/lib/types";
@@ -229,28 +229,16 @@ describe("POST /api/agent/drive", () => {
 
 describe("POST /api/agent/drive, a failure after the run's connection resolved", () => {
   const forms = secretForms([password]);
-  // The third member is the message the withheld error carries: the error's own message with the credential masked
-  // (null for a thrown string, which has no message and is withheld whole). The fourth says the secret sits in that
-  // message: then only a form a mask replaces in place (the secret as written or URI-encoded) keeps the sentence,
-  // any other form withholds it whole; a secret in the detail or fix statement leaves the message clean.
-  const failures: [string, (text: string) => unknown, string | null, boolean][] = [
-    ["a ConnectionError", (text) => new ConnectionError(text, "postgres"), "could not run as ***", true],
-    [
-      "a QueryError's detail",
-      (text) => new QueryError("failed", "postgres", undefined, undefined, text),
-      "failed",
-      false,
-    ],
-    ["a provider's RowBudgetRefusal", (text) => new RowBudgetRefusal(text, "postgres"), "could not run as ***", true],
+  const failures: [string, (text: string) => unknown][] = [
+    ["a ConnectionError", (text) => new ConnectionError(text, "postgres")],
+    ["a QueryError's detail", (text) => new QueryError("failed", "postgres", undefined, undefined, text)],
+    ["a provider's RowBudgetRefusal", (text) => new RowBudgetRefusal(text, "postgres")],
     [
       "an AuthenticationError's fixStatement",
       (text) => new AuthenticationError("denied", "postgres", { fixStatement: text }),
-      "denied",
-      false,
     ],
-    ["a thrown string", (text) => text, null, true],
+    ["a thrown string", (text) => text],
   ];
-  const literalForms = literalSecretForms([password]);
 
   type AnswerBody = { error: string; details?: unknown; fixStatement?: unknown } & Record<string, unknown>;
 
@@ -260,13 +248,9 @@ describe("POST /api/agent/drive, a failure after the run's connection resolved",
     return { status, ...Object.fromEntries(Object.entries(body).filter(([field]) => !texts.has(field))) };
   }
 
-  test.each(
-    failures.flatMap(([label, make, masked, inMessage]) =>
-      forms.map((form) => [label, form, make, masked, inMessage] as const),
-    ),
-  )(
+  test.each(failures.flatMap(([label, make]) => forms.map((form) => [label, form, make] as const)))(
     "%s holding %s answers what its clean twin answers with the run's scrub, and neither the body nor the log holds it",
-    async (_label, form, make, masked, inMessage) => {
+    async (_label, form, make) => {
       const logged = [spyOn(logger, "error"), spyOn(logger, "warn")].map((spy) => spy.mockImplementation(() => {}));
       try {
         const clean = make("could not run as the reader");
@@ -280,10 +264,7 @@ describe("POST /api/agent/drive, a failure after the run's connection resolved",
         const body = await parseResponseJSON<AnswerBody>(res);
 
         expect(closedFields(res.status, body)).toEqual(closedFields(expected.status, expectedBody));
-        const maskedHere = masked !== null && (!inMessage || literalForms.includes(form));
-        expect(body.error).toBe(
-          maskedHere ? masked : withheldErrorMessage(failure instanceof Error ? failure.name : "thrown string"),
-        );
+        expect(body.error).toBe(withheldErrorMessage(failure instanceof Error ? failure.name : "thrown string"));
         const calls = JSON.stringify(
           logged.flatMap((spy) => spy.mock.calls),
           (_key, value: unknown) => (value instanceof Error ? { message: value.message, stack: value.stack } : value),

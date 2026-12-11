@@ -3,14 +3,10 @@
  * audit row.
  *
  * A provider computes its secret's forms once at connect, with `secretForms`, and passes every server text
- * through `serverText` once, at the entry of its error mapping, before any sentence is built from it. Each copy of a
- * literal form (`literalSecretForms`: the secret as written and URI-encoded) is replaced by one fixed mark,
- * `SECRET_MARK`, which shows neither the secret nor its length, and the rest of the sentence is kept
- * (`maskSecretForms`). A text that still holds a form once those are masked, an encoded form, a piece of a JWT or a
- * form only a reading through escapes or dropped control characters shows, is replaced whole by one fixed sentence:
- * the characters around an encoded form carry bits of the secret, so masking it would show part of it. A hostile
- * endpoint that holds the secret can still return it transformed in a way no list catches, which each provider doc
- * states as a limit.
+ * through `serverText` once, at the entry of its error mapping, before any sentence is built from it. A text that
+ * holds any form is replaced whole by one fixed sentence, never masked in part, because a partial mask still
+ * shows the secret's length and its neighbours. A hostile endpoint that holds the secret can still return it
+ * transformed in a way no list catches, which each provider doc states as a limit.
  *
  * Server only, and it names no engine: each provider passes its own secrets.
  */
@@ -61,15 +57,10 @@ export function secretForms(secrets: readonly string[]): readonly string[] {
   for (const secret of secrets) {
     if (secret === "") continue;
     forms.add(secret);
-    // An encoded form of one character is no evidence of the secret: every text holds it, an error's class name
-    // included, so it would withhold every text. The secret itself is listed at any length.
-    const encoded = [
-      Buffer.from(secret, "utf8").toString("base64").replace(/=+$/, ""),
-      base64AtOffset(secret, 1),
-      base64AtOffset(secret, 2),
-      encodeURIComponent(secret),
-    ];
-    for (const form of encoded) if (form.length > 1) forms.add(form);
+    forms.add(Buffer.from(secret, "utf8").toString("base64").replace(/=+$/, ""));
+    forms.add(base64AtOffset(secret, 1));
+    forms.add(base64AtOffset(secret, 2));
+    forms.add(encodeURIComponent(secret));
     if (JWT_SHAPE.test(secret)) {
       for (const segment of secret.split(".")) if (segment !== "") forms.add(segment);
     }
@@ -121,46 +112,7 @@ export function holdsSecretForm(raw: string, forms: readonly string[]): boolean 
   return false;
 }
 
-/** The mark each masked copy of a literal form is replaced by: fixed, so it shows no length. */
-export const SECRET_MARK = "***";
-
-/**
- * The forms of each non-empty secret a mask may replace in place, each a whole copy of the secret as a reader would
- * write it: the secret as written and its `encodeURIComponent` form. Never an encoded form nor a JWT segment, which
- * `secretForms` also lists: the characters around an encoded form carry bits of the secret, and a segment is a piece.
- */
-export function literalSecretForms(secrets: readonly string[]): readonly string[] {
-  const forms = new Set<string>();
-  for (const secret of secrets) {
-    if (secret === "") continue;
-    forms.add(secret);
-    forms.add(encodeURIComponent(secret));
-  }
-  return [...forms];
-}
-
-/** A pattern text matched as written. */
-function literalPattern(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * The text with every copy of each non-empty `maskable` form replaced by `SECRET_MARK`, the longest form first at
- * each place, or the text as given when it holds no form (`holdsSecretForm`); null when the masked text still holds
- * any of `forms` in any reading, so a caller withholds it whole. Matched case-sensitively, as `holdsSecretForm`.
- */
-export function maskSecretForms(raw: string, forms: readonly string[], maskable: readonly string[]): string | null {
-  if (!holdsSecretForm(raw, forms)) return raw;
-  const present = [...new Set(maskable.filter((form) => form !== ""))].sort((a, b) => b.length - a.length);
-  if (present.length === 0) return null;
-  const masked = raw.replace(new RegExp(present.map(literalPattern).join("|"), "g"), SECRET_MARK);
-  return holdsSecretForm(masked, forms) ? null : masked;
-}
-
-/**
- * The raw text with each copy of a `maskable` form masked (`maskSecretForms`), or the withheld sentence when a form
- * is left that no mask covers; with no `maskable` forms, any form withholds the text whole.
- */
-export function serverText(raw: string, forms: readonly string[], maskable: readonly string[] = []): string {
-  return maskSecretForms(raw, forms, maskable) ?? WITHHELD;
+/** The raw text unchanged, or the withheld sentence when any form occurs in it, matched case-sensitively. */
+export function serverText(raw: string, forms: readonly string[]): string {
+  return holdsSecretForm(raw, forms) ? WITHHELD : raw;
 }

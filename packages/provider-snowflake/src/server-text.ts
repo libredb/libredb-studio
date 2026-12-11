@@ -64,15 +64,10 @@ export function secretForms(secrets: readonly string[]): readonly string[] {
   for (const secret of secrets) {
     if (secret === "") continue;
     forms.add(secret);
-    // An encoded form of one character is no evidence of the secret: every text holds it, an error's class name
-    // included, so it would withhold every text. The secret itself is listed at any length.
-    const encoded = [
-      Buffer.from(secret, "utf8").toString("base64").replace(/=+$/, ""),
-      base64AtOffset(secret, 1),
-      base64AtOffset(secret, 2),
-      encodeURIComponent(secret),
-    ];
-    for (const form of encoded) if (form.length > 1) forms.add(form);
+    forms.add(Buffer.from(secret, "utf8").toString("base64").replace(/=+$/, ""));
+    forms.add(base64AtOffset(secret, 1));
+    forms.add(base64AtOffset(secret, 2));
+    forms.add(encodeURIComponent(secret));
     if (JWT_SHAPE.test(secret)) {
       for (const segment of secret.split(".")) if (segment !== "") forms.add(segment);
     }

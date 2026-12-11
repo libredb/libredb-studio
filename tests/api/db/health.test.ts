@@ -10,6 +10,7 @@ import {
   PoolExhaustedError,
   PermissionDeniedError,
 } from "@/lib/db/errors";
+import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider, HealthInfo } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
@@ -164,7 +165,7 @@ describe("POST /api/db/health", () => {
     const withheld = await send();
     const body = await parseResponseJSON<Record<string, unknown>>(withheld);
     expect(withheld.status).toBe(503);
-    expect(body).toMatchObject({ code: "CONNECTION_ERROR", error: "could not connect as ***" });
+    expect(body).toMatchObject({ code: "CONNECTION_ERROR", error: withheldErrorMessage("ConnectionError") });
     expect(JSON.stringify(body)).not.toContain(password);
 
     (mockProvider.getHealth as ReturnType<typeof mock>).mockRejectedValueOnce(

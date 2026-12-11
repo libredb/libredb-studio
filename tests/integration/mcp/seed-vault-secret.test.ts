@@ -14,6 +14,7 @@ import { join } from "node:path";
 import * as route from "@/app/api/mcp/route";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { resetVaultCache } from "@/lib/seed/vault-client";
@@ -150,7 +151,7 @@ describe("a secret a seed reads from Vault", () => {
 });
 
 describe("a provider's error that echoes the Vault-resolved password", () => {
-  test("a provider's error that echoes the Vault-resolved password is masked in its sentence", async () => {
+  test("a provider's error that echoes the Vault-resolved password is withheld", async () => {
     const resolved = crypto.randomUUID();
     vaultAnswers(200, { data: { data: { password: resolved } } });
     seedWarehouse("${vault:secret/data/mcp/warehouse#password}");
@@ -163,7 +164,7 @@ describe("a provider's error that echoes the Vault-resolved password", () => {
     expect(opened).toEqual([resolved, resolved]);
     for (const answer of [inspected, read]) {
       expect(answer.isError).toBe(true);
-      expect(JSON.stringify(answer)).toContain("password authentication failed for ***");
+      expect(JSON.stringify(answer)).toContain(PROVIDER_TEXT_WITHHELD);
     }
     expect(everythingSent([inspected, read])).not.toContain(resolved);
     expect(written.join("\n")).not.toContain(resolved);

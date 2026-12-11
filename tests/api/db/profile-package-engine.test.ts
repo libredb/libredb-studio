@@ -429,7 +429,9 @@ describe("POST /api/db/profile on an engine a provider package serves", () => {
       const scrubbed = await post({ connection, tablePath: TABLE_PATH, columns: ["id"] });
       expect(scrubbed.status).toBe(200);
       expect(JSON.stringify(scrubbed.body)).not.toContain(secret);
-      expect(warningsOf(scrubbed.body)).toEqual([["Distinct count: no distinct for ***"]]);
+      expect(warningsOf(scrubbed.body)).toEqual([
+        ["Distinct count: (Studio withheld this text because it contained a credential of this connection)"],
+      ]);
 
       // A timeout on the count ends the profile with its own status, logged once as the package's: the route writes no
       // second line of the answer, at any level.

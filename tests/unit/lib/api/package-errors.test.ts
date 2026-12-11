@@ -169,7 +169,7 @@ describe("packageFailureAnswer", () => {
     }
 
     // A package's own open failure: not-sent, Studio's sentence where no row grants its words, its words through the
-    // scrub where one does, a credential masked on both, logged once on both.
+    // scrub where one does, a credential withheld on both, logged once on both.
     const words = `refused ${randomUUID()}`;
     for (const [engine, thrown, message] of [
       [
@@ -178,7 +178,7 @@ describe("packageFailureAnswer", () => {
         "The provider package's open failed (INTERNAL_ERROR); the server's log holds its words.",
       ],
       [GRANTED, new Error(words), words],
-      [GRANTED, new Error(`${words} as ${secret}`), `${words} as ***`],
+      [GRANTED, new Error(`${words} as ${secret}`), PROVIDER_TEXT_WITHHELD],
       [GRANTED, words, "The provider package's open failed (INTERNAL_ERROR); the server's log holds its words."],
     ] as const) {
       const error = spyOn(logger, "error").mockImplementation(() => undefined);
@@ -218,7 +218,7 @@ describe("packageFailureAnswer", () => {
       [new Error(closeWords), new Error(`as ${secret} said`), "a thrown text"],
     );
     const sentences = malformed.refusals.map((refusal) => callRefusalSentence(refusal)).join(" ");
-    const logged = `${PACKAGE_DEFECT_PREFIX} ${sentences} Closing the result sources it handed over failed too: ${closeWords}; as *** said; a thrown text.`;
+    const logged = `${PACKAGE_DEFECT_PREFIX} ${sentences} Closing the result sources it handed over failed too: ${closeWords}; ${PROVIDER_TEXT_WITHHELD}; a thrown text.`;
     for (const [engine, client] of [
       [CODE_ONLY, codeOnlyDefectSentence("execute-answer-unreadable", "batch-malformed")],
       [GRANTED, `${PACKAGE_DEFECT_PREFIX} ${sentences}`],
@@ -428,24 +428,6 @@ describe("packageFailureAnswer", () => {
     }
   });
 
-  test("a granted package's refusal whose pointer is clean and whose sentence holds the credential answers the sentence masked", () => {
-    // The key of the pointer holds none of the password, so the sentence is kept and only the password in it is masked.
-    const malformed = refused([{ rule: "execute-answer-unreadable", pointer: "/warnings/0/message", name: secret }]);
-    const expected = `${PACKAGE_DEFECT_PREFIX} ${callRefusalSentence({ rule: "execute-answer-unreadable", pointer: "/warnings/0/message", name: "***" })}`;
-    let answered: unknown;
-    let logged: unknown[][] = [];
-    const error = spyOn(logger, "error").mockImplementation(() => undefined);
-    try {
-      answered = packageFailureAnswer(GRANTED, "execute", malformed, scrub, ROUTE);
-      logged = error.mock.calls.map(([message, value]) => [message, (value as Error).message]);
-    } finally {
-      error.mockRestore();
-    }
-    expect((answered as Error).message).toBe(expected);
-    expect(logged).toEqual([["A provider package's execute failed", expected]]);
-    expect(JSON.stringify([(answered as Error).message, logged])).not.toContain(secret);
-  });
-
   test("a granted package's refused member name reaches its client and the log only through core's scrub, on an execute and a tree read", () => {
     // A password holding a slash and a tilde, which a JSON Pointer writes as ~1 and ~0, so it is found as written there too.
     const slashed = `${randomUUID()}/~${randomUUID()}`;
@@ -616,7 +598,7 @@ describe("a provider package's raised kind", () => {
     ]);
     expect(codeOnly.lines).toEqual(["A provider package's open failed"]);
 
-    // A granted engine: the package's words through core's scrub, the password masked where they hold it.
+    // A granted engine: the package's words through core's scrub, withheld whole where they hold the password.
     const granted = answered(GRANTED, "open", thrown);
     expect(granted.answer).toBeInstanceOf(AuthenticationError);
     expect([errorCode(granted.answer), errorOutcome(granted.answer), (granted.answer as Error).message]).toEqual([
@@ -625,8 +607,7 @@ describe("a provider package's raised kind", () => {
       words,
     ]);
     const withheld = answered(GRANTED, "open", providerError("authentication", { message: `${words} ${secret}` }));
-    expect((withheld.answer as Error).message).toBe(`${words} ***`);
-    expect(JSON.stringify(withheld.answer)).not.toContain(secret);
+    expect((withheld.answer as Error).message).toBe(PROVIDER_TEXT_WITHHELD);
     expect(granted.lines).toEqual(["A provider package's open failed"]);
     expect(isPackageFailure(thrown)).toBe(true);
   });
@@ -846,14 +827,13 @@ describe("packageStatementFailure", () => {
     expect(plain.answered).toBeInstanceOf(QueryError);
     expect((plain.answered as Error).message).toBe(sentence(marker));
 
-    // Scrubbed: the error's own words through core's scrub, masked where they hold a credential of the connection.
+    // Scrubbed: the error's own words through core's scrub, withheld where they hold a credential of the connection.
     const words = statementAnswer(GRANTED, new Error(marker));
     expect(words.answered).toBeInstanceOf(QueryError);
     expect((words.answered as Error).message).toBe(marker);
     expect(words.lines).toHaveLength(1);
     const withheld = statementAnswer(GRANTED, new Error(`${marker} ${secret}`));
-    expect((withheld.answered as Error).message).toBe(`${marker} ***`);
-    expect(JSON.stringify(withheld.answered)).not.toContain(secret);
+    expect((withheld.answered as Error).message).toBe(PROVIDER_TEXT_WITHHELD);
     // A value that is no error has no words: Studio's sentence naming its code.
     const value = statementAnswer(GRANTED, marker);
     expect(value.answered).toBeInstanceOf(QueryError);

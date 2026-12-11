@@ -50,7 +50,7 @@ import {
 } from "@/lib/db/factory";
 import { languageDataSha256 } from "@/lib/db/language-digest";
 import { LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
-import { engineAuthor } from "@/lib/db/operations/provider-text";
+import { engineAuthor, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { type EngineConnection, forgetServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { McpConnectionContext, type MCP_CONNECTIONS_UNREADABLE } from "@/lib/mcp/context";
@@ -512,12 +512,12 @@ const linesOf = (spy: { mock: { calls: unknown[][] } }, line: string) =>
 
 /**
  * The text `arm`'s tool answers `engine`'s refused open with: where the engine's row grants the package its own words,
- * the notice naming the package, then the tool's sentence around those words, the connection's secret masked as `***`
- * where they hold it (`refusedOpens` writes it last, after ` with `); where it does not, the tool's sentence around Studio's sentence naming the code, with no notice.
+ * the notice naming the package, then the tool's sentence around those words, withheld whole where they hold the
+ * connection's secret; where it does not, the tool's sentence around Studio's sentence naming the code, with no notice.
  */
 function refusedOpenText(engine: string, arm: McpStatementArm, code: string, words: string, secret: boolean): string[] {
   if (servedEngineRecord(engine).grants.ownWords === "scrubbed") {
-    const said = secret ? `${words.replace(/ with .*$/, " with ***")}.` : `${words}.`;
+    const said = secret ? `${PROVIDER_TEXT_WITHHELD}.` : `${words}.`;
     return [
       providerTextNotice(authorOf(engine)),
       `${arm.tool} cannot run on this connection: ${said} It runs on ${arm.engines}.`,
@@ -683,10 +683,10 @@ describe("a provider package's engine on its own language's MCP statement tool",
       return { result, structured: result.structuredContent as Record<string, unknown> };
     };
 
-    // Stated, under an own-words grant: the package's words, through core's scrub of the connection, which masks the
-    // credential in a warning holding it.
+    // Stated, under an own-words grant: the package's words, through core's scrub of the connection, which withholds a
+    // warning holding its credential whole.
     const words = await notesOf(WARN_WORDS);
-    expect(words.structured.notes).toEqual([`The window closed ${marker}.`, `Sent as *** ${marker}.`]);
+    expect(words.structured.notes).toEqual([`The window closed ${marker}.`, PROVIDER_TEXT_WITHHELD]);
     // Stated, under a code-only grant: Studio's sentence naming their count, and no word of the package's.
     const code = await notesOf(WARN_CODE);
     expect(code.structured.notes).toEqual([
@@ -850,7 +850,7 @@ describe("a provider package's engine on its own language's MCP statement tool",
         if (granted) {
           expect(opened.content.map(({ text }) => text)).toEqual([
             databaseContentNotice(authorOf(engine)),
-            `${MCP_ENGINE_ERROR_PREFIX}could not sign in ${marker} with ***`,
+            `${MCP_ENGINE_ERROR_PREFIX}${PROVIDER_TEXT_WITHHELD}`,
           ]);
         } else {
           expect(opened.content.map(({ text }) => text)).toEqual([
@@ -1149,7 +1149,7 @@ describe("a provider package's engine on its own language's MCP statement tool",
     const error = spyOn(logger, "error").mockImplementation(() => undefined);
     try {
       for (const engine of [CODE, WORDS]) {
-        // Studio's own refusal of the open, whose words carry the connection's password: masked, no notice.
+        // Studio's own refusal of the open, whose words carry the connection's password: withheld whole, no notice.
         const seen = hooksFor(engine);
         const listed = listedOf(engine);
         const refused = new ConnectionError(`Studio could not read the secret ${String(listed.password)}`);
@@ -1169,7 +1169,7 @@ describe("a provider package's engine on its own language's MCP statement tool",
         expect([engine, opened]).toEqual([
           engine,
           {
-            content: [{ type: "text", text: "Studio could not read the secret ***" }],
+            content: [{ type: "text", text: PROVIDER_TEXT_WITHHELD }],
             structuredContent: { error: expect.objectContaining({ kind: "connection", code: "CONNECTION_ERROR" }) },
             isError: true,
           },

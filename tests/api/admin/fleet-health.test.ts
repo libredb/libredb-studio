@@ -6,6 +6,7 @@ import { servingCommittedPackageOver, withCatalogInPlaceOf } from "../../helpers
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { ConnectionError } from "@/lib/db/errors";
+import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseOverview, DatabaseProvider, HealthInfo } from "@/lib/db/types";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { HealthRecord, PanelRecord } from "@/lib/provider-host/core/monitoring";
@@ -327,7 +328,7 @@ describe("POST /api/admin/fleet-health", () => {
     expect(errorItem!.error).toContain("Connection refused");
   });
 
-  test("an item whose check fails with an error holding its connection's credential answers its message with the credential masked, and the other items are unchanged", async () => {
+  test("an item whose check fails with an error holding its connection's credential answers the withheld sentence, and the other items are unchanged", async () => {
     const password = crypto.randomUUID();
     const failing = (error: Error) => {
       const provider = createMockProvider();
@@ -355,7 +356,7 @@ describe("POST /api/admin/fleet-health", () => {
 
     expect(res.status).toBe(200);
     expect(data.results.map(({ connectionId, status, error }) => ({ connectionId, status, error }))).toEqual([
-      { connectionId: "conn-1", status: "error", error: "could not connect as ***" },
+      { connectionId: "conn-1", status: "error", error: withheldErrorMessage("ConnectionError") },
       { connectionId: "conn-2", status: "healthy", error: undefined },
       { connectionId: "conn-3", status: "error", error: "could not connect" },
     ]);

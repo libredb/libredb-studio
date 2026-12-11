@@ -19,6 +19,7 @@ import {
   connectPhase,
 } from "@/lib/db/errors";
 import { mapDatabaseError } from "@/lib/db/map-database-error";
+import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseConnection } from "@/lib/types";
 import type { DatabaseProvider } from "@/lib/db/types";
 import type { CachedSession } from "@/lib/db/factory";
@@ -776,7 +777,7 @@ describe("POST /api/db/query", () => {
     });
   });
 
-  test("a provider error that holds the connection's credential is masked, keeping its status, code, kind and outcome", async () => {
+  test("a provider error that holds the connection's credential is withheld, keeping its status, code, kind and outcome", async () => {
     const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
     const connection = { ...validConnection, password };
     (mockProvider.query as ReturnType<typeof mock>).mockRejectedValueOnce(
@@ -787,7 +788,7 @@ describe("POST /api/db/query", () => {
     );
     expect(queryRes.status).toBe(400);
     expect(await parseResponseJSON(queryRes)).toEqual({
-      error: "syntax error near ***",
+      error: withheldErrorMessage("QueryError"),
       code: "QUERY_ERROR",
       statusCode: 400,
       kind: "query",
@@ -803,7 +804,7 @@ describe("POST /api/db/query", () => {
     expect(connectRes.status).toBe(503);
     const connectBody = await parseResponseJSON(connectRes);
     expect(connectBody).toEqual({
-      error: "could not connect to postgres://u:***@h/db",
+      error: withheldErrorMessage("ConnectionError"),
       code: "CONNECTION_ERROR",
       statusCode: 503,
       retryable: true,
@@ -825,7 +826,7 @@ describe("POST /api/db/query", () => {
     expect((await parseResponseJSON<{ error: string }>(res)).error).toBe('syntax error at or near "FORM"');
   });
 
-  test("a warning that holds the connection's credential is masked in the body", async () => {
+  test("a warning that holds the connection's credential is withheld in the body", async () => {
     const password = crypto.randomUUID();
     const clean = { message: "a notice of its own", code: "01000", severity: "WARNING" };
     (mockProvider.query as ReturnType<typeof mock>).mockResolvedValueOnce({
@@ -842,7 +843,7 @@ describe("POST /api/db/query", () => {
       }) as never,
     );
     const data = await parseResponseJSON<{ warnings?: unknown[] }>(res);
-    expect(data.warnings).toEqual([{ message: "a notice about ***", code: "01000", severity: "WARNING" }, clean]);
+    expect(data.warnings).toEqual([{ message: PROVIDER_TEXT_WITHHELD, code: "01000", severity: "WARNING" }, clean]);
   });
 
   // The probe adds one to the limit, so a limit that is not a number would be concatenated, not added.
@@ -2423,7 +2424,7 @@ describe("POST /api/db/query: query events under governance", () => {
     }
   });
 
-  test("governance: a failed unit's query event under full capture records the masked sentence", async () => {
+  test("governance: a failed unit's query event under full capture records the withheld sentence", async () => {
     settings({ key: "queryLog.statementCapture", value: "full" });
     const password = crypto.randomUUID();
     resolveConnectionOverride = async () => ({ ...governedConnection, password });
@@ -2439,7 +2440,7 @@ describe("POST /api/db/query: query events under governance", () => {
     expect(events[0]).toMatchObject({
       status: "error",
       error_code: "QUERY_ERROR",
-      error_message: "syntax error near ***",
+      error_message: withheldErrorMessage("QueryError"),
     });
     expect(JSON.stringify(events)).not.toContain(password);
   });

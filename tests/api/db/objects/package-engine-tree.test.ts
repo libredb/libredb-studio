@@ -30,7 +30,7 @@ import { objectTree } from "@/lib/api/object-tree";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { QUERY_TIMEOUT_REFUSAL } from "@/lib/db/statement-timeout";
-import { PACKAGE_SENTENCE_WITHHELD } from "@/lib/db/operations/provider-text";
+import { PACKAGE_SENTENCE_WITHHELD, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
@@ -293,7 +293,7 @@ describe("the object tree's routes on a provider package's engine", () => {
       try {
         const granted = engine === WORDS;
         const ownAnswer = granted ? own : PACKAGE_SENTENCE_WITHHELD;
-        const secretAnswer = granted ? "refused for ***" : PACKAGE_SENTENCE_WITHHELD;
+        const secretAnswer = granted ? PROVIDER_TEXT_WITHHELD : PACKAGE_SENTENCE_WITHHELD;
         expect(await post("objects/counts", { connection, container: ["s1"] })).toEqual({
           status: 200,
           body: { item: { unavailable: ownAnswer }, other: { count: 2, sampledFrom: secretAnswer } },
@@ -316,9 +316,9 @@ describe("the object tree's routes on a provider package's engine", () => {
             ? []
             : [
                 { route: "api/db/objects/counts", reason: own },
-                { route: "api/db/objects/counts", reason: "refused for ***" },
+                { route: "api/db/objects/counts", reason: PROVIDER_TEXT_WITHHELD },
                 { route: "api/db/objects/describe", reason: own },
-                { route: "api/db/objects/inventory", reason: "refused for ***" },
+                { route: "api/db/objects/inventory", reason: PROVIDER_TEXT_WITHHELD },
                 { route: "api/db/objects/inventory", reason: own },
               ],
         );

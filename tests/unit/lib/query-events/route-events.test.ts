@@ -117,7 +117,7 @@ describe("recordExecutedUnit with a failure that holds the connection's credenti
   const password = crypto.randomUUID();
   const held = { ...connection, password };
 
-  test("a failure whose text holds the connection's credential records its message with the credential masked and its API code, never its SQLSTATE; a thrown string is withheld whole", () => {
+  test("a failure whose text holds the connection's credential records the withheld sentence and its API code, never its SQLSTATE", () => {
     const started = queryEventStart();
     const inMessage = new QueryError(`syntax error near ${password}`, "postgres");
     inMessage.sqlstate = "42601";
@@ -125,7 +125,7 @@ describe("recordExecutedUnit with a failure that holds the connection's credenti
     expect(recorded[0]).toMatchObject({
       status: "error",
       errorCode: "QUERY_ERROR",
-      errorMessage: "syntax error near ***",
+      errorMessage: withheldErrorMessage("QueryError"),
     });
     recordExecutedUnit(request, {
       connection: held,
@@ -147,14 +147,14 @@ describe("recordExecutedUnit with a failure that holds the connection's credenti
     expect(recorded[0]).toMatchObject({
       status: "cancelled",
       errorCode: "QUERY_CANCELLED",
-      errorMessage: "cancelled ***",
+      errorMessage: withheldErrorMessage("QueryCancelledError"),
     });
     expect(JSON.stringify(recorded)).not.toContain(password);
   });
 });
 
 describe("recordExecutedUnit on a connection of any engine the server serves", () => {
-  test("an executed unit on a package engine's connection names its engine by its id, and a failure whose text holds that connection's credential records its message with the credential masked", () => {
+  test("an executed unit on a package engine's connection names its engine by its id, and a failure whose text holds that connection's credential records the withheld sentence", () => {
     const password = crypto.randomUUID();
     const keys: EngineConnection = {
       id: "seed:keys",
@@ -180,7 +180,7 @@ describe("recordExecutedUnit on a connection of any engine the server serves", (
     expect(recorded[1]).toMatchObject({
       status: "error",
       errorCode: "INTERNAL_ERROR",
-      errorMessage: "the package failed for ***",
+      errorMessage: withheldErrorMessage("Error"),
       connection: { engine: "acmeevents" },
     });
     expect(JSON.stringify(recorded)).not.toContain(password);

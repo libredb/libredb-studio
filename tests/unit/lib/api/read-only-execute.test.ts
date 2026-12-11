@@ -26,7 +26,7 @@ import { type ReadOnlyExecuteCall, runReadOnlyExecute, runReadOnlyPage } from "@
 import { entryReadOnlyTarget } from "@/lib/api/session-target";
 import { errorCode, errorKind, errorOutcome } from "@/lib/db/error-record";
 import { type CachedSession, clearProviderCache, getOrCreateReadOnlyStatementSession } from "@/lib/db/factory";
-import { connectionTextScrub } from "@/lib/db/operations/provider-text";
+import { connectionTextScrub, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { PAGE_MAX_BYTES, sparseRowsSource } from "@libredb/provider-sdk/calls";
@@ -765,7 +765,7 @@ describe("a provider package's read-only statement session", () => {
     expect((plain.failed as Error).message).toBe(sentence(marker));
     expect(plain.logged).toHaveLength(1);
 
-    // Scrubbed: the error's own words through core's scrub, the connection's password masked, logged once.
+    // Scrubbed: the error's own words through core's scrub, the connection's password withheld, logged once.
     const words = await run(WORDS, () => new Error(marker));
     expect(words.failed).toBeInstanceOf(QueryError);
     expect((words.failed as Error).message).toBe(marker);
@@ -774,7 +774,7 @@ describe("a provider package's read-only statement session", () => {
     expect(words.handed[0]).toBe(words.failed);
     const withheld = await run(WORDS, (password) => new Error(`${marker} denied for ${password}`));
     expect(withheld.failed).toBeInstanceOf(QueryError);
-    expect((withheld.failed as Error).message).toBe(`${marker} denied for ***`);
+    expect((withheld.failed as Error).message).toBe(PROVIDER_TEXT_WITHHELD);
     expect(JSON.stringify(withheld.logged)).not.toContain(withheld.password);
 
     // A malformed answer is the package's defect, a statement failure in the package-defect words.

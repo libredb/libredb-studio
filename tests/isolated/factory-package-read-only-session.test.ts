@@ -53,7 +53,7 @@ import { DEFAULT_QUERY_TIMEOUT } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { readOnlyStatementSession } from "@/lib/api/editor-provider";
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
-import { scrubProviderText } from "@/lib/db/operations/provider-text";
+import { PROVIDER_TEXT_WITHHELD, scrubProviderText } from "@/lib/db/operations/provider-text";
 import { type EditableEngine, opensLocalFile, plantedAgentCredential } from "../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
@@ -445,7 +445,7 @@ describe("a provider package's read-only statement session", () => {
     expect(tree.wholeServer()).toBeNull();
     expect(statements.session.readOnlyStatements).toBe(true);
     // The scrub reads every field the package receives, the connection's own password among them.
-    expect(scrubProviderText(statements.scrub, `denied ${connection.password}`)).toBe("denied ***");
+    expect(scrubProviderText(statements.scrub, `denied ${connection.password}`)).toBe(PROVIDER_TEXT_WITHHELD);
     const result = await runReadOnlyExecute(statements, {
       type: MAIN,
       statement: "list",

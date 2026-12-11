@@ -40,8 +40,8 @@ function utf8Bytes(text: string, max: number): number {
 }
 
 /**
- * `reading` with every notice and caution that holds a form of a secret-class value its own fields fill passed through
- * core's scrub (`scrubProviderText`), the value masked or the sentence withheld: a sentence the package wrote never carries the password it read back
+ * `reading` with every notice and caution that holds a form of a secret-class value its own fields fill replaced by
+ * core's withheld sentence (`scrubProviderText`): a sentence the package wrote never carries the password it read back
  * to a screen, while the field itself is answered, since the person pasted it to fill the form. The secret-class values
  * are read by the central walk over the fields as a connection of the engine holds them (`connectionTextScrub`), a
  * field the engine declares for itself at the class Studio grants it.
