@@ -71,7 +71,7 @@
             "formats": [
               "jdbc:snowflake://",
               "snowflake://",
-              "a Snowflake account URL"
+              "a Snowflake account URL or host"
             ],
             "claims": [
               "jdbc:snowflake://",

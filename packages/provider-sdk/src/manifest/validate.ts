@@ -317,6 +317,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "completion-without-tokenizer",
   "completion-kind-undeclared",
   "completion-reader-count",
+  "completion-arguments-reader",
   "completion-list-duplicate",
   "completion-list-undeclared",
   "completion-state-undeclared",
@@ -4636,6 +4637,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The completion name list object kind at ${at} names no object kind the engine's object model declares.`;
     case "completion-reader-count":
       return `The completion data at ${at} states both or neither of positions and commandLine, and a completion reads where the cursor stands in exactly one of the two ways.`;
+    case "completion-arguments-reader":
+      return `The string arguments at ${at} are stated beside no positions, and a command line's completion reads none.`;
     case "completion-list-duplicate":
       return `The completion list name at ${at} repeats the name of an earlier word list or name list.`;
     case "completion-list-undeclared":
