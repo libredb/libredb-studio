@@ -449,6 +449,7 @@ The read-only check snapshots the broker with its own tools before and after the
 The fixtures are the compose services `kafka` (port 9092), `kafka-cluster` (ports 9192 to 9194) and `kafka-auth` (port 19094).
 
 Measured with the legacy in-process check on 2026-10-26 with `@platformatic/kafka` 2.14.0: every check passed on `kafka`, `kafka-cluster` and `kafka-auth`, eight of eight with the failover, and every snapshot after a run equalled the one before it.
+Measured again on 2026-12-11 with `@platformatic/kafka` 2.21.0 against a built Studio: 43 of 43 checks passed on `kafka`, and 59 of 59 with `--tripwire`; the cluster, failover, auth and failed log directory runs were not repeated for this bump.
 On 2026-09-25 in a browser, `{"topic":"big","from":"earliest","limit":1}` answered one row whose value was cut at the cell limit, and a read of 500 rows of about 2 KB each answered in 966,938 bytes and rendered in 67 ms, so the result budget and the cell limit keep their values.
 On the three-node cluster each partition of `orders` is read from its own leader; with node 3 stopped, `orders` reads as `under-replicated`, every partition still reads, and after the restart the broker's state equalled its state before the stop.
 `offline` was reached on a single node with two log directories whose second was made unreadable: the topic lists as `offline`, its source shows its partitions with no offsets, a read of it is refused naming the leaderless partitions, and a read of a healthy topic still answers.
