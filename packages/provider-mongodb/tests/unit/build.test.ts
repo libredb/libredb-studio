@@ -1,6 +1,6 @@
 /**
  * The package's build, `node build.mjs`: an entry that holds the record, the manifest and the function table and loads
- * no driver, and one chunk the session's open imports that holds mongodb 7.9.0 exactly and the packages it brings, the
+ * no driver, and one chunk the session's open imports that holds mongodb 7.10.0 exactly and the packages it brings, the
  * wire and the session, with the driver's seven optional peer loads rewritten, and the notices of every bundled
  * package.
  *
@@ -142,13 +142,13 @@ describe("the build's checks", () => {
     expect(() => refuseEntryClosure(shared, ENTRY)).toThrow(`${packageInput("bson")} (in ${SHARED})`);
   });
 
-  test("a driver chunk without mongodb 7.9.0 exactly, or without the wire and the session, fails the build", () => {
+  test("a driver chunk without mongodb 7.10.0 exactly, or without the wire and the session, fails the build", () => {
     // The real package.json of mongodb, read from the repository's node_modules beside the package.
-    expect(MONGODB_VERSION).toBe("7.9.0");
+    expect(MONGODB_VERSION).toBe("7.10.0");
     expect(requireDriverChunk(planted(), ENTRY)).toBe(WIRE);
     expect(requireDriverChunk(relocated(), ENTRY, installWith(MONGODB_VERSION))).toBe(WIRE);
     expect(() => requireDriverChunk(relocated(), ENTRY, installWith("7.8.0"))).toThrow(
-      `The driver chunk ${WIRE} holds mongodb 7.8.0, where the package is measured against 7.9.0 exactly.`,
+      `The driver chunk ${WIRE} holds mongodb 7.8.0, where the package is measured against 7.10.0 exactly.`,
     );
     // Two copies of mongodb is no version at all.
     const twice = planted();
@@ -234,7 +234,7 @@ describe("the build's checks", () => {
   });
 
   test("each optional peer load is rewritten exactly once, or the build fails naming the file", () => {
-    // The seven optional peers of mongodb 7.9.0, each loaded once by deps.js, each load replaced by an expression that
+    // The seven optional peers of mongodb 7.10.0, each loaded once by deps.js, each load replaced by an expression that
     // throws.
     expect(OPTIONAL_PEERS).toEqual([
       "kerberos",
@@ -399,9 +399,9 @@ describe("the notices", () => {
       .map((entry) => entry.split("\n")[0]);
     expect(titles).toEqual([
       "@mongodb-js/saslprep@1.5.0 (MIT)",
-      "bson@7.3.2 (Apache-2.0)",
+      "bson@7.3.4 (Apache-2.0)",
       "memory-pager@1.5.0 (MIT)",
-      "mongodb@7.9.0 (Apache-2.0)",
+      "mongodb@7.10.0 (Apache-2.0)",
       "mongodb-connection-string-url@7.0.2 (Apache-2.0)",
       "punycode@2.3.1 (MIT)",
       "sparse-bitfield@3.0.3 (MIT)",
@@ -492,7 +492,7 @@ describe("the real build", () => {
   }
 
   test(
-    "the entry's static closure holds the record and no driver, and the one lazy chunk holds mongodb 7.9.0 with the wire and the session",
+    "the entry's static closure holds the record and no driver, and the one lazy chunk holds mongodb 7.10.0 with the wire and the session",
     () => {
       const { statics, lazy } = closures();
       const entryInputs = [...statics].flatMap((output) => Object.keys(built.outputs[output]?.inputs ?? {}));
