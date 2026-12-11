@@ -3454,6 +3454,57 @@ describe("Studio", () => {
     expect(capturedDataImportProps.databaseType).toBe("libredb");
   });
 
+  test("the Test Data dialog is handed a writer that asks this application's route for the whole insert request of the active connection", async () => {
+    const text = `insert ${crypto.randomUUID()}`;
+    const posted: Array<{ url: string; body: Record<string, unknown> }> = [];
+    globalThis.fetch = mock(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/db/objects/request")) {
+        posted.push({ url, body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown> });
+        return Response.json({ text });
+      }
+      return Response.json({});
+    }) as unknown as typeof fetch;
+    connMgrOverride = { activeConnection: pgConn };
+    render(<Studio />);
+
+    const write = capturedTestDataProps.writeTestDataRequest as
+      | ((
+          path: readonly string[],
+          columns: ReadonlyArray<{ name: string; type: string }>,
+          options: { rows: number; unique: readonly string[] },
+        ) => Promise<string>)
+      | undefined;
+    expect(typeof write).toBe("function");
+    const answered = await write?.(["app", "orders"], [{ name: "ref", type: "string" }], { rows: 10, unique: ["ref"] });
+
+    expect(answered).toBe(text);
+    expect(posted).toHaveLength(1);
+    const body = posted[0]?.body;
+    expect({
+      connection: body?.connection,
+      form: body?.form,
+      path: body?.path,
+      columns: body?.columns,
+      rows: body?.rows,
+      unique: body?.unique,
+    }).toEqual({
+      connection: pgConn,
+      form: "insert",
+      path: ["app", "orders"],
+      columns: [{ name: "ref", type: "string" }],
+      rows: 10,
+      unique: ["ref"],
+    });
+  });
+
+  test("with no active connection the Test Data dialog is handed no writer", () => {
+    connMgrOverride = { activeConnection: null };
+    render(<Studio />);
+    expect(Object.hasOwn(capturedTestDataProps, "writeTestDataRequest")).toBe(true);
+    expect(capturedTestDataProps.writeTestDataRequest).toBeUndefined();
+  });
+
   test("QueryEditor onExplain executes explain query", () => {
     render(<Studio />);
     const fn = capturedQueryEditorProps.onExplain as () => void;
