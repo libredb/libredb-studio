@@ -430,7 +430,9 @@ describe("POST /api/db/profile on an engine a provider package serves", () => {
       expect(scrubbed.status).toBe(200);
       expect(JSON.stringify(scrubbed.body)).not.toContain(secret);
       expect(warningsOf(scrubbed.body)).toEqual([
-        ["Distinct count: (Studio withheld this text because it contained a credential of this connection)"],
+        [
+          "Distinct count: (Studio withheld this text because it contained a credential of this connection. A password that is also a word of the text, such as the user name, causes this too: choose one used nowhere else)",
+        ],
       ]);
 
       // A timeout on the count ends the profile with its own status, logged once as the package's: the route writes no

@@ -69,9 +69,21 @@ import type {
 } from "@/lib/db/types";
 import type { QueryResult, QueryWarning } from "@/lib/types";
 
-/** Replaces a provider's text whole when it holds a credential of the calling connection; it echoes none of it. */
-export const PROVIDER_TEXT_WITHHELD =
-  "(Studio withheld this text because it contained a credential of this connection)";
+/**
+ * The fixed hint each withheld sentence ends with. A credential that is also a word the text holds anyway, as a
+ * password equal to the user name, withholds the whole text like any other, never masked in place: masking a copy
+ * keeps the rest of the text, which shows the secret where it is a word the server writes anyway, and keeps beside
+ * the mark any copy no list finds. So the sentence tells the person what to change instead. It is kept short enough
+ * that `PROVIDER_TEXT_WITHHELD` fits the 200 code points an agent's reason is cut at, so the hint is never cut.
+ */
+const WITHHELD_HINT =
+  "A password that is also a word of the text, such as the user name, causes this too: choose one used nowhere else";
+
+/**
+ * Replaces a provider's text whole when it holds a credential of the calling connection; it echoes none of it and
+ * ends with `WITHHELD_HINT`.
+ */
+export const PROVIDER_TEXT_WITHHELD = `(Studio withheld this text because it contained a credential of this connection. ${WITHHELD_HINT})`;
 
 /**
  * The forms of one connection's secret-class values, computed once per call site, and the type the withheld error
@@ -500,9 +512,12 @@ function renderedTexts(error: unknown): string[] {
   return texts;
 }
 
-/** The message of the error `withholdProviderError` answers in place of one of class `replaced`. */
+/**
+ * The message of the error `withholdProviderError` answers in place of one of class `replaced`, ending with
+ * `WITHHELD_HINT`.
+ */
 export function withheldErrorMessage(replaced: string): string {
-  return `(Studio withheld the text of this ${replaced} because it contained a credential of this connection)`;
+  return `(Studio withheld the text of this ${replaced} because it contained a credential of this connection. ${WITHHELD_HINT})`;
 }
 
 /**
