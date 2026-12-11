@@ -11,10 +11,9 @@
  *   a two-table read there and an ordinary comment on the other server, and that server's dump tool emits the form
  *   itself, so a pasted dump carries it as a matter of course. Lowercase `/*m!` is a plain comment on both.
  * - `/*T! … *\/` and `/*T![feature_id] … *\/` on one more server the same connection type declares. Its own comment
- *   syntax page (https://docs.pingcap.com/tidb/stable/comment-syntax, "TiDB specific comment syntax") says the first
- *   "can only be parsed and executed by TiDB, and be ignored in other databases", and the second is parsed where the
- *   server implements the named feature. Its lexer matches the uppercase `T` only, so lowercase `/*t!` is a plain
- *   comment there.
+ *   syntax documentation says the first is parsed and executed by that server only and ignored by other databases,
+ *   and the second is parsed where the server implements the named feature. Its lexer matches the uppercase `T` only,
+ *   so lowercase `/*t!` is a plain comment there.
  *
  * Read for every dialect rather than only the two: a `/*!` written for another engine is a comment that happens to
  * start with an exclamation mark, and reading it as code costs a refusal or a confirmation, where reading code as a
