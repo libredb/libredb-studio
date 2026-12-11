@@ -48,7 +48,7 @@ import type { UserPayload } from "@/lib/auth";
 import { clientAddress } from "@/lib/api/client-address";
 import type { GovernedConnection } from "@/lib/governance/visible";
 import { admitQueryExecution } from "@/lib/query-events/admission";
-import { gateRun } from "@/lib/api/run-confirmation";
+import { gateHttpRun } from "@/lib/api/run-confirmation";
 import { runConfirmationIssuerForSession } from "@/lib/api/run-confirmation-token";
 import { queryEventStart } from "@/lib/query-events/build";
 import {
@@ -478,7 +478,7 @@ export async function POST(req: NextRequest) {
       | { readonly sql: string; readonly params: unknown[] | undefined; readonly unconfirmed: boolean }
       | undefined;
     if (checked !== undefined) {
-      const gate = await gateRun({
+      const gate = await gateHttpRun({
         route: "transaction",
         issuer: runConfirmationIssuerForSession(guard.session),
         connection,

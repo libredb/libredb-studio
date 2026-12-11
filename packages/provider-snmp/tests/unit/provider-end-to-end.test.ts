@@ -3,6 +3,7 @@ import { createSocket, type Socket } from "node:dgram";
 
 import { readChildren, readField, writeInteger, writeOctetString, writeOid, writeSequence } from "../../src/ber";
 import { SNMP_NO_COUNT } from "../../src/labels";
+import { allNotices } from "../../src/mib";
 import { MIB_TABLES } from "../../src/mib-objects";
 import { MAX_VARBINDS_PER_REQUEST } from "../../src/statement";
 import { startFakeAgent, text } from "../helpers/fake-agent";
@@ -350,7 +351,12 @@ describe("a statement reaches a real agent and its answer reaches the caller", (
     expect(overview.uptime).toBe(SNMP_NO_COUNT);
   }, 15_000);
 
-  test("the first result carries the notices and the second does not", async () => {
+  /**
+   * Studio's host keeps one session open across console runs, so a notice shown on the first result alone would reach
+   * only the first request after an open and vanish from every later one. 1.3 answered every console result with the
+   * connection's cautions and the MIB notices, and so does the session: each result carries them, in the same order.
+   */
+  test("every console result carries the connection's cautions and the MIB notices", async () => {
     const port = await listeningAgent(
       [],
       new Map([[SYS_DESCR.join("."), { tag: 0x04, bytes: new TextEncoder().encode("x") }]]),
@@ -358,9 +364,12 @@ describe("a statement reaches a real agent and its answer reaches the caller", (
     opened = await snmpSession({ port, community: "public" });
     const first = await opened.query(`get ${SYS_DESCR.join(".")}`);
     const second = await opened.query(`get ${SYS_DESCR.join(".")}`);
-    expect(first.warnings.length).toBeGreaterThan(0);
-    // The answer carries its warnings as a list, empty where there is none.
-    expect(second.warnings).toEqual([]);
+    const expected = [expect.stringMatching(/^SNMPv2c has no authentication/), ...allNotices()].map((message) => ({
+      message,
+      severity: "NOTICE",
+    }));
+    expect(first.warnings).toEqual(expected);
+    expect(second.warnings).toEqual(expected);
   });
 
   /**
@@ -521,19 +530,30 @@ async function rawAgent(answer: () => Uint8Array): Promise<number> {
   return (agent.address() as { port: number }).port;
 }
 
-/** The members of the shared health shape an SNMP health answer holds, sorted: every one but `activeConnections`. */
-const HEALTH_MEMBERS = ["activeSessions", "cacheHitRatio", "databaseSize", "slowQueries"];
+/**
+ * The members an SNMP health answer holds, sorted: the shared shape's, every one but `activeConnections`, and the three
+ * an agent does report about itself.
+ */
+const HEALTH_MEMBERS = [
+  "activeSessions",
+  "cacheHitRatio",
+  "databaseSize",
+  "description",
+  "roundTripMs",
+  "slowQueries",
+  "uptime",
+];
 
 /**
  * Health is a real read of the agent: one Get of the two objects every agent answers about itself.
  *
- * It answers the shared health shape and nothing beside it. Every figure of the shared shape an agent
- * has no notion of says so in a sentence, and the count of connections is left out rather than sent as
- * a zero, which the shared shape's own docblock asks of a provider that cannot measure it. What the
- * agent says about itself, its description and its uptime, is the overview's.
+ * It answers the shared health shape plus what the agent reports about itself: `uptime` (`sysUpTime.0` as rendered),
+ * `description` (`sysDescr.0`) and `roundTripMs`, the health read's own round trip. An object the agent answers with
+ * an exception, or leaves out, is named in place of its value, never rendered as one. Every figure of the shared shape
+ * an agent has no notion of says so in a sentence, and the count of connections is left out rather than sent as a zero.
  */
 describe("health is read from the agent, and claims nothing the agent did not say", () => {
-  test("one Get of the description and the uptime, answered in the shared health shape only, the two read from the overview", async () => {
+  test("one Get of the description and the uptime, answered beside the shared health shape and read from the overview too", async () => {
     const seen: Seen[] = [];
     const port = await listeningAgent(
       seen,
@@ -549,8 +569,11 @@ describe("health is read from the agent, and claims nothing the agent did not sa
       [SYS_UPTIME.join(".")],
       [SYS_DESCR.join("."), SYS_UPTIME.join(".")],
     ]);
-    // The shared shape's own members and no other: activeConnections is left out, never a zero.
+    // activeConnections is left out, never a zero; the agent's own figures ride beside the shared shape.
     expect(Object.keys(health).sort()).toEqual(HEALTH_MEMBERS);
+    expect(health.description).toBe("Linux agent 6.1");
+    expect(health.uptime).toBe("10000000");
+    expect(health.roundTripMs).toBeGreaterThanOrEqual(0);
     expect(health.databaseSize).toMatch(/An SNMP agent reports no database size/);
     expect(health.cacheHitRatio).toMatch(/An SNMP agent reports no cache/);
     expect(health.slowQueries).toEqual([]);
@@ -561,18 +584,23 @@ describe("health is read from the agent, and claims nothing the agent did not sa
     expect(overview.uptime).toBe("10000000");
   });
 
-  test("an object the agent does not serve still answers the health read, in the shared shape", async () => {
+  test("an object the agent does not serve still answers the health read, its exception named in place of a value", async () => {
     const port = await listeningAgent([], new Map([[SYS_UPTIME.join("."), { tag: 0x43, bytes: Uint8Array.of(1) }]]));
     opened = await snmpSession({ port, community: "public" });
-    expect(Object.keys(await opened.health()).sort()).toEqual(HEALTH_MEMBERS);
+    const health = await opened.health();
+    expect(Object.keys(health).sort()).toEqual(HEALTH_MEMBERS);
+    expect(health.uptime).toBe("1");
+    expect(health.description).toMatch(/^unavailable: the agent answered \S+ for sysDescr\.0$/);
   });
 
-  test("an answer that leaves an object out still answers the health read, in the shared shape", async () => {
+  test("an answer that leaves an object out still answers the health read, naming what it left out", async () => {
     const port = await listeningAgent([], new Map([[SYS_UPTIME.join("."), { tag: 0x43, bytes: Uint8Array.of(1) }]]), {
       omit: new Set([SYS_DESCR.join(".")]),
     });
     opened = await snmpSession({ port, community: "public" });
-    expect(Object.keys(await opened.health()).sort()).toEqual(HEALTH_MEMBERS);
+    const health = await opened.health();
+    expect(Object.keys(health).sort()).toEqual(HEALTH_MEMBERS);
+    expect(health.description).toBe("unavailable: the agent answered nothing for sysDescr.0");
   });
 
   /**

@@ -2679,6 +2679,51 @@ describe("POST /api/db/query: the server's confirmation of a run", () => {
     });
   });
 
+  describe("server confirmation, ask-as-result", () => {
+    test.each(["advisory", "required"])(
+      "a write that asks as a result is answered 200 with the offer in %s mode, and nothing is built or run",
+      async (mode) => {
+        process.env.LIBREDB_RUN_CONFIRMATION = mode;
+        const res = await run({ connection: validConnection, sql: "DELETE FROM t", confirmation: "ask-as-result" });
+        expect(res.status).toBe(200);
+        expect(await parseResponseJSON<Record<string, unknown>>(res)).toEqual({
+          outcome: "confirmation-required",
+          message: CONFIRMATION_REQUIRED_MESSAGE,
+          confirmation: {
+            token: expect.any(String),
+            expiresAt: expect.any(String),
+            unreadable: false,
+            typedConfirmation: null,
+            classificationFailed: false,
+          },
+        });
+        nothingRan();
+      },
+    );
+
+    test("the result's token runs the request once, and a reused or a wrong token is refused", async () => {
+      const asked = await run({ connection: validConnection, sql: "DELETE FROM t", confirmation: "ask-as-result" });
+      const { token } = (await parseResponseJSON<{ confirmation: { token: string } }>(asked)).confirmation;
+      const confirmed = { connection: validConnection, sql: "DELETE FROM t", confirmation: { token } };
+      expect((await run(confirmed)).status).toBe(200);
+      expect(mockProvider.query).toHaveBeenCalledTimes(1);
+      const reused = await run(confirmed);
+      expect(reused.status).toBe(400);
+      expect(await parseResponseJSON(reused)).toMatchObject({ code: "CONFIRMATION_INVALID" });
+      const wrong = await run({ ...confirmed, confirmation: { token: `${token}x` } });
+      expect(wrong.status).toBe(400);
+      expect(await parseResponseJSON(wrong)).toMatchObject({ code: "CONFIRMATION_INVALID" });
+      expect(mockProvider.query).toHaveBeenCalledTimes(1);
+    });
+
+    test("a read that asks as a result runs", async () => {
+      const res = await run({ connection: validConnection, sql: "SELECT 1", confirmation: "ask-as-result" });
+      expect(res.status).toBe(200);
+      expect(await parseResponseJSON<Record<string, unknown>>(res)).not.toHaveProperty("outcome");
+      expect(mockProvider.query).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("server confirmation, required", () => {
     beforeEach(() => {
       process.env.LIBREDB_RUN_CONFIRMATION = "required";

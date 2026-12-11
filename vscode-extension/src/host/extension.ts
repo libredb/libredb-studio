@@ -7,6 +7,7 @@ import { newLocalId } from "@/lib/ids";
 import { BackendCatalog } from "./backend-catalog";
 import { BackendClient } from "./backend-client";
 import { BackendSupervisor } from "./backend-supervisor";
+import { prepareDataDirectory } from "./data-directory";
 import { type AddConnectionDeps, addConnection } from "./connections/add-connection-ui";
 import { ProfileConnectionSource } from "./connections/connection-source";
 import { ConnectionStore, connectionsSetting } from "./connections/connection-store";
@@ -55,6 +56,16 @@ export function activate(context: vscode.ExtensionContext): void {
   supervisor = new BackendSupervisor({
     fork,
     extensionPath: context.extensionPath,
+    dataDirectory: () =>
+      prepareDataDirectory(
+        {
+          extensionPath: context.extensionPath,
+          extensionId: context.extension.id,
+          version: context.extension.packageJSON.version,
+          globalStoragePath: context.globalStorageUri.fsPath,
+        },
+        log,
+      ),
     log,
     window: vscode.window,
     showLog,

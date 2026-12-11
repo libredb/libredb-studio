@@ -3722,6 +3722,27 @@ describe("POST /api/db/transaction: the server's confirmation of a run", () => {
       },
     );
 
+    test.each(["advisory", "required"])(
+      "a write that asks as a result is answered 200 with the offer in %s mode, before any provider, and its token runs it once",
+      async (mode) => {
+        process.env.LIBREDB_RUN_CONFIRMATION = mode;
+        const sent = { connection: validConnection, action: "query", sql: "DELETE FROM t" };
+        const res = await run({ ...sent, confirmation: "ask-as-result" });
+        expect(res.status).toBe(200);
+        const body = await parseResponseJSON<{ outcome: string; confirmation: { token: unknown } }>(res);
+        const { token } = body.confirmation;
+        expect(typeof token).toBe("string");
+        expect(body.outcome).toBe("confirmation-required");
+        nothingRan();
+        const confirmed = { ...sent, confirmation: { token } };
+        expect((await run(confirmed)).status).toBe(200);
+        expect(mockTxProvider.queryInTransaction).toHaveBeenCalledTimes(1);
+        const again = await run(confirmed);
+        expect(again.status).toBe(400);
+        expect(await parseResponseJSON(again)).toMatchObject({ code: "CONFIRMATION_INVALID" });
+      },
+    );
+
     test("a malformed field is refused before any provider", async () => {
       const res = await run({ connection: validConnection, action: "query", sql: "SELECT 1", confirmation: 0 });
       expect(res.status).toBe(400);

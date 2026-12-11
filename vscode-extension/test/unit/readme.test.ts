@@ -34,6 +34,14 @@ describe("the Marketplace README", () => {
     assert.equal(/pre-release/i.test(readme), preRelease);
   });
 
+  it("has one What is new section, and its heading names the manifest's major and minor", () => {
+    // The Marketplace shows no changelog (check-vsix.mjs refuses a packed CHANGELOG.md), so this section is the
+    // listing's account of the release, and a later version step cannot leave it naming an older one.
+    const [major, minor] = manifest.version.split(".");
+    const headings = readme.split("\n").filter((line) => /^#+ What is new\b/.test(line));
+    assert.deepEqual(headings, [`## What is new in ${major}.${minor}`]);
+  });
+
   it("names the floor VS Code version the manifest asks for", () => {
     assert.ok(readme.includes(`VS Code ${manifest.engines.vscode.replace(/^\^/, "").replace(/\.0$/, "")}`));
   });

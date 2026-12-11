@@ -7,6 +7,7 @@ import {
   escapeSQL,
   generateImportSQL,
   IMPORT_NO_TARGET,
+  importNameRefusal,
   importRefusal,
   offersNewTableImport,
   type ImportTarget,
@@ -26,7 +27,9 @@ import { plantedSqlEngine, withBacktickSqlWriting } from "../helpers/planted-sql
 const PLANTED_BACKTICK = plantedSqlEngine({ edit: withBacktickSqlWriting });
 const BACKTICK = PLANTED_BACKTICK.engine;
 const BACKTICK_QUOTING = PLANTED_BACKTICK.capabilities.identifierQuoting;
-import { publishedClientCatalog } from "../helpers/planted-client-catalog";
+import { publishedClientCatalog, publishedEngine, publishedServerCatalog } from "../helpers/planted-client-catalog";
+import { splitStatements } from "@/lib/sql/statement-splitter";
+import { nameReadsBack, quoteIdentifier, quoteMappedName } from "@/lib/query-generators";
 
 /** PostgreSQL's engine as the browser's catalog serves it from its provider package (#3177). */
 const POSTGRES = (() => {
@@ -481,9 +484,10 @@ describe("generateImportSQL", () => {
     });
   });
 
-  test("a new table is named exactly as it was typed", () => {
-    const sql = generateImportSQL(sampleData, { kind: "new", name: "my table" }, { name: "name" });
-    expect(sql).toContain("CREATE TABLE my table");
+  test("with no declaration yet a new table name that needs quoting writes no statement", () => {
+    expect(() => generateImportSQL(sampleData, { kind: "new", name: "my table" }, { name: "name" })).toThrow(
+      'Studio cannot write the new table name "my table"',
+    );
   });
 
   test("escapes an imported cell for the dialect it will run on", () => {
@@ -702,5 +706,230 @@ describe("generateImportSQL", () => {
   test("falls back to header name when mapping is empty", () => {
     const sql = generateImportSQL(sampleData, existing("users"), {});
     expect(sql).toContain("name, age, active");
+  });
+
+  /**
+   * A mapped name of an existing table comes from the file's header row or from what the user typed, and it is spelled
+   * as one identifier: bare where it has the portable bare shape, so the engine folds it as it did, and quoted always
+   * otherwise, so no mapping text can end the column list or start another statement.
+   */
+  describe("a mapped name of an existing table is spelled as one identifier", () => {
+    const STATEMENT_HEADER = "id) VALUES (4242); INSERT INTO other_table VALUES ('x'); INSERT INTO imp_target (id";
+    const postgres = publishedEngine("postgres").capabilities;
+    const target: ImportTarget = { kind: "existing", path: ["public", "imp_target"] };
+    const identity = (data: ParsedData) => Object.fromEntries(data.headers.map((header) => [header, header]));
+
+    test("a header holding statement text is one quoted column, and each batch is one statement", () => {
+      const rows = Array.from({ length: 150 }, (_, i) => [String(i)]);
+      const data = parseCSV(`"${STATEMENT_HEADER}"\n${rows.join("\n")}\n`);
+      expect(data.headers).toEqual([STATEMENT_HEADER]);
+      const sql = generateImportSQL(data, target, identity(data), POSTGRES, postgres);
+      const quoted = `"${STATEMENT_HEADER.replaceAll('"', '""')}"`;
+      expect(sql.match(/^INSERT INTO /gm)).toHaveLength(2);
+      expect(sql.startsWith(`INSERT INTO public.imp_target (${quoted})\nVALUES\n  (0),`)).toBe(true);
+      const statements = splitStatements(sql);
+      expect(statements).toHaveLength(2);
+      for (const statement of statements)
+        expect(statement.sql.startsWith(`INSERT INTO public.imp_target (${quoted})`)).toBe(true);
+    });
+
+    test("a JSON key holding statement text is one quoted column", () => {
+      const data = parseJSON(JSON.stringify([{ [STATEMENT_HEADER]: 1 }]));
+      const sql = generateImportSQL(data, target, identity(data), POSTGRES, postgres);
+      expect(splitStatements(sql)).toHaveLength(1);
+      expect(sql).toContain(`INSERT INTO public.imp_target ("${STATEMENT_HEADER}")`);
+    });
+
+    test("a typed mapping holding statement text is one quoted column", () => {
+      const data: ParsedData = { headers: ["id"], rows: [["1"]], totalRows: 1 };
+      const sql = generateImportSQL(data, target, { id: STATEMENT_HEADER }, POSTGRES, postgres);
+      expect(splitStatements(sql)).toHaveLength(1);
+      expect(sql).toContain(`("${STATEMENT_HEADER}")`);
+    });
+
+    test("a name with the portable bare shape stays bare, so it folds as it did, in lower and mixed case", () => {
+      const data: ParsedData = { headers: ["name", "Name", "order_id"], rows: [["a", "b", "1"]], totalRows: 1 };
+      const sql = generateImportSQL(data, target, identity(data), POSTGRES, postgres);
+      expect(sql).toContain("INSERT INTO public.imp_target (name, Name, order_id)");
+    });
+
+    test("a bare name stays bare on an upper-folding engine", () => {
+      const oracle = publishedEngine("oracle").capabilities;
+      const data: ParsedData = { headers: ["name", "Name", "NAME"], rows: [["a", "b", "c"]], totalRows: 1 };
+      const sql = generateImportSQL(
+        data,
+        { kind: "existing", path: ["APP", "IMP_TARGET"] },
+        identity(data),
+        generatorEngine("oracle"),
+        oracle,
+      );
+      expect(sql).toContain('INSERT INTO "APP"."IMP_TARGET" (name, Name, NAME)');
+    });
+
+    test("a name typed in the connection's own quoting keeps addressing that column", () => {
+      const data: ParsedData = { headers: ["a", "b"], rows: [["1", "2"]], totalRows: 1 };
+      expect(generateImportSQL(data, target, { a: '"Name"', b: '"Order ""x"" Date"' }, POSTGRES, postgres)).toContain(
+        'INSERT INTO public.imp_target ("Name", "Order ""x"" Date")',
+      );
+      const mysql = publishedEngine("mysql").capabilities;
+      expect(
+        generateImportSQL(
+          data,
+          existing("imp_target"),
+          { a: "`Order Date`", b: '"Name"' },
+          generatorEngine("mysql"),
+          mysql,
+        ),
+      ).toContain('INSERT INTO imp_target (`Order Date`, `"Name"`)');
+    });
+
+    test("a name with a character outside the bare shape is quoted, # and $ included", () => {
+      const data: ParsedData = { headers: ["a#b", "c$", "Order Date"], rows: [["1", "2", "3"]], totalRows: 1 };
+      const mysql = publishedEngine("mysql").capabilities;
+      expect(
+        generateImportSQL(data, existing("imp_target"), identity(data), generatorEngine("mysql"), mysql),
+      ).toContain("INSERT INTO imp_target (`a#b`, `c$`, `Order Date`)");
+      const oracle = publishedEngine("oracle").capabilities;
+      expect(
+        generateImportSQL(
+          data,
+          existing("IMP_TARGET"),
+          { "a#b": "A#B", c$: "C$", "Order Date": "x" },
+          generatorEngine("oracle"),
+          oracle,
+        ),
+      ).toContain('("A#B", "C$", x)');
+    });
+
+    test("with no declaration yet a name that needs quoting is refused, naming its source column", () => {
+      const data: ParsedData = { headers: ["id", "full name"], rows: [["1", "a"]], totalRows: 1 };
+      const refusal = importNameRefusal(data, target, identity(data), POSTGRES, undefined);
+      expect(refusal).toBe(
+        'Studio cannot write the column mapped from "full name": "full name" needs quoting, and Studio holds no grammar for this connection to quote it with.',
+      );
+      expect(() => generateImportSQL(data, target, identity(data), POSTGRES, undefined)).toThrow(refusal as string);
+      expect(importNameRefusal(data, { kind: "new", name: "imp_new" }, identity(data), POSTGRES, undefined)).toBe(
+        refusal,
+      );
+      expect(importNameRefusal(data, target, { "full name": "full_name" }, POSTGRES, undefined)).toBeNull();
+      expect(importNameRefusal(data, target, identity(data), POSTGRES, postgres)).toBeNull();
+      expect(importNameRefusal(null, target, identity(data), POSTGRES, undefined)).toBeNull();
+      expect(importNameRefusal(data, null, identity(data), POSTGRES, undefined)).toBeNull();
+    });
+
+    test("with no declaration yet a new table name that needs quoting is refused", () => {
+      const data: ParsedData = { headers: ["id"], rows: [["1"]], totalRows: 1 };
+      expect(importNameRefusal(data, { kind: "new", name: "my table" }, {}, POSTGRES, undefined)).toBe(
+        'Studio cannot write the new table name "my table": it needs quoting, and Studio holds no grammar for this connection to quote it with.',
+      );
+      expect(importNameRefusal(data, { kind: "new", name: "sales.imp" }, {}, POSTGRES, undefined)).toBeNull();
+      expect(importNameRefusal(data, { kind: "new", name: "" }, {}, POSTGRES, undefined)).toBeNull();
+    });
+  });
+
+  /**
+   * A quoted name is written as the exact inverse of how the engine's own grammar reads a quoted name back: where that
+   * grammar reads a backslash inside the quote as an escape, the backslash is written escaped too.
+   */
+  describe("a quoted name is spelled for the engine's own grammar", () => {
+    const couchbase = publishedEngine("couchbase").capabilities;
+    const NO_GRAMMAR = "needs quoting, and Studio holds no grammar for this connection to quote it with.";
+    const UNREAD = "has no spelling this connection's grammar reads back as one name.";
+    const target: ImportTarget = { kind: "existing", path: ["b", "s", "c"] };
+
+    test("a backslash is escaped where the grammar reads one inside the quote as an escape", () => {
+      const data: ParsedData = { headers: ["a", "b"], rows: [["1", "2"]], totalRows: 1 };
+      const mapping = { a: "\\", b: "x) VALUES (1); DELETE FROM b WHERE true; --" };
+      const sql = generateImportSQL(data, target, mapping, generatorEngine("couchbase"), couchbase);
+      expect(sql).toContain("(`\\\\`, `x) VALUES (1); DELETE FROM b WHERE true; --`)");
+      expect(quoteMappedName("x\\`); y", generatorEngine("couchbase"), couchbase)).toBe("`x\\\\``); y`");
+      expect(quoteMappedName("`a\\`b`", generatorEngine("couchbase"), couchbase)).toBe("`a``b`");
+    });
+
+    test("a backslash is written as it is where the grammar reads it as an ordinary character", () => {
+      const mysql = publishedEngine("mysql").capabilities;
+      expect(quoteMappedName("a\\", generatorEngine("mysql"), mysql)).toBe("`a\\`");
+      expect(nameReadsBack("`a\\`", generatorEngine("mysql"))).toBe(true);
+    });
+
+    test("where the browser holds no grammar for the engine, a name that needs quoting is refused", () => {
+      // The browser serves an engine's SQL text only where a register row reviewed its grammar, while the server still
+      // reads the statement with the engine's declared grammar, so no spelling is known to read back the same.
+      const engine = { ...generatorEngine("couchbase"), sqlText: null };
+      const caps = { ...couchbase, createTable: TEST_CREATE_TABLE_SPEC };
+      const data: ParsedData = { headers: ["a", "b"], rows: [["1", "2"]], totalRows: 1 };
+      const mapping = { a: "a\\", b: ", x) VALUES (1, 2); DELETE FROM t; --" };
+      const column = `Studio cannot write the column mapped from "a": "a\\" ${NO_GRAMMAR}`;
+      expect(importNameRefusal(data, target, mapping, engine, caps)).toBe(column);
+      expect(() => generateImportSQL(data, target, mapping, engine, caps)).toThrow(column);
+      expect(importNameRefusal(data, { kind: "new", name: "imp_new" }, mapping, engine, caps)).toBe(column);
+      expect(importNameRefusal(data, { kind: "new", name: "imp new" }, {}, engine, caps)).toBe(
+        `Studio cannot write the new table name "imp new": it ${NO_GRAMMAR}`,
+      );
+      expect(importNameRefusal(data, target, { a: "a_1", b: "b" }, engine, caps)).toBeNull();
+      expect(importNameRefusal(data, { kind: "new", name: "s.imp_new" }, {}, engine, caps)).toBeNull();
+      expect(nameReadsBack("`a`", engine)).toBe(false);
+      expect(nameReadsBack("a_1", engine)).toBe(true);
+    });
+
+    test("a name holding the quote character is refused where the grammar escapes with a backslash inside it", () => {
+      // There a doubled quote and a backslash-escaped quote are both spellings, and the servers that share such a
+      // grammar do not agree on which one escapes the quote itself.
+      const data: ParsedData = { headers: ["a"], rows: [["1"]], totalRows: 1 };
+      const caps = { ...couchbase, createTable: TEST_CREATE_TABLE_SPEC };
+      const refusal = importNameRefusal(data, target, { a: "a`b" }, generatorEngine("couchbase"), caps);
+      expect(refusal).toBe(`Studio cannot write the column mapped from "a": "a\`b" ${UNREAD}`);
+      expect(importNameRefusal(data, target, { a: "`a``b`" }, generatorEngine("couchbase"), caps)).toBe(
+        `Studio cannot write the column mapped from "a": "\`a\`\`b\`" ${UNREAD}`,
+      );
+      expect(importNameRefusal(data, { kind: "new", name: "imp`new" }, {}, generatorEngine("couchbase"), caps)).toBe(
+        `Studio cannot write the new table name "imp\`new": it ${UNREAD}`,
+      );
+      expect(importNameRefusal(data, target, { a: 'a"b' }, generatorEngine("couchbase"), caps)).toBeNull();
+      // A grammar that reads a backslash as an ordinary character takes the doubled quote.
+      const mysql = publishedEngine("mysql").capabilities;
+      expect(importNameRefusal(data, existing("t"), { a: "a`b" }, generatorEngine("mysql"), mysql)).toBeNull();
+    });
+
+    test("a server record's declared SQL text is read as the browser's is", () => {
+      const record = publishedServerCatalog().engines.get("couchbase");
+      if (record === undefined) throw new Error("the published catalog serves no couchbase record");
+      expect(quoteIdentifier("a\\", record, couchbase, { always: true })).toBe("`a\\\\`");
+      expect(nameReadsBack("`a\\`", record)).toBe(false);
+    });
+
+    test("a grammar that states a backslash escapes inside the double quote has it escaped there", () => {
+      const pg = generatorEngine("postgres");
+      if (pg.sqlText === null) throw new Error("the published catalog serves PostgreSQL no SQL text");
+      const declared = pg.sqlText.declared;
+      const planted = {
+        ...pg,
+        sqlText: {
+          ...pg.sqlText,
+          declared: { ...declared, grammar: { ...declared.grammar, doubleQuoteBackslashEscapes: true } },
+        },
+      };
+      const postgres = publishedEngine("postgres").capabilities;
+      expect(quoteIdentifier("a\\", planted, postgres, { always: true })).toBe('"a\\\\"');
+      expect(quoteIdentifier("a\\", pg, postgres, { always: true })).toBe('"a\\"');
+    });
+
+    test("where the grammar cannot read a name back the import is refused, naming its source column", () => {
+      const postgres = publishedEngine("postgres").capabilities;
+      const data: ParsedData = { headers: ["id", "path"], rows: [["1", "a"]], totalRows: 1 };
+      const unread = "has no spelling this connection's grammar reads back as one name.";
+      expect(nameReadsBack('"a\\"', POSTGRES)).toBe(false);
+      expect(nameReadsBack("id", POSTGRES)).toBe(true);
+      const refusal = importNameRefusal(data, existing("imp_target"), { path: "a\\" }, POSTGRES, postgres);
+      expect(refusal).toBe(`Studio cannot write the column mapped from "path": "a\\" ${unread}`);
+      expect(() => generateImportSQL(data, existing("imp_target"), { path: "a\\" }, POSTGRES, postgres)).toThrow(
+        refusal as string,
+      );
+      const created = { ...postgres, createTable: TEST_CREATE_TABLE_SPEC };
+      expect(importNameRefusal(data, { kind: "new", name: "imp\\" }, {}, POSTGRES, created)).toBe(
+        `Studio cannot write the new table name "imp\\": it ${unread}`,
+      );
+      expect(importNameRefusal(data, { kind: "new", name: "imp_new" }, { path: "a\\b" }, POSTGRES, created)).toBeNull();
+    });
   });
 });

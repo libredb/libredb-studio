@@ -662,7 +662,7 @@ describe("a package's host and port", () => {
       ).toEqual(unnamed(USERINFO));
     }
     // The narrower rule does not swallow the form rule: another invalid character still answers its sentence.
-    for (const host of [`db-${marker}.local/x`, `db ${marker}.local`, `db-${marker}.local:5432`]) {
+    for (const host of [`db-${marker}.local/x`, `db ${marker}.local`]) {
       const answer = openRefusal(PACKAGE, connectionOf(PACKAGE, { host }));
       expect({ host, answer }).toEqual({ host, answer: unnamed(INVALID_HOST) });
     }
@@ -671,13 +671,92 @@ describe("a package's host and port", () => {
       assertOpenable(LEGACY, connectionOf(LEGACY, { host: `neo4j:${marker}@db.local` }), {}, "connect"),
     ).not.toThrow();
   });
+
+  test("a package record's bare host holding a scheme or a port is refused with the sentence that says where they go, by the fields and the TLS modes its record takes", () => {
+    const FULL = "Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS.";
+    const NO_TLS = "Host takes a name or address only; put the port in Port.";
+    const NO_PORT = "Host takes a name or address only, with no scheme or port.";
+    const noTls = crafted(PACKAGE, {
+      connection: Object.freeze({ ...PACKAGE.connection, tlsModes: Object.freeze([]) }),
+    });
+    const noPort = crafted(PACKAGE, {
+      connection: Object.freeze({ ...PACKAGE.connection, fields: Object.freeze(["host", "user", "password"]) }),
+    });
+    const marker = randomUUID().slice(0, 8);
+    for (const host of [
+      `https://db-${marker}.local`,
+      `db-${marker}.local:2379`,
+      "127.0.0.1:2379",
+      "[::1]:5432",
+      `http://db-${marker}.local:2379/`,
+    ]) {
+      expect({ host, answer: openRefusal(PACKAGE, connectionOf(PACKAGE, { host })) }).toEqual({
+        host,
+        answer: unnamed(FULL),
+      });
+      expect(
+        answerOf(thrownBy(() => assertOpenableBeforeTunnel(PACKAGE, connectionOf(PACKAGE, { host }), {}))),
+      ).toEqual(unnamed(FULL));
+      expect(openRefusal(noTls, connectionOf(PACKAGE, { host }))).toEqual(unnamed(NO_TLS));
+      expect(openRefusal(noPort, connectionOf(PACKAGE, { host }))).toEqual(unnamed(NO_PORT));
+    }
+    // An IPv6 literal holds colons and is no endpoint.
+    for (const host of ["::1", "[::1]", "fe80::1"]) {
+      expect(() => assertOpenable(PACKAGE, connectionOf(PACKAGE, { host }), {}, "connect")).not.toThrow();
+    }
+  });
+
+  test("a package record's bare host ending in one / opens as the host without it, and a longer path is still refused", () => {
+    for (const host of ["127.0.0.1/", "db.local/", "[::1]/", "::1/"]) {
+      expect(() => assertOpenable(PACKAGE, connectionOf(PACKAGE, { host }), {}, "connect")).not.toThrow();
+      expect(() => assertOpenableBeforeTunnel(PACKAGE, connectionOf(PACKAGE, { host }), {})).not.toThrow();
+    }
+    for (const host of ["/", "127.0.0.1//", "db.local/x/", "db.local/x"]) {
+      expect({ host, answer: openRefusal(PACKAGE, connectionOf(PACKAGE, { host })) }).toEqual({
+        host,
+        answer: unnamed(INVALID_HOST),
+      });
+    }
+  });
+
+  test("the published etcd, Milvus, Oxia and Spark records refuse a scheme or a port in Host with the Host sentence, and the MongoDB and SQL Server records open a host ending in /, as 1.3.0 did", () => {
+    const FULL = "Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS.";
+    for (const [directory, id] of [
+      ["provider-etcd", "etcd"],
+      ["provider-milvus", "milvus"],
+      ["provider-oxia", "oxia"],
+      ["provider-spark", "spark"],
+    ] as const) {
+      const engine = committedPackageEngine(directory, id).record;
+      for (const host of ["https://127.0.0.1", "127.0.0.1:2379"]) {
+        expect({ id, host, answer: openRefusal(engine, connectionOf(engine, { host })) }).toEqual({
+          id,
+          host,
+          answer: unnamed(FULL),
+        });
+      }
+    }
+    for (const [directory, id] of [
+      ["provider-mongodb", "mongodb"],
+      ["provider-mssql", "mssql"],
+    ] as const) {
+      const engine = committedPackageEngine(directory, id).record;
+      const required = Object.fromEntries(
+        Object.entries(engine.fieldRules.fieldRules ?? {})
+          .filter(([, rule]) => rule?.required !== undefined)
+          .map(([field]) => [field, randomUUID()]),
+      );
+      const connection = connectionOf(engine, { ...required, host: "127.0.0.1/", port: 27017 });
+      expect(() => assertOpenable(engine, connection, {}, "connect")).not.toThrow();
+    }
+  });
 });
 
 describe("a package's host stated as an endpoint URL", () => {
   const INVALID_HOST = "Invalid host: expected a hostname, an IPv4 address or an IPv6 address";
   const INVALID_PORT = "Invalid port: expected an integer from 1 to 65535";
   const NOT_AN_ENDPOINT =
-    "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes";
+    "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes: acme.tcp://";
   const ENDPOINT = composeServerCatalog(
     [admittedFor("acme-endpoint", admittedManifest("acmeendpoint", withHostEndpoint()))],
     [],
@@ -727,9 +806,10 @@ describe("a package's host stated as an endpoint URL", () => {
     expect(openRefusal(secret, connectionOf(ENDPOINT, { ...bare, password: "" }))).toEqual(
       refusal(ENDPOINT, "Enter the password. Nothing was sent."),
     );
-    // A record that states no host endpoint still holds its host to the bare host rule.
+    // A record that states no host endpoint still holds its host to the bare host rule, which says where a scheme and
+    // a port go.
     expect(openRefusal(PACKAGE, connectionOf(PACKAGE, { host: "acme.tcp://plc.example.net:4840/milo" }))).toEqual(
-      unnamed(INVALID_HOST),
+      unnamed("Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS."),
     );
   });
 });

@@ -5599,7 +5599,8 @@ export class PostgresSession {
       let databaseSize = "N/A";
       try {
         const sizeRes = await client.query("SELECT pg_size_pretty(pg_database_size($1))", [this.monitoredDatabase()]);
-        databaseSize = sizeRes.rows[0].pg_size_pretty;
+        // YugabyteDB answers null here, and the health contract reads the size only as text: it is unknown.
+        databaseSize = sizeRes.rows[0].pg_size_pretty ?? "N/A";
       } catch {
         databaseSize = "N/A";
       }
@@ -5953,7 +5954,8 @@ export class PostgresSession {
       try {
         const connRes = await client.query(OVERVIEW_CONNECTIONS_SQL, [this.monitoredDatabase()]);
         activeConnections = parseInt(connRes.rows[0].active_connections || "0");
-        maxConnections = parseInt(connRes.rows[0].max_connections || "100");
+        // CockroachDB answers -1 for no limit, and the overview contract reads a count only as non-negative.
+        maxConnections = Math.max(0, parseInt(connRes.rows[0].max_connections || "100"));
       } catch {
         activeConnections = undefined;
         maxConnections = 0;
@@ -6126,8 +6128,10 @@ export class PostgresSession {
           queryId: r.query_id,
           query: r.query || "",
           calls: parseInt(r.calls || "1"),
-          totalTime: parseFloat(r.total_time || "0"),
-          avgTime: parseFloat(r.avg_time || "0"),
+          // now() is this reading's transaction start, so a query that began after it answers a negative time:
+          // it has run for no measurable time, and the monitoring contract reads a time only as non-negative.
+          totalTime: Math.max(0, parseFloat(r.total_time || "0")),
+          avgTime: Math.max(0, parseFloat(r.avg_time || "0")),
           minTime: undefined,
           maxTime: undefined,
           rows: parseInt(r.rows || "0"),

@@ -10,6 +10,17 @@ It requires VS Code 1.123 or later.
 
 ![Add Connection asking for the database engine](https://raw.githubusercontent.com/libredb/libredb-studio/main/vscode-extension/media/screenshots/add-connection.png)
 
+## What is new in 0.6
+
+- Oracle and Firebird join **Add Connection**.
+- Running a statement that changes or removes data asks first, as the web editor does.
+- A connection may carry `"environment": "production"`, which asks you to type its name before such a statement runs.
+- The engines ship as LibreDB Studio's provider packages inside the extension, so the download grows from 3.8 MB to 7.4 MB.
+- Saved connections and stored secrets are read as they are, with nothing to enter again.
+- OPC UA keeps its client certificate, its key and its trusted server certificates in VS Code's storage for the extension, which an update keeps.
+  At the first start after this update they are copied from the previous version's folder, so a server that trusted the old client certificate still trusts it.
+  Setting `LIBREDB_OPCUA_PKI_ROOT` still places them elsewhere.
+
 ## Engines
 
 The extension serves the external engines of LibreDB Studio's bundled provider packages, less a few engines it holds back because each one's package needs a native addon the extension does not carry.

@@ -4,7 +4,7 @@
  *
  * - `advisory`, the default: a request that carries no `confirmation` field runs as it did before the server
  *   classified runs, its answer says `"confirmation": "unconfirmed"`, and one warning is logged. A request that asks
- *   (`"confirmation": "ask"`), which every Studio editor run does, is answered 428 in this mode too.
+ *   (`"confirmation": "ask"`, or `"ask-as-result"`, which every Studio editor run sends) is asked in this mode too.
  * - `required`: a statement that needs a confirmation runs only with a confirmation token the server issued, whoever
  *   sends it.
  *

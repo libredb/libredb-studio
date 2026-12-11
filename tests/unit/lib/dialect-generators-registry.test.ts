@@ -32,6 +32,7 @@ function templates(): NonNullable<DialectRequests> {
 function craftedEngine(generators: NonNullable<DialectRequests>): GeneratorEngine {
   return {
     id: generatedName("acme"),
+    sqlText: null,
     client: {
       sqlRequestFunctions: null,
       editor: {
