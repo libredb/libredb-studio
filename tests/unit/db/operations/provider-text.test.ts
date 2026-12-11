@@ -365,7 +365,8 @@ describe("the withheld sentences", () => {
   });
 
   // The hint holds ordinary words, so a password such as "password" occurs in a withheld sentence itself. A second
-  // pass over an already withheld text or error keeps it, class name included, instead of withholding it again.
+  // pass over an error core withheld keeps it, class name included; a text is read only as text, so the error's
+  // sentence read as a text is withheld again and loses its class name, and nothing of the credential is shown.
   describe("a second pass", () => {
     const scrub = providerTextScrub(connectionWith({ password: "password" }), "any");
     const first = () => {
@@ -381,9 +382,30 @@ describe("the withheld sentences", () => {
       expect(withholdProviderError(scrub, withholdProviderError(scrub, withheld))).toBe(withheld);
     });
 
-    test("keeps the withheld sentences as texts", () => {
-      expect(scrubProviderText(scrub, first().message)).toBe(withheldErrorMessage("ConnectionError"));
+    test("reads a withheld sentence as a text only: the error's sentence is withheld again, the fixed one stays", () => {
+      expect(scrubProviderText(scrub, first().message)).toBe(PROVIDER_TEXT_WITHHELD);
       expect(scrubProviderText(scrub, PROVIDER_TEXT_WITHHELD)).toBe(PROVIDER_TEXT_WITHHELD);
+    });
+
+    test("withholds again a withheld error that core did not build as it builds one", () => {
+      const named = withheldErrorMessage("ConnectionError");
+      const unrecorded = new ProviderTextWithheldError(named, "postgres");
+      expect(withheldProviderError(scrub, unrecorded)?.message).toBe(withheldErrorMessage("ProviderTextWithheldError"));
+      const otherMessage = new ProviderTextWithheldError(`${named} password`, "postgres", "ConnectionError");
+      expect(withheldProviderError(scrub, otherMessage)).not.toBeNull();
+      const coded = first();
+      coded.sqlstate = "28P01";
+      expect(withheldProviderError(scrub, coded)).not.toBeNull();
+      const engineCoded = first();
+      engineCoded.engineCode = "1045";
+      expect(withheldProviderError(scrub, engineCoded)).not.toBeNull();
+    });
+
+    test("withholds again a withheld error whose recorded class holds a form of this scrub's credential", () => {
+      const secret = `Pw${crypto.randomUUID().replaceAll("-", "")}`;
+      const holding = providerTextScrub(connectionWith({ password: secret }), "any");
+      const recorded = new ProviderTextWithheldError(withheldErrorMessage(secret), "postgres", secret);
+      expect(withheldProviderError(holding, recorded)?.message).toBe(withheldErrorMessage("ProviderTextWithheldError"));
     });
 
     test("withholds a sentence of that shape whose class holds a form", () => {

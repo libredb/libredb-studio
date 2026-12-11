@@ -140,12 +140,9 @@ export function connectionTextScrub(
   return { type, forms: secretForms(values) };
 }
 
-/**
- * The text itself, or `PROVIDER_TEXT_WITHHELD` when it holds any form of the connection's credential. A withheld
- * sentence is kept as it is (`isWithheldSentence`), so a second pass never withholds it again.
- */
+/** The text itself, or `PROVIDER_TEXT_WITHHELD` when it holds any form of the connection's credential. */
 export function scrubProviderText(scrub: ProviderTextScrub, text: string): string {
-  return isWithheldSentence(scrub, text) || !holdsSecretForm(text, scrub.forms) ? text : PROVIDER_TEXT_WITHHELD;
+  return holdsSecretForm(text, scrub.forms) ? PROVIDER_TEXT_WITHHELD : text;
 }
 
 /** Each warning with its message, a string code and its severity scrubbed; a numeric code is kept. */
@@ -515,52 +512,29 @@ function renderedTexts(error: unknown): string[] {
   return texts;
 }
 
-/** The fixed words before and after the class `withheldErrorMessage` names. */
-const WITHHELD_ERROR_OPENING = "(Studio withheld the text of this ";
-const WITHHELD_ERROR_CLOSING = ` because it contained a credential of this connection. ${WITHHELD_HINT})`;
-/** A class name as `replacedClass` writes one: an identifier, or `thrown` and a `typeof` name. */
-const REPLACED_CLASS = /^(?:thrown )?[A-Za-z_$][\w$]*$/;
-
 /**
  * The message of the error `withholdProviderError` answers in place of one of class `replaced`, ending with
  * `WITHHELD_HINT`.
  */
 export function withheldErrorMessage(replaced: string): string {
-  return `${WITHHELD_ERROR_OPENING}${replaced}${WITHHELD_ERROR_CLOSING}`;
+  return `(Studio withheld the text of this ${replaced} because it contained a credential of this connection. ${WITHHELD_HINT})`;
 }
 
 /**
- * Whether a text is a withheld sentence a scrub keeps as it is: `PROVIDER_TEXT_WITHHELD`, or `withheldErrorMessage`'s
- * sentence naming a class in which every form the sentence holds also occurs in its fixed words alone. The hint holds
- * ordinary words, so a password such as `password` occurs in the sentence itself; a form that occurs only with the
- * class, in it or across its edge, is the class's and not the fixed words', so such a sentence is withheld again.
- * Neither the fixed words nor a class name hold a backslash or a control character, so the text as written is the one
- * reading `holdsSecretForm` takes of it.
- */
-function isWithheldSentence(scrub: ProviderTextScrub, text: string): boolean {
-  if (text === PROVIDER_TEXT_WITHHELD) return true;
-  if (!text.startsWith(WITHHELD_ERROR_OPENING) || !text.endsWith(WITHHELD_ERROR_CLOSING)) return false;
-  const replaced = text.slice(WITHHELD_ERROR_OPENING.length, text.length - WITHHELD_ERROR_CLOSING.length);
-  if (!REPLACED_CLASS.test(replaced)) return false;
-  return scrub.forms.every(
-    (form) =>
-      form === "" ||
-      !text.includes(form) ||
-      WITHHELD_ERROR_OPENING.includes(form) ||
-      WITHHELD_ERROR_CLOSING.includes(form),
-  );
-}
-
-/**
- * Whether a thrown value is a withheld error a scrub keeps as it is: core's `ProviderTextWithheldError`, which carries
- * no text but its fixed class name and its message, with a withheld sentence for its message.
+ * Whether a thrown value is a withheld error exactly as `withheldProviderError` built it: core's
+ * `ProviderTextWithheldError` with the class it replaced recorded, its message the sentence naming that class, no
+ * SQLSTATE or engine code, and a recorded class holding no form of this scrub's credential. The hint holds ordinary
+ * words, so a password such as `password` occurs in that sentence; reading the recorded class instead of the sentence
+ * keeps a second pass from withholding the withheld error again and losing the class it names.
  */
 function isWithheldError(scrub: ProviderTextScrub, error: unknown): boolean {
   return (
     error instanceof ProviderTextWithheldError &&
+    error.replaced !== undefined &&
+    error.message === withheldErrorMessage(error.replaced) &&
     error.sqlstate === undefined &&
     error.engineCode === undefined &&
-    isWithheldSentence(scrub, error.message)
+    !holdsSecretForm(error.replaced, scrub.forms)
   );
 }
 
@@ -574,15 +548,17 @@ function replacedClass(scrub: ProviderTextScrub, error: unknown): string {
 }
 
 /**
- * The one detection over a thrown value leaving core: `null` when none of the texts a renderer reads holds a form or
- * the value is already a withheld error (`isWithheldError`), so a second pass keeps the class it names, otherwise a `ProviderTextWithheldError` naming the connection's type, whose message names the class it replaced and
+ * The one detection over a thrown value leaving core: `null` when none of the texts a renderer reads holds a form, or
+ * when the value is already a withheld error (`isWithheldError`), so a second pass keeps the class it names; otherwise
+ * a `ProviderTextWithheldError` naming the connection's type, whose message names the class it replaced and
  * says its text was withheld, and which keeps the replaced error's `outcome`: whether a statement reached the database
  * is no text of the error. The value given is never changed, because providers throw shared instances.
  */
 export function withheldProviderError(scrub: ProviderTextScrub, error: unknown): ProviderTextWithheldError | null {
   if (isWithheldError(scrub, error)) return null;
   if (!renderedTexts(error).some((text) => holdsSecretForm(text, scrub.forms))) return null;
-  const withheld = new ProviderTextWithheldError(withheldErrorMessage(replacedClass(scrub, error)), scrub.type);
+  const replaced = replacedClass(scrub, error);
+  const withheld = new ProviderTextWithheldError(withheldErrorMessage(replaced), scrub.type, replaced);
   if (errorOutcome(error) === "not-sent") withheld.outcome = "not-sent";
   return withheld;
 }
