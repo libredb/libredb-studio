@@ -99,10 +99,12 @@ const requestFunctions: {
   table: (path: readonly string[]) => unknown;
   select: (path: readonly string[]) => unknown;
   rowAction: (path: readonly string[], actionId: string, scope: DialectRowActionScope) => unknown;
+  insert: () => unknown;
 } = {
   table: () => null,
   select: () => null,
   rowAction: () => null,
+  insert: () => null,
 };
 // The engine's statement language is granted and decides alone (`grantedLanguage`), so the shell's confirmation gate
 // runs a tree click's text rather than asking about it, as it asks about every statement of an ungranted language. Its
@@ -115,6 +117,7 @@ const planted = plantedEditorEngine({
     select: (path: readonly string[]) => requestFunctions.select(path),
     rowAction: (path: readonly string[], actionId: string, scope: DialectRowActionScope) =>
       requestFunctions.rowAction(path, actionId, scope),
+    insert: () => requestFunctions.insert(),
   },
 });
 
@@ -134,7 +137,7 @@ function readRequest(collection: string, marker: string): string {
 }
 
 /** A tree click's or Generate Query's input, as a host is handed it. */
-type ColumnRequestInput = Extract<ObjectRequestInput, { form: "table" | "select" | "count" | "insert" }>;
+type ColumnRequestInput = Extract<ObjectRequestInput, { form: "table" | "select" | "count" }>;
 
 /** A relation kind and a routine kind with source, declared by the host as its connection's capabilities. */
 const capabilities = {
@@ -213,7 +216,9 @@ function writingReader(write: (input: ObjectRequestInput) => Promise<string>) {
         connectionId,
         input.form === "rowAction"
           ? { form: input.form, path: [...input.path], action: input.action, kind: input.kind }
-          : { form: input.form, path: [...input.path], columns: [...input.columns] },
+          : input.form === "insert"
+            ? { ...input, path: [...input.path], columns: [...input.columns], unique: [...input.unique] }
+            : { form: input.form, path: [...input.path], columns: [...input.columns] },
       ]);
       return write(input);
     },
@@ -310,6 +315,48 @@ function rowActionItem(name: string): HTMLElement {
 }
 
 describe("the embedded workspace asks its host for a package engine's requests", () => {
+  test("Generate Test Data on such an engine asks the host for the whole request with the rows and the unique columns, and shows it as written", async () => {
+    const text = `insert ${randomUUID()}`;
+    const { reader, asked } = writingReader(async () => text);
+    const ran: Ran = [];
+    const ordersSchema: DetailedObject = {
+      name: "orders",
+      kind: "table",
+      path: ["app", "orders"],
+      indexes: [],
+      columns: [{ name: "ref", type: "string", nullable: false, isPrimary: true }],
+    };
+    // The host declares the engine's test data offer and a table kind that accepts row writes, which the row menu asks.
+    const offering = {
+      ...capabilities,
+      supportsTestDataGeneration: true,
+      objectKinds: [
+        { id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true },
+        { id: "function", role: "routine", label: "Function", labelPlural: "Functions", hasSource: true },
+      ],
+    } as unknown as ProviderCapabilities;
+    render(workspace(reader, ran, [hostConnection("host-conn-1", PLANTED_EDITOR_ENGINE_ID, offering)], [ordersSchema]));
+    await openTables();
+
+    fireEvent.contextMenu(row(/orders/));
+    await userEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Generate Test Data" }));
+
+    await waitFor(() => expect(screen.getByText(text)).toBeTruthy());
+    expect(asked).toEqual([
+      [
+        "host-conn-1",
+        {
+          form: "insert",
+          path: ["app", "orders"],
+          columns: [{ name: "ref", type: "string" }],
+          rows: 10,
+          unique: ["ref"],
+        },
+      ],
+    ]);
+    expect(ran).toEqual([]);
+  });
+
   test("a tree click on an engine whose package writes its requests opens and runs the text the host answered", async () => {
     const text = readRequest("orders", randomUUID());
     const { reader, asked } = writingReader(async () => text);
@@ -346,7 +393,8 @@ describe("the embedded workspace asks its host for a package engine's requests",
     const marker = randomUUID();
     const inputs: ColumnRequestInput[] = [];
     const { reader } = writingReader(async (input) => {
-      if (input.form === "rowAction") throw new Error("the host was asked a row action");
+      if (input.form === "rowAction" || input.form === "insert")
+        throw new Error("the host was asked no column request");
       inputs.push(input);
       return `read ${marker}`;
     });
@@ -390,7 +438,8 @@ describe("the embedded workspace asks its host for a package engine's requests",
     const marker = randomUUID();
     const inputs: ColumnRequestInput[] = [];
     const { reader } = writingReader(async (input) => {
-      if (input.form === "rowAction") throw new Error("the host was asked a row action");
+      if (input.form === "rowAction" || input.form === "insert")
+        throw new Error("the host was asked no column request");
       inputs.push(input);
       return `read ${marker}`;
     });

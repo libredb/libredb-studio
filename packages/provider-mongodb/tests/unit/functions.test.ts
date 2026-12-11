@@ -18,11 +18,12 @@ import { readMongoAgentRequest } from "../../src/agent-request";
 import { mongoIndexCardCheck } from "../../src/card";
 import { mongoConfirmation } from "../../src/confirmation";
 import { MONGODB_FUNCTIONS } from "../../src/functions";
-import { mongodbCount, mongodbInsert, mongodbSelect, mongodbTable } from "../../src/generators";
+import { mongodbCount, mongodbSelect, mongodbTable } from "../../src/generators";
 import { mongoInventoryCheck } from "../../src/inventory-check";
 import { pasteReader } from "../../src/paste";
 import { redactMongoCommand } from "../../src/redaction";
 import { resourceConnection } from "../../src/resource-discovery";
+import { mongodbInsert } from "../../src/test-data";
 
 const [engine] = (manifestJson as unknown as ProviderManifest).engines;
 

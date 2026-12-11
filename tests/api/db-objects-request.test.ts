@@ -199,9 +199,9 @@ describe("the object request route", () => {
     expect(REQUEST_FORM_UNNAMED_SENTENCE).not.toContain(marker);
   });
 
-  test("Generate Test Data's request is written by the package's insert function on the server, and refused where the row names none", async () => {
+  test("Generate Test Data's request is written by the package's insert function on the server, handed the scope and Studio's value writer", async () => {
     const marker = randomUUID();
-    const handed: unknown[] = [];
+    const handed: unknown[][] = [];
     const unused = () => {
       throw new Error("an insert never calls the tree click's or Generate Query's function");
     };
@@ -209,19 +209,52 @@ describe("the object request route", () => {
       requests: {
         table: unused,
         select: unused,
-        insert: (path: readonly string[], columns: readonly unknown[], scope: unknown) => {
-          handed.push([path, columns, scope]);
-          return JSON.stringify({ collection: path[path.length - 1], operation: "insertMany" });
+        insert: (...args: unknown[]) => {
+          handed.push(args);
+          const [path, , scope, value] = args as [
+            readonly string[],
+            unknown,
+            { rows: number },
+            (column: string, name: string, type: string, row: number) => string,
+          ];
+          const emails = Array.from({ length: scope.rows }, (_, row) => value("a", "email", "string", row));
+          return `insert ${path[path.length - 1]} ${emails.join(" ")}`;
         },
       },
     }).server;
     const connection = connectionOf(PLANTED_EDITOR_ENGINE_ID);
     const columns = [{ name: "a", type: "string" }];
-    expect(await post(inserting, { connection, form: "insert", path: ["u1", marker], columns })).toEqual({
-      status: 200,
-      body: { text: JSON.stringify({ collection: marker, operation: "insertMany" }) },
-    });
-    expect(handed).toEqual([[["u1", marker], columns, { namesKey: false, readOnly: false }]]);
+    const body = { connection, form: "insert", path: ["u1", marker], columns, rows: 2, unique: ["a"] };
+    const answered = await post(inserting, body);
+    expect(answered.status).toBe(200);
+    expect((answered.body as { text: string }).text).toMatch(
+      new RegExp(`^insert ${marker} user1\\.([0-9a-f]{6})@example\\.com user2\\.\\1@example\\.com$`),
+    );
+    expect(handed).toHaveLength(1);
+    expect(handed[0]?.slice(0, 3)).toEqual([["u1", marker], columns, { rows: 2, unique: ["a"], readOnly: false }]);
+    expect(typeof handed[0]?.[3]).toBe("function");
+
+    // The read-only mode is the served connection's, never a member of the body.
+    await post(inserting, { ...body, connection: { ...connection, readOnly: true }, readOnly: false });
+    expect(handed[1]?.[2]).toEqual({ rows: 2, unique: ["a"], readOnly: true });
+
+    // A row count that is not a whole number from 1 to 100, and a unique column that names none of the columns, are
+    // refused before any call.
+    for (const [member, value] of [
+      ["rows", 0],
+      ["rows", 101],
+      ["rows", 2.5],
+      ["rows", "2"],
+      ["rows", undefined],
+      ["unique", ["b"]],
+      ["unique", "a"],
+      ["unique", undefined],
+    ] as const) {
+      const refused = await post(inserting, { ...body, [member]: value });
+      expect({ member, value, status: refused.status }).toEqual({ member, value, status: 400 });
+      expect((refused.body as { error: string }).error).toContain(`"${member}"`);
+    }
+    expect(handed).toHaveLength(2);
 
     // A row that names no insert function is refused before any call, in a sentence quoting nothing.
     let calls = 0;
@@ -229,7 +262,7 @@ describe("the object request route", () => {
       calls += 1;
       return "walk";
     });
-    expect(await post(silent, { connection, form: "insert", path: ["u1", marker], columns: [] })).toEqual({
+    expect(await post(silent, { ...body, columns: [], unique: [] })).toEqual({
       status: 400,
       body: { error: REQUEST_FORM_UNNAMED_SENTENCE },
     });
@@ -271,8 +304,8 @@ describe("the object request route", () => {
     });
     // Its count is Studio's own, written from its count expression, so the route writes none; nor does it write
     // Generate Test Data's request, which Studio writes from its SQL writing.
-    for (const form of ["count", "insert"]) {
-      expect(await post(planted.server, { connection, form, path: ["s", marker], columns })).toEqual({
+    for (const asked of [{ form: "count" }, { form: "insert", rows: 1, unique: [] }]) {
+      expect(await post(planted.server, { connection, ...asked, path: ["s", marker], columns })).toEqual({
         status: 400,
         body: { error: REQUEST_FORM_UNNAMED_SENTENCE },
       });

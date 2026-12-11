@@ -12,7 +12,8 @@ import { DataImportModal } from "@/components/DataImportModal";
 import { QuerySafetyDialog } from "@/components/QuerySafetyDialog";
 import { DataProfiler } from "@/components/DataProfiler";
 import { CodeGenerator } from "@/components/CodeGenerator";
-import { TestDataGenerator, type TestDataRequestWriter } from "@/components/TestDataGenerator";
+import { TestDataGenerator } from "@/components/TestDataGenerator";
+import type { TestDataRequestWriter } from "@/lib/test-data/values";
 import { SaveQueryModal } from "@/components/SaveQueryModal";
 import { TriangleAlert } from "lucide-react";
 import {
@@ -92,9 +93,9 @@ interface StudioModalsProps {
   onCloseTestData: () => void;
   onExecuteTestData: (sql: string) => void;
   /**
-   * How the dialog asks a server for the request a JSON engine's provider package writes for Generate Test Data: each
-   * shell's own server request writer for the open connection. Absent where the shell can ask none, and the dialog then
-   * draws why for such an engine.
+   * How the dialog asks a server for Generate Test Data's whole request where the engine's provider package writes it:
+   * each shell's own writer for the open connection. Absent where the shell can ask none, and the dialog then draws why
+   * for such an engine.
    */
   writeTestDataRequest?: TestDataRequestWriter;
 
@@ -209,7 +210,7 @@ export function StudioModals({
           tableSchema={objectAtPath(schema, testDataPath)}
           databaseType={databaseType}
           capabilities={capabilities}
-          writeInsertRequest={writeTestDataRequest}
+          writeTestDataRequest={writeTestDataRequest}
           onExecuteQuery={onExecuteTestData}
         />
       )}

@@ -3,6 +3,7 @@ import type { ServerRequestWriter, ServerRowActionWriter } from "@/hooks/use-tab
 import { appFetch } from "@/lib/config/base-path";
 import type { SqlWritingAnswer, SqlWritingInput } from "@/lib/db/types";
 import { SQL_WRITING_BODY_MAX_BYTES, type ServerSqlWriter } from "@/lib/export/sql-export-chunks";
+import type { TestDataRequestWriter } from "@/lib/test-data/values";
 import type { DatabaseConnection } from "@/lib/types";
 
 /**
@@ -61,6 +62,25 @@ export function httpServerRowActionWriter(connection: DatabaseConnection): Serve
       path,
       action: action.id,
       kind: action.kind,
+    });
+}
+
+/**
+ * The standalone shell's writer of Generate Test Data's whole request for `connection`, for an engine whose provider
+ * package writes it: posts the connection's payload, the `insert` form, the object's path, each column's name and type
+ * alone, the row count as `rows` and the unique columns as `unique` to `POST /api/db/objects/request`, and answers the
+ * text the route wrote. It posts no read-only mode: the route reads that from the connection it serves. Rejects as
+ * `httpServerRequestWriter` does.
+ */
+export function httpServerTestDataWriter(connection: DatabaseConnection): TestDataRequestWriter {
+  return (path, columns, { rows, unique }) =>
+    requestedText({
+      ...buildConnectionPayload(connection),
+      form: "insert",
+      path,
+      columns: columns.map(({ name, type }) => ({ name, type })),
+      rows,
+      unique,
     });
 }
 

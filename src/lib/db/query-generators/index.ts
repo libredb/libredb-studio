@@ -79,32 +79,35 @@ export function requestWrittenOnServer(engine: GeneratorEngine | undefined): boo
   return (dialect !== null && dialect.requestFunctions !== undefined) || engine.client.sqlRequestFunctions !== null;
 }
 
-/**
- * A request a package engine's own function may write on Studio's server: a tree click's, Generate Query's, Generate
- * Count Query's or Generate Test Data's.
- */
-export type ServerRequestForm = "table" | "select" | "count" | "insert";
+/** A request a package engine's own function may write on Studio's server: a tree click's, Generate Query's or Generate Count Query's. */
+export type ServerRequestForm = "table" | "select" | "count";
 
 /**
  * Whether `engine`'s request of `form` is written on Studio's server by a function its provider package names. For a
  * dialect row naming request functions: the tree click's and Generate Query's, since such a row names both, and Generate
  * Count Query's only where the row names a count function too, which it does exactly where it offers the count
- * (admission's `dialect-request-count`), and Generate Test Data's only where the row names an insert function. For SQL
- * statement facts naming request functions: the tree click's and Generate Query's, which they name together, and never
- * the count, which Studio writes from the count expression, nor Generate Test Data's, which Studio writes from the
- * engine's SQL writing.
+ * (admission's `dialect-request-count`). For SQL statement facts naming request functions: the tree click's and
+ * Generate Query's, which they name together, and never the count, which Studio writes from the count expression.
  * False for every form of every other engine and of no engine. Pure and browser-safe: Generate Count Query asks it before it fetches the text, and the object request route
  * before it calls a function, so a form the package names no function for is refused without a call.
  */
 export function requestFunctionNamed(engine: GeneratorEngine | undefined, form: ServerRequestForm): boolean {
   if (engine === undefined) return false;
   const dialectFunctions = engine.client.editor.dialect?.requestFunctions;
-  if (dialectFunctions !== undefined) {
-    if (form === "count") return dialectFunctions.count !== undefined;
-    if (form === "insert") return dialectFunctions.insert !== undefined;
-    return true;
-  }
-  return engine.client.sqlRequestFunctions !== null && form !== "count" && form !== "insert";
+  if (dialectFunctions !== undefined) return form !== "count" || dialectFunctions.count !== undefined;
+  return engine.client.sqlRequestFunctions !== null && form !== "count";
+}
+
+/**
+ * Whether `engine`'s Generate Test Data request is written whole on Studio's server by the function its dialect row
+ * names (`requestFunctions.insert`), handed Studio's value writer: true exactly where the row names one, false for
+ * every other engine, an SQL engine whose statement facts name request functions among them, and for no engine. Pure
+ * and browser-safe: the test data dialog asks it before it asks its shell for the request, and the object request
+ * route and the library's writer before they call the function, so an engine whose row names none is refused without
+ * a call.
+ */
+export function testDataFunctionNamed(engine: GeneratorEngine | undefined): boolean {
+  return engine?.client.editor.dialect?.requestFunctions?.insert !== undefined;
 }
 
 /**

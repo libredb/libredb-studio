@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { httpServerRequestWriter, httpServerRowActionWriter } from "@/hooks/server-request";
+import { httpServerRequestWriter, httpServerRowActionWriter, httpServerTestDataWriter } from "@/hooks/server-request";
 import type { ColumnSchema, DatabaseConnection } from "@/lib/types";
 
 const connection: DatabaseConnection = {
@@ -135,5 +135,33 @@ describe("httpServerRowActionWriter", () => {
     await expect(
       httpServerRowActionWriter(connection)(["shelf", "w"], { id: "inspect", kind: "widgets" }),
     ).rejects.toThrow("The object request answered no text.");
+  });
+});
+
+describe("httpServerTestDataWriter", () => {
+  test("posts the insert form, the path, each column's name and type alone, the row count and the unique columns, and no mode", async () => {
+    const text = `insert ${randomUUID()}`;
+    const seen = answering(200, { text });
+    const readOnlyConnection = { ...connection, readOnly: true };
+    const row: ColumnSchema = { name: "email", type: "string", nullable: true, isPrimary: false };
+
+    expect(
+      await httpServerTestDataWriter(readOnlyConnection)(["shop", "users"], [row], { rows: 25, unique: ["email"] }),
+    ).toBe(text);
+    expect(seen.url.endsWith("/api/db/objects/request")).toBe(true);
+    expect(seen.body).toEqual({
+      connection: { ...readOnlyConnection, createdAt: connection.createdAt.toISOString() },
+      form: "insert",
+      path: ["shop", "users"],
+      columns: [{ name: "email", type: "string" }],
+      rows: 25,
+      unique: ["email"],
+    });
+
+    const sentence = `refused ${randomUUID()}`;
+    answering(400, { error: sentence });
+    await expect(httpServerTestDataWriter(connection)(["shop", "users"], [], { rows: 5, unique: [] })).rejects.toThrow(
+      sentence,
+    );
   });
 });

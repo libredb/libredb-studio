@@ -861,13 +861,13 @@
       "openedBy": "#3142",
       "foundIn": null,
       "legacy": "Generate Test Data on a MongoDB collection wrote an insertDocuments command (src/components/TestDataGenerator.tsx@99045ca7a over the insertDocuments row of src/lib/db/engine-declarations/mongodb.json@99045ca7a).",
-      "now": "Restored: MongoDB's dialect row names the package's own Generate Test Data function (requestFunctions.insert, mongodbInsert), called on Studio's server, which writes the insertMany addressed as the tree click is, and the test data dialog adds the documents it generates as the request's last member, nested by dotted path, unique fields distinct, so a MongoDB collection is offered Generate Test Data again and Execute runs the legacy request: the tree's menus and the test data dialog.",
+      "now": "Restored: MongoDB's dialect row names the package's own Generate Test Data function (requestFunctions.insert, mongodbInsert), called on Studio's server with the row count, the unique columns and Studio's value writer, which writes the whole insertMany addressed as the tree click is, its documents nested by dotted path, each value picked by its last segment and typed as Extended JSON by the inferred type, unique fields distinct; the test data dialog shows and runs the request as written, so a MongoDB collection is offered Generate Test Data again and Execute runs the legacy request: the tree's menus and the test data dialog.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",
       "heldBy": {
-        "file": "tests/components/TestDataGenerator.test.tsx",
-        "test": "writes one insertMany: the package's address and operation, then the generated documents"
+        "file": "packages/provider-mongodb/tests/unit/test-data.test.ts",
+        "test": "writes one insertMany addressed as the tree click is: the database, the collection, the operation, then the documents"
       }
     },
     {

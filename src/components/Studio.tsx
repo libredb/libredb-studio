@@ -18,7 +18,6 @@ import {
 } from "@/components/studio/index";
 import { cancelControlMode } from "@/components/studio/QueryToolbar";
 import { StudioModals } from "@/components/studio/StudioModals";
-import type { TestDataRequestWriter } from "@/components/TestDataGenerator";
 import { StudioOverlays } from "@/components/studio/StudioOverlays";
 import { AgentRail } from "@/components/agent/AgentRail";
 import { DatabaseConnection, type ColumnSchema, SavedQuery } from "@/lib/types";
@@ -70,7 +69,12 @@ import {
   type ServerRowActionWriter,
   useTabManager,
 } from "@/hooks/use-tab-manager";
-import { httpServerRequestWriter, httpServerRowActionWriter, httpSqlWriter } from "@/hooks/server-request";
+import {
+  httpServerRequestWriter,
+  httpServerRowActionWriter,
+  httpServerTestDataWriter,
+  httpSqlWriter,
+} from "@/hooks/server-request";
 import { useTabSummaries } from "@/hooks/use-tab-summaries";
 import { useTransactionControl } from "@/hooks/use-transaction-control";
 import { useQueryExecution } from "@/hooks/use-query-execution";
@@ -200,13 +204,12 @@ export default function Studio() {
       return text;
     };
   }, [conn.activeConnection]);
-  // Generate Test Data's request on an engine whose package writes it, asked of this shell's route as a tree click's is.
-  // The dialog draws its own refusal and opens no tab, so no apply guard stands between.
-  const writeTestDataRequest = useMemo<TestDataRequestWriter | undefined>(() => {
-    if (conn.activeConnection === null) return undefined;
-    const write = httpServerRequestWriter(conn.activeConnection);
-    return (path, columns) => write("insert", path, columns, { namesKey: false });
-  }, [conn.activeConnection]);
+  // Generate Test Data's whole request on an engine whose package writes it, asked of this shell's route. The dialog
+  // draws its own refusal and opens no tab, so no apply guard stands between.
+  const writeTestDataRequest = useMemo(
+    () => (conn.activeConnection === null ? undefined : httpServerTestDataWriter(conn.activeConnection)),
+    [conn.activeConnection],
+  );
   const tabMgr = useTabManager({
     activeConnection: conn.activeConnection,
     metadata,

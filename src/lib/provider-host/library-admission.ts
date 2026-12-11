@@ -32,8 +32,8 @@
  *   (`cachedSessionBackedProvider`), which `removeProvider`, `clearProviderCache`, `getProviderCacheStats` and the idle
  *   sweep act on; `withOneShotTunnel` serves any record.
  * - `writeObjectRequest` admits as the opens do, then answers the request a package engine's own function writes for an
- *   object (`writePackageRequest`, ./dialect-requests), or for a row action its object model declares for the object's
- *   kind (`writePackageRowAction`), for a host's server to answer its browser's workspace with. It holds its input to
+ *   object (`writePackageRequest`, ./dialect-requests), Generate Test Data's whole request (`writePackageTestData`), or
+ *   for a row action its object model declares for the object's kind (`writePackageRowAction`), for a host's server to answer its browser's workspace with. It holds its input to
  *   `ObjectRequestInput` before it admits anything, reads the engine's record as the opens read it, and refuses an
  *   engine whose requests Studio writes in the browser, and a row action its model does not declare for the kind, with
  *   the route's own sentences.
@@ -70,7 +70,7 @@ import {
   serverEngine,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { requestFunctionNamed, requestWrittenOnServer } from "@/lib/db/query-generators";
+import { requestFunctionNamed, requestWrittenOnServer, testDataFunctionNamed } from "@/lib/db/query-generators";
 import { type StatementVerdict, statementVerdict } from "@/lib/editor/statement-analysis";
 import { readingOfRecord } from "@/lib/sql/dangerous-query";
 import type {
@@ -93,14 +93,19 @@ import {
   isDeclaredRowAction,
   isRequestColumnList,
   isRequestReadRangeList,
+  isTestDataRows,
+  isTestDataUnique,
   NAMES_KEY_SENTENCE,
   NOT_WRITTEN_ON_SERVER_SENTENCE,
   REQUEST_COLUMNS_SENTENCE,
   REQUEST_FORM_UNNAMED_SENTENCE,
   REQUEST_READ_RANGES_SENTENCE,
+  TEST_DATA_ROWS_SENTENCE,
+  TEST_DATA_UNIQUE_SENTENCE,
   UNDECLARED_ROW_ACTION_SENTENCE,
   writePackageRequest,
   writePackageRowAction,
+  writePackageTestData,
 } from "./dialect-requests";
 import { sqlWritingInput, writeEngineSql as writeServerSql } from "./server-sql-writing";
 import { cachedSessionBackedProvider, sessionBackedProvider } from "./session-backed-provider";
@@ -167,19 +172,22 @@ const OBJECT_REQUEST_MEMBERS: Readonly<Record<ObjectRequestInput["form"], readon
   table: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
   select: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
   count: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
-  insert: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
+  insert: Object.freeze(["form", "path", "columns", "rows", "unique"]),
   rowAction: Object.freeze(["form", "path", "action", "kind"]),
 });
 
 /**
  * `input` held to `ObjectRequestInput` as a host's value, not trusted by its type, since a host's server passes on what
- * its browser sent: a plain record holding `form`, one of the four request forms or `rowAction`, `path`, a list of one
+ * its browser sent: a plain record holding `form`, one of the three request forms, `insert` or `rowAction`, `path`, a list of one
  * or more texts, and the members of its form (`OBJECT_REQUEST_MEMBERS`) and no other member:
  * - for a request form, `columns`, a list of records each holding a name and a type, both texts, and nothing else
  *   (`isRequestColumnList`), where the path names one key the key browser opened `namesKey`, the literal true, which
  *   is left out otherwise, and where the tree listed the object's readable pieces `readRanges`, a list of records each
  *   holding one key, one prefix, or a start and an end, all texts, and nothing else (`isRequestReadRangeList`), which
  *   is left out otherwise;
+ * - for `insert`, `columns` as a request form holds them, `rows`, a whole number from 1 to the SDK's
+ *   `TEST_DATA_ROWS_MAX` (`isTestDataRows`), and `unique`, a list of texts each naming one of `columns`
+ *   (`isTestDataUnique`);
  * - for `rowAction`, `action` and `kind`, each a non-empty text, held as they are: whether the engine declares that
  *   action for that kind is `writeObjectRequest`'s check, after the admission.
  *
@@ -195,7 +203,7 @@ function objectRequestInput(input: unknown): ObjectRequestInput {
     );
   }
   const record = input as Record<PropertyKey, unknown>;
-  const forms: readonly unknown[] = [...DIALECT_REQUEST_FORMS, "rowAction"];
+  const forms: readonly unknown[] = [...DIALECT_REQUEST_FORMS, "insert", "rowAction"];
   if (!forms.includes(record.form)) {
     throw new TypeError(
       'The object request input\'s "form" must be "table", "select", "count", "insert" or "rowAction".',
@@ -229,6 +237,20 @@ function objectRequestInput(input: unknown): ObjectRequestInput {
   if (!isRequestColumnList(record.columns)) {
     throw new TypeError(`The object request input's ${REQUEST_COLUMNS_SENTENCE}.`);
   }
+  const columns = Object.freeze(record.columns.map(({ name, type }) => Object.freeze({ name, type })));
+  if (form === "insert") {
+    if (!isTestDataRows(record.rows)) throw new TypeError(`The object request input's ${TEST_DATA_ROWS_SENTENCE}.`);
+    if (!isTestDataUnique(record.unique, columns)) {
+      throw new TypeError(`The object request input's ${TEST_DATA_UNIQUE_SENTENCE}.`);
+    }
+    return Object.freeze({
+      form,
+      path: Object.freeze([...path]),
+      columns,
+      rows: record.rows,
+      unique: Object.freeze([...record.unique]),
+    });
+  }
   const namesKey = Object.hasOwn(record, "namesKey");
   if (namesKey && record.namesKey !== true) throw new TypeError(`The object request input's ${NAMES_KEY_SENTENCE}.`);
   let readRanges: readonly ObjectReadRange[] | undefined;
@@ -241,7 +263,7 @@ function objectRequestInput(input: unknown): ObjectRequestInput {
   return Object.freeze({
     form,
     path: Object.freeze([...path]),
-    columns: Object.freeze(record.columns.map(({ name, type }) => Object.freeze({ name, type }))),
+    columns,
     ...(namesKey ? { namesKey: true as const } : {}),
     ...(readRanges === undefined
       ? {}
@@ -342,7 +364,11 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
       await admitFor(connection.type);
       const engine = await buildPhase(async () => servedEngineRecord(connection.type));
       if (!requestWrittenOnServer(engine)) throw new Error(NOT_WRITTEN_ON_SERVER_SENTENCE);
-      if (request.form !== "rowAction" && !requestFunctionNamed(engine, request.form)) {
+      if (
+        request.form === "insert"
+          ? !testDataFunctionNamed(engine)
+          : request.form !== "rowAction" && !requestFunctionNamed(engine, request.form)
+      ) {
         throw new Error(REQUEST_FORM_UNNAMED_SENTENCE);
       }
       // The read-only mode is the connection's the host's server passes, never a member of the input.
@@ -351,6 +377,13 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
         // The action and the kind are the browser's: the package is called only for an action its model declares.
         if (!isDeclaredRowAction(engine, request.kind, request.action)) throw new Error(UNDECLARED_ROW_ACTION_SENTENCE);
         return writePackageRowAction(engine, request.path, request.action, { kind: request.kind, readOnly });
+      }
+      if (request.form === "insert") {
+        return writePackageTestData(engine, request.path, request.columns, {
+          rows: request.rows,
+          unique: request.unique,
+          readOnly,
+        });
       }
       return writePackageRequest(engine, request.form, request.path, request.columns, {
         namesKey: request.namesKey === true,
@@ -407,8 +440,10 @@ export const withOneShotTunnel = LIBRARY_ADMISSION.withOneShotTunnel;
 
 /**
  * The request a provider package engine's own function writes for the object at `input.path` and its `input.columns`,
- * in `input.form`: the text a tree click runs (`table`), Generate Query writes (`select`), Generate Count Query writes
- * (`count`) or Generate Test Data adds its documents to (`insert`), for an engine whose dialect row names request functions. It is what a host's server answers its browser's `WorkspaceObjectReader.writeObjectRequest` with
+ * in `input.form`: the text a tree click runs (`table`), Generate Query writes (`select`) or Generate Count Query writes
+ * (`count`), for an engine whose dialect row names request functions, or Generate Test Data's whole request (`insert`),
+ * written for `input.rows` rows and `input.unique` columns by the function the row names for it and handed Studio's
+ * value writer (`writePackageTestData`). It is what a host's server answers its browser's `WorkspaceObjectReader.writeObjectRequest` with
  * (src/workspace/types.ts): the workspace never runs a package's code, so its host asks here. The function is called as
  * Studio's own server calls it (`writePackageRequest`, ./dialect-requests), after the library's admission when the type
  * asks for it. Only `connection.type` is read; the whole connection is taken, as the other entry points take it.
@@ -417,8 +452,8 @@ export const withOneShotTunnel = LIBRARY_ADMISSION.withOneShotTunnel;
  * may relay to its browser.
  *
  * @throws {TypeError} Naming the member, for an input that is not a record of a request form, an object path and the
- * object's columns, each a record of a name and a type alone, or holds a member Studio does not read, before anything
- * is admitted or called.
+ * object's columns, each a record of a name and a type alone, for Generate Test Data's input whose row count or unique
+ * columns are out of their form, or holds a member Studio does not read, before anything is admitted or called.
  * @throws {UnknownProviderError} For a type that names no engine, and `ProviderUnavailableError` for one that is
  * unavailable, by name and not-sent.
  * @throws {Error} With `NOT_WRITTEN_ON_SERVER_SENTENCE`, for an engine whose requests Studio writes in the browser, and

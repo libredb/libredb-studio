@@ -11,7 +11,7 @@
  * frozen shallow copy, a list argument (a statistics read's rows, or a catalog read's rows a row mapper is handed with
  * its kind) as a frozen list of frozen shallow copies of its plain
  * records, a map argument (a capture's rows by kind) as a new map of such lists, and anything else (a text, a number,
- * Studio's literal writer) as it is. So a function that writes into what it was handed fails or writes into its own
+ * Studio's literal writer or its test data value writer) as it is. So a function that writes into what it was handed fails or writes into its own
  * copy, and the run's own values are left as they were. A map's copy is not frozen, so a write into it succeeds in the
  * function's own copy; the answer's bound is read from Studio's own arguments, which that write never reaches.
  *
@@ -204,6 +204,8 @@ import {
   readFunctionSlots,
   type SeedCheckEntry,
   type SeedRefusal,
+  type TestDataRequestScope,
+  type TestDataValueWriter,
 } from "@libredb/provider-sdk/calls";
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { AgentRequestRefusal } from "@libredb/provider-sdk/manifest";
@@ -289,7 +291,12 @@ export interface PackageFunctionArguments {
   readonly "/agent/overlay/dialect/planReading/summarise": readonly [
     rows: readonly Readonly<Record<string, unknown>>[],
   ];
-  readonly "/editor/dialect/requestFunctions/insert": PackageFunctionArguments["/editor/dialect/requestFunctions/table"];
+  readonly "/editor/dialect/requestFunctions/insert": readonly [
+    path: readonly string[],
+    columns: readonly DialectRequestColumn[],
+    scope: TestDataRequestScope,
+    value: TestDataValueWriter,
+  ];
 }
 
 /** The slot of a statement language's request reader, read through `readPackageRequest` alone. */

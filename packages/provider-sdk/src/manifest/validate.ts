@@ -296,7 +296,6 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "request-template-unaddressed",
   "dialect-requests-twice",
   "dialect-request-count",
-  "dialect-request-insert-language",
   "row-actions-unwritten",
   "row-action-function-unused",
   "console-route-method-undeclared",
@@ -1372,8 +1371,7 @@ function editorPlanRefusals(editor: EngineDeclaration["editor"], at: string): Sc
  * it (`explainAlternativeRefusals`), and a plan stands only beside a declared explain format (`editorPlanRefusals`).
  * A dialect row naming request functions states no request templates, since a dialect's requests have one
  * writer, and offers Generate Count Query exactly where it names a count function, since no other writer writes a
- * count for it and a function no offer calls is never called, and names a Generate Test Data function only beside the
- * json query language, since Studio adds the documents it generates to that function's JSON object; a console its language states as data keeps
+ * count for it and a function no offer calls is never called; a console its language states as data keeps
  * the rules of `consoleDataRuleRefusals`; a tokenizer its language states as data keeps the rules of
  * `tokenizerDataRuleRefusals`; and a completion table its language states as data keeps the rules of
  * `completionDataRuleRefusals`.
@@ -1397,9 +1395,6 @@ function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
     const offersCount = dialect.offersCountQuery ?? absentReading("engines[].editor.dialect.offersCountQuery");
     if (offersCount !== (dialect.requestFunctions.count !== undefined)) {
       refusals.push(schemaRefusal("dialect-request-count", pointer));
-    }
-    if (dialect.requestFunctions.insert !== undefined && engine.editor.language.queryLanguage !== "json") {
-      refusals.push(schemaRefusal("dialect-request-insert-language", `${pointer}/insert`));
     }
   }
   if (generators !== null) {
@@ -4600,8 +4595,6 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The request functions at ${at} are named beside request templates, and a dialect's requests have one writer.`;
     case "dialect-request-count":
       return `The request functions at ${at} name a count function where the row does not offer Generate Count Query, or offer it where they name none: a dialect whose package writes its requests offers the count exactly where it names the function that writes it.`;
-    case "dialect-request-insert-language":
-      return `The Generate Test Data function at ${at} is named for an engine whose query language is not json, and Studio adds the documents it generates only to a JSON request.`;
     case "row-actions-unwritten":
       return `The row actions at ${at} are declared for an engine whose dialect row names no row action function, and a package engine's row action request is written only by that function.`;
     case "row-action-function-unused":
