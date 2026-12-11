@@ -49,15 +49,18 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
-  test("the engine states no SQL generator functions, paging, run_read_query forms, caution or credential warning, as the legacy engine stated none", () => {
-    // The legacy engine states no SQL generator functions, no paging and no run_read_query forms, and neither does the
-    // package; it states no caution at open, and no credential warning.
+  test("the engine states no SQL generator functions, run_read_query forms, caution or credential warning, as the legacy engine stated none", () => {
+    // The legacy engine states no SQL generator functions and no run_read_query forms, and neither does the package; it
+    // states no caution at open, and no credential warning.
     expect(legacyDeclaration.sqlGenerators).toBeNull();
     expect(Object.hasOwn(engine ?? {}, "sqlGenerators")).toBe(false);
-    expect(engineRecord().sqlText.paging).toBeUndefined();
     expect(engineRecord().sqlText.readQueryForms).toBeUndefined();
     expect(engine?.cautions).toBeUndefined();
     expect(engine?.connection.credentialWarnings).toBeUndefined();
+  });
+
+  test("Studio writes Spark's first page as LIMIT n and offers no page after it, as the legacy provider's prepare did", () => {
+    expect(engineRecord().sqlText.paging).toEqual({ clause: "limit" });
   });
 
   test("the paste is read by the package's reader under the legacy name, and the Host hint names Paste URL again", () => {

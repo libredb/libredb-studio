@@ -453,7 +453,7 @@ describe("the console target's run forms", () => {
       scrub,
       route: ROUTE,
     });
-    expect(limits.pumpLimits({ results: [], warnings: [], executionTimeMs: 0, pageApplied: false })).toEqual({
+    expect(limits.pumpLimits({ results: [], warnings: [], executionTimeMs: 0, pageApplied: true })).toEqual({
       maxRows: 3,
       maxBytes: PAGE_MAX_BYTES,
       batchMaxBytes: BATCH_MAX_BYTES,
@@ -520,10 +520,10 @@ describe("the console target's run forms", () => {
       ],
       warnings: [],
       executionTimeMs: 4,
-      pageApplied: false,
+      pageApplied: true,
       sessionState: "in-transaction",
     }));
-    const empty: ExecuteAnswer = { results: [], warnings: [], executionTimeMs: 0, pageApplied: false };
+    const empty: ExecuteAnswer = { results: [], warnings: [], executionTimeMs: 0, pageApplied: true };
 
     const middle = target.transactionScriptUnit({ unit });
     expect(middle.session).toBe(session);
@@ -789,9 +789,9 @@ describe("the console target's run forms", () => {
         ],
         warnings: warned ? [{ message: said }] : [],
         executionTimeMs: 5,
-        pageApplied: false,
+        pageApplied: true,
       });
-      const empty: ExecuteAnswer = { results: [], warnings: [], executionTimeMs: 0, pageApplied: false };
+      const empty: ExecuteAnswer = { results: [], warnings: [], executionTimeMs: 0, pageApplied: true };
       const scrubbed = packageEntryOf(answer);
 
       // A unit but the last: the session itself, every row, and its warnings scrubbed where the record grants words.

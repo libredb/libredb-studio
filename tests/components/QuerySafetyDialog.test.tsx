@@ -1689,16 +1689,15 @@ describe("isDangerousQuery", () => {
     expect(isDangerousQuery(query, "postgres")).toBe(false);
   });
 
-  // PostgreSQL served from its provider package (#3177): a package engine's explain claim is read under either value, so
-  // an EXPLAIN whose body is an UPDATE … SET or a DO block now asks, as the body alone would (answer change
-  // postgres/explainAnalyzeConfirmation, the stricter side).
+  // PostgreSQL served from its provider package (#3177): its register row reviewed the grammar, so its explain claim is
+  // read as declared, as the legacy gate read it, and an EXPLAIN whose body is an UPDATE … SET or a DO block only plans.
   test.each([
     ["a plain EXPLAIN of an UPDATE … SET", "EXPLAIN UPDATE users SET id = 0"],
     ["ANALYZE false around an UPDATE … SET", "EXPLAIN (ANALYZE false) UPDATE users SET id = 0"],
     ["a DO block that is only planned", "EXPLAIN DO $$ BEGIN DELETE FROM t; END $$"],
     ["ANALYZE false around a DO block", "EXPLAIN (ANALYZE false) DO $$ BEGIN DELETE FROM t; END $$"],
-  ])("prompts on PostgreSQL's served record for %s", (_label, query) => {
-    expect(isDangerousQuery(query, "postgres")).toBe(true);
+  ])("does not prompt on PostgreSQL's served record for %s", (_label, query) => {
+    expect(isDangerousQuery(query, "postgres")).toBe(false);
   });
 
   test("does not prompt for EXPLAIN ANALYZE on a dialect whose EXPLAIN does not execute", () => {

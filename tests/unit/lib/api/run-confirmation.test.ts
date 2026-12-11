@@ -824,33 +824,56 @@ describe("the gate on an engine a provider package serves", () => {
     }
   });
 
-  test("a package's explain claim is read both ways: an analyzed write and a planned write each ask, whatever it declares", async () => {
-    // Neither value of `explainExecutesWithAnalyze` asks about every statement the other asks about: true reads the
-    // write under EXPLAIN ANALYZE, false reads a plain EXPLAIN's text as it stands. So the gate asks where either asks.
-    for (const executes of [false, true]) {
-      const engine = declared((declaration) => {
-        const sqlText = declaration.sqlText as { grammar: { explainExecutesWithAnalyze: boolean } };
-        sqlText.grammar.explainExecutesWithAnalyze = executes;
-      });
-      for (const sql of [
-        "EXPLAIN ANALYZE DELETE FROM t",
-        "EXPLAIN (ANALYZE) DELETE FROM t",
-        "EXPLAIN UPDATE t SET x = 1",
-        "EXPLAIN WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d",
-      ]) {
-        expect([executes, sql, await gateRun(packageRequest({ engine, sql }), clock)]).toMatchObject([
-          executes,
-          sql,
-          { kind: "answer", status: 428 },
-        ]);
-      }
-      for (const sql of ["EXPLAIN ANALYZE SELECT 1", "EXPLAIN DELETE FROM t"]) {
-        expect([executes, sql, await gateRun(packageRequest({ engine, sql }), clock)]).toEqual([
-          executes,
-          sql,
-          { kind: "run", unconfirmed: false },
-        ]);
-      }
+  test("a package's explain claim is read as declared where its register row reviewed the grammar, as the legacy gate read it", async () => {
+    // The row reviews the grammar by its digest, which covers `explainExecutesWithAnalyze`, so the reviewed value is
+    // read as declared, as the legacy records read every engine's: a plain EXPLAIN of a write only plans and runs
+    // without asking where the grammar declares that only ANALYZE executes, and an analyzed write still asks.
+    const executesUnderAnalyze = declared((declaration) => {
+      const sqlText = declaration.sqlText as { grammar: { explainExecutesWithAnalyze: boolean } };
+      sqlText.grammar.explainExecutesWithAnalyze = true;
+    });
+    expect([executesUnderAnalyze.grants.reviewedGrammar, executesUnderAnalyze.explainReading]).toEqual([
+      true,
+      "declared",
+    ]);
+    for (const sql of [
+      "EXPLAIN ANALYZE DELETE FROM t",
+      "EXPLAIN (ANALYZE) DELETE FROM t",
+      "EXPLAIN ANALYZE WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d",
+    ]) {
+      expect([sql, await gateRun(packageRequest({ engine: executesUnderAnalyze, sql }), clock)]).toMatchObject([
+        sql,
+        { kind: "answer", status: 428 },
+      ]);
+    }
+    for (const sql of [
+      "EXPLAIN UPDATE t SET x = 1",
+      "EXPLAIN (ANALYZE false) UPDATE t SET x = 1",
+      "EXPLAIN ANALYZE SELECT 1",
+      "EXPLAIN DELETE FROM t",
+    ]) {
+      expect([sql, await gateRun(packageRequest({ engine: executesUnderAnalyze, sql }), clock)]).toEqual([
+        sql,
+        { kind: "run", unconfirmed: false },
+      ]);
+    }
+    const plansOnly = declared((declaration) => {
+      const sqlText = declaration.sqlText as { grammar: { explainExecutesWithAnalyze: boolean } };
+      sqlText.grammar.explainExecutesWithAnalyze = false;
+    });
+    expect(plansOnly.explainReading).toBe("declared");
+    expect(await gateRun(packageRequest({ engine: plansOnly, sql: "EXPLAIN ANALYZE SELECT 1" }), clock)).toEqual({
+      kind: "run",
+      unconfirmed: false,
+    });
+  });
+
+  test("a package whose grammar no register row reviewed has its explain claim read both ways", () => {
+    for (const engine of [
+      packageEngine("acmegate"),
+      packageEngine("acmegate", undefined, { grammarSha256: grammarSha256({ planted: randomUUID() }) }),
+    ]) {
+      expect([engine.grants.reviewedGrammar, engine.explainReading]).toEqual([false, "either"]);
     }
   });
 

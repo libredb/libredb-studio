@@ -67,8 +67,8 @@
  *   leaves it out, from its package's admitted declaration. It is no grant: the server's agent registries compose it only where
  *   `grants.statementLanguage` names
  *   it (`servedLanguageData` in ./operations/served-language-data);
- * - `explainReading`: how the gate reads the statement grammar's explain claim, `"either"` for a package's engine
- *   (`StatementReading` in src/lib/sql/dangerous-query.ts);
+ * - `explainReading`: how the gate reads the statement grammar's explain claim, `"declared"` where the engine's register
+ *   row reviewed its grammar and `"either"` elsewhere (`StatementReading` in src/lib/sql/dangerous-query.ts);
  * - `maintenance`: the maintenance operations the engine offers before Studio connects, its package's declared list,
  *   which the maintenance routes read before any open;
  * - `client`: the engine's client facts, what the browser reads of it, every member declared data

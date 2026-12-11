@@ -40,7 +40,9 @@
  * statement (#201). A plan asked by request (`explain` `"by-request"`) sends the caller's statement itself, trusting the
  * engine's execute to plan it without running it, so it is classified, and in every mode and with any field it runs
  * only where the verdict is `run`: a statement the verdict confirms or refuses is answered 400 with
- * `PLAN_BY_REQUEST_REFUSAL`, no token is minted and nothing is sent.
+ * `PLAN_BY_REQUEST_REFUSAL`, no token is minted and nothing is sent. An engine that states it neither bills nor runs
+ * what it plans (`"by-request-unrun"`) is asked the plan of any statement, a write among them, as 1.3.0 asked it: what
+ * a DELETE would scan is what its author asks before running it.
  *
  * A reader that throws is the gate asking: the verdict is `confirm` with `classificationFailed`, asking for the
  * connection's name on a production connection (refused where it has none), and one error line names the route, the
@@ -138,9 +140,10 @@ export interface RunGateRequest {
    * Whether the request asks for a plan rather than a run, and how: `false` for a run; `"built"` for a plan whose
    * statement the route builds from the submitted one with the engine's plan statement function, never running it, which is not
    * classified; `"by-request"` for a plan asked by sending the submitted statement itself with the execute request field
-   * `plan`, which runs only where the verdict is `run`.
+   * `plan`, which runs only where the verdict is `run`; `"by-request-unrun"` for the same request to an engine that
+   * states it neither bills nor runs what it plans (`PlanOffer.background`), which is not classified.
    */
-  readonly explain: false | "built" | "by-request";
+  readonly explain: false | "built" | "by-request" | "by-request-unrun";
 }
 
 /**
@@ -224,7 +227,7 @@ async function gate(request: GateRequest, clock: () => number): Promise<RunGateD
     return { kind: "answer", status: 400, body: { error: refusal, code: ApiErrorCode.STATEMENT_REFUSED } };
   }
   const mode = runConfirmationMode();
-  if (request.explain === "built") return { kind: "run", unconfirmed: false };
+  if (request.explain === "built" || request.explain === "by-request-unrun") return { kind: "run", unconfirmed: false };
 
   const verdict = classify(request);
   if (request.explain === "by-request") {
