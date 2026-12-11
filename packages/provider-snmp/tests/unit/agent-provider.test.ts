@@ -291,8 +291,16 @@ describe("the other surfaces of an agent-mode handle", () => {
     const { session } = await connected(OPERATIONS);
     expect(refusalOf(await rejection(session.overview()))).toEqual({ kind: "query", message: W.overview });
     const health = await session.health();
-    // The shared health shape only: what the agent says about itself is the overview's, withheld above.
-    expect(Object.keys(health).sort()).toEqual(["activeSessions", "cacheHitRatio", "databaseSize", "slowQueries"]);
+    // The shared health shape plus what the agent reports about itself, as the health read answers on every session.
+    expect(Object.keys(health).sort()).toEqual([
+      "activeSessions",
+      "cacheHitRatio",
+      "databaseSize",
+      "description",
+      "roundTripMs",
+      "slowQueries",
+      "uptime",
+    ]);
     expect(leaks(health)).toBe(false);
     expect((await session.list("table")).length).toBeGreaterThan(0);
   });

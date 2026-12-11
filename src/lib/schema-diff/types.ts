@@ -38,6 +38,15 @@ export interface ForeignKeyDiff {
   columnName: string;
   sourceReferencedTable?: string;
   targetReferencedTable?: string;
+  /**
+   * The referenced table's path where the migration acts on it, segment by segment: where the target reading holds the
+   * table the foreign key names, placed the way an added table is, under the source's root; where it does not and the
+   * provider package gave the key's `referencedPath`, that path, under the source's root when it is under the target's.
+   * `targetReferencedTable` is one string each provider spells in its own dialect (`app.customers`), and quoting it
+   * whole made `"app.customers"`, one name that is no table. Absent when the reading has no paths, or the key has no
+   * path and its spelling names no single table there, and the migration then writes the spelling as it always did.
+   */
+  targetReferencedPath?: readonly string[];
   sourceReferencedColumn?: string;
   targetReferencedColumn?: string;
   changes: string[];

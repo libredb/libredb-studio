@@ -294,6 +294,8 @@ const REFERENCE_KINDS = {
   class: "Class",
   field: "Field",
   folder: "Folder",
+  method: "Method",
+  operator: "Operator",
 } as const;
 
 /**

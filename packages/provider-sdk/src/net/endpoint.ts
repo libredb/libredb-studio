@@ -122,6 +122,11 @@ export interface HostEndpoint {
 const NOT_AN_ENDPOINT =
   "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes";
 
+/** `NOT_AN_ENDPOINT` naming the schemes the connection type takes, so a reader is told which one to write. */
+function notAnEndpoint(schemes: readonly HostEndpointScheme[]): string {
+  return `${NOT_AN_ENDPOINT}: ${schemes.map(({ scheme }) => `${scheme}://`).join(", ")}`;
+}
+
 /** Printable ASCII, no space: a URL reader strips tabs, newlines and outer spaces silently, so they are refused here. */
 const PRINTABLE_ASCII = /^[\x21-\x7e]+$/;
 
@@ -144,16 +149,16 @@ export function readHostEndpoint(
   schemes: readonly HostEndpointScheme[],
   refusal: Refusal,
 ): HostEndpoint {
-  if (typeof text !== "string" || !PRINTABLE_ASCII.test(text)) throw refusal(NOT_AN_ENDPOINT);
+  if (typeof text !== "string" || !PRINTABLE_ASCII.test(text)) throw refusal(notAnEndpoint(schemes));
   const parts = ENDPOINT_URL.exec(text);
   const listed = parts === null ? undefined : schemes.find(({ scheme }) => scheme === parts[1].toLowerCase());
-  if (parts === null || listed === undefined) throw refusal(NOT_AN_ENDPOINT);
+  if (parts === null || listed === undefined) throw refusal(notAnEndpoint(schemes));
 
   const [, , authority, path] = parts;
   if (path !== "" && (!path.startsWith("/") || path.includes("?") || path.includes("#"))) {
-    throw refusal(NOT_AN_ENDPOINT);
+    throw refusal(notAnEndpoint(schemes));
   }
-  if (authority.includes("@")) throw refusal(NOT_AN_ENDPOINT);
+  if (authority.includes("@")) throw refusal(notAnEndpoint(schemes));
 
   const colon = authority.indexOf(":");
   const hostEnd = authority.startsWith("[") ? authority.indexOf("]") + 1 : colon === -1 ? authority.length : colon;

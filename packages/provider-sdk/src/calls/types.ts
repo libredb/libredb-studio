@@ -774,7 +774,14 @@ export interface IndexSchema {
 /** One foreign key of an object. */
 export interface ForeignKeySchema {
   readonly columnName: string;
+  /** The referenced table as the engine's dialect spells it, which a person reads. */
   readonly referencedTable: string;
+  /**
+   * The referenced table's path, segment by segment, in the form of `ObjectDetail.path`, where the package can say it.
+   * A spelling joined with dots cannot be split again, since a quoted name may hold a dot, so a reader that names the
+   * table in a statement takes this path. Absent where the package does not read it.
+   */
+  readonly referencedPath?: readonly string[];
   readonly referencedColumn: string;
 }
 
@@ -1534,7 +1541,9 @@ export interface ActiveSession {
 
 /**
  * What `health` answers: the count of open connections where the engine measures it, left out where it cannot and never
- * a zero in its place, the database's size, its cache hit ratio, its slowest queries and its sessions.
+ * a zero in its place, the database's size, its cache hit ratio, its slowest queries and its sessions. Beside them, where
+ * the server reports them about itself, its uptime and description as it renders them and the health read's own round
+ * trip in milliseconds, each left out where the package does not read it.
  */
 export interface HealthInfo {
   readonly activeConnections?: number;
@@ -1542,6 +1551,9 @@ export interface HealthInfo {
   readonly cacheHitRatio: string;
   readonly slowQueries: readonly SlowQuery[];
   readonly activeSessions: readonly ActiveSession[];
+  readonly uptime?: string;
+  readonly description?: string;
+  readonly roundTripMs?: number;
 }
 
 /**

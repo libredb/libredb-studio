@@ -18,8 +18,9 @@
  * a throw, a throw inside the answer's check, which only a Proxy's trap can raise, is `threw`; a Proxy, a promise, its
  * rejection handled so it never ends the process, and any answer off the `confirmation-reading` form
  * (`checkFunctionAnswer`) are `wrong-form`; an operation outside the language's declared `confirmation.operations` is
- * `undeclared-operation`; one statement answered two ways is `changed`; and a call that stays over its budget on each
- * of five more calls is `over-budget`. The check is a corpus, not a proof: a statement outside it can still take longer.
+ * `undeclared-operation`; one statement answered two ways is `changed`; and a statement that stays over its budget on
+ * both readings and on each of five more calls after both passes (`settleReadings`) is `over-budget`. The check is a
+ * corpus, not a proof: a statement outside it can still take longer.
  *
  * The budget is linear in the text: `CONFIRMATION_READER_BUDGET_MS_PER_KIB` milliseconds for each KiB of its UTF-8
  * bytes, and never less than `CONFIRMATION_READER_BUDGET_FLOOR_MS`. The rate holds the slowest reader Studio's own
@@ -49,9 +50,10 @@ import {
   readerCorpusEntries,
   readingBudget,
   runReaderCheckChild,
+  settleReadings,
 } from "./request-reader-check";
 
-/** The milliseconds one reading may take for each KiB of its text's UTF-8 bytes, settled over five more calls. */
+/** The milliseconds one reading may take for each KiB of its text's UTF-8 bytes, as `settleReadings` settles it. */
 export const CONFIRMATION_READER_BUDGET_MS_PER_KIB = 2;
 
 /** The fewest milliseconds a reading may take whatever its length, as the request reader check's floor. */
@@ -59,9 +61,6 @@ export const CONFIRMATION_READER_BUDGET_FLOOR_MS = 5;
 
 /** The slot of a confirmation reader in the function table. */
 const READER_SLOT = "/statementLanguageData/confirmation/function";
-
-/** How many more times a call over its budget is timed before the least of those times is read as its own. */
-const RETIMES = 5;
 
 /** What the corpus is built from. */
 export interface ConfirmationReaderCorpusOptions extends Omit<RequestReaderCorpusOptions, "maxCharacters"> {
@@ -85,7 +84,8 @@ export interface ConfirmationReaderCheckOptions extends ConfirmationReaderCorpus
 
 /**
  * Why a reader fails the check: it threw; it answered outside the slot's form; it named an operation its language does
- * not declare; it answered one statement two ways; or a call stayed over its budget on each of five more calls.
+ * not declare; it answered one statement two ways; or a statement stayed over its budget on every reading, as
+ * `settleReadings` times it.
  */
 export type ConfirmationReaderFindingKind = "threw" | "wrong-form" | "undeclared-operation" | "changed" | "over-budget";
 
@@ -198,10 +198,11 @@ function sameVerdict(a: Verdict, b: Verdict): boolean {
  * `reader` checked over the corpus `options` builds, each pumped text built when it is read and dropped after: each
  * statement read forward and then in reverse order, a finding for each kind on the first statement that shows it, the
  * longest settled time and the largest share of its budget any reading took. A reading's budget is `budgetMsPerKiB`
- * for each KiB of its text's UTF-8 bytes, and never less than `CONFIRMATION_READER_BUDGET_FLOOR_MS`. A call over its
- * budget is timed five more times and the least of the six times is its settled time, so one pause of the runtime is
- * not a finding. A `budgetMsPerKiB` that is not a finite positive number, which would turn the budget off, is refused
- * by a `RangeError`, as the corpus's options are. Synchronous, and it never returns where the reader never does: run
+ * for each KiB of its text's UTF-8 bytes, and never less than `CONFIRMATION_READER_BUDGET_FLOOR_MS`. A statement over
+ * its budget on both its readings is timed five more times after both passes, spread as `settleReadings` spreads them,
+ * and the least of its times is its settled time, so a stall of the runner is not a finding. A `budgetMsPerKiB` that
+ * is not a finite positive number, which would turn the budget off, is refused by a `RangeError`, as the corpus's
+ * options are. Synchronous, and it never returns where the reader never does: run
  * it in a bounded child (`runConfirmationReaderCheck`).
  */
 export function checkConfirmationReader(
@@ -217,24 +218,22 @@ export function checkConfirmationReader(
   const find = (kind: ConfirmationReaderFindingKind, text: string): void => {
     if (!findings.has(kind)) findings.set(kind, text);
   };
-  let worstSettledMs = 0;
-  let worstBudgetShare = 0;
-  const settled = (text: string): Verdict => {
-    const budget = budgetOf(text);
+  const textAt = (index: number): string => corpusText(entries[index] as CorpusEntry, UTF8_BYTES);
+  const least: number[] = [];
+  const budgets: number[] = [];
+  const forward = entries.map((_, index) => {
+    const text = textAt(index);
     const first = read(reader, text);
-    let least = first.ms;
-    for (let retime = 0; least > budget && retime < RETIMES; retime += 1)
-      least = Math.min(least, read(reader, text).ms);
-    if (least > budget) find("over-budget", text);
-    worstSettledMs = Math.max(worstSettledMs, least);
-    worstBudgetShare = Math.max(worstBudgetShare, least / budget);
+    least.push(first.ms);
+    budgets.push(budgetOf(text));
     return first.verdict;
-  };
-  const forward = entries.map((entry) => settled(corpusText(entry, UTF8_BYTES)));
+  });
   for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const text = corpusText(entries[index] as CorpusEntry, UTF8_BYTES);
+    const text = textAt(index);
     const first = forward[index] as Verdict;
-    if (!sameVerdict(first, settled(text))) find("changed", text);
+    const again = read(reader, text);
+    least[index] = Math.min(least[index] as number, again.ms);
+    if (!sameVerdict(first, again.verdict)) find("changed", text);
     if (first.kind === "threw") find("threw", text);
     else if (first.kind === "wrong-form") find("wrong-form", text);
     else if (
@@ -244,11 +243,13 @@ export function checkConfirmationReader(
       find("undeclared-operation", text);
     }
   }
+  const settled = settleReadings(least, budgets, (index) => read(reader, textAt(index)).ms);
+  if (settled.overAt >= 0) find("over-budget", textAt(settled.overAt));
   return {
     findings: [...findings].map(([kind, text]) => ({ kind, text })),
     inputs: entries.length,
-    worstSettledMs,
-    worstBudgetShare,
+    worstSettledMs: settled.worstSettledMs,
+    worstBudgetShare: settled.worstBudgetShare,
   };
 }
 

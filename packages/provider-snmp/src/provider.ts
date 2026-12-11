@@ -78,11 +78,11 @@ export interface SnmpSession {
   /** Opened under a read-only policy: the console is refused, the overview withheld, the tree's withheld objects left out. */
   readonly agentMode: boolean;
   /**
-   * What the connection check warned about without refusing, plus the notices the bundled MIB modules carry. Shown
-   * ONCE, on the first console result, and cleared: a notice repeated on every read is a notice an operator stops
-   * reading.
+   * What the connection check warned about without refusing, plus the notices the bundled MIB modules carry. Every
+   * console result carries them, as 1.3's did: Studio's host keeps one session open across requests, so a notice shown
+   * on the first result alone would reach the first request after an open and no later one.
    */
-  pendingNotices: readonly string[];
+  readonly notices: readonly string[];
 }
 
 /** Studio's own refusal on the agent's statement path, made before anything is sent. */
@@ -205,7 +205,7 @@ async function open(seams: SnmpSeams, ctx: OpenContext): Promise<OpenAnswer<Snmp
         community,
         exchange,
         agentMode: ctx.policy.readOnly,
-        pendingNotices: [...checked.cautions.map((caution) => caution.text), ...allNotices()],
+        notices: [...checked.cautions.map((caution) => caution.text), ...allNotices()],
       },
     };
   } catch (error) {
@@ -290,8 +290,8 @@ async function run(
  *
  * THE STATEMENT IS PARSED BEFORE THE SOCKET IS TOUCHED. A user who typed something this provider would never accept
  * hears about THAT, not about a connection, and a refused statement sends no datagram at all. Field names come from
- * the rows: a table's columns are whatever the agent had. The connection's cautions and the MIB notices ride with the
- * first result as its warnings and are then cleared. The manifest honours no page and no params, so neither is read.
+ * the rows: a table's columns are whatever the agent had. The connection's cautions and the MIB notices ride with every
+ * result as its warnings, ahead of the read's own note. The manifest honours no page and no params, so neither is read.
  */
 async function editorRead(
   session: SnmpSession,
@@ -311,11 +311,10 @@ async function editorRead(
   const started = now();
   const { rows, note } = await run(session, parsed, ctx, now);
   const fields = rows.length === 0 ? ["object", "value", "type"] : Object.keys(rows[0] as Record<string, string>);
-  const warnings = [...session.pendingNotices, ...(note === undefined ? [] : [note])].map((message) => ({
+  const warnings = [...session.notices, ...(note === undefined ? [] : [note])].map((message) => ({
     message,
     severity: "NOTICE",
   }));
-  session.pendingNotices = [];
   return {
     results: [resultOf(fields, rows)],
     warnings,
@@ -343,7 +342,7 @@ async function execute(
  * One agent read, in the legacy provider's order: an estimating plan and a statement the reader refuses are refused
  * before anything is sent, and a call with no time left sends nothing; then the read runs over an exchange opened for
  * it alone and closed when it ends, so nothing of one read reaches the next, with what the call has left as every
- * request's wait and as the read's own time budget. The console's pending notices are not touched. Its answer is
+ * request's wait and as the read's own time budget. The console's notices are not carried. Its answer is
  * refused past the row, byte or time budget rather than cut, and a failure is worded by its category.
  */
 async function agentRead(
@@ -382,15 +381,18 @@ async function agentRead(
 }
 
 /**
- * One Get of `sysDescr.0` and `sysUpTime.0`, through the same exchange and valve as every read, answered in the shared
- * health shape and nothing beside it.
+ * One Get of `sysDescr.0` and `sysUpTime.0`, through the same exchange and valve as every read, timed: the shared health
+ * shape plus the three things an agent does report, `uptime` (`sysUpTime.0` as rendered, in hundredths of a second),
+ * `description` (`sysDescr.0`) and `roundTripMs`, from sending the read to its answer.
  *
  * An agent that does not answer, or answers with a non-zero error-status, fails the read: a health answer built from
- * nothing would tell the connection test and the fleet view that a silent device is fine. Every figure of the shared
- * shape an agent has no notion of is a sentence saying so, and `activeConnections` is left out.
+ * nothing would tell the connection test and the fleet view that a silent device is fine. An object the agent answers
+ * with an exception, or leaves out, is named in place of its value. Every figure of the shared shape an agent has no
+ * notion of is a sentence saying so, and `activeConnections` is left out.
  */
 async function health(seams: SnmpSeams, session: SnmpSession, ctx: CallContext): Promise<HealthInfo> {
   try {
+    const sent = seams.now();
     const answer = await session.exchange.send(
       PDU_GET,
       nextRequestId(),
@@ -398,12 +400,28 @@ async function health(seams: SnmpSeams, session: SnmpSession, ctx: CallContext):
       undefined,
       requestDeadlineMs(ctx, seams.now),
     );
+    const roundTripMs = Math.max(0, Math.round(seams.now() - sent));
     if (!("varbinds" in answer)) throw new QueryError(`The agent did not answer the health read. ${answer.reason}`);
     // A non-zero error-status sends the request's own varbinds back with NULL values, a healthy-looking nothing: the
     // status is the answer.
     const refused = failureFromStatus(answer.errorStatus);
     if (refused !== undefined) throw new QueryError(`The agent refused the health read: ${refused.reason}`);
-    return { databaseSize: NO_DATABASE_SIZE, cacheHitRatio: NO_CACHE_RATIO, slowQueries: [], activeSessions: [] };
+    const read = (oid: readonly number[], name: string): string => {
+      const varbind = answer.varbinds.find((candidate) => candidate.oid.join(".") === oid.join("."));
+      const exception = varbind === undefined ? "nothing" : EXCEPTION_TAGS[varbind.tag];
+      if (varbind === undefined || exception !== undefined)
+        return `unavailable: the agent answered ${exception} for ${name}`;
+      return renderValue(syntaxFromTag(varbind.tag, varbind.value), varbind.value).display;
+    };
+    return {
+      uptime: read(SYS_UPTIME, "sysUpTime.0"),
+      description: read(SYS_DESCR, "sysDescr.0"),
+      roundTripMs,
+      databaseSize: NO_DATABASE_SIZE,
+      cacheHitRatio: NO_CACHE_RATIO,
+      slowQueries: [],
+      activeSessions: [],
+    };
   } catch (error) {
     throw toThrown(error);
   }

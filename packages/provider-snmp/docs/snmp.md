@@ -56,7 +56,7 @@ The statement is parsed before the socket is touched, so a refused statement sen
 Each request waits the shorter of five seconds and what the call has left, a walk ends between two requests when its call is stopped or its deadline passes, and a call with no time left sends nothing (`src/time.ts`).
 A walk is bounded by 5,000 rows, 5,000 requests, 4 MiB inbound and 30 seconds, and a GetBulk asks for at most 50 repetitions (`src/read.ts`).
 The values are rendered as the console shows them, an octet string as text only when it is showable text and as hex otherwise (`src/values.ts`, `src/rows.ts`).
-The connection's cautions and the bundled modules' notices ride with the first result of a session as its warnings.
+The connection's cautions and the bundled modules' notices ride with every console result as its warnings, ahead of the read's own note.
 `console.execute` honours no `params` and no page; a read-only execute is the agent's read (Agent mode and MCP below).
 
 ### The tree, the bundled catalog and the tree click
@@ -67,7 +67,7 @@ A tree click writes `walk` and the numbered name it landed on, the path's last s
 
 ### Monitoring and health
 
-Health is one Get of `sysUpTime.0` and `sysDescr.0`, a real read of the agent.
+Health is one Get of `sysUpTime.0` and `sysDescr.0`, a real read of the agent, timed: beside the shared figures it answers `uptime`, `description` and `roundTripMs`, an object the agent does not serve named in place of its value.
 The one panel the manifest offers (`facets.monitoring`) is the overview: the agent's own description as its version and its uptime, read again on every call.
 
 ## Errors

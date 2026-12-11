@@ -32,13 +32,15 @@ import type {
   ExecuteAnswer,
   ExecuteRequest,
   HealthInfo,
+  MonitoringPanelAnswer,
+  MonitoringPanelRequest,
   OpenAnswer,
   OpenContext,
   ProviderImpl,
   ReadOnlyExecute,
   ResultSource,
 } from "@libredb/provider-sdk/calls";
-import { rowsSource } from "@libredb/provider-sdk/calls";
+import { CallRefusalError, rowsSource } from "@libredb/provider-sdk/calls";
 import { deviceKey, ModbusDevicePacer, ModbusPacingTimeout } from "./agent-pacing";
 import { modbusAgentResult, runModbusAgentRead } from "./agent-read";
 import { readModbusAgentStatement } from "./agent-statement";
@@ -195,6 +197,31 @@ async function health(seams: ModbusSeams, session: ModbusSessionHandle, ctx: Cal
 }
 
 /**
+ * The overview panel, the one panel the manifest offers, answered from the connection's map with nothing sent, as 1.3's
+ * `ModbusProvider.getOverview` answered it: a device publishes no version, uptime or size, serves the one connection
+ * this package opens per read, and the map's points are what the package can address, not a count of what the device
+ * holds. On an agent-mode session these figures would read as the device's own, so the reason is answered instead.
+ */
+async function panel(session: ModbusSessionHandle, request: MonitoringPanelRequest): Promise<MonitoringPanelAnswer> {
+  // Studio's host and the SDK's serve send only a panel the manifest offers (`checkMonitoringPanelRequest`); another
+  // one is refused as they refuse it.
+  if (request.panel !== "overview")
+    throw new CallRefusalError([{ rule: "request-panel-not-offered", pointer: "/panel" }]);
+  if (session.agentMode) throw toThrown(new ModbusRefusal(MODBUS_AGENT_WITHHELD.overview));
+  const map = readMap(session.registerMap);
+  return {
+    overview: {
+      version: "Modbus TCP",
+      uptime: "unknown",
+      maxConnections: 1,
+      databaseSize: map.isEmpty ? "unknown" : `${map.points.length} points`,
+      tableCount: map.points.length,
+      indexCount: 0,
+    },
+  };
+}
+
+/**
  * The console's read: the request settled against the map before the socket, so a refusal the caller can fix costs no
  * connection; then a socket for this read alone, destroyed when it ends. The host's page is applied to the read
  * (`page.ts`), so the answer says it applied a bounded page, and a page that holds no row sends nothing. The execution
@@ -303,6 +330,7 @@ export function modbusProviderImpl(seams: Partial<ModbusSeams> = {}): ProviderIm
     close: async () => {},
     health: (session, ctx) => health(built, session, ctx),
     console: { execute: (session, request, ctx) => execute(built, session, request, ctx) },
+    monitoring: { panel: (session, request) => panel(session, request) },
     objects: {
       tree: async (session, request) => {
         try {

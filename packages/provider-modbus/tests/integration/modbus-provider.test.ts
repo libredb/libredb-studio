@@ -787,3 +787,80 @@ describe("agent mode on the record", () => {
     );
   });
 });
+
+describe("the overview panel, as 1.3 answered it", () => {
+  const FIVE_POINTS = JSON.stringify(
+    ["a", "b", "c", "d", "e"].map((name, address) => ({
+      name,
+      unitId: 1,
+      table: "holding_register",
+      address,
+      type: "uint16",
+    })),
+  );
+
+  test("the manifest offers the overview panel alone", () => {
+    expect(manifest.calls.monitoring).toEqual({ panel: "offered", poolStats: "not-offered" });
+    expect(manifest.engines[0]?.facets.monitoring).toEqual({
+      overview: "offered",
+      performance: "not-offered",
+      slowQueries: "not-offered",
+      activeSessions: "not-offered",
+      tables: "not-offered",
+      indexes: "not-offered",
+      storage: "not-offered",
+    });
+  });
+
+  test("the overview is the map's figures, read from the map with nothing sent to the device", async () => {
+    const dev = await bankDevice([230, 12, 1, 2, 3]);
+    const { provider, handle } = await wired(dev, FIVE_POINTS);
+    expect(await provider.monitoring?.panel?.(handle, { panel: "overview" }, callContext())).toEqual({
+      overview: {
+        version: "Modbus TCP",
+        uptime: "unknown",
+        maxConnections: 1,
+        databaseSize: "5 points",
+        tableCount: 5,
+        indexCount: 0,
+      },
+    });
+    expect(dev.connections).toBe(0);
+    expect(dev.received).toHaveLength(0);
+  });
+
+  test("with no map the overview's size is unknown and it counts no point", async () => {
+    const dev = await bankDevice([230]);
+    const { provider, handle } = await wired(dev, "[]");
+    const answer = await provider.monitoring?.panel?.(handle, { panel: "overview" }, callContext());
+    expect(answer).toEqual({
+      overview: {
+        version: "Modbus TCP",
+        uptime: "unknown",
+        maxConnections: 1,
+        databaseSize: "unknown",
+        tableCount: 0,
+        indexCount: 0,
+      },
+    });
+  });
+
+  test("an agent-mode session is answered the reason, not Studio's own figures", async () => {
+    const dev = await bankDevice([230, 12]);
+    const { provider, handle } = await opened(dev, WIRED_MAP, AGENT_METADATA);
+    const error = await rejection(provider.monitoring?.panel?.(handle, { panel: "overview" }, callContext()));
+    expect(refusalOf(error)).toEqual({
+      kind: "refused-before-send",
+      outcome: "not-sent",
+      message: MODBUS_AGENT_WITHHELD.overview,
+    });
+    expect(dev.connections).toBe(0);
+  });
+
+  test("a panel the manifest does not offer is refused as the SDK refuses it", async () => {
+    const impl = modbusProviderImpl();
+    const handle = { endpoint: { host: "127.0.0.1", port: 1 }, registerMap: "[]", agentMode: false } as never;
+    const error = await rejection(impl.monitoring?.panel?.(handle, { panel: "tables" }, callContext()));
+    expect((error as Error).name).toBe("CallRefusalError");
+  });
+});

@@ -248,6 +248,9 @@
                   "PACKAGE"
                 ]
               ],
+              "bodyStart": [
+                "BEGIN"
+              ],
               "declarationsAfter": "AS"
             },
             "separatorLine": null,
@@ -486,7 +489,7 @@
             "nameQuote": null
           },
           "readsSqlText": true,
-          "grammarSha256": "c09431250a72121bb3390e1bb56e1e863cbd74bf41995fcc9b1fd497f1456553",
+          "grammarSha256": "638d36212866ed80079753bd4d2d4e30bc8e833e116916b9bbe85cc91e109cc5",
           "connectionFieldClasses": [
             {
               "field": "charset",

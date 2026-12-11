@@ -4778,7 +4778,7 @@
       "additionalProperties": false
     },
     "editorCompletion": {
-      "description": "What the editor's completion offers in an editor language, stated as data, which the completion entry of the SDK (@libredb/provider-sdk/completion) states in full and runs; nothing a package states runs as code. triggerCharacters: the characters whose typing asks for completion besides a word's. wordLists: the fixed words offered, each list named once; left out where the table offers no fixed word. nameLists: how the names of the schema objects of stated kinds are written and offered, each list named once and never as a word list; left out where the table offers no name. Exactly one of positions, for a language whose statements its tokenizer reads, and commandLine, for a language whose text is one shell command line read by the SDK's shell word reader. Nothing is offered where no position matches, and the member's canonical JSON text is at most 32,768 UTF-8 bytes.",
+      "description": "What the editor's completion offers in an editor language, stated as data, which the completion entry of the SDK (@libredb/provider-sdk/completion) states in full and runs; nothing a package states runs as code. triggerCharacters: the characters whose typing asks for completion besides a word's. wordLists: the fixed words offered, each list named once; left out where the table offers no fixed word. nameLists: how the names of the schema objects of stated kinds are written and offered, each list named once and never as a word list; left out where the table offers no name. Exactly one of positions, for a language whose statements its tokenizer reads, and commandLine, for a language whose text is one shell command line read by the SDK's shell word reader. arguments: what is offered inside a call's string argument, stated only beside positions, for a language whose strings, comments and calls are written as JavaScript writes them; left out where the table offers nothing there. Nothing is offered where no position matches, and the member's canonical JSON text is at most 32,768 UTF-8 bytes.",
       "type": "object",
       "properties": {
         "triggerCharacters": {
@@ -4814,6 +4814,14 @@
           "minItems": 1,
           "maxItems": 16
         },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/editorCompletionArgument"
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
         "commandLine": {
           "$ref": "#/$defs/editorCompletionCommandLine"
         }
@@ -4827,8 +4835,8 @@
       "pattern": "^[a-z][A-Za-z0-9]{0,31}$"
     },
     "editorCompletionItemKind": {
-      "description": "How the editor draws an item a completion offers: a keyword, a property (a flag), a value (a value of a closed set), a class, a field or a folder.",
-      "enum": ["keyword", "property", "value", "class", "field", "folder"]
+      "description": "How the editor draws an item a completion offers: a keyword, a property (a flag), a value (a value of a closed set), a class, a field, a folder, a method or an operator.",
+      "enum": ["keyword", "property", "value", "class", "field", "folder", "method", "operator"]
     },
     "editorCompletionDetail": {
       "description": "The detail the editor shows beside an item: 1 to 64 printable ASCII characters, spaces included.",
@@ -4987,6 +4995,48 @@
       },
       "required": ["states", "typed", "offers"],
       "additionalProperties": false
+    },
+    "editorCompletionArgument": {
+      "description": "A string argument the completion offers items in. calls: the names written before the call's opening parenthesis. argument: the argument's place in the call, from 0. offers: the word lists and name lists offered there, in order, each text escaped for the quote the string opened with, a name written with no quote of its own list. The first one matching the innermost call and its argument answers.",
+      "type": "object",
+      "properties": {
+        "calls": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "argument": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "offers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/editorCompletionArgumentOffer"
+          },
+          "minItems": 1,
+          "maxItems": 4
+        }
+      },
+      "required": ["calls", "argument", "offers"],
+      "additionalProperties": false
+    },
+    "editorCompletionArgumentOffer": {
+      "description": "One thing a string argument offers: a word list's words or a name list's names.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/editorCompletionWordsOffer"
+        },
+        {
+          "$ref": "#/$defs/editorCompletionNamesOffer"
+        }
+      ]
     },
     "editorCompletionTyped": {
       "description": "Which matches of the tokenizer, walking back from the cursor, are the text being typed and replaced: a match drawn as one of tokens or whose text is one of texts, at most one where run is false and every touching one where it is true. Where the cursor is in a nested state, the position matches only if open lists it, and the match that pushed it, with everything after it, is one part of the text. The text may be empty. tokens, texts and open are each left out where they list none.",
@@ -5762,7 +5812,7 @@
       ]
     },
     "procedureBodyOpeners": {
-      "description": "The body statements of a dialect whose bodies are BEGIN ... END blocks with no paired closer. openers: the keyword sequences a body statement's leading code words open with; any other statement is cut at its first ; as before. Inside a body statement a BEGIN and a CASE each open one level and an END closes one, so in END IF the END closes a level and the IF starts the body's next statement. Every ; is held from the first BEGIN until the level returns to zero, and also from declarationsAfter, the word read outside parentheses before that BEGIN that opens the body's declarations, where it is stated. Read again inside open declarations, the word opens a sub-routine's own declarations, whose BEGIN and END close only them; inside a body or a CASE it opens nothing. A body statement drops its terminating ; like any statement, and one whose levels never close holds to the end of the input or the next separator line.",
+      "description": "The body statements of a dialect whose bodies are blocks an END closes, with no paired closer. openers: the keyword sequences a body statement's leading code words open with; any other statement is cut at its first ; as before. bodyStart: the keyword sequence that opens a body, BEGIN alone or BEGIN ATOMIC, its words read in order with white space or comments between them and only outside parentheses, holding neither END nor CASE and no word twice; where it is longer than one word, its first word alone opens nothing and is a word like any other, a name among them. Inside a body statement a body start and a CASE each open one level and an END closes one, so in END IF the END closes a level and the IF starts the body's next statement. Every ; is held from the first body start until the level returns to zero, and also from declarationsAfter, the word read outside parentheses before that body start that opens the body's declarations, where it is stated. Read again inside open declarations, the word opens a sub-routine's own declarations, whose body start and END close only them; inside a body or a CASE it opens nothing. A body statement drops its terminating ; like any statement, and one whose levels never close holds to the end of the input or the next separator line.",
       "type": "object",
       "properties": {
         "openers": {
@@ -5774,11 +5824,22 @@
           "maxItems": 64,
           "uniqueItems": true
         },
+        "bodyStart": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sqlKeyword",
+            "type": "string",
+            "pattern": "^(?!(?:END|CASE)$)"
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
         "declarationsAfter": {
           "$ref": "#/$defs/sqlKeyword"
         }
       },
-      "required": ["openers"],
+      "required": ["openers", "bodyStart"],
       "additionalProperties": false
     },
     "scriptUnit": {

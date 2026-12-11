@@ -3,15 +3,14 @@
   "counters": {
     "source.lines": 0,
     "source.files": 0,
-    "config.lines": 285,
-    "config.files": 49
+    "config.lines": 261,
+    "config.files": 48
   },
   "files": {
     "source": [],
     "config": [
       ".env.example",
       ".github/codeql/codeql-config.yml",
-      ".github/dependabot.yml",
       ".gitignore",
       ".gitleaksignore",
       "charts/libredb-studio/questions.yaml",

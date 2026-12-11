@@ -791,6 +791,7 @@ function defaultMockQuery(sql: string): Promise<{ rows: unknown[]; fields?: { na
           query_start: new Date().toISOString(),
           wait_event_type: null,
           wait_event: null,
+          blocked: false,
           duration: "1.2s",
           duration_ms: "1200",
         },
@@ -2084,6 +2085,84 @@ describe("PostgresProvider", () => {
       await expect(provider.queryInTransaction("SELECT 1")).rejects.toThrow("No active transaction");
     });
 
+    // A transaction is one person's session, and what it leaves on the session outlives it: a session-level advisory
+    // lock survives its ROLLBACK, and a temporary table and a `SET SESSION` survive its COMMIT. Returned to the pool,
+    // the client was handed to the next ordinary statement, which read all three.
+    describe("the transaction's client is destroyed, never returned to the pool", () => {
+      /** Every argument the fake client's `release` was called with while `run` ran. */
+      async function releasesDuring(run: () => Promise<unknown>): Promise<unknown[][]> {
+        const release = spyOn(mockClient, "release");
+        try {
+          await run();
+          return release.mock.calls.map((call) => [...call]);
+        } finally {
+          release.mockRestore();
+        }
+      }
+
+      test("after a COMMIT and after a ROLLBACK", async () => {
+        provider = newSession(makePgConfig());
+        await provider.connect();
+
+        for (const end of ["commitTransaction", "rollbackTransaction"] as const) {
+          await provider.beginTransaction();
+          await provider.queryInTransaction("SELECT pg_advisory_lock(424242)");
+          expect([end, await releasesDuring(() => provider[end]())]).toEqual([end, [[true]]]);
+          expect(provider.isInTransaction()).toBe(false);
+        }
+      });
+
+      test("after a COMMIT the server refused", async () => {
+        provider = newSession(makePgConfig());
+        await provider.connect();
+        await provider.beginTransaction();
+        const originalMock = mockQueryFn;
+        mockQueryFn = async (sql: string) => {
+          if (/^\s*COMMIT/i.test(sql)) throw new Error("could not serialize access");
+          return defaultMockQuery(sql);
+        };
+        try {
+          const releases = await releasesDuring(() => provider.commitTransaction().catch(() => undefined));
+          expect(releases).toEqual([[true]]);
+        } finally {
+          mockQueryFn = originalMock;
+        }
+      });
+
+      test("when the record closes the session under an open transaction", async () => {
+        provider = newSession(makePgConfig());
+        await provider.connect();
+        await provider.beginTransaction();
+
+        expect(await releasesDuring(() => provider.expireTransaction())).toEqual([[true]]);
+      });
+
+      test("when a statement ends the transaction itself", async () => {
+        provider = newSession(makePgConfig());
+        await provider.connect();
+        await provider.beginTransaction();
+        const originalMock = mockQueryFn;
+        mockQueryFn = async (sql: string) => {
+          if (/^\s*COMMIT/i.test(sql)) mockTxStatus = "I";
+          return defaultMockQuery(sql);
+        };
+        try {
+          const releases = await releasesDuring(() => provider.queryInTransaction("COMMIT"));
+          expect(releases).toEqual([[true]]);
+          expect(provider.isInTransaction()).toBe(false);
+        } finally {
+          mockQueryFn = originalMock;
+        }
+      });
+
+      test("an ordinary statement's client still goes back to the pool", async () => {
+        provider = newSession(makePgConfig());
+        await provider.connect();
+
+        expect(await releasesDuring(() => provider.query("SELECT 1"))).toEqual([[]]);
+      });
+    });
+
     test("expireTransaction is no-op when no active transaction", async () => {
       provider = newSession(makePgConfig());
       await provider.connect();
@@ -3117,6 +3196,23 @@ describe("PostgresProvider", () => {
       expect(health.databaseSize).toBe("N/A");
     });
 
+    test("databaseSize reads N/A when pg_size_pretty answers null, as YugabyteDB does", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const originalMock = mockQueryFn;
+      mockQueryFn = async (sql: string, params?: unknown[]) => {
+        const normalized = sql.trim().toLowerCase();
+        if (normalized.includes("pg_size_pretty") && normalized.includes("pg_database_size")) {
+          return { rows: [{ pg_size_pretty: null }], fields: [{ name: "pg_size_pretty" }], rowCount: 1 };
+        }
+        return originalMock(sql, params);
+      };
+
+      const health = await provider.getHealth();
+      expect(health.databaseSize).toBe("N/A");
+    });
+
     test("cacheHitRatio reports unavailable when pg_statio_user_tables fails outright", async () => {
       provider = newSession(makePgConfig());
       await provider.connect();
@@ -3350,6 +3446,25 @@ describe("PostgresProvider", () => {
 
       // 90061 seconds = 1d 1h 1m
       expect(overview.uptime).toBe("1d 1h 1m");
+    });
+
+    test("a negative max_connections, CockroachDB's -1 for no limit, reads as 0 rather than a negative count", async () => {
+      mockQueryFn = async (sql: string) => {
+        const normalized = sql.trim().toLowerCase();
+        if (normalized.includes("max_connections") && normalized.includes("pg_stat_activity")) {
+          return Promise.resolve({
+            rows: [{ active_connections: "0", max_connections: "-1" }],
+            fields: [],
+            rowCount: 1,
+          });
+        }
+        return defaultMockQuery(sql);
+      };
+
+      provider = newSession(makePgConfig());
+      await provider.connect();
+      const overview = await provider.getOverview();
+      expect(overview.maxConnections).toBe(0);
     });
 
     test("a size result without the expected column leaves overview size absent", async () => {
@@ -3836,6 +3951,39 @@ describe("PostgresProvider", () => {
       }
     });
 
+    test("a running query that started after the reading's transaction is read as 0 ms, not a negative time", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+      // now() is the reading's transaction start, so a backend whose query began after it answers a negative
+      // now() - query_start; the monitoring contract reads a time only as a non-negative number, and one such row
+      // used to cost the whole Queries panel.
+      mockQueryFn = async (sql: string) => {
+        const normalized = sql.trim().toLowerCase();
+        if (normalized.includes("pg_stat_statements")) throw new Error('relation "pg_stat_statements" does not exist');
+        if (normalized.includes("from pg_stat_activity") && normalized.includes("query_start asc")) {
+          return {
+            rows: [
+              {
+                query_id: "4242",
+                query: "SELECT pg_sleep(2)",
+                calls: 1,
+                total_time: "-3.25",
+                avg_time: "-3.25",
+                rows: 0,
+              },
+            ],
+            fields: [],
+            rowCount: 1,
+          };
+        }
+        return defaultMockQuery(sql);
+      };
+
+      const [entry] = await provider.getSlowQueries();
+      expect(entry.totalTime).toBe(0);
+      expect(entry.avgTime).toBe(0);
+    });
+
     test("no pg_stat_statements and no readable pg_stat_activity is an empty list, not a failure", async () => {
       mockQueryFn = async (sql: string) => {
         const normalized = sql.trim().toLowerCase();
@@ -3987,6 +4135,93 @@ describe("PostgresProvider", () => {
       await provider.connect();
       const sessions = await provider.getActiveSessions({ limit: 10 });
       expect(Array.isArray(sessions)).toBe(true);
+    });
+
+    /** One pg_stat_activity row of the sessions statement, `blocked` as the server answered it, left out for none. */
+    const sessionRow = (pid: number, waitEventType: string | null, blocked?: boolean) => ({
+      pid,
+      user: "a",
+      database: "testdb",
+      state: "active",
+      wait_event_type: waitEventType,
+      query: "UPDATE t SET a = 1",
+      duration: "1s",
+      duration_ms: "1000",
+      ...(blocked === undefined ? {} : { blocked }),
+    });
+
+    // `blocked` was the constant false, so a session queued behind another's lock read as not blocked by anyone. The
+    // engine knows: `pg_blocking_pids(pid)` names the sessions holding the lock a waiting one is queued behind.
+    test("a session waiting on a lock another session holds is blocked, as pg_blocking_pids says", async () => {
+      let sql = "";
+      mockQueryFn = (query: string) => {
+        if (query.includes("wait_event_type") && query.includes("clock_timestamp()")) {
+          sql = query;
+          return Promise.resolve({
+            rows: [sessionRow(101, "Lock", true), sessionRow(94, null, false), sessionRow(95, "IO", false)],
+            fields: [],
+            rowCount: 3,
+          });
+        }
+        return defaultMockQuery(query);
+      };
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const sessions = await provider.getActiveSessions();
+
+      expect(sessions.map((session) => [session.pid, session.blocked])).toEqual([
+        [101, true],
+        [94, false],
+        [95, false],
+      ]);
+      // The function takes the lock manager's shared state on every call, so it is asked only of a session waiting on
+      // a heavyweight lock, the one wait it answers for.
+      expect(sql.replace(/\s+/g, " ")).toContain(
+        "CASE WHEN wait_event_type = 'Lock' THEN cardinality(pg_blocking_pids(pid)) > 0 ELSE false END AS blocked",
+      );
+    });
+
+    test("a server without pg_blocking_pids is asked again without it, and its sessions say nothing of blocking", async () => {
+      const asked: string[] = [];
+      mockQueryFn = (query: string) => {
+        if (query.includes("wait_event_type") && query.includes("clock_timestamp()")) {
+          asked.push(query);
+          if (query.includes("pg_blocking_pids")) {
+            return Promise.reject(
+              Object.assign(new Error("function pg_blocking_pids(integer) does not exist"), { code: "42883" }),
+            );
+          }
+          return Promise.resolve({ rows: [sessionRow(7, "Lock")], fields: [], rowCount: 1 });
+        }
+        return defaultMockQuery(query);
+      };
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const sessions = await provider.getActiveSessions();
+
+      expect(asked.map((query) => query.includes("pg_blocking_pids"))).toEqual([true, false]);
+      expect(sessions).toHaveLength(1);
+      expect(sessions[0]).toMatchObject({ pid: 7, activity: "waiting", waitEventType: "Lock" });
+      // Left out, not false: this read could not say.
+      expect(Object.hasOwn(sessions[0] as object, "blocked")).toBe(false);
+    });
+
+    test("any other refusal of the sessions statement is not asked again and is still an empty list", async () => {
+      const asked: string[] = [];
+      mockQueryFn = (query: string) => {
+        if (query.includes("wait_event_type") && query.includes("clock_timestamp()")) {
+          asked.push(query);
+          return Promise.reject(Object.assign(new Error('column "state" does not exist'), { code: "42703" }));
+        }
+        return defaultMockQuery(query);
+      };
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      expect(await provider.getActiveSessions()).toEqual([]);
+      expect(asked).toHaveLength(1);
     });
 
     test("an idle client wait is idle, a lock wait is waiting, and Studio's own connections are filtered out", async () => {
@@ -7678,10 +7913,49 @@ describe("PostgreSQL object listing and detail", () => {
       { name: "orders_pkey", columns: ["id"], unique: true },
       { name: "idx_orders_lower_number", columns: [], unique: false },
     ]);
-    // Same spelling getSchema() uses: public is implicit, anything else is qualified.
+    // A reader resolves a bare name in the referencing table's own schema, so `public` is implicit only for a table
+    // that is in `public` itself: from `app.orders` a reference into `public` is qualified like any other.
     expect(detail.foreignKeys).toEqual([
-      { columnName: "customer_id", referencedTable: "app.customers", referencedColumn: "id" },
-      { columnName: "owner_id", referencedTable: "users", referencedColumn: "id" },
+      {
+        columnName: "customer_id",
+        referencedTable: "app.customers",
+        referencedPath: ["app", "customers"],
+        referencedColumn: "id",
+      },
+      {
+        columnName: "owner_id",
+        referencedTable: "public.users",
+        referencedPath: ["public", "users"],
+        referencedColumn: "id",
+      },
+    ]);
+    await provider.disconnect();
+  });
+
+  // `app.orders` references `public.customers` while `app.customers` exists too. Spelled bare, the reference read as
+  // one to `app.customers`, the table of that name in the referencing table's own schema, in the diagram, the detail
+  // and a schema diff's migration alike.
+  test("a reference into public is spelled bare only from a table in public", async () => {
+    const keys = [
+      { columnName: "customer_id", referencedSchema: "public", referencedTable: "customers", referencedColumn: "id" },
+      { columnName: "region_id", referencedSchema: "ref", referencedTable: "regions", referencedColumn: "id" },
+    ];
+    mockQueryFn = async (sql) =>
+      sql.includes("object_columns")
+        ? { rows: [{ pk_columns: [], columns: [], indexes: [], foreign_keys: keys }] }
+        : { rows: [] };
+    const provider = makeProvider();
+    await provider.connect();
+
+    const fromApp = await provider.describeObject(["app", "orders"], "table");
+    expect(fromApp.foreignKeys.map((key) => key.referencedTable)).toEqual(["public.customers", "ref.regions"]);
+
+    const fromPublic = await provider.describeObject(["public", "orders"], "table");
+    expect(fromPublic.foreignKeys.map((key) => key.referencedTable)).toEqual(["customers", "ref.regions"]);
+    // The path names the table whatever the spelling leaves out.
+    expect(fromPublic.foreignKeys.map((key) => key.referencedPath)).toEqual([
+      ["public", "customers"],
+      ["ref", "regions"],
     ]);
     await provider.disconnect();
   });
@@ -8427,7 +8701,12 @@ describe("PostgreSQL bulk column read", () => {
     ]);
     expect(orders.indexes).toEqual([{ name: "orders_pkey", columns: ["id"], unique: true }]);
     expect(orders.foreignKeys).toEqual([
-      { columnName: "customer_id", referencedTable: "app.customers", referencedColumn: "id" },
+      {
+        columnName: "customer_id",
+        referencedTable: "app.customers",
+        referencedPath: ["app", "customers"],
+        referencedColumn: "id",
+      },
     ]);
     // An object the catalog answered nothing for still describes as three empty lists.
     expect(batch.details[0]).toEqual({
@@ -8770,9 +9049,24 @@ describe("PostgreSQL keys a SELECT-only role can see", () => {
       // A key outside `public` is schema-qualified, the one into another schema included, and
       // each column of the two-column key names its own referenced column.
       expect(detail.foreignKeys).toEqual([
-        { columnName: "country", referencedTable: "ref.countries", referencedColumn: "code" },
-        { columnName: "s_line", referencedTable: "app.order_lines", referencedColumn: "line_no" },
-        { columnName: "s_order", referencedTable: "app.order_lines", referencedColumn: "order_id" },
+        {
+          columnName: "country",
+          referencedTable: "ref.countries",
+          referencedPath: ["ref", "countries"],
+          referencedColumn: "code",
+        },
+        {
+          columnName: "s_line",
+          referencedTable: "app.order_lines",
+          referencedPath: ["app", "order_lines"],
+          referencedColumn: "line_no",
+        },
+        {
+          columnName: "s_order",
+          referencedTable: "app.order_lines",
+          referencedPath: ["app", "order_lines"],
+          referencedColumn: "order_id",
+        },
       ]);
     }
   });

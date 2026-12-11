@@ -5,8 +5,11 @@
  * `src/app/globals.css` is not: anything expressed as a global CSS rule reaches
  * standalone studio only, so a component that resolves its colour through a token
  * defined here would be colourless wherever the library surface is embedded. An
- * app consuming `@libredb/studio` imports this file once, after Tailwind:
+ * app consuming `@libredb/studio` imports this file once, after Tailwind, with the
+ * ER diagram's `xyflow` cascade layer named between Tailwind's `base` and
+ * `components` before Tailwind names its own layers:
  *
+ *   @layer theme, base, xyflow, components, utilities;
  *   @import "tailwindcss";
  *   @import "@libredb/studio/styles.css";
  *
