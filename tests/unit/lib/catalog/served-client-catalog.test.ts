@@ -336,7 +336,7 @@ describe("served client catalog", () => {
     ]);
     expect(served.sqlText?.declared).toBe(recordOf("acmecatforms").sqlText as NonNullable<EngineRecord["sqlText"]>);
     expect(served.sqlText?.declared.grammar).toBe(sqlText.grammar);
-    expect(served.sqlText?.explainReading).toBe("declared");
+    expect(served.sqlText?.explainReading).toBe("either");
     expect([served.grants.reviewedGrammar, served.grants.confirmExemptForms]).toEqual([true, [form]]);
 
     // No row: the record states the SQL text, and the browser is served none of it and no exempt form.

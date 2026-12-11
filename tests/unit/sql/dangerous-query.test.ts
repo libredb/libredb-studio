@@ -375,14 +375,12 @@ describe("the gate's cost on an engine that declares a form of every kind", () =
     ROUNDS_TIMEOUT_MS,
   );
 
-  // The planted grammar leaves `explainExecutesWithAnalyze` unset, so its declared reading reads it as false. Its register
-  // row reviewed the grammar, so its entry is served the declared reading; the either reading is the one an engine whose
-  // grammar no row reviewed is served.
-  const declared = readingOfEngine(planted.engine);
-  const either = { ...declared, explainReading: "either" as const };
+  // The planted grammar leaves `explainExecutesWithAnalyze` unset, so its declared reading reads it as false.
+  const either = readingOfEngine(planted.engine);
+  const declared = { ...either, explainReading: "declared" as const };
 
   test("the either reading asks about an EXPLAIN in a later statement under each explain value", () => {
-    expect(declared.explainReading).toBe("declared");
+    expect(either.explainReading).toBe("either");
     const verdicts = (text: string) => [statementAsks(text, either), statementAsks(text, declared)];
     // True asks: ANALYZE executes the DELETE. False reads it as a plan, the control that the case discriminates.
     expect(verdicts("SELECT 1; EXPLAIN ANALYZE DELETE FROM t")).toEqual([true, false]);
@@ -715,9 +713,8 @@ describe("the browser's reading of an engine's catalog entry", () => {
     // Vacuity: the two reviewed roles are served their grammars, and the others none.
     expect(roles.filter((role) => planted.entry(role).sqlText !== null)).toEqual(["sqlReviewed", "languageSql"]);
 
-    // The reviewed engine, as measured on the server's reading: reads and the granted form run, writes ask, its explain
-    // claim is read as declared (false: an EXPLAIN's text is read as it stands, so an UPDATE … SET in it asks and an
-    // analyzed DELETE does not), and an unclosed literal asks as unreadable.
+    // The reviewed engine, as measured on the server's reading: reads and the granted form run, writes ask, both explain
+    // values are read, and an unclosed literal asks as unreadable.
     const reviewed = readingOfEngine(planted.entry("sqlReviewed"));
     expect(reviewed.grants.confirmExemptForms).toEqual([SQL_REVIEWED_EXEMPT_FORM]);
     const verdicts = [
@@ -736,7 +733,7 @@ describe("the browser's reading of an engine's catalog entry", () => {
       ["DELETE FROM t", true, false],
       ["ALTER TABLE t ADD c INT", true, false],
       ["ALTER SESSION SET x = 1", false, false],
-      ["EXPLAIN ANALYZE DELETE FROM t", false, false],
+      ["EXPLAIN ANALYZE DELETE FROM t", true, false],
       ["EXPLAIN UPDATE t SET x = 1", true, false],
       ["SELECT 'abc", true, true],
     ]);
@@ -811,5 +808,22 @@ describe("an executable comment is read as the code it is", () => {
     ).toBe(true);
     expect(isDangerousQuery("SELECT $$ /*! x */ $$", "postgres")).toBe(true);
     expect(isDangerousQuery("SELECT $$ /* x */ $$", "postgres")).toBe(false);
+  });
+});
+
+// The browser's gate on the committed packages' entries. A grammar's explain claim is read as declared only where it is
+// true, so an engine that leaves it out or states it false still asks about an analyzed write: DuckDB's EXPLAIN ANALYZE
+// runs the DELETE it explains.
+describe("the explain claim on the committed packages' entries", () => {
+  test.each(["duckdb", "mysql"])("asks about an analyzed write on %s", (type) => {
+    expect(isDangerousQuery("EXPLAIN ANALYZE DELETE FROM t", type)).toBe(true);
+    expect(isDangerousQuery("EXPLAIN UPDATE t SET x = 1", type)).toBe(true);
+    expect(isDangerousQuery("EXPLAIN SELECT 1", type)).toBe(false);
+  });
+
+  test("reads PostgreSQL's claim as declared: an analyzed write asks and a planned one runs", () => {
+    expect(isDangerousQuery("EXPLAIN ANALYZE DELETE FROM t", "postgres")).toBe(true);
+    expect(isDangerousQuery("EXPLAIN UPDATE t SET x = 1", "postgres")).toBe(false);
+    expect(isDangerousQuery("EXPLAIN (ANALYZE false) UPDATE t SET x = 1", "postgres")).toBe(false);
   });
 });

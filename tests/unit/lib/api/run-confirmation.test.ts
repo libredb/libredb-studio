@@ -826,10 +826,10 @@ describe("the gate on an engine a provider package serves", () => {
     }
   });
 
-  test("a package's explain claim is read as declared where its register row reviewed the grammar, as the legacy gate read it", async () => {
-    // The row reviews the grammar by its digest, which covers `explainExecutesWithAnalyze`, so the reviewed value is
-    // read as declared, as the legacy records read every engine's: a plain EXPLAIN of a write only plans and runs
-    // without asking where the grammar declares that only ANALYZE executes, and an analyzed write still asks.
+  test("a package's explain claim is read as declared where its register row reviewed a grammar declaring that ANALYZE executes, as the legacy gate read it", async () => {
+    // The row reviews the grammar by its digest, which covers `explainExecutesWithAnalyze`, so a reviewed true is read
+    // as declared, as the legacy records read PostgreSQL's: a plain EXPLAIN of a write only plans and runs without
+    // asking, and an analyzed write still asks.
     const executesUnderAnalyze = declared((declaration) => {
       const sqlText = declaration.sqlText as { grammar: { explainExecutesWithAnalyze: boolean } };
       sqlText.grammar.explainExecutesWithAnalyze = true;
@@ -863,11 +863,49 @@ describe("the gate on an engine a provider package serves", () => {
       const sqlText = declaration.sqlText as { grammar: { explainExecutesWithAnalyze: boolean } };
       sqlText.grammar.explainExecutesWithAnalyze = false;
     });
-    expect(plansOnly.explainReading).toBe("declared");
+    // A reviewed false is still read both ways: an engine whose EXPLAIN ANALYZE does run the statement and that
+    // declares false (DuckDB deletes the rows of `EXPLAIN ANALYZE DELETE`) would otherwise run it unconfirmed.
+    expect([plansOnly.grants.reviewedGrammar, plansOnly.explainReading]).toEqual([true, "either"]);
+    for (const sql of ["EXPLAIN ANALYZE DELETE FROM t", "EXPLAIN UPDATE t SET x = 1"]) {
+      expect([sql, await gateRun(packageRequest({ engine: plansOnly, sql }), clock)]).toMatchObject([
+        sql,
+        { kind: "answer", status: 428 },
+      ]);
+    }
     expect(await gateRun(packageRequest({ engine: plansOnly, sql: "EXPLAIN ANALYZE SELECT 1" }), clock)).toEqual({
       kind: "run",
       unconfirmed: false,
     });
+  });
+
+  test("the committed packages' explain claims: an analyzed write asks on DuckDB and MySQL, and a planned write runs on PostgreSQL", async () => {
+    const catalog = await servingCommittedPackagesWithFunctions(
+      "provider-duckdb",
+      "provider-mysql",
+      "provider-postgres",
+    );
+    const recordOf = (id: string) => {
+      const record = catalog.engines.get(id);
+      if (record === undefined) throw new Error(`the catalog serves no ${id}`);
+      return record;
+    };
+    const run = (id: string, sql: string) =>
+      gateRun(request({ connection: { ...orders, type: id } as DatabaseConnection, engine: recordOf(id), sql }), clock);
+    for (const id of ["duckdb", "mysql"]) {
+      // Each leaves the claim out or states it false, both read as false.
+      expect([id, recordOf(id).statementGrammar?.explainExecutesWithAnalyze === true]).toEqual([id, false]);
+      expect([id, recordOf(id).grants.reviewedGrammar, recordOf(id).explainReading]).toEqual([id, true, "either"]);
+      expect([id, await run(id, "EXPLAIN ANALYZE DELETE FROM t")]).toMatchObject([id, { kind: "answer", status: 428 }]);
+      expect([id, await run(id, "EXPLAIN SELECT 1")]).toEqual([id, { kind: "run", unconfirmed: false }]);
+    }
+    expect([recordOf("postgres").grants.reviewedGrammar, recordOf("postgres").explainReading]).toEqual([
+      true,
+      "declared",
+    ]);
+    expect(await run("postgres", "EXPLAIN ANALYZE DELETE FROM t")).toMatchObject({ kind: "answer", status: 428 });
+    for (const sql of ["EXPLAIN UPDATE t SET x = 1", "EXPLAIN (ANALYZE false) UPDATE t SET x = 1"]) {
+      expect([sql, await run("postgres", sql)]).toEqual([sql, { kind: "run", unconfirmed: false }]);
+    }
   });
 
   test("a package whose grammar no register row reviewed has its explain claim read both ways", () => {

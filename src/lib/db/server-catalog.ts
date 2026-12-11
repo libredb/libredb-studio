@@ -68,7 +68,8 @@
  *   `grants.statementLanguage` names
  *   it (`servedLanguageData` in ./operations/served-language-data);
  * - `explainReading`: how the gate reads the statement grammar's explain claim, `"declared"` where the engine's register
- *   row reviewed its grammar and `"either"` elsewhere (`StatementReading` in src/lib/sql/dangerous-query.ts);
+ *   row reviewed its grammar and the grammar declares that EXPLAIN ANALYZE executes, and `"either"` elsewhere
+ *   (`StatementReading` in src/lib/sql/dangerous-query.ts);
  * - `maintenance`: the maintenance operations the engine offers before Studio connects, its package's declared list,
  *   which the maintenance routes read before any open;
  * - `client`: the engine's client facts, what the browser reads of it, every member declared data
