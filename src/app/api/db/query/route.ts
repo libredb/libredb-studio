@@ -275,7 +275,14 @@ export async function POST(req: NextRequest) {
       sql,
       params: bound.params,
       confirmation: body.confirmation,
-      explain: offer === null ? false : offer.asked === "statement" ? "built" : "by-request",
+      explain:
+        offer === null
+          ? false
+          : offer.asked === "statement"
+            ? "built"
+            : offer.background
+              ? "by-request-unrun"
+              : "by-request",
     });
     if (gate.kind === "answer") return NextResponse.json(gate.body, { status: gate.status });
 
@@ -305,7 +312,7 @@ export async function POST(req: NextRequest) {
     // composed, so a provider package's session is sent it as built, every row as its page. A plan asked by request is
     // the one exception: the caller's own statement is sent with the execute request field `plan`, as written and every
     // row as its page, to a session whose execute honours `plan` (`packagePlanOffer`), and only once the gate above
-    // found that it runs without asking (`PLAN_BY_REQUEST_REFUSAL`).
+    // found that it runs without asking (`PLAN_BY_REQUEST_REFUSAL`), or where the engine states it runs nothing it plans.
     //
     // Bound `params` may come with it and are bound to the BUILT statement only where it is the statement asked behind a
     // prefix, so the placeholders are the same ones in the same order, which is what the background plan request of PR
