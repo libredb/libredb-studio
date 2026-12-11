@@ -36,7 +36,10 @@ jobs:
     if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'libredb-studio-')
     name: Validate
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Lint, typecheck, the whole suite and the production build in one job. Measured on the release
+    # runner: 24 min 54 s for 2.0.0-rc.1, and 2.0.0's run passed the suite in 19 min and was cancelled
+    # 34 s into the build, so the limit holds the measured run with room for the suite's growth.
+    timeout-minutes: 45
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
