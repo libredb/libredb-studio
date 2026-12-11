@@ -1524,7 +1524,7 @@ describe("DataImportModal mapped column names", () => {
   test("with no declaration yet a name that needs quoting is refused in place of the statement", () => {
     const { baseElement, body, onImport } = reviewed(undefined, "full name,age\nAna,30");
     expect(body.getByTestId("import-name-refused").textContent).toBe(
-      'Studio cannot write the column mapped from "full name" yet: "full name" needs quoting, and this connection\'s declaration has not loaded.',
+      'Studio cannot write the column mapped from "full name": "full name" needs quoting, and Studio holds no grammar for this connection to quote it with.',
     );
     expect(baseElement.querySelector("pre")).toBeNull();
     const execute = body.getByText("Execute Import").closest("button") as HTMLButtonElement;

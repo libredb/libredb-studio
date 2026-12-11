@@ -28,6 +28,7 @@ import {
   PORTABLE_BARE_NAME,
   quoteIdentifier,
   quoteMappedName,
+  readsQuotedNames,
   quoteObjectPath,
 } from "@/lib/query-generators";
 import { servedEngine } from "@/lib/catalog/client-catalog";
@@ -254,13 +255,16 @@ function newTableName(target: { readonly name: string }): string {
 /**
  * Why the import's statement cannot be written, or null.
  *
- * Before the connection's declaration has loaded there is no quote character to spell a name with, so a name outside
- * the portable bare shape (a mapped column, or the new table's name or any of its dotted segments) is refused, naming
- * the source column it came from.
+ * Before the connection's declaration has loaded there is no quote character to spell a name with, and where the
+ * browser holds no grammar for the engine (`readsQuotedNames`: served only where a register row reviewed it, while the
+ * server still splits with the declared grammar) no quoted spelling is known to read back. In both, a name outside the
+ * portable bare shape (a mapped column, or the new table's name or any of its dotted segments) is refused, naming the
+ * source column it came from.
  *
- * Once it has loaded, every name is spelled, and a spelling the engine's own grammar does not read back as one name
+ * Otherwise every name is spelled, and a spelling the engine's own grammar does not read back as one name
  * (`nameReadsBack`) is refused the same way: where a grammar leaves the double quote's backslash reading unstated, a
- * name with an odd backslash run before a quote or at its end has no spelling it reads back.
+ * name with an odd backslash run before a quote or at its end has no spelling it reads back, and where it escapes with a
+ * backslash inside the quote, a name holding the quote character has no spelling every server sharing it reads alike.
  *
  * The dialog shows the sentence, and `generateImportSQL` raises it.
  */
@@ -274,14 +278,14 @@ export function importNameRefusal(
   if (parsedData === null || target === null) return null;
   const newName = target.kind === "new" ? target.name : null;
   const tableSegments = newName === null ? [] : newTableName({ name: newName }).split(".");
-  if (capabilities === undefined) {
-    const notLoaded = "and this connection's declaration has not loaded.";
+  if (capabilities === undefined || !readsQuotedNames(engine)) {
+    const noGrammar = "needs quoting, and Studio holds no grammar for this connection to quote it with.";
     if (!tableSegments.every((segment) => PORTABLE_BARE_NAME.test(segment))) {
-      return `Studio cannot write the new table name "${newName}" yet: it needs quoting, ${notLoaded}`;
+      return `Studio cannot write the new table name "${newName}": it ${noGrammar}`;
     }
     const header = parsedData.headers.find((h) => !PORTABLE_BARE_NAME.test(columnMapping[h] || h));
     if (header === undefined) return null;
-    return `Studio cannot write the column mapped from "${header}" yet: "${columnMapping[header] || header}" needs quoting, ${notLoaded}`;
+    return `Studio cannot write the column mapped from "${header}": "${columnMapping[header] || header}" ${noGrammar}`;
   }
   const unread = "has no spelling this connection's grammar reads back as one name.";
   if (!tableSegments.every((segment) => nameReadsBack(newColumnIdentifier(segment, engine, capabilities), engine))) {

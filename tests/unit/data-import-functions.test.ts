@@ -27,7 +27,7 @@ import { plantedSqlEngine, withBacktickSqlWriting } from "../helpers/planted-sql
 const PLANTED_BACKTICK = plantedSqlEngine({ edit: withBacktickSqlWriting });
 const BACKTICK = PLANTED_BACKTICK.engine;
 const BACKTICK_QUOTING = PLANTED_BACKTICK.capabilities.identifierQuoting;
-import { publishedClientCatalog, publishedEngine } from "../helpers/planted-client-catalog";
+import { publishedClientCatalog, publishedEngine, publishedServerCatalog } from "../helpers/planted-client-catalog";
 import { splitStatements } from "@/lib/sql/statement-splitter";
 import { nameReadsBack, quoteIdentifier, quoteMappedName } from "@/lib/query-generators";
 
@@ -486,7 +486,7 @@ describe("generateImportSQL", () => {
 
   test("with no declaration yet a new table name that needs quoting writes no statement", () => {
     expect(() => generateImportSQL(sampleData, { kind: "new", name: "my table" }, { name: "name" })).toThrow(
-      'Studio cannot write the new table name "my table" yet',
+      'Studio cannot write the new table name "my table"',
     );
   });
 
@@ -805,7 +805,7 @@ describe("generateImportSQL", () => {
       const data: ParsedData = { headers: ["id", "full name"], rows: [["1", "a"]], totalRows: 1 };
       const refusal = importNameRefusal(data, target, identity(data), POSTGRES, undefined);
       expect(refusal).toBe(
-        'Studio cannot write the column mapped from "full name" yet: "full name" needs quoting, and this connection\'s declaration has not loaded.',
+        'Studio cannot write the column mapped from "full name": "full name" needs quoting, and Studio holds no grammar for this connection to quote it with.',
       );
       expect(() => generateImportSQL(data, target, identity(data), POSTGRES, undefined)).toThrow(refusal as string);
       expect(importNameRefusal(data, { kind: "new", name: "imp_new" }, identity(data), POSTGRES, undefined)).toBe(
@@ -820,7 +820,7 @@ describe("generateImportSQL", () => {
     test("with no declaration yet a new table name that needs quoting is refused", () => {
       const data: ParsedData = { headers: ["id"], rows: [["1"]], totalRows: 1 };
       expect(importNameRefusal(data, { kind: "new", name: "my table" }, {}, POSTGRES, undefined)).toBe(
-        'Studio cannot write the new table name "my table" yet: it needs quoting, and this connection\'s declaration has not loaded.',
+        'Studio cannot write the new table name "my table": it needs quoting, and Studio holds no grammar for this connection to quote it with.',
       );
       expect(importNameRefusal(data, { kind: "new", name: "sales.imp" }, {}, POSTGRES, undefined)).toBeNull();
       expect(importNameRefusal(data, { kind: "new", name: "" }, {}, POSTGRES, undefined)).toBeNull();
@@ -833,6 +833,8 @@ describe("generateImportSQL", () => {
    */
   describe("a quoted name is spelled for the engine's own grammar", () => {
     const couchbase = publishedEngine("couchbase").capabilities;
+    const NO_GRAMMAR = "needs quoting, and Studio holds no grammar for this connection to quote it with.";
+    const UNREAD = "has no spelling this connection's grammar reads back as one name.";
     const target: ImportTarget = { kind: "existing", path: ["b", "s", "c"] };
 
     test("a backslash is escaped where the grammar reads one inside the quote as an escape", () => {
@@ -850,11 +852,66 @@ describe("generateImportSQL", () => {
       expect(nameReadsBack("`a\\`", generatorEngine("mysql"))).toBe(true);
     });
 
-    test("an engine that states no SQL text has no reader, so only the quote is doubled", () => {
-      const engine = { ...generatorEngine("mysql"), sqlText: null };
+    test("where the browser holds no grammar for the engine, a name that needs quoting is refused", () => {
+      // The browser serves an engine's SQL text only where a register row reviewed its grammar, while the server still
+      // reads the statement with the engine's declared grammar, so no spelling is known to read back the same.
+      const engine = { ...generatorEngine("couchbase"), sqlText: null };
+      const caps = { ...couchbase, createTable: TEST_CREATE_TABLE_SPEC };
+      const data: ParsedData = { headers: ["a", "b"], rows: [["1", "2"]], totalRows: 1 };
+      const mapping = { a: "a\\", b: ", x) VALUES (1, 2); DELETE FROM t; --" };
+      const column = `Studio cannot write the column mapped from "a": "a\\" ${NO_GRAMMAR}`;
+      expect(importNameRefusal(data, target, mapping, engine, caps)).toBe(column);
+      expect(() => generateImportSQL(data, target, mapping, engine, caps)).toThrow(column);
+      expect(importNameRefusal(data, { kind: "new", name: "imp_new" }, mapping, engine, caps)).toBe(column);
+      expect(importNameRefusal(data, { kind: "new", name: "imp new" }, {}, engine, caps)).toBe(
+        `Studio cannot write the new table name "imp new": it ${NO_GRAMMAR}`,
+      );
+      expect(importNameRefusal(data, target, { a: "a_1", b: "b" }, engine, caps)).toBeNull();
+      expect(importNameRefusal(data, { kind: "new", name: "s.imp_new" }, {}, engine, caps)).toBeNull();
+      expect(nameReadsBack("`a`", engine)).toBe(false);
+      expect(nameReadsBack("a_1", engine)).toBe(true);
+    });
+
+    test("a name holding the quote character is refused where the grammar escapes with a backslash inside it", () => {
+      // There a doubled quote and a backslash-escaped quote are both spellings, and the servers that share such a
+      // grammar do not agree on which one escapes the quote itself.
+      const data: ParsedData = { headers: ["a"], rows: [["1"]], totalRows: 1 };
+      const caps = { ...couchbase, createTable: TEST_CREATE_TABLE_SPEC };
+      const refusal = importNameRefusal(data, target, { a: "a`b" }, generatorEngine("couchbase"), caps);
+      expect(refusal).toBe(`Studio cannot write the column mapped from "a": "a\`b" ${UNREAD}`);
+      expect(importNameRefusal(data, target, { a: "`a``b`" }, generatorEngine("couchbase"), caps)).toBe(
+        `Studio cannot write the column mapped from "a": "\`a\`\`b\`" ${UNREAD}`,
+      );
+      expect(importNameRefusal(data, { kind: "new", name: "imp`new" }, {}, generatorEngine("couchbase"), caps)).toBe(
+        `Studio cannot write the new table name "imp\`new": it ${UNREAD}`,
+      );
+      expect(importNameRefusal(data, target, { a: 'a"b' }, generatorEngine("couchbase"), caps)).toBeNull();
+      // A grammar that reads a backslash as an ordinary character takes the doubled quote.
       const mysql = publishedEngine("mysql").capabilities;
-      expect(quoteIdentifier("a\\`", engine, mysql, { always: true })).toBe("`a\\```");
-      expect(nameReadsBack("`a\\", engine)).toBe(true);
+      expect(importNameRefusal(data, existing("t"), { a: "a`b" }, generatorEngine("mysql"), mysql)).toBeNull();
+    });
+
+    test("a server record's declared SQL text is read as the browser's is", () => {
+      const record = publishedServerCatalog().engines.get("couchbase");
+      if (record === undefined) throw new Error("the published catalog serves no couchbase record");
+      expect(quoteIdentifier("a\\", record, couchbase, { always: true })).toBe("`a\\\\`");
+      expect(nameReadsBack("`a\\`", record)).toBe(false);
+    });
+
+    test("a grammar that states a backslash escapes inside the double quote has it escaped there", () => {
+      const pg = generatorEngine("postgres");
+      if (pg.sqlText === null) throw new Error("the published catalog serves PostgreSQL no SQL text");
+      const declared = pg.sqlText.declared;
+      const planted = {
+        ...pg,
+        sqlText: {
+          ...pg.sqlText,
+          declared: { ...declared, grammar: { ...declared.grammar, doubleQuoteBackslashEscapes: true } },
+        },
+      };
+      const postgres = publishedEngine("postgres").capabilities;
+      expect(quoteIdentifier("a\\", planted, postgres, { always: true })).toBe('"a\\\\"');
+      expect(quoteIdentifier("a\\", pg, postgres, { always: true })).toBe('"a\\"');
     });
 
     test("where the grammar cannot read a name back the import is refused, naming its source column", () => {

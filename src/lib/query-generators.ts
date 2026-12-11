@@ -44,9 +44,14 @@ export type { DialectGenerators, GeneratorEngine, GeneratorScope } from "@/lib/d
 
 /**
  * The grammar a quoted name is spelled for: the one `engine`'s statement text is read with, the row its declared SQL
- * text composes (`sqlTextOf`), Studio's no-connection row with no engine, and null where the engine states no SQL text,
- * where nothing reads the text back. A browser engine holds its declared SQL text under `declared`, a server record
- * holds it as is; both are the same declaration.
+ * text composes (`sqlTextOf`), and Studio's no-connection row with no engine. A browser engine holds its declared SQL
+ * text under `declared`, a server record holds it as is; both are the same declaration.
+ *
+ * Null where the engine in hand carries no SQL text. That is not "nothing reads the text back": the browser is served an
+ * engine's SQL text only where a register row reviewed its grammar, while the server still splits a statement with the
+ * engine's declared grammar. So a null grammar means no reading of a quoted name is known here, and a name quoted
+ * without one is only doubled (`quoteWith`); `readsQuotedNames` lets a caller that writes names from supplied text
+ * refuse every name outside the plain bare shape instead.
  */
 function nameGrammar(engine: GeneratorEngine | undefined): SqlGrammar | null {
   if (engine === undefined) return sqlTextOf(undefined)?.grammar ?? null;
@@ -72,6 +77,11 @@ function backslashEscapesIn(quote: '"' | "`", grammar: SqlGrammar | null): boole
  * `name` quoted with `quote`, spelled as the exact inverse of how `grammar` reads a quoted name back: the quote doubled,
  * and, where the grammar reads a backslash inside this quote as an escape, every backslash written as an escaped one,
  * so a backslash at the end of a name never escapes the closing quote.
+ *
+ * The quote itself is always doubled, which is how a catalog name holding it is spelled for every caller. Where the
+ * grammar reads a backslash inside the quote as an escape, the servers sharing that grammar do not agree on whether a
+ * doubled quote or a backslash-escaped one escapes the quote, so `nameReadsBack` answers false for such a name and a
+ * caller writing names from supplied text refuses it; the doubling here is left as it is for catalog names.
  */
 function quoteWith(quote: '"' | "`", name: string, grammar: SqlGrammar | null): string {
   const escaped = backslashEscapesIn(quote, grammar) ? name.replaceAll("\\", "\\\\") : name;
@@ -283,17 +293,34 @@ function readQuotedName(text: string, quote: '"' | "`", grammar: SqlGrammar | nu
 }
 
 /**
+ * Whether a grammar is known for `engine`'s quoted names (`nameGrammar`): false where the engine in hand carries no SQL
+ * text, where no quoted spelling is known to read back as the server reads it.
+ */
+export function readsQuotedNames(engine: GeneratorEngine | undefined): boolean {
+  return nameGrammar(engine) !== null;
+}
+
+/**
  * Whether `engine`'s grammar reads the spelled name `spelled` back as one name: true for a bare spelling, which opens no
- * quoted span, and for a quoted spelling the grammar reads as one terminated quoted name to its last character. False
+ * quoted span, and for a quoted spelling the grammar reads as one terminated quoted name to its last character that
+ * holds no quote character where the grammar escapes with a backslash inside that quote (see `quoteWith`). False
  * where the grammar's reading of a quote cannot be settled for it: a grammar that leaves the double quote's backslash
  * reading unstated reads a quote behind an odd backslash run as undeterminable, so no spelling of a name with such a
- * run before a quote or at its end reads back there.
+ * run before a quote or at its end reads back there. With no grammar known (`readsQuotedNames`) only a plain bare
+ * spelling is known to read back.
  */
 export function nameReadsBack(spelled: string, engine: GeneratorEngine | undefined): boolean {
   const grammar = nameGrammar(engine);
-  if (grammar === null) return true;
+  if (grammar === null) return PORTABLE_BARE_NAME.test(spelled);
   const span = readSqlSpan(spelled, 0, grammar);
-  return span === null || (span.kind === "quoted-identifier" && span.terminated && span.end === spelled.length);
+  if (span === null) return true;
+  if (span.kind !== "quoted-identifier" || !span.terminated || span.end !== spelled.length) return false;
+  const quote = spelled[0];
+  return !(
+    (quote === "`" || quote === '"') &&
+    backslashEscapesIn(quote, grammar) &&
+    spelled.slice(1, -1).includes(quote)
+  );
 }
 
 /**

@@ -136,9 +136,15 @@ describe("an import's names read back with the engine's own grammar", () => {
     expect(ENGINES.length).toBeGreaterThan(3);
   });
 
-  for (const { engine, capabilities, grammar } of ENGINES) {
+  // Each engine twice: as the browser serves it, and as the browser serves an engine no register row reviewed the
+  // grammar of, with no SQL text, while the server still reads the statement with the engine's declared grammar.
+  const served = ENGINES.flatMap((entry) => [
+    { ...entry, browser: entry.engine, label: "" },
+    { ...entry, browser: { ...entry.engine, sqlText: null }, label: " with no grammar in the browser" },
+  ]);
+  for (const { engine: catalogEngine, browser: engine, label, capabilities, grammar } of served) {
     for (const kind of ["existing", "new"] as const) {
-      test(`${engine.id}: ${kind} table, every mapped name is one column of one statement per INSERT`, () => {
+      test(`${catalogEngine.id}${label}: ${kind} table, every mapped name is one column of one statement per INSERT`, () => {
         const failures: string[] = [];
         const refused: string[] = [];
         for (const name of NAMES) {
@@ -151,7 +157,11 @@ describe("an import's names read back with the engine's own grammar", () => {
             const refusal = importNameRefusal(data, target, mapping, engine, caps);
             if (refusal !== null) {
               refused.push(name);
-              expect(refusal).toContain("has no spelling this connection's grammar reads back as one name");
+              expect(refusal).toContain(
+                engine.sqlText === null
+                  ? "needs quoting, and Studio holds no grammar for this connection to quote it with."
+                  : "has no spelling this connection's grammar reads back as one name",
+              );
               expect(() => generateImportSQL(data, target, mapping, engine, caps)).toThrow(refusal);
               continue;
             }
@@ -187,8 +197,11 @@ describe("an import's names read back with the engine's own grammar", () => {
           }
         }
         expect([...new Set(failures)]).toEqual([]);
-        // Only a name holding a backslash can lack a spelling the grammar reads back.
-        expect(refused.filter((name) => !name.includes("\\"))).toEqual([]);
+        // With a grammar only a name holding a backslash or a quote character can lack a spelling it reads back;
+        // without one, every name outside the plain bare shape is refused.
+        const refusable = (name: string) =>
+          engine.sqlText === null ? !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name || "h") : /[\\`"]/.test(name);
+        expect(refused.filter((name) => !refusable(name))).toEqual([]);
       });
     }
   }
