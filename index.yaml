@@ -4,6 +4,122 @@ entries:
   - annotations:
       artifacthub.io/category: database
       artifacthub.io/changes: |
+        - "Every engine is served by a provider package the image bundles"
+        - "Hardening: connection TLS settings are applied as configured, also through an SSH tunnel"
+        - "Hardening: statement checks read an executable comment as code, and an import writes each column name as one identifier"
+        - "Back up the server store before upgrading: stored credentials move to envelope version 2, which 1.3.0 cannot read"
+        - "Track app release 2.0.0 (appVersion bump; default image tag follows)"
+      artifacthub.io/containsSecurityUpdates: "true"
+      artifacthub.io/images: |
+        - name: libredb-studio
+          image: ghcr.io/libredb/libredb-studio:2.0.0
+          platforms:
+            - linux/amd64
+            - linux/arm64
+        - name: libredb-studio-openshift-plugin
+          image: ghcr.io/libredb/libredb-studio-openshift-plugin:0.1.0@sha256:39698233d019f4e69fe106e634af789291011d59d27d5858a7e4d0b41283d86e
+          platforms:
+            - linux/amd64
+            - linux/arm64
+      artifacthub.io/license: MIT
+      artifacthub.io/links: |
+        - name: Documentation
+          url: https://github.com/libredb/libredb-studio#readme
+        - name: Container Image
+          url: https://github.com/libredb/libredb-studio/pkgs/container/libredb-studio
+        - name: Source
+          url: https://github.com/libredb/libredb-studio
+      artifacthub.io/prerelease: "false"
+      charts.openshift.io/name: LibreDB Studio
+      charts.openshift.io/provider: LibreDB
+      charts.openshift.io/providerType: community
+      charts.openshift.io/supportURL: https://github.com/libredb/libredb-studio/issues
+    apiVersion: v2
+    appVersion: 2.0.0
+    created: "2026-12-11T16:04:34.808251739Z"
+    dependencies:
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: https://charts.bitnami.com/bitnami
+      version: 16.x.x
+    description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL,
+      SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served
+      by a provider package the image bundles
+    digest: b8e2f168775e9d7bd0256ccb48b221185e8b35ce56772f9dc26f5c143fa234fd
+    home: https://github.com/libredb/libredb-studio
+    icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
+    keywords:
+    - sql
+    - ide
+    - database
+    - postgresql
+    - mysql
+    - mongodb
+    - redis
+    - sqlite
+    - oracle
+    - mssql
+    - couchbase
+    - clickhouse
+    - druid
+    - elasticsearch
+    - opensearch
+    - trino
+    - cassandra
+    - libsql
+    - turso
+    - duckdb
+    - prometheus
+    - promql
+    - kafka
+    - etcd
+    - db2
+    - ibm-db2
+    - firebird
+    - neo4j
+    - cypher
+    - victoriametrics
+    - redpanda
+    - milvus
+    - qdrant
+    - weaviate
+    - influxdb
+    - influxql
+    - influxdb3
+    - oxia
+    - databend
+    - s3
+    - object-storage
+    - minio
+    - kubernetes
+    - bigquery
+    - snowflake
+    - spark
+    - mqtt
+    - firestore
+    - rabbitmq
+    - amqp
+    - opcua
+    - mtconnect
+    - modbus
+    - netconf
+    - snmp
+    - sparkplug
+    - web-ide
+    kubeVersion: '>=1.26.0-0'
+    maintainers:
+    - name: cevheri
+      url: https://github.com/cevheri
+    name: libredb-studio
+    sources:
+    - https://github.com/libredb/libredb-studio
+    type: application
+    urls:
+    - https://github.com/libredb/libredb-studio/releases/download/libredb-studio-0.1.124/libredb-studio-0.1.124.tgz
+    version: 0.1.124
+  - annotations:
+      artifacthub.io/category: database
+      artifacthub.io/changes: |
         - "Name the engines without a count and link the generated provider list"
       artifacthub.io/containsSecurityUpdates: "false"
       artifacthub.io/images: |
@@ -9483,4 +9599,4 @@ entries:
     urls:
     - https://github.com/libredb/libredb-studio/releases/download/libredb-studio-0.1.0/libredb-studio-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-09T05:06:20.557249472Z"
+generated: "2026-12-11T16:04:34.800719551Z"
