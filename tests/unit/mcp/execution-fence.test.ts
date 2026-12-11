@@ -43,6 +43,8 @@ describe("MCP Execution Fence", () => {
       "/*! CREATE TABLE x AS */ SELECT 1",
       "SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */",
       "SELECT 1 --/*! ; DELETE FROM t */",
+      "SELECT 1 /*T! , sleep(1) */",
+      "SELECT 1 /*T![auto_rand] , sleep(1) */",
     ]) {
       expect([sql, checkReadOnlyStatement(sql)]).toEqual([sql, "DIALECT_AMBIGUOUS_TEXT"]);
       expect(() => assertReadOnlyStatement(sql)).toThrow("DIALECT_AMBIGUOUS_TEXT");

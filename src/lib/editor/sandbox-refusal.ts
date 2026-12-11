@@ -82,7 +82,7 @@ export function sandboxRefusal(
     return "SANDBOX cannot run a statement of this engine: Studio reads its statements with no grammar, so it cannot tell whether one ends the transaction SANDBOX rolls back. Turn SANDBOX off to run it.";
   }
   if (hasExecutableComment(sql, grammar)) {
-    return "SANDBOX cannot run a statement holding an executable comment (/*! or /*M!): the server runs its text as code and Studio does not read it, so it cannot tell whether it ends the transaction SANDBOX rolls back. Turn SANDBOX off to run it.";
+    return "SANDBOX cannot run a statement holding an executable comment (/*!, /*M! or /*T!): the server runs its text as code and Studio does not read it, so it cannot tell whether it ends the transaction SANDBOX rolls back. Turn SANDBOX off to run it.";
   }
   for (const statement of splitStatements(sql, grammar)) {
     const words = leadingWords(statement.sql, grammar);

@@ -777,6 +777,8 @@ describe("an executable comment is read as the code it is", () => {
     "SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */",
     "SELECT 1 --/*! ; DELETE FROM t */",
     "SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1",
+    "SELECT 1 /*T! , sleep(1) */",
+    "SELECT 1 /*T![auto_rand] , sleep(1) */",
   ];
 
   // Every dialect, the servers that run it and the ones that do not, and no connection.
@@ -795,6 +797,7 @@ describe("an executable comment is read as the code it is", () => {
     expect(isDangerousQuery("SELECT /*+ SET_VAR(x=1) */ 1", type)).toBe(false);
     expect(isDangerousQuery("SELECT 1 /* x */", type)).toBe(false);
     expect(isDangerousQuery("SELECT 1 -- /*! ; DELETE FROM t */", type)).toBe(false);
+    expect(isDangerousQuery("SELECT 1 /*t! , sleep(1) */", type)).toBe(false);
   });
 
   // The accepted cost: an opener inside a dollar-quoted body asks on an engine whose body it is, since the same text

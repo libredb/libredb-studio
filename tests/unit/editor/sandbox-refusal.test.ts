@@ -155,6 +155,8 @@ describe("sandboxRefusal and an executable comment", () => {
     ["SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */"],
     ["SELECT 1 --/*! ; DELETE FROM t */"],
     ["SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1"],
+    ["SELECT 1 /*T! , sleep(1) */"],
+    ["SELECT 1 /*T![auto_rand] , sleep(1) */"],
   ])("refuses %s, whose comment the server runs as code", (sql) => {
     expect(onMysql(sql)).toContain("executable comment");
     expect(onPostgres(sql)).toContain("executable comment");
@@ -165,7 +167,19 @@ describe("sandboxRefusal and an executable comment", () => {
     ["SELECT /*+ SET_VAR(x=1) */ 1"],
     ["SELECT 1 /* x */"],
     ["SELECT 1 -- /*! ; DELETE FROM t */"],
+    ["SELECT 1 /*t! , sleep(1) */"],
   ])("runs %s, whose comments are comments", (sql) => {
     expect(onMysql(sql)).toBeUndefined();
+  });
+
+  // A literal a backslash leaves open is read on past its opening, so an opener after it counts on the servers
+  // that end the literal there.
+  test.each([
+    ["SELECT 'a\\' , ' /*! , sleep(1) */ -- '"],
+    ["SELECT 'a\\' /*! , sleep(1) */ -- '"],
+    ['SELECT "a\\" /*! , sleep(1) */ -- "'],
+    ["SELECT r'\\' /*! , sleep(1) */ -- '"],
+  ])("refuses %s on mysql, whose literal does not close", (sql) => {
+    expect(onMysql(sql)).toContain("executable comment");
   });
 });

@@ -10,6 +10,11 @@
  *   that is the documented way to connect to it. Measured on one release of it, the same statement written `/*M!` is
  *   a two-table read there and an ordinary comment on the other server, and that server's dump tool emits the form
  *   itself, so a pasted dump carries it as a matter of course. Lowercase `/*m!` is a plain comment on both.
+ * - `/*T! … *\/` and `/*T![feature_id] … *\/` on one more server the same connection type declares. Its own comment
+ *   syntax page (https://docs.pingcap.com/tidb/stable/comment-syntax, "TiDB specific comment syntax") says the first
+ *   "can only be parsed and executed by TiDB, and be ignored in other databases", and the second is parsed where the
+ *   server implements the named feature. Its lexer matches the uppercase `T` only, so lowercase `/*t!` is a plain
+ *   comment there.
  *
  * Read for every dialect rather than only the two: a `/*!` written for another engine is a comment that happens to
  * start with an exclamation mark, and reading it as code costs a refusal or a confirmation, where reading code as a
@@ -24,7 +29,7 @@
 import { readSqlSpan, type SqlSpan, type SqlSpanGrammar } from "./spans";
 
 /** What a block comment opens with to be code to the server. Case matters: `/*m!` is a plain comment. */
-const EXECUTABLE_COMMENT_OPENINGS: readonly string[] = Object.freeze(["/*!", "/*M!"]);
+const EXECUTABLE_COMMENT_OPENINGS: readonly string[] = Object.freeze(["/*!", "/*M!", "/*T!"]);
 
 /** Whether `span`, read at `index` of `sql`, is an executable comment. */
 export function opensExecutableComment(sql: string, index: number, span: SqlSpan): boolean {
@@ -49,14 +54,20 @@ export function dashesHaveSeparator(sql: string, index: number): boolean {
  * Whether `sql`, read under `grammar`, carries an executable comment anywhere in its own text. One that never closes
  * counts as readily as a closed one: its opening is all this asks about.
  *
- * The characters inside a string, a quoted name or another comment open nothing, except in the two spans a server of
- * the same connection type may not read as one, which are read on past their opening instead of skipped:
+ * The characters inside a string, a quoted name or another comment open nothing, except in the three spans a server
+ * of the same connection type may not read as this grammar does, which are read on past their opening instead of
+ * skipped:
  *
  * - a `--` comment with no separator after its dashes (`dashesHaveSeparator`): two minus signs on a server that needs
  *   one, whatever the grammar in hand says, so `SELECT 1 --/*! … *\/` holds an opener there;
  * - a dollar-quoted run: a literal under a grammar that has the form, and a name or code on a server of the type that
  *   does not, so `$a$ /*! … *\/ $a$` holds an opener there. The cost is that an opener inside a dollar-quoted body
  *   counts on an engine whose body it really is.
+ * - a run that does not close, such as a literal whose closing quote sits behind a backslash: the reader declines to
+ *   say where it ends, and a server ending it early reads what follows as code, so `SELECT 'a\' /*! … *\/ -- '` holds an
+ *   opener there. Every opener in the rest of the text counts. That is what reading on one character at a time would
+ *   find at most, and it is read in one pass, where stepping into a run that ends at the end of the text, once per
+ *   character, would read the text once per character.
  */
 export function hasExecutableComment(sql: string, grammar: SqlSpanGrammar): boolean {
   let index = 0;
@@ -67,6 +78,7 @@ export function hasExecutableComment(sql: string, grammar: SqlSpanGrammar): bool
       continue;
     }
     if (opensExecutableComment(sql, index, span)) return true;
+    if (!span.terminated) return EXECUTABLE_COMMENT_OPENINGS.some((opening) => sql.includes(opening, index + 1));
     if (span.kind === "dollar-string") index += 1;
     else if (span.kind === "line-comment" && sql.startsWith("--", index) && !dashesHaveSeparator(sql, index))
       index += 2;

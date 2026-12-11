@@ -10,7 +10,7 @@
  *   all spell it this way, and it FORCES a plan: `/*+ SeqScan(orders) *\/` turns the
  *   cheap indexed plan the planner would have chosen into a sequential scan.
  * - `--+ …` - one engine's line form of the same thing.
- * - `/*! … *\/` and `/*M! … *\/` - an executable comment, whose body the server executes.
+ * - `/*! … *\/`, `/*M! … *\/` and `/*T! … *\/` - an executable comment, whose body the server executes.
  *   It is not a comment at all; it is code every other engine happens to ignore
  *   (`./executable-comment.ts`, which this reads it with).
  *

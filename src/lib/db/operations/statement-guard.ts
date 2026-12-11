@@ -36,7 +36,7 @@
  * - a lone carriage return ends a `--` comment in some engines and
  *   is comment text in others, so what follows it is code to one
  *   and comment to the other;
- * - an executable comment (`/*! … *\/`, `/*M! … *\/`) is a comment to this reader
+ * - an executable comment (`/*!`, `/*M!`, `/*T!`) is a comment to this reader
  *   and code to the servers that run it, so whatever it holds, a `;` and a second
  *   statement or a write, is invisible here (`@/lib/sql/executable-comment`).
  *

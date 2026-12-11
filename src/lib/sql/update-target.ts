@@ -187,7 +187,7 @@ function readPieces(sql: string, sqlText: SqlGrammarSpec): PieceScan {
       // is no "what follows it" to read. Undeterminable, not empty.
       if (!span.terminated) return "unterminated";
       // An executable comment is a comment to every reader and CODE to the engine, so a reader that skips it is
-      // reading a different statement than the one that will run. Both spellings, on every dialect
+      // reading a different statement than the one that will run. Every spelling, on every dialect
       // (`./executable-comment.ts` says why).
       if (opensExecutableComment(sql, i, span)) {
         return "executable-comment";

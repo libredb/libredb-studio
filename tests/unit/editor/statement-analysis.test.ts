@@ -733,6 +733,8 @@ describe("confirmationVerdict", () => {
       "SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */",
       "SELECT 1 --/*! ; DELETE FROM t */",
       "SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1",
+      "SELECT 1 /*T! , sleep(1) */",
+      "SELECT 1 /*T![auto_rand] , sleep(1) */",
     ]) {
       const asked: ConfirmationVerdict = { decision: "confirm", unreadable: false, typedConfirmation: null };
       expect([sql, confirmationVerdict(sql, readingOfType("mysql"), "census")]).toStrictEqual([sql, asked]);

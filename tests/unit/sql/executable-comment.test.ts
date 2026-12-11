@@ -24,6 +24,9 @@ describe("hasExecutableComment", () => {
     ["SELECT 1 --/*! ; DELETE FROM t */"],
     ["SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1"],
     ["SELECT $$ /*! x */ $$"],
+    // One declared product's own spelling, with and without its feature list.
+    ["SELECT 1 /*T! , sleep(1) */"],
+    ["SELECT 1 /*T![auto_rand] , sleep(1) */"],
   ])("finds the executable comment in %s", (sql) => {
     expect(hasExecutableComment(sql, DEFAULT_SQL_GRAMMAR)).toBe(true);
   });
@@ -31,6 +34,7 @@ describe("hasExecutableComment", () => {
   test.each([
     ["a plain block comment", "SELECT 1 /* x */"],
     ["a lowercase m spelling", "SELECT 1 /*m! ; DELETE FROM t */"],
+    ["a lowercase t spelling", "SELECT 1 /*t! , sleep(1) */"],
     ["an optimizer hint", "SELECT /*+ SET_VAR(x=1) */ 1"],
     ["a line comment", "SELECT 1 -- /*! DROP TABLE t */"],
     ["a line comment whose dashes a tab follows", "SELECT 1 --\t/*! DROP TABLE t */"],
@@ -61,8 +65,17 @@ describe("hasExecutableComment under a dialect's grammar", () => {
     ["SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */"],
     ["SELECT 1 ---/*! ; DELETE FROM t */"],
     ["SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1"],
+    // A literal a backslash leaves open: where the server ends it is not where this reading would.
+    ["SELECT 'a\\' , ' /*! , sleep(1) */ -- '"],
+    ["SELECT 'a\\' /*! , sleep(1) */ -- '"],
+    ['SELECT "a\\" /*! , sleep(1) */ -- "'],
+    ["SELECT r'\\' /*! , sleep(1) */ -- '"],
   ])("finds the executable comment in %s", (sql) => {
     expect(hasExecutableComment(sql, mysql)).toBe(true);
+  });
+
+  test("a run that never closes and holds no opener after it holds none", () => {
+    expect(hasExecutableComment("SELECT 'a\\' , ' /* x */ -- '", mysql)).toBe(false);
   });
 
   test("a hash comment is a comment on every server of the type", () => {
