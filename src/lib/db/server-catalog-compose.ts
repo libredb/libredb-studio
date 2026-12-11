@@ -1046,8 +1046,12 @@ export function composeServerCatalog(
         // The composed data itself, by reference, which the agent's registries compose only where the grants above name
         // it.
         statementLanguageData,
-        // Neither explain value is the restrictive one, so the gate reads a package's statements under both.
-        explainReading: "either",
+        // The grammar's explain claim as declared only where its register row reviewed the grammar, whose digest covers
+        // the claim, and the claim is true: then an analyzed write still asks and only a plan runs, as the legacy records
+        // read it. A false or absent claim is read under both values, since an engine that states it may still run what
+        // EXPLAIN ANALYZE explains (an analyzed DELETE that deletes its rows), and neither value is the restrictive one.
+        explainReading:
+          grants.reviewedGrammar && statementGrammar?.explainExecutesWithAnalyze === true ? "declared" : "either",
         // The composed list, the one the session's declared maintenance above holds by reference.
         maintenance: maintenance.maintenance,
         // The state directory its manifest states, only where Studio's own distribution ships the package; any other

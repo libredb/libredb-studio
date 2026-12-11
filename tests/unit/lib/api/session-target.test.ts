@@ -453,7 +453,7 @@ describe("the console target's run forms", () => {
       scrub,
       route: ROUTE,
     });
-    expect(limits.pumpLimits({ results: [], warnings: [], executionTimeMs: 0, pageApplied: false })).toEqual({
+    expect(limits.pumpLimits({ results: [], warnings: [], executionTimeMs: 0, pageApplied: true })).toEqual({
       maxRows: 3,
       maxBytes: PAGE_MAX_BYTES,
       batchMaxBytes: BATCH_MAX_BYTES,
@@ -520,10 +520,10 @@ describe("the console target's run forms", () => {
       ],
       warnings: [],
       executionTimeMs: 4,
-      pageApplied: false,
+      pageApplied: true,
       sessionState: "in-transaction",
     }));
-    const empty: ExecuteAnswer = { results: [], warnings: [], executionTimeMs: 0, pageApplied: false };
+    const empty: ExecuteAnswer = { results: [], warnings: [], executionTimeMs: 0, pageApplied: true };
 
     const middle = target.transactionScriptUnit({ unit });
     expect(middle.session).toBe(session);
@@ -789,9 +789,9 @@ describe("the console target's run forms", () => {
         ],
         warnings: warned ? [{ message: said }] : [],
         executionTimeMs: 5,
-        pageApplied: false,
+        pageApplied: true,
       });
-      const empty: ExecuteAnswer = { results: [], warnings: [], executionTimeMs: 0, pageApplied: false };
+      const empty: ExecuteAnswer = { results: [], warnings: [], executionTimeMs: 0, pageApplied: true };
       const scrubbed = packageEntryOf(answer);
 
       // A unit but the last: the session itself, every row, and its warnings scrubbed where the record grants words.
@@ -990,6 +990,33 @@ describe("the console target's run forms", () => {
       (sampled as PageRecord).release();
       expect(rows).toHaveLength(6);
       expect(rows[0]).toEqual({ n: "0", label: "r0" });
+
+      // A session that applied no page and answers more rows than the sample asked: the sample is still cut one row
+      // past its page, though such a session's console read is answered whole.
+      const twentyRows = (): ExecuteAnswer => ({
+        ...sixRows(),
+        results: [
+          rowsSource(
+            COLUMNS,
+            Array.from({ length: 20 }, (_, n) => [BigInt(n), `r${n}`]),
+          ),
+        ],
+      });
+      const unappliedSample = plantedEntryOf(UNPAGED, twentyRows).target.sampleRead(
+        { statement: sampleText, scrub, route: ROUTE },
+        5,
+      );
+      expect(unappliedSample.pumpLimits(twentyRows()).maxRows).toBe(6);
+      const unapplied = await core.executeCall(
+        unappliedSample.session,
+        { statement: unappliedSample.statement, page: unappliedSample.page },
+        contextOf(),
+        unappliedSample.pumpLimits,
+        hostPorts(ROUTE),
+      );
+      const unappliedRows = unappliedSample.answered(unapplied as PageRecord).rows;
+      (unapplied as PageRecord).release();
+      expect(unappliedRows).toHaveLength(6);
 
       // A page the host cut by bytes is refused in the profile's own sentence, never answered short.
       const value = randomUUID();

@@ -810,3 +810,20 @@ describe("an executable comment is read as the code it is", () => {
     expect(isDangerousQuery("SELECT $$ /* x */ $$", "postgres")).toBe(false);
   });
 });
+
+// The browser's gate on the committed packages' entries. A grammar's explain claim is read as declared only where it is
+// true, so an engine that leaves it out or states it false still asks about an analyzed write: DuckDB's EXPLAIN ANALYZE
+// runs the DELETE it explains.
+describe("the explain claim on the committed packages' entries", () => {
+  test.each(["duckdb", "mysql"])("asks about an analyzed write on %s", (type) => {
+    expect(isDangerousQuery("EXPLAIN ANALYZE DELETE FROM t", type)).toBe(true);
+    expect(isDangerousQuery("EXPLAIN UPDATE t SET x = 1", type)).toBe(true);
+    expect(isDangerousQuery("EXPLAIN SELECT 1", type)).toBe(false);
+  });
+
+  test("reads PostgreSQL's claim as declared: an analyzed write asks and a planned one runs", () => {
+    expect(isDangerousQuery("EXPLAIN ANALYZE DELETE FROM t", "postgres")).toBe(true);
+    expect(isDangerousQuery("EXPLAIN UPDATE t SET x = 1", "postgres")).toBe(false);
+    expect(isDangerousQuery("EXPLAIN (ANALYZE false) UPDATE t SET x = 1", "postgres")).toBe(false);
+  });
+});

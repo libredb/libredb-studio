@@ -4,7 +4,8 @@
  * columns as `{ name, type }` records. Ported from Studio's legacy generator row for the JSON language
  * (`MONGODB_JSON_GENERATORS`, src/lib/db/providers/document/mongodb/generators.ts at 99045ca7a), its `table`,
  * `select` and `count` documents kept; the declared levels it read from the provider's capabilities are the manifest's
- * (`objects.containerLevels`). Neither function reads the scope: a find is a read whatever the connection's mode,
+ * (`objects.containerLevels`). Only Generate Query's reads the scope, for the sample a
+ * column profile asks: a find is a read whatever the connection's mode,
  * and the path never names a key.
  *
  * A text holds no control character but a line feed, no format character and no line or paragraph separator, which
@@ -112,8 +113,29 @@ function selectDocument(path: readonly string[], columns: readonly DialectReques
 export const mongodbTable: DialectRequestFunction = (path) =>
   requestText({ ...jsonCommandAddress(path), operation: "find", filter: {}, options: { limit: 50 } });
 
-/** Generate Query (written, not run): a find under `limit: 100`, the outermost column paths as its projection. */
-export const mongodbSelect: DialectRequestFunction = (path, columns) => selectDocument(path, columns);
+/**
+ * The documents a column profile reads: `size` of the collection's drawn at random, projected to the outermost column
+ * paths, and whole where no column is named, since MongoDB refuses an empty `$project`. It is the pipeline Studio 1.3.0
+ * profiled with: a find's first documents are the oldest, which hide a field only later ones hold.
+ */
+function sampleDocument(path: readonly string[], columns: readonly DialectRequestColumn[], size: number): string {
+  const names = outermostFieldPaths(columns.map((c) => c.name));
+  return requestText({
+    ...jsonCommandAddress(path),
+    operation: "aggregate",
+    pipeline: [
+      { $sample: { size } },
+      ...(names.length > 0 ? [{ $project: Object.fromEntries(names.map((name) => [name, 1])) }] : []),
+    ],
+  });
+}
+
+/**
+ * Generate Query (written, not run): a find under `limit: 100`, the outermost column paths as its projection; and,
+ * where the scope states a sample's size, the read a column profile runs.
+ */
+export const mongodbSelect: DialectRequestFunction = (path, columns, scope) =>
+  scope.sampleSize === undefined ? selectDocument(path, columns) : sampleDocument(path, columns, scope.sampleSize);
 
 /** Generate Count Query (written, not run): a `count` with an empty filter, addressed as the tree click is. */
 export const mongodbCount: DialectRequestFunction = (path) =>

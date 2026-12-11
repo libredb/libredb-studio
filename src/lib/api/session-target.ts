@@ -396,8 +396,18 @@ function composedStatement(entry: TargetEntry, session: ConsoleSession, run: Sta
 }
 
 /**
+ * The most rows the pump takes of `answer`, an answer to a request that named a page of `rows`: `rows` where the session
+ * applied the page, and every row within the page's 32 MiB where it applied none. Such a session runs the statement the
+ * same at every offset, so a row the host cut off could never be asked for again.
+ */
+function rowsOfPage(answer: Pick<ExecuteAnswer, "pageApplied">, rows: number): number {
+  return answer.pageApplied ? rows : Number.MAX_SAFE_INTEGER;
+}
+
+/**
  * The page a statement on a provider package's session that writes its own page asks for, and its pump's limits: one
- * row past the page (#1440), whether or not the package applies the page, so a next page is known to exist; the host
+ * row past the page (#1440) for a page the package applied, so a next page is known to exist, and every row for one it
+ * did not (`rowsOfPage`), whose answer then holds them all; the host
  * pumps the first result within that row count and the page's 32 MiB, and the first result's columns are kept from the
  * answer the pump reads, since the page record of a request without `readOnly` carries none. The statement is sent as
  * the caller wrote it. The body is `packagePageBody`'s (src/lib/api/editor-query.ts): the page's rows as records keyed
@@ -409,19 +419,21 @@ function sessionPagedStatement(entry: TargetEntry, session: ConsoleSession, run:
   const limit = run.options.limit ?? DEFAULT_QUERY_LIMIT;
   const offset = run.options.offset ?? 0;
   let columns: readonly Column[] = [];
+  let applied = true;
   return {
     session,
     statement: run.statement,
     page: { limit: limit + 1, offset },
     pumpLimits: (answer) => {
       columns = answer.results[0]?.columns ?? [];
-      return { maxRows: limit + 1, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: BATCH_MAX_BYTES };
+      applied = answer.pageApplied;
+      return { maxRows: rowsOfPage(answer, limit + 1), maxBytes: PAGE_MAX_BYTES, batchMaxBytes: BATCH_MAX_BYTES };
     },
     cancelSent: () => false,
     body: (record) => {
       // A next page only for a page the session applied: one it did not apply runs the same at every offset.
       const nextPage = session.calls.console.execute.honours.includes("offset") && record.pageApplied;
-      const page = { limit, offset, holds: limit, nextPage };
+      const page = { limit, offset, holds: applied ? limit : Number.MAX_SAFE_INTEGER, nextPage };
       return packagePageBody(record, columns, page, entry.engine.grants.ownWords, run.scrub, run.route);
     },
   };
@@ -552,7 +564,8 @@ function packageReadForm(form: StatementForm): TargetReadForm {
  * A unit of a script on a provider package's session, inside a transaction or of POST /api/db/multi-query: the session
  * itself, whose unit's rows exist only in its page. On an engine whose record states no paging, the unit's text is sent
  * as written, and the pump takes every row of a unit but the last, and the request's page for the last
- * (`lastUnitOptions`), no row past it, since a script's answer carries no pagination. On an engine whose record states
+ * (`lastUnitOptions`), no row past it, since a script's answer carries no pagination, or every row where the session
+ * applied no page (`rowsOfPage`). On an engine whose record states
  * `paging`, `bounded` writes the last unit's text, its last read bounded by Studio
  * (`hostScriptUnitText` for the editor's script, `hostTransactionUnitText` inside a transaction), every unit is sent as
  * every row and never probed, and the pump takes every row within the page's 32 MiB. Its result is the page's result (`packagePageResult`), and its warnings as `warnings` answers them,
@@ -572,7 +585,7 @@ function packageScriptUnit(
   const hostPaged = paging !== null;
   const page: PageBound = hostPaged ? { unlimited: true } : unitPage(open);
   const statement = hostPaged && lastUnitOptions !== undefined ? bounded(paging, unit, lastUnitOptions) : unit.sql;
-  const maxRows = "unlimited" in page ? Number.MAX_SAFE_INTEGER : page.limit;
+  const rows = "unlimited" in page ? Number.MAX_SAFE_INTEGER : page.limit;
   let columns: readonly Column[] = [];
   return {
     session,
@@ -580,7 +593,7 @@ function packageScriptUnit(
     page,
     pumpLimits: (answer) => {
       columns = answer.results[0]?.columns ?? [];
-      return { maxRows, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: BATCH_MAX_BYTES };
+      return { maxRows: rowsOfPage(answer, rows), maxBytes: PAGE_MAX_BYTES, batchMaxBytes: BATCH_MAX_BYTES };
     },
     answered: (record) => {
       const result = packagePageResult(record, columns, UNIT_OVER_PAGE_SENTENCE);
@@ -626,7 +639,17 @@ export function entryConsoleTarget(entry: TargetEntry, connection: EngineConnect
     capabilities: () =>
       recordCapabilities(entry.engine, declaredSessionModel(entry.engine), servedPackage(entry.engine).session),
     composedRead: (run) => packageReadForm(composedStatement(entry, session, { ...run, options: {}, composed: true })),
-    sampleRead: (run, rows) => packageReadForm(packageStatement(entry, session, { ...run, options: { limit: rows } })),
+    sampleRead: (run, rows) => {
+      const form = packageReadForm(packageStatement(entry, session, { ...run, options: { limit: rows } }));
+      // A sample reads its own page and no more, whether or not the session applied it.
+      return {
+        ...form,
+        pumpLimits: (answer) => {
+          const limits = form.pumpLimits(answer);
+          return { ...limits, maxRows: Math.min(limits.maxRows, rows + 1) };
+        },
+      };
+    },
   };
 }
 

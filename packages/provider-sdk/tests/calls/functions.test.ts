@@ -1745,6 +1745,13 @@ describe("dialectRequestArguments", () => {
     expect(twoParameters(...key)).toBe("walk 0/cache:*");
   });
 
+  test("a request function is told how many documents a column profile samples, and nothing where no profile asks", () => {
+    const sampled = dialectRequestArguments(["0"], [], { namesKey: false, readOnly: false, sampleSize: 1000 });
+    expect(sampled[2]).toEqual({ namesKey: false, readOnly: false, sampleSize: 1000 });
+    expect(Object.isFrozen(sampled[2])).toBe(true);
+    expect(Object.keys(dialectRequestArguments(["0"], [])[2])).toEqual(["namesKey", "readOnly"]);
+  });
+
   test("a request function is handed the readable pieces the caller states, each a frozen record of its arm's members alone, and none where it states none", () => {
     const path = ["0", "app/"];
     const seen: DialectRequestScope[] = [];

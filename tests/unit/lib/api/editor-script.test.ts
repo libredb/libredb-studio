@@ -566,7 +566,7 @@ function packageScriptEntry(
         results: [rowsSource([{ name: "n" }], [[1], [2]], 2)],
         warnings: [],
         executionTimeMs: 6,
-        pageApplied: false,
+        pageApplied: true,
       };
     },
     cancel: mock(async (_request: unknown, _ctx: CallContext) => ({ cancelled: true })),
@@ -631,7 +631,7 @@ describe("a script on a host-paged package engine", () => {
           results: [rowsSource([{ name: "n" }], [[1], [2]], 2)],
           warnings: [],
           executionTimeMs: 6,
-          pageApplied: false,
+          pageApplied: true,
           sessionState: "in-transaction",
         };
       },
@@ -1379,7 +1379,7 @@ describe("openTransactionScript", () => {
           results: [rowsSource([{ name: "n" }], [[1], [2]], 2)],
           warnings: [],
           executionTimeMs: 6,
-          pageApplied: false,
+          pageApplied: true,
           sessionState: "in-transaction",
         };
       },

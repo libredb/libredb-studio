@@ -707,9 +707,10 @@ function writesUnderExplainReading(
  * - `grammar`: the SQL grammar the engine's declaration states, or null where it states no SQL text.
  * - `grants`: the grants of the engine's record the gate reads, `GateGrants`.
  * - `explainReading`: how the grammar's `explainExecutesWithAnalyze` is read. `"declared"` reads the value the grammar
- *   declares, as the gate reads every engine Studio ships. `"either"` reads an EXPLAIN under both values and asks
- *   where either asks, the only statement whose reading the value moves (`writesUnderExplainReading`), as it reads an
- *   engine a provider package serves: neither value is the restrictive one,
+ *   declares, as the gate reads the reading of no connection and an engine whose register row reviewed a grammar
+ *   declaring true. `"either"` reads an EXPLAIN under both values and asks where either asks, the only statement whose
+ *   reading the value moves (`writesUnderExplainReading`), as it reads every other engine: neither value is the
+ *   restrictive one,
  *   since each asks about a statement the other runs. True asks about `EXPLAIN ANALYZE DELETE`, which false reads as a
  *   plan, and false asks about `EXPLAIN UPDATE t SET x = 1`, which true reads as a plan.
  */
