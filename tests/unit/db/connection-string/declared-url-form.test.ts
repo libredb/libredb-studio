@@ -138,6 +138,15 @@ describe("a declared URL form", () => {
     expect(pasted(`acmeurlthree://app:%zz@db.example.test/shop`, read)).toBeNull();
   });
 
+  test("a URL naming a comma-separated host list fills its first host (HATA-019)", () => {
+    const read = formSource("acmeurlthree", THREE_SCHEMES);
+    expect(pasted("acmeurlthree://node1.example.test,node2.example.test/shop", read)).toMatchObject({
+      host: "node1.example.test",
+      database: "shop",
+    });
+    expect(pasted("acmeurlthree://,node2.example.test/shop", read)).toMatchObject({ host: "localhost" });
+  });
+
   test("a declared form claims only its own schemes, and a text that is no URL parses to null", () => {
     const paste = pasteOf(formSource("acmeurlthree", THREE_SCHEMES));
 

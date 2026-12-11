@@ -11,7 +11,13 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { readServedPaste } from "@/lib/api/connection-paste";
-import { NO_SERVER_PASTE, parsePaste, readPaste, type ServerPasteAnswer } from "@/lib/connection-string-parser";
+import {
+  firstPasteClaimant,
+  NO_SERVER_PASTE,
+  parsePaste,
+  readPaste,
+  type ServerPasteAnswer,
+} from "@/lib/connection-string-parser";
 import { type PasteSource, servedPasteRows } from "@/lib/db/connection-string";
 import { type ConnectionStringEntry, projectConnectionStrings } from "@/lib/db/engine-catalog/projection";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
@@ -192,6 +198,48 @@ describe("a served paste read on the server", () => {
     expect(() => parsePaste("https://first.example.test", rows)).toThrow(
       "acmepastefirst reads its paste on Studio's server, and no server reader was handed to read it",
     );
+  });
+
+  test("a bare host no row claims is offered as its https:// URL to the server readers that are no catch-all (HATA-018)", async () => {
+    const rows = servedPasteRows([
+      readerSource("acmepasteall", ["https://"], true),
+      readerSource("acmepasteother", ["acmepasteother://"]),
+      readerSource("acmepastehost", ["https://"]),
+      formSource("acmepastewebform", true),
+    ]);
+    const asked: [string, string][] = [];
+    const answer = (outcome: "read" | "unclaimed") => async (type: string, text: string) => {
+      asked.push([type, text]);
+      return outcome === "read"
+        ? ({ outcome, fields: { host: "Acct.example.test" }, notices: [], cautions: [] } as const)
+        : ({ outcome } as const);
+    };
+    expect(firstPasteClaimant(" Acct.example.test ", rows)?.type).toBe("acmepastehost");
+    expect(await readPaste(" Acct.example.test ", rows, answer("read"))).toEqual({
+      type: "acmepastehost",
+      host: "Acct.example.test",
+    });
+    expect(await readPaste("acct.example.test", rows, answer("unclaimed"))).toBeNull();
+    expect(asked).toEqual([
+      ["acmepastehost", "https://Acct.example.test"],
+      ["acmepastehost", "https://acct.example.test"],
+    ]);
+    // A text that is no bare dotted host is offered to nobody under a scheme it does not hold.
+    for (const text of [
+      "word",
+      "acct.example.test/",
+      "acct.example.test:443",
+      "a b.example.test",
+      "u@h.example.test",
+      "ftp://h.example.test",
+      "h..test",
+    ]) {
+      expect({ text, first: firstPasteClaimant(text, rows) }).toEqual({ text, first: undefined });
+    }
+    // No such reader served: nothing is claimed.
+    expect(
+      firstPasteClaimant("acct.example.test", servedPasteRows([formSource("acmepastewebform", true)])),
+    ).toBeUndefined();
   });
 
   test("an engine that states no paste has no paste row and its server route refuses, and a URL form that leaves user, database or a scheme's TLS out fills none of them", () => {
