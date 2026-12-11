@@ -246,6 +246,183 @@ describe("providerTextScrub", () => {
   });
 });
 
+/** The fixed hint each withheld sentence ends with: what the person changes when the credential is an ordinary word. */
+const HINT =
+  "A password that is also a word of the text, such as the user name, causes this too: choose one used nowhere else";
+
+describe("the withheld sentences", () => {
+  test("say what was withheld and end with the fixed hint", () => {
+    expect(PROVIDER_TEXT_WITHHELD).toBe(
+      `(Studio withheld this text because it contained a credential of this connection. ${HINT})`,
+    );
+    // An agent's reason is cut at 200 code points, so the sentence fits whole, its hint included.
+    expect([...PROVIDER_TEXT_WITHHELD].length).toBeLessThanOrEqual(200);
+    expect(withheldErrorMessage("ConnectionError")).toBe(
+      `(Studio withheld the text of this ConnectionError because it contained a credential of this connection. ${HINT})`,
+    );
+  });
+
+  // A credential that is also a word of the text is withheld whole like any other, never masked in place: a mask
+  // leaves the rest of the text, which shows the secret where it is a word the server writes anyway, and the copies
+  // a mask cannot find (another case, a truncated or doubled or hex or form-encoded or split copy) beside the mark.
+  const strong = () => `S3${crypto.randomUUID().slice(0, 8)}Pass!`;
+  const cases: [string, () => { secret: string; text: string; replaced?: string }][] = [
+    [
+      "a password equal to the user name",
+      () => ({ secret: "postgres", text: 'password authentication failed for user "postgres"' }),
+    ],
+    ["the password password", () => ({ secret: "password", text: 'password authentication failed for user "app"' })],
+    ["a password inside a word", () => ({ secret: "auth", text: 'password authentication failed for user "app"' })],
+    // The class name holds the base64 form "E" of the password "a", so the sentence names no class.
+    [
+      "a one-character password",
+      () => ({ secret: "a", text: 'password authentication failed for user "app"', replaced: "error" }),
+    ],
+    ["a two-character password", () => ({ secret: "en", text: 'password authentication failed for user "app"' })],
+    ["a password equal to the database name", () => ({ secret: "orders", text: 'database "orders" does not exist' })],
+    [
+      "a copy in another case",
+      () => {
+        const secret = strong();
+        return { secret, text: `bad login ${secret} (normalized: ${secret.toLowerCase()})` };
+      },
+    ],
+    [
+      "a truncated copy",
+      () => {
+        const secret = strong();
+        return { secret, text: `dsn=u:${secret}@h; parsed token "${secret.slice(0, 7)}..."` };
+      },
+    ],
+    [
+      "a copy with its quote doubled",
+      () => {
+        const secret = `it's${crypto.randomUUID().slice(0, 6)}`;
+        return { secret, text: `login ${secret} failed near '${secret.replace("'", "''")}'` };
+      },
+    ],
+    [
+      "a hex copy",
+      () => {
+        const secret = strong();
+        return { secret, text: `auth ${secret} raw=${Buffer.from(secret, "utf8").toString("hex")}` };
+      },
+    ],
+    [
+      "a form-encoded copy",
+      () => {
+        const secret = `a b&c=${crypto.randomUUID().slice(0, 4)}!9`;
+        return {
+          secret,
+          text: `pw ${encodeURIComponent(secret)} body=${new URLSearchParams({ pw: secret }).toString()}`,
+        };
+      },
+    ],
+    [
+      "a copy split by a line feed",
+      () => {
+        const secret = strong();
+        return { secret, text: `got ${secret}\nwire: ${secret.slice(0, 6)}\n${secret.slice(6)}` };
+      },
+    ],
+    ["overlapping copies", () => ({ secret: "abab9", text: "value abab9ab9 rejected" })],
+    ["longer overlapping copies", () => ({ secret: "xY7!xY7!q", text: "value xY7!xY7!xY7!q rejected" })],
+    [
+      "a word of a server's template",
+      () => ({ secret: "pg_hba.conf", text: 'no pg_hba.conf entry for host "10.0.0.1"' }),
+    ],
+    [
+      "a token of a server's version",
+      () => ({ secret: "x86_64-pc-linux-gnu", text: "PostgreSQL 16.2 on x86_64-pc-linux-gnu" }),
+    ],
+    [
+      "an echoed connection string",
+      () => {
+        const secret = strong();
+        return { secret, text: `could not parse "postgres://app:${secret}@db:5432/x"` };
+      },
+    ],
+    [
+      "an echoed JSON body",
+      () => {
+        const secret = strong();
+        return { secret, text: JSON.stringify({ password: secret, error: "denied" }) };
+      },
+    ],
+    [
+      "a doubled quote in a longer password",
+      () => ({ secret: "it's9Xq7", text: "login it's9Xq7 failed near 'it''s9Xq7'" }),
+    ],
+  ];
+
+  test.each(cases)("withhold a text holding %s whole, as a text and as an error", (_label, make) => {
+    const { secret, text, replaced = "ConnectionError" } = make();
+    const scrub = providerTextScrub(connectionWith({ password: secret }), "any");
+    expect(scrubProviderText(scrub, text)).toBe(PROVIDER_TEXT_WITHHELD);
+    const withheld = withheldProviderError(scrub, new ConnectionError(text, "postgres"));
+    expect(withheld?.message).toBe(withheldErrorMessage(replaced));
+    expect(withheld?.message).not.toContain("***");
+  });
+
+  // The hint holds ordinary words, so a password such as "password" occurs in a withheld sentence itself. A second
+  // pass over an error core withheld keeps it, class name included; a text is read only as text, so the error's
+  // sentence read as a text is withheld again and loses its class name, and nothing of the credential is shown.
+  describe("a second pass", () => {
+    const scrub = providerTextScrub(connectionWith({ password: "password" }), "any");
+    const first = () => {
+      const withheld = withheldProviderError(scrub, new ConnectionError('password "password" refused', "postgres"));
+      if (withheld === null) throw new Error("the first pass withheld nothing");
+      return withheld;
+    };
+
+    test("keeps an already withheld error and its class name", () => {
+      const withheld = first();
+      expect(withheld.message).toBe(withheldErrorMessage("ConnectionError"));
+      expect(withheldProviderError(scrub, withheld)).toBeNull();
+      expect(withholdProviderError(scrub, withholdProviderError(scrub, withheld))).toBe(withheld);
+    });
+
+    test("reads a withheld sentence as a text only: the error's sentence is withheld again, the fixed one stays", () => {
+      expect(scrubProviderText(scrub, first().message)).toBe(PROVIDER_TEXT_WITHHELD);
+      expect(scrubProviderText(scrub, PROVIDER_TEXT_WITHHELD)).toBe(PROVIDER_TEXT_WITHHELD);
+    });
+
+    test("withholds again a withheld error that core did not build as it builds one", () => {
+      const named = withheldErrorMessage("ConnectionError");
+      const unrecorded = new ProviderTextWithheldError(named, "postgres");
+      expect(withheldProviderError(scrub, unrecorded)?.message).toBe(withheldErrorMessage("ProviderTextWithheldError"));
+      const otherMessage = new ProviderTextWithheldError(`${named} password`, "postgres", "ConnectionError");
+      expect(withheldProviderError(scrub, otherMessage)).not.toBeNull();
+      const coded = first();
+      coded.sqlstate = "28P01";
+      expect(withheldProviderError(scrub, coded)).not.toBeNull();
+      const engineCoded = first();
+      engineCoded.engineCode = "1045";
+      expect(withheldProviderError(scrub, engineCoded)).not.toBeNull();
+    });
+
+    test("withholds again a withheld error whose recorded class holds a form of this scrub's credential", () => {
+      const secret = `Pw${crypto.randomUUID().replaceAll("-", "")}`;
+      const holding = providerTextScrub(connectionWith({ password: secret }), "any");
+      const recorded = new ProviderTextWithheldError(withheldErrorMessage(secret), "postgres", secret);
+      expect(withheldProviderError(holding, recorded)?.message).toBe(withheldErrorMessage("ProviderTextWithheldError"));
+    });
+
+    test("withholds a sentence of that shape whose class holds a form", () => {
+      const secret = `Pw${crypto.randomUUID().replaceAll("-", "")}`;
+      const holding = providerTextScrub(connectionWith({ password: secret }), "any");
+      expect(scrubProviderText(holding, withheldErrorMessage(secret))).toBe(PROVIDER_TEXT_WITHHELD);
+      const other = new ProviderTextWithheldError(withheldErrorMessage(secret), "postgres");
+      expect(withheldProviderError(holding, other)?.message).toBe(withheldErrorMessage("ProviderTextWithheldError"));
+    });
+
+    test("withholds a sentence of that shape where a form spans its class and the fixed words", () => {
+      const holding = providerTextScrub(connectionWith({ password: "Xq7 because it" }), "any");
+      expect(scrubProviderText(holding, withheldErrorMessage("Xq7"))).toBe(PROVIDER_TEXT_WITHHELD);
+    });
+  });
+});
+
 describe("withholdProviderError", () => {
   const password = generated();
   const scrub = providerTextScrub(connectionWith({ password }), "profiled");
@@ -307,7 +484,7 @@ describe("withholdProviderError", () => {
     ["a thrown string", `failed for ${password}`, "thrown string"],
   ] as const)("names the class of %s it replaced, which is code and not provider text", (_label, error, replaced) => {
     expect((withholdProviderError(scrub, error) as Error).message).toBe(
-      `(Studio withheld the text of this ${replaced} because it contained a credential of this connection)`,
+      `(Studio withheld the text of this ${replaced} because it contained a credential of this connection. ${HINT})`,
     );
     expect(withheldErrorMessage(replaced)).toBe((withholdProviderError(scrub, error) as Error).message);
   });
@@ -316,7 +493,7 @@ describe("withholdProviderError", () => {
     const error = new Error("failed");
     error.name = `Error ${password}`;
     expect((withholdProviderError(scrub, error) as Error).message).toBe(
-      "(Studio withheld the text of this error because it contained a credential of this connection)",
+      `(Studio withheld the text of this error because it contained a credential of this connection. ${HINT})`,
     );
   });
 

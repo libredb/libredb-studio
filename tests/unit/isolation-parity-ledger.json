@@ -4008,7 +4008,7 @@
       "surface": "providerTextWithheld",
       "openedBy": "#2935",
       "legacy": "A provider sentence that held a credential of the connection was replaced by withheldErrorMessage (src/lib/db/operations/provider-text.ts@242a431e9), which names the legacy provider's error class: (Studio withheld the text of this QueryError because it contained a credential of this connection), and so for RequestRefusal, DatabaseConfigError and ConnectionError.",
-      "now": "It is replaced by PROVIDER_TEXT_WITHHELD (src/lib/db/operations/provider-text.ts), which names no class: (Studio withheld this text because it contained a credential of this connection); the status, code, kind and outcome are unchanged.",
+      "now": "It is replaced by PROVIDER_TEXT_WITHHELD (src/lib/db/operations/provider-text.ts), which names no class and ends with a fixed hint on what to change; the status, code, kind and outcome are unchanged.",
       "why": "A provider package's failure crosses the host as an error record with a kind, not as one of Studio's classes, so there is no class to name; Milvus meets it often, because its documented default password is the product's name, which most of its sentences carry."
     },
     {

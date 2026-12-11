@@ -130,6 +130,13 @@ describe("serverText", () => {
     expect(serverText("index out of range", secretForms(["x"]))).toBe(WITHHELD);
   });
 
+  test("withholds the base64 of a value ending with a one-character secret, whose offset form is one character", () => {
+    // The base64 of "xya" holds no "a", only the one-character offset form "h", so that form stays listed.
+    expect(base64At("a", 2)).toBe("h");
+    expect(secretForms(["a"])).toContain("h");
+    expect(serverText(`token ${base64("xya")}`, secretForms(["a"]))).toBe(WITHHELD);
+  });
+
   test("matches case-sensitively", () => {
     expect(serverText("secret rejected", secretForms(["Secret"]))).toBe("secret rejected");
   });

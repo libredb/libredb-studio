@@ -690,11 +690,15 @@ export class StudioProfileRefusal extends ExecutionProfileError {
  * (src/lib/db/operations/provider-text.ts).
  */
 export class ProviderTextWithheldError extends DatabaseError {
+  /** The class the message names as replaced, set by `withholdProviderError` and absent on any other instance. */
+  readonly replaced?: string;
+
   /** `provider` names the connection's engine where the caller's scrub names one, and is absent otherwise. */
-  constructor(message: string, provider?: string) {
+  constructor(message: string, provider?: string, replaced?: string) {
     super(message, provider);
     this.name = "ProviderTextWithheldError";
     Object.setPrototypeOf(this, ProviderTextWithheldError.prototype);
+    this.replaced = replaced;
   }
 }
 

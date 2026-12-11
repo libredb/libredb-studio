@@ -31,6 +31,7 @@ import {
   scrubMonitoringData,
   scrubObjectDetail,
   scrubSourceDocument,
+  withheldErrorMessage,
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
 import type { ObjectEditOutcome, ObjectEditPlan, ObjectSourceDocument } from "@/lib/db/types";
@@ -237,6 +238,30 @@ describe("on the editor routes and the connection test", () => {
       expectNoForm("a connection error answer", JSON.stringify(connectBody));
     });
     expectNoForm("a log line", written.join("\n"));
+  });
+
+  test("a connection test whose password is the user name answers the withheld sentence with its hint and keeps the kind and code", async () => {
+    // The password is a word of the server's own sentence, so no part of that sentence is shown, not even masked.
+    const user = "postgres";
+    const scrub = providerTextScrub(
+      { id: "c1", name: "Prod", type: "postgres", host: "db.internal", user, password: user, createdAt: new Date(0) },
+      "any",
+    );
+    const answer = createErrorResponse(
+      new ConnectionError(`password authentication failed for user "${user}"`, "postgres"),
+      { route: "api/db/test-connection", scrub },
+    );
+    const body = await answer.json();
+    expect(answer.status).toBe(503);
+    expect(body).toMatchObject({
+      error: withheldErrorMessage("ConnectionError"),
+      code: "CONNECTION_ERROR",
+      kind: "connection",
+      retryable: true,
+    });
+    expect(body.error).toContain("such as the user name");
+    expect(JSON.stringify(body)).not.toContain("authentication failed");
+    expect(JSON.stringify(body)).not.toContain("***");
   });
 });
 
