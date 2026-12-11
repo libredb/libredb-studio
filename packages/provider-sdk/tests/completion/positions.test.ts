@@ -168,11 +168,13 @@ describe("a statement language's completion positions", () => {
       triggerCharacters: [],
       wordLists: [],
       nameLists: [],
+      arguments: [],
       positions: [{ ...position, typed: { tokens: [], texts: [], run: false, open: [] } }],
     });
     const statement = statementCompletion();
     expect<unknown>(composeCompletionData(statement)).toEqual({
       ...statement,
+      arguments: [],
       positions: (statement.positions ?? []).map((stated) => ({
         ...stated,
         typed: { tokens: [], texts: [], open: [], ...stated.typed },

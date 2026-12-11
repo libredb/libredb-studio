@@ -36,6 +36,14 @@
  * matches answers with its offers, in order; where none matches nothing is offered. So a comment or a string offers
  * nothing because the grammar is then in a state no position lists, never by a rule of this entry's own.
  *
+ * A call's string arguments (`arguments`, beside `positions`), for a language whose strings, comments and calls are
+ * written as JavaScript writes them, read first. The text before the cursor is read once, left to right: strings
+ * between `"`, `'` or a backtick with backslash escapes, `//` and slash-star comments, and brackets. Where the cursor is
+ * in a string, the innermost open call is the name written before its parenthesis, and its argument the number of commas
+ * at its own level; the first argument that lists the call and the place offers its words and its names' plain text,
+ * each escaped for the quote the string opened with, replacing the string's text so far, and nothing where that holds a
+ * line break. In any other string, and in a comment, nothing is offered; elsewhere the positions are read.
+ *
  * The offers. `words`: each word of the list, its label and insert text the word, with the list's kind and detail.
  * `names`: each object of the schema whose kind is one of the list's `objectKinds`, in the schema's order, each written
  * name once: its segments (its path, or its name where it has none; all of them joined by `join`, the first or the

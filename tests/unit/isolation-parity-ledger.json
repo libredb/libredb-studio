@@ -1167,13 +1167,13 @@
       "openedBy": "#3149",
       "foundIn": null,
       "legacy": "The Firestore completion provider (src/lib/db/providers/document/firestore/editor-completions.ts@e2f35740b) offered the connection's collection ids inside collection(), collectionGroup() and doc(), and where()'s ten operators, each after its quote trigger, and offered methods as methods.",
-      "now": "The completions are stated as data and offered by Studio: collection ids and where()'s operators are not offered, since a string inside a call is one nested state of the grammar and twelve states hold no position per path argument, so the quote triggers are gone; methods are offered as properties; explain and get are also offered after get(), explain(), listCollections(), listDocuments(), getAll() and an unknown method, and db where no chain started: the editor. Recorded as the answer change of the same id.",
+      "now": "The completions are stated as data and offered by Studio: collection ids and where()'s operators are offered inside their string arguments, escaped for the quote, after each quote trigger, and methods as methods; explain and get are also offered after get(), explain(), listCollections(), listDocuments(), getAll() and an unknown method, and db where no chain started: the editor. Recorded as the answer change of the same id.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",
       "heldBy": {
         "file": "packages/provider-firestore/tests/unit/completions.test.ts",
-        "test": "no operator is offered inside where's second string argument"
+        "test": "writes an id so it reads back as that id in the quote it goes into"
       }
     },
     {
@@ -9012,26 +9012,8 @@
       "surface": "completionOffers",
       "openedBy": "#3146",
       "legacy": "The Firestore completion provider (src/lib/db/providers/document/firestore/editor-completions.ts@e2f35740b) offered the connection's collection ids inside collection(), collectionGroup() and doc(), and where()'s ten operators, each after its quote trigger, and offered methods as methods.",
-      "now": "No collection id and no where() operator is offered, and the quote triggers are gone; methods are offered as properties, and explain and get after a terminal call or an unknown method: the editor.",
-      "why": "The completions are stated as SDK data, whose tokenizer holds at most twelve states and a stack of two by design, so a string inside a call is one nested state with no position per path argument; restoring them needs that tokenizer redesigned for every language stated as data."
-    },
-    {
-      "id": "mysql/mariadbObjectKinds",
-      "engine": "mysql",
-      "surface": "mariadbObjectKinds",
-      "openedBy": "#3146",
-      "legacy": "objectKindsFor and MARIADB_EXTRA_OBJECT_KINDS in src/lib/db/providers/sql/mysql.ts@a3e79b594 answered eight object kinds on a MariaDB server, MySQL's six with Packages and Sequences.",
-      "now": "A MariaDB connection's tree shows MySQL's six kinds, with no Packages and Sequences folders: the schema tree.",
-      "why": "A manifest states one object model and the SDK has no per-session object model; one would need an open's refinement of object kinds, the session's model in provider-meta and the tree redrawn after open, for two folders on one flavour."
-    },
-    {
-      "id": "bigquery/explainAskedStatement",
-      "engine": "bigquery",
-      "surface": "explainAskedStatement",
-      "openedBy": "#3146",
-      "legacy": "The Explain button and the live dry-run estimate sent any statement with BIGQUERY_DRY_RUN_MARKER (src/lib/explain/bigquery-dryrun.ts@99045ca7a, read by src/hooks/use-dry-run-estimate.ts@99045ca7a), so a DML or DDL statement was priced as a dry run too.",
-      "now": "A statement the run gate would ask a confirmation for or refuse, a DML or DDL statement among them, is not planned: the query route answers 400 with PLAN_BY_REQUEST_REFUSAL (src/lib/api/run-confirmation.ts), nothing sent, so Explain and the live estimate show that refusal: the editor.",
-      "why": "A plan is now asked of the package by request, and the package is trusted to honour plan as it is trusted to honour readOnly; Studio sends such a request only for a statement its run gate runs without asking, so a package that ignored plan could not run a statement unconfirmed."
+      "now": "Every one of those is offered alike; explain and get are also offered after a terminal call or an unknown method, and db where no chain started: the editor.",
+      "why": "The completions are stated as SDK data, whose tokenizer holds at most twelve states, so the chain's end and an unknown method share one state with a vector or aggregation query."
     },
     {
       "id": "firestore/explainPlanRendering",
