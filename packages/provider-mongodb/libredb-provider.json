@@ -652,7 +652,8 @@
           "requestFunctions": {
             "table": "mongodbTable",
             "select": "mongodbSelect",
-            "count": "mongodbCount"
+            "count": "mongodbCount",
+            "insert": "mongodbInsert"
           }
         },
         "language": {

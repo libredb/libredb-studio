@@ -104,7 +104,9 @@ const NOT_OFFERED = Object.freeze({
  *   form in Studio's form, the identifier byte bound that form states, and the two offers as booleans
  *   (`writingFormMembers`); absent where the record states no forms, no SQL writing or the standard word, which their readers read as no
  *   Create action, no identifier limit, no inline edit and no test data, and the bound absent too where the form
- *   leaves it out.
+ *   leaves it out. `supportsTestDataGeneration` is true too where the record's dialect row names a Generate Test Data
+ *   function (`requestFunctions.insert`), whose package writes the request the generated documents are added to,
+ *   whatever its SQL writing states.
  * - `identifierQuoting`, `statementTerminator`, `previewTimeWindow`, `selectRowBound`, `supportsConstantPredicate`,
  *   `supportsMultiRowInsert` and `countExpression`: the SQL statement facts the record states
  *   (`EngineRecord.sqlStatements`, `sqlStatementMembers`), the quoting where it states one, `"none"` where its
@@ -163,6 +165,7 @@ export function recordCapabilities(
     schemaRefreshPattern: engine.schemaRefreshPattern ?? NO_SCHEMA_REFRESH_PATTERN,
     ...implicitCommitMembers(engine.implicitCommit),
     ...writingFormMembers(engine, writingFormsOf(engine.client.sqlWriting)),
+    ...(editor.dialect?.requestFunctions?.insert === undefined ? {} : { supportsTestDataGeneration: true as const }),
     ...sqlStatementMembers(engine.sqlStatements),
     ...(queryLanguage === "sql" && !servesSqlText(engine) ? { supportsSqlFormat: false } : {}),
     ...maintenanceMembers(session),

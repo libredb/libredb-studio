@@ -3769,11 +3769,11 @@ export interface ObjectSourceDocument {
 /**
  * Which request is asked for, of an engine whose provider package writes its own requests: the one an object's
  * activation runs (`table`), the one Generate Query writes into a tab (`select`), the one Generate Count Query writes
- * into a tab (`count`), or the one a row action the engine's object model declares for the object's kind runs
- * (`rowAction`). The words are the forms a package's dialect row names
- * its request functions under (`editor.dialect.requestFunctions`).
+ * into a tab (`count`), the whole request Generate Test Data shows to copy or run (`insert`), or the one a row action
+ * the engine's object model declares for the object's kind runs (`rowAction`). The words are the forms a package's
+ * dialect row names its request functions under (`editor.dialect.requestFunctions`).
  */
-export type ObjectRequestForm = "table" | "select" | "count" | "rowAction";
+export type ObjectRequestForm = "table" | "select" | "count" | "insert" | "rowAction";
 
 /**
  * One of the object's columns as a request is written from it: its name and the type its column reader answered, and
@@ -3787,6 +3787,9 @@ export type ObjectRequestColumn = DialectRequestColumn;
  *   empty list where it holds none), each a record of a name and a type alone, `namesKey`, true where the path names
  *   one key the key browser opened and left out otherwise, and `readRanges`, the object's readable pieces as the tree
  *   listed them (`DatabaseObject.readRanges`), left out where it listed none;
+ * - Generate Test Data's (`insert`): the object's path, its columns as the tree holds them, each a record of a name and
+ *   a type alone, `rows`, the number of rows to write, a whole number from 1 to the SDK's `TEST_DATA_ROWS_MAX`, and
+ *   `unique`, the names of the columns under a unique constraint, each one of `columns`;
  * - a row action's (`rowAction`): the object's path, `action`, the id of the row action the row menu offered, and
  *   `kind`, the object's kind, both as the engine's object model declares them, which Studio checks against that model
  *   before the package is called.
@@ -3801,6 +3804,13 @@ export type ObjectRequestInput =
       readonly columns: readonly ObjectRequestColumn[];
       readonly namesKey?: true;
       readonly readRanges?: readonly ObjectReadRange[];
+    }
+  | {
+      readonly form: "insert";
+      readonly path: readonly string[];
+      readonly columns: readonly ObjectRequestColumn[];
+      readonly rows: number;
+      readonly unique: readonly string[];
     }
   | {
       readonly form: "rowAction";

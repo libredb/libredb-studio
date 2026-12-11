@@ -95,6 +95,7 @@ export interface GeneratorEngine {
               readonly select: string;
               readonly rowAction?: string;
               readonly count?: string;
+              readonly insert?: string;
             };
           })
         | null;

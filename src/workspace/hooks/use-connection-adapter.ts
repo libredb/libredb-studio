@@ -553,7 +553,7 @@ export function useConnectionAdapter({
 
   /**
    * The REQUEST seam, built beside `sourceReader` and for its reasons: what the shell asks for the text of a tree
-   * click, of Generate Query or of a row action on an engine whose provider package writes its own requests
+   * click, of Generate Query, of Generate Test Data or of a row action on an engine whose provider package writes its own requests
    * (`WorkspaceObjectReader`'s `writeObjectRequest`).
    *
    * `undefined` when the host declared no `writeObjectRequest`, which is B76's answer: the shell then offers no such
@@ -566,7 +566,9 @@ export function useConnectionAdapter({
    * column's name and type alone, so it cannot write into the shell's own and reads no other member of a column row,
    * with `namesKey: true` where the path names one key and no such member otherwise, and the object's readable pieces as
    * a frozen list of frozen copies where the input states them and no such member otherwise. A row action's input is
-   * handed as a frozen record of its form, a frozen copy of its path, its action and its kind alone.
+   * handed as a frozen record of its form, a frozen copy of its path, its action and its kind alone, and Generate Test
+   * Data's as a frozen record of its form, a frozen copy of its path, its columns as above, its row count and a frozen
+   * copy of its unique columns alone.
    *
    * The answer is held to the request form with the SDK's own check, the one the server holds a package's answer to
    * (`checkFunctionAnswer` at a request slot), whatever backend the host has; a decline (null) is not a text either.
@@ -585,15 +587,23 @@ export function useConnectionAdapter({
               action: input.action,
               kind: input.kind,
             })
-          : Object.freeze({
-              form: input.form,
-              path: Object.freeze([...input.path]),
-              columns: Object.freeze(input.columns.map(({ name, type }) => Object.freeze({ name, type }))),
-              ...(input.namesKey === true ? { namesKey: true as const } : {}),
-              ...(input.readRanges === undefined
-                ? {}
-                : { readRanges: Object.freeze(input.readRanges.map((piece) => Object.freeze({ ...piece }))) }),
-            });
+          : input.form === "insert"
+            ? Object.freeze({
+                form: input.form,
+                path: Object.freeze([...input.path]),
+                columns: Object.freeze(input.columns.map(({ name, type }) => Object.freeze({ name, type }))),
+                rows: input.rows,
+                unique: Object.freeze([...input.unique]),
+              })
+            : Object.freeze({
+                form: input.form,
+                path: Object.freeze([...input.path]),
+                columns: Object.freeze(input.columns.map(({ name, type }) => Object.freeze({ name, type }))),
+                ...(input.namesKey === true ? { namesKey: true as const } : {}),
+                ...(input.readRanges === undefined
+                  ? {}
+                  : { readRanges: Object.freeze(input.readRanges.map((piece) => Object.freeze({ ...piece }))) }),
+              });
       let answer: unknown;
       try {
         answer = await write.call(onObjectsFetch, connection.id, handed);

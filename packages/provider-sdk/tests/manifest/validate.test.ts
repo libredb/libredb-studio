@@ -7360,6 +7360,28 @@ describe("rules the schema cannot state", () => {
     );
   });
 
+  test("a dialect row may name a Generate Test Data function beside any query language, since Studio runs the request as written", () => {
+    const INSERT = "/engines/0/editor/dialect/requestFunctions/insert";
+    const requestFunctions = { table: "treeClickRequest", select: "generateQueryRequest", insert: "insertRequest" };
+    const stating = (queryLanguage: string) =>
+      manifest((m) => {
+        const editor = editorOf(m);
+        editor.dialect = { ...dialect(), requestFunctions };
+        (editor.language as Record<string, unknown>).queryLanguage = queryLanguage;
+      });
+
+    expect(refusalsFor(stating("json"))).toEqual([]);
+    expect(refusalsFor(stating("sql"))).toEqual([]);
+    expect(SCHEMA_REFUSAL_RULES).not.toContain("dialect-request-insert-language");
+    expect(
+      refusalsFor(
+        manifest(
+          (m) => (editorOf(m).dialect = { ...dialect(), requestFunctions: { ...requestFunctions, insert: "X-y" } }),
+        ),
+      ),
+    ).toContainEqual(refusal("pattern-mismatch", INSERT));
+  });
+
   test("a dialect row names a row action function exactly where the engine's object model declares row actions", () => {
     const ROW_ACTIONS = "/engines/0/objects/rowActions";
     const ROW_ACTION_FUNCTION = "/engines/0/editor/dialect/requestFunctions/rowAction";

@@ -4,9 +4,9 @@
  * columns as `{ name, type }` records. Ported from Studio's legacy generator row for the JSON language
  * (`MONGODB_JSON_GENERATORS`, src/lib/db/providers/document/mongodb/generators.ts at 99045ca7a), its `table`,
  * `select` and `count` documents kept; the declared levels it read from the provider's capabilities are the manifest's
- * (`objects.containerLevels`). Only Generate Query's reads the scope, for the sample a
- * column profile asks: a find is a read whatever the connection's mode,
- * and the path never names a key.
+ * (`objects.containerLevels`). Only Generate Query's reads the scope, for the sample a column profile asks: a find
+ * and a count are reads whatever the connection's mode, and the path never names a key. Generate Test Data's request is
+ * written by `test-data.ts`, called with arguments of its own, from the address and the text this module writes.
  *
  * A text holds no control character but a line feed, no format character and no line or paragraph separator, which
  * the SDK refuses in a request: JSON writes a C0 control in a name as an escape and leaves the others as they are, so
@@ -41,9 +41,10 @@ const DATABASE_LEVEL = (() => {
  * database would otherwise read the connected database's same-named collection, which is
  * the wrong answer #843 was.
  *
- * The one reader for every statement the package writes for MongoDB: the three request functions below.
+ * The one reader for every statement the package writes for MongoDB: the three request functions below and Generate
+ * Test Data's (`test-data.ts`).
  */
-function jsonCommandAddress(path: readonly string[]): { database?: string; collection: string } {
+export function jsonCommandAddress(path: readonly string[]): { database?: string; collection: string } {
   const levels = MONGODB_LEVELS;
   if (path.length !== levels.length + 1) {
     const shape = [...levels.map((level) => level.id), "name"].join(", ");
@@ -81,7 +82,7 @@ const UNWRITABLE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\p{Cf}\u2028\u2029]/
  * are line feeds; an astral format character is two UTF-16 code units, so each unit gets its own escape, which JSON
  * reads back as the one character.
  */
-function requestText(document: object): string {
+export function requestText(document: object): string {
   return JSON.stringify(document, null, 2).replace(UNWRITABLE, (ch) => {
     let escaped = "";
     for (let i = 0; i < ch.length; i++) escaped += `\\u${ch.charCodeAt(i).toString(16).padStart(4, "0")}`;

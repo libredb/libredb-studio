@@ -46,6 +46,9 @@ import {
   dialectRequestArguments,
   dialectRowActionArguments,
   type DialectRowActionFunction,
+  TEST_DATA_ROWS_MAX,
+  type TestDataRequestFunction,
+  testDataRequestArguments,
   ESTIMATE_NAME_MAX_CHARACTERS,
   FUNCTION_ANSWER_FORMS,
   FUNCTION_TABLE_SLOTS,
@@ -123,6 +126,7 @@ const RESOURCE_CONNECTION = "/resourceDiscovery/connection";
 const PLAN_STATEMENT = "/editor/plan/statement";
 const PLAN_RENDER = "/editor/plan/render";
 const PLAN_SUMMARY = "/agent/overlay/dialect/planReading/summarise";
+const INSERT_REQUEST = "/editor/dialect/requestFunctions/insert";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -144,9 +148,9 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's forty-one slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(41);
-    expect(FUNCTION_TABLE_SLOTS.slice(-29)).toEqual([
+  test("reads the names an engine states at the table's forty-two slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(42);
+    expect(FUNCTION_TABLE_SLOTS.slice(-30)).toEqual([
       READER,
       TREE_CLICK,
       GENERATE_QUERY,
@@ -176,6 +180,7 @@ describe("readFunctionSlots", () => {
       PLAN_STATEMENT,
       PLAN_RENDER,
       PLAN_SUMMARY,
+      INSERT_REQUEST,
     ]);
     const engine = {
       agent: {
@@ -208,6 +213,7 @@ describe("readFunctionSlots", () => {
             select: "generateQuery",
             rowAction: "rowActionRequest",
             count: "countRequest",
+            insert: "insertRequest",
           },
         },
         plan: { statement: "planStatement", render: "renderPlan", background: true },
@@ -283,6 +289,7 @@ describe("readFunctionSlots", () => {
         { slot: PLAN_STATEMENT, name: "planStatement" },
         { slot: PLAN_RENDER, name: "renderPlan" },
         { slot: PLAN_SUMMARY, name: "summarisePlan" },
+        { slot: INSERT_REQUEST, name: "insertRequest" },
       ],
       unread: [],
     });
@@ -587,6 +594,7 @@ describe("checkFunctionAnswer", () => {
       COUNT_REQUEST,
       SQL_TREE_CLICK,
       SQL_GENERATE_QUERY,
+      INSERT_REQUEST,
     ] as const) {
       expect(FUNCTION_ANSWER_FORMS[slot]).toBe("request");
       const within = {
@@ -633,6 +641,7 @@ describe("checkFunctionAnswer", () => {
       COUNT_REQUEST,
       SQL_TREE_CLICK,
       SQL_GENERATE_QUERY,
+      INSERT_REQUEST,
     ] as const) {
       const cases: [string, string][] = [
         ["soft hyphen", "\u00ad"],
@@ -1409,7 +1418,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(41);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(42);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {
@@ -1873,6 +1882,58 @@ describe("dialectRowActionArguments", () => {
     const write: DialectRowActionFunction = (objectPath, id, { kind, readOnly }) =>
       `${id} ${objectPath.at(-1)} ${kind} ${readOnly}`;
     expect(write(...handed)).toBe("inspect widget-1 widgets true");
+  });
+});
+
+describe("testDataRequestArguments", () => {
+  test("Generate Test Data's function is handed a frozen copy of the path, the columns, a scope of the rows, the unique columns and the read-only mode alone, and Studio's value writer as it is", () => {
+    const path = ["shop", "users"];
+    const columns = [{ name: "email", type: "string", nullable: true }];
+    const unique = ["email"];
+    const caller = { rows: 3, unique, readOnly: true, namesKey: true };
+    const value = (column: string, name: string, type: string, row: number) => `${column}|${name}|${type}|${row}`;
+    const handed = testDataRequestArguments(path, columns, caller, value);
+    expect(handed).toEqual([
+      ["shop", "users"],
+      [{ name: "email", type: "string" }],
+      { rows: 3, unique: ["email"], readOnly: true },
+      value,
+    ]);
+    const [handedPath, handedColumns, scope, writer] = handed;
+    for (const frozen of [handed, handedPath, handedColumns, handedColumns[0], scope, scope.unique]) {
+      expect(Object.isFrozen(frozen)).toBe(true);
+    }
+    expect(Object.keys(scope)).toEqual(["rows", "unique", "readOnly"]);
+    expect(writer).toBe(value);
+    // A copy: the caller's own lists are neither handed nor changed.
+    path.push("moved");
+    unique.push("name");
+    expect(handedPath).toEqual(["shop", "users"]);
+    expect(scope.unique).toEqual(["email"]);
+    // The form a package types its function with reads the four arguments as handed.
+    const write: TestDataRequestFunction = (objectPath, cols, { rows }, valueOf) =>
+      Array.from({ length: rows }, (_, row) => valueOf(cols[0]?.name ?? "", "leaf", "string", row)).join(",") +
+      ` ${objectPath.at(-1)}`;
+    expect(write(...handed)).toBe("email|leaf|string|0,email|leaf|string|1,email|leaf|string|2 users");
+    // The answer is a request, held to the request form whatever the four arguments.
+    expect(FUNCTION_ANSWER_FORMS["/editor/dialect/requestFunctions/insert"]).toBe("request");
+    expect(checkFunctionAnswer("/editor/dialect/requestFunctions/insert", "{}", handed)).toEqual({
+      kind: "read",
+      answer: "{}",
+    });
+  });
+
+  test("the row count is an integer from 1 to the dialog's largest offer, refused otherwise before anything is handed", () => {
+    expect(TEST_DATA_ROWS_MAX).toBe(100);
+    const value = () => "x";
+    for (const rows of [0, TEST_DATA_ROWS_MAX + 1, 2.5, Number.NaN]) {
+      expect(() => testDataRequestArguments(["c"], [], { rows, unique: [], readOnly: false }, value)).toThrow(
+        `A Generate Test Data request is handed 1 to ${TEST_DATA_ROWS_MAX} rows, a whole number.`,
+      );
+    }
+    expect(
+      testDataRequestArguments(["c"], [], { rows: TEST_DATA_ROWS_MAX, unique: [], readOnly: false }, value)[2].rows,
+    ).toBe(TEST_DATA_ROWS_MAX);
   });
 });
 

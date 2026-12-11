@@ -4,10 +4,11 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the forty-one function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of
+ * value a function. The table serves exactly the forty-two function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of
  * an engine's agent overlay (its plan reading's summary among them), the reader of its statement language's request
- * form and the inventory check its text form may name, the four request functions of its
- * editor's dialect row (the tree click's, Generate Query's, a row action's and Generate Count Query's), the two request
+ * form and the inventory check its text form may name, the five request functions of its
+ * editor's dialect row (the tree click's, Generate Query's, a row action's, Generate Count Query's and Generate Test
+ * Data's), the two request
  * functions of its SQL statement facts (the tree click's and Generate Query's), its connection string's seed check, the
  * reader of its SQL text's command redaction, the confirmation reader of its statement language, the reader of its
  * connection import, the check of its statement language's recommendation card, the reader of its connection string's
@@ -60,7 +61,9 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } fro
  * drop and a column added, dropped or changed, then the key clause of its result export's CREATE TABLE, then the
  * function its container discovery names, then the inventory check its statement language's text request form names,
  * then the function its resource discovery names, then its plan's statement function and renderer and the summary its
- * agent overlay's plan reading names. The list grows by capability, each new slot appended.
+ * agent overlay's plan reading names, then the function a dialect row names for Generate Test Data's request, which is
+ * handed its own scope and Studio's value writer (`TestDataRequestFunction`). The list grows by capability, each new
+ * slot appended.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogRead/compose/columns",
@@ -104,6 +107,7 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/editor/plan/statement",
   "/editor/plan/render",
   "/agent/overlay/dialect/planReading/summarise",
+  "/editor/dialect/requestFunctions/insert",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -473,6 +477,82 @@ export function dialectRequestArguments(
     ...(scope.sampleSize === undefined ? {} : { sampleSize: scope.sampleSize }),
   });
   return Object.freeze([Object.freeze([...path]), handedColumns, handedScope] as const);
+}
+
+/** The most rows Generate Test Data asks a package to write: the dialog's largest offer. */
+export const TEST_DATA_ROWS_MAX = 100;
+
+/**
+ * What Generate Test Data's function is told beside the object's path and its columns:
+ * - `rows`, how many documents or rows the request writes, a whole number from 1 to `TEST_DATA_ROWS_MAX`, the dialog's
+ *   choice;
+ * - `unique`, the names of the columns under a unique constraint as the caller holds them (a primary key, each column of
+ *   a unique index), each one of the columns handed, which Studio's value writer keeps distinct within the call;
+ * - `readOnly`, true where the connection the request is written for is in read-only mode, read as
+ *   `DialectRequestScope.readOnly` is read: from the connection Studio serves, never from the request.
+ */
+export interface TestDataRequestScope {
+  readonly rows: number;
+  readonly unique: readonly string[];
+  readonly readOnly: boolean;
+}
+
+/**
+ * Studio's value writer, handed to Generate Test Data's function: the text Studio's own test data generator picks for a
+ * value, by the rules its SQL INSERT uses. `column` is the column whose values are kept distinct within the call where
+ * it is one of the scope's `unique` columns; `name` is the name the rules read, which a package may shorten (a field's
+ * last segment, say), an empty name being one no name rule reads; `type` is the type the rules read; `row` is the row
+ * being written, 0 to `rows` - 1. Where the rules pick a column an INSERT leaves out (an auto-increment key) it answers
+ * free text, since the package decides what to leave out. It answers only during the call it was handed to, and throws
+ * a `TypeError` from then on.
+ */
+export type TestDataValueWriter = (column: string, name: string, type: string, row: number) => string;
+
+/**
+ * The form of the function at a dialect row's Generate Test Data slot (`editor.dialect.requestFunctions.insert`):
+ * handed the object's path, its columns as the caller holds them (an empty list where it holds none), the scope
+ * (`TestDataRequestScope`) and Studio's value writer (`TestDataValueWriter`), it answers the whole request the test
+ * data dialog shows to copy or run, its values written in the engine's own form, or null where it writes none for the
+ * object. It answers as a dialect's request function does, held to the same form and bound
+ * (`DIALECT_REQUEST_MAX_BYTES`), and Studio runs the text as written.
+ */
+export type TestDataRequestFunction = (
+  path: readonly string[],
+  columns: readonly DialectRequestColumn[],
+  scope: TestDataRequestScope,
+  value: TestDataValueWriter,
+) => string | null;
+
+/**
+ * The arguments Studio hands Generate Test Data's function: a frozen copy of `path`, a frozen list of a frozen
+ * `{ name, type }` record per column, each built from those two members alone, a frozen scope built from
+ * `scope.rows`, a frozen copy of `scope.unique` and `scope.readOnly` alone, and `value` as it is. Studio calls it for
+ * every such call; a package's own test calls it to hand its function what Studio hands.
+ *
+ * @throws {TypeError} Where `scope.rows` is not a whole number from 1 to `TEST_DATA_ROWS_MAX`: a host defect, since
+ * every caller outside Studio's process is held to that bound before its scope reaches here.
+ */
+export function testDataRequestArguments(
+  path: readonly string[],
+  columns: readonly Pick<ColumnSchema, "name" | "type">[],
+  scope: TestDataRequestScope,
+  value: TestDataValueWriter,
+): readonly [
+  path: readonly string[],
+  columns: readonly DialectRequestColumn[],
+  scope: TestDataRequestScope,
+  value: TestDataValueWriter,
+] {
+  if (!Number.isInteger(scope.rows) || scope.rows < 1 || scope.rows > TEST_DATA_ROWS_MAX) {
+    throw new TypeError(`A Generate Test Data request is handed 1 to ${TEST_DATA_ROWS_MAX} rows, a whole number.`);
+  }
+  const handedColumns = Object.freeze(columns.map(({ name, type }) => Object.freeze({ name, type })));
+  const handedScope: TestDataRequestScope = Object.freeze({
+    rows: scope.rows,
+    unique: Object.freeze([...scope.unique]),
+    readOnly: scope.readOnly,
+  });
+  return Object.freeze([Object.freeze([...path]), handedColumns, handedScope, value] as const);
 }
 
 /** The most refusals a seed check may answer for one seed entry. */
@@ -1048,7 +1128,8 @@ export const PLAN_PROCESSED_MAX_CHARACTERS = 64;
  * error is the one the retry answers, a boolean) and its rewrite (the statement to send instead, a composed
  * statement), a shape test's fragment, a schema name, the catalog rows a row mapper turns a catalog read's rows into, the estimates of a statistics read, the tables
  * of a catalog capture, a request reading, a dialect's request
- * (a tree click's, Generate Query's, a row action's or Generate Count Query's) or an SQL engine's (a tree click's or
+ * (a tree click's, Generate Query's, a row action's, Generate Count Query's or Generate Test Data's, the last handed
+ * Studio's value writer beside its scope) or an SQL engine's (a tree click's or
  * Generate Query's), a text or null where the function writes no request for the
  * object it was handed, a seed check's refusals, the text the query event log keeps of a statement, a confirmation
  * reading, a connection import's entries, a card check, a paste reading, a typed literal, a type read from a sample, a
@@ -1098,6 +1179,7 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/editor/plan/statement": "plan-statement",
   "/editor/plan/render": "plan",
   "/agent/overlay/dialect/planReading/summarise": "plan-summary",
+  "/editor/dialect/requestFunctions/insert": "request",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */

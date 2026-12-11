@@ -85,13 +85,16 @@ export interface PlantedEditorOptions {
    * states no request templates and names these two, exported under `PLANTED_REQUEST_FUNCTIONS`' names; and, where
    * `rowAction` is given too, the function that writes the request of a row action the case's `model` declares, named
    * and exported as `PLANTED_ROW_ACTION_FUNCTION`; and, where `count` is given, the function that writes Generate Count
-   * Query's request, named and exported as `PLANTED_COUNT_FUNCTION`, the row then offering the count.
+   * Query's request, named and exported as `PLANTED_COUNT_FUNCTION`, the row then offering the count; and, where
+   * `insert` is given, the function that writes Generate Test Data's request, named and exported as
+   * `PLANTED_INSERT_FUNCTION`.
    */
   readonly requests?: {
     readonly table: ProviderFunction;
     readonly select: ProviderFunction;
     readonly rowAction?: ProviderFunction;
     readonly count?: ProviderFunction;
+    readonly insert?: ProviderFunction;
   };
   /**
    * A console the engine states as data, under its own Monaco id and accent, its language then a console; absent, the
@@ -118,6 +121,9 @@ export const PLANTED_ROW_ACTION_FUNCTION = "rowActionRequest";
 
 /** The name the planted row states for its count function, where a case hands one. */
 export const PLANTED_COUNT_FUNCTION = "countRequest";
+
+/** The name the planted row states for its Generate Test Data function, where a case hands one. */
+export const PLANTED_INSERT_FUNCTION = "insertRequest";
 
 /** One object kind of a planted model, `id` of `role`, with no columns, no source and nothing else. */
 function plantedKind(id: string, role: "config" | "relation"): ObjectModel["objectKinds"][number] {
@@ -298,6 +304,7 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
                   ...PLANTED_REQUEST_FUNCTIONS,
                   ...(options.requests.rowAction === undefined ? {} : { rowAction: PLANTED_ROW_ACTION_FUNCTION }),
                   ...(options.requests.count === undefined ? {} : { count: PLANTED_COUNT_FUNCTION }),
+                  ...(options.requests.insert === undefined ? {} : { insert: PLANTED_INSERT_FUNCTION }),
                 },
               }),
         },
@@ -321,6 +328,7 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
               ? {}
               : { [PLANTED_ROW_ACTION_FUNCTION]: options.requests.rowAction }),
             ...(options.requests.count === undefined ? {} : { [PLANTED_COUNT_FUNCTION]: options.requests.count }),
+            ...(options.requests.insert === undefined ? {} : { [PLANTED_INSERT_FUNCTION]: options.requests.insert }),
           },
         };
   const pkg = admittedFor(`acme-editor-${randomUUID()}`, manifest, functions === undefined ? {} : { functions });

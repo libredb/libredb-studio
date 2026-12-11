@@ -69,7 +69,12 @@ import {
   type ServerRowActionWriter,
   useTabManager,
 } from "@/hooks/use-tab-manager";
-import { httpServerRequestWriter, httpServerRowActionWriter, httpSqlWriter } from "@/hooks/server-request";
+import {
+  httpServerRequestWriter,
+  httpServerRowActionWriter,
+  httpServerTestDataWriter,
+  httpSqlWriter,
+} from "@/hooks/server-request";
 import { useTabSummaries } from "@/hooks/use-tab-summaries";
 import { useTransactionControl } from "@/hooks/use-transaction-control";
 import { useQueryExecution } from "@/hooks/use-query-execution";
@@ -199,6 +204,12 @@ export default function Studio() {
       return text;
     };
   }, [conn.activeConnection]);
+  // Generate Test Data's whole request on an engine whose package writes it, asked of this shell's route. The dialog
+  // draws its own refusal and opens no tab, so no apply guard stands between.
+  const writeTestDataRequest = useMemo(
+    () => (conn.activeConnection === null ? undefined : httpServerTestDataWriter(conn.activeConnection)),
+    [conn.activeConnection],
+  );
   const tabMgr = useTabManager({
     activeConnection: conn.activeConnection,
     metadata,
@@ -1969,6 +1980,7 @@ export default function Studio() {
         testDataPath={testDataPath}
         onCloseTestData={closeTestData}
         onExecuteTestData={runTestData}
+        writeTestDataRequest={writeTestDataRequest}
         unlimitedWarningOpen={queryExec.unlimitedWarningOpen}
         onUnlimitedWarningChange={queryExec.setUnlimitedWarningOpen}
         onLoadAll={queryExec.handleUnlimitedQuery}

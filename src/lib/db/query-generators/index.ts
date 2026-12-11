@@ -99,6 +99,18 @@ export function requestFunctionNamed(engine: GeneratorEngine | undefined, form: 
 }
 
 /**
+ * Whether `engine`'s Generate Test Data request is written whole on Studio's server by the function its dialect row
+ * names (`requestFunctions.insert`), handed Studio's value writer: true exactly where the row names one, false for
+ * every other engine, an SQL engine whose statement facts name request functions among them, and for no engine. Pure
+ * and browser-safe: the test data dialog asks it before it asks its shell for the request, and the object request
+ * route and the library's writer before they call the function, so an engine whose row names none is refused without
+ * a call.
+ */
+export function testDataFunctionNamed(engine: GeneratorEngine | undefined): boolean {
+  return engine?.client.editor.dialect?.requestFunctions?.insert !== undefined;
+}
+
+/**
  * Each row's request templates composed into generators, keyed by the generators object its catalog entry holds, so a
  * row's generators are composed once per entry.
  */

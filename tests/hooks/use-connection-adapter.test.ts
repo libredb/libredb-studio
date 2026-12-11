@@ -1420,7 +1420,7 @@ describe("useConnectionAdapter and the object request seam", () => {
   function requestInput(
     input: ObjectRequestInput | undefined,
   ): Extract<ObjectRequestInput, { form: "table" | "select" | "count" }> {
-    if (input === undefined || input.form === "rowAction")
+    if (input === undefined || input.form === "rowAction" || input.form === "insert")
       throw new Error("the host was asked no request of a column form");
     return input;
   }

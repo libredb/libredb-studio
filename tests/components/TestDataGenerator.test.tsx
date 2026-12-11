@@ -4,6 +4,7 @@ import "../helpers/mock-navigation";
 
 import React from "react";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { cleanup, fireEvent, render as renderBare, waitFor } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import {
@@ -1498,5 +1499,320 @@ describe("TestDataGenerator and a databaseType outside the union (FND-1)", () =>
     );
     expect(container.textContent).not.toContain("INSERT");
     expect(queryByTestId("test-data-copy")).toBeNull();
+  });
+});
+
+/**
+ * Generate Test Data on an engine whose provider package writes the request (its dialect row names
+ * `requestFunctions.insert`): the dialog asks the shell's writer for the whole request with the object's path, its
+ * columns as names and types, and the scope `{ rows, unique }`, asks again on a row count change and on Regenerate, and
+ * shows the answer as written. MongoDB is such an engine; the planted SQL engine below shows the path is keyed on the
+ * function the row names and never on the query language.
+ */
+describe("TestDataGenerator on an engine whose package writes the request", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  const column = (name: string, type: string, extra: Partial<DetailedObject["columns"][number]> = {}) => ({
+    name,
+    type,
+    nullable: true,
+    isPrimary: false,
+    ...extra,
+  });
+
+  const users: DetailedObject = {
+    name: "users",
+    kind: "collection",
+    path: ["shop", "users"],
+    indexes: [{ name: "email_1", columns: ["email"], unique: true }],
+    columns: [
+      column("_id", "objectId", { isPrimary: true }),
+      column("address.city", "string"),
+      column("email", "string"),
+    ],
+  };
+
+  type Asked = [
+    readonly string[],
+    readonly { name: string; type: string }[],
+    { readonly rows: number; readonly unique: readonly string[] },
+  ];
+
+  /** A writer that records each ask and answers a request naming the ask's row count and a marker. */
+  function recordingWriter(marker: string) {
+    const asked: Asked[] = [];
+    const writer = (...args: Asked) => {
+      asked.push(args);
+      return Promise.resolve(`request ${marker} for ${args[2].rows} rows, ask ${asked.length}`);
+    };
+    return { asked, writer };
+  }
+
+  test("asks the writer for the whole request with the path, the columns and the scope, and shows the answer as written", async () => {
+    const marker = randomUUID();
+    const { asked, writer } = recordingWriter(marker);
+    const onExecuteQuery = mock((query: string) => {
+      void query;
+    });
+    const { findByText, container } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={users.path}
+        tableSchema={users}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        writeTestDataRequest={writer}
+        onExecuteQuery={onExecuteQuery}
+      />,
+    );
+    await findByText(`request ${marker} for 10 rows, ask 1`);
+    expect(asked).toEqual([
+      [
+        ["shop", "users"],
+        [
+          { name: "_id", type: "objectId" },
+          { name: "address.city", type: "string" },
+          { name: "email", type: "string" },
+        ],
+        { rows: 10, unique: ["_id", "email"] },
+      ],
+    ]);
+    // The columns panel names each column and its type: the package picks each value, so no generator is drawn.
+    expect(container.textContent).toContain("address.city: string");
+    expect(container.textContent).not.toContain("INSERT");
+    fireEvent.click(await findByText("Execute"));
+    expect(onExecuteQuery.mock.calls[0]?.[0]).toBe(`request ${marker} for 10 rows, ask 1`);
+  });
+
+  test("asks again on a row count change and on Regenerate", async () => {
+    const marker = randomUUID();
+    const { asked, writer } = recordingWriter(marker);
+    const { findByText, getByText, getByTitle } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={users.path}
+        tableSchema={users}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        writeTestDataRequest={writer}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    await findByText(`request ${marker} for 10 rows, ask 1`);
+    fireEvent.click(getByText("25"));
+    await findByText(`request ${marker} for 25 rows, ask 2`);
+    fireEvent.click(getByTitle("Regenerate random data"));
+    await findByText(`request ${marker} for 25 rows, ask 3`);
+    expect(asked.map(([, , scope]) => scope.rows)).toEqual([10, 25, 25]);
+  });
+
+  test("offers neither Copy nor Execute while the request is asked for", () => {
+    const { queryByText, queryByTestId } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={users.path}
+        tableSchema={users}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        writeTestDataRequest={() => new Promise<string>(() => {})}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    expect(queryByText("Execute")).toBeNull();
+    expect(queryByTestId("test-data-copy")).toBeNull();
+  });
+
+  test("an answer for an earlier ask is never shown: Copy and Execute wait for the answer to the current ask", async () => {
+    const marker = randomUUID();
+    const pending: { rows: number; resolve: (text: string) => void }[] = [];
+    const writer = (...[, , scope]: Asked) =>
+      new Promise<string>((resolve) => {
+        pending.push({ rows: scope.rows, resolve });
+      });
+    const { getByText, queryByText, queryByTestId, findByText, container } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={users.path}
+        tableSchema={users}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        writeTestDataRequest={writer}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    await waitFor(() => expect(pending).toHaveLength(1));
+    fireEvent.click(getByText("25"));
+    fireEvent.click(getByText("50"));
+    await waitFor(() => expect(pending.map(({ rows }) => rows)).toEqual([10, 25, 50]));
+
+    // The first ask answers after the row count changed: its text is not the current request.
+    pending[0]?.resolve(`request ${marker} for 10 rows`);
+    await new Promise((settle) => setTimeout(settle, 0));
+    expect(container.textContent).not.toContain(`request ${marker} for 10 rows`);
+    expect(queryByText("Execute")).toBeNull();
+    expect(queryByTestId("test-data-copy")).toBeNull();
+
+    // The current ask answers, then the one before it: the later arrival does not replace the current answer.
+    pending[2]?.resolve(`request ${marker} for 50 rows`);
+    await findByText(`request ${marker} for 50 rows`);
+    pending[1]?.resolve(`request ${marker} for 25 rows`);
+    await new Promise((settle) => setTimeout(settle, 0));
+    expect(container.textContent).toContain(`request ${marker} for 50 rows`);
+    expect(container.textContent).not.toContain(`request ${marker} for 25 rows`);
+    expect(queryByText("Execute")).not.toBeNull();
+
+    // An answered ask is not the request once the row count changes: nothing is offered until the new ask answers.
+    fireEvent.click(getByText("100"));
+    await waitFor(() => expect(pending).toHaveLength(4));
+    expect(container.textContent).not.toContain(`request ${marker} for 50 rows`);
+    expect(queryByText("Execute")).toBeNull();
+    expect(queryByTestId("test-data-copy")).toBeNull();
+  });
+
+  test("a unique index naming a column that is not among the asked columns is not handed to the writer", async () => {
+    const marker = randomUUID();
+    const { asked, writer } = recordingWriter(marker);
+    const sampled: DetailedObject = {
+      ...users,
+      indexes: [
+        { name: "email_1", columns: ["email"], unique: true },
+        { name: "sku_1", columns: ["sku"], unique: true },
+      ],
+    };
+    const { findByText } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={sampled.path}
+        tableSchema={sampled}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        writeTestDataRequest={writer}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    await findByText(`request ${marker} for 10 rows, ask 1`);
+    expect(asked[0]?.[2].unique).toEqual(["_id", "email"]);
+  });
+
+  test("a refused request draws the writer's sentence in place of the request, and offers neither Copy nor Execute", async () => {
+    const { findByTestId, queryByText, queryByTestId } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={users.path}
+        tableSchema={users}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        writeTestDataRequest={() => Promise.reject(new Error("The server refused the request."))}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    expect((await findByTestId("test-data-refusal")).textContent).toBe("The server refused the request.");
+    expect(queryByText("Execute")).toBeNull();
+    expect(queryByTestId("test-data-copy")).toBeNull();
+  });
+
+  test("a rejection that carries no sentence is drawn as the request being unavailable", async () => {
+    const { findByTestId } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={users.path}
+        tableSchema={users}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        writeTestDataRequest={() => Promise.reject("no error")}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    expect((await findByTestId("test-data-refusal")).textContent).toContain(
+      "Studio cannot ask for this engine's test data request here",
+    );
+  });
+
+  test("a shell that cannot ask for the request draws why, and offers neither Copy nor Execute", () => {
+    const { getByTestId, queryByText } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={users.path}
+        tableSchema={users}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    expect(getByTestId("test-data-refusal").textContent).toContain(
+      "Studio cannot ask for this engine's test data request here",
+    );
+    expect(queryByText("Execute")).toBeNull();
+  });
+
+  test("the published dialog without a writer refuses explicitly too", () => {
+    const { getByTestId, queryByText } = renderBare(
+      <PublishedTestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={users.path}
+        tableSchema={users}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    expect(getByTestId("test-data-refusal").textContent).toContain(
+      "Studio cannot ask for this engine's test data request here",
+    );
+    expect(queryByText("Execute")).toBeNull();
+  });
+
+  test("an engine of the sql query language whose row names the function is asked the same way, never written an INSERT", async () => {
+    const marker = randomUUID();
+    const unused = () => {
+      throw new Error("the dialog never calls a package function in the browser");
+    };
+    const planted = plantedSqlEngine({
+      edit: (engine) => {
+        (engine as unknown as Record<string, unknown>).editor = {
+          ...(engine as unknown as { editor: Record<string, unknown> }).editor,
+          dialect: {
+            name: `acmex${marker.replaceAll("-", "").slice(0, 8)}`,
+            requestFunctions: { table: "treeClick", select: "generateQuery", insert: "testData" },
+          },
+        };
+      },
+      functions: { treeClick: unused, generateQuery: unused, testData: unused },
+    });
+    const { asked, writer } = recordingWriter(marker);
+    const table: DetailedObject = {
+      name: "events",
+      kind: "table",
+      path: ["events"],
+      indexes: [],
+      columns: [column("id", "INTEGER", { isPrimary: true }), column("title", "VARCHAR(10)")],
+    };
+    const { findByText, container } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={table.path}
+        tableSchema={table}
+        databaseType={planted.engine.id}
+        capabilities={planted.capabilities}
+        writeTestDataRequest={writer}
+        onExecuteQuery={mock(() => {})}
+      />,
+      { catalog: planted.catalog },
+    );
+    await findByText(`request ${marker} for 10 rows, ask 1`);
+    expect(asked[0]?.[2]).toEqual({ rows: 10, unique: ["id"] });
+    expect(container.textContent).not.toContain("INSERT");
   });
 });

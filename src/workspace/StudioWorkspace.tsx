@@ -13,6 +13,7 @@ import { ObjectSourceView, type ObjectSourcePatch } from "@/components/object-so
 import { QueryEditor, QueryEditorRef } from "@/components/QueryEditor";
 import { StudioTabBar, QueryToolbar, BottomPanel } from "@/components/studio/index";
 import { StudioModals } from "@/components/studio/StudioModals";
+import type { TestDataRequestWriter } from "@/lib/test-data/values";
 import { DEFAULT_MASKING_CONFIG, type MaskingConfig } from "@/lib/data-masking";
 import type { DatabaseObject, ObjectRequestInput, SqlWritingInput } from "@/lib/db/types";
 import { activationRowActionForKind, findKind, kindHasSource, relationKindIds } from "@/lib/db/object-kinds";
@@ -285,9 +286,10 @@ function StudioWorkspaceView({
    */
   const { requestWriter } = conn;
   const requestingConnection = conn.activeConnection;
-  const { writeServerRequest, writeServerRowAction } = useMemo<{
+  const { writeServerRequest, writeServerRowAction, writeTestDataRequest } = useMemo<{
     readonly writeServerRequest?: ServerRequestWriter;
     readonly writeServerRowAction?: ServerRowActionWriter;
+    readonly writeTestDataRequest?: TestDataRequestWriter;
   }>(() => {
     if (requestingConnection === null || requestWriter === undefined) return {};
     const ask = async (input: ObjectRequestInput): Promise<string> => {
@@ -317,6 +319,16 @@ function StudioWorkspaceView({
           ...(scope.readRanges === undefined ? {} : { readRanges: scope.readRanges }),
         }),
       writeServerRowAction: (path, action) => ask({ form: "rowAction", path, action: action.id, kind: action.kind }),
+      // Generate Test Data's whole request, asked of the host; the dialog draws its own refusal and opens no tab, so
+      // neither the workspace's refusal line nor the apply guard stands between.
+      writeTestDataRequest: (path, columns, { rows, unique }) =>
+        requestWriter(requestingConnection, {
+          form: "insert",
+          path,
+          columns: columns.map(({ name, type }) => ({ name, type })),
+          rows,
+          unique,
+        }),
     };
   }, [requestingConnection, requestWriter]);
 
@@ -1492,6 +1504,7 @@ function StudioWorkspaceView({
         testDataPath={testDataDraft?.path ?? null}
         onCloseTestData={closeTestData}
         onExecuteTestData={runTestData}
+        writeTestDataRequest={writeTestDataRequest}
         unlimitedWarningOpen={queryExec.unlimitedWarningOpen}
         onUnlimitedWarningChange={queryExec.setUnlimitedWarningOpen}
         onLoadAll={queryExec.handleUnlimitedQuery}

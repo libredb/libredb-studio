@@ -18,7 +18,10 @@
  * `SQL_UNWRITABLE_MAX_CHARACTERS`, `SQL_DECLARED_TYPE_MAX_CHARACTERS`, `SQL_DDL_TEXT_MAX_BYTES`,
  * `SQL_DDL_STATEMENTS_MAX`), `dialectRowActionArguments`, the arguments Studio hands a
  * dialect's row action function (`DialectRowActionFunction`): the object's path, the action's id and its scope
- * (`DialectRowActionScope`): the object's kind and the connection's read-only mode, `envReader`, the declared
+ * (`DialectRowActionScope`): the object's kind and the connection's read-only mode, `testDataRequestArguments`, the
+ * arguments Studio hands Generate Test Data's function (`TestDataRequestFunction`): the object's path, its columns, its
+ * scope (`TestDataRequestScope`): the row count, bounded by `TEST_DATA_ROWS_MAX`, the unique columns and the
+ * connection's read-only mode, and Studio's value writer (`TestDataValueWriter`), `envReader`, the declared
  * environment behind `ctx.env`, `SocketEgress`, the host's socket egress service behind `ctx.socketEgress` and an open's `ctx.metadataEgress`,
  * `ReadAllowance`, the host's billed-read allowance service
  * behind `ctx.readAllowance`, and the host's
@@ -244,6 +247,11 @@ export {
   SQL_UNWRITABLE_MAX_CHARACTERS,
   type StatedFunctionName,
   type TypedLiteralAnswer,
+  TEST_DATA_ROWS_MAX,
+  type TestDataRequestFunction,
+  type TestDataRequestScope,
+  testDataRequestArguments,
+  type TestDataValueWriter,
   type TypedLiteralFunction,
   type UnreadSlot,
 } from "./functions";

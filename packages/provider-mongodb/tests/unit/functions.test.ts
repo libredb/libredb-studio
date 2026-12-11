@@ -23,6 +23,7 @@ import { mongoInventoryCheck } from "../../src/inventory-check";
 import { pasteReader } from "../../src/paste";
 import { redactMongoCommand } from "../../src/redaction";
 import { resourceConnection } from "../../src/resource-discovery";
+import { mongodbInsert } from "../../src/test-data";
 
 const [engine] = (manifestJson as unknown as ProviderManifest).engines;
 
@@ -35,6 +36,7 @@ describe("the function table", () => {
       { slot: "/connection/connectionString/paste/reader", name: "pasteReader" },
       { slot: "/discovery/connection", name: "discoveredConnection" },
       { slot: "/editor/dialect/requestFunctions/count", name: "mongodbCount" },
+      { slot: "/editor/dialect/requestFunctions/insert", name: "mongodbInsert" },
       { slot: "/editor/dialect/requestFunctions/select", name: "mongodbSelect" },
       { slot: "/editor/dialect/requestFunctions/table", name: "mongodbTable" },
       { slot: "/resourceDiscovery/connection", name: "resourceConnection" },
@@ -51,6 +53,7 @@ describe("the function table", () => {
     expect(MONGODB_FUNCTIONS.mongodb.mongodbTable).toBe(mongodbTable);
     expect(MONGODB_FUNCTIONS.mongodb.mongodbSelect).toBe(mongodbSelect);
     expect(MONGODB_FUNCTIONS.mongodb.mongodbCount).toBe(mongodbCount);
+    expect(MONGODB_FUNCTIONS.mongodb.mongodbInsert).toBe(mongodbInsert);
     expect(MONGODB_FUNCTIONS.mongodb.mongoConfirmation).toBe(mongoConfirmation);
     expect(MONGODB_FUNCTIONS.mongodb.mongoAgentRequest).toBe(readMongoAgentRequest);
     expect(MONGODB_FUNCTIONS.mongodb.pasteReader).toBe(pasteReader);

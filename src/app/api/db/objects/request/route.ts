@@ -1,7 +1,12 @@
 import type { DialectRequestColumn, DialectRequestScope } from "@libredb/provider-sdk/calls";
 import { NextRequest } from "next/server";
 import { handleObjectRequest, ObjectRouteError, requireObjectPath, requireString } from "@/lib/api/object-route";
-import { GeneratorRefusedError, requestFunctionNamed, requestWrittenOnServer } from "@/lib/db/query-generators";
+import {
+  GeneratorRefusedError,
+  requestFunctionNamed,
+  requestWrittenOnServer,
+  testDataFunctionNamed,
+} from "@/lib/db/query-generators";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import {
   DIALECT_REQUEST_FORMS,
@@ -9,28 +14,33 @@ import {
   isDeclaredRowAction,
   isRequestColumnList,
   isRequestReadRangeList,
+  isTestDataRows,
+  isTestDataUnique,
   NAMES_KEY_SENTENCE,
   NOT_WRITTEN_ON_SERVER_SENTENCE,
   REQUEST_COLUMNS_SENTENCE,
   REQUEST_FORM_UNNAMED_SENTENCE,
   REQUEST_READ_RANGES_SENTENCE,
+  TEST_DATA_ROWS_SENTENCE,
+  TEST_DATA_UNIQUE_SENTENCE,
   UNDECLARED_ROW_ACTION_SENTENCE,
   writePackageRequest,
   writePackageRowAction,
+  writePackageTestData,
 } from "@/lib/provider-host/dialect-requests";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 
 export const dynamic = "force-dynamic";
 
 /**
- * The body's `form`: one of the three request forms a dialect writes for an object, or `rowAction`, the request of a
- * row action the engine's object model declares.
+ * The body's `form`: one of the three request forms a dialect writes for an object, `insert`, Generate Test Data's
+ * whole request, or `rowAction`, the request of a row action the engine's object model declares.
  */
-function requireRequestForm(body: Record<string, unknown>): DialectRequestForm | "rowAction" {
-  if (body.form === "rowAction") return "rowAction";
+function requireRequestForm(body: Record<string, unknown>): DialectRequestForm | "insert" | "rowAction" {
+  if (body.form === "rowAction" || body.form === "insert") return body.form;
   const forms: readonly unknown[] = DIALECT_REQUEST_FORMS;
   if (!forms.includes(body.form)) {
-    throw new ObjectRouteError('"form" must be "table", "select", "count" or "rowAction"', 400);
+    throw new ObjectRouteError('"form" must be "table", "select", "count", "insert" or "rowAction"', 400);
   }
   return body.form as DialectRequestForm;
 }
@@ -54,6 +64,28 @@ function writtenRowAction(
   if (!requestWrittenOnServer(engine)) throw new ObjectRouteError(NOT_WRITTEN_ON_SERVER_SENTENCE, 400);
   if (!isDeclaredRowAction(engine, kind, action)) throw new ObjectRouteError(UNDECLARED_ROW_ACTION_SENTENCE, 400);
   return answeredRequest(() => writePackageRowAction(engine, path, action, { kind, readOnly }));
+}
+
+/**
+ * Generate Test Data's whole request a package engine's function wrote for the object at `path`: the body's `columns`,
+ * `rows` (a whole number from 1 to the SDK's `TEST_DATA_ROWS_MAX`) and `unique` (texts each naming one of the columns)
+ * read first, the read-only mode the served `connection`'s and never the body's, then the engine refused where Studio
+ * writes its requests in the browser, and where its row names no Generate Test Data function, each at 400 before any
+ * call (`writePackageTestData`, which hands the function Studio's value writer).
+ */
+function writtenTestData(
+  engine: EngineRecord,
+  path: readonly string[],
+  body: Record<string, unknown>,
+  connection: EngineConnection,
+): string {
+  const columns = requireRequestColumns(body);
+  if (!isTestDataRows(body.rows)) throw new ObjectRouteError(TEST_DATA_ROWS_SENTENCE, 400);
+  if (!isTestDataUnique(body.unique, columns)) throw new ObjectRouteError(TEST_DATA_UNIQUE_SENTENCE, 400);
+  const scope = { rows: body.rows, unique: body.unique, readOnly: connection.readOnly === true };
+  if (!requestWrittenOnServer(engine)) throw new ObjectRouteError(NOT_WRITTEN_ON_SERVER_SENTENCE, 400);
+  if (!testDataFunctionNamed(engine)) throw new ObjectRouteError(REQUEST_FORM_UNNAMED_SENTENCE, 400);
+  return answeredRequest(() => writePackageTestData(engine, path, columns, scope));
 }
 
 /**
@@ -104,7 +136,9 @@ function requestScope(body: Record<string, unknown>, connection: EngineConnectio
 
 /**
  * The request a provider package engine's tree click runs (`form: "table"`), Generate Query writes (`form: "select"`)
- * or Generate Count Query writes (`form: "count"`) for the object at `path`, or a row action its object model declares opens (`form: "rowAction"`, `writtenRowAction`:
+ * or Generate Count Query writes (`form: "count"`) for the object at `path`, Generate Test Data's whole request
+ * (`form: "insert"`, `writtenTestData`: the function its row names for it, handed the path, the columns, the body's
+ * `rows` and `unique`, the read-only mode and Studio's value writer), or a row action its object model declares opens (`form: "rowAction"`, `writtenRowAction`:
  * the function its row names for row actions, handed the path, the body's `action` and `kind` and the read-only mode),
  * answered as `{ text }`: the text the function the engine's dialect row names for that form answered, called on this
  * server with the object's path, the `columns` the body carries, each column's name and type alone, and the scope
@@ -135,6 +169,7 @@ export async function POST(req: NextRequest) {
       const form = requireRequestForm(body);
       const path = requireObjectPath(body);
       if (form === "rowAction") return { text: writtenRowAction(engine, path, body, connection) };
+      if (form === "insert") return { text: writtenTestData(engine, path, body, connection) };
       const columns = requireRequestColumns(body);
       const scope = requestScope(body, connection);
       if (!requestWrittenOnServer(engine)) throw new ObjectRouteError(NOT_WRITTEN_ON_SERVER_SENTENCE, 400);

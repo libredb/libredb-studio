@@ -341,6 +341,16 @@ function writesRequests(engine: EditableEngine): void {
   };
 }
 
+/** The name a test data writing fixture's row states for its Generate Test Data function. */
+const TEST_DATA_FUNCTION = "testDataRequest";
+
+/** As `writesRequests`, its row naming a Generate Test Data function too. */
+function writesTestData(engine: EditableEngine): void {
+  writesRequests(engine);
+  const dialect = (engine.editor as { dialect: { requestFunctions: Record<string, string> } }).dialect;
+  dialect.requestFunctions = { ...dialect.requestFunctions, insert: TEST_DATA_FUNCTION };
+}
+
 /** Names the package's own typed literal and bound edit, written on Studio's server. */
 function writesSql(engine: EditableEngine): void {
   const writing = withSqlWritingFacts(engine);
@@ -612,6 +622,75 @@ describe("the library's object requests", () => {
     }
   });
 
+  test("writeObjectRequest hands Generate Test Data's function the path, the columns, the scope and Studio's value writer, which answers only during the call", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = { name: "@acme/provider-testdata", engine: "acmetestdata", edit: writesTestData };
+    const composed = composedSessionPackage(scratch, pkg);
+    const library = libraryAdmission(composedList([composed.row]).read);
+    const marker = randomUUID();
+    const handed: unknown[][] = [];
+    let kept: ((...args: unknown[]) => unknown) | undefined;
+    const counted = () => "walk";
+    setHooks(pkg.engine, {
+      [REQUEST_FUNCTIONS.table]: counted,
+      [REQUEST_FUNCTIONS.select]: counted,
+      [TEST_DATA_FUNCTION]: (...args: unknown[]) => {
+        handed.push(args);
+        const value = args[3] as (column: string, name: string, type: string, row: number) => string;
+        kept = value as (...args: unknown[]) => unknown;
+        return `insert ${(args[0] as string[]).at(-1)} ${value("email", "email", "string", 0)}`;
+      },
+    });
+    const columns = [{ name: "email", type: "string" }];
+    const asked = { form: "insert", path: ["u1", marker], columns, rows: 3, unique: ["email"] } as const;
+    const written = await library.writeObjectRequest(connection(pkg.engine), asked);
+    expect(written).toMatch(new RegExp(`^insert ${marker} user1\\.[0-9a-f]{6}@example\\.com$`));
+    expect(handed).toHaveLength(1);
+    expect(handed[0]?.slice(0, 3)).toEqual([["u1", marker], columns, { rows: 3, unique: ["email"], readOnly: false }]);
+    expect(typeof handed[0]?.[3]).toBe("function");
+    // The writer answers only during the call it was handed to.
+    expect(() => kept?.("email", "email", "string", 1)).toThrow(TypeError);
+    // The read-only mode is the connection's.
+    await library.writeObjectRequest({ ...connection(pkg.engine), readOnly: true }, asked);
+    expect(handed[1]?.[2]).toEqual({ rows: 3, unique: ["email"], readOnly: true });
+  });
+
+  test("writeObjectRequest refuses Generate Test Data's input by the member it holds wrong, and an engine whose row names no such function", async () => {
+    // The catalog the case before installed serves the test data writing package's engine.
+    const library = libraryAdmission(composedList([]).read);
+    let calls = 0;
+    const counted = () => {
+      calls += 1;
+      return "walk";
+    };
+    setHooks("acmetestdata", {
+      [REQUEST_FUNCTIONS.table]: counted,
+      [REQUEST_FUNCTIONS.select]: counted,
+      [TEST_DATA_FUNCTION]: counted,
+    });
+    const asked = { form: "insert", path: ["u1", "c"], columns: [{ name: "a", type: "string" }], rows: 2, unique: [] };
+    const malformed: [unknown, string][] = [
+      [{ ...asked, rows: 0 }, '"rows"'],
+      [{ ...asked, rows: 101 }, '"rows"'],
+      [{ ...asked, rows: 2.5 }, '"rows"'],
+      [{ ...asked, rows: "2" }, '"rows"'],
+      [{ ...asked, rows: undefined }, '"rows"'],
+      [{ ...asked, unique: ["b"] }, '"unique"'],
+      [{ ...asked, unique: "a" }, '"unique"'],
+      [{ ...asked, unique: [1] }, '"unique"'],
+      [{ ...asked, namesKey: true }, '"namesKey"'],
+    ];
+    for (const [input, member] of malformed) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each refusal is its own input's.
+      const error = await rejection(() =>
+        library.writeObjectRequest(connection("acmetestdata"), input as ObjectRequestInput),
+      );
+      expect({ input, type: error instanceof TypeError }).toEqual({ input, type: true });
+      expect((error as Error).message).toContain(member);
+    }
+    expect(calls).toBe(0);
+  });
+
   test("the library refuses a request for an engine whose package writes none, a malformed input and an unknown type, each by name", async () => {
     forgetServerCatalog();
     const pkg: SessionPackage = { name: "@acme/provider-unasked", engine: "acmeunasked", edit: writesRequests };
@@ -655,6 +734,18 @@ describe("the library's object requests", () => {
     );
     expect((uncounted as Error).message).toBe(REQUEST_FORM_UNNAMED_SENTENCE);
     expect([list.reads(), composed.loads(), calls]).toEqual([1, 1, 0]);
+    // So is Generate Test Data's request of an engine whose row names no such function.
+    const unwritten = await rejection(() =>
+      library.writeObjectRequest(connection(pkg.engine), {
+        form: "insert",
+        path: ["main", "t"],
+        columns: [],
+        rows: 1,
+        unique: [],
+      }),
+    );
+    expect((unwritten as Error).message).toBe(REQUEST_FORM_UNNAMED_SENTENCE);
+    expect(calls).toBe(0);
 
     // A type that names no engine admits first, then is refused by name and not-sent, as the factory refuses it.
     const unknown = await rejection(() =>
@@ -780,7 +871,7 @@ describe("the library's object requests", () => {
       library.writeObjectRequest(connection(engine), { ...asked, form: "total" } as unknown as ObjectRequestInput),
     );
     expect((form as Error).message).toBe(
-      'The object request input\'s "form" must be "table", "select", "count" or "rowAction".',
+      'The object request input\'s "form" must be "table", "select", "count", "insert" or "rowAction".',
     );
     expect(calls).toBe(0);
 
