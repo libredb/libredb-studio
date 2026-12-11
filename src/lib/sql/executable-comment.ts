@@ -68,10 +68,23 @@ export function dashesHaveSeparator(sql: string, index: number): boolean {
  *   opener there. Every opener in the rest of the text counts. That is what reading on one character at a time would
  *   find at most, and it is read in one pass, where stepping into a run that ends at the end of the text, once per
  *   character, would read the text once per character.
+ *
+ * Every other span is read once and stepped over whole, so each character is read a bounded number of times.
  */
 export function hasExecutableComment(sql: string, grammar: SqlSpanGrammar): boolean {
   let index = 0;
   while (index < sql.length) {
+    // The two openings read on past are decided before the run is read, never after: reading a run to its end and then
+    // stepping back into it reads the same characters once per step, which is quadratic in a long line of `--x` or in
+    // dollar runs that all close at the end. A `$` is code or opens a run, so stepping past it is right either way.
+    if (sql[index] === "$") {
+      index += 1;
+      continue;
+    }
+    if (sql.startsWith("--", index) && !dashesHaveSeparator(sql, index)) {
+      index += 2;
+      continue;
+    }
     const span = readSqlSpan(sql, index, grammar);
     if (span === null) {
       index += 1;
@@ -79,10 +92,7 @@ export function hasExecutableComment(sql: string, grammar: SqlSpanGrammar): bool
     }
     if (opensExecutableComment(sql, index, span)) return true;
     if (!span.terminated) return EXECUTABLE_COMMENT_OPENINGS.some((opening) => sql.includes(opening, index + 1));
-    if (span.kind === "dollar-string") index += 1;
-    else if (span.kind === "line-comment" && sql.startsWith("--", index) && !dashesHaveSeparator(sql, index))
-      index += 2;
-    else index = span.end;
+    index = span.end;
   }
   return false;
 }
