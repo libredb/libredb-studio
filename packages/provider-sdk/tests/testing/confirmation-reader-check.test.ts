@@ -68,7 +68,7 @@ function spinning(ms: string): string {
   }`;
 }
 
-/** The small corpus the budget cases read: each spinning reader settles every text six times in a second or two. */
+/** The small corpus the budget cases read: each spinning reader reads every text at most seven times in a second or two. */
 const BUDGET_OPTIONS: ConfirmationReaderCheckOptions = {
   seeds: ["drop all"],
   tokens: ["drop", "all", " "],
@@ -104,12 +104,27 @@ const CHILDREN: Readonly<
   Record<string, { readonly reader: string; readonly options: ConfirmationReaderCheckOptions }>
 > = {
   passing: { reader: WELL_BEHAVED, options: { ...OPTIONS, maxTextBytes: 4096 } },
-  // The readers within the budget stay milliseconds from it: a loaded runner preempts a call that spins for long, and the
-  // least of six timings then crosses a budget a reading only just meets.
+  // The readers within the budget stay milliseconds from it: a loaded runner preempts a call that spins for long, so the
+  // check settles a text's time over readings spread through it, which one stall of the runner does not cover together.
   linearWithin: { reader: spinning("1.5 * text.length / 1024"), options: BUDGET_OPTIONS },
   linearOver: { reader: spinning("8 * text.length / 1024"), options: BUDGET_OPTIONS },
   floorWithin: { reader: spinning("0.5"), options: BUDGET_OPTIONS },
   floorOver: { reader: spinning("8"), options: BUDGET_OPTIONS },
+  // A runner that stalls the check's first six calls, whatever text they read, and none after them.
+  stalled: {
+    reader: `(() => {
+        let calls = 0;
+        return () => {
+          calls += 1;
+          if (calls <= 6) {
+            const until = performance.now() + 8;
+            while (performance.now() < until) {}
+          }
+          return { kind: "unreadable" };
+        };
+      })()`,
+    options: BUDGET_OPTIONS,
+  },
   looping: {
     reader: `(text) => {
         if (text.length === 4096) for (;;) {}
@@ -306,7 +321,7 @@ describe("the confirmation reader check", () => {
     expect(report.worstBudgetShare).toBeLessThan(1);
   }, 30_000);
 
-  // Four children run one after another, each settling slow calls six times, which passes bun's default 5 s.
+  // Four children run one after another, each reading a slow text seven times, which passes bun's default 5 s.
   test("the budget grows with the text, over a floor", () => {
     expect(CONFIRMATION_READER_BUDGET_FLOOR_MS).toBe(5);
     expect(CONFIRMATION_READER_BUDGET_MS_PER_KIB).toBe(2);
@@ -325,6 +340,15 @@ describe("the confirmation reader check", () => {
     const floorOver = checked("floorOver").findings;
     expect(floorOver.map((finding) => finding.kind)).toEqual(["over-budget"]);
     expect(floorOver[0]?.text).toBe("drop all");
+  }, 60_000);
+
+  test("a stall of the runner over consecutive calls is not a finding, while a reader always over its budget is", () => {
+    // The first six calls take 8 ms, over the 5 ms floor of the first text they read, and every later call is fast.
+    const stalled = checked("stalled");
+    expect(stalled.findings).toEqual([]);
+    expect(stalled.worstBudgetShare).toBeLessThan(1);
+    const floorOver = checked("floorOver").findings;
+    expect(floorOver.map((finding) => finding.kind)).toEqual(["over-budget"]);
   }, 60_000);
 
   test("a reader that loops, one that allocates without bound and one that is quadratic each fail within seconds, in the child", () => {
