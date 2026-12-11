@@ -89,7 +89,7 @@ function spinning(ms: string): string {
   }`;
 }
 
-/** The small corpus the budget cases read: each spinning reader settles every request six times in a second or two. */
+/** The small corpus the budget cases read: each spinning reader reads every request at most seven times in a second or two. */
 const BUDGET_OPTIONS: RequestReaderCheckOptions = {
   seeds: ["get sysName"],
   tokens: ["get", "walk", " "],
@@ -117,12 +117,27 @@ const WIDE_OPTIONS: RequestReaderCheckOptions = {
 /** Each child case: its reader as source text and the options its check reads. */
 const CHILDREN: Readonly<Record<string, { readonly reader: string; readonly options: RequestReaderCheckOptions }>> = {
   ...Object.fromEntries(Object.entries(READERS).map(([name, reader]) => [name, { reader, options: OPTIONS }])),
-  // The readers within the budget stay milliseconds from it: a loaded runner preempts a call that spins for long, and the
-  // least of six timings then crosses a budget a reading only just meets.
+  // The readers within the budget stay milliseconds from it: a loaded runner preempts a call that spins for long, so the
+  // check settles a request's time over readings spread through it, which one stall of the runner does not cover together.
   linearWithin: { reader: spinning("1.5 * text.length / 1024"), options: BUDGET_OPTIONS },
   linearOver: { reader: spinning("8 * text.length / 1024"), options: BUDGET_OPTIONS },
   floorWithin: { reader: spinning("0.5"), options: BUDGET_OPTIONS },
   floorOver: { reader: spinning("8"), options: BUDGET_OPTIONS },
+  // A runner that stalls the check's first six calls, whatever request they read, and none after them.
+  stalled: {
+    reader: `(() => {
+        let calls = 0;
+        return () => {
+          calls += 1;
+          if (calls <= 6) {
+            const until = performance.now() + 8;
+            while (performance.now() < until) {}
+          }
+          return { admitted: false, refusal: "not-a-get" };
+        };
+      })()`,
+    options: BUDGET_OPTIONS,
+  },
   wideCharacters: { reader: spinning("7 * text.length / 1024"), options: WIDE_OPTIONS },
   quadratic: {
     reader: `(text) => {
@@ -239,6 +254,15 @@ describe("the request reader check", () => {
 
     // 7 ms for each KiB of code units is within 4 ms for each KiB of three-byte characters, and over it by code units.
     expect(checked("wideCharacters").findings).toEqual([]);
+  }, 60_000);
+
+  test("a stall of the runner over consecutive calls is not a finding, while a reader always over its budget is", () => {
+    // The first six calls take 8 ms, over the 5 ms floor of the first request they read, and every later call is fast.
+    const stalled = checked("stalled");
+    expect(stalled.findings).toEqual([]);
+    expect(stalled.worstBudgetShare).toBeLessThan(1);
+    const floorOver = checked("floorOver").findings;
+    expect(floorOver.map((finding) => finding.kind)).toEqual(["over-budget"]);
   }, 60_000);
 
   test("a rate that is not a finite positive number is refused before any request is read", () => {
