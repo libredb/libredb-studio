@@ -8,6 +8,8 @@
 // a low-entropy marker for a secret, so no secret scanner reports a log and no secret is a literal here. Every engine
 // fact of the leg lives in this file, so the leg's script names none.
 
+import { join } from "node:path";
+
 /**
  * @typedef {object} SeedRun
  * @property {string} tablePath the file `writeSeedTable` wrote
@@ -95,6 +97,15 @@ export const STATE_DIRECTORY_SEED = {
   // The engine's host is its whole endpoint URL.
   fields: [{ name: "host", value: (run) => `opc.tcp://127.0.0.1:${run.refusedPort}` }],
 };
+
+/**
+ * The client certificate and private key the OPC UA library generates in its state directory at the test of `STATE_DIRECTORY_SEED`, relative to
+ * the backend's data directory: node-opcua-client's default certificate file and node-opcua-pki's private key file.
+ */
+export const STATE_DIRECTORY_IDENTITY = [
+  join("opcua-pki", "own", "certs", "client_certificate.pem"),
+  join("opcua-pki", "own", "private", "private_key.pem"),
+];
 
 const CREATED_AT = "2026-10-30T12:00:00.000Z";
 

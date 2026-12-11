@@ -44,6 +44,7 @@
 
 import type { SelectListHead } from "@libredb/provider-sdk/manifest";
 import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
+import { dashesHaveSeparator, opensExecutableComment } from "./executable-comment";
 import { isBareIdentifier } from "./identifier";
 import { IDENTIFIER_PART, IDENTIFIER_START, readSqlSpan } from "./spans";
 
@@ -185,23 +186,10 @@ function readPieces(sql: string, sqlText: SqlGrammarSpec): PieceScan {
       // An unterminated span means the input ends inside a quote or a comment, so there
       // is no "what follows it" to read. Undeterminable, not empty.
       if (!span.terminated) return "unterminated";
-      // An executable comment is a comment to every reader and CODE to the engine, so a
-      // reader that skips it is reading a different statement than the one that will run.
-      // There are two spellings and both are live here:
-      //
-      //  - `/*! ... */` on a wire-compatible family of servers. Measured on one of them,
-      //    `SELECT count(*) FROM products /*! , orders */` is a two-table read.
-      //  - `/*M! ... */` on one wire-compatible server only, which reaches this code through
-      //    another engine's type id because that is the documented way to connect to it. Measured
-      //    on one release of it, the same statement written `/*M!` is a two-table read there
-      //    and an ordinary comment on the other server - and that server's dump tool emits the form itself, so
-      //    a pasted dump carries it as a matter of course. Lowercase `/*m!` is a plain
-      //    comment on both and is left alone.
-      //
-      // Refused for every dialect rather than only the two: a `/*!` written for another engine
-      // is a comment that happens to start with an exclamation mark, and refusing it costs
-      // a click.
-      if (span.kind === "block-comment" && (sql.startsWith("/*!", i) || sql.startsWith("/*M!", i))) {
+      // An executable comment is a comment to every reader and CODE to the engine, so a reader that skips it is
+      // reading a different statement than the one that will run. Every spelling, on every dialect
+      // (`./executable-comment.ts` says why).
+      if (opensExecutableComment(sql, i, span)) {
         return "executable-comment";
       }
       // Some engines end a `--` comment at a bare carriage return and others do not.
@@ -210,16 +198,7 @@ function readPieces(sql: string, sqlText: SqlGrammarSpec): PieceScan {
       if (span.kind === "line-comment" && updateTarget.dashCommentNeedsSeparator && sql.startsWith("--", i)) {
         // The rule is about the DASH form only; `#` opens a comment in its dialect with nothing
         // after it required, and this reader already has that from the grammar.
-        //
-        // A space or a control character, and nothing else — deliberately NOT `\s`, which
-        // is JavaScript's set and is wider than the engine's: it also matches U+00A0,
-        // U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF.
-        // Measured on one wire-compatible server, every one of those is an IDENTIFIER character
-        // rather than whitespace, so
-        // `WHERE qty <> 5--\u00A0zz UNION SELECT … FROM zord` reads both tables while a
-        // guard trusting `\s` called it a comment and answered the first.
-        const after = sql[i + 2];
-        if (after !== undefined && !/[ \u0000-\u001f]/.test(after)) return "unopened-comment";
+        if (!dashesHaveSeparator(sql, i)) return "unopened-comment";
       }
       if (span.kind === "line-comment" && /\r(?!\n)/.test(sql.slice(i, span.end))) {
         return "split-comment";

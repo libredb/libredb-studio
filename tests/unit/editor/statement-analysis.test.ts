@@ -723,6 +723,34 @@ describe("confirmationVerdict", () => {
     });
   });
 
+  test("answers confirm for a read whose executable comment the server runs as code", () => {
+    for (const sql of [
+      "SELECT 1 /*! ; DROP TABLE t */",
+      "SELECT 1 /*!80000 ; DELETE FROM t */",
+      "SELECT 1 /*M! ; DELETE FROM t */",
+      "SELECT * FROM t /*! INTO OUTFILE '/tmp/x' */",
+      "/*! CREATE TABLE x AS */ SELECT 1",
+      "SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */",
+      "SELECT 1 --/*! ; DELETE FROM t */",
+      "SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1",
+      "SELECT 1 /*T! , sleep(1) */",
+      "SELECT 1 /*T![auto_rand] , sleep(1) */",
+    ]) {
+      const asked: ConfirmationVerdict = { decision: "confirm", unreadable: false, typedConfirmation: null };
+      expect([sql, confirmationVerdict(sql, readingOfType("mysql"), "census")]).toStrictEqual([sql, asked]);
+      expect([sql, statementVerdict(sql, readingOfType("mysql"), "census")]).toStrictEqual([sql, asked]);
+    }
+    expect(confirmationVerdict("SELECT 1 /*m! ; DELETE FROM t */", readingOfType("mysql"), "census")).toStrictEqual({
+      decision: "run",
+    });
+    expect(confirmationVerdict("SELECT /*+ SET_VAR(x=1) */ 1", readingOfType("mysql"), "census")).toStrictEqual({
+      decision: "run",
+    });
+    expect(confirmationVerdict("SELECT 1 /* x */", readingOfType("mysql"), "census")).toStrictEqual({
+      decision: "run",
+    });
+  });
+
   test("carries the row's typed confirmation", () => {
     expect(confirmationVerdict(WIPE_PREFIX, STAND_IN_READING, ORDERS)).toStrictEqual({
       decision: "confirm",

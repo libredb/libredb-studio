@@ -11,6 +11,8 @@ import { commentName, objectSegment } from "@/lib/db/query-generators/shared";
 import type { GeneratorEngine, GeneratorScope } from "@/lib/db/query-generators/types";
 import { offersCountQuery, type PreviewTimeWindow, type ProviderCapabilities } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
+import { readSqlSpan, type SqlGrammar } from "@libredb/provider-sdk/sql";
 
 export { escapeGlob, objectSegment } from "@/lib/db/query-generators/shared";
 export type { DialectGenerators, GeneratorEngine, GeneratorScope } from "@/lib/db/query-generators/types";
@@ -40,9 +42,50 @@ export type { DialectGenerators, GeneratorEngine, GeneratorScope } from "@/lib/d
  * `tests/unit/lib/query-generators-isolation.test.ts` holds that.
  */
 
-/** Backtick-quote an identifier, doubling any backtick it contains. */
-function backtickQuote(name: string): string {
-  return `\`${name.replaceAll("`", "``")}\``;
+/**
+ * The grammar a quoted name is spelled for: the one `engine`'s statement text is read with, the row its declared SQL
+ * text composes (`sqlTextOf`), and Studio's no-connection row with no engine. A browser engine holds its declared SQL
+ * text under `declared`, a server record holds it as is; both are the same declaration.
+ *
+ * Null where the engine in hand carries no SQL text. That is not "nothing reads the text back": the browser is served an
+ * engine's SQL text only where a register row reviewed its grammar, while the server still splits a statement with the
+ * engine's declared grammar. So a null grammar means no reading of a quoted name is known here, and a name quoted
+ * without one is only doubled (`quoteWith`); `readsQuotedNames` lets a caller that writes names from supplied text
+ * refuse every name outside the plain bare shape instead.
+ */
+function nameGrammar(engine: GeneratorEngine | undefined): SqlGrammar | null {
+  if (engine === undefined) return sqlTextOf(undefined)?.grammar ?? null;
+  const { sqlText } = engine;
+  if (sqlText === null) return null;
+  return (
+    sqlTextOf({ id: engine.id, sqlText: "declared" in sqlText ? sqlText : { declared: sqlText } })?.grammar ?? null
+  );
+}
+
+/**
+ * Whether `grammar` reads a backslash inside a name quoted with `quote` as an escape of the next character, the reading
+ * the span reader (`readSqlSpan`) gives that quote: `backtickBackslashEscapes` for the backtick, and for the double
+ * quote `doubleQuoteBackslashEscapes` where the grammar states it, else `backslashAlwaysEscapes`. No grammar reads none.
+ */
+function backslashEscapesIn(quote: '"' | "`", grammar: SqlGrammar | null): boolean {
+  if (grammar === null) return false;
+  if (quote === "`") return grammar.backtickBackslashEscapes === true;
+  return grammar.doubleQuoteBackslashEscapes ?? grammar.backslashAlwaysEscapes;
+}
+
+/**
+ * `name` quoted with `quote`, spelled as the exact inverse of how `grammar` reads a quoted name back: the quote doubled,
+ * and, where the grammar reads a backslash inside this quote as an escape, every backslash written as an escaped one,
+ * so a backslash at the end of a name never escapes the closing quote.
+ *
+ * The quote itself is always doubled, which is how a catalog name holding it is spelled for every caller. Where the
+ * grammar reads a backslash inside the quote as an escape, the servers sharing that grammar do not agree on whether a
+ * doubled quote or a backslash-escaped one escapes the quote, so `nameReadsBack` answers false for such a name and a
+ * caller writing names from supplied text refuses it; the doubling here is left as it is for catalog names.
+ */
+function quoteWith(quote: '"' | "`", name: string, grammar: SqlGrammar | null): string {
+  const escaped = backslashEscapesIn(quote, grammar) ? name.replaceAll("\\", "\\\\") : name;
+  return `${quote}${escaped.replaceAll(quote, quote + quote)}${quote}`;
 }
 
 /**
@@ -57,12 +100,14 @@ function backtickQuote(name: string): string {
  */
 const DECLARED_QUOTING: Record<
   NonNullable<ProviderCapabilities["identifierQuoting"]>,
-  (name: string, always: boolean) => string
+  (name: string, always: boolean, grammar: SqlGrammar | null) => string
 > = {
-  backtick: (name, always) => (!always && /^[A-Za-z_][\w$]*$/.test(name) ? name : backtickQuote(name)),
-  double: (name, always) => (!always && /^[a-z_][a-z0-9_$]*$/.test(name) ? name : `"${name.replaceAll('"', '""')}"`),
-  "double-always": (name) => `"${name.replaceAll('"', '""')}"`,
-  "backtick-always": (name) => backtickQuote(name),
+  backtick: (name, always, grammar) =>
+    !always && /^[A-Za-z_][\w$]*$/.test(name) ? name : quoteWith("`", name, grammar),
+  double: (name, always, grammar) =>
+    !always && /^[a-z_][a-z0-9_$]*$/.test(name) ? name : quoteWith('"', name, grammar),
+  "double-always": (name, _always, grammar) => quoteWith('"', name, grammar),
+  "backtick-always": (name, _always, grammar) => quoteWith("`", name, grammar),
 };
 
 /**
@@ -133,11 +178,16 @@ export function quoteIdentifier(
   capabilities: ProviderCapabilities,
   { always = false }: { always?: boolean } = {},
 ): string {
-  return quoteName(name, capabilities, always);
+  return quoteName(name, capabilities, always, nameGrammar(engine));
 }
 
-/** `quoteIdentifier`'s rule. */
-function quoteName(name: string, capabilities: ProviderCapabilities, always: boolean): string {
+/** `quoteIdentifier`'s rule, spelled for `grammar` (`nameGrammar`). */
+function quoteName(
+  name: string,
+  capabilities: ProviderCapabilities,
+  always: boolean,
+  grammar: SqlGrammar | null,
+): string {
   // A language that spells names its own way quotes them with its own rule, the JSON language's engines included:
   // they don't use SQL identifier quoting (#1088, #1089).
   const language = languageGenerators(capabilities);
@@ -148,14 +198,14 @@ function quoteName(name: string, capabilities: ProviderCapabilities, always: boo
   // zero rows instead of failing, so the default would produce silently wrong results there, not an error.
   // See `ProviderCapabilities.identifierQuoting`.
   const declared = capabilities.identifierQuoting;
-  if (declared !== undefined) return DECLARED_QUOTING[declared](name, always);
+  if (declared !== undefined) return DECLARED_QUOTING[declared](name, always, grammar);
 
   // The default: an unquoted name folds to lowercase.
-  return !always && /^[a-z_][a-z0-9_$]*$/.test(name) ? name : `"${name.replaceAll('"', '""')}"`;
+  return !always && /^[a-z_][a-z0-9_$]*$/.test(name) ? name : quoteWith('"', name, grammar);
 }
 
 /** A regular identifier in the subset every SQL dialect reads bare: ASCII letters, digits and `_`, no leading digit. */
-const PORTABLE_BARE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+export const PORTABLE_BARE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
  * Write a name the USER TYPED, as opposed to a catalog name read back from the engine, the way
@@ -179,7 +229,7 @@ export function quoteTypedName(
   engine: GeneratorEngine | undefined,
   capabilities: ProviderCapabilities,
 ): string {
-  return PORTABLE_BARE_NAME.test(name) ? name : quoteName(name, capabilities, true);
+  return PORTABLE_BARE_NAME.test(name) ? name : quoteName(name, capabilities, true, nameGrammar(engine));
 }
 
 /** The quote character of each declared quoting, which an engine-spelled segment is read with. */
@@ -191,6 +241,87 @@ const DECLARED_QUOTE_CHARACTER: Record<NonNullable<ProviderCapabilities["identif
 };
 
 const BARE_SPELLED_PART = /^[A-Za-z_][A-Za-z0-9_]*/;
+
+/**
+ * Write a column name an import maps onto a table that ALREADY EXISTS: the text the file's header row or the user put in
+ * the mapping, which names a column the engine already has.
+ *
+ * A name in the portable bare subset is written bare, as `quoteTypedName` writes it, so the engine folds it exactly as it
+ * folds that text typed in the editor (`Name` reaches `name` on an engine that folds to lower case, `name` reaches `NAME`
+ * on one that folds to upper case). A text that reads completely as one name in the connection's own quote character,
+ * as `quoteWith` writes it for the engine's grammar (`"Name"`, or `` `Order Date` `` where the declared quoting is the
+ * backtick), is that name: the spelling a user types to reach a column the bare form folds away from. Any other text is
+ * quoted always, exactly as written. That includes `#`, which starts a comment on some dialects, and `$`, which is not
+ * read the same way on every engine: a name holding either reaches the column spelled exactly so, never one its bare
+ * form would fold to.
+ *
+ * On an SQL engine the quoted spelling is one identifier, spelled as the exact inverse of how the engine's own grammar
+ * reads a quoted name (`quoteWith`), so it can never end the column list; `nameReadsBack` says where a grammar reads no
+ * spelling of a name back. A language that spells names its own way quotes with its own rule instead (`quoteName`), and
+ * one whose naming quote returns the text unchanged writes the text as it is: there the result is not one identifier.
+ */
+export function quoteMappedName(
+  name: string,
+  engine: GeneratorEngine | undefined,
+  capabilities: ProviderCapabilities,
+): string {
+  if (PORTABLE_BARE_NAME.test(name)) return name;
+  const grammar = nameGrammar(engine);
+  const quote = DECLARED_QUOTE_CHARACTER[capabilities.identifierQuoting ?? "double"];
+  return quoteName(readQuotedName(name, quote, grammar) ?? name, capabilities, true, grammar);
+}
+
+/**
+ * The one name `text` spells in `quote`, read as `quoteWith` writes it for `grammar` (a doubled quote is the quote, and
+ * where the grammar escapes with a backslash inside this quote a backslash takes the next character), or `undefined`
+ * where `text` is not exactly one such quoted name.
+ */
+function readQuotedName(text: string, quote: '"' | "`", grammar: SqlGrammar | null): string | undefined {
+  if (text[0] !== quote) return undefined;
+  const escapes = backslashEscapesIn(quote, grammar);
+  let name = "";
+  for (let i = 1; i < text.length; i++) {
+    if (escapes && text[i] === "\\" && i + 1 < text.length) {
+      i++;
+    } else if (text[i] === quote) {
+      if (text[i + 1] !== quote) return i === text.length - 1 ? name : undefined;
+      i++;
+    }
+    name += text[i];
+  }
+  return undefined;
+}
+
+/**
+ * Whether a grammar is known for `engine`'s quoted names (`nameGrammar`): false where the engine in hand carries no SQL
+ * text, where no quoted spelling is known to read back as the server reads it.
+ */
+export function readsQuotedNames(engine: GeneratorEngine | undefined): boolean {
+  return nameGrammar(engine) !== null;
+}
+
+/**
+ * Whether `engine`'s grammar reads the spelled name `spelled` back as one name: true for a bare spelling, which opens no
+ * quoted span, and for a quoted spelling the grammar reads as one terminated quoted name to its last character that
+ * holds no quote character where the grammar escapes with a backslash inside that quote (see `quoteWith`). False
+ * where the grammar's reading of a quote cannot be settled for it: a grammar that leaves the double quote's backslash
+ * reading unstated reads a quote behind an odd backslash run as undeterminable, so no spelling of a name with such a
+ * run before a quote or at its end reads back there. With no grammar known (`readsQuotedNames`) only a plain bare
+ * spelling is known to read back.
+ */
+export function nameReadsBack(spelled: string, engine: GeneratorEngine | undefined): boolean {
+  const grammar = nameGrammar(engine);
+  if (grammar === null) return PORTABLE_BARE_NAME.test(spelled);
+  const span = readSqlSpan(spelled, 0, grammar);
+  if (span === null) return true;
+  if (span.kind !== "quoted-identifier" || !span.terminated || span.end !== spelled.length) return false;
+  const quote = spelled[0];
+  return !(
+    (quote === "`" || quote === '"') &&
+    backslashEscapesIn(quote, grammar) &&
+    spelled.slice(1, -1).includes(quote)
+  );
+}
 
 /**
  * The parts of an engine-spelled name: bare parts and parts quoted with `quote` (that character doubled inside), joined
@@ -239,10 +370,15 @@ function spelledQuote(capabilities: ProviderCapabilities): '"' | "`" {
 }
 
 /** Quote an engine-spelled segment part by part, or as one name where it does not read as a spelling. */
-function quoteSpelledSegment(segment: string, capabilities: ProviderCapabilities, always: boolean): string {
+function quoteSpelledSegment(
+  segment: string,
+  capabilities: ProviderCapabilities,
+  always: boolean,
+  grammar: SqlGrammar | null,
+): string {
   const parts = readSpelledParts(segment, spelledQuote(capabilities));
-  if (parts === undefined) return quoteName(segment, capabilities, always);
-  return parts.map((part) => quoteName(part, capabilities, always)).join(".");
+  if (parts === undefined) return quoteName(segment, capabilities, always, grammar);
+  return parts.map((part) => quoteName(part, capabilities, always, grammar)).join(".");
 }
 
 /**
@@ -282,18 +418,25 @@ export function quoteObjectPath(
   capabilities: ProviderCapabilities,
   { always = false }: { always?: boolean } = {},
 ): string {
-  return quotePath(path, capabilities, always);
+  return quotePath(path, capabilities, always, nameGrammar(engine));
 }
 
-/** `quoteObjectPath`'s rule. */
-function quotePath(path: readonly string[], capabilities: ProviderCapabilities, always: boolean): string {
+/** `quoteObjectPath`'s rule, spelled for `grammar` (`nameGrammar`). */
+function quotePath(
+  path: readonly string[],
+  capabilities: ProviderCapabilities,
+  always: boolean,
+  grammar: SqlGrammar | null,
+): string {
   // A language that addresses an object its own way writes the address with its own rule.
   const language = languageGenerators(capabilities);
   if (language?.quotePath !== undefined) return language.quotePath(path);
   const spelled = spelledSegmentIndex(path, capabilities);
   return path
     .map((segment, index) =>
-      index === spelled ? quoteSpelledSegment(segment, capabilities, always) : quoteName(segment, capabilities, always),
+      index === spelled
+        ? quoteSpelledSegment(segment, capabilities, always, grammar)
+        : quoteName(segment, capabilities, always, grammar),
     )
     .join(".");
 }
@@ -322,7 +465,7 @@ export function containerSpellingOf(
   const quote = spelledQuote(capabilities);
   return {
     quote,
-    quotePath: (path) => quotePath(path, capabilities, false),
+    quotePath: (path) => quotePath(path, capabilities, false, nameGrammar(engine)),
     pathNames: (path) => {
       const spelled = spelledSegmentIndex(path, capabilities);
       return path.map((segment, index) =>
@@ -391,16 +534,17 @@ export function generateTableQuery(
   const language = languageWriters(capabilities);
   if (language !== undefined) return language.table(path, columns, capabilities);
   refuseUnwrittenLanguage(capabilities);
-  const table = quotePath(path, capabilities, false);
+  const grammar = nameGrammar(engine);
+  const table = quotePath(path, capabilities, false, grammar);
   // An engine whose driver misreads some column types declares how its preview reads each one
   // (#786), so the preview names its columns rather than asking for `*`.
   const projection = capabilities.previewProjection;
   if (projection !== undefined) {
-    return projectedPreview(table, projection, columns ?? [], capabilities);
+    return projectedPreview(table, projection, columns ?? [], capabilities, grammar);
   }
   // An engine whose preview reads a recent window, newest first (spec 6.6, I20).
   const window = capabilities.previewTimeWindow;
-  if (window !== undefined) return windowedPreview(table, window, capabilities);
+  if (window !== undefined) return windowedPreview(table, window, capabilities, grammar);
   // Every other SQL dialect. Some once had branches of their own only to spell their row bound, and with no bound to
   // spell, one statement serves all of them. Issue #264's rule, that a bound must sit after any `FORMAT` or
   // `SETTINGS` clause, is moot for the same reason: there is no generated bound to misplace.
@@ -412,8 +556,13 @@ export function generateTableQuery(
  * window under the declaration's note, with no `LIMIT` in the text, so the limiter appends the preview cap after
  * `ORDER BY ... DESC` and Load More pages (finding F5).
  */
-function windowedPreview(table: string, window: PreviewTimeWindow, capabilities: ProviderCapabilities): string {
-  const column = quoteName(window.column, capabilities, false);
+function windowedPreview(
+  table: string,
+  window: PreviewTimeWindow,
+  capabilities: ProviderCapabilities,
+  grammar: SqlGrammar | null,
+): string {
+  const column = quoteName(window.column, capabilities, false, grammar);
   return `-- ${window.note}\nSELECT * FROM ${table} WHERE ${column} >= ${window.since} ORDER BY ${column} DESC${terminator(capabilities)}`;
 }
 
@@ -427,9 +576,10 @@ function windowExamples(
   window: PreviewTimeWindow,
   columns: readonly ColumnSchema[],
   capabilities: ProviderCapabilities,
+  grammar: SqlGrammar | null,
 ): string[] {
   const numeric = columns.find((c) => c.type === "float" || c.type === "integer");
-  const column = quoteName(numeric?.name ?? "value", capabilities, false);
+  const column = quoteName(numeric?.name ?? "value", capabilities, false, grammar);
   return window.examples.map(
     (example) =>
       `-- ${example
@@ -457,13 +607,14 @@ function projectedPreview(
   projection: NonNullable<ProviderCapabilities["previewProjection"]>,
   columns: readonly ColumnSchema[],
   capabilities: ProviderCapabilities,
+  grammar: SqlGrammar | null,
 ): string {
   const rules = projection.rules.map((rule) => ({ pattern: new RegExp(rule.type), expression: rule.expression }));
   const read: string[] = [];
   const omitted: string[] = [];
   for (const column of columns) {
     const rule = rules.find((candidate) => candidate.pattern.test(column.type));
-    const quoted = quoteName(column.name, capabilities, false);
+    const quoted = quoteName(column.name, capabilities, false, grammar);
     if (rule === undefined) {
       read.push(quoted);
     } else if (rule.expression === null) {
@@ -520,18 +671,20 @@ export function generateSelectQuery(
   const language = languageWriters(capabilities);
   if (language !== undefined) return language.select(path, columns, capabilities);
   refuseUnwrittenLanguage(capabilities);
-  const table = quotePath(path, capabilities, false);
+  const grammar = nameGrammar(engine);
+  const table = quotePath(path, capabilities, false, grammar);
   // The windowed preview with its example lines below it (spec 6.6, I20).
   const window = capabilities.previewTimeWindow;
   if (window !== undefined) {
-    return [windowedPreview(table, window, capabilities), ...windowExamples(table, window, columns, capabilities)].join(
-      "\n",
-    );
+    return [
+      windowedPreview(table, window, capabilities, grammar),
+      ...windowExamples(table, window, columns, capabilities, grammar),
+    ].join("\n");
   }
   // Columns the engine refuses to project in a SELECT list (e.g. search mapped types like `flattened`, #1459)
   // are omitted so the starter query runs; an index holding only unprojectable columns falls back to `*`.
   const projectable = columns.filter((c) => c.projectable !== false);
-  const cols = projectable.map((c) => `  ${quoteName(c.name, capabilities, false)}`).join(",\n") || "  *";
+  const cols = projectable.map((c) => `  ${quoteName(c.name, capabilities, false, grammar)}`).join(",\n") || "  *";
   // A grammar with no constant predicate (#1410) gets no WHERE clause rather than one it refuses.
   const where = capabilities.supportsConstantPredicate === false ? "" : "\nWHERE 1=1";
   // A grammar with no LIMIT clause bounds the rows at the head, as its SQL statement facts state.
@@ -576,7 +729,7 @@ export function generateCountQuery(
   refuseUnwrittenLanguage(capabilities);
   // An SQL engine whose count is not `COUNT(*)` states it in its statement facts.
   const countExpression = capabilities.countExpression ?? "COUNT(*)";
-  return `SELECT ${countExpression} AS row_count\nFROM ${quotePath(path, capabilities, false)}${terminator(capabilities)}`;
+  return `SELECT ${countExpression} AS row_count\nFROM ${quotePath(path, capabilities, false, nameGrammar(engine))}${terminator(capabilities)}`;
 }
 
 /**

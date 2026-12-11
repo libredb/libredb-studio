@@ -31,7 +31,7 @@ function forkScript(source: string): BackendSession {
   const dir = mkdtempSync(join(tmpdir(), "libredb-backend-session-"));
   const script = join(dir, "child.js");
   writeFileSync(script, source);
-  return openSession(fork(script, [], backendForkOptions(dir, process.execPath)));
+  return openSession(fork(script, [], backendForkOptions(dir, join(dir, "data"), process.execPath)));
 }
 
 /**

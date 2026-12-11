@@ -30,6 +30,13 @@
  * | either | `{ "token" }` | the token is verified, then runs | typed asked: 428 with a new token; else the token is verified, then runs | 400 with the refusal |
  * | either | `{ "token", "typed" }` | 400, nothing typed is asked | typed asked and equal: the token is verified, then runs; else 400 | 400 with the refusal |
  *
+ * The run routes call it through `gateHttpRun`, which also accepts `"ask-as-result"` (`ASK_AS_RESULT`, in
+ * src/lib/api/run-confirmation-result.ts): asked exactly as `"ask"` is, it gets the 428's offer as a 200 result instead
+ * (`RunConfirmationResultBody`), because a browser logs every 4xx answer as a console error and a confirmed write must
+ * not read as one. Studio's editor sends it; `"ask"`, a missing field and a token keep their answers, so a caller
+ * written against the 428 reads what it always read. The VS Code backend child calls `gateRun` itself, which refuses
+ * the value as a malformed field.
+ *
  * The mode decides who is refused, never what the verdict says. The verdict reads the connection's environment: on
  * `production` every statement it asks about asks for the connection's name to be typed (FND-5 slice 6c), and advisory
  * mode spares no request there: leaving the field out is a client skip, so it is answered as `"ask"` is. The typed
@@ -50,6 +57,7 @@
  * engine's record read the statement.
  */
 import { ApiErrorCode } from "@/lib/api/error-codes";
+import { ASK_AS_RESULT, type RunConfirmationResultBody } from "@/lib/api/run-confirmation-result";
 import {
   mintRunConfirmation,
   type RunConfirmationBinding,
@@ -154,6 +162,11 @@ export type RunGateDecision =
   | { readonly kind: "run"; readonly unconfirmed: boolean }
   | { readonly kind: "answer"; readonly status: number; readonly body: RunGateAnswerBody };
 
+/** What a run route does: `RunGateDecision`, or the 200 result of a request sent with `ASK_AS_RESULT`. */
+export type HttpRunGateDecision =
+  | RunGateDecision
+  | { readonly kind: "answer"; readonly status: 200; readonly body: RunConfirmationResultBody };
+
 type ConfirmationField =
   | { readonly kind: "absent" }
   | { readonly kind: "ask" }
@@ -206,6 +219,30 @@ export async function gateRun(request: RunGateRequest, clock: () => number = Dat
   const { name, environment } = connection;
   const verdict = () => confirmationVerdict(sql, readingOfRecord(engine), name, environment);
   return gate({ ...request, verdict }, clock);
+}
+
+/**
+ * `gateRun` for the HTTP run routes: a request whose `confirmation` is `ASK_AS_RESULT` is gated exactly as `"ask"` is,
+ * and where the gate asks, it gets the 428's sentence and offer as a 200 result. Every other request, and every other
+ * answer, is `gateRun`'s own.
+ */
+export async function gateHttpRun(
+  request: RunGateRequest,
+  clock: () => number = Date.now,
+): Promise<HttpRunGateDecision> {
+  if (request.confirmation !== ASK_AS_RESULT) return gateRun(request, clock);
+  const decision = await gateRun({ ...request, confirmation: "ask" }, clock);
+  // Only the 428 carries an offer.
+  if (decision.kind === "run" || decision.body.confirmation === undefined) return decision;
+  return {
+    kind: "answer",
+    status: 200,
+    body: {
+      outcome: "confirmation-required",
+      message: decision.body.error,
+      confirmation: decision.body.confirmation,
+    },
+  };
 }
 
 /**

@@ -24,7 +24,7 @@ import { type EditorScript, openEditorScript } from "@/lib/api/editor-script";
 import type { OpenQueryTransactionOutcome } from "@/lib/db/types";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { admitQueryExecution } from "@/lib/query-events/admission";
-import { gateRun } from "@/lib/api/run-confirmation";
+import { gateHttpRun } from "@/lib/api/run-confirmation";
 import { runConfirmationIssuerForSession } from "@/lib/api/run-confirmation-token";
 import { queryEventStart } from "@/lib/query-events/build";
 import {
@@ -397,7 +397,7 @@ export async function POST(req: NextRequest) {
     // The server's confirmation gate, over the whole submitted
     // script: after every field check, and before the admission gate and any provider, so a request it answers opens
     // nothing, runs nothing and records no query event.
-    const gate = await gateRun({
+    const gate = await gateHttpRun({
       route: "multi-query",
       issuer: runConfirmationIssuerForSession(guard.session),
       connection,

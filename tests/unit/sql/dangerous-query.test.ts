@@ -769,3 +769,47 @@ describe("the browser's reading of an engine's catalog entry", () => {
     );
   });
 });
+
+describe("an executable comment is read as the code it is", () => {
+  const EXECUTABLE = [
+    "SELECT 1 /*! ; DROP TABLE t */",
+    "SELECT 1 /*!80000 ; DELETE FROM t */",
+    "SELECT 1 /*M! ; DELETE FROM t */",
+    "SELECT * FROM t /*! INTO OUTFILE '/tmp/x' */",
+    "/*! CREATE TABLE x AS */ SELECT 1",
+    "SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */",
+    "SELECT 1 --/*! ; DELETE FROM t */",
+    "SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1",
+    "SELECT 1 /*T! , sleep(1) */",
+    "SELECT 1 /*T![auto_rand] , sleep(1) */",
+  ];
+
+  // Every dialect, the servers that run it and the ones that do not, and no connection.
+  const READINGS: readonly [string, string | undefined][] = [
+    ["mysql", "mysql"],
+    ["postgres", "postgres"],
+    ["no connection", undefined],
+  ];
+
+  test.each(READINGS)("asks about each on %s", (_label, type) => {
+    for (const sql of EXECUTABLE) expect([sql, isDangerousQuery(sql, type)]).toEqual([sql, true]);
+  });
+
+  test.each(READINGS)("leaves the comments that are comments alone on %s", (_label, type) => {
+    expect(isDangerousQuery("SELECT 1 /*m! ; DELETE FROM t */", type)).toBe(false);
+    expect(isDangerousQuery("SELECT /*+ SET_VAR(x=1) */ 1", type)).toBe(false);
+    expect(isDangerousQuery("SELECT 1 /* x */", type)).toBe(false);
+    expect(isDangerousQuery("SELECT 1 -- /*! ; DELETE FROM t */", type)).toBe(false);
+    expect(isDangerousQuery("SELECT 1 /*t! , sleep(1) */", type)).toBe(false);
+  });
+
+  // The accepted cost: an opener inside a dollar-quoted body asks on an engine whose body it is, since the same text
+  // is code on a server of the type that has no such literal.
+  test("asks about a routine body holding an opener on postgres", () => {
+    expect(
+      isDangerousQuery("CREATE FUNCTION f() RETURNS int AS $$ SELECT 1 /*! x */ $$ LANGUAGE sql", "postgres"),
+    ).toBe(true);
+    expect(isDangerousQuery("SELECT $$ /*! x */ $$", "postgres")).toBe(true);
+    expect(isDangerousQuery("SELECT $$ /* x */ $$", "postgres")).toBe(false);
+  });
+});

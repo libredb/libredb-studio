@@ -17,6 +17,7 @@ import {
 import { sqlTextOf } from "@/lib/db/sql-grammar";
 import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
 import { type LeadingKeyword, readExecutedStatement, type SqlGrammar } from "@libredb/provider-sdk/sql";
+import { hasExecutableComment } from "@/lib/sql/executable-comment";
 import { readLeadingKeyword } from "@/lib/sql/leading-keyword";
 import {
   type CteListRuns,
@@ -960,11 +961,12 @@ export function isDangerousQuery(query: string, engine?: ClientEngine): boolean 
  *    answer is then the whole answer (`rowNamesAsked`), and no later step is reached.
  * 2. The statement is read under the gate grammar, the reading's grammar with only the exempt forms its grants grant.
  * 3. Part of the text that could not be read asks (`unreadableRun`).
- * 4. Where the row decides alone as the grants grant it (`rowDecidesAlone`), the row's answer is the whole answer.
- * 5. A write under the gate grammar asks, under the explain value the reading says.
- * 6. An operation the row names asks (`rowNamesAsked`).
- * 7. Where the grants grant the claim that the text is not SQL, it runs.
- * 8. A write in a later statement of the split asks, under the same explain reading.
+ * 4. Where the text is read as SQL, an executable comment asks (`hasExecutableComment`).
+ * 5. Where the row decides alone as the grants grant it (`rowDecidesAlone`), the row's answer is the whole answer.
+ * 6. A write under the gate grammar asks, under the explain value the reading says.
+ * 7. An operation the row names asks (`rowNamesAsked`).
+ * 8. Where the grants grant the claim that the text is not SQL, it runs.
+ * 9. A write in a later statement of the split asks, under the same explain reading.
  *
  * Each claim that would loosen the gate counts only as the grants grant it, and every other claim is read at its
  * restrictive value.
@@ -991,6 +993,11 @@ export function statementAsks(statement: string, reading: StatementReading): boo
   // command language the keyword tests below still run: narrowing this rule is not switching the
   // gate off.
   if (unreadableRun(statement, reading)) return true;
+
+  // An executable comment is code to the server that runs it and a comment to every keyword test below, so what it
+  // holds, a write or a second statement, is read by none of them. Every dialect, as the module says. Only where the
+  // text IS SQL, as for the step above: a `/*!` in a document is not a comment of any kind.
+  if (grants.readsSqlText && hasExecutableComment(statement, grammar)) return true;
 
   // A row that is the whole answer is not read as SQL at all, and
   // the metrics query, stream read and key-value command languages' are those rows. A metrics expression can start

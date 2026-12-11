@@ -20,7 +20,7 @@ import { countCodeStatements } from "@/lib/sql/statement-splitter";
 import { hasLoneCarriageReturnInLineComment, hasUnterminatedSpan } from "@/lib/sql/spans";
 import type { QueryPrepareOptions } from "@/lib/db/types";
 import { admitQueryExecution } from "@/lib/query-events/admission";
-import { gateRun } from "@/lib/api/run-confirmation";
+import { gateHttpRun } from "@/lib/api/run-confirmation";
 import { runConfirmationIssuerForSession } from "@/lib/api/run-confirmation-token";
 import { queryEventStart } from "@/lib/query-events/build";
 import {
@@ -266,7 +266,7 @@ export async function POST(req: NextRequest) {
     // offers: after every field check and after the database override, so a token binds the connection that runs, and
     // before the admission gate and any open, so a request it answers opens nothing, runs nothing and records no
     // query event.
-    const gate = await gateRun({
+    const gate = await gateHttpRun({
       route: "query",
       issuer: runConfirmationIssuerForSession(guard.session),
       connection,
