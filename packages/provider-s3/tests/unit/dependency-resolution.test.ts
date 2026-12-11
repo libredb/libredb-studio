@@ -34,12 +34,12 @@ const compressorsManifest = resolveFrom(PACKAGE_MANIFEST, "hyparquet-compressors
 describe("the Parquet preview's dependencies", () => {
   test("hyparquet and hyparquet-compressors are pinned exactly", () => {
     expect(manifest.dependencies?.hyparquet).toBe("1.34.3");
-    expect(manifest.dependencies?.["hyparquet-compressors"]).toBe("1.1.3");
+    expect(manifest.dependencies?.["hyparquet-compressors"]).toBe("1.1.4");
   });
 
   test("the installed manifests carry the pinned versions, and the two codecs are the ones hyparquet-compressors pins", () => {
     expect(read(hyparquetManifest).version).toBe("1.34.3");
-    expect(read(compressorsManifest).version).toBe("1.1.3");
+    expect(read(compressorsManifest).version).toBe("1.1.4");
     expect(read(resolveFrom(compressorsManifest, "fzstd/package.json")).version).toBe("0.1.1");
     expect(read(resolveFrom(compressorsManifest, "hysnappy/package.json")).version).toBe("1.1.1");
   });
