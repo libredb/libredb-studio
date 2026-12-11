@@ -1627,6 +1627,80 @@ describe("TestDataGenerator on an engine whose package writes the request", () =
     expect(queryByTestId("test-data-copy")).toBeNull();
   });
 
+  test("an answer for an earlier ask is never shown: Copy and Execute wait for the answer to the current ask", async () => {
+    const marker = randomUUID();
+    const pending: { rows: number; resolve: (text: string) => void }[] = [];
+    const writer = (...[, , scope]: Asked) =>
+      new Promise<string>((resolve) => {
+        pending.push({ rows: scope.rows, resolve });
+      });
+    const { getByText, queryByText, queryByTestId, findByText, container } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={users.path}
+        tableSchema={users}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        writeTestDataRequest={writer}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    await waitFor(() => expect(pending).toHaveLength(1));
+    fireEvent.click(getByText("25"));
+    fireEvent.click(getByText("50"));
+    await waitFor(() => expect(pending.map(({ rows }) => rows)).toEqual([10, 25, 50]));
+
+    // The first ask answers after the row count changed: its text is not the current request.
+    pending[0]?.resolve(`request ${marker} for 10 rows`);
+    await new Promise((settle) => setTimeout(settle, 0));
+    expect(container.textContent).not.toContain(`request ${marker} for 10 rows`);
+    expect(queryByText("Execute")).toBeNull();
+    expect(queryByTestId("test-data-copy")).toBeNull();
+
+    // The current ask answers, then the one before it: the later arrival does not replace the current answer.
+    pending[2]?.resolve(`request ${marker} for 50 rows`);
+    await findByText(`request ${marker} for 50 rows`);
+    pending[1]?.resolve(`request ${marker} for 25 rows`);
+    await new Promise((settle) => setTimeout(settle, 0));
+    expect(container.textContent).toContain(`request ${marker} for 50 rows`);
+    expect(container.textContent).not.toContain(`request ${marker} for 25 rows`);
+    expect(queryByText("Execute")).not.toBeNull();
+
+    // An answered ask is not the request once the row count changes: nothing is offered until the new ask answers.
+    fireEvent.click(getByText("100"));
+    await waitFor(() => expect(pending).toHaveLength(4));
+    expect(container.textContent).not.toContain(`request ${marker} for 50 rows`);
+    expect(queryByText("Execute")).toBeNull();
+    expect(queryByTestId("test-data-copy")).toBeNull();
+  });
+
+  test("a unique index naming a column that is not among the asked columns is not handed to the writer", async () => {
+    const marker = randomUUID();
+    const { asked, writer } = recordingWriter(marker);
+    const sampled: DetailedObject = {
+      ...users,
+      indexes: [
+        { name: "email_1", columns: ["email"], unique: true },
+        { name: "sku_1", columns: ["sku"], unique: true },
+      ],
+    };
+    const { findByText } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={sampled.path}
+        tableSchema={sampled}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        writeTestDataRequest={writer}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    await findByText(`request ${marker} for 10 rows, ask 1`);
+    expect(asked[0]?.[2].unique).toEqual(["_id", "email"]);
+  });
+
   test("a refused request draws the writer's sentence in place of the request, and offers neither Copy nor Execute", async () => {
     const { findByTestId, queryByText, queryByTestId } = render(
       <TestDataGenerator

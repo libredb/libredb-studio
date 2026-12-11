@@ -118,6 +118,21 @@ describe("mongodbInsert", () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
+  test("a parent listed after its children is not written over them", () => {
+    const { value } = recordingWriter();
+    const [document] = inserted([column("address.city", "string"), column("address", "object")], value, {
+      rows: 1,
+    }).documents;
+    expect(document?.address).toEqual({ city: "text of city" });
+  });
+
+  test("a dotted numeric field is asked under its last segment", () => {
+    const { asks, value } = recordingWriter(() => "19");
+    const [document] = inserted([column("stats.price", "int")], value, { rows: 1 }).documents;
+    expect(asks).toEqual([{ column: "stats.price", name: "price", type: "int", row: 0 }]);
+    expect(document?.stats).toEqual({ price: 19 });
+  });
+
   test("_id is left to the server, while another *_id field and id are generated as 1.3.0 generated them", () => {
     const { asks, value } = recordingWriter(({ type }) => (type === "int" ? "7" : "free text"));
     const [document] = inserted(

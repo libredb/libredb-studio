@@ -105,8 +105,8 @@ const NOT_OFFERED = Object.freeze({
  *   (`writingFormMembers`); absent where the record states no forms, no SQL writing or the standard word, which their readers read as no
  *   Create action, no identifier limit, no inline edit and no test data, and the bound absent too where the form
  *   leaves it out. `supportsTestDataGeneration` is true too where the record's dialect row names a Generate Test Data
- *   function (`requestFunctions.insert`), whose package writes the request the generated documents are added to, which
- *   admission names only beside the json query language, whatever its SQL writing states.
+ *   function (`requestFunctions.insert`), whose package writes the request the generated documents are added to,
+ *   whatever its SQL writing states.
  * - `identifierQuoting`, `statementTerminator`, `previewTimeWindow`, `selectRowBound`, `supportsConstantPredicate`,
  *   `supportsMultiRowInsert` and `countExpression`: the SQL statement facts the record states
  *   (`EngineRecord.sqlStatements`, `sqlStatementMembers`), the quoting where it states one, `"none"` where its
