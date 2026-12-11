@@ -124,6 +124,7 @@ import { grammarSha256 } from "./grammar-digest";
 import { engineLanguageSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
 import { composeHostPaging } from "./host-paging";
+import { compileHostReading } from "./connection-field-rules";
 import { composeReadQueryForms } from "@/lib/sql/read-query-forms";
 import { logger } from "@/lib/logger";
 import { composeSharedSqlWriting } from "./sql-writing";
@@ -1002,6 +1003,8 @@ export function composeServerCatalog(
           connectionStringAccepted: tables.connectionStringAccepted[id],
           dialogOffersUri: tables.dialogOffersUri[id],
           hostEndpoint: composedHostEndpoint(engine.connection.hostEndpoint),
+          // A form fact like the host endpoint, no claim: the host it reads is held to the bare host's rule.
+          hostReading: compileHostReading(composeFormEntry(forms[id]).hostReading),
           billedCompute: composedBilledCompute(engine.connection.billedCompute),
           ...composeDeclaredFieldRoles(connection.declaredFields, grants.connectionFieldClasses),
         }),

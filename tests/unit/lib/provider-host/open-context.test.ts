@@ -58,6 +58,7 @@ import {
   withOperatorOnlyFields,
   withStateDirectory,
 } from "../../../helpers/package-catalog";
+import { committedPackageEngine } from "../../../helpers/committed-package-catalog";
 import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
 import { nonEmptySubjects } from "../../../helpers/served-subjects";
 import { shippedEngines } from "../../../helpers/shipped-engines";
@@ -201,6 +202,24 @@ describe("the open context of a provider package's engine", () => {
     expect(Object.hasOwn(granted, "tls")).toBe(false);
   });
 
+  test("a bare host ending in one / is handed without it, as the open check read it, and a host an engine reads itself is handed as written", () => {
+    const handed = (engine: EngineRecord, host: string) =>
+      packageOpenContext({
+        connection: connectionOf(engine, { host }),
+        engine,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      }).connection.host;
+    expect(handed(narrow, "127.0.0.1/")).toBe("127.0.0.1");
+    expect(handed(narrow, "db.local")).toBe("db.local");
+    expect(handed(narrow, "/")).toBe("/");
+    const snowflake = committedPackageEngine("provider-snowflake", "snowflake").record;
+    expect(handed(snowflake, "https://myorg-myacct.snowflakecomputing.com/")).toBe(
+      "https://myorg-myacct.snowflakecomputing.com/",
+    );
+  });
+
   test("the open context carries Studio's version where the build reports one, read when it is built, and no key where it reports none", async () => {
     const version = randomUUID();
     const build = () =>
@@ -287,7 +306,7 @@ describe("the open context of a provider package's engine", () => {
       rejectUnauthorized: true,
     });
     expect(Object.hasOwn(open(null), "tls")).toBe(false);
-    for (const ssl of [{ mode: "disable" }, {}, "require"]) {
+    for (const ssl of [{ mode: "disable" }, "require"]) {
       const error = refusalOf(() => open(ssl));
       expect(error.message).toBe(
         "The connection's TLS mode is not one its provider package declares for the engine, so Studio does not open it.",
@@ -300,6 +319,34 @@ describe("the open context of a provider package's engine", () => {
     expect(refusalOf(() => open({ mode: "require", rejectUnauthorized: "yes" })).message).toBe(
       "The connection's TLS rejectUnauthorized is not a boolean.",
     );
+  });
+
+  // A seed file's ssl may leave out the mode (src/lib/seed/types.ts), and release 1.3.0 read such a panel as
+  // verify-full (nodeTlsMaterial in src/lib/db/http/node-transport.ts@58adba536): a 1.3 connection keeps opening.
+  test("an ssl that names no mode is handed as verify-full where the engine lists it, and refused where it does not", () => {
+    const caCert = randomUUID();
+    const openOn = (engine: EngineRecord, ssl: unknown) =>
+      packageOpenContext({
+        connection: connectionOf(engine, { ssl }),
+        engine,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    expect(openOn(narrow, {}).tls).toEqual({ mode: "verify-full" });
+    expect(openOn(narrow, { caCert, rejectUnauthorized: true }).tls).toEqual({
+      mode: "verify-full",
+      caCert,
+      rejectUnauthorized: true,
+    });
+    const requireOnly = engineOf("acmeocrequireonly", (engine) => {
+      (engine.connection.tls as Record<string, unknown>).modes = ["require"];
+    });
+    const error = refusalOf(() => openOn(requireOnly, {}));
+    expect(error.message).toBe(
+      "The connection's TLS mode is not one its provider package declares for the engine, so Studio does not open it.",
+    );
+    expect(errorOutcome(error)).toBe("not-sent");
   });
 
   // The probe of `engines[].connection.tls.modes` in the isolation ratchet's STAMPED_MEMBERS: its none, an empty list,

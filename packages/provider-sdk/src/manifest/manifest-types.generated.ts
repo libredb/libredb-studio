@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "ec179946b8fc2016565ede5bf67cabfdf4ba280176ad07b9a767412c53591c08";
+export const MANIFEST_SCHEMA_SHA256 = "c1f402ceaa5b4c57a6f7cd289490f6e34b73d826fc9e201d2e1c2178914a129d";
 
 /** A provider package's manifest under provider contract 0.1 (CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -499,6 +499,7 @@ export interface Connection {
   /** The URI schemes the dialog's Host box accepts a pasted address in, in the order its refusal names them; left out where it accepts none. */
   readonly hostUriSchemes?: readonly HostUriScheme[];
   readonly hostEndpoint?: HostEndpointForm;
+  readonly hostReading?: HostReadingForm;
   /** The credentials the engine warns about, read by the connection dialog and at seed load, in the order they are read; left out where the engine warns about none. */
   readonly credentialWarnings?: readonly CredentialWarning[];
   /** The checks the connection dialog runs on a field before Test Connection and Save send anything, at most one rule per field the engine takes; the dialog checks the fields in the order of fields, so the order of this list carries no meaning. Left out where the dialog checks no field. */
@@ -728,6 +729,18 @@ export interface HostEndpointForm {
 export interface HostEndpointScheme {
   readonly scheme: string;
   readonly defaultPort?: number;
+}
+
+/** Where present, the engine's host holds a name of the engine's own, such as an account identifier or its URL, that names the one host Studio connects to, rather than a bare host name; absent where the host is a bare host name. Studio trims the text and lower-cases it, and reads it with the first form whose pattern matches it. A text no form reads is refused with refusal before anything is sent, by the connection dialog and by the open; the host a form reads is held to the host rule every other engine's host is held to, drawn under the Host field as Studio connects to <host>., and compared, in place of the text, when a pasted connection string names a host. The package is handed the text as written and reads it itself. It is stated only by an engine that takes a host field, offers no SSH tunnel, and states neither hostEndpoint nor hostUriSchemes. */
+export interface HostReadingForm {
+  readonly forms: readonly HostReadingRule[];
+  readonly refusal: string;
+}
+
+/** One form a host reading takes. pattern: matched against the whole text, trimmed and lower-cased, so it writes ^ and $ itself. host: the host the text names, $1 to $9 replaced by the pattern's groups as String.prototype.replace writes them, an unmatched group by nothing. */
+export interface HostReadingRule {
+  readonly pattern: BoundedPattern;
+  readonly host: string;
 }
 
 /** One scheme a URL form reads. scheme: lower-case, as the parser reads a pasted scheme. defaultPort: the port where the URL states none, or states the default port of a special scheme such as https or wss, which the URL parser drops, so https://h:443 answers this port. tls: the TLS mode a paste of the scheme sets, one the engine lists; left out where the paste leaves the form's mode as it is. */

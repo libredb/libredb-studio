@@ -2,7 +2,7 @@ import { TUNNEL_FAR_END, type SSHTunnelConfig, type WithTunnelFarEnd } from "@/l
 import { DatabaseConfigError } from "./errors";
 import { hostEndpointOf } from "./host-endpoint";
 import { isLinkLocalLiteral, LINK_LOCAL_HOST } from "./http/egress-policy";
-import { validateHost } from "./http/endpoint";
+import { bareHostOf, validateBareHost } from "./http/endpoint";
 import { assertTunnelRecordIsPlainData } from "./provider-connection";
 import type { EngineConnection, EngineRecord } from "./server-catalog";
 
@@ -76,8 +76,10 @@ function fieldRefusal(field: string, expected: string): DatabaseConfigError {
  *    endpoint URL of a listed scheme, or whose URL's host or port breaks the host or port rule, with the SDK's own
  *    sentence and no provider, before any dial.
  * 6. The far end's host, the one the decision would answer, meets the rules a direct dial applies always, for every
- *    engine, before any forward is opened: the connection's `host` must pass the host form rule (`validateHost` of
- *    ./http/endpoint, the SDK's sentence and no provider; an endpoint URL's host already passed it in its reader), and
+ *    engine, before any forward is opened: the connection's `host` must pass the bare host rule (`validateBareHost`
+ *    of ./http/endpoint, the same sentences the open check's host step answers, naming no provider; one `/` at its end is
+ *    left off, and the far end is the host without it; an endpoint URL's host already passed the host form rule in its
+ *    reader), and
  *    a link-local or instance metadata literal, or a zoned IPv6 literal (`isLinkLocalLiteral` of ./http/egress-policy),
  *    is refused with the egress policy's `LINK_LOCAL_HOST`, the sentence a direct dial's refusal uses. The local
  *    forward a provider then dials is all the egress rules see, so this is where the far end meets them. A far end
@@ -126,9 +128,10 @@ export function decideTunnel(connection: EngineConnection, engine: EngineRecord)
     return { open: true, tunnel: tunnel as SSHTunnelConfig, host, port: endpoint.port };
   }
   if (!connection.host || !connection.port) throw engineRefusal(UNOPENABLE);
-  validateHost(connection.host);
-  assertFarEndNotLinkLocal(connection.host);
-  return { open: true, tunnel: tunnel as SSHTunnelConfig, host: connection.host, port: connection.port };
+  validateBareHost(engine.connection, connection.host);
+  const farEnd = bareHostOf(connection.host) as string;
+  assertFarEndNotLinkLocal(farEnd);
+  return { open: true, tunnel: tunnel as SSHTunnelConfig, host: farEnd, port: connection.port };
 }
 
 /** Step 6's always-on rule: a far end that is a link-local or metadata literal is refused. */

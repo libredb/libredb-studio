@@ -25,7 +25,7 @@
  * RFC 3986 encoders of the byte request target and the foreign link refusal.
  */
 
-import { BlockList, isIP } from "node:net";
+import { BlockList, isIP, isIPv6 } from "node:net";
 import {
   expandIPv6,
   type HttpOrigin,
@@ -52,6 +52,68 @@ const configRefusal = (message: string): Error => new DatabaseConfigError(messag
  */
 export function validateHost(host: unknown): string {
   return sdkValidateHost(host, configRefusal);
+}
+
+/** The refusal of a bare host holding `@`: no connection's host carries a user name or password. */
+const USERINFO_IN_HOST =
+  "Invalid host: a user name or password belongs in the connection's user and password fields, not in the host";
+
+/** The opening of every endpoint-in-host sentence. */
+const NAME_ONLY = "Host takes a name or address only";
+
+/** What the bare host rule reads of an engine record's connection: the fields it takes and the TLS modes it lists. */
+export interface BareHostEngine {
+  readonly fields: readonly string[];
+  readonly tlsModes: readonly unknown[];
+}
+
+/**
+ * The refusal of a whole endpoint typed into the Host field of an engine taking `connection`: where to put the port, for
+ * an engine that takes a port field, and to choose TLS under SSL / TLS, for one that also lists a TLS mode; for an
+ * engine that takes no port, that the host takes neither a scheme nor a port. The first is the sentence the gRPC host
+ * rule (`grpcEndpointHost` of the SDK) answered before the engines that read it moved into packages.
+ */
+export function endpointInHostSentence(connection: BareHostEngine): string {
+  if (!connection.fields.includes("port")) return `${NAME_ONLY}, with no scheme or port.`;
+  if (connection.tlsModes.length === 0) return `${NAME_ONLY}; put the port in Port.`;
+  return `${NAME_ONLY}; put the port in Port and choose TLS under SSL / TLS.`;
+}
+
+/**
+ * `host` with one `/` at its end left off, where text remains before it that does not itself end with `/`: no part of a
+ * host name, so a host typed or saved as `127.0.0.1/` opens as `127.0.0.1`, as 1.3.0 opened it for the engines whose
+ * drivers read it so, and now for every engine whose host is a bare host. Any other value, a text included, as it is.
+ */
+export function bareHostOf(host: unknown): unknown {
+  if (typeof host !== "string" || !host.endsWith("/")) return host;
+  const name = host.slice(0, -1);
+  return name === "" || name.endsWith("/") ? host : name;
+}
+
+/** Whether `host` is an IPv6 literal, bracketed or not. */
+function isIPv6Literal(host: string): boolean {
+  return isIPv6(host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host);
+}
+
+/**
+ * The one reading of a bare host, the host of an engine whose declaration states neither a host endpoint nor a host
+ * reading, which the open check's host step (../open-check), the tunnel decision's far end (../tunnel-decision) and the
+ * host a package's open is handed (src/lib/provider-host/open-context.ts) share: the host `bareHostOf` reads, a text
+ * holding `@` refused with `USERINFO_IN_HOST`, which never repeats the value, a text holding a scheme or a port (a `:`
+ * that is no IPv6 literal's) with `endpointInHostSentence`, and anything else held to `validateHost`, in the form it
+ * answers.
+ *
+ * @throws {DatabaseConfigError} With one of the three sentences, naming no provider.
+ */
+export function validateBareHost(connection: BareHostEngine, host: unknown): string {
+  const name = bareHostOf(host);
+  if (typeof name === "string") {
+    if (name.includes("@")) throw new DatabaseConfigError(USERINFO_IN_HOST);
+    if (name.includes(":") && !isIPv6Literal(name)) {
+      throw new DatabaseConfigError(endpointInHostSentence(connection));
+    }
+  }
+  return validateHost(name);
 }
 
 /**

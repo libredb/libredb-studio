@@ -59,24 +59,30 @@ function fieldHintId(field: DialogField): string {
   return `${field}-hint`;
 }
 
-/** The `aria-describedby` a field's input carries: its declared hint's id, or none when the engine declares no hint. */
-export function describedByHint(config: ConnectionFormSpec, field: DialogField): string | undefined {
-  return connectionFieldHint(config, field) === undefined ? undefined : fieldHintId(field);
+/**
+ * The `aria-describedby` a field's input carries: its hint's id, or none when it has no hint, neither `derived` nor
+ * one the engine declares.
+ */
+export function describedByHint(config: ConnectionFormSpec, field: DialogField, derived?: string): string | undefined {
+  return derived === undefined && connectionFieldHint(config, field) === undefined ? undefined : fieldHintId(field);
 }
 
 /**
  * The hint an engine DECLARES for one connection field (#1085), drawn under that field in the dialog's hint idiom:
- * the muted paragraph `ssl-mode-hint` is, with a test id, and an id the field's input names. Nothing is drawn where
- * the engine declares none.
+ * the muted paragraph `ssl-mode-hint` is, with a test id, and an id the field's input names; or, in its place, the hint
+ * `derived` from the field's value by the engine's declaration, such as the host its host reading reads. Nothing is
+ * drawn where there is neither.
  */
 export function DeclaredFieldHint({
   config,
   field,
+  derived,
 }: {
   readonly config: ConnectionFormSpec;
   readonly field: DialogField;
+  readonly derived?: string;
 }) {
-  const hint = connectionFieldHint(config, field);
+  const hint = derived ?? connectionFieldHint(config, field);
   if (hint === undefined) return null;
   return (
     <p id={fieldHintId(field)} data-testid={fieldHintId(field)} className="text-xs text-fg-muted">

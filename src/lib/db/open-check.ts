@@ -40,9 +40,13 @@
  *     ./connection-field-rules);
  * 14. to connect only: a `host` or a `port` its connection fields name,
  *     set to a value the open context would hand on, neither undefined nor null, held to `validateHost` and
- *     `validatePort` (./http/endpoint) and refused with their sentences, naming no provider (`assertHostAndPort`), a
- *     host holding `@` refused before the form rule with its own sentence, which says the user name and password
- *     belong in their own fields and never repeats the value; for
+ *     `validatePort` (./http/endpoint) and refused with their sentences, naming no provider (`assertHostAndPort`); a
+ *     bare host is read by `validateBareHost` (./http/endpoint), which leaves one `/` at its end off and refuses before
+ *     the form rule a host holding `@` with its own sentence, which says the user name and password belong in their
+ *     own fields and never repeats the value, and a host holding a scheme or a port with the sentence that says where
+ *     they go; for a record whose host is a name of the engine's own (`connection.hostReading`), the host is read by
+ *     `readHostName` (./connection-field-rules), a text no form reads refused with the reading's own sentence and the
+ *     host read held to the host rule; for
  *     a record whose host is an endpoint URL (`connection.hostEndpoint`), the host is read by `hostEndpointOf`
  *     (./host-endpoint) instead, which refuses a text that is no endpoint URL of a scheme it lists with the SDK's own
  *     sentence and holds the URL's host and port to the same two rules. With a tunnel on, step 8's tunnel decision
@@ -78,11 +82,11 @@
  * directory refused by name too (`packageStateDirectory` in ./provider-files).
  */
 import { storageLocation } from "@/lib/data-dir";
-import { requiredSecretOf } from "./connection-field-rules";
+import { readHostName, requiredSecretOf } from "./connection-field-rules";
 import { egressDecision } from "./egress-decision";
 import { enabledProviderTypes } from "./enabled-providers";
 import { DatabaseConfigError, markNotSent } from "./errors";
-import { validateHost, validatePort } from "./http/endpoint";
+import { validateBareHost, validateHost, validatePort } from "./http/endpoint";
 import { hostEndpointOf } from "./host-endpoint";
 import { assertConnectionIsPlainData, assertExecutionContextIsPlainData } from "./provider-connection";
 import type { EngineConnection, EngineRecord } from "./server-catalog";
@@ -236,33 +240,41 @@ function assertHostFilesOffered(engine: EngineRecord, connection: EngineConnecti
   }
 }
 
-/** The refusal of a bare host holding `@`: no connection's host carries a user name or password. */
-const USERINFO_IN_HOST =
-  "Invalid host: a user name or password belongs in the connection's user and password fields, not in the host";
-
 /**
- * A bare host, one a record that states no host endpoint takes: a text holding `@` is refused with
- * `USERINFO_IN_HOST`, which never repeats the value, before the form rule (`validateHost` in ./http/endpoint), which
- * would refuse it too, with a sentence that does not say where the user name or password goes.
+ * The host step's reading of a host the record states as a name of its own (`connection.hostReading`, read by
+ * `readHostName` in ./connection-field-rules): a text no form reads is refused with the reading's own sentence, and the host a
+ * form reads is held to the host form rule. A host that is no text is held to the host form rule as it is.
  */
-function validateBareHost(host: unknown): void {
-  if (typeof host === "string" && host.includes("@")) throw new DatabaseConfigError(USERINFO_IN_HOST);
-  validateHost(host);
+function validateReadHost(engine: EngineRecord, host: unknown): void {
+  const reading = engine.connection.hostReading;
+  if (reading === null || typeof host !== "string") {
+    validateHost(host);
+    return;
+  }
+  const name = readHostName(reading, host);
+  if (name === null) throw refusal(reading.refusal);
+  validateHost(name);
 }
 
 /**
  * The host and port step (14 in the module's docblock): a `host` and then
  * a `port` its connection fields name, whose own value is neither undefined nor null, the values a package's open
- * context hands on, held to the form rules core's own HTTP endpoint applies, a bare host holding `@` refused first
- * with the userinfo sentence (`validateBareHost`), and a host stated as an endpoint URL read by `hostEndpointOf`
- * (./host-endpoint), whose reader refuses userinfo with its own sentence and holds the URL's host and port to the same
- * rules. Their `DatabaseConfigError` is thrown as it is, with core's sentence and no provider, which is what a package
- * record's refusal names.
+ * context hands on, held to the form rules core's own HTTP endpoint applies: a bare host by `validateBareHost`
+ * (./http/endpoint), which leaves one `/` at its end off, refuses a host holding `@` with the userinfo sentence and one
+ * holding a scheme or a port with the sentence that says where they go; a host stated as an endpoint URL read by
+ * `hostEndpointOf` (./host-endpoint), whose reader refuses userinfo with its own sentence and holds the URL's host and
+ * port to the same rules; and a host stated as a name of the engine's own read by its declared host reading
+ * (`validateReadHost`). Their `DatabaseConfigError` is thrown as it is, with core's sentence and no provider, which is
+ * what a package record's refusal names.
  */
 function assertHostAndPort(engine: EngineRecord, connection: EngineConnection): void {
   const fields: readonly string[] = engine.connection.fields;
   const hostRule =
-    engine.connection.hostEndpoint === null ? validateBareHost : (host: unknown) => hostEndpointOf(engine, host);
+    engine.connection.hostEndpoint !== null
+      ? (host: unknown) => hostEndpointOf(engine, host)
+      : engine.connection.hostReading !== null
+        ? (host: unknown) => validateReadHost(engine, host)
+        : (host: unknown) => validateBareHost(engine.connection, host);
   for (const [field, validate] of [
     ["host", hostRule],
     ["port", validatePort],

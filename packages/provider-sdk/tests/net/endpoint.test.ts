@@ -131,8 +131,9 @@ describe("the origin builder and the endpoint joiner", () => {
 });
 
 describe("the endpoint URL reader", () => {
+  // The sentence names the schemes the connection type takes, as 1.3.0's OPC UA refusal named opc.tcp://.
   const NOT_AN_ENDPOINT =
-    "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes";
+    "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes: opc.tcp://";
   const schemes: readonly HostEndpointScheme[] = [{ scheme: "opc.tcp", defaultPort: 4840 }];
   const noDefault: readonly HostEndpointScheme[] = [{ scheme: "opc.tcp" }];
   const read = (text: unknown, listed: readonly HostEndpointScheme[] = schemes) =>
@@ -206,6 +207,13 @@ describe("the endpoint URL reader", () => {
       });
       expect((error as Error).message).not.toContain(marker);
     }
+  });
+
+  test("the refusal names every scheme the connection type takes, in its listed order", () => {
+    const two: readonly HostEndpointScheme[] = [{ scheme: "opc.tcp", defaultPort: 4840 }, { scheme: "opc.wss" }];
+    expect((thrown(() => read("https://plc:4840/", two)) as Error).message).toBe(
+      "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes: opc.tcp://, opc.wss://",
+    );
   });
 
   test("a scheme that leaves its default port out refuses a URL that names no port", () => {
