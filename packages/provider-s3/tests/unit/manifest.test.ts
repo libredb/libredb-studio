@@ -175,7 +175,7 @@ describe("the manifest", () => {
     expect(engine?.policy.writeReach).toBe("none");
   });
 
-  test("the calls offer the console with readOnly and cancel, the tree, the source and the key scan, and nothing else", () => {
+  test("the calls offer the console with readOnly and cancel, the tree, the source, the key scan and the overview panel, and nothing else", () => {
     expect(manifest.calls).toEqual({
       console: {
         execute: { honours: ["readOnly"] },
@@ -185,10 +185,14 @@ describe("the manifest", () => {
       },
       objects: { tree: "offered", source: "offered", keyScan: "offered" },
       maintenance: { run: "not-offered", preview: "not-offered" },
-      monitoring: { panel: "not-offered", poolStats: "not-offered" },
+      monitoring: { panel: "offered", poolStats: "not-offered" },
     });
-    // No monitoring panel is offered, so the panel call is not either; health is the mandatory call.
-    expect(Object.values(engine?.facets.monitoring ?? {}).every((offer) => offer === "not-offered")).toBe(true);
+    // The overview alone, which 1.3 answered N/A after the probe; every other panel 1.3 answered empty.
+    expect(
+      Object.entries(engine?.facets.monitoring ?? {})
+        .filter(([, offer]) => offer === "offered")
+        .map(([panel]) => panel),
+    ).toEqual(["overview"]);
     expect(engine?.facets).not.toHaveProperty("maintenance");
     expect(legacyCapabilities.supportsMaintenance).toBe(false);
     expect(legacyCapabilities.supportsTransactions).toBe(false);

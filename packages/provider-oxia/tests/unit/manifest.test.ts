@@ -124,7 +124,7 @@ describe("the manifest", () => {
     expect(objects.objectKinds.every((kind) => !kind.acceptsRowWrites && !kind.acceptsSourceEdits)).toBe(true);
   });
 
-  test("the calls offer console execute with readOnly, cancel, the tree, the source and the key scan, and no maintenance, panel or pool statistics", () => {
+  test("the calls offer console execute with readOnly, cancel, the tree, the source and the key scan, the overview panel, and no maintenance or pool statistics", () => {
     expect(manifest.calls).toEqual({
       console: {
         execute: { honours: ["readOnly"] },
@@ -134,10 +134,15 @@ describe("the manifest", () => {
       },
       objects: { tree: "offered", source: "offered", keyScan: "offered" },
       maintenance: { run: "not-offered", preview: "not-offered" },
-      monitoring: { panel: "not-offered", poolStats: "not-offered" },
+      monitoring: { panel: "offered", poolStats: "not-offered" },
     });
     expect(engine?.facets).not.toHaveProperty("maintenance");
-    expect(Object.values(engine?.facets.monitoring ?? {}).every((offer) => offer === "not-offered")).toBe(true);
+    // The overview alone, which 1.3 answered N/A after reading the shard map; every other panel 1.3 answered empty.
+    expect(
+      Object.entries(engine?.facets.monitoring ?? {})
+        .filter(([, offer]) => offer === "offered")
+        .map(([panel]) => panel),
+    ).toEqual(["overview"]);
     expect(engine?.facets.agentReadings).toEqual(["health"]);
   });
 

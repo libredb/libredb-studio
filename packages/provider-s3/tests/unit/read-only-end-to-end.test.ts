@@ -5,8 +5,9 @@
  * console write is refused with the parser's sentence before any request. On a session an agent profile opened, every
  * agent read reaches it with GET or HEAD only, and the console, the Keys panel and every object source are refused
  * before any request (on the read-only profile Studio's host refuses an execute that is not read-only before the
- * record). The recorder is a loopback listener answering as an S3 server. The manifest offers no monitoring panel, so
- * no panel is read.
+ * record). The recorder is a loopback listener answering as an S3 server. The one panel the manifest offers, the
+ * overview, sends only the probe's GET and is refused on an agent's session, held by provider.test.ts and
+ * agent-provider.test.ts.
  */
 // oxlint-disable no-await-in-loop -- one command or surface at a time, so every request counted is that one's.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

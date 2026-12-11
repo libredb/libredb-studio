@@ -1302,6 +1302,9 @@ const health = record<HealthInfo>({
       }),
     ),
   ),
+  uptime: optional(text),
+  description: optional(text),
+  roundTripMs: optional(number),
 });
 
 /** One value of a connection field: a string, a number, a boolean or a list of strings. */

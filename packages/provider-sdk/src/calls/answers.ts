@@ -1253,6 +1253,9 @@ const healthForm = recordForm<HealthInfo>({
       ANSWER_LIST_MAX.activeSessions,
     ),
   ),
+  uptime: optional(textForm),
+  description: optional(textForm),
+  roundTripMs: optional(countForm),
 });
 
 /**

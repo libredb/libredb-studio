@@ -31,6 +31,7 @@ import { joinVirtualKey } from "../../src/names";
 import { previewObject, type S3RangeReader } from "../../src/preview";
 import { S3_PREVIEW_ADAPTER_SENTENCES } from "../../src/preview-adapter";
 import { previewSourceParts } from "../../src/preview-render";
+import { s3ProviderImpl } from "../../src/provider";
 import { S3_FAILURES, TransportError } from "../../src/transport-failures";
 import { testKeys } from "../helpers/connection";
 import { passThroughEgress } from "../helpers/egress";
@@ -1088,6 +1089,38 @@ describe("the open's probe, its caution and health", () => {
     expect(health).toEqual({ databaseSize: "N/A", cacheHitRatio: "N/A", slowQueries: [], activeSessions: [] });
     expect(Object.hasOwn(health, "activeConnections")).toBe(false);
     expect(fake.lines()).toEqual(["GET /?max-buckets=10000", "GET /?max-buckets=10000"]);
+  });
+
+  test("the overview panel runs the probe and answers N/A and 0, as 1.3 did", async () => {
+    const { s3, fake } = provider(() => xmlAnswer(bucketsXml(["sales"])));
+    await s3.connect();
+    expect(await s3.getOverview()).toEqual({
+      version: "N/A",
+      uptime: "N/A",
+      maxConnections: 0,
+      databaseSize: "N/A",
+      tableCount: 0,
+      indexCount: 0,
+    });
+    expect(fake.lines()).toEqual(["GET /?max-buckets=10000", "GET /?max-buckets=10000"]);
+  });
+
+  test("an overview whose probe is refused fails with the probe's sentence, not a quiet overview", async () => {
+    let calls = 0;
+    const { s3 } = provider((request) => {
+      calls += 1;
+      return calls === 1 ? BUCKETS(request) : xmlAnswer(errorXml("AccessDenied", "Access Denied."), 403);
+    });
+    await s3.connect();
+    const error = (await rejection(s3.getOverview())) as Error;
+    expect(error.message).toContain("(s3:ListAllMyBuckets)");
+  });
+
+  test("a panel the manifest does not offer is refused as the SDK refuses it", async () => {
+    const error = await rejection(
+      s3ProviderImpl().monitoring?.panel?.({} as never, { panel: "storage" }, {} as never) ?? Promise.resolve(),
+    );
+    expect((error as Error).name).toBe("CallRefusalError");
   });
 
   test("health's deadline is the health bound, the statement timeout the open kept, or the call's time, whichever is least", async () => {

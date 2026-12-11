@@ -1,5 +1,5 @@
 /**
- * Test Connection's probe and the health read of an S3 connection.
+ * Test Connection's probe, the health read and the overview panel of an S3 connection.
  *
  * The probe proves the endpoint speaks S3: with a pin, one ListObjectsV2 on the pinned bucket with `max-keys=1`,
  * `delimiter=/` and `encoding-type=url`, whose answer must parse as `ListBucketResult`; without a pin, one ListBuckets,
@@ -11,10 +11,10 @@
  * Health's time is at most `S3_HEALTH_DEADLINE_MS`, the statement timeout the session kept from its open and the
  * call's time left, whichever is least (`s3HealthBudget`). Nothing is measured, so its answer is the honest shape:
  * every figure "N/A", no slow query, no session and no connection count, and it carries nothing of the server's answer
- * or the connection, never a bucket name, a key or the endpoint. The manifest offers no monitoring panel, so the
- * package reads no overview.
+ * or the connection, never a bucket name, a key or the endpoint. The overview panel, the one panel the manifest offers,
+ * runs the same probe and answers what 1.3's `s3Overview` answered.
  */
-import type { HealthInfo } from "@libredb/provider-sdk/calls";
+import type { DatabaseOverview, HealthInfo } from "@libredb/provider-sdk/calls";
 import type { S3CallOptions, S3Operation, S3Surface } from "./client";
 import type { S3ConnectionOptions } from "./connection-options";
 import { S3_HEALTH_DEADLINE_MS } from "./constants";
@@ -62,4 +62,10 @@ export function s3HealthBudget(
 export async function s3Health(surface: S3Surface, call: S3CallOptions): Promise<HealthInfo> {
   await probeS3(surface, call);
   return { databaseSize: "N/A", cacheHitRatio: "N/A", slowQueries: [], activeSessions: [] };
+}
+
+/** Runs the probe and answers 1.3's overview: S3 reports no version, uptime, connection figure or size. */
+export async function s3Overview(surface: S3Surface, call: S3CallOptions): Promise<DatabaseOverview> {
+  await probeS3(surface, call);
+  return { version: "N/A", uptime: "N/A", maxConnections: 0, databaseSize: "N/A", tableCount: 0, indexCount: 0 };
 }

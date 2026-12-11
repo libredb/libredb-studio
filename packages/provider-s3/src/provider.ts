@@ -50,6 +50,8 @@ import type {
   KeyScanAnswer,
   KeyScanRequest,
   KindCount,
+  MonitoringPanelAnswer,
+  MonitoringPanelRequest,
   ObjectSourceDocument,
   ObjectSourcePart,
   OpenAnswer,
@@ -60,7 +62,7 @@ import type {
   TreeAnswer,
   TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import { rowsSource } from "@libredb/provider-sdk/calls";
+import { CallRefusalError, rowsSource } from "@libredb/provider-sdk/calls";
 import type { ByteTransport } from "@libredb/provider-sdk/net";
 import { runS3AgentRead, s3AgentFailure, s3AgentResult } from "./agent-metadata-read";
 import { readS3AgentStatement } from "./agent-statement";
@@ -108,7 +110,7 @@ import {
   providerLimiter,
   type RunRegistry,
 } from "./limiter";
-import { probeOperation, probeS3, s3Health, s3HealthBudget } from "./monitoring-reads";
+import { probeOperation, probeS3, s3Health, s3HealthBudget, s3Overview } from "./monitoring-reads";
 import {
   countS3Objects,
   describeS3Object,
@@ -340,6 +342,37 @@ async function health(built: Built, session: S3SessionHandle, ctx: CallContext):
     throw toThrown(probeFailure(session, error, budget, call.signal));
   } finally {
     caller.release();
+  }
+}
+
+/**
+ * The overview panel, the one panel the manifest offers: the probe under the surface deadline, then 1.3's N/A figures,
+ * its failure worded under the probe's operation. An agent's session takes no overview, whose figures would read as the
+ * server's own; the reason is answered instead, as 1.3 answered it.
+ */
+async function panel(
+  built: Built,
+  session: S3SessionHandle,
+  request: MonitoringPanelRequest,
+  ctx: CallContext,
+): Promise<MonitoringPanelAnswer> {
+  try {
+    // Studio's host and the SDK's serve send only a panel the manifest offers (`checkMonitoringPanelRequest`); another
+    // one is refused as they refuse it.
+    if (request.panel !== "overview")
+      throw new CallRefusalError([{ rule: "request-panel-not-offered", pointer: "/panel" }]);
+    if (session.agent) throw new QueryError(S3_AGENT_WITHHELD.overview);
+    return {
+      overview: await read(
+        built,
+        session,
+        ctx,
+        (surface, call) => s3Overview(surface, call),
+        probeOperation(session.options),
+      ),
+    };
+  } catch (error) {
+    throw toThrown(error);
   }
 }
 
@@ -695,6 +728,7 @@ export function s3ProviderImpl(seams: S3Seams = {}): ProviderImpl<S3SessionHandl
     open: (ctx) => open(built, ctx),
     close: async (session) => closeSession(session),
     health: (session, ctx) => health(built, session, ctx),
+    monitoring: { panel: (session, request, ctx) => panel(built, session, request, ctx) },
     console: {
       execute: (session, request, ctx) => execute(built, session, request, ctx),
       cancel: async (session, request) => ({ cancelled: session.runs.cancel(request.runId) }),

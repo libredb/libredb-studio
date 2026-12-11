@@ -252,7 +252,7 @@ describe("the other surfaces of an agent-mode session", () => {
     ["the read-only profile", AGENT_STATEMENTS],
     ["the operations profile", AGENT_METADATA],
   ] as const)(
-    "on %s, buckets are listed by name, and keys, sources and the Keys panel are withheld",
+    "on %s, buckets are listed by name, and keys, sources, the Keys panel and the overview are withheld",
     async (_name, policy) => {
       const { s3, sent } = await provider(policy);
       expect(await s3.countObjects([])).toEqual({ bucket: { count: 2 } });
@@ -266,6 +266,7 @@ describe("the other surfaces of an agent-mode session", () => {
         [s3.readObjectSource(["sales"], "bucket"), S3_AGENT_WITHHELD.source],
         [s3.readObjectSource([`sales/${MARKER}`], "object"), S3_AGENT_WITHHELD.source],
         [s3.scanKeysPage({ cursor: "0", count: 10, pattern: "sales/" }), S3_AGENT_WITHHELD.keys],
+        [s3.getOverview(), S3_AGENT_WITHHELD.overview],
       ];
       for (const [work, sentence] of refusals) {
         const failure = await failureOf(work);

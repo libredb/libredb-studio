@@ -24,7 +24,7 @@
       "preview": "not-offered"
     },
     "monitoring": {
-      "panel": "not-offered",
+      "panel": "offered",
       "poolStats": "not-offered"
     }
   },
@@ -204,7 +204,7 @@
       },
       "facets": {
         "monitoring": {
-          "overview": "not-offered",
+          "overview": "offered",
           "performance": "not-offered",
           "slowQueries": "not-offered",
           "activeSessions": "not-offered",
