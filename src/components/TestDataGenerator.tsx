@@ -28,14 +28,14 @@ export type TestDataRequestWriter = (
  * The sentence the dialog draws in place of the request where the engine's provider package writes Generate Test Data's
  * request on a server and the shell handed no way to ask for it.
  */
-export const TEST_DATA_REQUEST_UNAVAILABLE_SENTENCE =
+const TEST_DATA_REQUEST_UNAVAILABLE_SENTENCE =
   "Studio cannot ask for this engine's test data request here: its provider package writes it on Studio's server, and this page offers no way to ask for it.";
 
 /**
  * The sentence the dialog draws where the request the engine's provider package wrote is not a JSON object the
  * generated documents can be added to: one holding no `documents` member of its own.
  */
-export const TEST_DATA_REQUEST_UNREADABLE_SENTENCE =
+const TEST_DATA_REQUEST_UNREADABLE_SENTENCE =
   "Studio cannot add test data to the request this engine's provider package wrote: it is not a JSON object that leaves its documents to Studio.";
 
 export interface TestDataGeneratorProps {
