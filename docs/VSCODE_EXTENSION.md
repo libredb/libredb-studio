@@ -54,9 +54,11 @@ The child is forked from VS Code's own binary.
 `backendForkOptions` in `src/host/fork-options.ts` sets `ELECTRON_RUN_AS_NODE=1`, `ELECTRON_NO_ASAR=1` and `NODE_ENV=production`, drops `LIBREDB_ENABLED_PROVIDERS` from the environment the child inherits, uses an `ipc` stdio channel with JSON serialization, and passes no `execPath`, so `fork()` reuses the extension host's own executable.
 The host passes the child no engine list: the child sets its own enabled set at its start (section 7, "Only enabled engines load").
 The child's data directory is `data` under the extension's global storage (`context.globalStorageUri`), which VS Code keeps across updates: the host sets `STORAGE_SQLITE_PATH` to `libredb-storage.db` in it, a file the child never creates since it keeps no store, and drops an inherited one in any letter case, as the desktop app sets it for its sidecar.
-A provider package's state directory lies under it, today the OPC UA client certificate, its key and its trust list in `opcua-pki`, unless VS Code's environment sets `LIBREDB_OPCUA_PKI_ROOT`.
+A provider package's state directory lies under it, unless VS Code's environment sets the variable the package's manifest declares for it; which packages keep one, and what they keep there, is in each package's own document.
 Before 0.6.0 the data directory was `data` in the extension's own folder, which an update replaces.
-Before each fork, `prepareDataDirectory` in `src/host/data-directory.ts` copies, once and never by moving, the `data` folder of the highest earlier version whose installed folder is still beside the running one into a data directory that holds nothing yet, and records in `data-adoption.json` that it ran; a copy that fails is a failed start that names both folders, and the next start tries again.
+Before each fork, `prepareDataDirectory` in `src/host/data-directory.ts` copies, once and never by moving, the `data` folder of the highest earlier version whose installed folder is still beside the running one into a data directory that holds nothing yet, and records in `data-adoption.json` that it ran.
+It does so holding `data-adoption.lock`, created exclusively, so two windows starting at once adopt once: the second waits up to 5 s and then reads the marker, and a lock left by a process that no longer runs is refused by name for the person to delete.
+A copy that fails is a failed start that names both folders, and the next start tries again.
 No database driver ever loads inside the extension host: the drivers live only in the child.
 
 Paths below are relative to `vscode-extension/` unless they start with `src/lib`, `src/components` or `src/app`, which are the root's Studio code.

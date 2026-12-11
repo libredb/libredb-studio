@@ -10,9 +10,13 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
+import { buildSync } from "esbuild";
 import {
+  ADOPTION_LOCK,
   ADOPTION_MARKER,
   adoptionFailure,
   adoptPreviousData,
@@ -21,6 +25,7 @@ import {
   prepareDataDirectory,
 } from "../../src/host/data-directory";
 
+const run = promisify(execFile);
 const ID = "libredb.libredb-studio";
 const CERTIFICATE = join("opcua-pki", "own", "certs", "client_certificate.pem");
 const KEY = join("opcua-pki", "own", "private", "private_key.pem");
@@ -112,21 +117,33 @@ describe("adoptPreviousData", () => {
     installed(`${ID}-0.5.0-linux-x64`, { [CERTIFICATE]: "a" });
     installed(`${ID}-0.5.0-linux-arm64`, { [CERTIFICATE]: "b" });
     assert.throws(() => adoptPreviousData(place()), {
-      message: `LibreDB found two folders of version 0.5.0 holding data, ${join(extensions, `${ID}-0.5.0-linux-arm64`)} and ${join(extensions, `${ID}-0.5.0-linux-x64`)}, and cannot tell which to copy to ${data()}; copy the right one's data folder there yourself, then restart the backend.`,
+      message: `LibreDB found two folders of version 0.5.0 holding data, ${join(extensions, `${ID}-0.5.0-linux-arm64`)} and ${join(extensions, `${ID}-0.5.0-linux-x64`)}, and cannot tell which to copy to ${data()}; copy the files of the right one's data folder into ${data()} yourself, then restart the backend.`,
     });
     assert.equal(existsSync(join(globalStorage, ADOPTION_MARKER)), false);
+    // Doing what the sentence says ends it: a data directory that holds something is kept, whatever folders are there.
+    mkdirSync(data(), { recursive: true });
+    writeFileSync(join(data(), "copied-by-hand"), "");
+    assert.deepEqual(adoptPreviousData(place()), { kind: "kept" });
+    assert.deepEqual(marker(), { outcome: "kept", from: null });
   });
 
   it("copies nothing into a data directory that already holds something, and records that it ran", () => {
-    const old = installed(`${ID}-0.4.1`, { [CERTIFICATE]: "certificate 0.4.1", [KEY]: "key 0.4.1" });
+    installed(`${ID}-0.4.1`, { [CERTIFICATE]: "certificate 0.4.1", [KEY]: "key 0.4.1" });
     mkdirSync(join(data(), "opcua-pki", "own", "certs"), { recursive: true });
     writeFileSync(join(data(), CERTIFICATE), "certificate now");
     const outcome = adoptPreviousData(place());
-    assert.deepEqual(outcome, { kind: "kept", from: join(old, "data") });
+    assert.deepEqual(outcome, { kind: "kept" });
     assert.equal(readFileSync(join(data(), CERTIFICATE), "utf8"), "certificate now");
     // A key of one identity beside a certificate of another would break every secured channel.
     assert.equal(existsSync(join(data(), KEY)), false);
-    assert.deepEqual(marker(), { outcome: "kept", from: join(old, "data") });
+    assert.deepEqual(marker(), { outcome: "kept", from: null });
+  });
+
+  it("adopts into an empty data directory, which holds nothing to keep", () => {
+    installed(`${ID}-0.4.1`, { [CERTIFICATE]: "certificate 0.4.1" });
+    mkdirSync(data(), { recursive: true });
+    assert.equal(adoptPreviousData(place()).kind, "adopted");
+    assert.equal(readFileSync(join(data(), CERTIFICATE), "utf8"), "certificate 0.4.1");
   });
 
   it("refuses a running version that is not x.y.z, which no comparison can place", () => {
@@ -143,7 +160,7 @@ describe("adoptPreviousData", () => {
     assert.equal(existsSync(data()), false);
   });
 
-  it("raises a failed copy naming both folders, leaves no part of it and records nothing, so the next start tries again", () => {
+  it("raises a global storage it cannot make, naming the data directory, and records nothing", () => {
     const old = installed(`${ID}-0.4.1`, { [CERTIFICATE]: "certificate 0.4.1" });
     // A regular file where the global storage's parent should be: no directory can be made under it, on every platform.
     writeFileSync(join(root, "blocked"), "");
@@ -153,15 +170,103 @@ describe("adoptPreviousData", () => {
       (error: Error) => {
         assert.ok(
           error.message.startsWith(
-            `LibreDB could not copy the previous version's data from ${join(old, "data")} to ${join(root, "blocked", "storage", "data")}: `,
+            `LibreDB could not prepare the backend's data directory ${join(root, "blocked", "storage", "data")}: `,
           ),
           error.message,
         );
-        assert.ok(error.message.endsWith("; copy that folder there yourself, then restart the backend."));
         return true;
       },
     );
     assert.equal(readFileSync(join(old, "data", CERTIFICATE), "utf8"), "certificate 0.4.1");
+  });
+
+  it("refuses a lock left by a start that no longer runs, naming the lock file, and copies nothing", () => {
+    installed(`${ID}-0.4.1`, { [CERTIFICATE]: "certificate 0.4.1" });
+    const ended = spawnSync(process.execPath, ["-e", ""]);
+    mkdirSync(globalStorage, { recursive: true });
+    writeFileSync(join(globalStorage, ADOPTION_LOCK), String(ended.pid));
+    assert.throws(() => adoptPreviousData(place()), {
+      message: `LibreDB found ${join(globalStorage, ADOPTION_LOCK)} left by process ${ended.pid}, which no longer runs: a start stopped while it copied the previous version's data to ${data()}. Delete that file, then restart the backend.`,
+    });
+    assert.deepEqual(readdirSync(globalStorage), [ADOPTION_LOCK]);
+  });
+
+  it("waits a bounded time for a live start's lock, then fails naming the lock file", () => {
+    installed(`${ID}-0.4.1`, { [CERTIFICATE]: "certificate 0.4.1" });
+    mkdirSync(globalStorage, { recursive: true });
+    // This process runs, so its lock is a live start's.
+    writeFileSync(join(globalStorage, ADOPTION_LOCK), String(process.pid));
+    const started = Date.now();
+    assert.throws(() => adoptPreviousData(place(), { waitMs: 200 }), {
+      message: `LibreDB waited 0.2 s for process ${process.pid} to copy the previous version's data, and ${join(globalStorage, ADOPTION_LOCK)} is still held; restart the backend once that start is done, or delete that file if no VS Code window is starting LibreDB.`,
+    });
+    assert.ok(Date.now() - started >= 200);
+    assert.equal(existsSync(data()), false);
+  });
+
+  it("ends its wait as soon as the start holding the lock has recorded adoption", () => {
+    mkdirSync(globalStorage, { recursive: true });
+    writeFileSync(join(globalStorage, ADOPTION_LOCK), String(process.pid));
+    // Another process records adoption 100 ms from now, while this one waits on the lock.
+    const writer = `setTimeout(() => require("node:fs").writeFileSync(process.argv[1], '{"outcome":"adopted","from":null}'), 100);`;
+    spawn(process.execPath, ["-e", writer, join(globalStorage, ADOPTION_MARKER)], { stdio: "ignore" });
+    const started = Date.now();
+    assert.deepEqual(adoptPreviousData(place(), { waitMs: 10_000 }), { kind: "ran-before" });
+    assert.ok(Date.now() - started < 5_000);
+  });
+
+  it("adopts exactly once and completely when two starts race, over 20 rounds of two processes", async function () {
+    this.timeout(120_000);
+    // The module bundled once, so each child loads it with plain Node, outside this test's root.
+    const bundleDir = mkdtempSync(join(tmpdir(), "libredb-data-directory-bundle-"));
+    const bundle = join(bundleDir, "data-directory.cjs");
+    buildSync({
+      entryPoints: [join(__dirname, "..", "..", "src", "host", "data-directory.ts")],
+      bundle: true,
+      platform: "node",
+      format: "cjs",
+      outfile: bundle,
+      logLevel: "silent",
+    });
+    // Each child spins until a shared start time, so both reach the lock within a millisecond or two of each other.
+    const child = [
+      "const m = require(process.argv[1]);",
+      "const place = JSON.parse(process.argv[2]);",
+      "while (Date.now() < Number(process.argv[3])) {}",
+      "try { console.log(JSON.stringify(m.adoptPreviousData(place))); }",
+      "catch (e) { console.log(JSON.stringify({ error: e.message })); }",
+    ].join("\n");
+    const files: Record<string, string> = {};
+    for (let n = 0; n < 10; n += 1) files[join("opcua-pki", "own", "certs", `file-${n}.pem`)] = `content ${n}`;
+    try {
+      for (let round = 0; round < 20; round += 1) {
+        rmSync(root, { recursive: true, force: true });
+        mkdirSync(extensions, { recursive: true });
+        const old = installed(`${ID}-0.4.1`, files);
+        const running = JSON.stringify(place());
+        const startAt = String(Date.now() + 300);
+        // A memory bound and a timeout each, so a runaway child fails the round instead of growing.
+        // oxlint-disable-next-line no-await-in-loop -- the rounds run one after another, each on a fresh folder.
+        const outputs = await Promise.all(
+          [0, 1].map(() =>
+            run(process.execPath, ["--max-old-space-size=256", "-e", child, bundle, running, startAt], {
+              timeout: 20_000,
+            }),
+          ),
+        );
+        const outcomes = outputs.map(({ stdout }) => JSON.parse(stdout) as { kind?: string; error?: string });
+        const label = `round ${round}: ${JSON.stringify(outcomes)}`;
+        assert.deepEqual(outcomes.map((each) => each.kind ?? each.error).sort(), ["adopted", "ran-before"], label);
+        assert.deepEqual(marker(), { outcome: "adopted", from: join(old, "data") }, label);
+        for (const [file, text] of Object.entries(files)) {
+          assert.equal(readFileSync(join(data(), file), "utf8"), text, label);
+        }
+        // Neither the lock nor any staging folder is left.
+        assert.deepEqual(readdirSync(globalStorage).sort(), ["data", ADOPTION_MARKER], label);
+      }
+    } finally {
+      rmSync(bundleDir, { recursive: true, force: true });
+    }
   });
 
   it("removes a part copied before the copy failed", function () {
@@ -213,12 +318,12 @@ describe("prepareDataDirectory", () => {
   });
 
   it("logs a data directory kept as it was", () => {
-    const old = installed(`${ID}-0.4.1`, { [CERTIFICATE]: "certificate 0.4.1" });
+    installed(`${ID}-0.4.1`, { [CERTIFICATE]: "certificate 0.4.1" });
     mkdirSync(data(), { recursive: true });
     writeFileSync(join(data(), "anything"), "");
     const { lines, log } = recorder();
     prepareDataDirectory(place(), log);
-    assert.deepEqual(lines, [`Copied nothing from ${join(old, "data")}: ${data()} already holds the backend's data.`]);
+    assert.deepEqual(lines, [`Copied no earlier version's data: ${data()} already holds the backend's data.`]);
   });
 
   it("makes the data directory and logs nothing when there is nothing to adopt, or adoption ran", () => {

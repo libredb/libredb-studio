@@ -90,15 +90,6 @@ export const WALKED_SEEDS = [
  * Walked through Add Connection to its test, which fails at a refused endpoint, and never saved: the test is what makes
  * the OPC UA provider write its client certificate and trust store into the backend's state directory (suspect S1).
  */
-/**
- * The client certificate and private key the OPC UA library generates in its state directory at that test, relative to
- * the backend's data directory: node-opcua-client's default certificate file and node-opcua-pki's private key file.
- */
-export const STATE_DIRECTORY_IDENTITY = [
-  join("opcua-pki", "own", "certs", "client_certificate.pem"),
-  join("opcua-pki", "own", "private", "private_key.pem"),
-];
-
 export const STATE_DIRECTORY_SEED = {
   key: "opcua",
   type: "opcua",
@@ -106,6 +97,15 @@ export const STATE_DIRECTORY_SEED = {
   // The engine's host is its whole endpoint URL.
   fields: [{ name: "host", value: (run) => `opc.tcp://127.0.0.1:${run.refusedPort}` }],
 };
+
+/**
+ * The client certificate and private key the OPC UA library generates in its state directory at the test of `STATE_DIRECTORY_SEED`, relative to
+ * the backend's data directory: node-opcua-client's default certificate file and node-opcua-pki's private key file.
+ */
+export const STATE_DIRECTORY_IDENTITY = [
+  join("opcua-pki", "own", "certs", "client_certificate.pem"),
+  join("opcua-pki", "own", "private", "private_key.pem"),
+];
 
 const CREATED_AT = "2026-10-30T12:00:00.000Z";
 
