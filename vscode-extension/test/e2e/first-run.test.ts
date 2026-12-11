@@ -526,11 +526,13 @@ describe("the first-run flow in a real extension host", () => {
           const values = [...succeeded.page.rows, ...(more[1].page?.rows ?? [])].map((row) => Number(row.n));
           assert.deepEqual(new Set(values), new Set([1, 2, 3, 4]));
         } else {
-          // The host cuts every engine's page at its limit, so the first page of four rows is two rows. An engine that
-          // cannot apply an offset answers that no more rows follow rather than offer a page that re-reads the first,
-          // and no Load More: that is the first of criterion 7's refusals the record fails, ahead of the connection's
-          // lack of pagination. The case reads the grid's capability, never the type.
-          assert.equal(succeeded.page.rows.length, 2);
+          // An engine that cannot apply an offset runs its statement the same at every offset, so the host answers every
+          // row within the page's bytes, as 1.3.0 did, and says that no more rows follow rather than offer a page that
+          // re-reads the first, and no Load More: that is the first of criterion 7's refusals the record fails, ahead
+          // of the connection's lack of pagination. The case reads the grid's capability, never the type.
+          const values = succeeded.page.rows.map((row) => Number(row.n));
+          assert.deepEqual(new Set(values), new Set([1, 2, 3, 4]));
+          assert.equal(succeeded.page.rows.length, 4);
           assert.equal(succeeded.page.pagination.limit, 2);
           assert.equal(succeeded.page.pagination.hasMore, false);
           await delay(1000);
