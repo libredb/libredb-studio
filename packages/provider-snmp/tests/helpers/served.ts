@@ -68,6 +68,8 @@ export interface Opening {
   readonly tunnelFarEnd?: TunnelFarEnd;
   /** The open's own deadline, from now. */
   readonly deadlineMs?: number;
+  /** The query timeout the operator set on the connection; absent for none. */
+  readonly operatorQueryTimeoutMs?: number;
 }
 
 /** The open context of `opening`, as Studio's host builds it for a package engine. */
@@ -86,6 +88,7 @@ export function openContext(opening: Opening): OpenContext {
       ...(opening.allowInsecureAuth === undefined ? {} : { allowInsecureAuth: opening.allowInsecureAuth }),
     },
     ...(opening.tunnelFarEnd === undefined ? {} : { tunnelFarEnd: opening.tunnelFarEnd }),
+    ...(opening.operatorQueryTimeoutMs === undefined ? {} : { operatorQueryTimeoutMs: opening.operatorQueryTimeoutMs }),
     egress: { blocksPrivateHosts: false, source: "default" },
     trust: { certificates: [] },
     policy: opening.policy ?? EDITOR,
