@@ -138,7 +138,7 @@ describe("a declared URL form", () => {
     expect(pasted(`acmeurlthree://app:%zz@db.example.test/shop`, read)).toBeNull();
   });
 
-  test("a URL naming a comma-separated host list fills its first host (HATA-019)", () => {
+  test("a URL naming a comma-separated host list fills its first host", () => {
     const read = formSource("acmeurlthree", THREE_SCHEMES);
     expect(pasted("acmeurlthree://node1.example.test,node2.example.test/shop", read)).toMatchObject({
       host: "node1.example.test",

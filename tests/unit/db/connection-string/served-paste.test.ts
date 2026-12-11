@@ -200,7 +200,7 @@ describe("a served paste read on the server", () => {
     );
   });
 
-  test("a bare host no row claims is offered as its https:// URL to the server readers that are no catch-all (HATA-018)", async () => {
+  test("a bare host no row claims is offered as its https:// URL to the server readers that are no catch-all", async () => {
     const rows = servedPasteRows([
       readerSource("acmepasteall", ["https://"], true),
       readerSource("acmepasteother", ["acmepasteother://"]),
