@@ -73,7 +73,7 @@ export interface BareHostEngine {
  * engine that takes no port, that the host takes neither a scheme nor a port. The first is the sentence the gRPC host
  * rule (`grpcEndpointHost` of the SDK) answered before the engines that read it moved into packages.
  */
-export function endpointInHostSentence(connection: BareHostEngine): string {
+function endpointInHostSentence(connection: BareHostEngine): string {
   if (!connection.fields.includes("port")) return `${NAME_ONLY}, with no scheme or port.`;
   if (connection.tlsModes.length === 0) return `${NAME_ONLY}; put the port in Port.`;
   return `${NAME_ONLY}; put the port in Port and choose TLS under SSL / TLS.`;
@@ -88,6 +88,23 @@ export function bareHostOf(host: unknown): unknown {
   if (typeof host !== "string" || !host.endsWith("/")) return host;
   const name = host.slice(0, -1);
   return name === "" || name.endsWith("/") ? host : name;
+}
+
+/** What the opened host reads of an engine record's connection: whether it states its host as an endpoint or a reading. */
+export interface HostFormEngine {
+  readonly hostEndpoint: unknown;
+  readonly hostReading: unknown;
+}
+
+/**
+ * The host an open of an engine taking `connection` is handed for `host`: a bare host, of an engine whose declaration
+ * states neither a host endpoint nor a host reading, as `bareHostOf` reads it; a host stated as an endpoint URL or as
+ * a name of the engine's own as written, since it is the package's to read. The open context
+ * (src/lib/provider-host/open-context.ts) hands this host, and every reader that decides something about the host the
+ * open connects to, the billed compute reading (`recordResumesBilledCompute`) among them, reads it here.
+ */
+export function openedHostOf(connection: HostFormEngine, host: unknown): unknown {
+  return connection.hostEndpoint === null && connection.hostReading === null ? bareHostOf(host) : host;
 }
 
 /** Whether `host` is an IPv6 literal, bracketed or not. */
