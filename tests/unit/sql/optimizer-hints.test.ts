@@ -44,6 +44,13 @@ describe("hasOptimizerHint", () => {
     expect(hasOptimizerHint("SELECT /*!40001 SQL_NO_CACHE */ * FROM orders")).toBe(true);
   });
 
+  test("both spellings of an executable comment are directives, and a lowercase m is a comment", () => {
+    expect(hasOptimizerHint("SELECT /*M!100000 SQL_NO_CACHE */ * FROM orders")).toBe(true);
+    expect(hasOptimizerHint("SELECT /*m! SQL_NO_CACHE */ * FROM orders")).toBe(false);
+    expect(hasOptimizerHint("SELECT /*T![auto_rand] SQL_NO_CACHE */ * FROM orders")).toBe(true);
+    expect(hasOptimizerHint("SELECT /*t! SQL_NO_CACHE */ * FROM orders")).toBe(false);
+  });
+
   test("the marker needs no space after it", () => {
     expect(hasOptimizerHint("SELECT 1 /*+SeqScan(orders)*/")).toBe(true);
   });

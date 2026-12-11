@@ -14,9 +14,9 @@
  * valued.
  *
  * An `https://` URL whose host is neither a Snowflake host nor Snowsight is not read (`unclaimed`), so Studio offers it
- * to the next reader that claims it, a catch-all's among them. A bare Snowflake host, which the legacy reader also
- * claimed, starts with no prefix a claim can name, so it reaches no reader: it is typed into Account, whose reading
- * takes it.
+ * to the next reader that claims it, a catch-all's among them. A bare Snowflake host starts
+ * with no prefix a claim can name, so Studio offers it as its `https://` URL, which this reader reads as an account
+ * URL.
  */
 import type { ConnectionPasteReader, PasteReading } from "@libredb/provider-sdk/calls";
 import { isAccountIdentifier, isSnowflakeHost, readSnowflakeAccount, SNOWFLAKE_FIELD_SENTENCES } from "./account-host";

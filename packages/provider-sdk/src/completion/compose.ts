@@ -6,6 +6,7 @@
 import { absentReading } from "../manifest/absent-readings";
 import type {
   EditorCompletion,
+  EditorCompletionArgument,
   EditorCompletionCommandLine,
   EditorCompletionGlobalFlag,
   EditorCompletionLead,
@@ -47,16 +48,17 @@ export interface ComposedCompletionCommandLine extends Omit<EditorCompletionComm
 
 /**
  * A declared completion table with each member it may leave out composed: its word lists and its name lists, none
- * where it offers no fixed word or no name; each position's typed tokens, texts and open states, none where it lists
+ * where it offers no fixed word or no name; its string arguments, none where it offers nothing there; each position's typed tokens, texts and open states, none where it lists
  * none; its command line's prompt words, none where the line opens with no prompt word; and whether each global flag is
  * offered, false where it states no offer. `positions` and `commandLine` stay exactly as stated, since a table states
  * exactly one of them.
  */
 export interface ComposedEditorCompletion
-  extends Omit<EditorCompletion, "wordLists" | "nameLists" | "positions" | "commandLine"> {
+  extends Omit<EditorCompletion, "wordLists" | "nameLists" | "positions" | "arguments" | "commandLine"> {
   readonly wordLists: readonly EditorCompletionWordList[];
   readonly nameLists: readonly EditorCompletionNameList[];
   readonly positions?: readonly ComposedCompletionPosition[];
+  readonly arguments: readonly EditorCompletionArgument[];
   readonly commandLine?: ComposedCompletionCommandLine;
 }
 
@@ -83,11 +85,12 @@ function composeCommandLine(line: EditorCompletionCommandLine): ComposedCompleti
 
 /** `data`, a completion table as a manifest states it, composed once. */
 export function composeCompletionData(data: EditorCompletion): ComposedEditorCompletion {
-  const { wordLists, nameLists, positions, commandLine, ...rest } = data;
+  const { wordLists, nameLists, positions, arguments: stringArguments, commandLine, ...rest } = data;
   return {
     ...rest,
     wordLists: wordLists ?? absentReading("engines[].editor.language.completionData.wordLists"),
     nameLists: nameLists ?? absentReading("engines[].editor.language.completionData.nameLists"),
+    arguments: stringArguments ?? absentReading("engines[].editor.language.completionData.arguments"),
     ...(positions === undefined
       ? {}
       : {

@@ -1167,13 +1167,13 @@
       "openedBy": "#3149",
       "foundIn": null,
       "legacy": "The Firestore completion provider (src/lib/db/providers/document/firestore/editor-completions.ts@e2f35740b) offered the connection's collection ids inside collection(), collectionGroup() and doc(), and where()'s ten operators, each after its quote trigger, and offered methods as methods.",
-      "now": "The completions are stated as data and offered by Studio: collection ids and where()'s operators are not offered, since a string inside a call is one nested state of the grammar and twelve states hold no position per path argument, so the quote triggers are gone; methods are offered as properties; explain and get are also offered after get(), explain(), listCollections(), listDocuments(), getAll() and an unknown method, and db where no chain started: the editor. Recorded as the answer change of the same id.",
+      "now": "The completions are stated as data and offered by Studio: collection ids and where()'s operators are offered inside their string arguments, escaped for the quote, after each quote trigger, and methods as methods; explain and get are also offered after get(), explain(), listCollections(), listDocuments(), getAll() and an unknown method, and db where no chain started: the editor. Recorded as the answer change of the same id.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",
       "heldBy": {
         "file": "packages/provider-firestore/tests/unit/completions.test.ts",
-        "test": "no operator is offered inside where's second string argument"
+        "test": "writes an id so it reads back as that id in the quote it goes into"
       }
     },
     {
@@ -1320,7 +1320,7 @@
       "openedBy": "#3158",
       "foundIn": null,
       "legacy": "SNOWFLAKE_PASTE_READER in src/lib/db/providers/sql/snowflake/connection-string.ts@fd6431523 (isSnowflakePaste and parseSnowflakeURL in src/lib/db/providers/sql/snowflake/paste.ts@fd6431523), bound by the snowflake row of the connection string function table in src/lib/db/connection-string/index.ts@fd6431523: Paste URL read jdbc:snowflake:// and snowflake:// URLs and a Snowflake account URL or host into Account, User, Warehouse, Database, Schema, Role and the sign-in method, and named those three forms.",
-      "now": "Snowflake's package reads the paste on Studio's server with its own reader (pasteReader in packages/provider-snowflake/src/paste.ts, the legacy reader and its suite ported), which the Paste URL box sends a text its manifest's claims jdbc:snowflake://, snowflake:// and https:// claim: it reads the account through the Account field's reading into Account, and User, Warehouse, Database, Schema, Role, the sign-in method, the access token and the key passphrase from the URL, names the parameters it does not apply in its notice, refuses an inline key, a path parameter, an unreadable account and a host outside Snowflake with the box cleared, and answers an https:// text on another host unclaimed so the next reader takes it; the box names jdbc:snowflake://, snowflake:// and a Snowflake account URL, and the Account rule's sentence sends a jdbc: or snowflake:// URL to Paste URL again: the connection dialog.",
+      "now": "Snowflake's package reads the paste on Studio's server with its own reader (pasteReader in packages/provider-snowflake/src/paste.ts, the legacy reader and its suite ported), which the Paste URL box sends a text its manifest's claims jdbc:snowflake://, snowflake:// and https:// claim: it reads the account through the Account field's reading into Account, and User, Warehouse, Database, Schema, Role, the sign-in method, the access token and the key passphrase from the URL, names the parameters it does not apply in its notice, refuses an inline key, a path parameter, an unreadable account and a host outside Snowflake with the box cleared, and answers an https:// text on another host unclaimed so the next reader takes it; a bare Snowflake host is offered to it as its https:// URL; the box names jdbc:snowflake://, snowflake:// and a Snowflake account URL or host, and the Account rule's sentence sends a jdbc: or snowflake:// URL to Paste URL again: the connection dialog.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",
@@ -3755,9 +3755,9 @@
       "engine": "modbus",
       "surface": "monitoringPanel",
       "openedBy": "#2911",
-      "legacy": "POST /api/db/monitoring on a reachable device answered 200 with every one of the seven panels in notOffered and maintenance {maintenanceOperations: []}, from BaseDatabaseProvider.getMonitoringData in src/lib/db/base-provider.ts@242a431e9, which ModbusProvider (src/lib/db/providers/industrial/modbus/index.ts@242a431e9) did not override.",
-      "now": "It is refused 400 FACET_NOT_OFFERED (monitoring.panel), kind not-offered, not-sent, before the package is called; on a silent port both answer the 503 connection failure.",
-      "why": "The manifest offers no monitoring.panel and every panel is declared not offered. No Studio surface asks the route for such an engine: MonitoringDashboard.tsx hands its hook no connection where offersNoPanel holds, and OperationsTab.tsx reads useMonitoringData only where !offersNoPanel, and Modbus's seven panels are not offered on both."
+      "legacy": "POST /api/db/monitoring on a reachable device answered 200 in 1.3.0 with the overview {version: \"Modbus TCP\", uptime: \"unknown\", maxConnections: 1, databaseSize: \"<n> points\", tableCount: <n>, indexCount: 0} from the connection's register map, ModbusProvider.getOverview in src/lib/db/providers/industrial/modbus/index.ts@58adba536 through BaseDatabaseProvider.getMonitoringData in src/lib/db/base-provider.ts@58adba536, and the other six panels empty; at 242a431e9, before the move, every one of the seven panels was in notOffered.",
+      "now": "The manifest offers monitoring.panel and the overview alone: the package answers 1.3.0's overview from the map with nothing sent (modbus panel in packages/provider-modbus/src/provider.ts), an agent-mode session is answered the reason, and the other six panels are listed in notOffered.",
+      "why": "The dashboard showed no Monitoring view for Modbus after the move; offering the one panel 1.3.0 answered with figures restores it, and the six panels it answered empty stay not offered rather than drawn as readings of none."
     },
     {
       "id": "modbus/objectSource",
@@ -3783,8 +3783,8 @@
       "surface": "hostUrlRefusal",
       "openedBy": "#2911",
       "legacy": "A URL in the host field (tcp://127.0.0.1) was dialled as a name and answered 503 connection getaddrinfo ENOTFOUND tcp://127.0.0.1 (src/lib/db/providers/industrial/modbus/client.ts@242a431e9).",
-      "now": "It is refused before any lookup, 400 config, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address.",
-      "why": "A package dials through the call's socket egress service, which checks the host with the SDK's validateHost (packages/provider-sdk/src/net/endpoint.ts) before any lookup; its consumer is the connection dialog's Test Connection, which shows the sentence."
+      "now": "It is refused before any lookup, 400 config, not-sent, by core's open check, in the sentence that says where a scheme and a port go: Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS.",
+      "why": "Core's open check reads a bare host before the package is called (validateBareHost in src/lib/db/http/endpoint.ts) and refuses a host holding a scheme or a port with the sentence its record's fields and TLS modes call for; behind it the call's socket egress service still checks the host with the SDK's validateHost (packages/provider-sdk/src/net/endpoint.ts) before any lookup; its consumer is the connection dialog's Test Connection, which shows the sentence."
     },
     {
       "id": "modbus/uint64Value",
@@ -3999,8 +3999,8 @@
       "surface": "hostSchemeRefusal",
       "openedBy": "#2935",
       "legacy": "A connection whose host field held a URL (http:// or https:// with a port) was refused 400 config, not-sent, by the legacy connection options' grpcEndpointHost (HOST_TAKES_NAME_ONLY in packages/provider-sdk/src/grpc/tls.ts@242a431e9, called through src/lib/db/providers/vector/milvus/connection-options.ts@242a431e9): Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS.",
-      "now": "It is refused before anything is sent, 400 CONFIG_ERROR, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address, on Test Connection, every surface and with DB_HTTP_BLOCK_PRIVATE_HOSTS on alike (measured on the pinned server's run).",
-      "why": "Core's open check holds a package record's host field, when set, to validateHost (assertHostAndPort in src/lib/db/open-check.ts), the same for every package engine; the connection dialog splits a pasted http:// or https:// address into Host and Port (the manifest's hostUriSchemes and the host field's hint), so only an API caller or a hand-written seed meets it."
+      "now": "It is refused before anything is sent, 400 CONFIG_ERROR, not-sent, in the legacy sentence again: Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS. (restored in the 2.0 regression sweep; held by the open check's unit test over the published record, not measured on a live server).",
+      "why": "Core's open check reads a package record's bare host, when set, by validateBareHost (src/lib/db/http/endpoint.ts, called by assertHostAndPort in src/lib/db/open-check.ts), the same for every package engine: a host holding a scheme or a port, a colon that is no IPv6 literal's, is refused with the sentence that says where they go, by the record's fields and TLS modes; the connection dialog splits a pasted http:// or https:// address into Host and Port (the manifest's hostUriSchemes and the host field's hint), so only an API caller or a hand-written seed meets it."
     },
     {
       "id": "milvus/providerTextWithheld",
@@ -4440,8 +4440,8 @@
       "surface": "hostSchemeRefusal",
       "openedBy": "#2936",
       "legacy": "A connection whose host field held a URL (oxia://localhost:6648/default) was refused 400 config, not-sent, by the legacy connection options' grpcEndpointHost (HOST_TAKES_NAME_ONLY in packages/provider-sdk/src/grpc/tls.ts@d2654e78b, called through src/lib/db/providers/keyvalue/oxia/connection-options.ts@d2654e78b): Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS.",
-      "now": "It is refused before anything is sent, 400 CONFIG_ERROR, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address, on Test Connection and every surface (measured on the pinned servers' run).",
-      "why": "Core's open check holds a package record's host field, when set, to validateHost (assertHostAndPort in src/lib/db/open-check.ts), the same for every package engine; the connection dialog's host hint still says to type the host of Pulsar's oxia://host:6648/ns alone, so a dialog user reads the remedy there and only an API caller or a hand-written seed meets the sentence without it."
+      "now": "It is refused before anything is sent, 400 CONFIG_ERROR, not-sent, in the legacy sentence again: Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS. on Test Connection and every surface (restored in the 2.0 regression sweep; held by the open check's unit test over the published record, not measured on a live server).",
+      "why": "Core's open check reads a package record's bare host, when set, by validateBareHost (src/lib/db/http/endpoint.ts, called by assertHostAndPort in src/lib/db/open-check.ts), the same for every package engine, a host holding a scheme or a port refused with the sentence that says where they go; the connection dialog's host hint still says to type the host of Pulsar's oxia://host:6648/ns alone, so a dialog user reads the remedy there and only an API caller or a hand-written seed meets the sentence without it."
     },
     {
       "id": "oxia/serverGateRefusal",
@@ -4640,15 +4640,6 @@
       "legacy": "SnmpProvider.query in src/lib/db/providers/network/snmp/index.ts@ce20efe98 answered a read whole whatever page the request named: walk 1.3.6.1.2.1.25 on the pinned agent answered its 1,290 rows with pagination limit 500, totalReturned 1290 and wasLimited false.",
       "now": "The host pages the package's rows at 500, its page bound: the same walk answers its first 500 rows with pagination limit 500, totalReturned 500, wasLimited true and hasMore false, and no next page, since the package's console execute honours no offset; the walk's own notice still reads 1290 rows: the walk reached the end of its subtree. StatsBar (src/components/results-grid/StatsBar.tsx) shows the bound's sentence where pagination.wasLimited. Only a console read past 500 rows meets it (a walk's own budget is 5,000 rows); run_snmp_read is unchanged (max_rows at most 500, and the 1,000-row read budget refuses past it on both). Backlog PP275 brings the rows back by honouring offset.",
       "why": "The host pages every package engine's rows (core's console run in src/lib/provider-host/core/console.ts), as milvus/consolePageLimit and rabbitmq/consolePageLimit record."
-    },
-    {
-      "id": "snmp/consoleOpenNotices",
-      "engine": "snmp",
-      "surface": "consoleOpenNotices",
-      "openedBy": "#2915",
-      "legacy": "Every console answer carried the open's notices, the SNMPv2c caution and the ten bundled modules' notice lines, ahead of its own: SnmpProvider.connect (src/lib/db/providers/network/snmp/index.ts@ce20efe98) set them and never marked the provider connected, so the provider cache (reusableEntry in src/lib/db/factory.ts@ce20efe98) opened a new provider, with its probe and its notices, for every request (measured on every POST /api/db/query of one connection).",
-      "now": "The first console answer after the package's session opens carries them, and the later answers on that session carry their own warnings alone, since Studio's host keeps the session for the connection and the package drains the notices once (pendingNotices in packages/provider-snmp/src/provider.ts); each request no longer sends the open's sysUpTime probe. Its consumers are POST /api/db/query's warnings and the results panel that shows them.",
-      "why": "The host holds a package engine's session across requests until it is closed, and the package states the open's notices once per session, as the legacy provider meant to."
     },
     {
       "id": "snmp/objectSource",
@@ -4935,8 +4926,8 @@
       "surface": "hostUrlRefusal",
       "openedBy": "#2917",
       "legacy": "A host written with a port, a scheme or a leading space (device.example:830, netconf://device.example:830, \" device.example\", 127.0.0.1:1830) was handed to the lookup as written and answered 503 connection, not-sent, with the resolver's text (getaddrinfo ENOTFOUND and the host); fe80::1%eth0 was refused 400 config by the always-refused link-local sentence (the dial in src/lib/db/providers/network/netconf/open.ts@d9ef07c93).",
-      "now": "Each of the five is refused before the package is called, 400 CONFIG_ERROR, kind config, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address, on Test Connection and the console (measured on the fixture's run).",
-      "why": "Core's open check holds a package record's host to validateHost (assertHostAndPort in src/lib/db/open-check.ts) before any lookup; NETCONF's host is a bare host, so every form the package dials is admitted (127.0.0.1, a name, ::1, [::1]). Its consumers are the connection dialog's Test Connection and the console's error, and an API caller or a stored record with such a host."
+      "now": "Each of the five is refused before the package is called, 400 CONFIG_ERROR, kind config, not-sent, on Test Connection and the console: the three holding a port or a scheme (device.example:830, netconf://device.example:830, 127.0.0.1:1830) in the sentence that says where the port goes, Host takes a name or address only; put the port in Port. (NETCONF lists no TLS mode; 2.0 regression sweep, held by unit test), and the leading space and the zoned literal in Invalid host: expected a hostname, an IPv4 address or an IPv6 address (measured on the fixture's run).",
+      "why": "Core's open check reads a package record's bare host by validateBareHost (src/lib/db/http/endpoint.ts, called by assertHostAndPort in src/lib/db/open-check.ts) before any lookup; NETCONF's host is a bare host, so every form the package dials is admitted (127.0.0.1, a name, ::1, [::1]). Its consumers are the connection dialog's Test Connection and the console's error, and an API caller or a stored record with such a host."
     },
     {
       "id": "netconf/bracketedHost",
@@ -5349,7 +5340,7 @@
       "surface": "hostTypedOptions",
       "openedBy": "#2938",
       "legacy": "A port of 0 was read as 6379 (port: this.config.port || 6379 in src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0), a field of the wrong type reached the driver, and a host written as a URL or as host:port reached ioredis as written.",
-      "now": "A port outside 1 to 65535, 0 included, or a field of the wrong type is refused by name before any socket, and a host written as redis://cache.example or cache.example:6379 is refused by core's open check, Invalid host: expected a hostname, an IPv4 address or an IPv6 address, with or without an SSH tunnel (measured): API callers, stored or seeded records.",
+      "now": "A port outside 1 to 65535, 0 included, or a field of the wrong type is refused by name before any socket, and a host written as redis://cache.example or cache.example:6379 is refused by core's open check, with or without an SSH tunnel, in the sentence that says where a scheme and a port go, Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS. (2.0 regression sweep, held by unit test; Invalid host: expected a hostname, an IPv4 address or an IPv6 address was measured before it): API callers, stored or seeded records.",
       "why": "Core holds a package engine's host and port to its own form rules (the open check's host and port step), and the package's options builder reads each field by its declared type."
     },
     {
@@ -5700,7 +5691,7 @@
       "surface": "hostTypedOptions",
       "openedBy": "#3077",
       "legacy": "The legacy provider read readOnly, seedId and the query timeout itself, accepted an empty params array, and refused a host written with a scheme or a port at connect (src/lib/db/providers/timeseries/prometheus/index.ts@329d18b58).",
-      "now": "readOnly, seedId and the query timeout are checked by Studio in its words; bound values are refused by the host, an empty params array included; a host written as http://prom.example or prom.example:9090 is refused by core's open check with the same sentence, Invalid host: expected a hostname, an IPv4 address or an IPv6 address, before any tunnel (measured): API callers, stored or seeded records.",
+      "now": "readOnly, seedId and the query timeout are checked by Studio in its words; bound values are refused by the host, an empty params array included; a host written as http://prom.example or prom.example:9090 is refused by core's open check, before any tunnel, in the sentence that says where a scheme and a port go, Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS. (2.0 regression sweep, held by unit test): API callers, stored or seeded records.",
       "why": "Core holds a package engine's connection fields and statement options to its own rules before the package is called."
     },
     {
@@ -5826,7 +5817,7 @@
       "surface": "emptyHostSentence",
       "openedBy": "#3077",
       "legacy": "A connection with an empty host was refused at connect by the provider, \"A Prometheus connection needs a host\" (src/lib/db/providers/timeseries/prometheus/index.ts@329d18b58), 400 CONFIG_ERROR, outcome not-sent.",
-      "now": "It is refused by core's open check, \"Invalid host: expected a hostname, an IPv4 address or an IPv6 address\", 400 CONFIG_ERROR, outcome not-sent, the sentence a host with a scheme or a port already answered on both sides (measured): Test Connection and API callers.",
+      "now": "It is refused by core's open check, \"Invalid host: expected a hostname, an IPv4 address or an IPv6 address\", 400 CONFIG_ERROR, outcome not-sent (measured): Test Connection and API callers; a host with a scheme or a port is refused in the sentence that says where they go (prometheus/hostTypedOptions).",
       "why": "Core holds a package engine's host to its own rule before the package is called, as prometheus/hostTypedOptions records for the other host forms."
     },
     {
@@ -5961,8 +5952,8 @@
       "surface": "hostTypedOptions",
       "openedBy": "#2937",
       "legacy": "The provider checked readOnly, seedId, the query timeout and the host in its own words (src/lib/db/providers/keyvalue/etcd/connection-options.ts@19b49e9c9).",
-      "now": "readOnly, seedId and the query timeout are checked by Studio in its words, and the host by Studio's open check: a scheme or a port in Host is refused as \"Invalid host: expected a hostname, an IPv4 address or an IPv6 address\" before the package is reached, with or without a tunnel (measured; the e2e spec reads it): the connection dialog, seeds and API callers.",
-      "why": "Studio checks the fields every engine shares before any package opens."
+      "now": "readOnly, seedId and the query timeout are checked by Studio in its words, and the host by Studio's open check: a scheme or a port in Host (https://127.0.0.1, 127.0.0.1:2379) is refused before the package is reached, with or without a tunnel, in the sentence that says where they go, as 1.3.0 said it: \"Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS.\" (restored in the 2.0 regression sweep; held by the open check's and the tunnel decision's unit tests, and the e2e spec reads it): the connection dialog, seeds and API callers.",
+      "why": "Studio checks the fields every engine shares before any package opens; a bare host holding a scheme or a port is answered with the Host sentence, which names where the port and TLS go (validateBareHost in src/lib/db/http/endpoint.ts)."
     },
     {
       "id": "etcd/agentRefusalCode",
@@ -6910,15 +6901,6 @@
       "why": "A URL form states the fields it fills as data; Couchbase's package reads a typed connection string only (resolveConnection in the package's connection.ts), not a pasted one."
     },
     {
-      "id": "couchbase/pasteHostList",
-      "engine": "couchbase",
-      "surface": "pasteHostList",
-      "openedBy": "#3143",
-      "legacy": "COUCHBASE_PASTE_READER in src/lib/db/providers/document/couchbase/connection-string.ts@99045ca7a read a comma-separated host list, couchbase://node1.example.test,node2.example.test/travel, as the first node, host node1.example.test.",
-      "now": "The URL form fills the whole authority as the host, node1.example.test,node2.example.test, which core's open check refuses before any request: Invalid host: expected a hostname, an IPv4 address or an IPv6 address (measured on validateHost): the connection dialog, then the open.",
-      "why": "Core's URL form reader takes the authority as one host for every package engine; the first node of a list was the legacy reader's own rule, and the package reaches the other nodes through the cluster's own discovery."
-    },
-    {
       "id": "couchbase/enginesCatalog",
       "engine": "couchbase",
       "surface": "enginesCatalog",
@@ -6978,7 +6960,7 @@
       "surface": "hostTypedOptions",
       "openedBy": "#3143",
       "legacy": "The transport read the host and port through httpOrigin, validateHost and validatePort in src/lib/db/http/endpoint.ts@99045ca7a at the first request (src/lib/db/providers/document/couchbase/http-transport.ts@99045ca7a), so a string port of digits connected and a field of another type reached the transport, and a host written as a URL or as host:port was refused only when the first request was built.",
-      "now": "A field of the wrong type is refused by name before any request (The Couchbase connection's port is not a number, and for host, user, password, database and connectionString The Couchbase connection's <field> is not text), and a host written as a URL or as host:port is refused by core's open check, Invalid host: expected a hostname, an IPv4 address or an IPv6 address, before the package is called: API callers, stored or seeded records.",
+      "now": "A field of the wrong type is refused by name before any request (The Couchbase connection's port is not a number, and for host, user, password, database and connectionString The Couchbase connection's <field> is not text), and a host written as a URL or as host:port is refused by core's open check before the package is called, in the sentence that says where a scheme and a port go, Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS. (2.0 regression sweep, held by unit test): API callers, stored or seeded records.",
       "why": "Core holds a package engine's host and port to its own form rules (the open check's host and port step), and the package reads each declared connection field by its type (resolveConnection in the package's connection.ts); the connection form always sends a number."
     },
     {
@@ -7464,7 +7446,7 @@
       "surface": "hostTypedOptions",
       "openedBy": "#3159",
       "legacy": "The transport read the host and port through httpOrigin, validateHost and validatePort in src/lib/db/http/endpoint.ts@fd6431523 as it was built at connect (src/lib/db/providers/sql/search/http-transport.ts@fd6431523), so a string port of digits connected and a field of another type reached the transport, and a host written as a URL or as host:port was refused only when the transport was built.",
-      "now": "A field of the wrong type is refused by name before any request (The Elasticsearch connection's port is not a number, and for host, user, password, apiKeyId and apiKeySecret The Elasticsearch connection's <field> is not text), and a host written as a URL or as host:port is refused by core's open check, Invalid host: expected a hostname, an IPv4 address or an IPv6 address, before the package is called: API callers, stored or seeded records.",
+      "now": "A field of the wrong type is refused by name before any request (The Elasticsearch connection's port is not a number, and for host, user, password, apiKeyId and apiKeySecret The Elasticsearch connection's <field> is not text), and a host written as a URL or as host:port is refused by core's open check before the package is called, in the sentence that says where a scheme and a port go, Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS. (2.0 regression sweep, held by unit test): API callers, stored or seeded records.",
       "why": "Core holds a package engine's host and port to its own form rules (the open check's host and port step), and the package reads each connection field by its type (resolveConnection in the package's connection.ts); the connection form always sends a number."
     },
     {
@@ -7644,7 +7626,7 @@
       "surface": "hostTypedOptions",
       "openedBy": "#3159",
       "legacy": "The transport read the host and port through httpOrigin, validateHost and validatePort in src/lib/db/http/endpoint.ts@fd6431523 as it was built at connect (src/lib/db/providers/sql/search/http-transport.ts@fd6431523), so a string port of digits connected and a field of another type reached the transport, and a host written as a URL or as host:port was refused only when the transport was built.",
-      "now": "A field of the wrong type is refused by name before any request (The OpenSearch connection's port is not a number, and for host, user and password The OpenSearch connection's <field> is not text), and a host written as a URL or as host:port is refused by core's open check, Invalid host: expected a hostname, an IPv4 address or an IPv6 address, before the package is called: API callers, stored or seeded records.",
+      "now": "A field of the wrong type is refused by name before any request (The OpenSearch connection's port is not a number, and for host, user and password The OpenSearch connection's <field> is not text), and a host written as a URL or as host:port is refused by core's open check before the package is called, in the sentence that says where a scheme and a port go, Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS. (2.0 regression sweep, held by unit test): API callers, stored or seeded records.",
       "why": "Core holds a package engine's host and port to its own form rules (the open check's host and port step), and the package reads each connection field by its type (resolveConnection in the package's connection.ts); the connection form always sends a number."
     },
     {
@@ -7806,7 +7788,7 @@
       "surface": "hostTypedOptions",
       "openedBy": "#3157",
       "legacy": "The provider read Host itself when it built its channel (buildSparkConnectionOptions in src/lib/db/providers/sql/spark/connection-options.ts@fd6431523, through the gRPC host rule), so a host written as host:port or as a URL was refused in its own words: Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS.",
-      "now": "Without a tunnel, such a host is refused by core's open check before the package is reached, Invalid host: expected a hostname, an IPv4 address or an IPv6 address (measured on validateHost for spark.example.test:15002, sc://spark.example.test and http://spark.example.test); the package's own Host, Port, Token, Catalog, Namespace and TLS rules answer as before: the connection dialog, seeds and API callers.",
+      "now": "Without a tunnel, such a host is refused by core's open check before the package is reached, in the legacy sentence again, Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS. (restored in the 2.0 regression sweep; held by the open check's unit test over the published record); the package's own Host, Port, Token, Catalog, Namespace and TLS rules answer as before: the connection dialog, seeds and API callers.",
       "why": "Core holds a package engine's host and port to its own form rules (the host and port step of src/lib/db/open-check.ts) before any package opens."
     },
     {
@@ -8962,15 +8944,6 @@
       "why": "A package engine has no legacy driver rules to map a joined text by."
     },
     {
-      "id": "snowflake/pasteBareHost",
-      "engine": "snowflake",
-      "surface": "pasteBareHost",
-      "openedBy": "#3146",
-      "legacy": "isSnowflakePaste in src/lib/db/providers/sql/snowflake/paste.ts@fd6431523 also claimed a bare Snowflake host with no scheme (myorg-myacct.snowflakecomputing.com), which Paste URL read into Account, and the box named the form as a Snowflake account URL or host.",
-      "now": "A bare Snowflake host pasted into Paste URL is claimed by no reader and fills nothing, and the box names a Snowflake account URL alone; the same text typed into Account is read there into the same host: the connection dialog.",
-      "why": "A provider package's paste reader is offered a text only where it starts with one of its manifest's declared claims, each a prefix, and a bare host starts with none a claim can name."
-    },
-    {
       "id": "mongodb/agentQueryOptimization",
       "engine": "mongodb",
       "surface": "agentQueryOptimization",
@@ -9021,26 +8994,8 @@
       "surface": "completionOffers",
       "openedBy": "#3146",
       "legacy": "The Firestore completion provider (src/lib/db/providers/document/firestore/editor-completions.ts@e2f35740b) offered the connection's collection ids inside collection(), collectionGroup() and doc(), and where()'s ten operators, each after its quote trigger, and offered methods as methods.",
-      "now": "No collection id and no where() operator is offered, and the quote triggers are gone; methods are offered as properties, and explain and get after a terminal call or an unknown method: the editor.",
-      "why": "The completions are stated as SDK data, whose tokenizer holds at most twelve states and a stack of two by design, so a string inside a call is one nested state with no position per path argument; restoring them needs that tokenizer redesigned for every language stated as data."
-    },
-    {
-      "id": "mysql/mariadbObjectKinds",
-      "engine": "mysql",
-      "surface": "mariadbObjectKinds",
-      "openedBy": "#3146",
-      "legacy": "objectKindsFor and MARIADB_EXTRA_OBJECT_KINDS in src/lib/db/providers/sql/mysql.ts@a3e79b594 answered eight object kinds on a MariaDB server, MySQL's six with Packages and Sequences.",
-      "now": "A MariaDB connection's tree shows MySQL's six kinds, with no Packages and Sequences folders: the schema tree.",
-      "why": "A manifest states one object model and the SDK has no per-session object model; one would need an open's refinement of object kinds, the session's model in provider-meta and the tree redrawn after open, for two folders on one flavour."
-    },
-    {
-      "id": "bigquery/explainAskedStatement",
-      "engine": "bigquery",
-      "surface": "explainAskedStatement",
-      "openedBy": "#3146",
-      "legacy": "The Explain button and the live dry-run estimate sent any statement with BIGQUERY_DRY_RUN_MARKER (src/lib/explain/bigquery-dryrun.ts@99045ca7a, read by src/hooks/use-dry-run-estimate.ts@99045ca7a), so a DML or DDL statement was priced as a dry run too.",
-      "now": "A statement the run gate would ask a confirmation for or refuse, a DML or DDL statement among them, is not planned: the query route answers 400 with PLAN_BY_REQUEST_REFUSAL (src/lib/api/run-confirmation.ts), nothing sent, so Explain and the live estimate show that refusal: the editor.",
-      "why": "A plan is now asked of the package by request, and the package is trusted to honour plan as it is trusted to honour readOnly; Studio sends such a request only for a statement its run gate runs without asking, so a package that ignored plan could not run a statement unconfirmed."
+      "now": "Every one of those is offered alike; explain and get are also offered after a terminal call or an unknown method, and db where no chain started: the editor.",
+      "why": "The completions are stated as SDK data, whose tokenizer holds at most twelve states, so the chain's end and an unknown method share one state with a vector or aggregation query."
     },
     {
       "id": "firestore/explainPlanRendering",

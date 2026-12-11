@@ -1469,3 +1469,73 @@ describe("DataImportModal on an engine that takes no import (#786)", () => {
     expect(Array.from(select.options).map((option) => option.textContent)).toContain("ORDERS");
   });
 });
+
+// =============================================================================
+// A mapped name of an existing table is spelled as one identifier
+// =============================================================================
+
+describe("DataImportModal mapped column names", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  const target: DetailedObject[] = [
+    { name: "imp_target", kind: "table", path: ["public", "imp_target"], columns: [], indexes: [] },
+  ];
+  const writable = {
+    queryLanguage: "sql",
+    defaultPort: 5432,
+    objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true }],
+  } as unknown as ProviderCapabilities;
+  const STATEMENT_HEADER = "id) VALUES (4242); INSERT INTO other_table VALUES ('x'); INSERT INTO imp_target (id";
+
+  function reviewed(
+    capabilities: ProviderCapabilities | undefined,
+    csv: string,
+    onImport = mock((_sql: string) => {}),
+  ) {
+    const { baseElement } = render(
+      <DataImportModal
+        isOpen
+        onClose={noop}
+        onImport={onImport}
+        tables={target}
+        databaseType="postgres"
+        capabilities={capabilities}
+      />,
+    );
+    const body = within(baseElement);
+    act(() => simulateFileUpload(baseElement, csv, "data.csv"));
+    act(() => fireEvent.click(body.getByText("Configure Import")));
+    act(() => fireEvent.change(body.getByLabelText("Select Table"), { target: { value: pathKey(target[0].path) } }));
+    act(() => fireEvent.click(body.getByText("Review SQL")));
+    return { baseElement, body, onImport };
+  }
+
+  test("a header holding statement text is imported as one quoted column of one statement", () => {
+    const { body, onImport } = reviewed(writable, `"${STATEMENT_HEADER}"\n1\n2`);
+    act(() => fireEvent.click(body.getByText("Execute Import")));
+    expect(onImport).toHaveBeenCalledTimes(1);
+    expect(onImport.mock.calls[0][0]).toBe(
+      `INSERT INTO public.imp_target ("${STATEMENT_HEADER}")\nVALUES\n  (1),\n  (2);`,
+    );
+  });
+
+  test("with no declaration yet a name that needs quoting is refused in place of the statement", () => {
+    const { baseElement, body, onImport } = reviewed(undefined, "full name,age\nAna,30");
+    expect(body.getByTestId("import-name-refused").textContent).toBe(
+      'Studio cannot write the column mapped from "full name": "full name" needs quoting, and Studio holds no grammar for this connection to quote it with.',
+    );
+    expect(baseElement.querySelector("pre")).toBeNull();
+    const execute = body.getByText("Execute Import").closest("button") as HTMLButtonElement;
+    expect(execute.disabled).toBe(true);
+    act(() => fireEvent.click(execute));
+    expect(onImport).not.toHaveBeenCalled();
+
+    act(() => fireEvent.click(body.getByText("Back")));
+    act(() => fireEvent.change(body.getByLabelText("Target column for full name"), { target: { value: "full_name" } }));
+    act(() => fireEvent.click(body.getByText("Review SQL")));
+    expect(body.queryByTestId("import-name-refused")).toBeNull();
+    expect(baseElement.querySelector("pre")?.textContent).toContain("INSERT INTO public.imp_target (full_name, age)");
+  });
+});

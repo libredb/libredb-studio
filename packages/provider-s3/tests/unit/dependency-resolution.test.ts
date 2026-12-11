@@ -1,6 +1,6 @@
 /**
  * The S3 object preview's Parquet reader must load the exact versions it was measured against:
- * the page pre-scan, the guarded compressors and the prefetch buffer depend on how hyparquet 1.33.0 plans column
+ * the page pre-scan, the guarded compressors and the prefetch buffer depend on how hyparquet 1.34.3 plans column
  * chunk reads and parses page headers, so a bump is a provider change. Both packages run no install script, and the
  * package's split build writes them into chunks of their own because src/preview-parquet.ts loads them through a
  * dynamic import (build-steps.mjs holds the chunks and their versions).
@@ -33,12 +33,12 @@ const compressorsManifest = resolveFrom(PACKAGE_MANIFEST, "hyparquet-compressors
 
 describe("the Parquet preview's dependencies", () => {
   test("hyparquet and hyparquet-compressors are pinned exactly", () => {
-    expect(manifest.dependencies?.hyparquet).toBe("1.33.0");
+    expect(manifest.dependencies?.hyparquet).toBe("1.34.3");
     expect(manifest.dependencies?.["hyparquet-compressors"]).toBe("1.1.3");
   });
 
   test("the installed manifests carry the pinned versions, and the two codecs are the ones hyparquet-compressors pins", () => {
-    expect(read(hyparquetManifest).version).toBe("1.33.0");
+    expect(read(hyparquetManifest).version).toBe("1.34.3");
     expect(read(compressorsManifest).version).toBe("1.1.3");
     expect(read(resolveFrom(compressorsManifest, "fzstd/package.json")).version).toBe("0.1.1");
     expect(read(resolveFrom(compressorsManifest, "hysnappy/package.json")).version).toBe("1.1.1");

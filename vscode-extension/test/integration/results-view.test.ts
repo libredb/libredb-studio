@@ -35,7 +35,7 @@ import {
   type WireConnection,
 } from "../../src/protocol";
 import { type HostToWebview, parseHostMessage } from "../../src/results-protocol";
-import { type BackendSession, openSession } from "../backend-session";
+import { type BackendSession, openSession, scratchDataDirectory } from "../backend-session";
 import { FakeSetting } from "../fakes/connections-setting";
 import { FakeTextDocument, FakeTextEditor } from "../fakes/documents";
 import { MemorySecretStorage } from "../fakes/secret-storage";
@@ -527,6 +527,7 @@ describe("the Results view against PostgreSQL, SQL Server, MySQL and MongoDB", (
       const supervisor = new BackendSupervisor({
         fork: (modulePath, args, options) => fork(modulePath, args, { ...options, execPath: runtime.execPath }),
         extensionPath: EXTENSION_ROOT,
+        dataDirectory: scratchDataDirectory,
         log: window.createOutputChannel("LibreDB results test supervisor", { log: true }),
         window,
         showLog: () => Promise.resolve(),

@@ -95,6 +95,12 @@ export interface HealthInfo {
   cacheHitRatio: string;
   slowQueries: SlowQuery[];
   activeSessions: ActiveSession[];
+  /** The server's uptime as it renders it, where it reports one about itself. */
+  uptime?: string;
+  /** The server's description of itself, where it reports one. */
+  description?: string;
+  /** The health read's own round trip in milliseconds, where the package times it. */
+  roundTripMs?: number;
 }
 
 // ============================================================================

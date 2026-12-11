@@ -6,7 +6,7 @@
  * written there. esbuild's default for legal comments is kept, so a licence banner an input carries stays in the bundle
  * too.
  *
- * THE DRIVER. The object preview reads Parquet through hyparquet 1.33.0 and its codecs through hyparquet-compressors
+ * THE DRIVER. The object preview reads Parquet through hyparquet 1.34.3 and its codecs through hyparquet-compressors
  * 1.1.3, which brings fzstd and hysnappy, all four pure JavaScript (hysnappy holds an inline WebAssembly module), all
  * MIT, and all declared in the package's dependencies at the versions the preview is measured against. hyparquet is
  * imported by its `./src/*.js` export, `hyparquet/src/index.js`, never its root: under Node.js the root export resolves
@@ -67,7 +67,7 @@ export function parseBuildArgs(argv) {
 }
 
 /** The versions the object preview is measured against, as the package's dependencies pin them exactly. */
-export const DRIVER_VERSIONS = Object.freeze({ hyparquet: "1.33.0", "hyparquet-compressors": "1.1.3" });
+export const DRIVER_VERSIONS = Object.freeze({ hyparquet: "1.34.3", "hyparquet-compressors": "1.1.3" });
 
 /**
  * The packages from under `node_modules` the bundle carries, all in the driver chunks: hyparquet, hyparquet-compressors

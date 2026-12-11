@@ -4,9 +4,11 @@ import {
   PLAN_BY_REQUEST_REFUSAL,
   CONFIRMATION_REQUIRED_MESSAGE,
   CONFIRMATION_TYPED_MESSAGE,
+  gateHttpRun,
   gateRun,
   type RunGateRequest,
 } from "@/lib/api/run-confirmation";
+import { ASK_AS_RESULT, isRunConfirmationResult } from "@/lib/api/run-confirmation-result";
 import {
   forgetUsedRunConfirmations,
   runConfirmationIssuerForProcess,
@@ -1026,5 +1028,162 @@ describe("one gate for every engine, reading the record's confirmation reader", 
     expect(await run(servedEngineRecord("libredb"), STAND_IN_TYPE, "FLUSHALL")).toBe(libredbVerdict);
     expect(await run(servedEngineRecord("libredb"), STAND_IN_TYPE, "FLUSHALL")).toBe("run");
     expect(error).not.toHaveBeenCalled();
+  });
+});
+
+describe("the run routes' gate: an ask answered as a result", () => {
+  const original = process.env.LIBREDB_RUN_CONFIRMATION;
+  let warn: ReturnType<typeof spyOn>;
+  let error: ReturnType<typeof spyOn>;
+
+  beforeEach(() => {
+    delete process.env.LIBREDB_RUN_CONFIRMATION;
+    forgetUsedRunConfirmations();
+    warn = spyOn(logger, "warn").mockImplementation(() => {});
+    error = spyOn(logger, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
+    error.mockRestore();
+    if (original === undefined) delete process.env.LIBREDB_RUN_CONFIRMATION;
+    else process.env.LIBREDB_RUN_CONFIRMATION = original;
+  });
+
+  /** The token of the result `gateHttpRun` answers to "ask-as-result". */
+  function resultTokenOf(decision: Awaited<ReturnType<typeof gateHttpRun>>): string {
+    if (decision.kind !== "answer" || !("outcome" in decision.body)) throw new Error("expected the result");
+    return decision.body.confirmation.token;
+  }
+
+  test("the value is the one the routes accept", () => {
+    expect(ASK_AS_RESULT).toBe("ask-as-result");
+  });
+
+  test("a confirmation result is read only with its outcome and a token to send back", () => {
+    const offer = { token: "t", typedConfirmation: null };
+    expect(isRunConfirmationResult({ outcome: "confirmation-required", message: "m", confirmation: offer })).toBe(true);
+    for (const body of [
+      { outcome: "confirmation-required", message: "m", confirmation: { token: null } },
+      { outcome: "confirmation-required", message: "m" },
+      { outcome: "confirmation-required", message: "m", confirmation: null },
+      { rows: [] },
+      null,
+      "confirmation-required",
+    ]) {
+      expect(isRunConfirmationResult(body)).toBe(false);
+    }
+  });
+
+  test.each(["advisory", "required"])(
+    "in %s, a write sent asking as a result is answered 200 with the offer and nothing runs",
+    async (mode) => {
+      process.env.LIBREDB_RUN_CONFIRMATION = mode;
+      expect(await gateHttpRun(request({ confirmation: ASK_AS_RESULT }), clock)).toEqual({
+        kind: "answer",
+        status: 200,
+        body: {
+          outcome: "confirmation-required",
+          message: CONFIRMATION_REQUIRED_MESSAGE,
+          confirmation: {
+            token: expect.any(String),
+            expiresAt: new Date(NOW + 300_000).toISOString(),
+            unreadable: false,
+            typedConfirmation: null,
+            classificationFailed: false,
+          },
+        },
+      });
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
+  test("the result's token runs the request once; a reused, a wrong and an expired token are still refused", async () => {
+    const token = resultTokenOf(await gateHttpRun(request({ confirmation: ASK_AS_RESULT }), clock));
+    const confirmed = request({ confirmation: { token } });
+    expect(await gateHttpRun(confirmed, clock)).toEqual({ kind: "run", unconfirmed: false });
+    expect(await gateHttpRun(confirmed, clock)).toEqual({
+      kind: "answer",
+      status: 400,
+      body: { error: "this confirmation has already been used", code: ApiErrorCode.CONFIRMATION_INVALID },
+    });
+    expect(await gateHttpRun(request({ confirmation: { token: crypto.randomUUID() } }), clock)).toEqual({
+      kind: "answer",
+      status: 400,
+      body: { error: "this confirmation could not be verified", code: ApiErrorCode.CONFIRMATION_INVALID },
+    });
+    const late = resultTokenOf(await gateHttpRun(request({ confirmation: ASK_AS_RESULT }), clock));
+    expect(await gateHttpRun(request({ confirmation: { token: late } }), () => NOW + 301_000)).toEqual({
+      kind: "answer",
+      status: 400,
+      body: { error: "this confirmation has expired", code: ApiErrorCode.CONFIRMATION_INVALID },
+    });
+    // Another statement is not confirmed by the token the result carried.
+    const other = resultTokenOf(await gateHttpRun(request({ confirmation: ASK_AS_RESULT }), clock));
+    expect(await gateHttpRun(request({ sql: "DELETE FROM u", confirmation: { token: other } }), clock)).toMatchObject({
+      kind: "answer",
+      status: 400,
+      body: { code: ApiErrorCode.CONFIRMATION_INVALID },
+    });
+  });
+
+  test("a production write's typed ask rides on the result", async () => {
+    const name = crypto.randomUUID();
+    const production = { ...orders, name, environment: "production" as const };
+    const decision = await gateHttpRun(request({ connection: production, confirmation: ASK_AS_RESULT }), clock);
+    expect(decision).toMatchObject({
+      kind: "answer",
+      status: 200,
+      body: {
+        outcome: "confirmation-required",
+        message: CONFIRMATION_TYPED_MESSAGE,
+        confirmation: { typedConfirmation: { type: "connection-name", expected: name, targets: [] } },
+      },
+    });
+    const token = resultTokenOf(decision);
+    expect(await gateHttpRun(request({ connection: production, confirmation: { token, typed: name } }), clock)).toEqual(
+      { kind: "run", unconfirmed: false },
+    );
+  });
+
+  test("a read asking as a result runs, and a refusal is the gate's 400", async () => {
+    expect(await gateHttpRun(request({ sql: "SELECT 1", confirmation: ASK_AS_RESULT }), clock)).toEqual({
+      kind: "run",
+      unconfirmed: false,
+    });
+    const nameless = { ...orders, name: "", environment: "production" as const };
+    expect(await gateHttpRun(request({ connection: nameless, confirmation: ASK_AS_RESULT }), clock)).toEqual({
+      kind: "answer",
+      status: 400,
+      body: { error: TYPED_NAME_MISSING_REFUSAL },
+    });
+  });
+
+  test("every other field keeps the gate's own answer: ask and a missing field in required are 428", async () => {
+    expect(await gateHttpRun(request({ confirmation: "ask" }), clock)).toMatchObject({
+      kind: "answer",
+      status: 428,
+      body: { error: CONFIRMATION_REQUIRED_MESSAGE, code: ApiErrorCode.CONFIRMATION_REQUIRED },
+    });
+    expect(await gateHttpRun(request(), clock)).toEqual({ kind: "run", unconfirmed: true });
+    process.env.LIBREDB_RUN_CONFIRMATION = "required";
+    expect(await gateHttpRun(request(), clock)).toMatchObject({
+      kind: "answer",
+      status: 428,
+      body: { code: ApiErrorCode.CONFIRMATION_REQUIRED },
+    });
+    expect(await gateHttpRun(request({ confirmation: { token: "x", extra: 1 } }), clock)).toEqual({
+      kind: "answer",
+      status: 400,
+      body: { error: CONFIRMATION_FIELD_MESSAGE },
+    });
+  });
+
+  test("gateRun, the VS Code child's gate, refuses the value as a malformed field", async () => {
+    expect(await gateRun(request({ route: "vscode/query/run", confirmation: ASK_AS_RESULT }), clock)).toEqual({
+      kind: "answer",
+      status: 400,
+      body: { error: CONFIRMATION_FIELD_MESSAGE },
+    });
   });
 });

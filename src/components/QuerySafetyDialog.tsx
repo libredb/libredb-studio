@@ -57,7 +57,7 @@ interface QuerySafetyDialogProps {
    */
   connectionName?: string;
   /**
-   * What the person types before the statement runs, as a caller already read it: the server's 428 answer, the
+   * What the person types before the statement runs, as a caller already read it: the server's ask (its confirmation result), the
    * verdict on a connection whose environment the caller knows (FND-5 slice 6c), or the embedded workspace's host's
    * verdict (`onStatementVerdict` in src/workspace/types.ts). Given, the field and its targets are
    * drawn from it; `null` or omitted draws no field. The dialog reads no typed ask of its own: the browser's row of an
@@ -178,7 +178,7 @@ export function QuerySafetyDialog({
   const [typedMatches, setTypedMatches] = useState(false);
   // Counts the openings, so each one draws a new field. The content's exit animation keeps it mounted for a moment
   // after it closes, and an opening within that moment would otherwise keep the field, and what was typed in it,
-  // whenever it asks for the same value: a 428 for the next row of an inline edit asks for the same name (FND-5 6c).
+  // whenever it asks for the same value: the server's ask for the next row of an inline edit asks for the same name (FND-5 6c).
   // Counted while rendering from the previous `isOpen`, React's pattern for state that follows a prop.
   const [opening, setOpening] = useState({ count: 0, open: isOpen });
   if (opening.open !== isOpen) setOpening({ count: isOpen ? opening.count + 1 : opening.count, open: isOpen });

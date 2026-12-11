@@ -64,6 +64,13 @@ describe("recordResumesBilledCompute", () => {
     }
   });
 
+  test("a named billed compute reads a bare host as the open connects to it, one `/` at its end left off", () => {
+    const engine = recordOf(NAMED);
+    expect(recordResumesBilledCompute(engine, connection(NAMED, "tenant.gw.acme-cloud.example/"))).toBe(true);
+    expect(recordResumesBilledCompute(engine, connection(NAMED, "tenant.gw.acme-cloud.example."))).toBe(true);
+    expect(recordResumesBilledCompute(engine, connection(NAMED, "tenant.gw.acme-cloud.example//"))).toBe(false);
+  });
+
   test("a named billed compute answers false where no listed field holds text and the host is under no listed domain", () => {
     const engine = recordOf(NAMED);
     for (const [host, extra] of [

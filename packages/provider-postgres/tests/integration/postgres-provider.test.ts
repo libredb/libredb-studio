@@ -3196,6 +3196,23 @@ describe("PostgresProvider", () => {
       expect(health.databaseSize).toBe("N/A");
     });
 
+    test("databaseSize reads N/A when pg_size_pretty answers null, as YugabyteDB does", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+
+      const originalMock = mockQueryFn;
+      mockQueryFn = async (sql: string, params?: unknown[]) => {
+        const normalized = sql.trim().toLowerCase();
+        if (normalized.includes("pg_size_pretty") && normalized.includes("pg_database_size")) {
+          return { rows: [{ pg_size_pretty: null }], fields: [{ name: "pg_size_pretty" }], rowCount: 1 };
+        }
+        return originalMock(sql, params);
+      };
+
+      const health = await provider.getHealth();
+      expect(health.databaseSize).toBe("N/A");
+    });
+
     test("cacheHitRatio reports unavailable when pg_statio_user_tables fails outright", async () => {
       provider = newSession(makePgConfig());
       await provider.connect();
@@ -3429,6 +3446,25 @@ describe("PostgresProvider", () => {
 
       // 90061 seconds = 1d 1h 1m
       expect(overview.uptime).toBe("1d 1h 1m");
+    });
+
+    test("a negative max_connections, CockroachDB's -1 for no limit, reads as 0 rather than a negative count", async () => {
+      mockQueryFn = async (sql: string) => {
+        const normalized = sql.trim().toLowerCase();
+        if (normalized.includes("max_connections") && normalized.includes("pg_stat_activity")) {
+          return Promise.resolve({
+            rows: [{ active_connections: "0", max_connections: "-1" }],
+            fields: [],
+            rowCount: 1,
+          });
+        }
+        return defaultMockQuery(sql);
+      };
+
+      provider = newSession(makePgConfig());
+      await provider.connect();
+      const overview = await provider.getOverview();
+      expect(overview.maxConnections).toBe(0);
     });
 
     test("a size result without the expected column leaves overview size absent", async () => {
@@ -3913,6 +3949,39 @@ describe("PostgresProvider", () => {
       } finally {
         mockQueryFn = originalMock;
       }
+    });
+
+    test("a running query that started after the reading's transaction is read as 0 ms, not a negative time", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+      // now() is the reading's transaction start, so a backend whose query began after it answers a negative
+      // now() - query_start; the monitoring contract reads a time only as a non-negative number, and one such row
+      // used to cost the whole Queries panel.
+      mockQueryFn = async (sql: string) => {
+        const normalized = sql.trim().toLowerCase();
+        if (normalized.includes("pg_stat_statements")) throw new Error('relation "pg_stat_statements" does not exist');
+        if (normalized.includes("from pg_stat_activity") && normalized.includes("query_start asc")) {
+          return {
+            rows: [
+              {
+                query_id: "4242",
+                query: "SELECT pg_sleep(2)",
+                calls: 1,
+                total_time: "-3.25",
+                avg_time: "-3.25",
+                rows: 0,
+              },
+            ],
+            fields: [],
+            rowCount: 1,
+          };
+        }
+        return defaultMockQuery(sql);
+      };
+
+      const [entry] = await provider.getSlowQueries();
+      expect(entry.totalTime).toBe(0);
+      expect(entry.avgTime).toBe(0);
     });
 
     test("no pg_stat_statements and no readable pg_stat_activity is an empty list, not a failure", async () => {

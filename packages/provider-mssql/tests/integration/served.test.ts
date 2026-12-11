@@ -5,6 +5,7 @@
  * each call answers, the tree, the source, health, the panels, the pool statistics and maintenance.
  */
 import { beforeEach, describe, expect, test } from "bun:test";
+import { checkPanelAnswer } from "@libredb/provider-sdk/calls";
 import {
   callContext,
   fake,
@@ -453,6 +454,37 @@ describe("health, the panels, the pool and maintenance", () => {
       overview: Record<string, unknown>;
     };
     expect(overview.overview).not.toHaveProperty("startTime");
+  });
+
+  test("a session whose request started after the statement's GETDATE() answers a duration of 0, which the contract reads", async () => {
+    const { provider, handle } = await opened();
+    const panel = provider.monitoring?.panel;
+    if (panel === undefined) throw new Error("the panels are not served");
+    // GETDATE() is read once as the statement starts, so another session's request that starts while the panel's
+    // statement runs, the dashboard's other panels among them, answers a negative DATEDIFF: 1.3 drew it, and the
+    // contract reads a duration as a measure, finite and not negative.
+    fake.answer = (sql) =>
+      sql.includes("AS application_name")
+        ? {
+            sets: [
+              {
+                columns: ["pid", "user", "database", "state", "query", "duration", "duration_ms", "is_blocked"],
+                rows: [
+                  [52, "sa", "app", "running", "SELECT 1", "-1s", -3, 0],
+                  [51, "sa", "app", "sleeping", "", "N/A", 0, 0],
+                ],
+              },
+            ],
+          }
+        : { sets: [{ columns: [], rows: [] }] };
+    const request = { panel: "activeSessions", limit: 50 } as const;
+    const answer = await panel(handle, request, callContext());
+    expect(checkPanelAnswer(request, answer).kind).toBe("read");
+    const sessions = (answer as unknown as { activeSessions: Record<string, unknown>[] }).activeSessions;
+    expect(sessions.map((session) => [session.pid, session.durationMs, session.duration])).toEqual([
+      [52, 0, "0s"],
+      [51, 0, "N/A"],
+    ]);
   });
 
   test("the pool statistics are the pool's own counts", async () => {

@@ -261,7 +261,7 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
 
 describe("decideTunnel for a package engine whose host is an endpoint URL", () => {
   const NOT_AN_ENDPOINT =
-    "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes";
+    "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes: acme.tcp://";
   const INVALID_HOST = "Invalid host: expected a hostname, an IPv4 address or an IPv6 address";
   const endpointPkg = admittedFor("acme-endpoint-tunnel", admittedManifest("acmeendpoint", withHostEndpoint()));
   const barePkg = admittedFor("acme-bare-tunnel", admittedManifest("acmebare"));
@@ -434,6 +434,29 @@ describe("a tunnel's far end meets the egress policy's always-on rules before it
         const connection = toFarEnd(record, host);
         expect(decide(connection, record)).toEqual({ open: true, tunnel: connection.sshTunnel!, host, port: 5432 });
       }
+    }
+  });
+
+  test("forwards to a far end ending in one / as the host without it, and refuses a scheme or a port in it with the Host sentence the direct open answers", () => {
+    for (const [host, farEnd] of [
+      ["db.internal/", "db.internal"],
+      ["10.0.0.5/", "10.0.0.5"],
+    ] as const) {
+      const connection = toFarEnd(PACKAGE, host);
+      expect(decide(connection, PACKAGE)).toEqual({
+        open: true,
+        tunnel: connection.sshTunnel!,
+        host: farEnd,
+        port: 5432,
+      });
+    }
+    for (const host of ["https://db.internal", "db.internal:5432"]) {
+      const refused = refusalOf(toFarEnd(PACKAGE, host), PACKAGE);
+      expect({ host, message: refused.message, provider: refused.provider }).toEqual({
+        host,
+        message: "Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS.",
+        provider: undefined,
+      });
     }
   });
 
