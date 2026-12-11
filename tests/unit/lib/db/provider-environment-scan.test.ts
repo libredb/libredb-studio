@@ -233,6 +233,8 @@ describe("the operator's CA bundle is read by core alone, and no provider reache
 const STORAGE_VARIABLE = "STORAGE_SQLITE_PATH";
 const STORAGE_READER = "src/lib/data-dir.ts";
 const STATE_READER = "src/lib/db/provider-files.ts";
+/** The VS Code host's fork options, which name the backend's storage file, and so its data directory. */
+const STORAGE_LAUNCHER = "vscode-extension/src/host/fork-options.ts";
 /** A planted variable name, for the detector's own probes. */
 const PLANTED_VARIABLE = "ACME_STATE_ROOT";
 /** The member of an engine record, and of a legacy build's host, that holds a state directory. */
@@ -318,8 +320,10 @@ describe("Studio's storage location and a declared state directory's variable ar
     }
   });
 
-  test("no source file under src/ or vscode-extension/src/ other than src/lib/data-dir.ts reads STORAGE_SQLITE_PATH", () => {
-    expect(readersOtherThan(STORAGE_READER, STORAGE_VARIABLE)).toEqual([]);
+  test("no source file under src/ or vscode-extension/src/ other than src/lib/data-dir.ts and the VS Code channel's launcher reads STORAGE_SQLITE_PATH", () => {
+    // The VS Code channel's launcher, which sets it for its child to a file in the extension's global storage and drops
+    // an inherited one, as the desktop app sets it for its sidecar; it reads no location from it.
+    expect(readersOtherThan(STORAGE_READER, STORAGE_VARIABLE)).toEqual([STORAGE_LAUNCHER]);
   });
 
   test("src/lib/data-dir.ts reads STORAGE_SQLITE_PATH", () => {
