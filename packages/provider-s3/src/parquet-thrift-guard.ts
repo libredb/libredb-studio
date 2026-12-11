@@ -2,7 +2,7 @@
  * A structural check of Thrift compact bytes. Pure. It walks one struct without building values and never allocates per
  * declared element: a list may declare at most the bytes left (every compact element takes at least one), a binary at
  * most the bytes left, nesting at most `maxDepth`, and only the types hyparquet reads (the type constants at the top of
- * hyparquet 1.33.0's `src/thrift.js`). Every footer and page header passes it before any hyparquet parser sees it. A
+ * hyparquet 1.34.3's `src/thrift.js`). Every footer and page header passes it before any hyparquet parser sees it. A
  * caller may also cap the list elements and the fields of the whole struct, since hyparquet builds an object or a value
  * for each list element and a property for each field.
  *
@@ -214,7 +214,7 @@ export interface PageHeaderFacts {
 
 /**
  * The field holding the value count of each page type, as hyparquet's readPage reads it (`readPage` in hyparquet
- * 1.33.0's `src/column.js`).
+ * 1.34.3's `src/column.js`).
  */
 const COUNT_HOLDER: Readonly<Record<number, number>> = { 0: 5, 2: 7, 3: 8 };
 

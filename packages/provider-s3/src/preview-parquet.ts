@@ -111,7 +111,7 @@ function strictText(bytes: Uint8Array | undefined): string | Uint8Array | undefi
 }
 
 /**
- * Parsers that show what was stored, replacing hyparquet's defaults (`DEFAULT_PARSERS` in hyparquet 1.33.0's
+ * Parsers that show what was stored, replacing hyparquet's defaults (`DEFAULT_PARSERS` in hyparquet 1.34.3's
  * `src/convert.js`); uuid keeps its default.
  */
 export const PREVIEW_PARSERS: Partial<ParquetParsers> = {
