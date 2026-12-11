@@ -110,10 +110,10 @@ describe("the manifest", () => {
     assert.equal(lock.packages[""].version, manifest.version);
   });
 
-  it("is on the release line: 0.4.x, an even minor, the release that opens every pure-JS engine", () => {
+  it("is on the release line: 0.6.x, an even minor, the release that serves the engines from provider packages", () => {
     const [major, minor] = triple(manifest.version);
     assert.equal(major, 0);
-    assert.equal(minor, 4);
+    assert.equal(minor, 6);
   });
 
   it("pins vscode-jsonrpc exactly, as the bundles' one runtime package", () => {
