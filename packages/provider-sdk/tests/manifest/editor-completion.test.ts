@@ -99,6 +99,18 @@ const CASES: readonly Case[] = [
   ],
   ["neither reader", "statement", (data) => delete data.positions, refused("completion-reader-count", "")],
   [
+    "a command line's string arguments",
+    "command",
+    (data) => (data.arguments = [{ calls: ["open"], argument: 0, offers: [{ words: "starts" }] }]),
+    refused("completion-arguments-reader", "/arguments"),
+  ],
+  [
+    "a string argument offering an undeclared list",
+    "statement",
+    (data) => (data.arguments = [{ calls: ["open"], argument: 0, offers: [{ names: "nowhere" }] }]),
+    refused("completion-list-undeclared", "/arguments/0/offers/0/names"),
+  ],
+  [
     "two word lists of one name",
     "statement",
     (data) => data.wordLists.push({ name: "keywords", kind: "keyword", words: ["X"] }),

@@ -468,6 +468,7 @@ describe("client engine facts", () => {
     // A row with no templates and no request functions writes nothing: Studio holds no generators of its own for it.
     const engine = {
       id: "acmeclientrow",
+      sqlText: null,
       client: { sqlRequestFunctions: null, editor: { queryDialect: name, dialect: row ?? null } },
     };
     expect(dialectGeneratorRefusal(engine)).toBe(DIALECT_GENERATORS_REFUSED_SENTENCE);

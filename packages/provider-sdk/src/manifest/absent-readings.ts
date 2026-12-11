@@ -94,6 +94,7 @@ export const ABSENT_READINGS = Object.freeze({
   "engines[].editor.explainFormatAlternatives": NONE,
   "engines[].editor.fenceAliases": NONE,
   "engines[].editor.implicitCommit.exceptions": NONE,
+  "engines[].editor.language.completionData.arguments": NONE,
   "engines[].editor.language.completionData.commandLine.globalFlags[].offered": false,
   "engines[].editor.language.completionData.commandLine.lead.prompts": NONE,
   "engines[].editor.language.completionData.nameLists": NONE,

@@ -59,6 +59,14 @@ export function claimsText(claims: readonly string[], text: string): boolean {
   return claims.some((claim) => text.slice(0, claim.length).toLowerCase() === claim);
 }
 
+/** A bare dotted host name and nothing else: no scheme, port, path, user, query or white space. */
+const BARE_HOST = /^[a-z0-9_-]+(?:\.[a-z0-9_-]+)+$/i;
+
+/** `text`, the trimmed paste, as the `https://` URL of the bare dotted host name it is, or null where it is none. */
+export function bareHostUrl(text: string): string | null {
+  return BARE_HOST.test(text) ? `https://${text}` : null;
+}
+
 /**
  * `engine`'s paste read in the browser, composed from its catalog entry: null where the entry reads no paste; Studio's
  * reader over its URL form where it states one; and null where it names a reader, since no package
