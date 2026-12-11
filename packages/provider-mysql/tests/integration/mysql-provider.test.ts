@@ -6042,7 +6042,7 @@ describe("object surface", () => {
     // Studio's client reads the manifest's kinds, which never connects (#457), and an
     // unconnected session answers the same set. It is the MySQL set, because declaring
     // MariaDB's two for a server that has not identified itself would draw folders nothing
-    // can fill. MariaDB's two are stated as served only where the open names them (HATA-021).
+    // can fill. MariaDB's two are stated as served only where the open names them.
     const kinds = objectModelOf(newSession(makeMySQLConfig())).objectKinds.map((k) => k.id);
     const served = (k: { servedWhereOpenNames?: boolean }) => k.servedWhereOpenNames === true;
 

@@ -246,7 +246,7 @@ describe("the manifest", () => {
     expect(objects.declaresForeignKeys).toBe(true);
   });
 
-  test("MariaDB's packages and sequences are stated as served only where the open names them, as the session states them (HATA-021)", () => {
+  test("MariaDB's packages and sequences are stated as served only where the open names them, as the session states them", () => {
     const objects = engine?.objects && composeObjectModel(engine.objects);
     if (objects === undefined) throw new Error("The manifest states no object model.");
     const facts = (kinds: readonly { id: string; role: string; label: string; labelPlural: string }[]) =>

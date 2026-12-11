@@ -1649,7 +1649,7 @@
       "closedBy": "#3146",
       "heldBy": {
         "file": "packages/provider-mysql/tests/integration/served.test.ts",
-        "test": "a MariaDB server's session serves its packages and sequences, and a MySQL server's six kinds alone (HATA-021)"
+        "test": "a MariaDB server's session serves its packages and sequences, and a MySQL server's six kinds alone"
       }
     },
     {

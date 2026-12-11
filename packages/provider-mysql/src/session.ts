@@ -3204,7 +3204,7 @@ export class MysqlSession {
 
   /**
    * The ids of the kinds the connected server has beyond MySQL's six, which the manifest states as served only where the
-   * open names them: MariaDB's package and sequence, and none on any other server or before connect (HATA-021).
+   * open names them: MariaDB's package and sequence, and none on any other server or before connect.
    */
   public openNamedKinds(): readonly string[] {
     return this.measuredFlavour === "mariadb" ? MARIADB_EXTRA_OBJECT_KINDS.map((kind) => kind.id) : [];

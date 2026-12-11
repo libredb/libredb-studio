@@ -389,7 +389,7 @@ describe("the tree and the source", () => {
     expect(described.detail.path).toEqual(["app", "orders"]);
   });
 
-  test("a MariaDB server's session serves its packages and sequences, and a MySQL server's six kinds alone (HATA-021)", async () => {
+  test("a MariaDB server's session serves its packages and sequences, and a MySQL server's six kinds alone", async () => {
     const answer = (sql: string) => {
       if (sql.includes("GROUP BY")) {
         return {
