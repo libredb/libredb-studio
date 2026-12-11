@@ -1,4 +1,5 @@
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
+import { hasExecutableComment } from "@/lib/sql/executable-comment";
 import { readOperativeKeyword } from "@/lib/sql/operative-keyword";
 import { readSqlSpan } from "@/lib/sql/spans";
 import { splitStatements } from "@/lib/sql/statement-splitter";
@@ -68,7 +69,8 @@ function startsWith(words: readonly string[], entry: string): boolean {
  *
  * With no grammar (`grammar` null, an engine whose catalog entry serves none) no statement
  * can be read, so every text is refused by name: SANDBOX cannot tell whether it would keep
- * its promise.
+ * its promise. A text holding an executable comment is refused for the same reason: the server
+ * runs the comment's text as code and the reading below skips it (`@/lib/sql/executable-comment`).
  */
 export function sandboxRefusal(
   sql: string,
@@ -78,6 +80,9 @@ export function sandboxRefusal(
 ): string | undefined {
   if (grammar === null) {
     return "SANDBOX cannot run a statement of this engine: Studio reads its statements with no grammar, so it cannot tell whether one ends the transaction SANDBOX rolls back. Turn SANDBOX off to run it.";
+  }
+  if (hasExecutableComment(sql, grammar)) {
+    return "SANDBOX cannot run a statement holding an executable comment (/*!, /*M! or /*T!): the server runs its text as code and Studio does not read it, so it cannot tell whether it ends the transaction SANDBOX rolls back. Turn SANDBOX off to run it.";
   }
   for (const statement of splitStatements(sql, grammar)) {
     const words = leadingWords(statement.sql, grammar);

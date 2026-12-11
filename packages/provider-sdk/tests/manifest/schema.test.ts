@@ -689,7 +689,7 @@ describe("the manifest schema", () => {
     // text that lists no token, text or open state, a lead with no prompt word and a global flag not offered leave the
     // member out (#3252).
     expect(optional("editorTokenizer")).toEqual(["autoClosingPairs", "lineComment", "wordLists"]);
-    expect(optional("editorCompletion")).toEqual(["commandLine", "nameLists", "positions", "wordLists"]);
+    expect(optional("editorCompletion")).toEqual(["arguments", "commandLine", "nameLists", "positions", "wordLists"]);
     expect(optional("editorCompletionWordList")).toEqual(["detail"]);
     expect(optional("editorCompletionNameList")).toEqual(["detail", "join", "prefix", "suffix"]);
     expect(optional("editorCompletionTyped")).toEqual(["open", "texts", "tokens"]);

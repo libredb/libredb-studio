@@ -10,9 +10,9 @@
  *   all spell it this way, and it FORCES a plan: `/*+ SeqScan(orders) *\/` turns the
  *   cheap indexed plan the planner would have chosen into a sequential scan.
  * - `--+ …` - one engine's line form of the same thing.
- * - `/*! … *\/` - a wire-compatible family's conditional-execution comment, whose body the
- *   server executes. It is not a comment at all; it is code every other engine
- *   happens to ignore.
+ * - `/*! … *\/`, `/*M! … *\/` and `/*T! … *\/` - an executable comment, whose body the server executes.
+ *   It is not a comment at all; it is code every other engine happens to ignore
+ *   (`./executable-comment.ts`, which this reads it with).
  *
  * The predicate is deliberately a PRESENCE test rather than an extraction. Its one
  * caller (`heldPlanFor` in `src/lib/agent/tools.ts`) uses it to refuse a canonical
@@ -30,6 +30,7 @@
  */
 
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
+import { opensExecutableComment } from "./executable-comment";
 import { readSqlSpan } from "./spans";
 
 /**
@@ -40,7 +41,7 @@ import { readSqlSpan } from "./spans";
  * of suffixes would have lost that.
  */
 const DIRECTIVE_MARKERS: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  "block-comment": Object.freeze(["/*+", "/*!"]),
+  "block-comment": Object.freeze(["/*+"]),
   "line-comment": Object.freeze(["--+"]),
 });
 
@@ -59,6 +60,7 @@ export function hasOptimizerHint(sql: string): boolean {
       index += 1;
       continue;
     }
+    if (opensExecutableComment(sql, index, span)) return true;
     const markers = DIRECTIVE_MARKERS[span.kind];
     if (markers !== undefined && markers.some((marker) => sql.startsWith(marker, index))) return true;
     index = span.end;

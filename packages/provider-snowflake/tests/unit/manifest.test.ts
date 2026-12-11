@@ -108,8 +108,9 @@ describe("the manifest", () => {
   });
 
   test("the paste is read by the package's reader under the legacy name, which claims the two schemes and https://", () => {
-    // The legacy reader also claimed a bare Snowflake host, which starts with no prefix a claim can name, so the box
-    // names an account URL alone; an https:// text whose host is not Snowflake's is answered unclaimed and walks on.
+    // A bare Snowflake host, which the legacy reader also claimed, starts with no prefix a claim can name: Studio
+    // offers it as its https:// URL, so the box names the host again; an https:// text whose host is not Snowflake's
+    // is answered unclaimed and walks on.
     expect(legacyDeclaration.connection.connectionString.paste).toEqual({
       reader: "pasteReader",
       catchAll: false,
@@ -117,7 +118,7 @@ describe("the manifest", () => {
     });
     expect(engine?.connection.connectionString?.paste).toEqual({
       reader: "pasteReader",
-      formats: ["jdbc:snowflake://", "snowflake://", "a Snowflake account URL"],
+      formats: ["jdbc:snowflake://", "snowflake://", "a Snowflake account URL or host"],
       claims: ["jdbc:snowflake://", "snowflake://", "https://"],
     });
   });

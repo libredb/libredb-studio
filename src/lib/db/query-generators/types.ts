@@ -1,4 +1,5 @@
 import type { DialectRequests } from "@libredb/provider-sdk/manifest";
+import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
 import type { DialectOffers, ProviderCapabilities } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
 
@@ -76,6 +77,11 @@ export interface LanguageGenerators {
  */
 export interface GeneratorEngine {
   readonly id: string;
+  /**
+   * The engine's declared SQL text, which a quoted name is spelled to be read back by: a browser engine serves it under
+   * `declared` (null where no register row reviewed its grammar), a server record holds it as is; null where it states none.
+   */
+  readonly sqlText: SqlTextEntry | { readonly declared: SqlTextEntry } | null;
   readonly client: {
     /** The functions its SQL statement facts name for its tree click and Generate Query, null where it names none. */
     readonly sqlRequestFunctions: { readonly table: string; readonly select: string } | null;

@@ -35,6 +35,13 @@ export interface CompiledPosition {
   readonly offers: readonly CompiledOffer[];
 }
 
+/** A string argument, its lists resolved. */
+export interface CompiledArgument {
+  readonly calls: ReadonlySet<string>;
+  readonly argument: number;
+  readonly offers: readonly Exclude<CompiledOffer, { readonly kind: "columns" }>[];
+}
+
 /** A completion table compiled for `completionItemsAt`. */
 export interface CompiledCompletions {
   /** The characters whose typing asks for completion besides a word's, as the table states them. */
@@ -44,6 +51,7 @@ export interface CompiledCompletions {
         readonly kind: "positions";
         readonly tokenizer: CompiledTokenizer;
         readonly positions: readonly CompiledPosition[];
+        readonly arguments: readonly CompiledArgument[];
       }
     | {
         readonly kind: "command-line";
@@ -76,6 +84,8 @@ export function compileCompletions(authored: EditorCompletion, tokenizerData: Ed
   }
   const stateIndex = new Map(tokenizerData.states.map((state, index) => [state.name, index]));
   const indices = (names: readonly string[]) => new Set(names.map((name) => stateIndex.get(name) as number));
+  const words = (name: string) => ({ kind: "words", list: wordLists.get(name) as EditorCompletionWordList }) as const;
+  const names = (name: string) => ({ kind: "names", list: nameLists.get(name) as EditorCompletionNameList }) as const;
   const positions = (data.positions ?? []).map(
     (position): CompiledPosition => ({
       states: indices(position.states),
@@ -84,8 +94,8 @@ export function compileCompletions(authored: EditorCompletion, tokenizerData: Ed
       run: position.typed.run,
       open: indices(position.typed.open),
       offers: position.offers.map((offer): CompiledOffer => {
-        if ("words" in offer) return { kind: "words", list: wordLists.get(offer.words) as EditorCompletionWordList };
-        if ("names" in offer) return { kind: "names", list: nameLists.get(offer.names) as EditorCompletionNameList };
+        if ("words" in offer) return words(offer.words);
+        if ("names" in offer) return names(offer.names);
         return {
           kind: "columns",
           columns: offer.columns,
@@ -94,5 +104,12 @@ export function compileCompletions(authored: EditorCompletion, tokenizerData: Ed
       }),
     }),
   );
-  return { triggerCharacters, reader: { kind: "positions", tokenizer, positions } };
+  const stringArguments = data.arguments.map(
+    (argument): CompiledArgument => ({
+      calls: new Set(argument.calls),
+      argument: argument.argument,
+      offers: argument.offers.map((offer) => ("words" in offer ? words(offer.words) : names(offer.names))),
+    }),
+  );
+  return { triggerCharacters, reader: { kind: "positions", tokenizer, positions, arguments: stringArguments } };
 }

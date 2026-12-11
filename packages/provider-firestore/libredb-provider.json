@@ -1180,7 +1180,10 @@
           },
           "completionData": {
             "triggerCharacters": [
-              "."
+              ".",
+              "\"",
+              "'",
+              "`"
             ],
             "wordLists": [
               {
@@ -1192,7 +1195,7 @@
               },
               {
                 "name": "rootMethods",
-                "kind": "property",
+                "kind": "method",
                 "words": [
                   "collection",
                   "collectionGroup",
@@ -1203,7 +1206,7 @@
               },
               {
                 "name": "collectionMethods",
-                "kind": "property",
+                "kind": "method",
                 "words": [
                   "doc",
                   "listDocuments",
@@ -1225,7 +1228,7 @@
               },
               {
                 "name": "queryMethods",
-                "kind": "property",
+                "kind": "method",
                 "words": [
                   "where",
                   "orderBy",
@@ -1245,7 +1248,7 @@
               },
               {
                 "name": "tailMethods",
-                "kind": "property",
+                "kind": "method",
                 "words": [
                   "explain",
                   "get"
@@ -1253,12 +1256,53 @@
               },
               {
                 "name": "documentMethods",
-                "kind": "property",
+                "kind": "method",
                 "words": [
                   "collection",
                   "get",
                   "listCollections"
                 ]
+              },
+              {
+                "name": "operators",
+                "kind": "operator",
+                "words": [
+                  "<",
+                  "<=",
+                  "==",
+                  "!=",
+                  ">=",
+                  ">",
+                  "array-contains",
+                  "in",
+                  "not-in",
+                  "array-contains-any"
+                ]
+              }
+            ],
+            "nameLists": [
+              {
+                "name": "collections",
+                "objectKinds": [
+                  "collection"
+                ],
+                "segments": "first",
+                "quote": {
+                  "open": "\"",
+                  "close": "\"",
+                  "escapes": [
+                    {
+                      "of": "\"",
+                      "as": "\\\""
+                    },
+                    {
+                      "of": "\\",
+                      "as": "\\\\"
+                    }
+                  ]
+                },
+                "label": "plain",
+                "kind": "folder"
               }
             ],
             "positions": [
@@ -1366,6 +1410,32 @@
                 "offers": [
                   {
                     "words": "documentMethods"
+                  }
+                ]
+              }
+            ],
+            "arguments": [
+              {
+                "calls": [
+                  "collection",
+                  "collectionGroup",
+                  "doc"
+                ],
+                "argument": 0,
+                "offers": [
+                  {
+                    "names": "collections"
+                  }
+                ]
+              },
+              {
+                "calls": [
+                  "where"
+                ],
+                "argument": 1,
+                "offers": [
+                  {
+                    "words": "operators"
                   }
                 ]
               }

@@ -1167,13 +1167,13 @@
       "openedBy": "#3149",
       "foundIn": null,
       "legacy": "The Firestore completion provider (src/lib/db/providers/document/firestore/editor-completions.ts@e2f35740b) offered the connection's collection ids inside collection(), collectionGroup() and doc(), and where()'s ten operators, each after its quote trigger, and offered methods as methods.",
-      "now": "The completions are stated as data and offered by Studio: collection ids and where()'s operators are not offered, since a string inside a call is one nested state of the grammar and twelve states hold no position per path argument, so the quote triggers are gone; methods are offered as properties; explain and get are also offered after get(), explain(), listCollections(), listDocuments(), getAll() and an unknown method, and db where no chain started: the editor. Recorded as the answer change of the same id.",
+      "now": "The completions are stated as data and offered by Studio: collection ids and where()'s operators are offered inside their string arguments, escaped for the quote, after each quote trigger, and methods as methods; explain and get are also offered after get(), explain(), listCollections(), listDocuments(), getAll() and an unknown method, and db where no chain started: the editor. Recorded as the answer change of the same id.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",
       "heldBy": {
         "file": "packages/provider-firestore/tests/unit/completions.test.ts",
-        "test": "no operator is offered inside where's second string argument"
+        "test": "writes an id so it reads back as that id in the quote it goes into"
       }
     },
     {
@@ -1320,7 +1320,7 @@
       "openedBy": "#3158",
       "foundIn": null,
       "legacy": "SNOWFLAKE_PASTE_READER in src/lib/db/providers/sql/snowflake/connection-string.ts@fd6431523 (isSnowflakePaste and parseSnowflakeURL in src/lib/db/providers/sql/snowflake/paste.ts@fd6431523), bound by the snowflake row of the connection string function table in src/lib/db/connection-string/index.ts@fd6431523: Paste URL read jdbc:snowflake:// and snowflake:// URLs and a Snowflake account URL or host into Account, User, Warehouse, Database, Schema, Role and the sign-in method, and named those three forms.",
-      "now": "Snowflake's package reads the paste on Studio's server with its own reader (pasteReader in packages/provider-snowflake/src/paste.ts, the legacy reader and its suite ported), which the Paste URL box sends a text its manifest's claims jdbc:snowflake://, snowflake:// and https:// claim: it reads the account through the Account field's reading into Account, and User, Warehouse, Database, Schema, Role, the sign-in method, the access token and the key passphrase from the URL, names the parameters it does not apply in its notice, refuses an inline key, a path parameter, an unreadable account and a host outside Snowflake with the box cleared, and answers an https:// text on another host unclaimed so the next reader takes it; the box names jdbc:snowflake://, snowflake:// and a Snowflake account URL, and the Account rule's sentence sends a jdbc: or snowflake:// URL to Paste URL again: the connection dialog.",
+      "now": "Snowflake's package reads the paste on Studio's server with its own reader (pasteReader in packages/provider-snowflake/src/paste.ts, the legacy reader and its suite ported), which the Paste URL box sends a text its manifest's claims jdbc:snowflake://, snowflake:// and https:// claim: it reads the account through the Account field's reading into Account, and User, Warehouse, Database, Schema, Role, the sign-in method, the access token and the key passphrase from the URL, names the parameters it does not apply in its notice, refuses an inline key, a path parameter, an unreadable account and a host outside Snowflake with the box cleared, and answers an https:// text on another host unclaimed so the next reader takes it; a bare Snowflake host is offered to it as its https:// URL; the box names jdbc:snowflake://, snowflake:// and a Snowflake account URL or host, and the Account rule's sentence sends a jdbc: or snowflake:// URL to Paste URL again: the connection dialog.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",
@@ -6901,15 +6901,6 @@
       "why": "A URL form states the fields it fills as data; Couchbase's package reads a typed connection string only (resolveConnection in the package's connection.ts), not a pasted one."
     },
     {
-      "id": "couchbase/pasteHostList",
-      "engine": "couchbase",
-      "surface": "pasteHostList",
-      "openedBy": "#3143",
-      "legacy": "COUCHBASE_PASTE_READER in src/lib/db/providers/document/couchbase/connection-string.ts@99045ca7a read a comma-separated host list, couchbase://node1.example.test,node2.example.test/travel, as the first node, host node1.example.test.",
-      "now": "The URL form fills the whole authority as the host, node1.example.test,node2.example.test, which core's open check refuses before any request: Invalid host: expected a hostname, an IPv4 address or an IPv6 address (measured on validateHost): the connection dialog, then the open.",
-      "why": "Core's URL form reader takes the authority as one host for every package engine; the first node of a list was the legacy reader's own rule, and the package reaches the other nodes through the cluster's own discovery."
-    },
-    {
       "id": "couchbase/enginesCatalog",
       "engine": "couchbase",
       "surface": "enginesCatalog",
@@ -8953,15 +8944,6 @@
       "why": "A package engine has no legacy driver rules to map a joined text by."
     },
     {
-      "id": "snowflake/pasteBareHost",
-      "engine": "snowflake",
-      "surface": "pasteBareHost",
-      "openedBy": "#3146",
-      "legacy": "isSnowflakePaste in src/lib/db/providers/sql/snowflake/paste.ts@fd6431523 also claimed a bare Snowflake host with no scheme (myorg-myacct.snowflakecomputing.com), which Paste URL read into Account, and the box named the form as a Snowflake account URL or host.",
-      "now": "A bare Snowflake host pasted into Paste URL is claimed by no reader and fills nothing, and the box names a Snowflake account URL alone; the same text typed into Account is read there into the same host: the connection dialog.",
-      "why": "A provider package's paste reader is offered a text only where it starts with one of its manifest's declared claims, each a prefix, and a bare host starts with none a claim can name."
-    },
-    {
       "id": "mongodb/agentQueryOptimization",
       "engine": "mongodb",
       "surface": "agentQueryOptimization",
@@ -9012,26 +8994,8 @@
       "surface": "completionOffers",
       "openedBy": "#3146",
       "legacy": "The Firestore completion provider (src/lib/db/providers/document/firestore/editor-completions.ts@e2f35740b) offered the connection's collection ids inside collection(), collectionGroup() and doc(), and where()'s ten operators, each after its quote trigger, and offered methods as methods.",
-      "now": "No collection id and no where() operator is offered, and the quote triggers are gone; methods are offered as properties, and explain and get after a terminal call or an unknown method: the editor.",
-      "why": "The completions are stated as SDK data, whose tokenizer holds at most twelve states and a stack of two by design, so a string inside a call is one nested state with no position per path argument; restoring them needs that tokenizer redesigned for every language stated as data."
-    },
-    {
-      "id": "mysql/mariadbObjectKinds",
-      "engine": "mysql",
-      "surface": "mariadbObjectKinds",
-      "openedBy": "#3146",
-      "legacy": "objectKindsFor and MARIADB_EXTRA_OBJECT_KINDS in src/lib/db/providers/sql/mysql.ts@a3e79b594 answered eight object kinds on a MariaDB server, MySQL's six with Packages and Sequences.",
-      "now": "A MariaDB connection's tree shows MySQL's six kinds, with no Packages and Sequences folders: the schema tree.",
-      "why": "A manifest states one object model and the SDK has no per-session object model; one would need an open's refinement of object kinds, the session's model in provider-meta and the tree redrawn after open, for two folders on one flavour."
-    },
-    {
-      "id": "bigquery/explainAskedStatement",
-      "engine": "bigquery",
-      "surface": "explainAskedStatement",
-      "openedBy": "#3146",
-      "legacy": "The Explain button and the live dry-run estimate sent any statement with BIGQUERY_DRY_RUN_MARKER (src/lib/explain/bigquery-dryrun.ts@99045ca7a, read by src/hooks/use-dry-run-estimate.ts@99045ca7a), so a DML or DDL statement was priced as a dry run too.",
-      "now": "A statement the run gate would ask a confirmation for or refuse, a DML or DDL statement among them, is not planned: the query route answers 400 with PLAN_BY_REQUEST_REFUSAL (src/lib/api/run-confirmation.ts), nothing sent, so Explain and the live estimate show that refusal: the editor.",
-      "why": "A plan is now asked of the package by request, and the package is trusted to honour plan as it is trusted to honour readOnly; Studio sends such a request only for a statement its run gate runs without asking, so a package that ignored plan could not run a statement unconfirmed."
+      "now": "Every one of those is offered alike; explain and get are also offered after a terminal call or an unknown method, and db where no chain started: the editor.",
+      "why": "The completions are stated as SDK data, whose tokenizer holds at most twelve states, so the chain's end and an unknown method share one state with a vector or aggregation query."
     },
     {
       "id": "firestore/explainPlanRendering",
