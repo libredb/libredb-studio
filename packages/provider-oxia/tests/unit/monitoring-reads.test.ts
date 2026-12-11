@@ -1,13 +1,13 @@
 /**
  * Health of an Oxia connection, over the shared fake (SB1-9.5): the healthy answer, the snapshot read afresh and never
  * from the cache, each call under the deadline handed in, each failure passed through, and the server that answers
- * Check and serves no shard map. The overview panel reads the map through the brief cache and answers 1.3's N/A.
+ * Check and serves no shard map. The manifest offers no monitoring panel, so the package reads no overview.
  */
 import { describe, expect, test } from "bun:test";
 import { ConnectionError } from "../../src/errors";
 import type { OxiaCallOptions, OxiaClient, OxiaHealth, OxiaSnapshot } from "../../src/client";
 import { OxiaError } from "../../src/error-table";
-import { oxiaHealth, oxiaOverview } from "../../src/monitoring-reads";
+import { oxiaHealth } from "../../src/monitoring-reads";
 import type { OxiaSurface } from "../../src/walks";
 import { createFakeOxiaClient, type FakeOxiaClient } from "../helpers/fake-client";
 
@@ -148,35 +148,5 @@ describe("oxiaHealth (SB1-9.5)", () => {
     await expect(oxiaHealth(surfaceOf(client).surface, 2_500, new AbortController().signal)).rejects.toThrow(
       "did not arrive within 3 s",
     );
-  });
-});
-
-describe("oxiaOverview (SB2-9.5)", () => {
-  test("reads the shard map through the brief cache and answers N/A and 0, as 1.3 did", async () => {
-    const fake = createFakeOxiaClient({ order: "hierarchical", records: [] });
-    const { client } = clientOver(fake);
-    const { surface, cachedReads } = surfaceOf(client);
-    const call: OxiaCallOptions = { signal: new AbortController().signal, deadline: Date.now() + 5_000 };
-    expect(await oxiaOverview(surface, call)).toEqual({
-      version: "N/A",
-      uptime: "N/A",
-      maxConnections: 0,
-      databaseSize: "N/A",
-      tableCount: 0,
-      indexCount: 0,
-    });
-    expect(cachedReads()).toBe(1);
-  });
-
-  test("a shard map failure fails the panel instead of drawing a quiet overview", async () => {
-    const failure = new OxiaError("unauthenticated", { rpc: "GetShardAssignments" });
-    const surface: OxiaSurface = {
-      ...surfaceOf(clientOver(createFakeOxiaClient({ order: "hierarchical", records: [] })).client).surface,
-      snapshot: async () => {
-        throw failure;
-      },
-    };
-    const call: OxiaCallOptions = { signal: new AbortController().signal, deadline: Date.now() + 5_000 };
-    expect(await oxiaOverview(surface, call).catch((error: unknown) => error)).toBe(failure);
   });
 });

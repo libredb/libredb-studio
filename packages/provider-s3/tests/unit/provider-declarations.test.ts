@@ -40,15 +40,14 @@ describe("declarations", () => {
 
   test("the record offers exactly the calls the manifest states, and nothing it does not", () => {
     const impl = s3ProviderImpl();
-    expect(Object.keys(impl).sort()).toEqual(["close", "console", "health", "monitoring", "objects", "open"]);
+    expect(Object.keys(impl).sort()).toEqual(["close", "console", "health", "objects", "open"]);
     expect(Object.keys(impl.console).sort()).toEqual(["cancel", "execute"]);
     expect(Object.keys(impl.objects ?? {}).sort()).toEqual(["keyScan", "source", "tree"]);
     const calls = manifest.calls;
     expect(calls.console).toMatchObject({ cancel: "offered", endScope: "not-offered", transaction: "not-offered" });
     expect(calls.objects).toEqual({ tree: "offered", source: "offered", keyScan: "offered" });
     expect(calls.maintenance).toEqual({ run: "not-offered", preview: "not-offered" });
-    expect(Object.keys(impl.monitoring ?? {})).toEqual(["panel"]);
-    expect(calls.monitoring).toEqual({ panel: "offered", poolStats: "not-offered" });
+    expect(calls.monitoring).toEqual({ panel: "not-offered", poolStats: "not-offered" });
   });
 
   test("a console answer applies no page and no bound: the command carries its own", async () => {

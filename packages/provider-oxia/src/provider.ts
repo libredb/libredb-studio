@@ -42,8 +42,6 @@ import type {
   ExecuteRequest,
   KeyScanAnswer,
   KeyScanRequest,
-  MonitoringPanelAnswer,
-  MonitoringPanelRequest,
   OpenAnswer,
   OpenContext,
   ProviderImpl,
@@ -52,7 +50,7 @@ import type {
   TreeAnswer,
   TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import { CallRefusalError, rowsSource } from "@libredb/provider-sdk/calls";
+import { rowsSource } from "@libredb/provider-sdk/calls";
 import {
   OXIA_AGENT_COUNT_SENTENCES,
   type OxiaAgentAnswer,
@@ -90,7 +88,7 @@ import {
   type RunRegistry,
 } from "./limiter";
 import { readOxiaKeyScanOptions, scanOxiaKeysPage } from "./key-scan";
-import { oxiaHealth, oxiaOverview } from "./monitoring-reads";
+import { oxiaHealth } from "./monitoring-reads";
 import {
   countOxiaObjects,
   describeOxiaObject,
@@ -602,23 +600,6 @@ async function health(built: Built, session: OxiaSessionHandle, ctx: CallContext
 }
 
 /**
- * The overview panel, the one panel the manifest offers: the shard map under at most the surface deadline of the call's
- * time, then 1.3's N/A figures. A session opened under an execution profile reads it too, since it names no key.
- */
-async function panel(
-  built: Built,
-  session: OxiaSessionHandle,
-  request: MonitoringPanelRequest,
-  ctx: CallContext,
-): Promise<MonitoringPanelAnswer> {
-  // Studio's host and the SDK's serve send only a panel the manifest offers (`checkMonitoringPanelRequest`); another
-  // one is refused as they refuse it.
-  if (request.panel !== "overview")
-    throw new CallRefusalError([{ rule: "request-panel-not-offered", pointer: "/panel" }]);
-  return { overview: await surfaceRead(built, session, ctx, "object read", (s, call) => oxiaOverview(s, call)) };
-}
-
-/**
  * The implementation over `seams`, the literal import of the wire, the SDK's gRPC channel and the system clock unless
  * a test hands others. Studio's host calls this once, through the package's entry, so its limiter table is one per
  * process.
@@ -639,7 +620,6 @@ export function oxiaProviderImpl(seams: OxiaSeams = {}): ProviderImpl<OxiaSessio
     open: (ctx) => open(built, ctx),
     close: (session) => close(session),
     health: (session, ctx) => health(built, session, ctx),
-    monitoring: { panel: (session, request, ctx) => panel(built, session, request, ctx) },
     console: {
       execute: (session, request, ctx) => execute(built, session, request, ctx),
       cancel: async (session, request) => ({ cancelled: session.runs.cancel(request.runId) }),

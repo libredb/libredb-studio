@@ -25,7 +25,6 @@
 import {
   type CallContext,
   type DatabaseObject,
-  type DatabaseOverview,
   defineProvider,
   encodedRowBytes,
   envReader,
@@ -259,8 +258,6 @@ export interface ServedProvider {
   readObjectSource(path: readonly string[], kind: string): Promise<ObjectSourceDocument>;
   scanKeysPage(request: KeyScanRequest): Promise<KeyScanAnswer>;
   getHealth(): Promise<HealthInfo>;
-  /** The overview panel, the one panel the manifest offers. */
-  getOverview(): Promise<DatabaseOverview>;
 }
 
 /** One connection of `opening` to `record`, the package's own implementation over the helper's clock by default. */
@@ -337,11 +334,5 @@ export function servedProvider(opening: Opening, record: ReturnType<typeof serve
     readObjectSource: (path, kind) => own(record.objects?.source?.(session(), { path, kind }, ctx())),
     scanKeysPage: (request) => own(record.objects?.keyScan?.(session(), request, ctx())),
     getHealth: () => own(record.health(session(), ctx())),
-    getOverview: async () =>
-      (
-        (await own(record.monitoring?.panel?.(session(), { panel: "overview" }, ctx()))) as {
-          overview: DatabaseOverview;
-        }
-      ).overview,
   };
 }

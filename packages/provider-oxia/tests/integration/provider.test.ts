@@ -720,38 +720,6 @@ describe("the surfaces, delegated", () => {
     ]);
   });
 
-  test("the overview panel reads the shard map and answers N/A and 0, as 1.3 did", async () => {
-    const fake = fakeOf();
-    const { provider } = providerOver(fake);
-    await provider.connect();
-    // The open's map is in the brief cache, so the overview reads it from there, as 1.3's surface did.
-    expect(await provider.getOverview()).toEqual({
-      version: "N/A",
-      uptime: "N/A",
-      maxConnections: 0,
-      databaseSize: "N/A",
-      tableCount: 0,
-      indexCount: 0,
-    });
-  });
-
-  test("an overview whose shard map read fails is worded as an object read, not answered quietly", async () => {
-    const fake = fakeOf();
-    const { provider, skew } = providerOver(fake);
-    await provider.connect();
-    skew.ms = OXIA_SNAPSHOT_TTL_MS + 1;
-    const failure = new OxiaError("unauthenticated", { rpc: "GetShardAssignments" });
-    fake.failNext({ rpc: "GetShardAssignments" }, failure);
-    const error = await rejection(provider.getOverview());
-    expect((error as Error).message).toBe(sentence(failure, "object read"));
-  });
-
-  test("a panel the manifest does not offer is refused as the SDK refuses it", async () => {
-    const impl = oxiaProviderImpl();
-    const error = await rejection(impl.monitoring?.panel?.({} as never, { panel: "tables" }, {} as never));
-    expect((error as Error).name).toBe("CallRefusalError");
-  });
-
   test("a session whose shard map goes silent and whose Check is SERVING: SB1-9.5's composed sentence", async () => {
     const fake = fakeOf();
     const { provider } = providerOver(fake);

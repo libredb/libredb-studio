@@ -4466,9 +4466,9 @@
       "engine": "oxia",
       "surface": "monitoringPanel",
       "openedBy": "#2936",
-      "legacy": "POST /api/db/monitoring on a reachable server answered 200 in 1.3.0 with the overview {version: \"N/A\", uptime: \"N/A\", maxConnections: 0, databaseSize: \"N/A\", tableCount: 0, indexCount: 0} after a shard map read, oxiaOverview in src/lib/db/providers/keyvalue/oxia/monitoring-reads.ts@58adba536, and the other six panels empty; at d2654e78b, before the move, every one of the seven panels was in notOffered.",
-      "now": "The manifest offers monitoring.panel and the overview alone: the package reads the shard map through its brief cache and answers 1.3.0's overview (oxiaOverview in packages/provider-oxia/src/monitoring-reads.ts), a failed map read failing the panel as an object read, and the other six panels are listed in notOffered.",
-      "why": "The dashboard showed no Monitoring view for Oxia after the move; offering the one panel 1.3.0 answered restores it, and the six panels it answered empty stay not offered rather than drawn as readings of none."
+      "legacy": "POST /api/db/monitoring on a reachable server answered 200 with every one of the seven panels in notOffered and maintenance {maintenanceOperations: []}, from BaseDatabaseProvider.getMonitoringData in src/lib/db/base-provider.ts@d2654e78b, which OxiaProvider (src/lib/db/providers/keyvalue/oxia/index.ts@d2654e78b) did not override.",
+      "now": "It is refused 400 FACET_NOT_OFFERED (monitoring.panel), kind not-offered, not-sent, before the package is called.",
+      "why": "The manifest offers no monitoring.panel and every panel is declared not offered. No Studio surface asks the route for such an engine: MonitoringDashboard.tsx hands its hook no connection where offersNoPanel holds, and OperationsTab.tsx reads useMonitoringData only where !offersNoPanel, and Oxia's seven panels are not offered on both."
     },
     {
       "id": "oxia/keyScanCursorSpelling",
