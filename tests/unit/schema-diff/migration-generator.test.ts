@@ -913,6 +913,39 @@ describe("generateMigrationSQL: a column is written with its declared type", () 
   });
 });
 
+describe("generateMigrationSQL: SQL Server's migration keeps a column's length, precision and scale", () => {
+  // SQL Server's object detail answers the bare word as `type` and the declaration beside it. Written from the bare
+  // word, `name varchar(50)` was re-created as `varchar`, which the server reads as one character.
+  test("a new table and a changed length are written with the declaration", async () => {
+    const mssql = (await servingCommittedPackagesWithFunctions("provider-mssql")).engines.get("mssql") as EngineRecord;
+    const column = (name: string, type: string, declaredType: string) => ({
+      name,
+      type,
+      declaredType,
+      nullable: true,
+      isPrimary: false,
+    });
+    const table = (name: string, columns: ReturnType<typeof column>[]): StoredObject =>
+      ({ name, path: ["shop", "dbo", name], kind: "table", columns, indexes: [], foreignKeys: [] }) as StoredObject;
+    const source = [table("customers", [column("name", "varchar", "varchar(30)")])];
+    const target = [
+      table("customers", [column("name", "varchar", "varchar(50)")]),
+      table("notes", [
+        column("title", "nvarchar", "nvarchar(40)"),
+        column("body", "nvarchar", "nvarchar(max)"),
+        column("amount", "decimal", "decimal(12,2)"),
+      ]),
+    ];
+
+    const sql = serverMigration(diffSchemas(source, target), mssql);
+
+    expect(sql).toContain("[title] nvarchar(40)");
+    expect(sql).toContain("[body] nvarchar(max)");
+    expect(sql).toContain("[amount] decimal(12,2)");
+    expect(sql).toContain("ALTER TABLE [shop].[dbo].[customers] ALTER COLUMN [name] varchar(50)");
+  });
+});
+
 describe("generateMigrationSQL: qualified names and non-table objects", () => {
   const col = (name: string, type: string, nullable = true) => ({ name, type, nullable, isPrimary: false });
   const object = (

@@ -76,6 +76,7 @@ import {
 import { formatBytes } from "@libredb/provider-sdk/values";
 import { type MssqlColumnMetadata, mssqlColumnTypes } from "./column-types";
 import { type DialRecord, egressLookup, mssqlConfig, poolSettings, readEndpoint, requireEgress } from "./connection";
+import { mssqlDeclaredType } from "./declared-type";
 import {
   ByteBudgetRefusal,
   ConnectionError,
@@ -906,10 +907,14 @@ function sourceTriggerSql(database: string, bySchema: boolean): string {
  * live: verified column by column on the fixture's `app.orders` - int, int, decimal,
  * nvarchar from both. `sys.default_constraints.definition` likewise matches
  * `COLUMN_DEFAULT`, parentheses included (`((0))`).
+ *
+ * That spelling is the bare word, with no length, precision or scale, so `max_length`, `precision` and `scale` are
+ * read beside it: the column's declaration is built from them (`./declared-type`), and the bulk read selects the
+ * same three.
  */
 function objectColumnsSql(database: string): string {
   return `
-        SELECT c.name AS name, ty.name AS data_type, TYPE_NAME(c.system_type_id) AS base_type, c.is_nullable, dc.definition AS default_definition
+        SELECT c.name AS name, ty.name AS data_type, TYPE_NAME(c.system_type_id) AS base_type, c.max_length, c.precision, c.scale, c.is_nullable, dc.definition AS default_definition
         FROM ${database}.sys.columns c
         JOIN ${database}.sys.objects o ON o.object_id = c.object_id
         JOIN ${database}.sys.schemas s ON s.schema_id = o.schema_id
@@ -1046,7 +1051,7 @@ function bulkDetailSql(
   const described = describedSql(database, types, bySchema, bounded);
   return {
     columns: `${described}
-        SELECT d.object_id, c.name AS name, ty.name AS data_type, TYPE_NAME(c.system_type_id) AS base_type, c.is_nullable, dc.definition AS default_definition
+        SELECT d.object_id, c.name AS name, ty.name AS data_type, TYPE_NAME(c.system_type_id) AS base_type, c.max_length, c.precision, c.scale, c.is_nullable, dc.definition AS default_definition
         FROM described d
         JOIN ${database}.sys.columns c ON c.object_id = d.object_id
         JOIN ${database}.sys.types ty ON ty.user_type_id = c.user_type_id
@@ -1136,6 +1141,10 @@ interface ColumnRow {
    * reporting an absence it would have to invent.
    */
   base_type: string | null;
+  /** `sys.columns.max_length`, in bytes, -1 for `max`: with the two below, what the column's declaration is built from. */
+  max_length?: number | null;
+  precision?: number | null;
+  scale?: number | null;
   is_nullable: boolean;
   default_definition: string | null;
 }
@@ -1590,17 +1599,23 @@ interface DetailRows {
  */
 function objectDetailFromRows(path: readonly string[], schema: string, rows: DetailRows): ObjectDetail {
   const primaryKey = new Set(rows.primaryKey.map((row) => row.name));
-  const columns: ColumnSchema[] = rows.columns.map((row) => ({
-    name: row.name,
-    // What a person reads is the DECLARED type, alias and all: SSMS shows `Phone`, and so
-    // does this browser. What a reader DECIDES on is `baseType` - see `ColumnSchema`.
-    type: row.data_type,
-    ...(row.base_type === null || row.base_type === row.data_type ? {} : { baseType: row.base_type }),
-    nullable: row.is_nullable,
-    isPrimary: primaryKey.has(row.name),
-    // Spread, never an own `undefined`: the value codec refuses an undefined member.
-    ...(row.default_definition === null ? {} : { defaultValue: row.default_definition }),
-  }));
+  const columns: ColumnSchema[] = rows.columns.map((row) => {
+    const declaredType = mssqlDeclaredType(row);
+    return {
+      name: row.name,
+      // What a person reads is the DECLARED type, alias and all: SSMS shows `Phone`, and so
+      // does this browser. What a reader DECIDES on is `baseType` - see `ColumnSchema`.
+      type: row.data_type,
+      ...(row.base_type === null || row.base_type === row.data_type ? {} : { baseType: row.base_type }),
+      // The declaration with its length, precision and scale, which `sys.types.name` does not carry and a statement
+      // that writes the column needs (`./declared-type`). Left out where the row carried no fact to build it from.
+      ...(declaredType === undefined ? {} : { declaredType }),
+      nullable: row.is_nullable,
+      isPrimary: primaryKey.has(row.name),
+      // Spread, never an own `undefined`: the value codec refuses an undefined member.
+      ...(row.default_definition === null ? {} : { defaultValue: row.default_definition }),
+    };
+  });
 
   // One entry per index, its columns in key_ordinal order, which is the order both
   // statements return them in.
