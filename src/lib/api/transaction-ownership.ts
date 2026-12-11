@@ -42,9 +42,10 @@
  * refusal that never lifts is a second defect: it would leave a connection unusable to everyone
  * else for as long as one abandoned tab holds it. Two independent releases apply.
  *
- *  1. The route reconciles against the provider on every call. No provider rolls back on a timer of its own: the
- *     package sessions that offer a transaction end it at its commit, its rollback or the session's
- *     close, and a session the server ends ends its transaction. When the provider reports no open transaction, the
+ *  1. The route reconciles against the provider on every call. The PostgreSQL and MySQL
+ *     package sessions roll a transaction back five minutes after its BEGIN, as their legacy providers did; every
+ *     session that offers a transaction ends it at its commit, its rollback or the session's close, and a session the
+ *     server ends ends its transaction. When the provider reports no open transaction, the
  *     record is dropped and the connection is free.
  *  2. This lease expires after `OWNERSHIP_IDLE_MS` with no action from the owner. That is the
  *     release that matters for the package sessions that have no timeout of their own:

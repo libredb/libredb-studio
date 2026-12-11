@@ -25,8 +25,6 @@
  *   the plans a package answers.
  * - Its log lines (the pooled session's error, the cancel failure, the implicit-flush failure, the user-defined type
  *   read and the transaction expiry): a failure a caller waits on still reaches it as the call's error.
- * - Its transaction timer, armed on a provider governance created for one user: a transaction still open when the host
- *   closes the session is rolled back by the record's `close` (`expireTransaction`).
  *
  * The errors are the package's own classes (`./errors`), each carrying the contract kind Studio answers it as, in the
  * legacy provider's words.
@@ -3335,6 +3333,11 @@ export class PostgresSession {
   // Transaction support: dedicated client held outside pool
   private txClient: PoolClient | null = null;
   private txActive = false;
+  /**
+   * The rollback of a transaction left open five minutes after its BEGIN, as the legacy provider's `TX_TIMEOUT_MS` ran
+   * it: a transaction its owner abandoned does not hold its locks for the life of the session.
+   */
+  private txTimeout: ReturnType<typeof setTimeout> | null = null;
 
   /** The cautions the server raised while `connect()` opened its first session (#1401). */
   private startupWarnings: Warning[] = [];
@@ -3888,10 +3891,43 @@ export class PostgresSession {
   // Transaction Support
   // ============================================================================
 
+  /** Five minutes, the legacy provider's `TX_TIMEOUT_MS`: how long a transaction may stay open after its BEGIN. */
+  static readonly TX_TIMEOUT_MS = 5 * 60 * 1000;
+
+  /**
+   * Arms the rollback of the transaction held on `held` once `TX_TIMEOUT_MS` have passed since its BEGIN. The session
+   * lets go of it at once, so a COMMIT sent while the rollback runs is refused with NO_ACTIVE_TRANSACTION rather than
+   * answered; a transaction that ended first clears the timer, and the timer never reaches a later transaction. The client
+   * is destroyed, as at every other end of a transaction (`releaseHeldClient()`). The timer never holds the process open
+   * on its own.
+   */
+  private armTxTimeout(held: PoolClient): void {
+    this.clearTxTimeout();
+    const timer = setTimeout(() => {
+      if (this.txClient !== held || !this.txActive) return;
+      this.txClient = null;
+      this.txActive = false;
+      this.txTimeout = null;
+      void held
+        .query("ROLLBACK")
+        .catch(() => undefined)
+        .finally(() => held.release(true));
+    }, PostgresSession.TX_TIMEOUT_MS);
+    timer.unref?.();
+    this.txTimeout = timer;
+  }
+
+  private clearTxTimeout(): void {
+    if (this.txTimeout !== null) {
+      clearTimeout(this.txTimeout);
+      this.txTimeout = null;
+    }
+  }
+
   /**
    * Roll back a transaction still open and let its client go: what the record's `close` runs, so a transaction the
-   * host closes the session under is never left holding its locks. The legacy provider ran it from a five-minute timer
-   * as well; the package arms no timer.
+   * host closes the session under is never left holding its locks. A transaction left open five minutes after its
+   * BEGIN is rolled back by its own timer (`armTxTimeout`).
    */
   public async expireTransaction(): Promise<void> {
     if (this.txActive && this.txClient) {
@@ -3904,6 +3940,7 @@ export class PostgresSession {
         this.txClient.release(true);
         this.txClient = null;
         this.txActive = false;
+        this.clearTxTimeout();
       }
     }
   }
@@ -3932,6 +3969,7 @@ export class PostgresSession {
       throw new QueryError(NO_TRANSACTION_OPENED);
     }
     this.txActive = true;
+    this.armTxTimeout(this.txClient!);
   }
 
   public async commitTransaction(): Promise<void> {
@@ -3979,6 +4017,7 @@ export class PostgresSession {
     if (ended === undefined) return;
     this.txClient = null;
     this.txActive = false;
+    this.clearTxTimeout();
     client.release(ended);
     throw new TransactionLostError(transactionLostSentence(ended), { beforeSend: true });
   }
@@ -4003,6 +4042,7 @@ export class PostgresSession {
     client.release(true);
     this.txClient = null;
     this.txActive = false;
+    this.clearTxTimeout();
   }
 
   /**

@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "4730350e6f4acb5bf4699b06d543c354a5a5de72e005839a2ed6e1ee197c9e3b";
+export const MANIFEST_SCHEMA_SHA256 = "bada36f7da21bbe4a28b3804b4799e3043d89b232c7212c670205d8c7b0e6ff6";
 
 /** A provider package's manifest under provider contract 0.1 (CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1599,7 +1599,7 @@ export type ExplainFormat = string;
 
 /** How the engine's plan is asked and drawn, stated only beside a stated explainFormat and stating at least one member; each function is named by its slot, called on Studio's server only and never in the browser. Left out, every member reads as left out: the plan is asked by request, drawn as rows, asked beside no run and never while the person types. */
 export interface EditorPlan {
-  /** The function that builds the plan statement of a statement in a plan mode, or declines it. Left out where the engine builds none: Studio builds nothing and asks the plan by request, the caller's own statement sent with the plan request, offered only where the engine's execute honours the request and a register row reviewed the grammar or the language, and only for a statement the run gate admits without asking. */
+  /** The function that builds the plan statement of a statement in a plan mode, or declines it. Left out where the engine builds none: Studio builds nothing and asks the plan by request, the caller's own statement sent with the plan request, offered only where the engine's execute honours the request and a register row reviewed the grammar or the language, and, unless background is stated, only for a statement the run gate admits without asking. */
   readonly statement?: FunctionName;
   /** The function that draws the rows a plan statement answered as a plan. Left out where the engine draws none: Studio draws the rows by its own neutral row drawing, reading no member of a row by name. */
   readonly render?: FunctionName;
@@ -2825,6 +2825,8 @@ export interface ObjectKind {
   /** withheld: the kind's object names are listed to the user and never to a machine reader, which reads only their count; null where they may reach one. */
   readonly machineNames: "withheld" | null;
   readonly group?: KindGroup;
+  /** true where only a session whose open names the kind in its refinement's objectKinds serves it, since only some of the engine's servers have it, so the declared model and every other session state it not; left out where every session serves it. */
+  readonly servedWhereOpenNames?: true;
 }
 
 /** The folder a kind is drawn in between its container and its own folder; kinds that share an id share the folder, which takes the label of the first of them. Left out where the kind's folder is drawn in its container. */

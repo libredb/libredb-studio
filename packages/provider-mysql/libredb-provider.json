@@ -635,6 +635,28 @@
             "sourceLanguage": "mysql",
             "enumeratedBy": null,
             "machineNames": null
+          },
+          {
+            "id": "package",
+            "role": "group",
+            "label": "Package",
+            "labelPlural": "Packages",
+            "sourceLanguage": "mysql",
+            "childKinds": ["procedure", "function"],
+            "enumeratedBy": null,
+            "machineNames": null,
+            "servedWhereOpenNames": true
+          },
+          {
+            "id": "sequence",
+            "role": "config",
+            "label": "Sequence",
+            "labelPlural": "Sequences",
+            "sourceLanguage": "mysql",
+            "hasColumns": true,
+            "enumeratedBy": null,
+            "machineNames": null,
+            "servedWhereOpenNames": true
           }
         ],
         "containersNameKinds": false,
@@ -866,7 +888,7 @@
         "Max connections reads 0, because TiDB's max_connections defaults to 0 meaning unlimited, and the connection count beside it reads not published: TiDB answers SHOW STATUS with 13 rows and none of them is Threads_connected (wire, 2026-09-06).",
         "The slow-query panel is always empty: TiDB keeps its slow log in information_schema.SLOW_QUERY, not in the performance_schema view the provider reads.",
         "Storage stats list a phantom InnoDB entry at ibdata1:12M:autoextend, which is a MySQL default echoed back by a server that has no InnoDB.",
-        "TiDB rejects EXPLAIN FORMAT='json' outright, so the Explain panel shows that refusal; a plain EXPLAIN in the editor answers TiDB's own operator tree, with estRows as the row estimate.",
+        "TiDB rejects EXPLAIN FORMAT='json' outright, so the provider asks for a plain EXPLAIN and the Explain panel draws TiDB's own operator tree, with estRows as the row estimate.",
         "Of the maintenance actions only Analyze is offered: TiDB answers OPTIMIZE TABLE with 8200 OPTIMIZE TABLE is not supported and does not parse CHECK TABLE, and the provider asks at connect which of the three it has (measured on v8.5.8, 2026-10-04)."
       ]
     },
@@ -891,7 +913,7 @@
         "A fresh table's row count reads 0 until StarRocks' background statistics collector catches up (a 5-row table read 0 for 45s on 4.1.4 and about 4.5 minutes on 3.3.22, 2026-09-16); sizes follow the same delay, the NULL INDEX_LENGTH StarRocks answers read as 0.",
         "No index information at all: StarRocks exposes no secondary-index catalog, so the object browser and the index panel show none.",
         "A parameter cannot sit in the LIMIT position under the binary prepared protocol (using parameter(?) as limit or offset not supported, 2026-09-22), as on Doris, of which StarRocks is a fork; the object browser's bulk read writes its bound into the statement.",
-        "StarRocks does not parse EXPLAIN FORMAT='json', so the Explain panel shows that refusal; a plain EXPLAIN in the editor answers StarRocks's own text plan.",
+        "StarRocks does not parse EXPLAIN FORMAT='json', so the provider asks for a plain EXPLAIN and the Explain panel draws StarRocks's own text plan.",
         "Inline row edit saves: StarRocks refuses to prepare an UPDATE, INSERT or DELETE with errno 1295 before anything runs, so such a statement is sent once more as text with its values written in (measured on 4.1.6 and 3.3.22, 2026-10-09)."
       ]
     },
@@ -987,7 +1009,7 @@
         "Probed as SingleStoreDB 9.1.1 on the ghcr.io/singlestore-labs/singlestoredb-dev:0.2.82 image, which needs no licence key: it self-licenses as the Developer Image edition with only ROOT_PASSWORD set.",
         "The version shown is MySQL 5.7.32, the wire version SingleStore advertises, rather than SingleStoreDB 9.1.1.",
         "Test Connection, health, the overview and the monitoring dashboard answer since every parameterless statement moved to MySQL's text protocol (2026-08-24); before that SingleStore refused each as not supported in the prepared statement protocol.",
-        "EXPLAIN FORMAT=JSON is a parse error here, so the Explain panel shows that refusal; a plain EXPLAIN in the editor answers SingleStore's own text plan.",
+        "EXPLAIN FORMAT=JSON is a parse error here, so the provider asks for a plain EXPLAIN and the Explain panel draws SingleStore's own text plan.",
         "Row counts and sizes are missing, not wrong: information_schema.TABLES stays zeroed (a 2000-row, 77046-byte table reads 0 and 0 B), the real numbers living in SHOW TABLE STATUS, OPTIMIZER_STATISTICS.ROW_COUNT and the plan's est_table_rows; ANALYZE changes nothing.",
         "The index panel lists 4 rows for 2 tables against MySQL's 2: SingleStore creates a shard key on every table and reports it as an index named __SHARDKEY with indexType SHARD, beside PRIMARY.",
         "Foreign keys do not exist: ADD FOREIGN KEY fails with ERROR 2752, and with SET GLOBAL ignore_foreign_keys = ON an inline foreign key in a CREATE TABLE is silently stripped, so a user could believe they have a key they do not.",

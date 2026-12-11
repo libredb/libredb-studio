@@ -659,7 +659,7 @@ Notes on TiDB:
 - Max connections reads 0, because TiDB's max_connections defaults to 0 meaning unlimited, and the connection count beside it reads not published: TiDB answers SHOW STATUS with 13 rows and none of them is Threads_connected (wire, 2026-09-06).
 - The slow-query panel is always empty: TiDB keeps its slow log in information_schema.SLOW_QUERY, not in the performance_schema view the provider reads.
 - Storage stats list a phantom InnoDB entry at ibdata1:12M:autoextend, which is a MySQL default echoed back by a server that has no InnoDB.
-- TiDB rejects EXPLAIN FORMAT='json' outright, so the Explain panel shows that refusal; a plain EXPLAIN in the editor answers TiDB's own operator tree, with estRows as the row estimate.
+- TiDB rejects EXPLAIN FORMAT='json' outright, so the provider asks for a plain EXPLAIN and the Explain panel draws TiDB's own operator tree, with estRows as the row estimate.
 - Of the maintenance actions only Analyze is offered: TiDB answers OPTIMIZE TABLE with 8200 OPTIMIZE TABLE is not supported and does not parse CHECK TABLE, and the provider asks at connect which of the three it has (measured on v8.5.8, 2026-10-04).
 
 Notes on StarRocks:
@@ -670,7 +670,7 @@ Notes on StarRocks:
 - A fresh table's row count reads 0 until StarRocks' background statistics collector catches up (a 5-row table read 0 for 45s on 4.1.4 and about 4.5 minutes on 3.3.22, 2026-09-16); sizes follow the same delay, the NULL INDEX_LENGTH StarRocks answers read as 0.
 - No index information at all: StarRocks exposes no secondary-index catalog, so the object browser and the index panel show none.
 - A parameter cannot sit in the LIMIT position under the binary prepared protocol (using parameter(?) as limit or offset not supported, 2026-09-22), as on Doris, of which StarRocks is a fork; the object browser's bulk read writes its bound into the statement.
-- StarRocks does not parse EXPLAIN FORMAT='json', so the Explain panel shows that refusal; a plain EXPLAIN in the editor answers StarRocks's own text plan.
+- StarRocks does not parse EXPLAIN FORMAT='json', so the provider asks for a plain EXPLAIN and the Explain panel draws StarRocks's own text plan.
 - Inline row edit saves: StarRocks refuses to prepare an UPDATE, INSERT or DELETE with errno 1295 before anything runs, so such a statement is sent once more as text with its values written in (measured on 4.1.6 and 3.3.22, 2026-10-09).
 
 Notes on Apache Doris:
@@ -710,7 +710,7 @@ Notes on SingleStore:
 - Probed as SingleStoreDB 9.1.1 on the ghcr.io/singlestore-labs/singlestoredb-dev:0.2.82 image, which needs no licence key: it self-licenses as the Developer Image edition with only ROOT_PASSWORD set.
 - The version shown is MySQL 5.7.32, the wire version SingleStore advertises, rather than SingleStoreDB 9.1.1.
 - Test Connection, health, the overview and the monitoring dashboard answer since every parameterless statement moved to MySQL's text protocol (2026-08-24); before that SingleStore refused each as not supported in the prepared statement protocol.
-- EXPLAIN FORMAT=JSON is a parse error here, so the Explain panel shows that refusal; a plain EXPLAIN in the editor answers SingleStore's own text plan.
+- EXPLAIN FORMAT=JSON is a parse error here, so the provider asks for a plain EXPLAIN and the Explain panel draws SingleStore's own text plan.
 - Row counts and sizes are missing, not wrong: information_schema.TABLES stays zeroed (a 2000-row, 77046-byte table reads 0 and 0 B), the real numbers living in SHOW TABLE STATUS, OPTIMIZER_STATISTICS.ROW_COUNT and the plan's est_table_rows; ANALYZE changes nothing.
 - The index panel lists 4 rows for 2 tables against MySQL's 2: SingleStore creates a shard key on every table and reports it as an index named __SHARDKEY with indexType SHARD, beside PRIMARY.
 - Foreign keys do not exist: ADD FOREIGN KEY fails with ERROR 2752, and with SET GLOBAL ignore_foreign_keys = ON an inline foreign key in a CREATE TABLE is silently stripped, so a user could believe they have a key they do not.
@@ -902,7 +902,7 @@ Notes on CockroachDB:
 - The overview loads with connections, size and uptime marked unavailable rather than failing: pg_postmaster_start_time(), pg_size_pretty() and pg_tablespace_location() do not exist there.
 - Table and index counts are the user's own: crdb_internal objects reach pg_tables though information_schema hides them, so CockroachDB's four system schemas are excluded; before, the overview counted 98 tables (93 crdb_internal, 3 pg_extension) for the 2 the browser listed.
 - Performance metrics, slow queries and active sessions work: the pg_stat_* views CockroachDB provides are enough for them.
-- The Explain panel shows CockroachDB's refusal: it rejects PostgreSQL's parenthesised options (JSON is legal there only beside DISTSQL, answering a processor diagram), and this package sends every server PostgreSQL's parenthesised JSON form.
+- The Explain panel works and shows what the query really did: CockroachDB rejects PostgreSQL's parenthesised options (JSON is legal there only beside DISTSQL, answering a processor diagram), so the provider measures the grammar at connect and sends its own EXPLAIN ANALYZE.
 - Maintenance offers Analyze on one table and nothing else: CockroachDB has no VACUUM, no REINDEX and no whole-database ANALYZE (each 42601), and the provider asks at connect which of them the grammar has; measured on v26.3.2 on 2026-10-04 (#1387).
 - Monitoring > Tables and Storage and the Operations table list work: the size builtins take pg_stat_user_tables.relid (#1436), and as that view is empty here the read falls back to pg_class (#1540). On v26.3.2 (2026-10-05) every figure is absent: reltuples and the size functions answer NULL.
 - The Source tab shows a routine's definition with no Edit control: the edit's guard needs PERFORM inside a DO block (0A000 here) and pg_proc.xmin (42703 here), so the provider asks at connect whether the guard runs and offers no edit where it does not; measured on v26.3.2 on 2026-10-08 (#1437).
@@ -914,7 +914,7 @@ Notes on Materialize:
 - Foreign keys and primary keys are empty because Materialize has neither: CREATE TABLE refuses both, and pg_constraint holds no row for a user table.
 - Monitoring loads with every statistic unavailable rather than erroring: there is no pg statistics catalog and no size function. The Tables breakdown and the Storage tablespaces and largest tables show Materialize's own sentence under "This engine does not publish this".
 - Materialized views are listed beside tables with their columns: Materialize reports them as table_type MATERIALIZED VIEW, and a browser listing only BASE TABLE hid them. A source created from a load generator is listed under Tables, as pg_class reports it as a table.
-- The Explain panel shows Materialize's refusal: it has no rule for EXPLAIN's parenthesised options and no EXPLAIN ANALYZE, and this package sends every server PostgreSQL's parenthesised JSON form. A plain EXPLAIN in the editor answers the physical plan with relations, join strategy and filters.
+- The Explain panel works: Materialize has no rule for EXPLAIN's parenthesised options and no EXPLAIN ANALYZE, so the provider measures the grammar at connect and sends the plain EXPLAIN, whose physical plan names relations, join strategy and filters.
 - Row counts are blank rather than zero: pg_class.reltuples answers -1, PostgreSQL's never-counted sentinel, for tables, views and materialized views alike, so no badge is drawn where a three-row table once read 0.
 - The Functions and Procedures folders show column "p.prokind" does not exist (SQLSTATE XX000) and do not open; every other folder works (v26.44.1, 2026-10-04). Object search, the object inventory and the agent's inventory grounding fail there (D226).
 

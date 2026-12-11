@@ -121,6 +121,7 @@ import {
   sessionCalls,
   sessionExplainFormat,
   sessionMaintenance,
+  sessionObjectModel,
 } from "../calls/session";
 import type {
   AgentImpl,
@@ -751,6 +752,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       const calls = sessionCalls(declared, refine);
       const maintenance = sessionMaintenance(engine, refine);
       sessionExplainFormat(explainFormats.get(ctx.engine) ?? [], refine);
+      const objectModel = sessionObjectModel(objectModels.get(ctx.engine), refine);
       // After the refinement, as the host core reads them, so an answer refused for both answers the same first refusal.
       if (Object.hasOwn(decoded, "cautions")) {
         const check = checkOpenCautions(cautions.get(ctx.engine), decoded.cautions);
@@ -759,7 +761,6 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       const token: ServedHandle = Object.freeze({ session: id });
       const readOnlyStatements = ctx.policy.readOnly && ctx.policy.sendsStatements;
       const monitoring = panels.get(ctx.engine) as MonitoringPanels;
-      const objectModel = objectModels.get(ctx.engine);
       sessions.set(token, {
         id,
         calls,

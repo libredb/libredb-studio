@@ -28,7 +28,10 @@
  *    `sessionMaintenance` of the engine's, and it is a read-only statement session exactly when the open policy says
  *    `readOnly` and `sendsStatements`. A session that offers `objects.tree`, `objects.source`,
  *    `objects.keyScan` or `objects.edit` states the object model the engine's admitted declaration states, by
- *    reference, which the host core holds every tree, source, key scan and edit call to;
+ *    reference, or, where its refinement names kinds its engine states as served only where an open names them
+ *    (`objectKinds`), that model with those kinds served (`sessionObjectModel`, refused at step 5 as
+ *    `refinement-widens` for a kind it does not state so), which the host core holds every tree, source, key scan and
+ *    edit call to;
  *    one that offers none of them states none, since nothing reads it. A session opened under a `readOnly`
  *    policy that offers `objects.tree`, on an engine whose object model states an agent walk scope of `none`, withholds
  *    its inventory (`withholdsInventory`), and the host core refuses a tree answer of it that lists or counts an entry.
@@ -86,6 +89,7 @@ import {
   sessionExplainFormat,
   type SocketEgress,
   sessionMaintenance,
+  sessionObjectModel,
 } from "@libredb/provider-sdk/calls";
 import type {
   ComposedAgentCuratedReading,
@@ -237,8 +241,9 @@ function refinementOf(answer: object): { readonly refine: unknown } | { readonly
 
 /**
  * The refinement `answer` holds, read against `declared`: its refusals, by `checkRefinement` and then by
- * `sessionMaintenance` and `sessionExplainFormat`, or the refinement, the session's maintenance it narrows and the
- * explain format it states, undefined where it states none.
+ * `sessionMaintenance`, `sessionExplainFormat` and `sessionObjectModel`, or the refinement, the session's maintenance it
+ * narrows, the explain format it states, undefined where it states none, and the session's object model, with the
+ * kinds its open names.
  */
 function narrowed(
   declared: DeclaredSession,
@@ -249,6 +254,7 @@ function narrowed(
       readonly refine: Refinement | undefined;
       readonly maintenance: EngineMaintenance;
       readonly explainFormat: string | null | undefined;
+      readonly objectModel: ComposedObjectModel | undefined;
     } {
   const read = refinementOf(answer);
   if ("refusals" in read) return read;
@@ -260,6 +266,7 @@ function narrowed(
       refine,
       maintenance: sessionMaintenance(declared.maintenance, refine),
       explainFormat: sessionExplainFormat(declared.explainFormats ?? [], refine),
+      objectModel: sessionObjectModel(declared.objectModel, refine),
     };
   } catch (error) {
     if (!(error instanceof CallRefusalError)) throw error;
@@ -270,7 +277,8 @@ function narrowed(
 /**
  * The session over `handle` of `impl`, with `calls`, `maintenance` and `panels` as narrowed for it: each member present
  * exactly when `calls` offers it, each calling the package's function as a method of the object that holds it, and
- * `objectModel`, the declared session's composed model, where the declaration states one and `calls` offers
+ * `objectModel`, the session's composed model with the kinds its open names (`sessionObjectModel`), where the
+ * declaration states one and `calls` offers
  * `objects.tree`, `objects.source`, `objects.keyScan` or `objects.edit`, and `metadataOnly`, the declaration's, where it states some
  * and the session is a read-only statement session, and `withholdsInventory` where `readOnly`, the open's policy, is
  * true, `calls` offers `objects.tree` and the model states an agent walk scope of `none`, and
@@ -445,7 +453,7 @@ export async function openContractSession(
     sessionCalls(declared.calls, narrowing.refine),
     narrowing.maintenance,
     declared.panels,
-    declared.objectModel,
+    narrowing.objectModel,
     declared.metadataOnly,
     ctx.policy.readOnly && ctx.policy.sendsStatements,
     ctx.policy.readOnly,

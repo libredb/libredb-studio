@@ -50,7 +50,7 @@
  * Every credential is made at run time.
  */
 
-import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:test";
+import { jest, describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import type {
@@ -2691,6 +2691,38 @@ describe("MySQLProvider", () => {
           closed: 0,
         });
       });
+    });
+
+    test("a transaction left open is rolled back five minutes after its BEGIN, and one that ended first is left alone", async () => {
+      provider = newSession(makeMySQLConfig());
+      await provider.connect();
+      jest.useFakeTimers();
+      const closed = spyOn(mockConnection, "destroy");
+      try {
+        await provider.beginTransaction();
+        jest.advanceTimersByTime(5 * 60 * 1000 - 1);
+        expect(provider.isInTransaction()).toBe(true);
+        jest.advanceTimersByTime(1);
+        expect(provider.isInTransaction()).toBe(false);
+        // A COMMIT sent while the rollback runs is refused, never answered as a commit.
+        await expect(provider.commitTransaction()).rejects.toThrow("No active transaction");
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(closed).toHaveBeenCalledTimes(1);
+
+        // The timer of a transaction that ended never reaches the one opened after it.
+        await provider.beginTransaction();
+        jest.advanceTimersByTime(4 * 60 * 1000);
+        await provider.commitTransaction();
+        await provider.beginTransaction();
+        jest.advanceTimersByTime(4 * 60 * 1000);
+        expect(provider.isInTransaction()).toBe(true);
+        await provider.rollbackTransaction();
+        expect(closed).toHaveBeenCalledTimes(3);
+      } finally {
+        closed.mockRestore();
+        jest.useRealTimers();
+      }
     });
 
     test("expireTransaction is no-op when no active transaction", async () => {
@@ -6010,11 +6042,18 @@ describe("object surface", () => {
     // Studio's client reads the manifest's kinds, which never connects (#457), and an
     // unconnected session answers the same set. It is the MySQL set, because declaring
     // MariaDB's two for a server that has not identified itself would draw folders nothing
-    // can fill.
+    // can fill. MariaDB's two are stated as served only where the open names them (HATA-021).
     const kinds = objectModelOf(newSession(makeMySQLConfig())).objectKinds.map((k) => k.id);
+    const served = (k: { servedWhereOpenNames?: boolean }) => k.servedWhereOpenNames === true;
 
     expect(kinds.sort()).toEqual(["event", "function", "procedure", "table", "trigger", "view"]);
-    expect(ENGINE.objects.objectKinds.map((k) => k.id).sort()).toEqual(kinds);
+    expect(
+      ENGINE.objects.objectKinds
+        .filter((k) => !served(k))
+        .map((k) => k.id)
+        .sort(),
+    ).toEqual(kinds);
+    expect(ENGINE.objects.objectKinds.filter(served).map((k) => k.id)).toEqual(["package", "sequence"]);
   });
 
   test("the containers are the server's user databases, with the connected one marked", async () => {

@@ -316,6 +316,7 @@ export {
   declaredExplainFormats,
   sessionExplainFormat,
   sessionMaintenance,
+  sessionObjectModel,
 } from "./session";
 export {
   applySourceBound,

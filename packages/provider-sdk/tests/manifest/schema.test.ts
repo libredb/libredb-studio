@@ -726,6 +726,7 @@ describe("the manifest schema", () => {
       "countIsListing",
       "group",
       "hasColumns",
+      "servedWhereOpenNames",
       "sourceLanguage",
     ]);
     expect(optional("agentWalkScope")).toEqual(["alsoWalk", "whenNoDefault"]);

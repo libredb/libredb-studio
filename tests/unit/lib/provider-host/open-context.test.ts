@@ -253,6 +253,20 @@ describe("the open context of a provider package's engine", () => {
     expect(Object.hasOwn(unnamed, "statementTimeoutMs")).toBe(false);
   });
 
+  test("the open context states the query timeout an operator set on the connection, and no key where none is set", () => {
+    const contextOf = (overrides: Record<string, unknown>) =>
+      packageOpenContext({
+        connection: connectionOf(plain, overrides),
+        engine: plain,
+        execution: {},
+        deadline: Date.now() + 60_000,
+        signal,
+        statementTimeoutMs: 60_000,
+      });
+    expect(contextOf({ queryTimeout: 20_000 }).operatorQueryTimeoutMs).toBe(20_000);
+    expect(Object.hasOwn(contextOf({}), "operatorQueryTimeoutMs")).toBe(false);
+  });
+
   test("a field value outside the contract's value forms is refused by field, never by value", () => {
     const secret = randomUUID();
     for (const [field, value] of [

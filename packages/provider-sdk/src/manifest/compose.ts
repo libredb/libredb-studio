@@ -119,6 +119,7 @@ export interface ComposedObjectKind
     | "acceptsRowWrites"
     | "countIsListing"
     | "group"
+    | "servedWhereOpenNames"
   > {
   /** Whether an object of the kind has a definition the engine reads back: whether the kind states a source language. */
   readonly hasSource: boolean;
@@ -144,7 +145,14 @@ export interface ComposedObjectModel
     ObjectModel,
     "objectKinds" | "rowActions" | "tablesNeedContainer" | "agentWalkScope" | "maskedNameKinds"
   > {
+  /** The kinds every session of the engine serves, in declaration order. */
   readonly objectKinds: readonly ComposedObjectKind[];
+  /**
+   * The kinds a session serves only where its open names them (`servedWhereOpenNames`), in declaration order; an empty
+   * list where the model states none. A session's model (`sessionObjectModel`) moves the ones its open names into its
+   * `objectKinds`, so every reader of a model reads the kinds its session serves there.
+   */
+  readonly openNamedKinds: readonly ComposedObjectKind[];
   readonly rowActions: readonly KindRowAction[];
   readonly tablesNeedContainer: boolean;
   readonly agentWalkScope: ComposedWalkScope | null;
@@ -152,7 +160,8 @@ export interface ComposedObjectModel
 }
 
 /** `kind`, an object kind an engine declares, with each member it may leave out composed at its none. Frozen. */
-function composeObjectKind(kind: ObjectKind): ComposedObjectKind {
+function composeObjectKind(declared: ObjectKind): ComposedObjectKind {
+  const { servedWhereOpenNames: _served, ...kind } = declared;
   const sourceLanguage = kind.sourceLanguage ?? absentReading("engines[].objects.objectKinds[].sourceLanguage");
   return Object.freeze({
     ...kind,
@@ -168,12 +177,22 @@ function composeObjectKind(kind: ObjectKind): ComposedObjectKind {
   });
 }
 
-/** `model`, an object model an engine declares, with each fact it may leave out composed at its none. Frozen. */
+/** Whether `kind` is served only by a session whose open names it, read at its absent reading where it says nothing. */
+function openNamed(kind: ObjectKind): boolean {
+  return kind.servedWhereOpenNames ?? absentReading("engines[].objects.objectKinds[].servedWhereOpenNames");
+}
+
+/**
+ * `model`, an object model an engine declares, with each fact it may leave out composed at its none, and its kinds
+ * split into the ones every session serves (`objectKinds`) and the ones only a session whose open names them serves
+ * (`openNamedKinds`). Frozen.
+ */
 export function composeObjectModel(model: ObjectModel): ComposedObjectModel {
   const { objectKinds, rowActions, tablesNeedContainer, agentWalkScope, maskedNameKinds, ...stated } = model;
   return Object.freeze({
     ...stated,
-    objectKinds: Object.freeze(objectKinds.map((kind) => composeObjectKind(kind))),
+    objectKinds: Object.freeze(objectKinds.filter((kind) => !openNamed(kind)).map(composeObjectKind)),
+    openNamedKinds: Object.freeze(objectKinds.filter(openNamed).map(composeObjectKind)),
     rowActions: rowActions ?? absentReading("engines[].objects.rowActions"),
     tablesNeedContainer: tablesNeedContainer ?? absentReading("engines[].objects.tablesNeedContainer"),
     agentWalkScope:

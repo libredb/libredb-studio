@@ -53,7 +53,7 @@ The console text is one statement of four commands: `get OID [OID ...]` for the 
 An OID is written numerically or by a name the bundled MIB modules define, such as `sysDescr.0` or `ifTable`, and a name that does not resolve is refused before anything is sent.
 No span of a statement is SQL text: a statement names objects to read and no verb, so Studio writes no SQL for this engine and reads none.
 The statement is parsed before the socket is touched, so a refused statement sends no datagram; the SMI's bounds (128 sub-identifiers, each at most 2^32-1, a 64-character descriptor) are checked there, and a request of more than 400 objects is refused because a measured 600 never left this machine.
-Each request waits the shorter of five seconds and what the call has left, a walk ends between two requests when its call is stopped or its deadline passes, and a call with no time left sends nothing (`src/time.ts`).
+Each request waits five seconds, or the connection's query timeout where one is set, and never past what the call has left, a walk ends between two requests when its call is stopped or its deadline passes, and a call with no time left sends nothing (`src/time.ts`).
 A walk is bounded by 5,000 rows, 5,000 requests, 4 MiB inbound and 30 seconds, and a GetBulk asks for at most 50 repetitions (`src/read.ts`).
 The values are rendered as the console shows them, an octet string as text only when it is showable text and as hex otherwise (`src/values.ts`, `src/rows.ts`).
 The connection's cautions and the bundled modules' notices ride with every console result as its warnings, ahead of the read's own note.

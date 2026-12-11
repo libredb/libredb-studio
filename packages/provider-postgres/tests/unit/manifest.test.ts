@@ -304,4 +304,13 @@ describe("the manifest", () => {
       for (const note of entry.notes ?? []) expect(note.length).toBeLessThanOrEqual(300);
     }
   });
+
+  test("a relative that refuses the JSON explain grammar says the Explain panel draws the form its server accepts", () => {
+    expect(manifest.engines[0]?.editor.explainFormatAlternatives).toEqual(["postgres-text-analyze", "postgres-text"]);
+    for (const product of ["CockroachDB", "Materialize"]) {
+      const notes = manifest.compatibility.find((entry) => entry.product === product)?.notes?.join(" ") ?? "";
+      expect(notes).toContain("The Explain panel works");
+      expect(notes).not.toContain("The Explain panel shows");
+    }
+  });
 });

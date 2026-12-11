@@ -389,17 +389,52 @@ describe("the tree and the source", () => {
     expect(described.detail.path).toEqual(["app", "orders"]);
   });
 
-  test("a MariaDB server's counts answer the manifest's six kinds alone, without its package and sequence folders", async () => {
-    fake.version = "12.3.2-MariaDB-ubu2404";
-    const { provider, handle } = await opened();
-    const counted = (await provider.objects?.tree?.(
-      handle,
-      { action: "count", container: ["app"] },
-      callContext(),
-    )) as {
-      counts: Record<string, unknown>;
+  test("a MariaDB server's session serves its packages and sequences, and a MySQL server's six kinds alone (HATA-021)", async () => {
+    const answer = (sql: string) => {
+      if (sql.includes("GROUP BY")) {
+        return {
+          columns: ["kind", "n"],
+          rows: [
+            ["table", 2],
+            ["sequence", 1],
+            ["package", 0],
+          ],
+        };
+      }
+      if (sql.includes("TABLE_TYPE = 'SEQUENCE'") || sql.includes("'SEQUENCE'")) {
+        return { columns: ["name"], rows: [["seq_kontrol"]] };
+      }
+      return { columns: [], rows: [] };
     };
-    expect(Object.keys(counted.counts).sort()).toEqual(["event", "function", "procedure", "table", "trigger", "view"]);
+    fake.version = "12.3.2-MariaDB-ubu2404";
+    const maria = await opened();
+    expect(maria.answer.refine?.objectKinds).toEqual(["package", "sequence"]);
+    fake.answer = answer;
+    const counted = (await maria.provider.objects?.tree?.(
+      maria.handle,
+      { action: "count", container: ["probe"] },
+      callContext(),
+    )) as { counts: Record<string, unknown> };
+    expect(Object.keys(counted.counts)).toContain("sequence");
+    expect(Object.keys(counted.counts)).toContain("package");
+    const listed = (await maria.provider.objects?.tree?.(
+      maria.handle,
+      { action: "list", container: ["probe"], kind: "sequence" },
+      callContext(),
+    )) as { objects: readonly { path: readonly string[] }[] };
+    expect(Array.isArray(listed.objects)).toBe(true);
+
+    resetFake();
+    const mysql = await opened();
+    expect(mysql.answer.refine?.objectKinds).toBeUndefined();
+    const refused = await rejection(
+      mysql.provider.objects?.tree?.(
+        mysql.handle,
+        { action: "list", container: ["app"], kind: "sequence" },
+        callContext(),
+      ),
+    );
+    expect(JSON.stringify((refused as { refusals?: unknown }).refusals)).toContain("request-kind-not-stated");
   });
 
   test("a view's source is its definition, read from the server", async () => {
