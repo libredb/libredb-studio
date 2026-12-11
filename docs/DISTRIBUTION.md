@@ -1643,7 +1643,7 @@ The extension's version is the `version` of [`vscode-extension/package.json`](..
 The Marketplace takes `major.minor.patch` only, with a pre-release as a flag rather than a suffix, and recommends an odd minor for pre-releases.
 So every 0.1.x is a pre-release, 0.1.0 included, and the first release is 0.2.0.
 A later pre-release takes the next odd minor, 0.3.x, and stays above the release users have, so only those who chose pre-releases get it.
-`vscode-extension/test/unit/manifest.test.ts` holds the version to the 0.4.x line, the release after 0.2.x that opens every pure-JS engine, so a version that leaves it changes that case in the same PR, and `test/unit/readme.test.ts` holds the README to calling itself a pre-release exactly on an odd minor.
+`vscode-extension/test/unit/manifest.test.ts` holds the version to the 0.6.x line, the release after 0.4.x that serves the engines from LibreDB Studio's provider packages, so a version that leaves it changes that case in the same PR, and `test/unit/readme.test.ts` holds the README to calling itself a pre-release exactly on an odd minor.
 
 ### Cutting a version
 
@@ -1702,6 +1702,7 @@ The listing's text and images come from the packed `README.md`; the management p
 - The environment's required reviewers were removed on 31 October 2026, after 0.4.1: the reviewers were the same members who can push a tag, so the approval added a second click rather than a second person, and no other automated channel has one.
 - 0.4.1 was the first version the publish job uploaded, on 30 October 2026 (UTC), from the `vscode-extension-0.4.1` tag on `main` at 0b97ace52 (run 41137115534); the Marketplace's Trusted Publishing page showed the policy as used by that run, and `code --install-extension libredb.libredb-studio` installed 0.4.1 in a fresh profile.
 - The tag namespace is `vscode-extension-<version>`, as in "Cutting a version" above and `CLAUDE.md`'s "Tag namespace" paragraph.
+- The listing tells what a version changed in the README's "What is new in <major>.<minor>" section, since no changelog ships; `vscode-extension/test/unit/readme.test.ts` holds its heading to the manifest's version, decided for 0.6.0.
 
 ### Still open
 
