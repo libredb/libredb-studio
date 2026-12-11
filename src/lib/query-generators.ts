@@ -155,7 +155,7 @@ function quoteName(name: string, capabilities: ProviderCapabilities, always: boo
 }
 
 /** A regular identifier in the subset every SQL dialect reads bare: ASCII letters, digits and `_`, no leading digit. */
-const PORTABLE_BARE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+export const PORTABLE_BARE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
  * Write a name the USER TYPED, as opposed to a catalog name read back from the engine, the way
@@ -191,6 +191,29 @@ const DECLARED_QUOTE_CHARACTER: Record<NonNullable<ProviderCapabilities["identif
 };
 
 const BARE_SPELLED_PART = /^[A-Za-z_][A-Za-z0-9_]*/;
+
+/**
+ * Write a column name an import maps onto a table that ALREADY EXISTS: the text the file's header row or the user put in
+ * the mapping, which names a column the engine already has, and is always spelled as one identifier.
+ *
+ * A name in the portable bare subset is written bare, as `quoteTypedName` writes it, so the engine folds it exactly as it
+ * folds that text typed in the editor (`Name` reaches `name` on an engine that folds to lower case, `name` reaches `NAME`
+ * on one that folds to upper case). A text that reads completely as one name in the connection's own quote character
+ * (`"Name"`, or `` `Order Date` `` where the declared quoting is the backtick) is that name: the spelling a user types to
+ * reach a column the bare form folds away from. Any other text is quoted always, exactly as written, so it can never end
+ * the column list. That includes `#`, which starts a comment on some dialects, and `$`, which is not read the same way
+ * on every engine: a name holding either reaches the column spelled exactly so, never one its bare form would fold to.
+ */
+export function quoteMappedName(
+  name: string,
+  engine: GeneratorEngine | undefined,
+  capabilities: ProviderCapabilities,
+): string {
+  if (PORTABLE_BARE_NAME.test(name)) return name;
+  const quote = DECLARED_QUOTE_CHARACTER[capabilities.identifierQuoting ?? "double"];
+  const parts = name.startsWith(quote) ? readSpelledParts(name, quote) : undefined;
+  return quoteName(parts?.length === 1 ? parts[0] : name, capabilities, true);
+}
 
 /**
  * The parts of an engine-spelled name: bare parts and parts quoted with `quote` (that character doubled inside), joined

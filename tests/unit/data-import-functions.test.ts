@@ -7,6 +7,7 @@ import {
   escapeSQL,
   generateImportSQL,
   IMPORT_NO_TARGET,
+  importNameRefusal,
   importRefusal,
   offersNewTableImport,
   type ImportTarget,
@@ -26,7 +27,8 @@ import { plantedSqlEngine, withBacktickSqlWriting } from "../helpers/planted-sql
 const PLANTED_BACKTICK = plantedSqlEngine({ edit: withBacktickSqlWriting });
 const BACKTICK = PLANTED_BACKTICK.engine;
 const BACKTICK_QUOTING = PLANTED_BACKTICK.capabilities.identifierQuoting;
-import { publishedClientCatalog } from "../helpers/planted-client-catalog";
+import { publishedClientCatalog, publishedEngine } from "../helpers/planted-client-catalog";
+import { splitStatements } from "@/lib/sql/statement-splitter";
 
 /** PostgreSQL's engine as the browser's catalog serves it from its provider package (#3177). */
 const POSTGRES = (() => {
@@ -481,9 +483,10 @@ describe("generateImportSQL", () => {
     });
   });
 
-  test("a new table is named exactly as it was typed", () => {
-    const sql = generateImportSQL(sampleData, { kind: "new", name: "my table" }, { name: "name" });
-    expect(sql).toContain("CREATE TABLE my table");
+  test("with no declaration yet a new table name that needs quoting writes no statement", () => {
+    expect(() => generateImportSQL(sampleData, { kind: "new", name: "my table" }, { name: "name" })).toThrow(
+      'Studio cannot write the new table name "my table" yet',
+    );
   });
 
   test("escapes an imported cell for the dialect it will run on", () => {
@@ -702,5 +705,122 @@ describe("generateImportSQL", () => {
   test("falls back to header name when mapping is empty", () => {
     const sql = generateImportSQL(sampleData, existing("users"), {});
     expect(sql).toContain("name, age, active");
+  });
+
+  /**
+   * A mapped name of an existing table comes from the file's header row or from what the user typed, and it is spelled
+   * as one identifier: bare where it has the portable bare shape, so the engine folds it as it did, and quoted always
+   * otherwise, so no mapping text can end the column list or start another statement.
+   */
+  describe("a mapped name of an existing table is spelled as one identifier", () => {
+    const STATEMENT_HEADER = "id) VALUES (4242); INSERT INTO other_table VALUES ('x'); INSERT INTO imp_target (id";
+    const postgres = publishedEngine("postgres").capabilities;
+    const target: ImportTarget = { kind: "existing", path: ["public", "imp_target"] };
+    const identity = (data: ParsedData) => Object.fromEntries(data.headers.map((header) => [header, header]));
+
+    test("a header holding statement text is one quoted column, and each batch is one statement", () => {
+      const rows = Array.from({ length: 150 }, (_, i) => [String(i)]);
+      const data = parseCSV(`"${STATEMENT_HEADER}"\n${rows.join("\n")}\n`);
+      expect(data.headers).toEqual([STATEMENT_HEADER]);
+      const sql = generateImportSQL(data, target, identity(data), POSTGRES, postgres);
+      const quoted = `"${STATEMENT_HEADER.replaceAll('"', '""')}"`;
+      expect(sql.match(/^INSERT INTO /gm)).toHaveLength(2);
+      expect(sql.startsWith(`INSERT INTO public.imp_target (${quoted})\nVALUES\n  (0),`)).toBe(true);
+      const statements = splitStatements(sql);
+      expect(statements).toHaveLength(2);
+      for (const statement of statements)
+        expect(statement.sql.startsWith(`INSERT INTO public.imp_target (${quoted})`)).toBe(true);
+    });
+
+    test("a JSON key holding statement text is one quoted column", () => {
+      const data = parseJSON(JSON.stringify([{ [STATEMENT_HEADER]: 1 }]));
+      const sql = generateImportSQL(data, target, identity(data), POSTGRES, postgres);
+      expect(splitStatements(sql)).toHaveLength(1);
+      expect(sql).toContain(`INSERT INTO public.imp_target ("${STATEMENT_HEADER}")`);
+    });
+
+    test("a typed mapping holding statement text is one quoted column", () => {
+      const data: ParsedData = { headers: ["id"], rows: [["1"]], totalRows: 1 };
+      const sql = generateImportSQL(data, target, { id: STATEMENT_HEADER }, POSTGRES, postgres);
+      expect(splitStatements(sql)).toHaveLength(1);
+      expect(sql).toContain(`("${STATEMENT_HEADER}")`);
+    });
+
+    test("a name with the portable bare shape stays bare, so it folds as it did, in lower and mixed case", () => {
+      const data: ParsedData = { headers: ["name", "Name", "order_id"], rows: [["a", "b", "1"]], totalRows: 1 };
+      const sql = generateImportSQL(data, target, identity(data), POSTGRES, postgres);
+      expect(sql).toContain("INSERT INTO public.imp_target (name, Name, order_id)");
+    });
+
+    test("a bare name stays bare on an upper-folding engine", () => {
+      const oracle = publishedEngine("oracle").capabilities;
+      const data: ParsedData = { headers: ["name", "Name", "NAME"], rows: [["a", "b", "c"]], totalRows: 1 };
+      const sql = generateImportSQL(
+        data,
+        { kind: "existing", path: ["APP", "IMP_TARGET"] },
+        identity(data),
+        generatorEngine("oracle"),
+        oracle,
+      );
+      expect(sql).toContain('INSERT INTO "APP"."IMP_TARGET" (name, Name, NAME)');
+    });
+
+    test("a name typed in the connection's own quoting keeps addressing that column", () => {
+      const data: ParsedData = { headers: ["a", "b"], rows: [["1", "2"]], totalRows: 1 };
+      expect(generateImportSQL(data, target, { a: '"Name"', b: '"Order ""x"" Date"' }, POSTGRES, postgres)).toContain(
+        'INSERT INTO public.imp_target ("Name", "Order ""x"" Date")',
+      );
+      const mysql = publishedEngine("mysql").capabilities;
+      expect(
+        generateImportSQL(
+          data,
+          existing("imp_target"),
+          { a: "`Order Date`", b: '"Name"' },
+          generatorEngine("mysql"),
+          mysql,
+        ),
+      ).toContain('INSERT INTO imp_target (`Order Date`, `"Name"`)');
+    });
+
+    test("a name with a character outside the bare shape is quoted, # and $ included", () => {
+      const data: ParsedData = { headers: ["a#b", "c$", "Order Date"], rows: [["1", "2", "3"]], totalRows: 1 };
+      const mysql = publishedEngine("mysql").capabilities;
+      expect(
+        generateImportSQL(data, existing("imp_target"), identity(data), generatorEngine("mysql"), mysql),
+      ).toContain("INSERT INTO imp_target (`a#b`, `c$`, `Order Date`)");
+      const oracle = publishedEngine("oracle").capabilities;
+      expect(
+        generateImportSQL(
+          data,
+          existing("IMP_TARGET"),
+          { "a#b": "A#B", c$: "C$", "Order Date": "x" },
+          generatorEngine("oracle"),
+          oracle,
+        ),
+      ).toContain('("A#B", "C$", x)');
+    });
+
+    test("with no declaration yet a name that needs quoting is refused, naming its source column", () => {
+      const data: ParsedData = { headers: ["id", "full name"], rows: [["1", "a"]], totalRows: 1 };
+      const refusal = importNameRefusal(data, target, identity(data), undefined);
+      expect(refusal).toBe(
+        'Studio cannot write the column mapped from "full name" yet: "full name" needs quoting, and this connection\'s declaration has not loaded.',
+      );
+      expect(() => generateImportSQL(data, target, identity(data), POSTGRES, undefined)).toThrow(refusal as string);
+      expect(importNameRefusal(data, { kind: "new", name: "imp_new" }, identity(data), undefined)).toBe(refusal);
+      expect(importNameRefusal(data, target, { "full name": "full_name" }, undefined)).toBeNull();
+      expect(importNameRefusal(data, target, identity(data), postgres)).toBeNull();
+      expect(importNameRefusal(null, target, identity(data), undefined)).toBeNull();
+      expect(importNameRefusal(data, null, identity(data), undefined)).toBeNull();
+    });
+
+    test("with no declaration yet a new table name that needs quoting is refused", () => {
+      const data: ParsedData = { headers: ["id"], rows: [["1"]], totalRows: 1 };
+      expect(importNameRefusal(data, { kind: "new", name: "my table" }, {}, undefined)).toBe(
+        'Studio cannot write the new table name "my table" yet: it needs quoting, and this connection\'s declaration has not loaded.',
+      );
+      expect(importNameRefusal(data, { kind: "new", name: "sales.imp" }, {}, undefined)).toBeNull();
+      expect(importNameRefusal(data, { kind: "new", name: "" }, {}, undefined)).toBeNull();
+    });
   });
 });
