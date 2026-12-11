@@ -5,7 +5,7 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 import { backendForkOptions } from "../../../src/host/fork-options";
 import { EXIT_NOTIFICATION, METHODS } from "../../../src/protocol";
-import { openSession } from "../../backend-session";
+import { openSession, scratchDataDirectory } from "../../backend-session";
 import { FLOOR_NODE } from "../../vscode-floor";
 import versions from "../../vscode-versions.json";
 
@@ -25,7 +25,9 @@ describe("the LibreDB extension in a real extension host", () => {
     const extension = vscode.extensions.getExtension(EXTENSION_ID);
     assert.ok(extension, `${EXTENSION_ID} is not loaded in the test instance`);
     const root = extension.extensionPath;
-    const session = openSession(fork(join(root, "dist", "backend.js"), [], backendForkOptions(root)));
+    const session = openSession(
+      fork(join(root, "dist", "backend.js"), [], backendForkOptions(root, scratchDataDirectory())),
+    );
     const { runtime } = await session.initialize();
     console.log(
       `VS Code ${vscode.version} on ${process.platform}/${process.arch}: host execPath ${process.execPath}, ` +

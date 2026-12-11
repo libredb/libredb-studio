@@ -51,7 +51,7 @@ describe("the VS Code channel's enabled engines", () => {
     const before = process.env.LIBREDB_ENABLED_PROVIDERS;
     process.env.LIBREDB_ENABLED_PROVIDERS = randomUUID();
     try {
-      const { env } = backendForkOptions("/ext");
+      const { env } = backendForkOptions("/ext", "/data");
       assert.ok(env);
       assert.equal(Object.hasOwn(env, "LIBREDB_ENABLED_PROVIDERS"), false);
     } finally {
