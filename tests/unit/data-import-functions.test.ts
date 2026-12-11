@@ -29,6 +29,7 @@ const BACKTICK = PLANTED_BACKTICK.engine;
 const BACKTICK_QUOTING = PLANTED_BACKTICK.capabilities.identifierQuoting;
 import { publishedClientCatalog, publishedEngine } from "../helpers/planted-client-catalog";
 import { splitStatements } from "@/lib/sql/statement-splitter";
+import { nameReadsBack, quoteIdentifier, quoteMappedName } from "@/lib/query-generators";
 
 /** PostgreSQL's engine as the browser's catalog serves it from its provider package (#3177). */
 const POSTGRES = (() => {
@@ -802,25 +803,76 @@ describe("generateImportSQL", () => {
 
     test("with no declaration yet a name that needs quoting is refused, naming its source column", () => {
       const data: ParsedData = { headers: ["id", "full name"], rows: [["1", "a"]], totalRows: 1 };
-      const refusal = importNameRefusal(data, target, identity(data), undefined);
+      const refusal = importNameRefusal(data, target, identity(data), POSTGRES, undefined);
       expect(refusal).toBe(
         'Studio cannot write the column mapped from "full name" yet: "full name" needs quoting, and this connection\'s declaration has not loaded.',
       );
       expect(() => generateImportSQL(data, target, identity(data), POSTGRES, undefined)).toThrow(refusal as string);
-      expect(importNameRefusal(data, { kind: "new", name: "imp_new" }, identity(data), undefined)).toBe(refusal);
-      expect(importNameRefusal(data, target, { "full name": "full_name" }, undefined)).toBeNull();
-      expect(importNameRefusal(data, target, identity(data), postgres)).toBeNull();
-      expect(importNameRefusal(null, target, identity(data), undefined)).toBeNull();
-      expect(importNameRefusal(data, null, identity(data), undefined)).toBeNull();
+      expect(importNameRefusal(data, { kind: "new", name: "imp_new" }, identity(data), POSTGRES, undefined)).toBe(
+        refusal,
+      );
+      expect(importNameRefusal(data, target, { "full name": "full_name" }, POSTGRES, undefined)).toBeNull();
+      expect(importNameRefusal(data, target, identity(data), POSTGRES, postgres)).toBeNull();
+      expect(importNameRefusal(null, target, identity(data), POSTGRES, undefined)).toBeNull();
+      expect(importNameRefusal(data, null, identity(data), POSTGRES, undefined)).toBeNull();
     });
 
     test("with no declaration yet a new table name that needs quoting is refused", () => {
       const data: ParsedData = { headers: ["id"], rows: [["1"]], totalRows: 1 };
-      expect(importNameRefusal(data, { kind: "new", name: "my table" }, {}, undefined)).toBe(
+      expect(importNameRefusal(data, { kind: "new", name: "my table" }, {}, POSTGRES, undefined)).toBe(
         'Studio cannot write the new table name "my table" yet: it needs quoting, and this connection\'s declaration has not loaded.',
       );
-      expect(importNameRefusal(data, { kind: "new", name: "sales.imp" }, {}, undefined)).toBeNull();
-      expect(importNameRefusal(data, { kind: "new", name: "" }, {}, undefined)).toBeNull();
+      expect(importNameRefusal(data, { kind: "new", name: "sales.imp" }, {}, POSTGRES, undefined)).toBeNull();
+      expect(importNameRefusal(data, { kind: "new", name: "" }, {}, POSTGRES, undefined)).toBeNull();
+    });
+  });
+
+  /**
+   * A quoted name is written as the exact inverse of how the engine's own grammar reads a quoted name back: where that
+   * grammar reads a backslash inside the quote as an escape, the backslash is written escaped too.
+   */
+  describe("a quoted name is spelled for the engine's own grammar", () => {
+    const couchbase = publishedEngine("couchbase").capabilities;
+    const target: ImportTarget = { kind: "existing", path: ["b", "s", "c"] };
+
+    test("a backslash is escaped where the grammar reads one inside the quote as an escape", () => {
+      const data: ParsedData = { headers: ["a", "b"], rows: [["1", "2"]], totalRows: 1 };
+      const mapping = { a: "\\", b: "x) VALUES (1); DELETE FROM b WHERE true; --" };
+      const sql = generateImportSQL(data, target, mapping, generatorEngine("couchbase"), couchbase);
+      expect(sql).toContain("(`\\\\`, `x) VALUES (1); DELETE FROM b WHERE true; --`)");
+      expect(quoteMappedName("x\\`); y", generatorEngine("couchbase"), couchbase)).toBe("`x\\\\``); y`");
+      expect(quoteMappedName("`a\\`b`", generatorEngine("couchbase"), couchbase)).toBe("`a``b`");
+    });
+
+    test("a backslash is written as it is where the grammar reads it as an ordinary character", () => {
+      const mysql = publishedEngine("mysql").capabilities;
+      expect(quoteMappedName("a\\", generatorEngine("mysql"), mysql)).toBe("`a\\`");
+      expect(nameReadsBack("`a\\`", generatorEngine("mysql"))).toBe(true);
+    });
+
+    test("an engine that states no SQL text has no reader, so only the quote is doubled", () => {
+      const engine = { ...generatorEngine("mysql"), sqlText: null };
+      const mysql = publishedEngine("mysql").capabilities;
+      expect(quoteIdentifier("a\\`", engine, mysql, { always: true })).toBe("`a\\```");
+      expect(nameReadsBack("`a\\", engine)).toBe(true);
+    });
+
+    test("where the grammar cannot read a name back the import is refused, naming its source column", () => {
+      const postgres = publishedEngine("postgres").capabilities;
+      const data: ParsedData = { headers: ["id", "path"], rows: [["1", "a"]], totalRows: 1 };
+      const unread = "has no spelling this connection's grammar reads back as one name.";
+      expect(nameReadsBack('"a\\"', POSTGRES)).toBe(false);
+      expect(nameReadsBack("id", POSTGRES)).toBe(true);
+      const refusal = importNameRefusal(data, existing("imp_target"), { path: "a\\" }, POSTGRES, postgres);
+      expect(refusal).toBe(`Studio cannot write the column mapped from "path": "a\\" ${unread}`);
+      expect(() => generateImportSQL(data, existing("imp_target"), { path: "a\\" }, POSTGRES, postgres)).toThrow(
+        refusal as string,
+      );
+      const created = { ...postgres, createTable: TEST_CREATE_TABLE_SPEC };
+      expect(importNameRefusal(data, { kind: "new", name: "imp\\" }, {}, POSTGRES, created)).toBe(
+        `Studio cannot write the new table name "imp\\": it ${unread}`,
+      );
+      expect(importNameRefusal(data, { kind: "new", name: "imp_new" }, { path: "a\\b" }, POSTGRES, created)).toBeNull();
     });
   });
 });

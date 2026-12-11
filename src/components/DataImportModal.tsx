@@ -24,6 +24,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
 import { declaredKinds } from "@/lib/db/object-kinds";
 import {
   type GeneratorEngine,
+  nameReadsBack,
   PORTABLE_BARE_NAME,
   quoteIdentifier,
   quoteMappedName,
@@ -251,30 +252,47 @@ function newTableName(target: { readonly name: string }): string {
 }
 
 /**
- * Why the import's statement cannot be written yet, or null: before the connection's declaration has loaded there is no
- * quote character to spell a name with, so a name outside the portable bare shape (a mapped column, or the new table's
- * name or any of its dotted segments) is refused, naming the source column it came from. Every name has a spelling once
- * the declaration is there. The dialog shows the sentence, and `generateImportSQL` raises it.
+ * Why the import's statement cannot be written, or null.
+ *
+ * Before the connection's declaration has loaded there is no quote character to spell a name with, so a name outside
+ * the portable bare shape (a mapped column, or the new table's name or any of its dotted segments) is refused, naming
+ * the source column it came from.
+ *
+ * Once it has loaded, every name is spelled, and a spelling the engine's own grammar does not read back as one name
+ * (`nameReadsBack`) is refused the same way: where a grammar leaves the double quote's backslash reading unstated, a
+ * name with an odd backslash run before a quote or at its end has no spelling it reads back.
+ *
+ * The dialog shows the sentence, and `generateImportSQL` raises it.
  */
 export function importNameRefusal(
   parsedData: ParsedData | null,
   target: ImportTarget | null,
   columnMapping: Record<string, string>,
+  engine: GeneratorEngine | undefined,
   capabilities: ProviderCapabilities | undefined,
 ): string | null {
-  if (parsedData === null || target === null || capabilities !== undefined) return null;
-  const notLoaded = "and this connection's declaration has not loaded.";
-  if (
-    target.kind === "new" &&
-    !newTableName(target)
-      .split(".")
-      .every((segment) => PORTABLE_BARE_NAME.test(segment))
-  ) {
-    return `Studio cannot write the new table name "${target.name}" yet: it needs quoting, ${notLoaded}`;
+  if (parsedData === null || target === null) return null;
+  const newName = target.kind === "new" ? target.name : null;
+  const tableSegments = newName === null ? [] : newTableName({ name: newName }).split(".");
+  if (capabilities === undefined) {
+    const notLoaded = "and this connection's declaration has not loaded.";
+    if (!tableSegments.every((segment) => PORTABLE_BARE_NAME.test(segment))) {
+      return `Studio cannot write the new table name "${newName}" yet: it needs quoting, ${notLoaded}`;
+    }
+    const header = parsedData.headers.find((h) => !PORTABLE_BARE_NAME.test(columnMapping[h] || h));
+    if (header === undefined) return null;
+    return `Studio cannot write the column mapped from "${header}" yet: "${columnMapping[header] || header}" needs quoting, ${notLoaded}`;
   }
-  const header = parsedData.headers.find((h) => !PORTABLE_BARE_NAME.test(columnMapping[h] || h));
+  const unread = "has no spelling this connection's grammar reads back as one name.";
+  if (!tableSegments.every((segment) => nameReadsBack(newColumnIdentifier(segment, engine, capabilities), engine))) {
+    return `Studio cannot write the new table name "${newName}": it ${unread}`;
+  }
+  const spell = target.kind === "new" ? newColumnIdentifier : mappedColumnIdentifier;
+  const header = parsedData.headers.find(
+    (h) => !nameReadsBack(spell(columnMapping[h] || h, engine, capabilities), engine),
+  );
   if (header === undefined) return null;
-  return `Studio cannot write the column mapped from "${header}" yet: "${columnMapping[header] || header}" needs quoting, ${notLoaded}`;
+  return `Studio cannot write the column mapped from "${header}": "${columnMapping[header] || header}" ${unread}`;
 }
 
 /**
@@ -342,7 +360,7 @@ export function generateImportSQL(
   if (target.kind === "new" && !offersNewTableImport(capabilities)) {
     throw new Error("This connection's engine declares no create-table, so an import cannot create its target table.");
   }
-  const nameRefusal = importNameRefusal(parsedData, target, columnMapping, capabilities);
+  const nameRefusal = importNameRefusal(parsedData, target, columnMapping, engine, capabilities);
   if (nameRefusal !== null) throw new Error(nameRefusal);
 
   const tableName = targetIdentifier(target, engine, capabilities);
@@ -539,7 +557,7 @@ export function DataImportModal({
     : selectedTarget && { kind: "existing", path: selectedTarget.path };
 
   // A name the statement cannot spell yet is shown in place of the statement, never raised out of the render.
-  const nameRefusal = importNameRefusal(parsedData, importTarget, columnMapping, capabilities);
+  const nameRefusal = importNameRefusal(parsedData, importTarget, columnMapping, engine, capabilities);
   const generatedSQL = useMemo(
     () =>
       nameRefusal === null ? generateImportSQL(parsedData, importTarget, columnMapping, engine, capabilities) : "",
