@@ -23,7 +23,6 @@ import type { CallContext } from "@libredb/provider-sdk/calls";
 import { composeObjectModel, type ObjectModel } from "@libredb/provider-sdk/manifest";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -423,7 +422,7 @@ describe("the cancel route on a provider package's engine", () => {
       expect(opened.status).toBe(503);
       expect(opened.body).toMatchObject({ code: "CONNECTION_ERROR", outcome: "not-sent" });
       const sentence = (opened.body as { error: string }).error;
-      if (granted) expect(sentence).toBe(PROVIDER_TEXT_WITHHELD);
+      if (granted) expect(sentence).toBe("the store is away for ***");
       else expect(sentence).toMatch(/^The provider package's open failed \(.+\); the server's log holds its words\.$/);
       expect(lines().map(([message]) => message)).toEqual(["A provider package's open failed"]);
 
@@ -625,7 +624,7 @@ describe("the transaction route on a provider package's engine", () => {
       const opened = await post("transaction", { connection: refusedOpen, action: "begin" });
       expect(opened.status).toBe(503);
       expect(opened.body).toMatchObject({ code: "CONNECTION_ERROR", outcome: "not-sent" });
-      if (granted) expect((opened.body as { error: string }).error).toBe(PROVIDER_TEXT_WITHHELD);
+      if (granted) expect((opened.body as { error: string }).error).toBe("the store is away for ***");
       expect(lines().map(([message]) => message)).toEqual(["A provider package's open failed"]);
 
       // The begin rejects: Studio's sentence naming its code, or the words as raised, logged once.
@@ -977,7 +976,7 @@ describe("the multi-query route on a provider package's engine", () => {
       const opened = await post("multi-query", { connection: refusedOpen, sql: "SELECT 1; SELECT 2" });
       expect(opened.status).toBe(503);
       expect(opened.body).toMatchObject({ code: "CONNECTION_ERROR", outcome: "not-sent" });
-      if (granted) expect((opened.body as { error: string }).error).toBe(PROVIDER_TEXT_WITHHELD);
+      if (granted) expect((opened.body as { error: string }).error).toBe("the store is away for ***");
       expect(routeLines(lines())).toEqual(["A provider package's open failed"]);
 
       // The second unit rejects: the script's answer carries Studio's sentence naming its code, or the words as
@@ -1401,7 +1400,7 @@ describe("the cancel and disconnect routes on a provider package's engine under 
       // This file records no query event (no governance instance id), which the sink logs on its own line.
       const logged = lines().filter(([message]) => !message.startsWith("Query event not recorded"));
       expect(logged).toEqual([
-        ["A provider package's transaction failed", withheldErrorMessage("Error")],
+        ["A provider package's transaction failed", "the rollback failed as ***"],
         ["A transaction whose credential changed was released without a confirmed rollback", "null"],
       ]);
       expect(JSON.stringify(logged)).not.toContain(WRITE_CREDENTIAL.password);

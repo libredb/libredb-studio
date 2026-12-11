@@ -4,7 +4,6 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { ConnectionError, DatabaseConfigError } from "@/lib/db/errors";
-import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { TransportError } from "@/lib/db/http/node-transport";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { logger } from "@/lib/logger";
@@ -428,7 +427,7 @@ describe("POST /api/db/test-connection", () => {
       const data = await parseResponseJSON<Record<string, unknown>>(res);
       expect(res.status).toBe(503);
       expect(data).toEqual({
-        error: withheldErrorMessage("ConnectionError"),
+        error: "password authentication failed: ***",
         code: "CONNECTION_ERROR",
         statusCode: 503,
         retryable: true,

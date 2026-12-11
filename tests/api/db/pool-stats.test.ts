@@ -2,7 +2,6 @@ import { describe, test, expect, mock, beforeEach, afterEach, beforeAll, afterAl
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { ConnectionError, QueryError } from "@/lib/db/errors";
 import { logger } from "@/lib/logger";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
@@ -160,7 +159,7 @@ describe("POST /api/db/pool-stats", () => {
     const withheld = await send();
     const body = await parseResponseJSON<Record<string, unknown>>(withheld);
     expect(withheld.status).toBe(400);
-    expect(body).toMatchObject({ code: "QUERY_ERROR", error: withheldErrorMessage("QueryError") });
+    expect(body).toMatchObject({ code: "QUERY_ERROR", error: "pool read refused for ***" });
     expect(JSON.stringify(body)).not.toContain(password);
 
     mockGetOrCreateProvider.mockResolvedValueOnce(refusing("pool read refused"));

@@ -26,7 +26,6 @@ import type { QueryEventSinkState } from "@/lib/query-events/sink";
 import { type DatabaseProvider, type KeyScanOptions, type KeyScanPage, keyScanShape } from "@/lib/db/types";
 import { DatabaseConfigError, ConnectionError, QueryError } from "@/lib/db/errors";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
-import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import type { KeyScanAnswer, KeyScanRequest, ProviderImpl } from "@libredb/provider-sdk/calls";
 import { parseGrantRegister } from "@libredb/grant-register";
@@ -506,7 +505,7 @@ describe("POST /api/db/keys/scan in a declared shape", () => {
     expect(walk).toHaveBeenLastCalledWith({ cursor: "0", pattern: undefined, count: 500, database: undefined });
   });
 
-  test("a page's skipped reason and read outcome sentences that hold the connection's credential answer the withheld sentence, and its keys as the provider answered them", async () => {
+  test("a page's skipped reason and read outcome sentences that hold the connection's credential answer with the credential masked, and its keys as the provider answered them", async () => {
     const password = crypto.randomUUID();
     const page: KeyScanPage = {
       keys: ["/app/a", "/app/b"],
@@ -530,11 +529,11 @@ describe("POST /api/db/keys/scan in a declared shape", () => {
       cursor: "k:L2FwcC9i:12:9",
       total: 9,
       types: {},
-      skipped: { count: 2, reason: PROVIDER_TEXT_WITHHELD },
+      skipped: { count: 2, reason: "keys under *** are not UTF-8 text" },
       readOutcome: {
         scope: "incomplete",
-        endReason: PROVIDER_TEXT_WITHHELD,
-        provenLoss: [PROVIDER_TEXT_WITHHELD, "a message over the size limit was skipped"],
+        endReason: "the server closed the stream for ***",
+        provenLoss: ["a message for *** was dropped", "a message over the size limit was skipped"],
       },
     });
     expect(JSON.stringify(body)).not.toContain(password);
@@ -1075,7 +1074,7 @@ describe("POST /api/db/keys/scan under governance", () => {
     ]);
   });
 
-  test("governance: a walk that fails with an error holding the connection's credential records the withheld sentence and the error's API code, and a cancel still records cancelled", async () => {
+  test("governance: a walk that fails with an error holding the connection's credential records the masked sentence and the error's API code, and a cancel still records cancelled", async () => {
     settings({ "queryLog.statementCapture": "full" });
     const password = crypto.randomUUID();
     const connection = { ...GOVERNED, password };
@@ -1098,12 +1097,12 @@ describe("POST /api/db/keys/scan under governance", () => {
       expect.objectContaining({
         status: "error",
         error_code: "QUERY_ERROR",
-        error_message: withheldErrorMessage("QueryError"),
+        error_message: "SCAN refused for ***",
       }),
       expect.objectContaining({
         status: "cancelled",
         error_code: "QUERY_CANCELLED",
-        error_message: withheldErrorMessage("QueryCancelledError"),
+        error_message: "SCAN of *** was cancelled",
       }),
       expect.objectContaining({ status: "error", error_code: "QUERY_ERROR", error_message: "SCAN refused" }),
     ]);

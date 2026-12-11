@@ -104,6 +104,7 @@ import {
 } from "../../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
+import { secretForms } from "@/lib/db/utils/server-text";
 import { withStudioVersion } from "../../../helpers/studio-version";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
@@ -2049,10 +2050,12 @@ describe("the published library's cached session-backed provider", () => {
 
   test("a failed acquisition of a cached provider is answered as the open's failure, not-sent, with the connection's credential withheld, at getOrCreateProvider and at connect; a connect budget's end as Studio's deadline; and a connection the open check refuses before the package's open is called", async () => {
     const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    const passwords: string[] = [];
     try {
       for (const engine of [FULL, WORDS]) {
         const connection = connectionOf(engine);
         const password = connection.password as string;
+        passwords.push(password);
         const failing = { open: () => Promise.reject(new Error(`no route to ${password}`)) };
         hooksFor(engine, failing);
         const atBuild = await rejection(() => getOrCreateProvider(connection));
@@ -2064,7 +2067,7 @@ describe("the published library's cached session-backed provider", () => {
         for (const failed of [atBuild, atConnect]) {
           expect(failed).toBeInstanceOf(ConnectionError);
           expect(notSent(failed)).toBe(true);
-          expect(textsOf(failed)).not.toContain(password);
+          for (const form of secretForms([password])) expect(textsOf(failed)).not.toContain(form);
           if (engine === FULL) {
             expect((failed as Error).message).toBe(
               "The provider package's open failed (INTERNAL_ERROR); the server's log holds its words.",
@@ -2077,7 +2080,11 @@ describe("the published library's cached session-backed provider", () => {
       const routes = error.mock.calls.map((call) => (call[2] as { route?: string } | undefined)?.route);
       expect(routes).toContain("library/getOrCreateProvider");
       expect(routes).toContain("library/connect");
-      for (const call of error.mock.calls) expect(textsOf(call[1])).not.toContain("no route to");
+      // Each failure is logged with the package's words through core's scrub: the password masked, no form of it shown.
+      for (const call of error.mock.calls) {
+        expect(textsOf(call[1])).toContain("no route to ***");
+        for (const form of secretForms(passwords)) expect(textsOf(call[1])).not.toContain(form);
+      }
     } finally {
       error.mockRestore();
     }

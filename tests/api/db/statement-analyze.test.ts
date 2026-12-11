@@ -17,7 +17,6 @@ import path from "node:path";
 import * as auth from "@/lib/auth";
 import * as actualResolve from "@/lib/seed/resolve-connection";
 import { DatabaseConfigError } from "@/lib/db/errors";
-import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { admittedConnection, grantedSnapshot } from "../../helpers/governance/granted-snapshot";
 import { standInRecord } from "../../helpers/stand-in-record";
 import { STAND_IN_TYPE, type StandInFields, standInCatalog } from "../../helpers/stand-in-vocabulary";
@@ -562,7 +561,7 @@ describe("POST /api/db/statement/analyze without governance", () => {
     });
     const withheld = await analyze({ connection, text: TWO, ...at(19) });
     expect(withheld.status).toBe(400);
-    expect(withheld.body).toMatchObject({ code: "CONFIG_ERROR", error: withheldErrorMessage("DatabaseConfigError") });
+    expect(withheld.body).toMatchObject({ code: "CONFIG_ERROR", error: "the file *** is not a database" });
     expect(JSON.stringify(withheld.body)).not.toContain(password);
 
     recordCapabilities.mockImplementationOnce(() => {

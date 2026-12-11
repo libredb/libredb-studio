@@ -74,6 +74,7 @@ import {
   TransactionLostError,
 } from "@/lib/db/errors";
 import {
+  holdsProviderCredential,
   PROVIDER_TEXT_WITHHELD,
   type ProviderTextScrub,
   recordedProviderCode,
@@ -164,9 +165,10 @@ function isStudioDefect(error: unknown): error is HostDefectError {
 /**
  * The sentence of `refusal`, a refusal of what the package answered, through core's scrub of the connection: its
  * pointer and its name may hold a key the package chose, so the sentence is withheld whole (`PROVIDER_TEXT_WITHHELD`)
- * where it, or a reference token of its pointer as the package wrote the key, holds a credential of the connection. A
+ * where a reference token of its pointer, as the package wrote the key, holds a credential of the connection. A
  * pointer writes `/` and `~` in a key as `~1` and `~0` (RFC 6901), which the scrub's readings do not undo, so each
- * token is read unescaped too.
+ * token is read unescaped; the sentence shows the escaped token, where a mask of the unescaped credential would not
+ * find it, so no mask is tried there. Otherwise the sentence passes core's scrub, which masks a credential in it.
  */
 function scrubbedRefusalSentence(scrub: ProviderTextScrub, refusal: CallRefusal): string {
   const sentence = callRefusalSentence(refusal);
@@ -174,8 +176,8 @@ function scrubbedRefusalSentence(scrub: ProviderTextScrub, refusal: CallRefusal)
     .split("/")
     .slice(1)
     .map((token) => token.replaceAll("~1", "/").replaceAll("~0", "~"));
-  const withheld = [sentence, ...keys].some((text) => scrubProviderText(scrub, text) === PROVIDER_TEXT_WITHHELD);
-  return withheld ? PROVIDER_TEXT_WITHHELD : sentence;
+  if (keys.some((key) => holdsProviderCredential(scrub, key))) return PROVIDER_TEXT_WITHHELD;
+  return scrubProviderText(scrub, sentence);
 }
 
 /**

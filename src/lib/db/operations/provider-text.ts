@@ -12,8 +12,10 @@
  * `readObjectEditPlan` and `readObjectEditOutcome`), before any fence, prompt, ledger row, response or log line.
  * A code a record keeps goes through `recordedProviderCode`. It reads the secret-class values
  * of the calling connection that its providers receive (`ScrubbedProviders`) through the central walk
- * (`secretFieldValues`) and expands them with `secretForms`. A text holding any form is replaced whole by
- * `PROVIDER_TEXT_WITHHELD`, matched exactly as `serverText` matches (`holdsSecretForm`).
+ * (`secretFieldValues`) and expands them with `secretForms`. In a text holding any form, each copy of a value as
+ * written or URI-encoded is replaced by `SECRET_MARK` and the rest of the text kept (`maskSecretForms`); a text that
+ * still holds a form after that, an encoded form, a JWT segment or a form only an escaped reading shows, is replaced
+ * whole by `PROVIDER_TEXT_WITHHELD`, matched exactly as `serverText` matches (`holdsSecretForm`).
  *
  * What it does not catch, stated in docs/AGENT_DATA_FLOW.md: a secret that is part of a field's value rather than
  * the whole of it, an echo in a different case, and database content, which is never scrubbed.
@@ -50,7 +52,7 @@ import {
   isSourcePartUnavailable,
 } from "@/lib/db/object-kinds";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
+import { holdsSecretForm, literalSecretForms, maskSecretForms, secretForms } from "@/lib/db/utils/server-text";
 import { logger } from "@/lib/logger";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { type SecretFieldRecord, secretFieldValues } from "@/lib/storage/secret-fields";
@@ -69,17 +71,22 @@ import type {
 } from "@/lib/db/types";
 import type { QueryResult, QueryWarning } from "@/lib/types";
 
-/** Replaces a provider's text whole when it holds a credential of the calling connection; it echoes none of it. */
+/**
+ * Replaces a provider's text whole when it holds a credential of the calling connection in a form no mask covers
+ * (`scrubProviderText`); it echoes none of it.
+ */
 export const PROVIDER_TEXT_WITHHELD =
   "(Studio withheld this text because it contained a credential of this connection)";
 
 /**
- * The forms of one connection's secret-class values, computed once per call site, and the type the withheld error
- * names its provider by, where the caller names one.
+ * The forms of one connection's secret-class values, computed once per call site, the literal ones of them a mask may
+ * replace in place (`literalSecretForms`), and the type the withheld error names its provider by, where the caller
+ * names one. A scrub with no `maskable` forms withholds every text holding a form whole.
  */
 export interface ProviderTextScrub {
   readonly type: string | undefined;
   readonly forms: readonly string[];
+  readonly maskable?: readonly string[];
 }
 
 /**
@@ -125,12 +132,29 @@ export function connectionTextScrub(
     if (!providerReceives(connection, path, reach)) continue;
     values.push(value);
   }
-  return { type, forms: secretForms(values) };
+  return { type, forms: secretForms(values), maskable: literalSecretForms(values) };
 }
 
-/** The text itself, or `PROVIDER_TEXT_WITHHELD` when it holds any form of the connection's credential. */
+/**
+ * The text itself when it holds no form of the connection's credential; otherwise the text with each copy of a value
+ * as written or URI-encoded replaced by `SECRET_MARK` (`maskSecretForms`), or `PROVIDER_TEXT_WITHHELD` where a form
+ * is left that no mask covers.
+ */
 export function scrubProviderText(scrub: ProviderTextScrub, text: string): string {
-  return holdsSecretForm(text, scrub.forms) ? PROVIDER_TEXT_WITHHELD : text;
+  return maskedProviderText(scrub, text) ?? PROVIDER_TEXT_WITHHELD;
+}
+
+/**
+ * Whether a text holds any form of the connection's credential, matched as `scrubProviderText` matches: for a caller
+ * that withholds a sentence whole where a mask of it could not find the credential, as a JSON pointer's escaped key.
+ */
+export function holdsProviderCredential(scrub: ProviderTextScrub, text: string): boolean {
+  return holdsSecretForm(text, scrub.forms);
+}
+
+/** The text with the scrub's maskable forms masked, or null where a form is left that no mask covers. */
+function maskedProviderText(scrub: ProviderTextScrub, text: string): string | null {
+  return maskSecretForms(text, scrub.forms, scrub.maskable ?? []);
 }
 
 /** Each warning with its message, a string code and its severity scrubbed; a numeric code is kept. */
@@ -515,14 +539,29 @@ function replacedClass(scrub: ProviderTextScrub, error: unknown): string {
 }
 
 /**
+ * The message the withheld error answers for `error`: its own message with each maskable form masked
+ * (`maskSecretForms`), where it is an `Error` whose name holds no form and whose message no form is left in once
+ * masked; otherwise `withheldErrorMessage`, naming the class it replaced. Only the message is carried, so a form in
+ * any other text the error holds (its stack, detail, fix statement or codes) never reaches the answer.
+ */
+function withheldMessage(scrub: ProviderTextScrub, error: unknown): string {
+  if (error instanceof Error && typeof error.message === "string" && !holdsSecretForm(error.name, scrub.forms)) {
+    const masked = maskedProviderText(scrub, error.message);
+    if (masked !== null) return masked;
+  }
+  return withheldErrorMessage(replacedClass(scrub, error));
+}
+
+/**
  * The one detection over a thrown value leaving core: `null` when none of the texts a renderer reads holds a form,
- * otherwise a `ProviderTextWithheldError` naming the connection's type, whose message names the class it replaced and
- * says its text was withheld, and which keeps the replaced error's `outcome`: whether a statement reached the database
- * is no text of the error. The value given is never changed, because providers throw shared instances.
+ * otherwise a `ProviderTextWithheldError` naming the connection's type, whose message is the error's own with the
+ * credential masked, or names the class it replaced and says its text was withheld (`withheldMessage`), and which
+ * keeps the replaced error's `outcome`: whether a statement reached the database is no text of the error. The value
+ * given is never changed, because providers throw shared instances.
  */
 export function withheldProviderError(scrub: ProviderTextScrub, error: unknown): ProviderTextWithheldError | null {
   if (!renderedTexts(error).some((text) => holdsSecretForm(text, scrub.forms))) return null;
-  const withheld = new ProviderTextWithheldError(withheldErrorMessage(replacedClass(scrub, error)), scrub.type);
+  const withheld = new ProviderTextWithheldError(withheldMessage(scrub, error), scrub.type);
   if (errorOutcome(error) === "not-sent") withheld.outcome = "not-sent";
   return withheld;
 }

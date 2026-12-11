@@ -40,7 +40,6 @@ import { admittedFor, admittedManifest } from "../../helpers/package-catalog";
 import { servingCommittedPackageOver, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 import { buildQueryEvent } from "@/lib/query-events/build";
 import type { QueryEventInput } from "@/lib/query-events/types";
-import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { logger } from "@/lib/logger";
 import { HOST_DEFECT_PREFIX } from "@/lib/provider-host/access";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
@@ -289,7 +288,7 @@ describe("POST /api/db/maintenance", () => {
     });
   });
 
-  test("a maintenance message that holds the connection's credential answers the withheld sentence, and a clean message and the rows as the package answered them", async () => {
+  test("a maintenance message that holds the connection's credential answers with the credential masked, and a clean message and the rows as the package answered them", async () => {
     const password = crypto.randomUUID();
     const connection = { ...validConnection, password };
     const send = () =>
@@ -298,7 +297,7 @@ describe("POST /api/db/maintenance", () => {
     const withheld = await send();
     const body = await parseResponseJSON<Record<string, unknown>>(withheld);
     expect(withheld.status).toBe(200);
-    expect(body).toEqual({ success: false, executionTime: 3, message: PROVIDER_TEXT_WITHHELD });
+    expect(body).toEqual({ success: false, executionTime: 3, message: "ERR invalid password ***" });
     expect(JSON.stringify(body)).not.toContain(password);
 
     const clean = { success: true, executionTime: 2, message: "VACUUM completed" };

@@ -21,7 +21,6 @@ import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
@@ -398,7 +397,7 @@ describe("POST /api/connections/paste", () => {
     expect(handed).toHaveLength(4);
   });
 
-  test("a sentence that quotes the pasted password is withheld", async () => {
+  test("a sentence that quotes the pasted password is masked, the rest of it kept", async () => {
     const secret = randomUUID();
     reader = answering({
       ...plantedReading(secret),
@@ -407,7 +406,7 @@ describe("POST /api/connections/paste", () => {
     });
     const read = await answer(postPaste(READING, `acmeform://reader:${secret}@acme.staging`));
     const body = JSON.parse(read.text);
-    expect(body.notices).toEqual([PROVIDER_TEXT_WITHHELD, "The application name was applied."]);
+    expect(body.notices).toEqual(["The password *** was applied.", "The application name was applied."]);
     expect(body.fields.password).toBe(secret);
     expect(JSON.stringify({ ...body, fields: {} }).includes(secret)).toBe(false);
   });

@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { parseResponseJSON } from "../../../helpers/mock-next";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { EDIT_CHARACTER_LIMIT, EDIT_PLAN_EXECUTABLE_LIMIT } from "@/lib/db/object-edit";
-import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { logger } from "@/lib/logger";
 import type { EditPlanAnswer } from "@libredb/provider-sdk/calls";
@@ -109,7 +108,7 @@ describe("POST /api/db/objects/edit-plan", () => {
     expect((await parseResponseJSON<{ built: boolean }>(response)).built).toBe(false);
   });
 
-  test("a refusal's sentence, code and hint that hold the connection's credential answer the withheld sentence, and its class and position as the provider answered them", async () => {
+  test("a refusal's sentence, code and hint that hold the connection's credential answer with the credential masked, and its class and position as the provider answered them", async () => {
     const password = crypto.randomUUID();
     mockResolveConnection.mockResolvedValueOnce({ ...CONNECTION, password });
     edit.plan.mockResolvedValueOnce({
@@ -129,9 +128,9 @@ describe("POST /api/db/objects/edit-plan", () => {
       built: false,
       refusal: {
         refusal: "privilege",
-        sentence: PROVIDER_TEXT_WITHHELD,
-        code: PROVIDER_TEXT_WITHHELD,
-        hint: PROVIDER_TEXT_WITHHELD,
+        sentence: "must be owner of function ***",
+        code: "E***",
+        hint: "Use DROP FUNCTION *** first.",
         at: { within: "user", line: 2, column: 5 },
       },
     });
@@ -145,7 +144,7 @@ describe("POST /api/db/objects/edit-plan", () => {
   // A package's pre-image is never cut (a cut one is the package's defect: "a plan answer off its form is refused by the
   // host, and no token is minted" in tests/api/db/objects/edit-package-engine.test.ts), so the truncation reason the
   // legacy arm scrubbed has no producer since LibreDB, the last legacy engine, moved into its provider package (#3182).
-  test("a plan's unavailable revision reason that holds the connection's credential answers the withheld sentence, and the token seals the plan answered", async () => {
+  test("a plan's unavailable revision reason that holds the connection's credential answers with the credential masked, and the token seals the plan answered", async () => {
     const password = crypto.randomUUID();
     mockResolveConnection.mockResolvedValueOnce({ ...CONNECTION, password });
     edit.plan.mockImplementationOnce(async (planned) => ({
@@ -161,7 +160,7 @@ describe("POST /api/db/objects/edit-plan", () => {
       planToken: string;
     }>(response);
     expect(JSON.stringify(body)).not.toContain(password);
-    expect(body.plan.revision).toEqual({ check: "unavailable", reason: PROVIDER_TEXT_WITHHELD });
+    expect(body.plan.revision).toEqual({ check: "unavailable", reason: "pg_proc is not readable by ***" });
     expect(body.preimage).toEqual(PREIMAGE);
 
     mockResolveConnection.mockResolvedValueOnce({ ...CONNECTION, password });

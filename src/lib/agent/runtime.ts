@@ -403,7 +403,7 @@ async function recordDriveFailure(
  * The message is scrubbed again here, with the scrub of every secret of the run's connection, although the error a
  * package's open answered already passed the same scrub where the agent's tools answered it: the ledger write is the
  * crossing to the browser, so it does not rest on a pass another module made, and the scrub is idempotent. A sentence
- * holding a form of a secret is recorded as `PROVIDER_TEXT_WITHHELD`.
+ * holding a form of a secret is recorded with it masked, or as `PROVIDER_TEXT_WITHHELD` where no mask covers it.
  */
 function packageRefusalSentence(error: unknown, words: DriveFailureWords): string | undefined {
   if (!(error instanceof ExecutionProfileError) || isStudioRefusal(error)) return undefined;

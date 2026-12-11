@@ -38,7 +38,6 @@ import { servingCommittedPackageOver } from "../../helpers/committed-package-cat
 import { batchScriptGrammar, proceduralScriptGrammar } from "../../helpers/planted-sql-grammar";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
-import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { QueryEventRow } from "@/lib/query-events/types";
 import type { QueryEventBatchWrite, QueryEventWriteFailure } from "@/lib/query-events/postgres-sink";
 import * as admission from "@/lib/query-events/admission";
@@ -1147,7 +1146,7 @@ describe("POST /api/db/multi-query", () => {
     }
   });
 
-  test("a statement's warnings and the main result's warnings that hold the credential are withheld", async () => {
+  test("a statement's warnings and the main result's warnings that hold the credential are masked", async () => {
     const password = crypto.randomUUID();
     mockQuery.mockImplementation(async () => ({
       rows: [{ id: 1 }],
@@ -1167,7 +1166,7 @@ describe("POST /api/db/multi-query", () => {
     );
     const data = await parseResponseJSON<{ warnings?: unknown[]; statements: Array<{ warnings?: unknown[] }> }>(res);
     const expected = [
-      { message: PROVIDER_TEXT_WITHHELD, code: 7, severity: "NOTICE" },
+      { message: "a notice about ***", code: 7, severity: "NOTICE" },
       { message: "a clean notice", code: "01000" },
     ];
     expect(data.statements[0].warnings).toEqual(expected);

@@ -95,7 +95,7 @@ import {
   errorRecord,
   providerTextScrub,
 } from "@/lib/db/operations/provider-text";
-import { secretForms } from "@/lib/db/utils/server-text";
+import { literalSecretForms, secretForms } from "@/lib/db/utils/server-text";
 import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { byteBudgetSentence, measureRowBytes, rowBudgetSentence, TIME_BUDGET_PREFIX } from "@/lib/db/read-only-budget";
 import { typeIdRefusal, unknownTypeSentence } from "@/lib/db/type-id";
@@ -7909,9 +7909,12 @@ describe("provider text that carries the connection's credential", () => {
   const expectNoForm = (text: string) => {
     for (const form of forms) expect(text).not.toContain(form);
   };
+  // A literal form (the password as written, URI-encoded) is masked in place; any other form withholds the text whole.
+  const literal = literalSecretForms([password]);
+  const maskedOrWithheld = (form: string, masked: string) => (literal.includes(form) ? masked : PROVIDER_TEXT_WITHHELD);
 
   test.each(forms.map((form) => [form]))(
-    "an engine error's message is withheld in the refusal and the model text: %s",
+    "an engine error's message is masked (or withheld whole for a non-literal form) in the refusal and the model text: %s",
     async (form) => {
       const h = harness({ connection: credentialed }, async () => {
         throw new QueryError(`password authentication failed: ${form}`, "postgres");
@@ -7922,14 +7925,15 @@ describe("provider text that carries the connection's credential", () => {
       if (outcome.kind !== "refused" || outcome.refusal.class !== "database-error") {
         throw new Error(`expected a database error, got ${JSON.stringify(outcome)}`);
       }
-      expect(outcome.refusal.message).toBe(PROVIDER_TEXT_WITHHELD);
-      expect(outcome.modelText).toContain(PROVIDER_TEXT_WITHHELD);
+      const expected = maskedOrWithheld(form, "password authentication failed: ***");
+      expect(outcome.refusal.message).toBe(expected);
+      expect(outcome.modelText).toContain(expected);
       expect(outcome.modelText).toContain(UNTRUSTED_CONTENT_BEGIN);
       expectNoForm(JSON.stringify(outcome));
     },
   );
 
-  test("a provider's refusal before sending is withheld inside its fence", async () => {
+  test("a provider's refusal before sending is masked inside its fence", async () => {
     const h = harness({ connection: credentialed }, async () => {
       throw new RefusedBeforeSendError(`refused for ${password}`, "postgres");
     });
@@ -7939,17 +7943,17 @@ describe("provider text that carries the connection's credential", () => {
     if (outcome.kind !== "refused" || outcome.refusal.class !== "database-error") {
       throw new Error(`expected a database error, got ${JSON.stringify(outcome)}`);
     }
-    expect(outcome.refusal.message).toBe(PROVIDER_TEXT_WITHHELD);
+    expect(outcome.refusal.message).toBe("refused for ***");
     const fence = outcome.modelText.slice(
       outcome.modelText.indexOf(UNTRUSTED_PROVIDER_TEXT_BEGIN),
       outcome.modelText.indexOf(UNTRUSTED_PROVIDER_TEXT_END),
     );
-    expect(fence).toContain(PROVIDER_TEXT_WITHHELD);
+    expect(fence).toContain("refused for ***");
     expectNoForm(JSON.stringify(outcome));
   });
 
   test.each(forms.map((form) => [form]))(
-    "the read allowance's sentence is withheld when its label carries the credential, and stays Studio's: %s",
+    "the read allowance's sentence is masked when its label carries the credential, and stays Studio's: %s",
     async (form) => {
       const h = harness({ connection: credentialed }, async () => {
         throw new ReadAllowanceExceededError(`This run cannot pay for ${form} reads.`, "postgres");
@@ -7961,13 +7965,13 @@ describe("provider text that carries the connection's credential", () => {
         throw new Error(`expected a database error, got ${JSON.stringify(outcome)}`);
       }
       expect(outcome.refusal.refusedBy).toBe("studio");
-      expect(outcome.modelText).toContain(PROVIDER_TEXT_WITHHELD);
+      expect(outcome.modelText).toContain(maskedOrWithheld(form, "This run cannot pay for *** reads."));
       expect(outcome.modelText).not.toContain(UNTRUSTED_PROVIDER_TEXT_BEGIN);
       expectNoForm(JSON.stringify(outcome));
     },
   );
 
-  test("a result's warnings are withheld in the model text and in the stored artifact", async () => {
+  test("a result's warnings are masked in the model text and in the stored artifact", async () => {
     const h = harness({ connection: credentialed }, async () =>
       queryResult({ warnings: [{ message: `notice ${password}`, code: `C-${password}`, severity: "WARNING" }] }),
     );
@@ -7975,12 +7979,11 @@ describe("provider text that carries the connection's credential", () => {
     const outcome = await runReadQueryTool(h.context, { sql: "SELECT 1" });
 
     if (outcome.kind !== "completed") throw new Error(`expected completed, got ${outcome.kind}`);
-    expect(outcome.modelText).toContain(PROVIDER_TEXT_WITHHELD);
+    expect(outcome.modelText).toContain("notice ***");
     expectNoForm(outcome.modelText);
     const stored = h.artifacts.get(outcome.artifact.correlationId, 1_000)?.value;
-    expect(stored?.warnings).toEqual([
-      { message: PROVIDER_TEXT_WITHHELD, code: PROVIDER_TEXT_WITHHELD, severity: "WARNING" },
-    ]);
+    expect(stored?.warnings).toEqual([{ message: "notice ***", code: "C-***", severity: "WARNING" }]);
+    expectNoForm(JSON.stringify(stored));
   });
 
   test("a refusal whose text is withheld gives no advice it could only have read from that text", async () => {
@@ -8006,7 +8009,7 @@ describe("provider text that carries the connection's credential", () => {
   // profiles), which no engine reaches since LibreDB, the last legacy engine, moved into its provider package
   // (#3182); it goes with the legacy machinery in M18a (backlog PP398).
 
-  test("on a package engine, an engine error holding the connection's own password is withheld under an agent credential too", async () => {
+  test("on a package engine, an engine error holding the connection's own password is masked under an agent credential too", async () => {
     // A package engine offers no execution profiles, so its run's scrub reads every credential the connection holds,
     // whichever the session opened as.
     const h = harness(
@@ -8021,7 +8024,7 @@ describe("provider text that carries the connection's credential", () => {
     if (outcome.kind !== "refused" || outcome.refusal.class !== "database-error") {
       throw new Error(`expected a database error, got ${JSON.stringify(outcome)}`);
     }
-    expect(outcome.refusal.message).toBe(PROVIDER_TEXT_WITHHELD);
+    expect(outcome.refusal.message).toBe("password authentication failed: ***");
     expectNoForm(JSON.stringify(outcome));
   });
 });

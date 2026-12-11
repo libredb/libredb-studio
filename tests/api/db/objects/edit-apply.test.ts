@@ -7,7 +7,6 @@ import { READ_ONLY_EDIT_REFUSAL } from "@/lib/api/object-edit-session";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import type { ObjectEditOutcome } from "@/lib/db/types";
 import { ProviderTextWithheldError } from "@/lib/db/errors";
-import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { logger } from "@/lib/logger";
 import type { DatabaseConnection } from "@/lib/types";
 import {
@@ -472,9 +471,9 @@ describe("POST /api/db/objects/edit-apply answers an outcome's sentences through
         outcome: "refused",
         refusal: {
           refusal: "privilege",
-          sentence: PROVIDER_TEXT_WITHHELD,
-          code: PROVIDER_TEXT_WITHHELD,
-          hint: PROVIDER_TEXT_WITHHELD,
+          sentence: "permission denied for ***",
+          code: "E***",
+          hint: "ask ***",
           at: { within: "none" },
         },
       },
@@ -490,8 +489,8 @@ describe("POST /api/db/objects/edit-apply answers an outcome's sentences through
       {
         outcome: "conflict",
         conflict: "engine-refused-concurrent",
-        sentence: PROVIDER_TEXT_WITHHELD,
-        code: PROVIDER_TEXT_WITHHELD,
+        sentence: "tuple concurrently updated for ***",
+        code: "X***",
       },
     ],
     [
@@ -504,23 +503,23 @@ describe("POST /api/db/objects/edit-apply answers an outcome's sentences through
       {
         outcome: "conflict",
         conflict: "object-changed",
-        current: { text: "SELECT 2", language: "pgsql", truncated: { limit: 4096, reason: PROVIDER_TEXT_WITHHELD } },
+        current: { text: "SELECT 2", language: "pgsql", truncated: { limit: 4096, reason: "cut for ***" } },
       },
     ],
     [
       "interrupted",
       { outcome: "interrupted", committed: "unknown", sentence: `socket closed for ${password}` },
-      { outcome: "interrupted", committed: "unknown", sentence: PROVIDER_TEXT_WITHHELD },
+      { outcome: "interrupted", committed: "unknown", sentence: "socket closed for ***" },
     ],
     [
       "applied",
       { outcome: "applied", revision: { check: "unavailable", reason: `unreadable for ${password}` } },
-      { outcome: "applied", revision: { check: "unavailable", reason: PROVIDER_TEXT_WITHHELD } },
+      { outcome: "applied", revision: { check: "unavailable", reason: "unreadable for ***" } },
     ],
   ];
 
   test.each(ARMS)(
-    "an apply outcome %s whose sentences hold the connection's credential answers them withheld, and its other fields as the provider answered them",
+    "an apply outcome %s whose sentences hold the connection's credential answers them with the credential masked, and its other fields as the provider answered them",
     async (_arm, given, answered) => {
       edit.apply.mockResolvedValueOnce(given);
       const response = await POST(request(await mintValidPlan()));

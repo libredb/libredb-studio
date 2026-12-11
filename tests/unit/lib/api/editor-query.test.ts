@@ -36,7 +36,7 @@ import {
   waitedSeconds,
 } from "@/lib/db/errors";
 import { logger } from "@/lib/logger";
-import { PROVIDER_TEXT_WITHHELD, providerTextScrub } from "@/lib/db/operations/provider-text";
+import { providerTextScrub } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider, PreparedQuery, QueryPrepareOptions } from "@/lib/db/types";
 import { DEFAULT_QUERY_TIMEOUT } from "@/lib/db/types";
 import { appendedBoundNote, applyQueryLimit } from "@/lib/db/utils/query-limiter";
@@ -782,7 +782,7 @@ describe("runEditorQuery", () => {
     expect(error.message).toBe('syntax error at or near "LIMIT"');
   });
 
-  test("warnings that hold the connection's credential are withheld field by field, and a numeric code is kept", async () => {
+  test("warnings that hold the connection's credential are masked field by field, and a numeric code is kept", async () => {
     const password = crypto.randomUUID();
     const scrub = providerTextScrub(connectionWith({ password }), "any");
     const provider = fake(
@@ -799,8 +799,8 @@ describe("runEditorQuery", () => {
       runOf({ statement: "SELECT n FROM t LIMIT 5", scrub }),
     );
     expect(answer.body.warnings).toEqual([
-      { message: PROVIDER_TEXT_WITHHELD, code: 42, severity: PROVIDER_TEXT_WITHHELD },
-      { message: "a clean notice", code: PROVIDER_TEXT_WITHHELD, severity: "WARNING" },
+      { message: "a notice about ***", code: 42, severity: "NOTICE ***" },
+      { message: "a clean notice", code: "C-***", severity: "WARNING" },
       { message: "a second clean notice", code: "01000", severity: "WARNING" },
     ]);
     expect(JSON.stringify(answer.body)).not.toContain(password);

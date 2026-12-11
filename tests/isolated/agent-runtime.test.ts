@@ -32,7 +32,7 @@ import {
 } from "@/lib/db/errors";
 import { typeIdRefusal } from "@/lib/db/type-id";
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage, withheldProviderError } from "@/lib/db/operations/provider-text";
-import { secretForms } from "@/lib/db/utils/server-text";
+import { literalSecretForms, secretForms } from "@/lib/db/utils/server-text";
 import * as realResolveConnection from "@/lib/seed/resolve-connection";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import type { AgentToolResources } from "@/lib/agent/investigation";
@@ -585,7 +585,7 @@ describe("driveAgentRun, a failure whose text carries the connection's credentia
   ];
 
   test.each(failures.flatMap(([label, make]) => secretForms([password]).map((form) => [label, form, make] as const)))(
-    "a drive whose provider fails with the connection's credential in its text rejects with the withheld error and records the same failure reason: %s, %s",
+    "a drive whose provider fails with the connection's credential in its text rejects with the withheld error, masked where the form is literal, and records the same failure reason: %s, %s",
     async (label, form, make) => {
       const suffix = `${label.length}_${form.length}_${Math.floor(Math.random() * 1e9)}`;
       const plainRun = `arun_plain_${suffix}`;
@@ -610,7 +610,12 @@ describe("driveAgentRun, a failure whose text carries the connection's credentia
         );
 
         expect(error).toBeInstanceOf(ProviderTextWithheldError);
-        expect((error as Error).message).toBe(withheldErrorMessage(make("").name));
+        // A literal form (as written, URI-encoded) is masked in the error's own message; any other form withholds it.
+        expect((error as Error).message).toBe(
+          literalSecretForms([password]).includes(form)
+            ? "could not connect with ***"
+            : withheldErrorMessage(make("").name),
+        );
         for (const each of secretForms([password])) expect(String((error as Error).stack)).not.toContain(each);
         expect(await finishedReason(leakyRun)).toBe(await finishedReason(plainRun));
       } finally {
@@ -807,7 +812,7 @@ describe("driveAgentRun, a provider package's profile refusal", () => {
   );
 
   test.each(secretForms([password]))(
-    "a sentence holding the connection's credential in any form is recorded withheld, and no event holds the form: %s",
+    "a sentence holding the connection's credential in any form is recorded masked (a literal form) or withheld (any other), and no event holds the form: %s",
     async (form) => {
       const runId = `arun_spoke_secret_${form.length}_${Math.floor(Math.random() * 1e9)}`;
 
@@ -815,7 +820,7 @@ describe("driveAgentRun, a provider package's profile refusal", () => {
 
       expect(await finishedOf(runId)).toMatchObject({
         reason: "agent-principal-refused",
-        packageSentence: PROVIDER_TEXT_WITHHELD,
+        packageSentence: literalSecretForms([password]).includes(form) ? "refused as ***" : PROVIDER_TEXT_WITHHELD,
       });
       const events = await eventsOf(runId);
       for (const each of secretForms([password])) expect(events).not.toContain(each);

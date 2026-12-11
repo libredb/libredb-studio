@@ -70,6 +70,7 @@ import {
   VECTOR_RESULT_VECTOR_COLUMNS,
   vectorResultRow,
 } from "../../helpers/package-vector-result";
+import { secretForms } from "@/lib/db/utils/server-text";
 import { withStudioVersion } from "../../helpers/studio-version";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 
@@ -1128,14 +1129,20 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
         "The provider package's open failed (INTERNAL_ERROR); the server's log holds its words.",
       ]);
       expect(JSON.stringify([failed.body, refused.body])).not.toContain(secret);
-      // Each package error logged once, through core's scrub of the connection, so the secret is withheld there too,
-      // and the route writes no second line of the answer.
+      // Each package error logged once, its words through core's scrub of the connection, so the secret is masked
+      // there, and the route writes no second line of the answer.
       expect(error.mock.calls.map(([message]) => message)).toEqual([
         "A provider package's execute failed",
         "A provider package's open failed",
       ]);
-      expect(JSON.stringify(error.mock.calls)).not.toContain(secret);
-      expect(JSON.stringify(error.mock.calls)).not.toContain("no such key");
+      expect(error.mock.calls.map(([, logged]) => (logged as Error).message)).toEqual([
+        "no such key, as *** said",
+        "refused ***",
+      ]);
+      for (const form of secretForms([secret])) {
+        expect(JSON.stringify([failed.body, refused.body])).not.toContain(form);
+        expect(JSON.stringify(error.mock.calls)).not.toContain(form);
+      }
     } finally {
       error.mockRestore();
       hooksFor(MAIN);
@@ -1204,13 +1211,18 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
       hooksFor(WORDS, { execute: () => Promise.reject(new Error(words)) });
       const own = await post({ connection, sql: "SELECT 1" });
       expect([own.status, own.body.code, own.body.error]).toEqual([500, "INTERNAL_ERROR", words]);
-      // Words holding the connection's password are withheld whole.
+      // Words holding the connection's password reach the client with the password masked, the rest kept.
       hooksFor(WORDS, { execute: () => Promise.reject(new Error(`${words}, as ${secret} said`)) });
-      const withheld = await post({ connection, sql: "SELECT 1" });
-      expect([withheld.status, withheld.body.code]).toEqual([500, "INTERNAL_ERROR"]);
-      expect(JSON.stringify(withheld.body)).not.toContain(secret);
-      expect(JSON.stringify(withheld.body)).not.toContain(words);
-      expect(JSON.stringify(error.mock.calls)).not.toContain(secret);
+      const masked = await post({ connection, sql: "SELECT 1" });
+      expect([masked.status, masked.body.code, masked.body.error]).toEqual([
+        500,
+        "INTERNAL_ERROR",
+        `${words}, as *** said`,
+      ]);
+      for (const form of secretForms([secret])) {
+        expect(JSON.stringify(masked.body)).not.toContain(form);
+        expect(JSON.stringify(error.mock.calls)).not.toContain(form);
+      }
 
       // No row: Studio's sentence naming the code, the words in the log only.
       hooksFor(MAIN, { execute: () => Promise.reject(new Error(words)) });

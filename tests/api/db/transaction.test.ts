@@ -29,7 +29,6 @@ import { EXECUTE_SLACK_MS, queryTimeoutError } from "@/lib/api/editor-query";
 import type { ExecuteRequest } from "@libredb/provider-sdk/calls";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { BeginTransactionOptions, BeginTransactionResult, DatabaseProvider } from "@/lib/db/types";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { QueryEventInput } from "@/lib/query-events/types";
@@ -512,7 +511,7 @@ describe("POST /api/db/transaction", () => {
         }) as never,
       );
 
-    test("a script statement's error that holds the connection's credential is withheld", async () => {
+    test("a script statement's error that holds the connection's credential is masked", async () => {
       let call = 0;
       mockTxProvider.queryInTransaction.mockImplementation(async () => {
         call++;
@@ -523,11 +522,11 @@ describe("POST /api/db/transaction", () => {
       const data = await parseResponseJSON<{ statements: { status: string; error?: string }[] }>(res);
       expect(res.status).toBe(200);
       expect(data.statements[0].status).toBe("success");
-      expect(data.statements[1]).toMatchObject({ status: "error", error: withheldErrorMessage("QueryError") });
+      expect(data.statements[1]).toMatchObject({ status: "error", error: "syntax error near ***" });
       expect(JSON.stringify(data)).not.toContain(password);
     });
 
-    test("a query's warning that holds the credential is withheld", async () => {
+    test("a query's warning that holds the credential is masked", async () => {
       const clean = { message: "a notice of its own", code: "01000" };
       mockTxProvider.queryInTransaction.mockImplementationOnce(async () => ({
         rows: [],
@@ -538,7 +537,7 @@ describe("POST /api/db/transaction", () => {
       }));
       const res = await send({ action: "query", sql: "SELECT 1" });
       const data = await parseResponseJSON<{ warnings?: unknown[] }>(res);
-      expect(data.warnings).toEqual([{ message: PROVIDER_TEXT_WITHHELD, code: "01000" }, clean]);
+      expect(data.warnings).toEqual([{ message: "a notice about ***", code: "01000" }, clean]);
     });
 
     test("begin, commit and query failures that hold the credential keep their status and code", async () => {
@@ -552,9 +551,9 @@ describe("POST /api/db/transaction", () => {
         throw new QueryError(`syntax error near ${password}`, "postgres");
       });
       const cases = [
-        [{ action: "begin" }, 400, "QUERY_ERROR", "QueryError"],
-        [{ action: "commit" }, 503, "TRANSACTION_LOST", "TransactionLostError"],
-        [{ action: "query", sql: "SELECT 1" }, 400, "QUERY_ERROR", "QueryError"],
+        [{ action: "begin" }, 400, "QUERY_ERROR", "could not begin for ***"],
+        [{ action: "commit" }, 503, "TRANSACTION_LOST", "session of *** ended"],
+        [{ action: "query", sql: "SELECT 1" }, 400, "QUERY_ERROR", "syntax error near ***"],
       ] as const;
       const answers = await Promise.all(
         cases.map(async ([body]) => {
@@ -562,10 +561,10 @@ describe("POST /api/db/transaction", () => {
           return { status: res.status, data: await parseResponseJSON<Record<string, unknown>>(res) };
         }),
       );
-      cases.forEach(([, status, code, replaced], index) => {
+      cases.forEach(([, status, code, message], index) => {
         const { status: answered, data } = answers[index];
         expect(answered).toBe(status);
-        expect(data).toMatchObject({ code, error: withheldErrorMessage(replaced) });
+        expect(data).toMatchObject({ code, error: message });
         expect(JSON.stringify(data)).not.toContain(password);
       });
     });
@@ -3443,7 +3442,7 @@ describe("POST /api/db/transaction under governance", () => {
     );
   }
 
-  test("governance: a failed commit's and a failed query's events record the withheld sentence", async () => {
+  test("governance: a failed commit's and a failed query's events record the masked sentence", async () => {
     const password = crypto.randomUUID();
     const providers = providerPerOwner();
     as("alice@example.com", "alice-subject");
@@ -3459,8 +3458,8 @@ describe("POST /api/db/transaction under governance", () => {
     expect((await sendHolding(password, { action: "commit" })).status).toBe(400);
 
     expect(recordedEvents.map((event) => [event.statement, event.errorCode, event.errorMessage])).toEqual([
-      ["SELECT 1", "QUERY_ERROR", withheldErrorMessage("QueryError")],
-      ["COMMIT", "QUERY_ERROR", withheldErrorMessage("QueryError")],
+      ["SELECT 1", "QUERY_ERROR", "syntax error near ***"],
+      ["COMMIT", "QUERY_ERROR", "commit failed for ***"],
     ]);
     expect(JSON.stringify(recordedEvents)).not.toContain(password);
     expect((await sendHolding(password, { action: "rollback" })).status).toBe(200);

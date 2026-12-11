@@ -23,7 +23,6 @@ import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import type { AgentToolContext } from "@/lib/agent/tools";
 import type { AgentContextSnapshot, AgentInventory } from "@/lib/agent/types";
-import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { READ_ALLOWANCE_PREFIX, RunReadAllowance } from "@/lib/db/read-allowance";
 import { logger } from "@/lib/logger";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
@@ -225,7 +224,7 @@ describe("a kind whose names are withheld", () => {
     expect(secrets?.withheldCount).toBeUndefined();
   });
 
-  test("a refused count whose sentence carries the connection's credential is withheld", async () => {
+  test("a refused count whose sentence carries the connection's credential is masked", async () => {
     const password = crypto.randomUUID();
     const { snapshot } = await captured({
       containers: [{ path: ["default"], name: "default", level: 0, isSessionDefault: true }],
@@ -233,7 +232,7 @@ describe("a kind whose names are withheld", () => {
       connection: { password },
     });
 
-    expect(snapshot.kinds?.find((kind) => kind.id === "secrets")?.unavailable).toBe(PROVIDER_TEXT_WITHHELD);
+    expect(snapshot.kinds?.find((kind) => kind.id === "secrets")?.unavailable).toBe("forbidden for the login ***");
     expect(JSON.stringify(snapshot)).not.toContain(password);
     for (const packed of packings(snapshot)) expect(packed).not.toContain(password);
   });
@@ -303,7 +302,7 @@ describe("a provider's sentence that carries the connection's credential", () =>
     for (const packed of packings(snapshot)) expect(packed).not.toContain(password);
   }
 
-  test("a countIsListing kind's refused count is withheld, and its listing is never sent", async () => {
+  test("a countIsListing kind's refused count is masked, and its listing is never sent", async () => {
     const password = crypto.randomUUID();
     const { snapshot, harness } = await captured({
       kinds: [POD, { ...POD, id: "leases", label: "Lease", labelPlural: "Leases", countIsListing: true }],
@@ -313,11 +312,11 @@ describe("a provider's sentence that carries the connection's credential", () =>
     });
 
     expect(harness.listObjects.mock.calls.map((call) => call[1])).toEqual(["pods"]);
-    expect(snapshot.kinds?.find((kind) => kind.id === "leases")?.unavailable).toBe(PROVIDER_TEXT_WITHHELD);
+    expect(snapshot.kinds?.find((kind) => kind.id === "leases")?.unavailable).toBe("permission denied for ***");
     expectAbsent(snapshot, password);
   });
 
-  test("an index read the provider refused is withheld on the object", async () => {
+  test("an index read the provider refused is masked on the object", async () => {
     const password = crypto.randomUUID();
     const { snapshot } = await captured({
       kinds: [POD],
@@ -336,8 +335,9 @@ describe("a provider's sentence that carries the connection's credential", () =>
       connection: { password },
     });
 
-    expect(snapshot.objects[0]?.indexes).toEqual({ unavailable: PROVIDER_TEXT_WITHHELD });
-    expect(packOperationsInventory(snapshot, RELAYED_BY)).toContain(`indexes unavailable (${PROVIDER_TEXT_WITHHELD})`);
+    const masked = "Code: 497. ***: Not enough privileges (ACCESS_DENIED)";
+    expect(snapshot.objects[0]?.indexes).toEqual({ unavailable: masked });
+    expect(packOperationsInventory(snapshot, RELAYED_BY)).toContain(`indexes unavailable (${masked})`);
     expectAbsent(snapshot, password);
   });
 
@@ -358,7 +358,7 @@ describe("a provider's sentence that carries the connection's credential", () =>
     expect(snapshot.objects[0]?.indexes).toEqual({ unavailable: sentence });
   });
 
-  test("a sampled count's sentence is withheld, on a listed kind and on one whose names are withheld", async () => {
+  test("a sampled count's sentence is masked, on a listed kind and on one whose names are withheld", async () => {
     const password = crypto.randomUUID();
     const { snapshot } = await captured({
       containers: DEFAULT_ONLY,
@@ -369,11 +369,11 @@ describe("a provider's sentence that carries the connection's credential", () =>
       connection: { password },
     });
 
-    expect(snapshot.kinds?.map((kind) => kind.sampledFrom)).toEqual([PROVIDER_TEXT_WITHHELD, PROVIDER_TEXT_WITHHELD]);
+    expect(snapshot.kinds?.map((kind) => kind.sampledFrom)).toEqual(["one walk as ***", "one walk as ***"]);
     expectAbsent(snapshot, password);
   });
 
-  test("the reason a provider gives for a bounded description is withheld", async () => {
+  test("the reason a provider gives for a bounded description is masked", async () => {
     const password = crypto.randomUUID();
     const { snapshot } = await captured({
       kinds: [POD],
@@ -383,7 +383,7 @@ describe("a provider's sentence that carries the connection's credential", () =>
       connection: { password },
     });
 
-    expect(snapshot.truncated).toEqual({ limit: 1, reason: PROVIDER_TEXT_WITHHELD });
+    expect(snapshot.truncated).toEqual({ limit: 1, reason: "bounded for ***" });
     expectAbsent(snapshot, password);
   });
 });
@@ -396,11 +396,11 @@ describe("a provider's sentence that carries the connection's credential", () =>
 describe("an inventory its provider cannot list without configuration", () => {
   const reason = "this connection keeps no map, so none of its objects can be listed";
 
-  test("a reason that carries the connection's credential is withheld on every kind", async () => {
+  test("a reason that carries the connection's credential is masked on every kind", async () => {
     const password = crypto.randomUUID();
     const { snapshot } = await captured({ needs: { reason: `no map for ${password}` }, connection: { password } });
 
-    expect(snapshot.kinds?.map((kind) => kind.unavailable)).toEqual([PROVIDER_TEXT_WITHHELD, PROVIDER_TEXT_WITHHELD]);
+    expect(snapshot.kinds?.map((kind) => kind.unavailable)).toEqual(["no map for ***", "no map for ***"]);
     expect(JSON.stringify(snapshot)).not.toContain(password);
   });
 
@@ -774,7 +774,7 @@ describe("a scoped walk over two levels where a catalog's namespaces cannot be l
     }
   });
 
-  test("a parent the walk could not list is named with its reason withheld", async () => {
+  test("a parent the walk could not list is named with its reason masked", async () => {
     const password = crypto.randomUUID();
     const { snapshot } = await captured({
       ...walk(
@@ -788,7 +788,7 @@ describe("a scoped walk over two levels where a catalog's namespaces cannot be l
     });
 
     expect(snapshot.unreadContainers?.unlistedParents).toStrictEqual([
-      { path: "studio_unloaded", label: "Catalog", reason: PROVIDER_TEXT_WITHHELD },
+      { path: "studio_unloaded", label: "Catalog", reason: "catalog login failed with ***" },
     ]);
     expect(JSON.stringify(snapshot)).not.toContain(password);
     for (const packed of packings(snapshot)) expect(packed).not.toContain(password);
@@ -1297,7 +1297,7 @@ describe("a read of one part that its package refuses or fails", () => {
     for (const packed of packings(snapshot)) expect(packed).not.toContain(words);
   });
 
-  test("a part's reason that carries the connection's credential is withheld", async () => {
+  test("a part's reason that carries the connection's credential is masked", async () => {
     const password = crypto.randomUUID();
     const { snapshot } = await captured({
       kinds: [TABLE, LIBRARY],
@@ -1311,7 +1311,7 @@ describe("a read of one part that its package refuses or fails", () => {
       connection: { password },
     });
 
-    expect(snapshot.unreadParts?.map((part) => part.reason)).toStrictEqual([PROVIDER_TEXT_WITHHELD]);
+    expect(snapshot.unreadParts?.map((part) => part.reason)).toStrictEqual(["NOPERM for the login ***"]);
     expect(JSON.stringify(snapshot)).not.toContain(password);
     for (const packed of packings(snapshot)) expect(packed).not.toContain(password);
   });

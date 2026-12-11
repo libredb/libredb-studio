@@ -22,7 +22,7 @@ import { providerError } from "@libredb/provider-sdk/errors";
 import { packageStatementFailure } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { errorKind, errorOutcome } from "@/lib/db/error-record";
-import { connectionTextScrub, errorRecord, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
+import { connectionTextScrub, errorRecord } from "@/lib/db/operations/provider-text";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
 import { logger } from "@/lib/logger";
@@ -150,7 +150,7 @@ const sentence = (call: string, code: string) =>
   `The provider package's ${call} failed (${code}); the server's log holds its words.`;
 
 describe("every word a package's error kind carries to a client passes core's scrub", () => {
-  test("every word a package's error kind carries to a client, a key or name it chose included, passes core's scrub on route answers, refusals and warnings", async () => {
+  test("every word a package's error kind carries to a client, a key or name it chose included, passes core's scrub (a credential in a word is masked) on route answers, refusals and warnings", async () => {
     const error = spyOn(logger, "error").mockImplementation(() => undefined);
     const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
     try {
@@ -180,7 +180,7 @@ describe("every word a package's error kind carries to a client passes core's sc
             400,
             "QUERY_ERROR",
             "query",
-            granted ? PROVIDER_TEXT_WITHHELD : sentence("execute", "QUERY_ERROR"),
+            granted ? "no such key, as *** said" : sentence("execute", "QUERY_ERROR"),
           ]);
           expect(Object.hasOwn(failed.body, "sqlState")).toBe(false);
           expect(holdsPassword(failed.body, password)).toBe(false);
@@ -245,7 +245,7 @@ describe("every word a package's error kind carries to a client passes core's sc
           401,
           "AUTH_ERROR",
           "not-sent",
-          granted ? PROVIDER_TEXT_WITHHELD : sentence("open", "AUTH_ERROR"),
+          granted ? "denied ***" : sentence("open", "AUTH_ERROR"),
         ]);
         expect(holdsPassword(open.body, openPassword)).toBe(false);
 
@@ -259,7 +259,7 @@ describe("every word a package's error kind carries to a client passes core's sc
         const health = await post("test-connection", { connection: connectionOf(engine, healthPassword) });
         expect([engine, health.status, health.body.degraded]).toEqual([engine, 200, true]);
         expect(health.body.message).toBe(
-          `Connected, but this server answered no health data: ${granted ? PROVIDER_TEXT_WITHHELD : sentence("health", "TIMEOUT_ERROR")}`,
+          `Connected, but this server answered no health data: ${granted ? "slow for ***" : sentence("health", "TIMEOUT_ERROR")}`,
         );
         expect(holdsPassword(health.body, healthPassword)).toBe(false);
 

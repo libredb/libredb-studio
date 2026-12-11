@@ -35,11 +35,7 @@ import {
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import {
-  PACKAGE_SENTENCE_WITHHELD,
-  PROVIDER_TEXT_WITHHELD,
-  withheldErrorMessage,
-} from "@/lib/db/operations/provider-text";
+import { PACKAGE_SENTENCE_WITHHELD } from "@/lib/db/operations/provider-text";
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
@@ -488,7 +484,7 @@ describe("POST /api/db/keys/scan on a provider package's engine", () => {
       },
     });
 
-    // A granted package's sentences pass through core's scrub, which withholds one holding the connection's password.
+    // A granted package's sentences pass through core's scrub, which masks the connection's password where a sentence holds it.
     const granted = connectionOf(WORDS);
     hooksFor(WORDS, { keyScan: async () => sentenced(granted.password as string) });
     const scrubbed = await post({ connection: granted, pattern: prefix });
@@ -497,7 +493,7 @@ describe("POST /api/db/keys/scan on a provider package's engine", () => {
       body: {
         ...pageOf(prefix),
         skipped: { count: 3, reason },
-        readOutcome: { scope: "incomplete", endReason: PROVIDER_TEXT_WITHHELD, provenLoss: [loss] },
+        readOutcome: { scope: "incomplete", endReason: `${endReason} ***`, provenLoss: [loss] },
       },
     });
     expect(JSON.stringify(scrubbed.body)).not.toContain(granted.password as string);
@@ -546,11 +542,12 @@ describe("POST /api/db/keys/scan on a provider package's engine", () => {
         }
         expect(error.mock.calls.map(([line]) => line)).toEqual(["A provider package's key scan failed"]);
 
-        // Words holding the connection's credential are withheld by core's scrub even where the record grants them.
+        // Words holding the connection's credential are masked by core's scrub where the record grants them; the error's own sentence stays.
         const holding = `the walk broke for ${connection.password as string}`;
         hooksFor(engine, { keyScan: () => Promise.reject(new Error(holding)) });
         const scrubbed = await post({ connection });
         expect([engine, scrubbed.status]).toEqual([engine, 500]);
+        expect((scrubbed.body as { error: string }).error).toBe(engine === WORDS ? "the walk broke for ***" : answered);
         expect(JSON.stringify(scrubbed.body)).not.toContain(connection.password as string);
       }
     } finally {
@@ -558,7 +555,7 @@ describe("POST /api/db/keys/scan on a provider package's engine", () => {
     }
   });
 
-  test("each package page is recorded as one key-scan query event with the keys it answered as its row count, and a failure's credential is withheld from its event", async () => {
+  test("each package page is recorded as one key-scan query event with the keys it answered as its row count, and a failure's credential is masked in its event", async () => {
     const events = spyOn(querySink, "recordQueryEvent").mockImplementation(() => undefined);
     const error = spyOn(logger, "error").mockImplementation(() => undefined);
     const recorded = () => events.mock.calls.map(([input]) => input as QueryEventInput);
@@ -590,14 +587,14 @@ describe("POST /api/db/keys/scan on a provider package's engine", () => {
         }),
       ]);
 
-      // A failure whose words hold the connection's credential is recorded with the withheld sentence, never the words.
+      // A failure whose words hold the connection's credential is recorded with the credential masked, never the words.
       events.mockClear();
       hooksFor(WALK, {
         keyScan: () => Promise.reject(new Error(`the walk broke for ${connection.password as string}`)),
       });
       expect((await post({ connection })).status).toBe(500);
       expect(recorded()).toEqual([
-        expect.objectContaining({ source: "key-scan", status: "error", errorMessage: withheldErrorMessage("Error") }),
+        expect.objectContaining({ source: "key-scan", status: "error", errorMessage: "the walk broke for ***" }),
       ]);
       expect(JSON.stringify(recorded())).not.toContain(connection.password as string);
     } finally {

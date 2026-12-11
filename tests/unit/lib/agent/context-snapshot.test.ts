@@ -38,7 +38,7 @@ import {
   sqlQueryReadDescriptor,
 } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import { PROVIDER_TEXT_WITHHELD, providerTextScrub } from "@/lib/db/operations/provider-text";
+import { providerTextScrub } from "@/lib/db/operations/provider-text";
 import { OperationRegistry } from "@/lib/db/operations/registry";
 import type {
   Container,
@@ -4269,7 +4269,7 @@ describe("scrubSnapshotSentences", () => {
     ],
   };
 
-  test("withholds each provider sentence holding the credential, and keeps the recorded fingerprint", () => {
+  test("masks the credential in each provider sentence, and keeps the recorded fingerprint", () => {
     const scrubbed = scrubSnapshotSentences(
       {
         ...base,
@@ -4293,18 +4293,18 @@ describe("scrubSnapshotSentences", () => {
       scrub,
     );
     expect(scrubbed.fingerprint).toBe("ctx_recorded");
-    expect(scrubbed.objects[0]?.indexes).toEqual({ unavailable: PROVIDER_TEXT_WITHHELD });
+    expect(scrubbed.objects[0]?.indexes).toEqual({ unavailable: "refused for ***" });
     expect(scrubbed.objects[1]).toBe(base.objects[1]);
     expect(scrubbed.kinds?.map((kind) => [kind.sampledFrom, kind.unavailable])).toEqual([
-      [PROVIDER_TEXT_WITHHELD, undefined],
-      [undefined, PROVIDER_TEXT_WITHHELD],
+      ["walk ***", undefined],
+      [undefined, "denied ***"],
     ]);
-    expect(scrubbed.truncated).toEqual({ limit: 1, reason: PROVIDER_TEXT_WITHHELD });
+    expect(scrubbed.truncated).toEqual({ limit: 1, reason: "bounded ***" });
     expect(scrubbed.unreadContainers?.unlistedParents).toEqual([
-      { path: "archive", label: "Schema", reason: PROVIDER_TEXT_WITHHELD },
+      { path: "archive", label: "Schema", reason: "unlisted ***" },
     ]);
     expect(scrubbed.unreadParts).toEqual([
-      { read: "list", container: "public", containerLabel: "Schema", kind: "view", reason: PROVIDER_TEXT_WITHHELD },
+      { read: "list", container: "public", containerLabel: "Schema", kind: "view", reason: "refused ***" },
     ]);
     expect(scrubbed.unreadPartsNotNamed).toBe(1);
     expect(JSON.stringify(scrubbed)).not.toContain(password);

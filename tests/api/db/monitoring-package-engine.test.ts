@@ -31,7 +31,7 @@ import { EXECUTE_SLACK_MS } from "@/lib/api/editor-query";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { getServerAuditBuffer } from "@/lib/audit";
-import { PACKAGE_SENTENCE_WITHHELD, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
+import { PACKAGE_SENTENCE_WITHHELD } from "@/lib/db/operations/provider-text";
 import { type EngineConnection, servedEngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import type { QueryEventInput } from "@/lib/query-events/types";
@@ -572,7 +572,7 @@ describe("the monitoring routes on a provider package's engine", () => {
         expect([route, opened.status]).toEqual([route, 503]);
         expect(opened.body).toMatchObject({ code: "CONNECTION_ERROR", outcome: "not-sent" });
         const sentence = (opened.body as { error: string }).error;
-        if (granted) expect(sentence).toBe(PROVIDER_TEXT_WITHHELD);
+        if (granted) expect(sentence).toBe("the monitor is away for ***");
         else
           expect(sentence).toMatch(/^The provider package's open failed \(.+\); the server's log holds its words\.$/);
         const logged = lines();
@@ -673,12 +673,12 @@ describe("the monitoring routes on a provider package's engine", () => {
         });
         const dashboard = await post("monitoring", { connection });
         expect(dashboard.status).toBe(200);
-        const answered = granted ? (sampledFrom === own ? own : PROVIDER_TEXT_WITHHELD) : PACKAGE_SENTENCE_WITHHELD;
+        const answered = granted ? (sampledFrom === own ? own : "sampled by ***") : PACKAGE_SENTENCE_WITHHELD;
         expect((dashboard.body as { overview: unknown }).overview).toEqual({
           ...overview,
           tableCountSampledFrom: answered,
         });
-        const reason = sampledFrom === own ? own : PROVIDER_TEXT_WITHHELD;
+        const reason = sampledFrom === own ? own : "sampled by ***";
         expect(lines()).toEqual(
           granted
             ? []
@@ -820,7 +820,7 @@ describe("the maintenance routes and fleet health on a provider package's engine
         expect([route, opened.status]).toEqual([route, 503]);
         expect(opened.body).toMatchObject({ code: "CONNECTION_ERROR", outcome: "not-sent" });
         const sentence = (opened.body as { error: string }).error;
-        if (granted) expect(sentence).toBe(PROVIDER_TEXT_WITHHELD);
+        if (granted) expect(sentence).toBe("the store is away for ***");
         else
           expect(sentence).toMatch(/^The provider package's open failed \(.+\); the server's log holds its words\.$/);
         const logged = lines();
@@ -890,7 +890,7 @@ describe("the maintenance routes and fleet health on a provider package's engine
         status: 200,
         body: {
           preview: granted
-            ? { summary: message, facts: [], refusal: PROVIDER_TEXT_WITHHELD, note: message }
+            ? { summary: message, facts: [], refusal: "refused for ***", note: message }
             : {
                 summary: PACKAGE_SENTENCE_WITHHELD,
                 facts: [],
@@ -910,7 +910,7 @@ describe("the maintenance routes and fleet health on a provider package's engine
           : [
               reasonLine("POST /api/db/maintenance", message),
               reasonLine("POST /api/db/maintenance/preview", message),
-              reasonLine("POST /api/db/maintenance/preview", PROVIDER_TEXT_WITHHELD),
+              reasonLine("POST /api/db/maintenance/preview", "refused for ***"),
               reasonLine("POST /api/db/maintenance/preview", message),
             ],
       );

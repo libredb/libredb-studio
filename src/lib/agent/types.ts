@@ -1822,7 +1822,7 @@ export type AgentRunEvent =
        * only beside `reason`, only for a refusal the package raised itself (never a `StudioProfileRefusal`) after the
        * run's connection resolved, only where the engine's record grants the package's own words
        * (`grants.ownWords` `"scrubbed"`), and only through core's scrub of every secret of the run's connection, so a
-       * sentence holding one is recorded as `PROVIDER_TEXT_WITHHELD`. Never carried into a prompt. Where it is
+       * sentence holding one is recorded with it masked, or as `PROVIDER_TEXT_WITHHELD`. Never carried into a prompt. Where it is
        * present, the package's sentence states the repair, and the sentence a `reason` member's docblock says names
        * the repair is shown only as a heading beside it. Absent on every other ending, and on every ledger written
        * before it existed.

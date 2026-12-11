@@ -3,7 +3,6 @@ import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { QueryError } from "@/lib/db/errors";
-import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
@@ -140,7 +139,7 @@ describe("POST /api/db/cancel", () => {
     const withheld = await send();
     const body = await parseResponseJSON<Record<string, unknown>>(withheld);
     expect(withheld.status).toBe(400);
-    expect(body).toMatchObject({ code: "QUERY_ERROR", error: withheldErrorMessage("QueryError") });
+    expect(body).toMatchObject({ code: "QUERY_ERROR", error: "cancel refused for ***" });
     expect(JSON.stringify(body)).not.toContain(password);
 
     mockCancelProvider.cancelQuery.mockRejectedValueOnce(new QueryError("cancel refused", "postgres"));

@@ -56,7 +56,6 @@ import { ApiErrorCode } from "@/lib/api/error-codes";
 import { ConnectionError, ExecutionProfileError, StudioProfileRefusal } from "@/lib/db/errors";
 import { languageDataSha256 } from "@/lib/db/language-digest";
 import { READ_ALLOWANCE_PREFIX } from "@/lib/db/read-allowance";
-import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { type EngineConnection, servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -1857,7 +1856,7 @@ describe("an agent run's drive on a provider package's engine", () => {
       expect(transcriptOf(granted.turns)).toContain(own);
       expect(linesOf(error, "A provider package's health failed")).toHaveLength(1);
 
-      // The same row, its words carrying the connection's password: the run is told the scrubbed form, never the
+      // The same row, its words carrying the connection's password: the run is told the masked form, never the
       // password, and the package's failure is logged once.
       error.mockClear();
       const leaked = randomUUID();
@@ -1870,11 +1869,9 @@ describe("an agent run's drive on a provider package's engine", () => {
         answersProse("No report."),
       ]);
       const heard = transcriptOf(scrubbed.turns);
-      expect(heard).toContain(PROVIDER_TEXT_WITHHELD);
-      for (const words of [leaked, leaking.password as string]) {
-        expect(heard).not.toContain(words);
-        expect(JSON.stringify(scrubbed.events)).not.toContain(words);
-      }
+      expect(heard).toContain(`the health probe lost ${leaked} as ***`);
+      expect(heard).not.toContain(leaking.password as string);
+      expect(JSON.stringify(scrubbed.events)).not.toContain(leaking.password as string);
       expect(linesOf(error, "A provider package's health failed")).toHaveLength(1);
 
       // The package's open fails: the reading is answered by the record as a failed open, before its call is sent, and
@@ -2364,7 +2361,7 @@ describe("an agent run's drive on a provider package's engine", () => {
       expect(describeRunFailure(timeline), code).not.toBe(describeRunFailure(unspoken));
     }
 
-    // Words holding a credential of the run's connection are recorded as the scrub's marker: the connection's own
+    // Words holding a credential of the run's connection are recorded with the credential masked as `***`: the connection's own
     // password, the seed's agent password, and the connection's own password on a connection that states an agent
     // credential, whose read-only session opens as the agent.
     const agent = { agentUser: `agent-${randomUUID()}`, agentPassword: randomUUID() };
@@ -2379,13 +2376,13 @@ describe("an agent run's drive on a provider package's engine", () => {
       const { run } = await refusedRun(on, `refused as ${secret}`, "PROFILE_PRIVILEGES_TOO_BROAD");
       expect(finishedOf(run.events), label).toMatchObject({
         reason: "agent-principal-refused",
-        packageSentence: PROVIDER_TEXT_WITHHELD,
+        packageSentence: "refused as ***",
       });
       expect(JSON.stringify(run.events).includes(secret), label).toBe(false);
       expect(
         foldLedgerEntries(run.events.map((event): AgentLedgerEntry => ({ kind: "event", event }))).packageRefusal,
         label,
-      ).toBe(PROVIDER_TEXT_WITHHELD);
+      ).toBe("refused as ***");
     }
   });
 });

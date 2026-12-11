@@ -93,8 +93,9 @@ describe("createErrorResponse with the connection's scrub", () => {
   }
 
   /**
-   * Each class built around a text, so the same class answers once with the credential and once without. A budget
-   * refusal keeps the name QueryError, so the withheld sentence names the built error's own name.
+   * Each class built around a text, so the same class answers once with the credential and once without. An error's
+   * own message is answered with the credential masked; a thrown string is no error, so its text is withheld whole,
+   * naming "thrown string".
    */
   const classes: [string, (text: string) => unknown][] = [
     ["DatabaseError", (text) => new DatabaseError(text, "postgres")],
@@ -126,11 +127,12 @@ describe("createErrorResponse with the connection's scrub", () => {
   ];
 
   test.each(classes)(
-    "%s holding the connection's credential answers the withheld sentence with its own status, code, kind, outcome and retryable",
+    "%s holding the connection's credential answers the masked sentence with its own status, code, kind, outcome and retryable",
     async (_label, make) => {
       quietLogger();
       const built = make("a provider's sentence");
-      const replaced = built instanceof Error ? built.name : "thrown string";
+      const expected =
+        built instanceof Error ? "a provider's sentence about ***" : withheldErrorMessage("thrown string");
       const clean = createErrorResponse(make("a provider's sentence"), { route, scrub });
       const cleanBody = await clean.json();
       const held = createErrorResponse(make(`a provider's sentence about ${password}`), { route, scrub });
@@ -138,12 +140,12 @@ describe("createErrorResponse with the connection's scrub", () => {
       expect(held.status).toBe(clean.status);
       for (const key of ["code", "statusCode", "kind", "outcome", "retryable"])
         expect(heldBody[key]).toEqual(cleanBody[key]);
-      expect(heldBody.error).toBe(withheldErrorMessage(replaced));
+      expect(heldBody.error).toBe(expected);
       expect(JSON.stringify(heldBody)).not.toContain(password);
     },
   );
 
-  test("a credential only in a QueryError's detail, an AuthenticationError's fix statement or a SQLSTATE withholds the whole text", async () => {
+  test("a credential only in a QueryError's detail, an AuthenticationError's fix statement or a SQLSTATE answers the error's own clean message and none of those", async () => {
     quietLogger();
     const inSqlstate = new QueryError("relation does not exist", "postgres");
     inSqlstate.sqlstate = password;
@@ -162,7 +164,7 @@ describe("createErrorResponse with the connection's scrub", () => {
       const body = bodies[index];
       expect(responses[index].status).toBe(status);
       expect(body.code).toBe(code);
-      expect(body.error).toBe(withheldErrorMessage(error.name));
+      expect(body.error).toBe(error.message);
       expect(Object.hasOwn(body, "fixStatement")).toBe(false);
       expect(JSON.stringify(body)).not.toContain(password);
     });
@@ -227,7 +229,7 @@ describe("createErrorResponse with the connection's scrub", () => {
     ];
 
     test.each(textBranches)(
-      "%s holding the connection's credential answers the withheld sentence with its own status, code and retryable",
+      "%s holding the connection's credential answers the masked sentence with its own status, code and retryable",
       async (_label, make) => {
         quietLogger();
         const clean = createErrorResponse(make("a sentence"), { route, scrub });
@@ -237,7 +239,7 @@ describe("createErrorResponse with the connection's scrub", () => {
         const heldBody = await held.json();
         expect(held.status).toBe(clean.status);
         for (const key of ["code", "statusCode", "retryable"]) expect(heldBody[key]).toEqual(cleanBody[key]);
-        expect(heldBody.error).toBe(withheldErrorMessage(error.name));
+        expect(heldBody.error).toBe("a sentence about ***");
         expect(JSON.stringify(heldBody)).not.toContain(password);
       },
     );

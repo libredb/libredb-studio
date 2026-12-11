@@ -47,7 +47,7 @@ import {
   MCP_UNTRUSTED_NOTICE,
 } from "@/lib/mcp/output";
 import { engineAuthor, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
-import { secretForms } from "@/lib/db/utils/server-text";
+import { literalSecretForms, secretForms } from "@/lib/db/utils/server-text";
 import { metadataReadAnnotations } from "@/lib/mcp/tools/annotations";
 import { INSPECT_SCHEMA_DESCRIPTION, InspectSchemaInputSchema, inspectSchema } from "@/lib/mcp/tools/inspect-schema";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
@@ -1582,23 +1582,31 @@ describe("a provider's text on inspect_schema", () => {
     });
 
   test.each(secretForms([password]).map((form) => [form]))(
-    "an index read the provider refused, its sentence holding %s, is withheld",
+    "an index read the provider refused, its sentence holding %s, is masked where the form is literal and withheld otherwise",
     async (form) => {
       const result = await inspectFixed(refusingIndexes(`Code: 497. ${form} (ACCESS_DENIED)`), {
         include_indexes: true,
       });
       expect(result.isError).toBeUndefined();
-      expect(result.structuredContent?.tables).toMatchObject([{ indexes: { unavailable: PROVIDER_TEXT_WITHHELD } }]);
+      const literal = literalSecretForms([password]).includes(form);
+      expect(result.structuredContent?.tables).toMatchObject([
+        { indexes: { unavailable: literal ? "Code: 497. *** (ACCESS_DENIED)" : PROVIDER_TEXT_WITHHELD } },
+      ]);
       for (const each of secretForms([password])) expect(JSON.stringify(result)).not.toContain(each);
     },
   );
 
-  test.each(secretForms([password]).map((form) => [form]))("an engine error holding %s is withheld", async (form) => {
-    const result = await inspectFixed(failingList(providerError("query", { message: `refused for ${form}` })), {});
-    expect(result.isError).toBe(true);
-    expect(JSON.stringify(result)).toContain(PROVIDER_TEXT_WITHHELD);
-    for (const each of secretForms([password])) expect(JSON.stringify(result)).not.toContain(each);
-  });
+  test.each(secretForms([password]).map((form) => [form]))(
+    "an engine error holding %s is masked where the form is literal and withheld otherwise",
+    async (form) => {
+      const result = await inspectFixed(failingList(providerError("query", { message: `refused for ${form}` })), {});
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result)).toContain(
+        literalSecretForms([password]).includes(form) ? "refused for ***" : PROVIDER_TEXT_WITHHELD,
+      );
+      for (const each of secretForms([password])) expect(JSON.stringify(result)).not.toContain(each);
+    },
+  );
 
   // A profile refusal a legacy provider raised (`ExecutionProfileError`) and one Studio raised from a legacy
   // acquisition (`StudioProfileRefusal`), each read through a hand-made context's `acquire`, left with LibreDB's move

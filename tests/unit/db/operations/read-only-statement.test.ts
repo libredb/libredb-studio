@@ -18,7 +18,7 @@ import {
   rowBudgetSentence,
   TIME_BUDGET_PREFIX,
 } from "@/lib/db/read-only-budget";
-import { PROVIDER_TEXT_WITHHELD, type ProviderTextScrub, providerTextScrub } from "@/lib/db/operations/provider-text";
+import { type ProviderTextScrub, providerTextScrub } from "@/lib/db/operations/provider-text";
 import { runReadOnlyReading } from "@/lib/db/operations/read-only-statement";
 import type { DatabaseProvider, ReadOnlyStatementBudget } from "@/lib/db/types";
 import type { QueryResult } from "@/lib/types";
@@ -369,7 +369,7 @@ describe("a statement read through runReadOnlyReading", () => {
       await late.catch(() => {});
       await new Promise<void>((resolve) => setImmediate(resolve));
       expect(warned).toHaveBeenCalledTimes(1);
-      expect(warned.mock.calls[0][1]).toMatchObject({ outcome: "failed", errorClass: PROVIDER_TEXT_WITHHELD });
+      expect(warned.mock.calls[0][1]).toMatchObject({ outcome: "failed", errorClass: "Error ***" });
       expect(JSON.stringify(warned.mock.calls)).not.toContain(password);
     } finally {
       warned.mockRestore();

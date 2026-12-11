@@ -39,7 +39,7 @@ import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import { engineAuthor, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
+import { engineAuthor } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
 import { rowBudgetSentence } from "@/lib/db/read-only-budget";
 import { READ_ALLOWANCE_PREFIX } from "@/lib/db/read-allowance";
@@ -195,6 +195,14 @@ async function startRun(
  * An inventory snapshot as a drive recorded it before the walk scrubbed its provider sentences: every sentence on it
  * carries `password` raw.
  */
+/**
+ * What `rawSnapshot`'s provider sentences read as once the credential in each is masked, as every workflow's prompt
+ * shows them; the index sentence is shown by the operations workflow only (`MASKED_INDEX_SENTENCE`).
+ */
+const MASKED_SNAPSHOT_SENTENCES = ["a walk as ***", "denied for ***", "bounded for ***", "could not list as ***"];
+
+const MASKED_INDEX_SENTENCE = "index read refused for ***";
+
 function rawSnapshot(password: string): AgentContextSnapshot {
   const inventory = {
     objects: [
@@ -551,21 +559,27 @@ describe("the run read allowance", () => {
     expect(text).not.toContain("refused its answer by its own budget");
   });
 
-  test("a resumed run withholds a credential an older ledger recorded", async () => {
+  test("a resumed run masks a credential an older ledger recorded", async () => {
     const password = crypto.randomUUID();
     const credentialed: DatabaseConnection = { ...connection, password };
-    for (const refusal of [
-      { class: "database-error", statementFingerprint: "fp_old", message: `refused for ${password}`, sent: false },
-      { class: "database-error", statementFingerprint: "fp_old", message: `login failed: ${password}` },
-    ]) {
+    for (const [refusal, masked] of [
+      [
+        { class: "database-error", statementFingerprint: "fp_old", message: `refused for ${password}`, sent: false },
+        "refused for ***",
+      ],
+      [
+        { class: "database-error", statementFingerprint: "fp_old", message: `login failed: ${password}` },
+        "login failed: ***",
+      ],
+    ] as const) {
       // oxlint-disable-next-line no-await-in-loop -- each resumed run resets the module's held snapshots and boots its own store, so one must finish before the next starts.
       const text = await resumedOver(refusal, credentialed);
-      expect(text).toContain(PROVIDER_TEXT_WITHHELD);
+      expect(text).toContain(masked);
       for (const form of secretForms([password])) expect(text).not.toContain(form);
     }
   });
 
-  test("a resumed run withholds a credential an older ledger's inventory snapshot recorded in a provider's sentence", async () => {
+  test("a resumed run masks a credential an older ledger's inventory snapshot recorded in a provider's sentence", async () => {
     const password = crypto.randomUUID();
     const credentialed: DatabaseConnection = { ...connection, password };
     const { execute } = billingExecute(() => 0);
@@ -591,13 +605,13 @@ describe("the run read allowance", () => {
     const text = promptText(first);
 
     expect(text).toContain("orders");
-    expect(text).toContain(PROVIDER_TEXT_WITHHELD);
+    for (const masked of MASKED_SNAPSHOT_SENTENCES) expect(text).toContain(masked);
     for (const form of secretForms([password])) expect(text).not.toContain(form);
   });
 
   for (const workflowType of ["investigation", "operations"] as const) {
     for (const source of ["recorded", "held"] as const) {
-      test(`a plan run of the ${workflowType} workflow grounded on a ${source} snapshot withholds a credential its provider sentences carry raw`, async () => {
+      test(`a plan run of the ${workflowType} workflow grounded on a ${source} snapshot masks a credential its provider sentences carry raw`, async () => {
         const password = crypto.randomUUID();
         const credentialed: DatabaseConnection = { ...connection, password };
         const { execute } = billingExecute(() => 0);
@@ -627,7 +641,8 @@ describe("the run read allowance", () => {
         const text = promptText(first);
 
         expect(text).toContain("orders");
-        expect(text).toContain(PROVIDER_TEXT_WITHHELD);
+        for (const masked of MASKED_SNAPSHOT_SENTENCES) expect(text).toContain(masked);
+        if (workflowType === "operations") expect(text).toContain(MASKED_INDEX_SENTENCE);
         for (const form of secretForms([password])) expect(text).not.toContain(form);
         forgetHeldSnapshots();
       });

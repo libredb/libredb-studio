@@ -38,7 +38,6 @@ import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { type EngineConnection, forgetServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -461,7 +460,7 @@ describe("a plan draft on a provider package's engine is read by its request che
     }
   });
 
-  test("a refusal sentence holding the connection's secret is withheld", async () => {
+  test("a refusal sentence holding the connection's secret is masked", async () => {
     const connection = connectionOf(EDITOR);
     const secret = connection.password as string;
     hooksFor(EDITOR, () => `The reader saw ${secret} and refused.`);
@@ -470,7 +469,7 @@ describe("a plan draft on a provider package's engine is read by its request che
     expect(draftedOf(events).requestCheck).toEqual({
       rules: "editor",
       verdict: "refused",
-      sentence: PROVIDER_TEXT_WITHHELD,
+      sentence: "The reader saw *** and refused.",
     });
     expect(JSON.stringify(events)).not.toContain(secret);
   });
