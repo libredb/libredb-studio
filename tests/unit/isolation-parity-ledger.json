@@ -1320,7 +1320,7 @@
       "openedBy": "#3158",
       "foundIn": null,
       "legacy": "SNOWFLAKE_PASTE_READER in src/lib/db/providers/sql/snowflake/connection-string.ts@fd6431523 (isSnowflakePaste and parseSnowflakeURL in src/lib/db/providers/sql/snowflake/paste.ts@fd6431523), bound by the snowflake row of the connection string function table in src/lib/db/connection-string/index.ts@fd6431523: Paste URL read jdbc:snowflake:// and snowflake:// URLs and a Snowflake account URL or host into Account, User, Warehouse, Database, Schema, Role and the sign-in method, and named those three forms.",
-      "now": "Snowflake's package reads the paste on Studio's server with its own reader (pasteReader in packages/provider-snowflake/src/paste.ts, the legacy reader and its suite ported), which the Paste URL box sends a text its manifest's claims jdbc:snowflake://, snowflake:// and https:// claim: it reads the account through the Account field's reading into Account, and User, Warehouse, Database, Schema, Role, the sign-in method, the access token and the key passphrase from the URL, names the parameters it does not apply in its notice, refuses an inline key, a path parameter, an unreadable account and a host outside Snowflake with the box cleared, and answers an https:// text on another host unclaimed so the next reader takes it; the box names jdbc:snowflake://, snowflake:// and a Snowflake account URL, and the Account rule's sentence sends a jdbc: or snowflake:// URL to Paste URL again: the connection dialog.",
+      "now": "Snowflake's package reads the paste on Studio's server with its own reader (pasteReader in packages/provider-snowflake/src/paste.ts, the legacy reader and its suite ported), which the Paste URL box sends a text its manifest's claims jdbc:snowflake://, snowflake:// and https:// claim: it reads the account through the Account field's reading into Account, and User, Warehouse, Database, Schema, Role, the sign-in method, the access token and the key passphrase from the URL, names the parameters it does not apply in its notice, refuses an inline key, a path parameter, an unreadable account and a host outside Snowflake with the box cleared, and answers an https:// text on another host unclaimed so the next reader takes it; a bare Snowflake host is offered to it as its https:// URL; the box names jdbc:snowflake://, snowflake:// and a Snowflake account URL or host, and the Account rule's sentence sends a jdbc: or snowflake:// URL to Paste URL again: the connection dialog.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",
@@ -6901,15 +6901,6 @@
       "why": "A URL form states the fields it fills as data; Couchbase's package reads a typed connection string only (resolveConnection in the package's connection.ts), not a pasted one."
     },
     {
-      "id": "couchbase/pasteHostList",
-      "engine": "couchbase",
-      "surface": "pasteHostList",
-      "openedBy": "#3143",
-      "legacy": "COUCHBASE_PASTE_READER in src/lib/db/providers/document/couchbase/connection-string.ts@99045ca7a read a comma-separated host list, couchbase://node1.example.test,node2.example.test/travel, as the first node, host node1.example.test.",
-      "now": "The URL form fills the whole authority as the host, node1.example.test,node2.example.test, which core's open check refuses before any request: Invalid host: expected a hostname, an IPv4 address or an IPv6 address (measured on validateHost): the connection dialog, then the open.",
-      "why": "Core's URL form reader takes the authority as one host for every package engine; the first node of a list was the legacy reader's own rule, and the package reaches the other nodes through the cluster's own discovery."
-    },
-    {
       "id": "couchbase/enginesCatalog",
       "engine": "couchbase",
       "surface": "enginesCatalog",
@@ -8951,15 +8942,6 @@
       "legacy": "Several failed monitoring panels of LibreDB joined into one error that the legacy provider's driver rules mapped to DATABASE_ERROR (readDashboard in src/lib/api/provider-monitoring.ts@c0af8f8d9).",
       "now": "A package's panel failures are each already answered by kind, so the joined one is Studio's INTERNAL_ERROR naming each sentence.",
       "why": "A package engine has no legacy driver rules to map a joined text by."
-    },
-    {
-      "id": "snowflake/pasteBareHost",
-      "engine": "snowflake",
-      "surface": "pasteBareHost",
-      "openedBy": "#3146",
-      "legacy": "isSnowflakePaste in src/lib/db/providers/sql/snowflake/paste.ts@fd6431523 also claimed a bare Snowflake host with no scheme (myorg-myacct.snowflakecomputing.com), which Paste URL read into Account, and the box named the form as a Snowflake account URL or host.",
-      "now": "A bare Snowflake host pasted into Paste URL is claimed by no reader and fills nothing, and the box names a Snowflake account URL alone; the same text typed into Account is read there into the same host: the connection dialog.",
-      "why": "A provider package's paste reader is offered a text only where it starts with one of its manifest's declared claims, each a prefix, and a bare host starts with none a claim can name."
     },
     {
       "id": "mongodb/agentQueryOptimization",
