@@ -1,6 +1,6 @@
 /**
  * The package's build, `node build.mjs`: an entry that holds the record, the manifest and the function table and loads
- * no driver, and the Parquet driver in chunks only the first Parquet preview imports, hyparquet 1.33.0 in one and
+ * no driver, and the Parquet driver in chunks only the first Parquet preview imports, hyparquet 1.34.3 in one and
  * hyparquet-compressors 1.1.3 with fzstd and hysnappy in the other, with the notices of every bundled package, and no
  * output that imports the file system.
  *
@@ -138,8 +138,8 @@ describe("the build's checks", () => {
     );
   });
 
-  test("a hyparquet chunk at another version than 1.33.0 fails the build, naming the version", () => {
-    expect(DRIVER_VERSIONS).toEqual({ hyparquet: "1.33.0", "hyparquet-compressors": "1.1.3" });
+  test("a hyparquet chunk at another version than 1.34.3 fails the build, naming the version", () => {
+    expect(DRIVER_VERSIONS).toEqual({ hyparquet: "1.34.3", "hyparquet-compressors": "1.1.3" });
     // A working directory whose node_modules holds hyparquet 1.32.0 and hyparquet-compressors 1.1.2; the metafile's
     // paths are read relative to it, here `pkg`, as the build reads them from the package.
     const working = mkdtempSync(path.join(tmpdir(), "s3-build-"));
@@ -156,12 +156,12 @@ describe("the build's checks", () => {
     }
     const relocated = JSON.parse(JSON.stringify(planted()).replaceAll("../../node_modules/", "../node_modules/"));
     expect(() => requireDriverChunks(relocated, ENTRY, packageDirectory)).toThrow(
-      `The driver chunk ${PARQUET} holds hyparquet 1.32.0, where the package is measured against 1.33.0 exactly.`,
+      `The driver chunk ${PARQUET} holds hyparquet 1.32.0, where the package is measured against 1.34.3 exactly.`,
     );
     // With hyparquet at its version, the codec chunk's version is read too.
     writeFileSync(
       path.join(working, "node_modules", "hyparquet", "package.json"),
-      JSON.stringify({ name: "hyparquet", version: "1.33.0" }),
+      JSON.stringify({ name: "hyparquet", version: "1.34.3" }),
     );
     expect(() => requireDriverChunks(relocated, ENTRY, packageDirectory)).toThrow(
       `The driver chunk ${CODECS} holds hyparquet-compressors 1.1.2, where the package is measured against 1.1.3 exactly.`,
@@ -247,7 +247,7 @@ describe("the notices", () => {
       const license = readFileSync(path.join(PACKAGE, "../../node_modules", name, "LICENSE"), "utf8").trimEnd();
       expect(entries[index]).toContain(`\nLICENSE:\n\n${license}\n`);
     }
-    expect(entries[1]).toStartWith("hyparquet@1.33.0 (MIT)");
+    expect(entries[1]).toStartWith("hyparquet@1.34.3 (MIT)");
     expect(entries[2]).toStartWith("hyparquet-compressors@1.1.3 (MIT)");
   });
 });
@@ -304,7 +304,7 @@ describe("the real build", () => {
   }
 
   test(
-    "the entry's static closure holds the record and no driver, and two chunks hold hyparquet 1.33.0 and hyparquet-compressors 1.1.3",
+    "the entry's static closure holds the record and no driver, and two chunks hold hyparquet 1.34.3 and hyparquet-compressors 1.1.3",
     () => {
       const entry = Object.keys(built.outputs).find((output) => built.outputs[output]?.entryPoint === "src/index.ts");
       if (entry === undefined) throw new Error("the metafile names no output for src/index.ts");
