@@ -14,6 +14,7 @@
  * than the frame text. It still reads every key by its own descriptor, never calling a getter, and stops a list at its
  * first hole, so a value no frame produced is refused by name rather than walked to its length.
  */
+import { ANSWER_LIST_MAX } from "../calls/answers";
 import { isStatementTimeout } from "../calls/deadline";
 import { isPlainRecord, pointerTo, readOwn } from "../calls/records";
 import type { SessionState } from "../errors";
@@ -487,6 +488,17 @@ const transactionRequest: Reader = (item, pointer, found) => {
 
 const path = listOf(text);
 
+/**
+ * A foreign key's referenced table's path: one to `ANSWER_LIST_MAX.referencedPath` segments, none empty, as
+ * `checkTreeAnswer` reads it.
+ */
+const referencedPath: Reader = (item, pointer, found) => {
+  if (!Array.isArray(item) || item.length === 0 || item.length > ANSWER_LIST_MAX.referencedPath) {
+    return unreadable(pointer, found);
+  }
+  listOf(value((segment) => typeof segment === "string" && segment !== ""))(item, pointer, found);
+};
+
 /** The closed shape of each tree request, by the action it names. */
 const TREE_REQUESTS = Object.freeze<{ readonly [Action in TreeAction]: Reader }>({
   containers: record<TreeContainersRequest>({
@@ -594,6 +606,7 @@ const objectDetail = record<ObjectDetail>({
       record<ForeignKeySchema>({
         columnName: required(text),
         referencedTable: required(text),
+        referencedPath: optional(referencedPath),
         referencedColumn: required(text),
       }),
     ),

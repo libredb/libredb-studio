@@ -158,6 +158,26 @@ function isIndexDiff(value: unknown): boolean {
   );
 }
 
+/**
+ * The most names an object's path holds on any engine: two container levels and the object, the ceiling the object
+ * model states (`containerDepth` in `@/lib/db/object-kinds`).
+ */
+const DEEPEST_OBJECT_PATH = 3;
+
+/**
+ * Whether `value` is a path an engine's object can have: one to `DEEPEST_OBJECT_PATH` names, none of them empty. The
+ * migration quotes a path segment by segment, so an empty one wrote a statement naming no table (`REFERENCES
+ * ("id")`), and an empty name a quoted nothing.
+ */
+function isObjectPath(value: unknown): boolean {
+  return (
+    isListOf(value, isText) &&
+    value.length >= 1 &&
+    value.length <= DEEPEST_OBJECT_PATH &&
+    value.every((segment) => segment !== "")
+  );
+}
+
 /** One foreign key of a diff as `ForeignKeyDiff` states it. */
 function isForeignKeyDiff(value: unknown): boolean {
   if (!isRecord(value)) return false;
@@ -167,7 +187,7 @@ function isForeignKeyDiff(value: unknown): boolean {
     ["sourceReferencedTable", "targetReferencedTable", "sourceReferencedColumn", "targetReferencedColumn"].every(
       (key) => isOptionalText(value[key]),
     ) &&
-    (value.targetReferencedPath === undefined || isListOf(value.targetReferencedPath, isText)) &&
+    (value.targetReferencedPath === undefined || isObjectPath(value.targetReferencedPath)) &&
     isListOf(value.changes, isText)
   );
 }
@@ -181,7 +201,7 @@ function isTableDiff(value: unknown): boolean {
     isOptionalText(value.key) &&
     isOptionalText(value.label) &&
     isOptionalText(value.kind) &&
-    (value.path === undefined || isListOf(value.path, isText)) &&
+    (value.path === undefined || isObjectPath(value.path)) &&
     isListOf(value.columns, isColumnDiff) &&
     isListOf(value.indexes, isIndexDiff) &&
     isListOf(value.foreignKeys, isForeignKeyDiff)

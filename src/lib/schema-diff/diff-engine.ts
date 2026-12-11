@@ -208,14 +208,29 @@ function diffIndexes(sourceIndexes: readonly IndexSchema[], targetIndexes: reado
 }
 
 /**
- * Where a foreign key's referenced table is placed, given its spelling; `undefined` where it cannot be said. Built
- * once per referencing object by `diffSchemas`, which holds the target reading the spelling resolves in.
+ * Where a foreign key's referenced table is placed; `undefined` where it cannot be said. Built once per referencing
+ * object by `diffSchemas`, which holds the target reading the reference is found in.
  */
-type ReferencePlacer = (referencedTable: string) => readonly string[] | undefined;
+type ReferencePlacer = (fk: ForeignKeySchema) => readonly string[] | undefined;
+
+/**
+ * What a foreign key's referenced table is, for comparing one reading's key with the other's: two spellings of one
+ * table are one table. Built once per referencing object by `diffSchemas`, over that object's own reading.
+ */
+type ReferenceIdentity = (fk: ForeignKeySchema) => Reference;
+
+/**
+ * A foreign key's referenced table as `ReferenceIdentity` says it: `id` compares it, and `unheld` says its reading
+ * holds no such table, so `id` is a path or a spelling rather than an object of the diff.
+ */
+interface Reference {
+  readonly id: string;
+  readonly unheld: boolean;
+}
 
 /** A foreign key the target has and the source lacks, its referenced table placed where `place` can place it. */
 function addedForeignKey(fk: ForeignKeySchema, place: ReferencePlacer): ForeignKeyDiff {
-  const path = place(fk.referencedTable);
+  const path = place(fk);
   return {
     action: "added",
     columnName: fk.columnName,
@@ -226,34 +241,67 @@ function addedForeignKey(fk: ForeignKeySchema, place: ReferencePlacer): ForeignK
   };
 }
 
+/**
+ * The foreign keys the two readings of one object differ by, each key compared by its column, the table it references
+ * as `sourceReference` and `targetReference` identify it, and its referenced column. Compared by spelling, a snapshot
+ * that spelled a table bare and a reading that spells it qualified reported a key removed and added, and the
+ * migration's drop, by a constraint name of its own making, left the table with two foreign keys.
+ *
+ * A key into a table its reading does not hold has no object to be compared by, only a path or a spelling. Two such
+ * keys are one by their paths where both carry one, and by their spellings where neither does. A key with a path and
+ * one without are one where the pathless key is spelled as the path's last segment, on the same column and
+ * referenced column: a snapshot stored before keys carried paths spelled a reference into the default container bare
+ * whatever the referencing container. Such a pair is taken only where exactly one key on each side answers to the
+ * other, and nothing is guessed where more than one does.
+ */
 function diffForeignKeys(
   sourceFKs: readonly ForeignKeySchema[],
   targetFKs: readonly ForeignKeySchema[],
+  sourceReference: ReferenceIdentity,
+  targetReference: ReferenceIdentity,
   place: ReferencePlacer,
 ): ForeignKeyDiff[] {
   const diffs: ForeignKeyDiff[] = [];
 
-  const makeKey = (fk: ForeignKeySchema) => `${fk.columnName}→${fk.referencedTable}.${fk.referencedColumn}`;
+  const read = (reference: ReferenceIdentity) => (fk: ForeignKeySchema) => {
+    const { id, unheld } = reference(fk);
+    return { key: JSON.stringify([fk.columnName, id, fk.referencedColumn]), unheld, fk };
+  };
+  const sourceMap = new Map(sourceFKs.map(read(sourceReference)).map((entry) => [entry.key, entry]));
+  const targetMap = new Map(targetFKs.map(read(targetReference)).map((entry) => [entry.key, entry]));
 
-  const sourceMap = new Map(sourceFKs.map((fk) => [makeKey(fk), fk]));
-  const targetMap = new Map(targetFKs.map((fk) => [makeKey(fk), fk]));
-
-  for (const [key, fk] of targetMap) {
-    if (!sourceMap.has(key)) {
-      diffs.push(addedForeignKey(fk, place));
-    }
+  const sourceLeft = [...sourceMap.values()].filter((entry) => !targetMap.has(entry.key));
+  const targetLeft = [...targetMap.values()].filter((entry) => !sourceMap.has(entry.key));
+  type Entry = (typeof sourceLeft)[number];
+  // One key with a path and one without, on the same columns, the pathless one spelled as the path's name.
+  const namedBy = (spelled: ForeignKeySchema, path: readonly string[] | undefined) =>
+    spelled.referencedPath === undefined && path !== undefined && spelled.referencedTable === path.at(-1);
+  const pairs = (one: Entry, other: Entry) =>
+    one.unheld &&
+    other.unheld &&
+    one.fk.columnName === other.fk.columnName &&
+    one.fk.referencedColumn === other.fk.referencedColumn &&
+    (namedBy(one.fk, other.fk.referencedPath) || namedBy(other.fk, one.fk.referencedPath));
+  const paired = new Set<Entry>();
+  for (const entry of sourceLeft) {
+    const answers = targetLeft.filter((other) => pairs(entry, other));
+    if (answers.length !== 1 || sourceLeft.filter((other) => pairs(other, answers[0])).length !== 1) continue;
+    paired.add(entry);
+    paired.add(answers[0]);
   }
 
-  for (const [key, fk] of sourceMap) {
-    if (!targetMap.has(key)) {
-      diffs.push({
-        action: "removed",
-        columnName: fk.columnName,
-        sourceReferencedTable: fk.referencedTable,
-        sourceReferencedColumn: fk.referencedColumn,
-        changes: [`Removed FK: ${fk.columnName} → ${fk.referencedTable}(${fk.referencedColumn})`],
-      });
-    }
+  for (const entry of targetLeft) {
+    if (!paired.has(entry)) diffs.push(addedForeignKey(entry.fk, place));
+  }
+
+  for (const { fk } of sourceLeft.filter((entry) => !paired.has(entry))) {
+    diffs.push({
+      action: "removed",
+      columnName: fk.columnName,
+      sourceReferencedTable: fk.referencedTable,
+      sourceReferencedColumn: fk.referencedColumn,
+      changes: [`Removed FK: ${fk.columnName} → ${fk.referencedTable}(${fk.referencedColumn})`],
+    });
   }
 
   return diffs;
@@ -300,7 +348,7 @@ function sharedContainerDepth(objects: readonly StoredObject[]): number | undefi
 function keyedReadings(
   source: readonly StoredObject[],
   target: readonly StoredObject[],
-): { source: Keyed[]; target: Keyed[]; root?: readonly string[] } {
+): { source: Keyed[]; target: Keyed[]; root?: readonly string[]; targetRoot?: readonly string[] } {
   const hasPath = (object: StoredObject) => Array.isArray(object.path) && object.path.length > 0;
   if (![...source, ...target].every(hasPath)) {
     const byName = (object: StoredObject): Keyed => ({ key: object.name, label: object.name, object });
@@ -315,7 +363,20 @@ function keyedReadings(
     return { key: pathKey(relative), label: objectPathLabel(relative), object, relative };
   };
   const root = source.length > 0 ? (source[0].path as readonly string[]).slice(0, drop) : undefined;
-  return { source: source.map(byPath), target: target.map(byPath), root };
+  const targetRoot = target.length > 0 ? (target[0].path as readonly string[]).slice(0, drop) : undefined;
+  return {
+    source: source.map((object) => byPath(object)),
+    target: target.map((object) => byPath(object)),
+    root,
+    targetRoot,
+  };
+}
+
+/** `path` below `root`, where it is under it, as `keyedReadings` takes an object's path below its reading's root. */
+function belowRoot(path: readonly string[], root: readonly string[] | undefined): readonly string[] | undefined {
+  const prefix = root ?? [];
+  const under = path.length > prefix.length && prefix.every((segment, index) => path[index] === segment);
+  return under ? path.slice(prefix.length) : undefined;
 }
 
 /** The kind a migration judges an object by: for a pair, whichever side is not a table. */
@@ -357,16 +418,56 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
         ? entry.relative
         : [...readings.root, ...entry.relative];
 
-  // Where a foreign key of `from`, a target object, points: the table its spelling names in the target reading,
-  // resolved from `from`'s own container the way the engine resolves an unqualified name, and placed where an added
-  // table would be. A reading without paths, or a spelling that names no single table there, places nothing.
+  const segments = (entry: Keyed) => entry.object.path as readonly string[];
+
+  // The object of `reading` a foreign key of `from`, an object of that reading, references: the one at the key's
+  // `referencedPath` where the package gave one, else the one its spelling names, a bare spelling resolved in `from`'s
+  // own container first (Studio's rule, `resolveObjectAddress`; an engine may resolve it through a search path). A
+  // reading without paths, or a reference that names no single object there, finds nothing.
+  const referenced = (reading: readonly Keyed[], from: Keyed, fk: ForeignKeySchema): Keyed | undefined => {
+    if (from.relative === undefined) return undefined;
+    if (fk.referencedPath !== undefined) {
+      const key = pathKey(fk.referencedPath);
+      return reading.find((entry) => pathKey(segments(entry)) === key);
+    }
+    const resolution = resolveObjectAddress(reading, segments, fk.referencedTable, segments(from).slice(0, -1));
+    return resolution.kind === "resolved" ? resolution.object : undefined;
+  };
+
+  // Where a referenced table the target reading does not hold is placed, from the path its package gave: under the
+  // source's root, as an added table is, when the path is under the target's root, and otherwise where it is, a table
+  // outside what was compared (an engine's listing may leave out the tables an extension owns).
+  const absentPath = (path: readonly string[]): readonly string[] => {
+    const relative = belowRoot(path, readings.targetRoot);
+    if (relative === undefined) return path;
+    return readings.root === undefined ? relative : [...readings.root, ...relative];
+  };
+
+  // Where a foreign key of `from`, a target object, points: the table it references in the target reading, placed
+  // where an added table would be, or the path its package gave for a table the reading does not hold.
   const placer =
     (from: Keyed): ReferencePlacer =>
-    (referencedTable) => {
-      if (from.relative === undefined) return undefined;
-      const segments = (entry: Keyed) => entry.object.path as readonly string[];
-      const resolution = resolveObjectAddress(readings.target, segments, referencedTable, segments(from).slice(0, -1));
-      return resolution.kind === "resolved" ? addedPath(resolution.object) : undefined;
+    (fk) => {
+      const entry = referenced(readings.target, from, fk);
+      if (entry !== undefined) return addedPath(entry);
+      return from.relative !== undefined && fk.referencedPath !== undefined ? absentPath(fk.referencedPath) : undefined;
+    };
+
+  // A foreign key's referenced table as the comparison identifies it: the object of `from`'s reading it references,
+  // by its key in this diff; else the path its package gave, below the reading's root where it is under it, as an
+  // object's key is; else its spelling, which is all a reading without paths can say.
+  const identity =
+    (reading: readonly Keyed[], root: readonly string[] | undefined, from: Keyed): ReferenceIdentity =>
+    (fk) => {
+      if (from.relative === undefined) return { id: `spelling:${fk.referencedTable}`, unheld: false };
+      const entry = referenced(reading, from, fk);
+      if (entry !== undefined) return { id: `object:${entry.key}`, unheld: false };
+      if (fk.referencedPath === undefined) return { id: `spelling:${fk.referencedTable}`, unheld: true };
+      const relative = belowRoot(fk.referencedPath, root);
+      return {
+        id: relative === undefined ? `path:${pathKey(fk.referencedPath)}` : `object:${pathKey(relative)}`,
+        unheld: true,
+      };
     };
 
   const tables: TableDiff[] = [];
@@ -442,6 +543,8 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
     const foreignKeys = diffForeignKeys(
       sourceTable.foreignKeys || [],
       targetTable.foreignKeys || [],
+      identity(readings.source, readings.root, entry),
+      identity(readings.target, readings.targetRoot, targetEntry),
       placer(targetEntry),
     );
 

@@ -7844,10 +7844,49 @@ describe("PostgreSQL object listing and detail", () => {
       { name: "orders_pkey", columns: ["id"], unique: true },
       { name: "idx_orders_lower_number", columns: [], unique: false },
     ]);
-    // Same spelling getSchema() uses: public is implicit, anything else is qualified.
+    // A reader resolves a bare name in the referencing table's own schema, so `public` is implicit only for a table
+    // that is in `public` itself: from `app.orders` a reference into `public` is qualified like any other.
     expect(detail.foreignKeys).toEqual([
-      { columnName: "customer_id", referencedTable: "app.customers", referencedColumn: "id" },
-      { columnName: "owner_id", referencedTable: "users", referencedColumn: "id" },
+      {
+        columnName: "customer_id",
+        referencedTable: "app.customers",
+        referencedPath: ["app", "customers"],
+        referencedColumn: "id",
+      },
+      {
+        columnName: "owner_id",
+        referencedTable: "public.users",
+        referencedPath: ["public", "users"],
+        referencedColumn: "id",
+      },
+    ]);
+    await provider.disconnect();
+  });
+
+  // `app.orders` references `public.customers` while `app.customers` exists too. Spelled bare, the reference read as
+  // one to `app.customers`, the table of that name in the referencing table's own schema, in the diagram, the detail
+  // and a schema diff's migration alike.
+  test("a reference into public is spelled bare only from a table in public", async () => {
+    const keys = [
+      { columnName: "customer_id", referencedSchema: "public", referencedTable: "customers", referencedColumn: "id" },
+      { columnName: "region_id", referencedSchema: "ref", referencedTable: "regions", referencedColumn: "id" },
+    ];
+    mockQueryFn = async (sql) =>
+      sql.includes("object_columns")
+        ? { rows: [{ pk_columns: [], columns: [], indexes: [], foreign_keys: keys }] }
+        : { rows: [] };
+    const provider = makeProvider();
+    await provider.connect();
+
+    const fromApp = await provider.describeObject(["app", "orders"], "table");
+    expect(fromApp.foreignKeys.map((key) => key.referencedTable)).toEqual(["public.customers", "ref.regions"]);
+
+    const fromPublic = await provider.describeObject(["public", "orders"], "table");
+    expect(fromPublic.foreignKeys.map((key) => key.referencedTable)).toEqual(["customers", "ref.regions"]);
+    // The path names the table whatever the spelling leaves out.
+    expect(fromPublic.foreignKeys.map((key) => key.referencedPath)).toEqual([
+      ["public", "customers"],
+      ["ref", "regions"],
     ]);
     await provider.disconnect();
   });
@@ -8593,7 +8632,12 @@ describe("PostgreSQL bulk column read", () => {
     ]);
     expect(orders.indexes).toEqual([{ name: "orders_pkey", columns: ["id"], unique: true }]);
     expect(orders.foreignKeys).toEqual([
-      { columnName: "customer_id", referencedTable: "app.customers", referencedColumn: "id" },
+      {
+        columnName: "customer_id",
+        referencedTable: "app.customers",
+        referencedPath: ["app", "customers"],
+        referencedColumn: "id",
+      },
     ]);
     // An object the catalog answered nothing for still describes as three empty lists.
     expect(batch.details[0]).toEqual({
@@ -8936,9 +8980,24 @@ describe("PostgreSQL keys a SELECT-only role can see", () => {
       // A key outside `public` is schema-qualified, the one into another schema included, and
       // each column of the two-column key names its own referenced column.
       expect(detail.foreignKeys).toEqual([
-        { columnName: "country", referencedTable: "ref.countries", referencedColumn: "code" },
-        { columnName: "s_line", referencedTable: "app.order_lines", referencedColumn: "line_no" },
-        { columnName: "s_order", referencedTable: "app.order_lines", referencedColumn: "order_id" },
+        {
+          columnName: "country",
+          referencedTable: "ref.countries",
+          referencedPath: ["ref", "countries"],
+          referencedColumn: "code",
+        },
+        {
+          columnName: "s_line",
+          referencedTable: "app.order_lines",
+          referencedPath: ["app", "order_lines"],
+          referencedColumn: "line_no",
+        },
+        {
+          columnName: "s_order",
+          referencedTable: "app.order_lines",
+          referencedPath: ["app", "order_lines"],
+          referencedColumn: "order_id",
+        },
       ]);
     }
   });
