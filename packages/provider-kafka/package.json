@@ -15,7 +15,7 @@
     "live:mcp-read": "bun tests/live/kafka-mcp-read.ts"
   },
   "dependencies": {
-    "@platformatic/kafka": "2.14.0"
+    "@platformatic/kafka": "2.21.0"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
