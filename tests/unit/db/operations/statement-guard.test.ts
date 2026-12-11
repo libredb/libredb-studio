@@ -72,6 +72,9 @@ describe("inspectAgentStatement — text the engines read differently", () => {
     ["SELECT 1 /*M! ; DELETE FROM t */"],
     ["SELECT * FROM t /*! INTO OUTFILE '/tmp/x' */"],
     ["/*! CREATE TABLE x AS */ SELECT 1"],
+    ["SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */"],
+    ["SELECT 1 --/*! ; DELETE FROM t */"],
+    ["SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1"],
   ])("denies the executable comment in %s", (sql) => {
     expect(inspectAgentStatement(sql)).toBe("DIALECT_AMBIGUOUS_TEXT");
   });
@@ -80,6 +83,7 @@ describe("inspectAgentStatement — text the engines read differently", () => {
     ["a lowercase m spelling, which is a plain comment", "SELECT 1 /*m! ; DELETE FROM t */"],
     ["an optimizer hint", "SELECT /*+ SET_VAR(x=1) */ 1"],
     ["a plain block comment", "SELECT 1 /* x */"],
+    ["a line comment whose dashes a space follows", "SELECT 1 -- /*! DROP TABLE t */"],
   ])("still allows %s", (_label, sql) => {
     expect(inspectAgentStatement(sql)).toBeNull();
   });

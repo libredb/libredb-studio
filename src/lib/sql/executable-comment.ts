@@ -13,7 +13,9 @@
  *
  * Read for every dialect rather than only the two: a `/*!` written for another engine is a comment that happens to
  * start with an exclamation mark, and reading it as code costs a refusal or a confirmation, where reading code as a
- * comment costs a statement nobody checked.
+ * comment costs a statement nobody checked. The same rule decides every span the readings disagree about: where the
+ * grammar a check reads and a server of the connection's type could disagree about whether an opener is hidden, it is
+ * read as not hidden (`hasExecutableComment`).
  *
  * The escaped comment delimiters above are an artifact of writing SQL comments inside a JSDoc block; the real syntax
  * has no backslash.
@@ -30,9 +32,31 @@ export function opensExecutableComment(sql: string, index: number, span: SqlSpan
 }
 
 /**
- * Whether `sql`, read under `grammar`, carries an executable comment anywhere in its own text. The characters inside
- * a string, a quoted name or another comment open nothing. One that never closes counts as readily as a closed one:
- * its opening is all this asks about.
+ * Whether the `--` at `index` of `sql` is followed by a space or a control character, or by nothing.
+ *
+ * Some servers open a `--` comment only there, and read `--x` as two minus signs. A space or a control character, and
+ * nothing else: deliberately NOT `\s`, which is JavaScript's set and is wider than the engine's, since it also matches
+ * U+00A0, U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF. Measured on one wire-compatible
+ * server, every one of those is an IDENTIFIER character rather than whitespace, so
+ * `WHERE qty <> 5--\u00A0zz UNION SELECT … FROM zord` reads both tables there.
+ */
+export function dashesHaveSeparator(sql: string, index: number): boolean {
+  const after = sql[index + 2];
+  return after === undefined || /[ \u0000-\u001f]/.test(after);
+}
+
+/**
+ * Whether `sql`, read under `grammar`, carries an executable comment anywhere in its own text. One that never closes
+ * counts as readily as a closed one: its opening is all this asks about.
+ *
+ * The characters inside a string, a quoted name or another comment open nothing, except in the two spans a server of
+ * the same connection type may not read as one, which are read on past their opening instead of skipped:
+ *
+ * - a `--` comment with no separator after its dashes (`dashesHaveSeparator`): two minus signs on a server that needs
+ *   one, whatever the grammar in hand says, so `SELECT 1 --/*! … *\/` holds an opener there;
+ * - a dollar-quoted run: a literal under a grammar that has the form, and a name or code on a server of the type that
+ *   does not, so `$a$ /*! … *\/ $a$` holds an opener there. The cost is that an opener inside a dollar-quoted body
+ *   counts on an engine whose body it really is.
  */
 export function hasExecutableComment(sql: string, grammar: SqlSpanGrammar): boolean {
   let index = 0;
@@ -43,7 +67,10 @@ export function hasExecutableComment(sql: string, grammar: SqlSpanGrammar): bool
       continue;
     }
     if (opensExecutableComment(sql, index, span)) return true;
-    index = span.end;
+    if (span.kind === "dollar-string") index += 1;
+    else if (span.kind === "line-comment" && sql.startsWith("--", index) && !dashesHaveSeparator(sql, index))
+      index += 2;
+    else index = span.end;
   }
   return false;
 }

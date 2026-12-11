@@ -143,3 +143,29 @@ describe("sandboxRefusal", () => {
     }
   });
 });
+
+describe("sandboxRefusal and an executable comment", () => {
+  test.each([
+    ["/*! DROP TABLE users */"],
+    ["SELECT 1 /*! ; DROP TABLE t */"],
+    ["SELECT 1 /*!80000 ; DELETE FROM t */"],
+    ["SELECT 1 /*M! ; DELETE FROM t */"],
+    ["SELECT * FROM t /*! INTO OUTFILE '/tmp/x' */"],
+    ["/*! CREATE TABLE x AS */ SELECT 1"],
+    ["SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */"],
+    ["SELECT 1 --/*! ; DELETE FROM t */"],
+    ["SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1"],
+  ])("refuses %s, whose comment the server runs as code", (sql) => {
+    expect(onMysql(sql)).toContain("executable comment");
+    expect(onPostgres(sql)).toContain("executable comment");
+  });
+
+  test.each([
+    ["SELECT 1 /*m! ; DELETE FROM t */"],
+    ["SELECT /*+ SET_VAR(x=1) */ 1"],
+    ["SELECT 1 /* x */"],
+    ["SELECT 1 -- /*! ; DELETE FROM t */"],
+  ])("runs %s, whose comments are comments", (sql) => {
+    expect(onMysql(sql)).toBeUndefined();
+  });
+});

@@ -41,11 +41,17 @@ describe("MCP Execution Fence", () => {
       "SELECT 1 /*M! ; DELETE FROM t */",
       "SELECT * FROM t /*! INTO OUTFILE '/tmp/x' */",
       "/*! CREATE TABLE x AS */ SELECT 1",
+      "SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */",
+      "SELECT 1 --/*! ; DELETE FROM t */",
     ]) {
       expect([sql, checkReadOnlyStatement(sql)]).toEqual([sql, "DIALECT_AMBIGUOUS_TEXT"]);
       expect(() => assertReadOnlyStatement(sql)).toThrow("DIALECT_AMBIGUOUS_TEXT");
     }
     expect(checkReadOnlyStatement("SELECT 1 /*m! x */")).toBeNull();
+    // A dollar-quoted run is refused already, as text the dialects read differently.
+    expect(checkReadOnlyStatement("SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1")).toBe(
+      "DIALECT_AMBIGUOUS_TEXT",
+    );
   });
 
   test("allows legitimate SELECT queries", () => {

@@ -730,11 +730,13 @@ describe("confirmationVerdict", () => {
       "SELECT 1 /*M! ; DELETE FROM t */",
       "SELECT * FROM t /*! INTO OUTFILE '/tmp/x' */",
       "/*! CREATE TABLE x AS */ SELECT 1",
+      "SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */",
+      "SELECT 1 --/*! ; DELETE FROM t */",
+      "SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1",
     ]) {
-      expect([sql, confirmationVerdict(sql, readingOfType("mysql"), "census")]).toStrictEqual([
-        sql,
-        { decision: "confirm", unreadable: false, typedConfirmation: null },
-      ]);
+      const asked: ConfirmationVerdict = { decision: "confirm", unreadable: false, typedConfirmation: null };
+      expect([sql, confirmationVerdict(sql, readingOfType("mysql"), "census")]).toStrictEqual([sql, asked]);
+      expect([sql, statementVerdict(sql, readingOfType("mysql"), "census")]).toStrictEqual([sql, asked]);
     }
     expect(confirmationVerdict("SELECT 1 /*m! ; DELETE FROM t */", readingOfType("mysql"), "census")).toStrictEqual({
       decision: "run",

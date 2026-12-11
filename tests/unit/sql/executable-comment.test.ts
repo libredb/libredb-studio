@@ -5,8 +5,10 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
-import { hasExecutableComment, opensExecutableComment } from "@/lib/sql/executable-comment";
+import { DEFAULT_SQL_GRAMMAR, type SqlGrammar } from "@libredb/provider-sdk/sql";
+import { dashesHaveSeparator, hasExecutableComment, opensExecutableComment } from "@/lib/sql/executable-comment";
+import type { EngineRecord } from "@/lib/db/server-catalog";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { readSqlSpan } from "@/lib/sql/spans";
 
 describe("hasExecutableComment", () => {
@@ -17,6 +19,11 @@ describe("hasExecutableComment", () => {
     ["SELECT * FROM t /*! INTO OUTFILE '/tmp/x' */"],
     ["/*! CREATE TABLE x AS */ SELECT 1"],
     ["SELECT 1 /*! never closes"],
+    // Dashes with no separator after them are no comment on the servers that run the form.
+    ["SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */"],
+    ["SELECT 1 --/*! ; DELETE FROM t */"],
+    ["SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1"],
+    ["SELECT $$ /*! x */ $$"],
   ])("finds the executable comment in %s", (sql) => {
     expect(hasExecutableComment(sql, DEFAULT_SQL_GRAMMAR)).toBe(true);
   });
@@ -26,6 +33,9 @@ describe("hasExecutableComment", () => {
     ["a lowercase m spelling", "SELECT 1 /*m! ; DELETE FROM t */"],
     ["an optimizer hint", "SELECT /*+ SET_VAR(x=1) */ 1"],
     ["a line comment", "SELECT 1 -- /*! DROP TABLE t */"],
+    ["a line comment whose dashes a tab follows", "SELECT 1 --\t/*! DROP TABLE t */"],
+    ["a line comment ending the text", "SELECT 1 --"],
+    ["a dollar-quoted run that holds no opener", "SELECT $a$ x $a$"],
     ["a string literal", "SELECT '/*! DROP TABLE t */' AS note"],
     ["a quoted name", 'SELECT "/*! DROP TABLE t */" FROM t'],
     ["no comment at all", "SELECT 1"],
@@ -41,5 +51,35 @@ describe("opensExecutableComment", () => {
     const second = readSqlSpan(sql, 10, DEFAULT_SQL_GRAMMAR);
     expect(first !== null && opensExecutableComment(sql, 0, first)).toBe(true);
     expect(second !== null && opensExecutableComment(sql, 10, second)).toBe(false);
+  });
+});
+
+describe("hasExecutableComment under a dialect's grammar", () => {
+  // The grammar the mysql type's record serves: dash comments read with no separator, and dollar-quoted runs.
+  const mysql = (publishedServerCatalog().engines.get("mysql") as EngineRecord).statementGrammar as SqlGrammar;
+  test.each([
+    ["SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */"],
+    ["SELECT 1 ---/*! ; DELETE FROM t */"],
+    ["SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1"],
+  ])("finds the executable comment in %s", (sql) => {
+    expect(hasExecutableComment(sql, mysql)).toBe(true);
+  });
+
+  test("a hash comment is a comment on every server of the type", () => {
+    expect(hasExecutableComment("SELECT 1 #/*! DROP TABLE t */", mysql)).toBe(false);
+  });
+});
+
+describe("dashesHaveSeparator", () => {
+  test.each([
+    ["-- x", true],
+    ["--\tx", true],
+    ["--\nx", true],
+    ["--", true],
+    ["--x", false],
+    ["--/*!", false],
+    ["--\u00a0x", false],
+  ])("reads %j as %p", (text, expected) => {
+    expect(dashesHaveSeparator(text, 0)).toBe(expected);
   });
 });

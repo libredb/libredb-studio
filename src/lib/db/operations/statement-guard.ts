@@ -41,7 +41,7 @@
  *   statement or a write, is invisible here (`@/lib/sql/executable-comment`).
  *
  * All four are therefore refused outright (`DIALECT_AMBIGUOUS_TEXT`) instead of
- * being read under one dialect's rules. A fourth form was considered and left
+ * being read under one dialect's rules. A fifth form was considered and left
  * alone: `[…]` is a quoted identifier under this grammar and an array subscript
  * whose contents are CODE in another dialect, so `SELECT a[1 ; DROP TABLE t]` reads
  * as one statement here and as two there. It stays admitted because it is not
@@ -64,7 +64,7 @@
 
 import { z } from "zod";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
-import { opensExecutableComment } from "@/lib/sql/executable-comment";
+import { hasExecutableComment } from "@/lib/sql/executable-comment";
 import { readOperativeKeyword } from "@/lib/sql/operative-keyword";
 import {
   hasLoneCarriageReturnInLineComment,
@@ -269,9 +269,6 @@ function scanStatementShape(sql: string): { dialectAmbiguous: boolean; statement
       // a comment here is an operator in another. Either way this reader
       // cannot say where the statement ends, so it says so.
       if (span.kind === "dollar-string" || sql[i] === "#") dialectAmbiguous = true;
-      // An executable comment is code to the servers that run it and trivia to this reader, so
-      // this reader cannot say what the statement does.
-      if (opensExecutableComment(sql, i, span)) dialectAmbiguous = true;
       if (terminated && isStatementText(span.kind)) statementTail = true;
       i = span.end;
       continue;
@@ -282,6 +279,11 @@ function scanStatementShape(sql: string): { dialectAmbiguous: boolean; statement
     else if (terminated && !/\s/.test(sql[i])) statementTail = true;
     i++;
   }
+
+  // An executable comment is code to the servers that run it and trivia to this reader, so this
+  // reader cannot say what the statement does; the shared reading also finds one behind dashes
+  // a server reads as minus signs.
+  if (hasExecutableComment(sql, DEFAULT_SQL_GRAMMAR)) dialectAmbiguous = true;
 
   return { dialectAmbiguous, statementTail };
 }
