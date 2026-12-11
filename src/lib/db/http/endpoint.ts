@@ -73,7 +73,7 @@ export interface BareHostEngine {
  * engine that takes no port, that the host takes neither a scheme nor a port. The first is the sentence the gRPC host
  * rule (`grpcEndpointHost` of the SDK) answered before the engines that read it moved into packages.
  */
-export function endpointInHostSentence(connection: BareHostEngine): string {
+function endpointInHostSentence(connection: BareHostEngine): string {
   if (!connection.fields.includes("port")) return `${NAME_ONLY}, with no scheme or port.`;
   if (connection.tlsModes.length === 0) return `${NAME_ONLY}; put the port in Port.`;
   return `${NAME_ONLY}; put the port in Port and choose TLS under SSL / TLS.`;
