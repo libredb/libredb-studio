@@ -34,6 +34,20 @@ class PlantedContext extends McpConnectionContext {
 }
 
 describe("MCP Execution Fence", () => {
+  test("refuses a read whose executable comment the server runs as code", () => {
+    for (const sql of [
+      "SELECT 1 /*! ; DROP TABLE t */",
+      "SELECT 1 /*!80000 ; DELETE FROM t */",
+      "SELECT 1 /*M! ; DELETE FROM t */",
+      "SELECT * FROM t /*! INTO OUTFILE '/tmp/x' */",
+      "/*! CREATE TABLE x AS */ SELECT 1",
+    ]) {
+      expect([sql, checkReadOnlyStatement(sql)]).toEqual([sql, "DIALECT_AMBIGUOUS_TEXT"]);
+      expect(() => assertReadOnlyStatement(sql)).toThrow("DIALECT_AMBIGUOUS_TEXT");
+    }
+    expect(checkReadOnlyStatement("SELECT 1 /*m! x */")).toBeNull();
+  });
+
   test("allows legitimate SELECT queries", () => {
     expect(() => assertReadOnlyStatement("SELECT * FROM users")).not.toThrow();
     expect(checkReadOnlyStatement("SELECT id, name FROM accounts WHERE active = true")).toBeNull();

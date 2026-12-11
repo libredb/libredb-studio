@@ -766,3 +766,30 @@ describe("the browser's reading of an engine's catalog entry", () => {
     );
   });
 });
+
+describe("an executable comment is read as the code it is", () => {
+  const EXECUTABLE = [
+    "SELECT 1 /*! ; DROP TABLE t */",
+    "SELECT 1 /*!80000 ; DELETE FROM t */",
+    "SELECT 1 /*M! ; DELETE FROM t */",
+    "SELECT * FROM t /*! INTO OUTFILE '/tmp/x' */",
+    "/*! CREATE TABLE x AS */ SELECT 1",
+  ];
+
+  // Every dialect, the servers that run it and the ones that do not, and no connection.
+  const READINGS: readonly [string, string | undefined][] = [
+    ["mysql", "mysql"],
+    ["postgres", "postgres"],
+    ["no connection", undefined],
+  ];
+
+  test.each(READINGS)("asks about each on %s", (_label, type) => {
+    for (const sql of EXECUTABLE) expect([sql, isDangerousQuery(sql, type)]).toEqual([sql, true]);
+  });
+
+  test.each(READINGS)("leaves the comments that are comments alone on %s", (_label, type) => {
+    expect(isDangerousQuery("SELECT 1 /*m! ; DELETE FROM t */", type)).toBe(false);
+    expect(isDangerousQuery("SELECT /*+ SET_VAR(x=1) */ 1", type)).toBe(false);
+    expect(isDangerousQuery("SELECT 1 /* x */", type)).toBe(false);
+  });
+});
