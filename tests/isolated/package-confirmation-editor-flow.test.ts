@@ -5,8 +5,8 @@
  * statement the reader names an operation of, and a statement it names none of runs with no dialog.
  *
  * The editor asks nothing itself for such an engine (`confirmationReadByServer`): every run is sent with
- * `confirmation: "ask"`, and the server's run gate answers 400 `STATEMENT_REFUSED` with the reader's sentence, 428
- * `CONFIRMATION_REQUIRED` with a token, or the run. So nothing the browser holds, its copy of the engine's catalog entry,
+ * `confirmation: "ask-as-result"`, and the server's run gate answers 400 `STATEMENT_REFUSED` with the reader's
+ * sentence, a 200 confirmation result with a token, or the run. So nothing the browser holds, its copy of the engine's catalog entry,
  * a Proceed no dialog asked for or a token minted for another statement, can admit what the gate refuses.
  *
  * Isolated because tests/hooks/use-query-execution.test.ts stubs `@/components/QuerySafetyDialog` process-wide, and
@@ -215,7 +215,7 @@ function packageCalls(): string[] {
   return called.filter((name) => name !== "reader");
 }
 
-/** The token of the gate's 428 answer in `exchange`. */
+/** The token of the gate's confirmation result in `exchange`. */
 function tokenOf(exchange: Exchange | undefined): string {
   const token = (exchange?.body.confirmation as { token?: unknown } | undefined)?.token;
   if (typeof token !== "string") throw new Error(`no confirmation token in ${JSON.stringify(exchange)}`);
@@ -245,7 +245,7 @@ describe("Studio's editor on a package reader's verdict, over the real run route
 
     expect(ran).toBe(false);
     expect(exchanges.map(({ path, sql, confirmation }) => ({ path, sql, confirmation }))).toEqual([
-      { path: "/api/db/query", sql: REFUSED, confirmation: "ask" },
+      { path: "/api/db/query", sql: REFUSED, confirmation: "ask-as-result" },
     ]);
     expectRefusedByTheGate(exchanges[0], tabs[0]);
     expect(called).toEqual(["reader"]);
@@ -253,7 +253,7 @@ describe("Studio's editor on a package reader's verdict, over the real run route
     expect(mockToastError).toHaveBeenCalledWith("Statement Refused", { description: SENTENCE });
   });
 
-  test("a statement the reader asks about opens the dialog on the gate's 428, and Proceed sends that token before the package is opened", async () => {
+  test("a statement the reader asks about opens the dialog on the gate's confirmation result, and Proceed sends that token before the package is opened", async () => {
     const { result, tabs } = mount(connection());
 
     await act(async () => {
@@ -263,10 +263,10 @@ describe("Studio's editor on a package reader's verdict, over the real run route
     expect(exchanges).toHaveLength(1);
     expect(exchanges[0]).toMatchObject({
       sql: ASKED,
-      confirmation: "ask",
+      confirmation: "ask-as-result",
       dialogAtRequest: null,
-      status: 428,
-      body: { code: ApiErrorCode.CONFIRMATION_REQUIRED, confirmation: { typedConfirmation: null } },
+      status: 200,
+      body: { outcome: "confirmation-required", confirmation: { typedConfirmation: null } },
     });
     expect(result.current.safetyCheckQuery).toBe(ASKED);
     expect(packageCalls()).toEqual([]);
@@ -290,14 +290,14 @@ describe("Studio's editor on a package reader's verdict, over the real run route
     });
 
     expect(exchanges.map(({ sql, confirmation }) => ({ sql, confirmation }))).toEqual([
-      { sql: ADMITTED, confirmation: "ask" },
+      { sql: ADMITTED, confirmation: "ask-as-result" },
     ]);
     expect(packageCalls()).toEqual(["open"]);
     expect(dialogs.every((dialog) => dialog === null)).toBe(true);
     expect(tabs[0].isExecuting).toBe(false);
   });
 
-  test("on a production connection the gate's 428 asks for the connection's name, and the run is sent again with the token and the name typed", async () => {
+  test("on a production connection the gate's confirmation result asks for the connection's name, and the run is sent again with the token and the name typed", async () => {
     const production = connection("production");
     const { result } = mount(production);
 
@@ -308,7 +308,7 @@ describe("Studio's editor on a package reader's verdict, over the real run route
     await waitFor(() => expect(result.current.safetyCheckQuery).toBe(ASKED));
 
     expect(exchanges).toHaveLength(1);
-    expect(exchanges[0]).toMatchObject({ confirmation: "ask", dialogAtRequest: null, status: 428 });
+    expect(exchanges[0]).toMatchObject({ confirmation: "ask-as-result", dialogAtRequest: null, status: 200 });
     const typedAsk: TypedConfirmation = { type: "connection-name", expected: production.name, targets: [] };
     expect((exchanges[0].body.confirmation as Record<string, unknown>).typedConfirmation).toEqual(typedAsk);
     expect(result.current.safetyCheckTypedConfirmation).toEqual(typedAsk);
@@ -347,7 +347,7 @@ describe("Studio's editor on a package reader's verdict, over the real run route
     await act(async () => {
       await edited.result.current.executeQuery(ASKED);
     });
-    expect(exchanges[1]).toMatchObject({ sql: ASKED, status: 428 });
+    expect(exchanges[1]).toMatchObject({ sql: ASKED, status: 200, body: { outcome: "confirmation-required" } });
     expect(edited.result.current.safetyCheckQuery).toBe(ASKED);
     expect(packageCalls()).toEqual([]);
 

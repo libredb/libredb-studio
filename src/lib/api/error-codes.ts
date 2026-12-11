@@ -74,8 +74,9 @@ export const ApiErrorCode = {
 
   /**
    * The statement needs a confirmation before it runs (428, `src/lib/api/run-confirmation.ts`): the request asked
-   * (`"confirmation": "ask"`), or the server requires one (LIBREDB_RUN_CONFIRMATION=required). Nothing was built,
-   * opened or run. The body's `confirmation` carries the token to send back and what the confirmation asks.
+   * (`"confirmation": "ask"`), or the server requires one (LIBREDB_RUN_CONFIRMATION=required). A request that asked
+   * with `"ask-as-result"`, as Studio's editor does, gets the same offer as a 200 result with no code instead
+   * (`src/lib/api/run-confirmation-result.ts`). Nothing was built, opened or run. The body's `confirmation` carries the token to send back and what the confirmation asks.
    */
   CONFIRMATION_REQUIRED: "CONFIRMATION_REQUIRED",
 
