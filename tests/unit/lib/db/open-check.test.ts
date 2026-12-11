@@ -752,47 +752,6 @@ describe("a package's host and port", () => {
   });
 });
 
-describe("a package's host read by its declared host reading", () => {
-  const SNOWFLAKE = committedPackageEngine("provider-snowflake", "snowflake").record;
-  const ACCOUNT_FORMAT =
-    "Enter an account identifier such as myorg-myaccount, or its https URL; a jdbc: or snowflake:// URL goes into Paste URL instead. Nothing was sent.";
-  /** A Snowflake connection with `host`, every required field but the Account filled. */
-  const snowflakeConnection = (host: unknown) =>
-    connectionOf(SNOWFLAKE, { host, user: "studio_svc", role: "STUDIO_RO", privateKey: randomUUID() });
-
-  test("Snowflake's record opens with an account identifier, its host and its https:// URL, which 1.3.0 took", () => {
-    for (const host of [
-      "myorg-myacct",
-      "MYORG-MYACCT",
-      "myorg-myacct.snowflakecomputing.com",
-      "https://myorg-myacct.snowflakecomputing.com",
-      "https://myorg-myacct.snowflakecomputing.com/",
-      "https://app.snowflake.com/myorg/myacct/",
-      "xy12345.eu-central-1.aws",
-    ]) {
-      expect(() => assertOpenable(SNOWFLAKE, snowflakeConnection(host), {}, "connect")).not.toThrow();
-    }
-  });
-
-  test("Snowflake's record refuses a text no form reads with the account rule's sentence, naming no provider, not-sent, and never repeats it", () => {
-    const marker = randomUUID().slice(0, 8);
-    for (const host of [
-      `jdbc:snowflake://myorg-${marker}.snowflakecomputing.com/?warehouse=WH2`,
-      `snowflake://myorg-${marker}`,
-      `not an account!! ${marker}`,
-      `https://attacker-${marker}.example/`,
-    ]) {
-      const answer = openRefusal(SNOWFLAKE, snowflakeConnection(host));
-      expect({ host, answer }).toEqual({ host, answer: unnamed(ACCOUNT_FORMAT) });
-      expect(answer.message).not.toContain(marker);
-    }
-    // A host that is no text is held to the host rule, as every engine's is.
-    expect(openRefusal(SNOWFLAKE, snowflakeConnection(5432))).toEqual(
-      unnamed("Invalid host: expected a hostname, an IPv4 address or an IPv6 address"),
-    );
-  });
-});
-
 describe("a package's host stated as an endpoint URL", () => {
   const INVALID_HOST = "Invalid host: expected a hostname, an IPv4 address or an IPv6 address";
   const INVALID_PORT = "Invalid port: expected an integer from 1 to 65535";

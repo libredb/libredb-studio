@@ -723,7 +723,6 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
     takeHostAddress,
     settleHost,
     hostError,
-    hostHint,
     port,
     setPort,
     database,
@@ -986,10 +985,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                           autoCapitalize="off"
                           aria-invalid={hostError === undefined ? undefined : true}
                           aria-describedby={
-                            [
-                              describedByHint(uiConfig, "host", hostHint),
-                              hostError === undefined ? undefined : HOST_ERROR_ID,
-                            ]
+                            [describedByHint(uiConfig, "host"), hostError === undefined ? undefined : HOST_ERROR_ID]
                               .filter((id) => id !== undefined)
                               .join(" ") || undefined
                           }
@@ -1025,7 +1021,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                           {hostError}
                         </p>
                       )}
-                      <DeclaredFieldHint config={uiConfig} field="host" derived={hostHint} />
+                      <DeclaredFieldHint config={uiConfig} field="host" />
                       {takesPort && <DeclaredFieldHint config={uiConfig} field="port" />}
                     </div>
                   );
