@@ -6,7 +6,7 @@
  * (notices.mjs says how), and nothing else written there. esbuild's default for legal comments is kept, so a licence
  * banner an input carries stays in the bundle too.
  *
- * THE DRIVER. The package speaks to MongoDB through the official driver, mongodb, declared at 7.9.0 exactly in the
+ * THE DRIVER. The package speaks to MongoDB through the official driver, mongodb, declared at 7.10.0 exactly in the
  * package's dependencies, and the build holds the version it bundles to `MONGODB_VERSION`. The driver brings the
  * packages `DRIVER_PACKAGES` names besides itself: bson, mongodb-connection-string-url and the URL parser it reads
  * through, and @mongodb-js/saslprep with the bitfield it reads through.
@@ -116,7 +116,7 @@ const builtinRequires = {
 };
 
 /** The mongodb version the package is measured against. */
-export const MONGODB_VERSION = "7.9.0";
+export const MONGODB_VERSION = "7.10.0";
 
 /** The driver's seven optional peer dependencies, in the order mongodb/lib/deps.js loads them. */
 export const OPTIONAL_PEERS = Object.freeze([
