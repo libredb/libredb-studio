@@ -7,16 +7,16 @@
  *
  * What the legacy completion offered and the data offers alike: `db` where a statement starts, and after a `.` on the
  * chain the methods its state takes next, read past strings with escapes, comments and line breaks, replacing only the
- * part of a method name typed so far. A method is offered as the `property` kind, the vocabulary holding no method kind.
+ * part of a method name typed so far.
  *
- * What the data cannot state, within the SDK's twelve tokenizer states (grammar.test names them), recorded with the
- * answers below as the answer change of the firestore/completionOffers parity row: the listed collection ids inside the first string argument of `collection`,
- * `collectionGroup` or `doc`, and the ten operators inside `where`'s second string argument, since a string inside a
- * call is read in the one nested state, which no position reads; so the quotes are no trigger characters either.
- * And three answers differ, in the same answer change: the chain's end (after `get()`, `explain()`, `listCollections()`,
- * `listDocuments()` or `getAll()`) and a method the chain does not take share one state with a vector or aggregation
- * query, so `explain` and `get` are offered there; and where no chain has started (after a line comment, or after a
- * chain that does not start at `db`), `db` is offered.
+ * Inside the first string argument of `collection`, `collectionGroup` or `doc` the listed collection ids, and inside
+ * `where`'s second the ten operators (the table's `arguments`), each written for the quote it goes into; so the quotes
+ * are trigger characters too.
+ *
+ * Three answers differ, the answer change of the firestore/completionOffers parity row: the chain's end (after `get()`,
+ * `explain()`, `listCollections()`, `listDocuments()` or `getAll()`) and a method the chain does not take share one
+ * state with a vector or aggregation query, so `explain` and `get` are offered there; and where no chain has started
+ * (after a line comment, or after a chain that does not start at `db`), `db` is offered.
  */
 import { describe, expect, test } from "bun:test";
 import {
@@ -66,11 +66,14 @@ const FIRESTORE_CHAIN: Readonly<Record<string, readonly string[]>> = {
   end: [],
 };
 
+/** where's operators, in the order the legacy completion offered them (FIRESTORE_OPERATORS at e2f35740b). */
+const OPERATORS = ["<", "<=", "==", "!=", ">=", ">", "array-contains", "in", "not-in", "array-contains-any"];
+
 /** The schema the editor holds: two top-level collections and a subcollection, as the tree lists them. */
 const SCHEMA: readonly CompletionSchemaObject[] = [
-  { name: "users", type: "collection", path: ["users"] },
-  { name: "orders", type: "collection", path: ["orders"] },
-] as unknown as readonly CompletionSchemaObject[];
+  { name: "users", kind: "collection", path: ["users"] },
+  { name: "orders", kind: "collection", path: ["orders"] },
+];
 
 /** What the completion answers with the cursor at the end of `before`. */
 const at = (before: string, schema: readonly CompletionSchemaObject[] = SCHEMA): CompletionAnswer =>
@@ -79,10 +82,11 @@ const at = (before: string, schema: readonly CompletionSchemaObject[] = SCHEMA):
 const labels = (answer: CompletionAnswer) => answer.items.map((item) => item.label);
 
 describe("the declared completion", () => {
-  test("is triggered by a dot, and offers db and each chain state's methods as word lists", () => {
-    expect(TABLE.triggerCharacters).toEqual(["."]);
-    // A table that offers no name leaves its name lists out (#3252).
-    expect(TABLE.nameLists).toBeUndefined();
+  test("is triggered by a dot and by each quote, and offers db and each chain state's methods as word lists", () => {
+    expect(TABLE.triggerCharacters).toEqual([".", '"', "'", "`"]);
+    expect((TABLE.nameLists ?? []).map((list) => [list.name, list.objectKinds])).toEqual([
+      ["collections", ["collection"]],
+    ]);
     const lists = Object.fromEntries((TABLE.wordLists ?? []).map((list) => [list.name, list.words]));
     expect(lists).toEqual({
       db: ["db"],
@@ -91,6 +95,7 @@ describe("the declared completion", () => {
       queryMethods: FIRESTORE_CHAIN.query,
       tailMethods: FIRESTORE_CHAIN.vector,
       documentMethods: FIRESTORE_CHAIN.document,
+      operators: OPERATORS,
     });
     expect(FIRESTORE_CHAIN.vector).toEqual(FIRESTORE_CHAIN.aggregation);
   });
@@ -161,23 +166,56 @@ describe("firestoreCompletionContext", () => {
   test.each([
     ['db.collection("u").get().', ["explain", "get"]],
     ['db.collection("users").set().', ["explain", "get"]],
-    ["// db.", ["db"]],
     ["admin.firestore().", ["db"]],
   ])("answers a parity row's offer at %j, where legacy offered nothing", (before, offered) => {
     expect(labels(at(before))).toEqual(offered);
   });
 });
 
-describe("offers the data cannot state (the completionOffers answer change)", () => {
-  test.each([['db.collection("'], ["db.collection('us"], ["db.collectionGroup(`"], ['db.doc("us']])(
-    "no collection id is offered inside the first string argument at %j",
+describe("inside a call's string argument", () => {
+  test.each([
+    ['db.collection("', 15],
+    ["db.collection('us", 15],
+    ["db.collectionGroup(`", 20],
+    ['db.doc("us', 8],
+    ['db.collection("a").doc("b").collection("', 40],
+    ['db /* "( */.collection(\n  "', 27],
+  ])("offers the listed collection ids at %j", (before, start) => {
+    expect(at(before)).toEqual({
+      start,
+      items: ["users", "orders"].map((id) => ({ label: id, insertText: id, kind: "folder" })),
+    });
+  });
+
+  test("writes an id so it reads back as that id in the quote it goes into", () => {
+    const schema = [{ name: "x", kind: "collection", path: ["a\"b'c`$\\\n"] }];
+    const inserted = (before: string) => at(before, schema).items.map((item) => item.insertText);
+    expect(inserted('db.collection("')).toEqual(["a\\\"b'c`$\\\\\\n"]);
+    expect(inserted("db.collection('")).toEqual(["a\"b\\'c`$\\\\\\n"]);
+    expect(inserted("db.collection(`")).toEqual(["a\"b'c\\`\\$\\\\\\n"]);
+  });
+
+  test.each([['db.collection("users").where("age", "'], ["db.collection('users').where('age', 'array"]])(
+    "offers where's operators at %j",
     (before) => {
-      expect(at(before).items).toEqual([]);
+      expect(at(before).items).toEqual(
+        OPERATORS.map((operator) => ({ label: operator, insertText: operator, kind: "operator" })),
+      );
     },
   );
 
-  test("no operator is offered inside where's second string argument", () => {
-    expect(at('db.collection("users").where("age", "').items).toEqual([]);
+  test.each([
+    ['db.collection("users").where("'],
+    ['db.collection("users").where("age", "==", "'],
+    ['db.collection("users").orderBy("'],
+    ['db.collection(["'],
+    ['db.collection("a", "'],
+    ['db.collection("u\n'],
+    ['// db.collection("'],
+    ["// db."],
+    ['"'],
+  ])("offers nothing at %j", (before) => {
+    expect(at(before).items).toEqual([]);
   });
 });
 
@@ -185,7 +223,7 @@ describe("registerFirestoreCompletionProvider", () => {
   test("offers db at the start and the state's methods after a dot", () => {
     expect(at("")).toEqual({ start: 0, items: [{ label: "db", insertText: "db", kind: "keyword" }] });
     expect(at("db.").items).toEqual(
-      FIRESTORE_CHAIN.root.map((method) => ({ label: method, insertText: method, kind: "property" })),
+      FIRESTORE_CHAIN.root.map((method) => ({ label: method, insertText: method, kind: "method" })),
     );
   });
 
@@ -194,7 +232,7 @@ describe("registerFirestoreCompletionProvider", () => {
     expect(at("/* db.").items).toEqual([]);
   });
 
-  test("reads no schema object, since no name is offered", () => {
+  test("a method is offered whatever the schema holds", () => {
     expect(at("db.", [])).toEqual(at("db."));
   });
 });

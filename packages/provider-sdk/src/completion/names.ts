@@ -13,6 +13,8 @@ import type {
   EditorCompletionWordList,
 } from "../manifest/manifest-types.generated";
 
+import { type ArgumentQuote, insideQuote } from "./arguments";
+
 /** One object of the editor's schema context, as the completion reads it. */
 export interface CompletionSchemaObject {
   readonly name: string;
@@ -183,6 +185,28 @@ export function nameItems(
     items.push(nameItem(name, list.quote, list.label, list.kind, list.detail, typed));
   }
   return items;
+}
+
+/**
+ * A name list's names inside a string argument opened with `quote`: one item for each name, in the schema's order, its
+ * plain text the label and that text escaped for the quote the insert text. The list's own quote is not written, since
+ * the string is already open.
+ */
+export function argumentNameItems(
+  list: EditorCompletionNameList,
+  objects: readonly CompletionSchemaObject[],
+  quote: ArgumentQuote,
+): CompletionItem[] {
+  const plain = objectsOf(list, objects).map((object) => {
+    const segments = list.segments === "name" ? [object.name] : chosenSegments(list.segments, segmentsOf(object));
+    return `${list.prefix ?? ""}${segments.join(list.join ?? "")}${list.suffix ?? ""}`;
+  });
+  return [...new Set(plain)].map((name) => ({
+    label: name,
+    insertText: insideQuote(name, quote),
+    kind: list.kind,
+    ...(list.detail === undefined ? {} : { detail: list.detail }),
+  }));
 }
 
 /**

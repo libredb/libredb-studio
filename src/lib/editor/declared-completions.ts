@@ -26,6 +26,8 @@ const ITEM_KINDS = {
   class: "Class",
   field: "Field",
   folder: "Folder",
+  method: "Method",
+  operator: "Operator",
 } as const satisfies Readonly<Record<CompletionItem["kind"], keyof typeof Monaco.languages.CompletionItemKind>>;
 
 /**

@@ -20,6 +20,7 @@ export const COMPLETION_MAX_BYTES = 32_768;
 /** A rule the completion entry refuses a table under; the manifest validator refuses it under the same. */
 export type CompletionRefusalRule =
   | "completion-reader-count"
+  | "completion-arguments-reader"
   | "completion-list-duplicate"
   | "completion-list-undeclared"
   | "completion-state-undeclared"
@@ -55,6 +56,7 @@ type Flag = EditorCompletionFlag | ComposedCompletionCommandLine["globalFlags"][
  * - `completion-too-large`: the table's canonical JSON text is over `COMPLETION_MAX_BYTES` UTF-8 bytes; no other rule
  *   is read then;
  * - `completion-reader-count`: both or neither of `positions` and `commandLine`;
+ * - `completion-arguments-reader`: `arguments` with no `positions` beside it;
  * - `completion-list-duplicate`: a word list or a name list named as an earlier list of either sort;
  * - `completion-list-undeclared`: a words offer or `starts` naming no word list, or a names offer, a columns offer's
  *   `of`, a positional or a flag's `names` naming no name list;
@@ -87,6 +89,7 @@ export function completionRefusals(
   };
 
   if ((data.positions === undefined) === (data.commandLine === undefined)) refuse("completion-reader-count", "");
+  if (data.arguments.length > 0 && data.positions === undefined) refuse("completion-arguments-reader", "/arguments");
 
   const words = new Set<string>();
   const names = new Set<string>();
@@ -131,6 +134,14 @@ export function completionRefusals(
         nameList(offer.columns.of, `${pointer}/columns/of`);
         quoteRefusals(offer.columns.quote, `${pointer}/columns/quote`, refuse);
       }
+    });
+  });
+
+  data.arguments.forEach((argument, index) => {
+    argument.offers.forEach((offer, offerIndex) => {
+      const pointer = `/arguments/${index}/offers/${offerIndex}`;
+      if ("words" in offer) wordList(offer.words, `${pointer}/words`);
+      else nameList(offer.names, `${pointer}/names`);
     });
   });
 
