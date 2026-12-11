@@ -1867,12 +1867,18 @@ describe("checkPanelAnswer, checkPoolStatsAnswer, checkHealthAnswer, checkMainte
     expect(pool([])).toEqual([poolUnreadable("")]);
 
     expect(health(healthOf())).toEqual([]);
-    // Three keys beside the shared shape, each named.
-    expect(health(healthOf({ uptime: marker(), description: marker(), roundTripMs: 3 }))).toEqual([
-      healthUnreadable("/uptime", "uptime"),
-      healthUnreadable("/description", "description"),
-      healthUnreadable("/roundTripMs", "roundTripMs"),
+    // What a server says about itself rides beside the shared figures: its uptime and description as text, the
+    // health read's round trip as a count of milliseconds.
+    expect(health(healthOf({ uptime: marker(), description: marker(), roundTripMs: 3 }))).toEqual([]);
+    expect(health(healthOf({ uptime: 1, description: 2 }))).toEqual([
+      healthUnreadable("/uptime"),
+      healthUnreadable("/description"),
     ]);
+    for (const value of NON_COUNTS) {
+      expect(health(healthOf({ roundTripMs: value }))).toEqual([healthUnreadable("/roundTripMs")]);
+    }
+    const plantedHealth = marker();
+    expect(health(healthOf({ [plantedHealth]: 1 }))).toEqual([healthUnreadable(`/${plantedHealth}`, plantedHealth)]);
     const noSlowQueries = without(healthOf(), "slowQueries");
     expect(health(noSlowQueries)).toEqual([healthUnreadable("/slowQueries")]);
     for (const value of NON_COUNTS) {
