@@ -162,6 +162,7 @@ const PLAN_NESTING = "acmeqplannesting";
 const PLAN_UNREVIEWED = "acmeqplanunreviewed";
 const PLAN_NOT_SQL = "acmeqplannotsql";
 const PLAN_REQUEST = "acmeqplanrequest";
+const PLAN_UNRUN = "acmeqplanunrun";
 const PLAN_UNHONOURED = "acmeqplanunhonoured";
 const PLAN_READ_ONLY = "acmeqplanreadonly";
 const PLAN_MEASURED = "acmeqplanmeasured";
@@ -280,6 +281,16 @@ const PLAN_REQUEST_PACKAGE: SessionPackage = {
   honours: ["plan"],
   edit: withPlanByRequest(),
 };
+/** A plan asked by request of an engine stating that it neither bills nor runs what it plans. */
+const PLAN_UNRUN_PACKAGE: SessionPackage = {
+  name: "acme-q-planunrun",
+  engine: PLAN_UNRUN,
+  honours: ["plan"],
+  edit: (engine) => {
+    withPlanByRequest()(engine);
+    (engine.editor as Record<string, unknown>).plan = { background: true };
+  },
+};
 /** A plan asked by request, on an engine whose execute does not honour plan. */
 const PLAN_UNHONOURED_PACKAGE: SessionPackage = {
   name: "acme-q-planunhonoured",
@@ -377,6 +388,7 @@ beforeAll(async () => {
       PLAN_UNREVIEWED_PACKAGE,
       PLAN_NOT_SQL_PACKAGE,
       PLAN_REQUEST_PACKAGE,
+      PLAN_UNRUN_PACKAGE,
       PLAN_UNHONOURED_PACKAGE,
       PLAN_READ_ONLY_PACKAGE,
       PLAN_MEASURED_PACKAGE,
@@ -394,6 +406,7 @@ beforeAll(async () => {
         readsSqlText: false,
       },
       [PLAN_REQUEST]: { grammarSha256: declaredGrammarSha256(PLAN_REQUEST_PACKAGE) },
+      [PLAN_UNRUN]: { grammarSha256: declaredGrammarSha256(PLAN_UNRUN_PACKAGE) },
       [PLAN_UNHONOURED]: { grammarSha256: declaredGrammarSha256(PLAN_UNHONOURED_PACKAGE) },
       [PLAN_READ_ONLY]: { grammarSha256: declaredGrammarSha256(PLAN_READ_ONLY_PACKAGE) },
       [PLAN_MEASURED]: { grammarSha256: declaredGrammarSha256(PLAN_MEASURED_PACKAGE) },
@@ -791,9 +804,10 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     expect(confirmed.status).toBe(200);
     expect(names(seen)).toEqual(["open", "execute"]);
 
-    // The minimal manifest declares that EXPLAIN never executes; the gate reads the claim both ways, so an analyzed
-    // write asks, and nothing is opened before the confirmation.
-    const analyzed = await post({ connection, sql: "EXPLAIN ANALYZE DELETE FROM t", confirmation: "ask" });
+    // The minimal manifest declares that EXPLAIN never executes, a claim its register row reviewed with the grammar, so
+    // the gate reads the EXPLAIN's text as it stands: the UPDATE … SET in it asks, and nothing is sent before the
+    // confirmation.
+    const analyzed = await post({ connection, sql: "EXPLAIN UPDATE t SET x = 1", confirmation: "ask" });
     expect(analyzed.status).toBe(428);
     expect(names(seen)).toEqual(["open", "execute"]);
 
@@ -2048,6 +2062,23 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
     ).toBe(200);
     expect(ran).toEqual(["SELECT 1"]);
     hooksFor(PLAN_REQUEST);
+  });
+
+  test("an engine stating that it runs nothing it plans is asked the plan of a write too, with no confirmation", async () => {
+    for (const environment of [undefined, "production"]) {
+      const seen = hooksFor(PLAN_UNRUN);
+      const queryId = `q-${randomUUID()}`;
+      const { status } = await post({
+        connection: connectionOf(PLAN_UNRUN, environment === undefined ? {} : { environment }),
+        sql: "DELETE FROM t",
+        explain: { mode: "estimate" },
+        queryId,
+      });
+      expect([environment, status]).toEqual([environment, 200]);
+      expect(executeRequests(seen)).toEqual([
+        { statement: "DELETE FROM t", page: { unlimited: true }, runId: queryId, plan: true },
+      ]);
+    }
   });
 
   test("a package engine's plan request is refused by name where its record offers none", async () => {

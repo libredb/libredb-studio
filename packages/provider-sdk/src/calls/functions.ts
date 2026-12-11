@@ -365,12 +365,17 @@ export interface DialectRequestColumn {
  *   is readable, and an empty list where it listed no readable piece. They are the caller's copy of that answer, used to
  *   write the request's text and never a grant: what the request may read is decided by the engine when it runs;
  * - `readOnly`, true where the connection the request is written for is in read-only mode, which Studio reads from the
- *   connection it serves and never from the request, so a function writes no form that writes for such a connection.
+ *   connection it serves and never from the request, so a function writes no form that writes for such a connection;
+ * - `sampleSize`, stated only where Studio asks Generate Query's function for the documents a column profile reads, the
+ *   most it profiles: a function that can write a read of that many documents drawn from the whole object writes it,
+ *   over the columns it is handed, whose `type` is then empty since the profile holds their names alone, and one that
+ *   cannot writes the request it always writes. Left out for every other request.
  */
 export interface DialectRequestScope {
   readonly namesKey: boolean;
   readonly readRanges?: readonly ObjectReadRange[];
   readonly readOnly: boolean;
+  readonly sampleSize?: number;
 }
 
 /**
@@ -447,9 +452,9 @@ function handedReadRange(piece: ObjectReadRange): ObjectReadRange {
 /**
  * The arguments Studio hands a dialect's request function: a frozen copy of `path`, a frozen list of a frozen
  * `{ name, type }` record per column, each built from those two members alone, so no other member of a column row
- * reaches the package, and a frozen scope built from `scope.namesKey`, `scope.readRanges` and `scope.readOnly` alone,
- * its pieces a frozen list of frozen records each holding its arm's members alone, and no `readRanges` member where the
- * caller states none. Studio calls it for every request function call and always states the scope; a package's own
+ * reaches the package, and a frozen scope built from `scope.namesKey`, `scope.readRanges`, `scope.readOnly` and
+ * `scope.sampleSize` alone, its pieces a frozen list of frozen records each holding its arm's members alone, and no
+ * `readRanges` or `sampleSize` member where the caller states none. Studio calls it for every request function call and always states the scope; a package's own
  * test calls it to hand its functions what Studio hands, and one that leaves `scope` out is handed the scope of a tree
  * click on a connection that is not read-only, whose path names no single key and whose pieces cover the object.
  *
@@ -465,6 +470,7 @@ export function dialectRequestArguments(
     namesKey: scope.namesKey,
     ...(scope.readRanges === undefined ? {} : { readRanges: Object.freeze(scope.readRanges.map(handedReadRange)) }),
     readOnly: scope.readOnly,
+    ...(scope.sampleSize === undefined ? {} : { sampleSize: scope.sampleSize }),
   });
   return Object.freeze([Object.freeze([...path]), handedColumns, handedScope] as const);
 }

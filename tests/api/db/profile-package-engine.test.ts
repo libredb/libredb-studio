@@ -656,10 +656,12 @@ describe("POST /api/db/profile on an engine a provider package serves", () => {
     const { status, body } = await post({ connection: connectionOf(DOCS), tablePath: ["shop", "people"], columns });
     expect(status).toBe(200);
 
-    // The package wrote both requests from the path alone: no columns, the scope of an object the tree drew.
+    // The package wrote the select from the path and the profiled fields' names, told how many documents the profile
+    // samples, and the count from the path alone, each in the scope of an object the tree drew.
     const scope = { namesKey: false, readOnly: false };
+    const named = columns.map((name) => ({ name, type: "" }));
     expect(handed).toEqual([
-      ["select", ["shop", "people"], [], scope],
+      ["select", ["shop", "people"], named, { ...scope, sampleSize: 1000 }],
       ["count", ["shop", "people"], [], scope],
     ]);
     // Each was sent exactly as written, every row as its page, and nothing else.

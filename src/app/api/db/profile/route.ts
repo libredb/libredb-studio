@@ -67,6 +67,9 @@ const ROUTE = "api/db/profile";
 /** The most columns one profile reads: each one costs the engine a scan of the table. */
 const PROFILED_COLUMN_LIMIT = 20;
 
+/** The most documents one profile of a package-written collection asks its package to sample. */
+const PROFILED_DOCUMENT_LIMIT = 1000;
+
 /**
  * `row[name]`, or the field whose name differs from it only in case.
  *
@@ -247,14 +250,28 @@ class PackageRequestRefusal extends Error {
 }
 
 /**
- * The request the package serving `engine` writes for the object at `path` in `form`, with no columns and the scope of
- * an object the tree drew on a connection whose read-only mode is `readOnly`: a decline is refused at 422 with Studio's
+ * The request the package serving `engine` writes for the object at `path` in `form`, with the scope of
+ * an object the tree drew on a connection whose read-only mode is `readOnly`, and where `sampled` names the profiled
+ * fields, with those names as its columns and the sample the profile reads (`DialectRequestScope.sampleSize`): a decline is refused at 422 with Studio's
  * fixed sentence, and a throw or a refused answer at 502 with `PackageFunctionError`'s sentence, logged once where it was
  * raised, as `POST /api/db/objects/request` answers them.
  */
-function packageRequest(engine: EngineRecord, form: "select" | "count", path: readonly string[], readOnly: boolean) {
+function packageRequest(
+  engine: EngineRecord,
+  form: "select" | "count",
+  path: readonly string[],
+  readOnly: boolean,
+  sampled: readonly string[] | null = null,
+) {
+  const scope = { namesKey: false, readOnly, ...(sampled === null ? {} : { sampleSize: PROFILED_DOCUMENT_LIMIT }) };
   try {
-    return writePackageRequest(engine, form, path, [], { namesKey: false, readOnly });
+    return writePackageRequest(
+      engine,
+      form,
+      path,
+      (sampled ?? []).map((name) => ({ name, type: "" })),
+      scope,
+    );
   } catch (error) {
     if (error instanceof GeneratorRefusedError) throw new PackageRequestRefusal(error.message, 422);
     if (error instanceof PackageFunctionError) throw new PackageRequestRefusal(error.message, 502);
@@ -488,7 +505,8 @@ interface DocumentProfileRequest {
 
 /**
  * The profile of an object of an engine whose dialect row names its package's request functions, a count among them:
- * the documents the package's Generate Query request reads, each field of `columns` profiled over them
+ * the documents the package's Generate Query request reads, asked for a sample of `PROFILED_DOCUMENT_LIMIT` documents
+ * over `columns`, each field of `columns` profiled over them
  * (`documentColumnProfile`), and the total its count request answers, read as the first value of that answer's first
  * row. Both requests are written before anything is sent, and each is sent exactly as written; the run is recorded with
  * the Generate Query request as its statement. A field is read at its dotted path, so a nested field is profiled.
@@ -498,7 +516,7 @@ interface DocumentProfileRequest {
  */
 async function profileDocuments(request: DocumentProfileRequest): Promise<NextResponse> {
   const { reads, engine, path, readOnly, columns, tableName } = request;
-  const select = packageRequest(engine, "select", path, readOnly);
+  const select = packageRequest(engine, "select", path, readOnly, columns);
   const count = packageRequest(engine, "count", path, readOnly);
   return await request.recorded(select, async () => {
     const documents = (await reads.composed(select)).rows;

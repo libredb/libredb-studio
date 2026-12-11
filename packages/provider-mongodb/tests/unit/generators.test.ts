@@ -141,6 +141,30 @@ describe("generateSelectQuery", () => {
   });
 });
 
+describe("a column profile's request", () => {
+  test("a select asked for a sample reads that many documents at random, projected to the outermost fields", () => {
+    const path = ["shop", "people"];
+    const columns = ["name", "address", "address.city"].map((name) => ({ name, type: "" }));
+    const scope = { namesKey: false, readOnly: false, sampleSize: 1000 };
+    const text = mongodbSelect(...dialectRequestArguments(path, columns, scope));
+    expect(checkFunctionAnswer("/editor/dialect/requestFunctions/select", text, [path, columns])).toEqual({
+      kind: "read",
+      answer: text,
+    });
+    // The pipeline Studio 1.3.0 profiled a collection with: the first documents alone hide a field later ones hold.
+    expect(JSON.parse(text as string)).toEqual({
+      database: "shop",
+      collection: "people",
+      operation: "aggregate",
+      pipeline: [{ $sample: { size: 1000 } }, { $project: { name: 1, address: 1 } }],
+    });
+    // MongoDB refuses an empty $project, so a sample of no named field is the whole documents.
+    expect(JSON.parse(mongodbSelect(...dialectRequestArguments(path, [], scope)) as string).pipeline).toEqual([
+      { $sample: { size: 1000 } },
+    ]);
+  });
+});
+
 describe("generateCountQuery", () => {
   test("Generate Count Query writes a count command with an empty filter", () => {
     const path = ["shop", "users"];

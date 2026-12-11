@@ -65,7 +65,7 @@ interface AdminLike {
   describeGroups(o: object): Promise<Map<string, LibClassicGroup>>;
   listConsumerGroupOffsets(o: object): Promise<LibGroupOffsets[]>;
   describeLogDirs(o: object): Promise<LibBrokerLogDirs[]>;
-  /** A bare array (`Admin.findCoordinator` in @platformatic/kafka 2.14.0's `dist/clients/admin/admin.d.ts`), not an object with a coordinators key. */
+  /** A bare array (`Admin.findCoordinator` in @platformatic/kafka 2.21.0's `dist/clients/admin/admin.d.ts`), not an object with a coordinators key. */
   findCoordinator(o: object): Promise<Array<{ key: string; nodeId: number; host: string; port: number }>>;
   listApis(): Promise<Array<{ apiKey: number; name: string; minVersion: number; maxVersion: number }>>;
   close(): Promise<void>;
@@ -252,12 +252,15 @@ export interface PlatformaticLib {
 
 /**
  * Loads the library once for the process and hands over the six members this file uses.
- * `load` is the dynamic import; a test passes its own module in its place.
+ * `load` imports the clients and `loadApis` the codecs, from the library's apis entry point: its
+ * main entry point answers each codec with a deprecated proxy that loads it by a require relative
+ * to the library's own file, which a bundle does not hold. A test passes its own modules.
  */
 export async function loadPlatformatic(
   load: () => Promise<typeof import("@platformatic/kafka")> = () => import("@platformatic/kafka"),
+  loadApis: () => Promise<typeof import("@platformatic/kafka/apis")> = () => import("@platformatic/kafka/apis"),
 ): Promise<PlatformaticLib> {
-  const lib = await load();
+  const [lib, apis] = await Promise.all([load(), loadApis()]);
   // The protocol logger prints the first bytes of every request frame when DEBUG names it
   // (plt:kafka:protocol, or DEBUG=*), and a SASL PLAIN frame carries the password (spec K3).
   // Muted once, for the process: the provider never needs it. A library that renamed it would
@@ -271,8 +274,8 @@ export async function loadPlatformatic(
     Consumer: lib.Consumer as never,
     Connection: lib.Connection as never,
     ConnectionPool: lib.ConnectionPool as never,
-    consumerGroupDescribeV0: lib.consumerGroupDescribeV0 as never,
-    fetchV13: lib.fetchV13 as never,
+    consumerGroupDescribeV0: apis.consumerGroupDescribeV0 as never,
+    fetchV13: apis.fetchV13 as never,
   };
 }
 
@@ -327,7 +330,7 @@ export function createPlatformaticClient(options: KafkaConnectionOptions, lib: P
   const admin = new lib.Admin(base);
   // groupProtocol is pinned rather than left to the library default: Consumer.close()
   // leaves a KIP-848 group with a heartbeat whenever the protocol is "consumer", joined
-  // or not (`Consumer.close` in @platformatic/kafka 2.14.0's `dist/clients/consumer/consumer.js`).
+  // or not (`Consumer.close` in @platformatic/kafka 2.21.0's `dist/clients/consumer/consumer.js`).
   const consumer = new lib.Consumer({
     ...base,
     groupId: KAFKA_SENTINEL_GROUP_ID,
@@ -691,7 +694,7 @@ function mapMetadata(md: LibMetadata): KafkaClusterMetadata {
   const topics: KafkaTopicMetadata[] = [...md.topics.entries()]
     .map(([name, t]): KafkaTopicMetadata => {
       // The library's metadata cache skips internal topics and answers their names with
-      // undefined (the metadata cache of `Base` in @platformatic/kafka 2.14.0's `dist/clients/base/base.js`); a missing topic fails before this as
+      // undefined (the metadata cache of `Base` in @platformatic/kafka 2.21.0's `dist/clients/base/base.js`); a missing topic fails before this as
       // "Unknown topic", so undefined here is an internal topic.
       if (t === undefined) throw internalTopic(name);
       return {

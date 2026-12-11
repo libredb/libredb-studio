@@ -782,13 +782,12 @@ describe("confirmationVerdict", () => {
       read: (text) => [text.trim().split(/\s+/)[0].toUpperCase()],
       decidesAlone: false,
     };
-    // PostgreSQL's reading as the browser reads its entry, served from its provider package since #3177: a package
-    // engine's explain claim is read under either value, so the declared reading below is the record's grammar
-    // read as declared (answer change postgres/explainAnalyzeConfirmation).
+    // PostgreSQL's reading as the browser reads its entry, served from its provider package since #3177: its register
+    // row reviewed the grammar, so its explain claim is read as declared, as the legacy gate read it.
     const served = readingOfType("postgres");
     expect(served.row).toBeNull();
     expect(served.grammar).toEqual(grammarOf("postgres"));
-    expect(served.explainReading).toBe("either");
+    expect(served.explainReading).toBe("declared");
     const postgres: StatementReading = { ...served, explainReading: "declared" };
     const reading: StatementReading = { ...postgres, row: firstWord };
 

@@ -1,6 +1,6 @@
 /**
  * The package's build, `node build.mjs`: an entry that holds the record, the manifest and the function table and loads
- * no driver, and one chunk the adapter's `loadPlatformatic()` imports that holds `@platformatic/kafka` 2.14.0 exactly,
+ * no driver, and the chunks the adapter's `loadPlatformatic()` imports that hold `@platformatic/kafka` 2.21.0 exactly,
  * which the pack step, the lock and admission take with no exception to the rule that an artifact reads no file at run
  * time and loads nothing it does not hold.
  *
@@ -13,16 +13,20 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
+import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import {
   buildPackage,
+  DRIVER_REWRITES,
   PLATFORMATIC_KAFKA_VERSION,
   refuseEntryClosure,
   removeExactlyOnce,
-  requireDriverChunk,
+  requireDriverChunks,
+  requireDriverRewrites,
+  staticCodecLoaders,
   USAGE,
 } from "../../build-steps.mjs";
 import { isSdkInput, renderNotices } from "../../notices.mjs";
@@ -156,35 +160,138 @@ describe("the build's checks", () => {
     expect(() => refuseEntryClosure(shared, ENTRY)).toThrow(`${packageInput("debug", "src/index.js")} (in ${SHARED})`);
   });
 
-  test("a driver chunk without @platformatic/kafka at 2.14.0 exactly fails the build", () => {
-    expect(PLATFORMATIC_KAFKA_VERSION).toBe("2.14.0");
+  test("driver chunks without @platformatic/kafka at 2.21.0 exactly fail the build", () => {
+    expect(PLATFORMATIC_KAFKA_VERSION).toBe("2.21.0");
     // The real package.json of @platformatic/kafka, read from the repository's node_modules beside the package.
-    expect(requireDriverChunk(planted(), ENTRY)).toBe(DRIVER);
+    expect(requireDriverChunks(planted(), ENTRY)).toEqual([DRIVER]);
     const scratchInstalls: string[] = [];
     try {
       const matching = installWith(PLATFORMATIC_KAFKA_VERSION);
-      const older = installWith("2.13.0");
+      const older = installWith("2.14.0");
       scratchInstalls.push(path.dirname(matching), path.dirname(older));
-      expect(requireDriverChunk(relocated(), ENTRY, matching)).toBe(DRIVER);
-      expect(() => requireDriverChunk(relocated(), ENTRY, older)).toThrow(
-        `The driver chunk ${DRIVER} holds @platformatic/kafka 2.13.0, where the package is measured against 2.14.0 exactly.`,
+      expect(requireDriverChunks(relocated(), ENTRY, matching)).toEqual([DRIVER]);
+      expect(() => requireDriverChunks(relocated(), ENTRY, older)).toThrow(
+        `The driver chunks ${DRIVER} hold @platformatic/kafka 2.14.0, where the package is measured against 2.21.0 exactly.`,
       );
     } finally {
       for (const directory of scratchInstalls) rmSync(directory, { recursive: true, force: true });
     }
-    // Two copies of the driver is no version at all.
+    // Two copies of the driver is no version at all, in one chunk or across two.
     const twice = planted();
     twice.outputs[DRIVER].inputs["../../node_modules/x/node_modules/@platformatic/kafka/dist/index.js"] = {};
-    expect(() => requireDriverChunk(twice, ENTRY)).toThrow(
-      `The driver chunk ${DRIVER} holds 2 copies of @platformatic/kafka, where it must hold exactly one.`,
+    expect(() => requireDriverChunks(twice, ENTRY)).toThrow(
+      `The driver chunks ${DRIVER} hold 2 copies of @platformatic/kafka, where they must hold exactly one.`,
+    );
+    // A second lazy chunk of the same copy, the apis entry point's, is one more driver chunk.
+    const apis = "dist/chunks/apis-DRIVER.mjs";
+    const split = planted();
+    split.outputs[ENTRY].imports.push({ path: apis, kind: "dynamic-import" });
+    split.outputs[apis] = {
+      imports: [{ path: SHARED, kind: "import-statement" }],
+      inputs: { [packageInput("@platformatic/kafka", "dist/apis/index.js")]: { bytesInOutput: 10 } },
+    };
+    expect(requireDriverChunks(split, ENTRY)).toEqual([apis, DRIVER]);
+    const splitTwice = structuredClone(split);
+    splitTwice.outputs[apis].inputs = {
+      "../../node_modules/x/node_modules/@platformatic/kafka/dist/apis/index.js": {},
+    };
+    expect(() => requireDriverChunks(splitTwice, ENTRY)).toThrow(
+      `The driver chunks ${apis}, ${DRIVER} hold 2 copies of @platformatic/kafka, where they must hold exactly one.`,
     );
     // The driver reached by the entry's static closure is no driver chunk at all.
     const eager = planted();
     eager.outputs[ENTRY].imports = [{ path: DRIVER, kind: "import-statement" }];
-    expect(() => requireDriverChunk(eager, ENTRY)).toThrow(
-      `Exactly one chunk the entry reaches only through a dynamic import must hold @platformatic/kafka; it is held by ${DRIVER}.`,
+    expect(() => requireDriverChunks(eager, ENTRY)).toThrow(
+      `Only chunks the entry reaches only through a dynamic import may hold @platformatic/kafka, and at least one must; it is held by ${DRIVER}, of which ${DRIVER} not so.`,
     );
-    expect(() => requireDriverChunk(planted({ driverInputs: [] }), ENTRY)).toThrow("it is held by no output.");
+    expect(() => requireDriverChunks(planted({ driverInputs: [] }), ENTRY)).toThrow("it is held by no output.");
+  });
+
+  test("more driver chunks than the driver's two entry points and the chunk they share fail the build", () => {
+    // A build whose codecs stayed dynamic imports writes a chunk per codec, hundreds of them on 2.21.0, each one the
+    // driver chunks reach as they reach the chunk they share.
+    const many = planted();
+    const codecs = ["dist/chunks/fetch-v13-A.mjs", "dist/chunks/metadata-v12-B.mjs", "dist/chunks/apis-C.mjs"];
+    for (const [index, chunk] of codecs.entries()) {
+      many.outputs[DRIVER].imports.push({ path: chunk, kind: "import-statement" });
+      many.outputs[chunk] = {
+        imports: [],
+        inputs: { [packageInput("@platformatic/kafka", `dist/apis/codec-${index}.js`)]: { bytesInOutput: 10 } },
+      };
+    }
+    expect(() => requireDriverChunks(many, ENTRY)).toThrow(
+      "@platformatic/kafka is split into 4 chunks, where the build writes at most 3: one for each of the driver's two entry points the adapter imports and one for what they share.",
+    );
+    delete many.outputs[codecs[2] as string];
+    many.outputs[DRIVER].imports = many.outputs[DRIVER].imports.filter((edge) => edge.path !== codecs[2]);
+    expect(requireDriverChunks(many, ENTRY)).toHaveLength(3);
+  });
+
+  test("a driver file the build rewrites that the build never loaded fails the build, naming it", () => {
+    expect(DRIVER_REWRITES).toEqual([
+      "@platformatic/kafka/dist/protocol/crc32c.js",
+      "@platformatic/kafka/dist/registries/confluent-schema-registry.js",
+      "@platformatic/kafka/dist/apis/loaders.js",
+      "@platformatic/kafka/dist/apis/lazy.js",
+      "@platformatic/kafka/dist/ajv.js",
+      "@platformatic/kafka/dist/protocol/murmur2.js",
+      "debug/src/node.js",
+    ]);
+    expect(() => requireDriverRewrites(new Set(DRIVER_REWRITES))).not.toThrow();
+    const moved = new Set(DRIVER_REWRITES.filter((file) => !file.endsWith("/loaders.js") && !file.endsWith("/ajv.js")));
+    expect(() => requireDriverRewrites(moved)).toThrow(
+      "The build loaded no @platformatic/kafka/dist/apis/loaders.js, @platformatic/kafka/dist/ajv.js, so it rewrote none: a driver or debug upgrade moved a file facts 3 to 8 of build-steps.mjs rewrite, and the build must be measured again.",
+    );
+  });
+
+  test("the codecs' dynamic imports become static imports, and a loaders file of another form fails the build", () => {
+    const file = "dist/apis/loaders.js";
+    const generated = (loaders: string[], paths = loaders.length) =>
+      [
+        "// This file is generated by scripts/generate-api-loaders.ts, do not edit it.",
+        "export const apiPaths = {",
+        ...Array.from(
+          { length: paths },
+          (_, i) => `    codec${i}V0: './admin/codec-${i}-v0'${i < paths - 1 ? "," : ""}`,
+        ),
+        "};",
+        "// The imports are spelled out so that bundlers can follow them.",
+        "export const apiLoaders = {",
+        ...loaders,
+        "};",
+        "",
+      ].join("\n");
+    const two = [
+      '    codec0V0: () => import("./admin/codec-0-v0.js"),',
+      '    codec1V0: () => import("./admin/codec-1-v0.js")',
+    ];
+    const rewritten = staticCodecLoaders(generated(two), file);
+    expect(rewritten).toStartWith(
+      'import * as codec0 from "./admin/codec-0-v0.js";\nimport * as codec1 from "./admin/codec-1-v0.js";\n',
+    );
+    expect(rewritten).toContain(
+      "    codec0V0: () => Promise.resolve(codec0),\n    codec1V0: () => Promise.resolve(codec1)\n};",
+    );
+    expect(rewritten).not.toContain("import(");
+    expect(() => staticCodecLoaders(generated(two, 3), file)).toThrow(
+      `${file}: apiLoaders loads 2 codecs where apiPaths names 3`,
+    );
+    expect(() => staticCodecLoaders(generated([]), file)).toThrow(
+      `${file}: apiLoaders loads 0 codecs where apiPaths names 0`,
+    );
+    const computed = ["    codec0V0: () => import(`./admin/${name}.js`)"];
+    expect(() => staticCodecLoaders(generated(computed), file)).toThrow(
+      `${file}: an apiLoaders line of no generated form`,
+    );
+    expect(() => staticCodecLoaders("export const apiPaths = {};\n", file)).toThrow(
+      `${file}: expected the line "export const apiLoaders = {"`,
+    );
+    expect(() => staticCodecLoaders("export const apiLoaders = {\n", file)).toThrow(
+      `${file}: expected apiLoaders to end with a line "};"`,
+    );
+    expect(() => staticCodecLoaders(`${generated(two)}export const late = () => import("./x.js");\n`, file)).toThrow(
+      `${file}: an import( is left after the rewrite`,
+    );
   });
 });
 
@@ -241,18 +348,18 @@ describe("the real build", () => {
       const chunks = files.filter((file) => /^dist\/chunks\/[^/]+\.mjs$/.test(file));
       expect(chunks.length).toBeGreaterThan(0);
       expect(files.filter((file) => !chunks.includes(file))).toEqual(["THIRD_PARTY_NOTICES.txt", "dist/index.mjs"]);
-      // The entry reaches the driver's chunk by one literal relative import().
+      // The entry reaches the driver's chunks by two literal relative imports, the driver's main entry point and its apis.
       const entryText = readFileSync(path.join(scratch, "out", "dist", "index.mjs"), "utf8");
-      expect(new Set(entryText.match(/\bimport\(\s*"\.\/chunks\/[^"]+\.mjs"\s*\)/g)).size).toBe(1);
+      expect(new Set(entryText.match(/\bimport\(\s*"\.\/chunks\/[^"]+\.mjs"\s*\)/g)).size).toBe(2);
     },
     BUILD_BOUND_MS,
   );
 
   test(
-    "importing the built entry in a fresh process loads only its static closure, and the driver chunk loads on its import",
+    "importing the built entry in a fresh process loads only its static closure, and the driver chunks load on their import",
     () => {
       const { entry, statics, lazy } = closures();
-      const driverChunk = requireDriverChunk(written, entry);
+      const driverChunks = requireDriverChunks(written, entry);
       // Bun's require.cache names every module the process has loaded, ES modules included, by its real path; the
       // output directory's own name is unique to this build, so the paths are read from it, on every platform.
       const marker = `${path.basename(scratch)}/out/`;
@@ -264,7 +371,9 @@ describe("the real build", () => {
           .sort();
         await import(${JSON.stringify(pathToFileURL(path.resolve(PACKAGE, entry)).href)});
         const entry = loaded();
-        await import(${JSON.stringify(pathToFileURL(path.resolve(PACKAGE, driverChunk)).href)});
+        for (const chunk of ${JSON.stringify(driverChunks.map((chunk) => pathToFileURL(path.resolve(PACKAGE, chunk)).href))}) {
+          await import(chunk);
+        }
         console.log(JSON.stringify({ entry, driver: loaded() }));
       `;
       const run = Bun.spawnSync([process.execPath, "-e", script], { cwd: scratch, stdout: "pipe", stderr: "pipe" });
@@ -275,8 +384,68 @@ describe("the real build", () => {
         driver: string[];
       };
       expect(seen.entry).toEqual([...statics].map(underOut).sort());
-      expect(lazy.map(underOut)).toContain(underOut(driverChunk));
-      expect(seen.driver).toContain(underOut(driverChunk));
+      for (const chunk of driverChunks) {
+        expect(lazy.map(underOut)).toContain(underOut(chunk));
+        expect(seen.driver).toContain(underOut(chunk));
+      }
+    },
+    BUILD_BOUND_MS,
+  );
+});
+
+describe("the bundled driver", () => {
+  test(
+    "loads its codecs from the bundle: a client sends its first request, the apis codecs answer, loadPlatformatic() takes them, and a deprecated codec of the main entry point throws",
+    async () => {
+      const chunkOf = (entryPoint: string) => {
+        const output = Object.keys(written.outputs).find((key) => written.outputs[key]?.entryPoint === entryPoint);
+        if (output === undefined) throw new Error(`the metafile names no output for ${entryPoint}`);
+        return pathToFileURL(path.resolve(PACKAGE, output)).href;
+      };
+      const main = chunkOf(packageInput("@platformatic/kafka", "dist/index.js"));
+      const apis = chunkOf(packageInput("@platformatic/kafka", "dist/apis/index.js"));
+      const adapter = pathToFileURL(path.join(PACKAGE, "src", "platformatic-client.ts")).href;
+      // A listener that records the API key of the first request frame (after its size and before its version) and
+      // hangs up: a client whose codec did not load sends no frame at all.
+      const keys: number[] = [];
+      const server = createServer((socket) => {
+        socket.once("data", (frame: Buffer) => {
+          keys.push(frame.readInt16BE(4));
+          socket.destroy();
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const { port } = server.address() as AddressInfo;
+      const script = `
+        const lib = await import(${JSON.stringify(main)});
+        const apis = await import(${JSON.stringify(apis)});
+        const admin = new lib.Admin({ clientId: "probe", bootstrapBrokers: [{ host: "127.0.0.1", port: ${port} }], retries: 0 });
+        await admin.listTopics().catch(() => undefined);
+        await admin.close();
+        let deprecated = "";
+        try { void lib.fetchV13.api; } catch (error) { deprecated = error.message; }
+        const { loadPlatformatic } = await import(${JSON.stringify(adapter)});
+        const loaded = await loadPlatformatic(() => import(${JSON.stringify(main)}), () => import(${JSON.stringify(apis)}));
+        console.log(JSON.stringify({
+          codecs: [typeof apis.fetchV13.api.async, typeof apis.consumerGroupDescribeV0.api.async],
+          loaded: [typeof loaded.fetchV13.api.async, typeof loaded.consumerGroupDescribeV0.api.async],
+          deprecated,
+        }));
+      `;
+      const run = Bun.spawn([process.execPath, "-e", script], { cwd: scratch, stdout: "pipe", stderr: "pipe" });
+      const [stdout, stderr, exitCode] = await Promise.all([
+        new Response(run.stdout).text(),
+        new Response(run.stderr).text(),
+        run.exited,
+      ]);
+      server.close();
+      expect({ exitCode, stderr }).toMatchObject({ exitCode: 0 });
+      expect(keys).toEqual([18]);
+      expect(JSON.parse(stdout.trim().split(/\r?\n/).at(-1) as string)).toEqual({
+        codecs: ["function", "function"],
+        loaded: ["function", "function"],
+        deprecated: "./consumer/fetch-v13 is loaded by import() in this build",
+      });
     },
     BUILD_BOUND_MS,
   );
