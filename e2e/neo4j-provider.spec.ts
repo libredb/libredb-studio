@@ -79,9 +79,12 @@ test.describe("Neo4j in the connection dialog", () => {
     await dialog.getByRole("button", { name: "Test Connection", exact: true }).click();
 
     const result = dialog.getByTestId("connection-test-result");
-    await expect(result).toContainText("Invalid host: expected a hostname, an IPv4 address or an IPv6 address", {
-      timeout: 15000,
-    });
+    await expect(result).toContainText(
+      "Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS.",
+      {
+        timeout: 15000,
+      },
+    );
   });
 
   test("a neo4j:// URI carrying a user is refused with the user-and-password advice (spec E7)", async ({ page }) => {
