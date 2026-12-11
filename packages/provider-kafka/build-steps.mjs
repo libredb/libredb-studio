@@ -16,8 +16,12 @@
  * - `refuseEntryClosure`: the outputs the entry reaches by static imports hold no input from under `node_modules`, so
  *   importing the entry loads no driver.
  * - `requireDriverChunks`: every output that holds `@platformatic/kafka` is one the entry reaches only through a
- *   dynamic import, and together they hold one copy of it, at `PLATFORMATIC_KAFKA_VERSION` exactly, read from the
- *   package.json in the directory their inputs name.
+ *   dynamic import, there are at most three of them, and together they hold one copy of it, at
+ *   `PLATFORMATIC_KAFKA_VERSION` exactly, read from the package.json in the directory their inputs name.
+ *
+ * Before them, and on the same terms, `requireDriverRewrites` throws unless the build rewrote every file facts 3 to 8
+ * below rewrite, so a driver or debug upgrade that moves or renames one fails the build instead of shipping it
+ * unrewritten.
  *
  * Eight facts of the driver make the bundle one the pack step, the lock and admission take, each measured when the
  * build was first made (`@platformatic/kafka` 2.14.0, `@platformatic/wasm-utils` 0.3.0, `debug` 4.4.3, esbuild 0.28.2)
@@ -169,11 +173,41 @@ export function staticCodecLoaders(text, file) {
 const NATIVE_CRC32C_END = "export function jsCRC32C(";
 
 /**
+ * The files facts 3 to 8 rewrite, each by its package and its path in it, in the order the plugin below rewrites them.
+ * A build loads each one, so a build that loaded one of them under no rewrite (`requireDriverRewrites`) is a build of a
+ * driver or a debug that moved the file.
+ */
+export const DRIVER_REWRITES = Object.freeze([
+  "@platformatic/kafka/dist/protocol/crc32c.js",
+  "@platformatic/kafka/dist/registries/confluent-schema-registry.js",
+  "@platformatic/kafka/dist/apis/loaders.js",
+  "@platformatic/kafka/dist/apis/lazy.js",
+  "@platformatic/kafka/dist/ajv.js",
+  "@platformatic/kafka/dist/protocol/murmur2.js",
+  "debug/src/node.js",
+]);
+
+/**
+ * Whether the build rewrote every file of `DRIVER_REWRITES`, `ran` being the ones it rewrote.
+ *
+ * @throws {Error} Naming each file it did not rewrite.
+ */
+export function requireDriverRewrites(ran) {
+  const missing = DRIVER_REWRITES.filter((file) => !ran.has(file));
+  if (missing.length > 0) {
+    throw new Error(
+      `The build loaded no ${missing.join(", ")}, so it rewrote none: a driver or debug upgrade moved a file facts 3 to 8 of build-steps.mjs rewrite, and the build must be measured again.`,
+    );
+  }
+}
+
+/**
  * Facts 3 to 8: the driver's two optional run-time loads and debug's one, removed from its source by exact text, the
  * codecs' dynamic imports made static and their `require()` removed by exact text, and the `createRequire` of ajv and
- * of mnemonist removed by exact text, so esbuild bundles what they load.
+ * of mnemonist removed by exact text, so esbuild bundles what they load. Each rewrite adds its file of
+ * `DRIVER_REWRITES` to `ran`.
  */
-const optionalLoads = {
+const optionalLoads = (ran) => ({
   name: "leave-out-optional-loads",
   setup(esbuild) {
     esbuild.onLoad({ filter: /@platformatic[\\/]kafka[\\/]dist[\\/]protocol[\\/]crc32c\.js$/ }, (args) => {
@@ -184,6 +218,7 @@ const optionalLoads = {
       const end = indexOfExactlyOnce(text, NATIVE_CRC32C_END, args.path);
       if (end < start) throw new Error(`${args.path}: ${JSON.stringify(NATIVE_CRC32C_END)} precedes loadNativeCRC32C`);
       text = `${text.slice(0, start)}${NATIVE_CRC32C_START}\n    return null;\n}\n${text.slice(end)}`;
+      ran.add(DRIVER_REWRITES[0]);
       return { contents: text, loader: "js" };
     });
     esbuild.onLoad(
@@ -198,13 +233,15 @@ const optionalLoads = {
           "throw new Error('protobufjs is left out of this build');",
           args.path,
         );
+        ran.add(DRIVER_REWRITES[1]);
         return { contents: text, loader: "js" };
       },
     );
-    esbuild.onLoad({ filter: /@platformatic[\\/]kafka[\\/]dist[\\/]apis[\\/]loaders\.js$/ }, (args) => ({
-      contents: staticCodecLoaders(readFileSync(args.path, "utf8"), args.path),
-      loader: "js",
-    }));
+    esbuild.onLoad({ filter: /@platformatic[\\/]kafka[\\/]dist[\\/]apis[\\/]loaders\.js$/ }, (args) => {
+      const contents = staticCodecLoaders(readFileSync(args.path, "utf8"), args.path);
+      ran.add(DRIVER_REWRITES[2]);
+      return { contents, loader: "js" };
+    });
     esbuild.onLoad({ filter: /@platformatic[\\/]kafka[\\/]dist[\\/]apis[\\/]lazy\.js$/ }, (args) => {
       let text = readFileSync(args.path, "utf8");
       text = removeExactlyOnce(text, "import { createRequire } from 'node:module';\n", "", args.path);
@@ -220,6 +257,7 @@ const optionalLoads = {
         "",
         args.path,
       );
+      ran.add(DRIVER_REWRITES[3]);
       return { contents: text, loader: "js" };
     });
     esbuild.onLoad({ filter: /@platformatic[\\/]kafka[\\/]dist[\\/]ajv\.js$/ }, (args) => {
@@ -227,12 +265,14 @@ const optionalLoads = {
       text = removeExactlyOnce(text, "import { createRequire } from 'node:module';\n", "", args.path);
       text = removeExactlyOnce(text, "let require;\n", "", args.path);
       text = removeExactlyOnce(text, "    require ??= createRequire(import.meta.url);\n", "", args.path);
+      ran.add(DRIVER_REWRITES[4]);
       return { contents: text, loader: "js" };
     });
     esbuild.onLoad({ filter: /@platformatic[\\/]kafka[\\/]dist[\\/]protocol[\\/]murmur2\.js$/ }, (args) => {
       let text = readFileSync(args.path, "utf8");
       text = removeExactlyOnce(text, "import { createRequire } from 'node:module';\n", "", args.path);
       text = removeExactlyOnce(text, "    const require = createRequire(import.meta.url);\n", "", args.path);
+      ran.add(DRIVER_REWRITES[5]);
       return { contents: text, loader: "js" };
     });
     esbuild.onLoad({ filter: /[\\/]debug[\\/]src[\\/]node\.js$/ }, (args) => {
@@ -242,16 +282,23 @@ const optionalLoads = {
         "const supportsColor = null;",
         args.path,
       );
+      ran.add(DRIVER_REWRITES[6]);
       return { contents: text, loader: "js" };
     });
   },
-};
+});
 
 /** The `@platformatic/kafka` version the package is measured against, which its package.json pins exactly. */
 export const PLATFORMATIC_KAFKA_VERSION = "2.21.0";
 
-/** The driver package the driver chunk holds. */
+/** The driver package the driver chunks hold. */
 const DRIVER = "@platformatic/kafka";
+
+/**
+ * The most chunks that may hold the driver: one for each of its two entry points `loadPlatformatic()` imports and one
+ * for what they share. A build that left the codecs' dynamic imports of fact 5 in place writes hundreds.
+ */
+const DRIVER_CHUNKS_MAX = 3;
 
 /** The `node_modules` package an input belongs to, by its last `node_modules/<name>` or `@scope/<name>`, or undefined. */
 function packageOf(input) {
@@ -301,8 +348,8 @@ export function refuseEntryClosure(metafile, entryOutput) {
 }
 
 /**
- * The outputs that hold `@platformatic/kafka`, each one the entry reaches only through a dynamic import, which together
- * hold one copy of it at `PLATFORMATIC_KAFKA_VERSION`, read from the package.json of the directory their inputs name
+ * The outputs that hold `@platformatic/kafka`, at most `DRIVER_CHUNKS_MAX` of them and each one the entry reaches only
+ * through a dynamic import, which together hold one copy of it at `PLATFORMATIC_KAFKA_VERSION`, read from the package.json of the directory their inputs name
  * under `workingDir` (the directory the metafile's input paths are relative to).
  *
  * @returns {string[]} The driver chunks' output paths, sorted.
@@ -323,6 +370,11 @@ export function requireDriverChunks(metafile, entryOutput, workingDir = here) {
   if (holders.length === 0 || eager.length > 0) {
     throw new Error(
       `Only chunks the entry reaches only through a dynamic import may hold ${DRIVER}, and at least one must; it is held by ${holders.length === 0 ? "no output" : holders.join(", ")}${eager.length === 0 ? "" : `, of which ${eager.join(", ")} not so`}.`,
+    );
+  }
+  if (holders.length > DRIVER_CHUNKS_MAX) {
+    throw new Error(
+      `${DRIVER} is split into ${holders.length} chunks, where the build writes at most ${DRIVER_CHUNKS_MAX}: one for each of the driver's two entry points the adapter imports and one for what they share.`,
     );
   }
   const directories = [
@@ -354,6 +406,7 @@ export async function buildPackage({ outdir, metafile }) {
   const owner = JSON.parse(readFileSync(path.join(here, "package.json"), "utf8"));
   const entry = path.posix.parse(manifest.runtime.entry);
   if (entry.ext !== ".mjs") throw new Error(`runtime.entry must name an .mjs file: ${manifest.runtime.entry}.`);
+  const rewritten = new Set();
   const result = await build({
     absWorkingDir: here,
     entryPoints: { [entry.name]: "src/index.ts" },
@@ -374,7 +427,7 @@ export async function buildPackage({ outdir, metafile }) {
     outExtension: { ".js": ".mjs" },
     // Fact 1: the WebAssembly CRC32C inlined, never read from beside the bundle.
     alias: { "@platformatic/wasm-utils": "@platformatic/wasm-utils/bundled" },
-    plugins: [builtinRequires, optionalLoads],
+    plugins: [builtinRequires, optionalLoads(rewritten)],
     // The notices and the checks read the metafile, so it is always made; it is written out only for `--metafile`.
     metafile: true,
     logLevel: "warning",
@@ -383,6 +436,7 @@ export async function buildPackage({ outdir, metafile }) {
     (output) => result.metafile.outputs[output].entryPoint === "src/index.ts",
   );
   if (entryOutput === undefined) throw new Error("The metafile names no output for src/index.ts.");
+  requireDriverRewrites(rewritten);
   refuseEntryClosure(result.metafile, entryOutput);
   requireDriverChunks(result.metafile, entryOutput);
   writeFileSync(

@@ -20,10 +20,12 @@ import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import {
   buildPackage,
+  DRIVER_REWRITES,
   PLATFORMATIC_KAFKA_VERSION,
   refuseEntryClosure,
   removeExactlyOnce,
   requireDriverChunks,
+  requireDriverRewrites,
   staticCodecLoaders,
   USAGE,
 } from "../../build-steps.mjs";
@@ -205,6 +207,43 @@ describe("the build's checks", () => {
     expect(() => requireDriverChunks(planted({ driverInputs: [] }), ENTRY)).toThrow("it is held by no output.");
   });
 
+  test("more driver chunks than the driver's two entry points and the chunk they share fail the build", () => {
+    // A build whose codecs stayed dynamic imports writes a chunk per codec, hundreds of them on 2.21.0, each one the
+    // driver chunks reach as they reach the chunk they share.
+    const many = planted();
+    const codecs = ["dist/chunks/fetch-v13-A.mjs", "dist/chunks/metadata-v12-B.mjs", "dist/chunks/apis-C.mjs"];
+    for (const [index, chunk] of codecs.entries()) {
+      many.outputs[DRIVER].imports.push({ path: chunk, kind: "import-statement" });
+      many.outputs[chunk] = {
+        imports: [],
+        inputs: { [packageInput("@platformatic/kafka", `dist/apis/codec-${index}.js`)]: { bytesInOutput: 10 } },
+      };
+    }
+    expect(() => requireDriverChunks(many, ENTRY)).toThrow(
+      "@platformatic/kafka is split into 4 chunks, where the build writes at most 3: one for each of the driver's two entry points the adapter imports and one for what they share.",
+    );
+    delete many.outputs[codecs[2] as string];
+    many.outputs[DRIVER].imports = many.outputs[DRIVER].imports.filter((edge) => edge.path !== codecs[2]);
+    expect(requireDriverChunks(many, ENTRY)).toHaveLength(3);
+  });
+
+  test("a driver file the build rewrites that the build never loaded fails the build, naming it", () => {
+    expect(DRIVER_REWRITES).toEqual([
+      "@platformatic/kafka/dist/protocol/crc32c.js",
+      "@platformatic/kafka/dist/registries/confluent-schema-registry.js",
+      "@platformatic/kafka/dist/apis/loaders.js",
+      "@platformatic/kafka/dist/apis/lazy.js",
+      "@platformatic/kafka/dist/ajv.js",
+      "@platformatic/kafka/dist/protocol/murmur2.js",
+      "debug/src/node.js",
+    ]);
+    expect(() => requireDriverRewrites(new Set(DRIVER_REWRITES))).not.toThrow();
+    const moved = new Set(DRIVER_REWRITES.filter((file) => !file.endsWith("/loaders.js") && !file.endsWith("/ajv.js")));
+    expect(() => requireDriverRewrites(moved)).toThrow(
+      "The build loaded no @platformatic/kafka/dist/apis/loaders.js, @platformatic/kafka/dist/ajv.js, so it rewrote none: a driver or debug upgrade moved a file facts 3 to 8 of build-steps.mjs rewrite, and the build must be measured again.",
+    );
+  });
+
   test("the codecs' dynamic imports become static imports, and a loaders file of another form fails the build", () => {
     const file = "dist/apis/loaders.js";
     const generated = (loaders: string[], paths = loaders.length) =>
@@ -356,7 +395,7 @@ describe("the real build", () => {
 
 describe("the bundled driver", () => {
   test(
-    "loads its codecs from the bundle: a client sends its first request, the apis codecs answer, and a deprecated codec of the main entry point throws",
+    "loads its codecs from the bundle: a client sends its first request, the apis codecs answer, loadPlatformatic() takes them, and a deprecated codec of the main entry point throws",
     async () => {
       const chunkOf = (entryPoint: string) => {
         const output = Object.keys(written.outputs).find((key) => written.outputs[key]?.entryPoint === entryPoint);
@@ -365,6 +404,7 @@ describe("the bundled driver", () => {
       };
       const main = chunkOf(packageInput("@platformatic/kafka", "dist/index.js"));
       const apis = chunkOf(packageInput("@platformatic/kafka", "dist/apis/index.js"));
+      const adapter = pathToFileURL(path.join(PACKAGE, "src", "platformatic-client.ts")).href;
       // A listener that records the API key of the first request frame (after its size and before its version) and
       // hangs up: a client whose codec did not load sends no frame at all.
       const keys: number[] = [];
@@ -384,8 +424,11 @@ describe("the bundled driver", () => {
         await admin.close();
         let deprecated = "";
         try { void lib.fetchV13.api; } catch (error) { deprecated = error.message; }
+        const { loadPlatformatic } = await import(${JSON.stringify(adapter)});
+        const loaded = await loadPlatformatic(() => import(${JSON.stringify(main)}), () => import(${JSON.stringify(apis)}));
         console.log(JSON.stringify({
           codecs: [typeof apis.fetchV13.api.async, typeof apis.consumerGroupDescribeV0.api.async],
+          loaded: [typeof loaded.fetchV13.api.async, typeof loaded.consumerGroupDescribeV0.api.async],
           deprecated,
         }));
       `;
@@ -400,6 +443,7 @@ describe("the bundled driver", () => {
       expect(keys).toEqual([18]);
       expect(JSON.parse(stdout.trim().split(/\r?\n/).at(-1) as string)).toEqual({
         codecs: ["function", "function"],
+        loaded: ["function", "function"],
         deprecated: "./consumer/fetch-v13 is loaded by import() in this build",
       });
     },
