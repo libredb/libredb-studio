@@ -1,6 +1,6 @@
 {
   "name": "@libredb/studio",
-  "version": "2.0.0-rc.1",
+  "version": "2.0.0",
   "description": "The database editor that deploys next to your data, not onto your laptop.",
   "keywords": [
     "sql",

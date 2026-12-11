@@ -63,6 +63,33 @@ describe("inspectAgentStatement — text the engines read differently", () => {
   ])("denies %s rather than picking a dialect", (_label, sql) => {
     expect(inspectAgentStatement(sql)).toBe("DIALECT_AMBIGUOUS_TEXT");
   });
+
+  // An executable comment is read as the code it is: a comment here and on most engines, and code on the servers
+  // that run it, so the engines disagree about what the statement does. Both spellings, on every dialect.
+  test.each([
+    ["SELECT 1 /*! ; DROP TABLE t */"],
+    ["SELECT 1 /*!80000 ; DELETE FROM t */"],
+    ["SELECT 1 /*M! ; DELETE FROM t */"],
+    ["SELECT * FROM t /*! INTO OUTFILE '/tmp/x' */"],
+    ["/*! CREATE TABLE x AS */ SELECT 1"],
+    ["SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */"],
+    ["SELECT 1 --/*! ; DELETE FROM t */"],
+    ["SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1"],
+    ["SELECT 1 /*T! , sleep(1) */"],
+    ["SELECT 1 /*T![auto_rand] , sleep(1) */"],
+  ])("denies the executable comment in %s", (sql) => {
+    expect(inspectAgentStatement(sql)).toBe("DIALECT_AMBIGUOUS_TEXT");
+  });
+
+  test.each([
+    ["a lowercase m spelling, which is a plain comment", "SELECT 1 /*m! ; DELETE FROM t */"],
+    ["an optimizer hint", "SELECT /*+ SET_VAR(x=1) */ 1"],
+    ["a plain block comment", "SELECT 1 /* x */"],
+    ["a lowercase t spelling, which is a plain comment", "SELECT 1 /*t! , sleep(1) */"],
+    ["a line comment whose dashes a space follows", "SELECT 1 -- /*! DROP TABLE t */"],
+  ])("still allows %s", (_label, sql) => {
+    expect(inspectAgentStatement(sql)).toBeNull();
+  });
 });
 
 describe("inspectAgentStatement — multi-statement input", () => {

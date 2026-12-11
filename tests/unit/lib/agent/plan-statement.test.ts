@@ -484,6 +484,22 @@ describe("the tables a statement names are read from its own code", () => {
 });
 
 describe("a drafted statement is validated before anything offers it", () => {
+  test("a read carrying an executable comment is not labelled read-only", () => {
+    for (const sql of [
+      "SELECT 1 /*! ; DROP TABLE t */",
+      "SELECT 1 /*!80000 ; DELETE FROM t */",
+      "SELECT 1 /*M! ; DELETE FROM t */",
+      "SELECT * FROM film /*! INTO OUTFILE '/tmp/x' */",
+      "/*! CREATE TABLE x AS */ SELECT 1",
+    ]) {
+      expect([sql, validatePlanStatement(sql, INVENTORY, "sql")]).toMatchObject([
+        sql,
+        { readOnly: false, guardApplicable: true, guardViolation: "DIALECT_AMBIGUOUS_TEXT" },
+      ]);
+    }
+    expect(validatePlanStatement("SELECT * FROM film /*m! x */", INVENTORY, "sql").readOnly).toBe(true);
+  });
+
   test("a read of tables the inventory holds is read-only with nothing unknown", () => {
     expect(validatePlanStatement("SELECT title FROM film JOIN actor ON true", INVENTORY, "sql")).toEqual({
       readOnly: true,

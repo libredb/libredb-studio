@@ -540,6 +540,10 @@ describe("resolveUpdateTarget", () => {
       expect(refused("SELECT count(*) FROM products /*M! , orders */", HASH_COMMENT_ROW)).toBe(true);
       expect(refused("SELECT count(*) FROM products /*M!100000 , orders */", HASH_COMMENT_ROW)).toBe(true);
       expect(refused("SELECT count(*) FROM products /*M! STRAIGHT_JOIN orders ON 1=1 */", HASH_COMMENT_ROW)).toBe(true);
+      // One declared product's own spelling, which that product runs as code; lowercase is a comment there too.
+      expect(refused("SELECT count(*) FROM products /*T! , orders */", HASH_COMMENT_ROW)).toBe(true);
+      expect(refused("SELECT count(*) FROM products /*T![auto_rand] , orders */", HASH_COMMENT_ROW)).toBe(true);
+      expect(table("SELECT count(*) FROM products /*t! , orders */", HASH_COMMENT_ROW)).toBe("products");
       // Lowercase `/*m!` is a plain comment on both engines, and an ordinary block comment
       // is a comment everywhere.
       expect(table("SELECT count(*) FROM products /*m! , orders */", HASH_COMMENT_ROW)).toBe("products");
