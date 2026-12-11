@@ -25,8 +25,8 @@
  * The reading is dialect-less (`DEFAULT_SQL_GRAMMAR`): the descriptor's input
  * contract is evaluated before a provider is chosen. Where the dialects disagree
  * about a run's meaning, the default reading is not automatically the safe one —
- * three forms disagree about where the STATEMENT ENDS, and reading them the
- * default way would admit a second statement rather than refuse a read:
+ * four forms disagree about where the STATEMENT ENDS or what it is, and reading them
+ * the default way would admit a second statement or a write rather than refuse a read:
  *
  * - `$tag$…$tag$` is a literal in one dialect and a bind parameter followed by
  *   ordinary code in another, so a `;` written inside one really terminates the
@@ -35,10 +35,13 @@
  *   prefixes a bind variable in a third;
  * - a lone carriage return ends a `--` comment in some engines and
  *   is comment text in others, so what follows it is code to one
- *   and comment to the other.
+ *   and comment to the other;
+ * - an executable comment (`/*!`, `/*M!`, `/*T!`) is a comment to this reader
+ *   and code to the servers that run it, so whatever it holds, a `;` and a second
+ *   statement or a write, is invisible here (`@/lib/sql/executable-comment`).
  *
- * All three are therefore refused outright (`DIALECT_AMBIGUOUS_TEXT`) instead of
- * being read under one dialect's rules. A fourth form was considered and left
+ * All four are therefore refused outright (`DIALECT_AMBIGUOUS_TEXT`) instead of
+ * being read under one dialect's rules. A fifth form was considered and left
  * alone: `[…]` is a quoted identifier under this grammar and an array subscript
  * whose contents are CODE in another dialect, so `SELECT a[1 ; DROP TABLE t]` reads
  * as one statement here and as two there. It stays admitted because it is not
@@ -61,6 +64,7 @@
 
 import { z } from "zod";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
+import { hasExecutableComment } from "@/lib/sql/executable-comment";
 import { readOperativeKeyword } from "@/lib/sql/operative-keyword";
 import {
   hasLoneCarriageReturnInLineComment,
@@ -73,7 +77,7 @@ import { readSqlWord } from "@/lib/sql/words";
 export type AgentStatementViolation =
   /** Text carrying a literal or comment that never closes — unreadable, so refused. */
   | "UNDETERMINABLE_TEXT"
-  /** A run the engines read differently, and differently about where the statement ends. */
+  /** A run the engines read differently: about where the statement ends, or whether it is code at all. */
   | "DIALECT_AMBIGUOUS_TEXT"
   /** A second statement follows a terminator; the agent path admits exactly one. */
   | "MULTIPLE_STATEMENTS"
@@ -245,7 +249,8 @@ function isStatementText(kind: SqlSpanKind): boolean {
 /**
  * One walk answering both questions about where this statement ends: whether
  * anything but trivia follows a terminator, and whether the text carries a run
- * the engines would terminate the statement at differently.
+ * the engines would terminate the statement at differently, or read as code where
+ * this reader reads a comment.
  *
  * A `;` inside a literal, a quoted name or a comment is not a terminator, which
  * is why this walks spans rather than splitting on the character. Trailing
@@ -274,6 +279,11 @@ function scanStatementShape(sql: string): { dialectAmbiguous: boolean; statement
     else if (terminated && !/\s/.test(sql[i])) statementTail = true;
     i++;
   }
+
+  // An executable comment is code to the servers that run it and trivia to this reader, so this
+  // reader cannot say what the statement does; the shared reading also finds one behind dashes
+  // a server reads as minus signs.
+  if (hasExecutableComment(sql, DEFAULT_SQL_GRAMMAR)) dialectAmbiguous = true;
 
   return { dialectAmbiguous, statementTail };
 }
