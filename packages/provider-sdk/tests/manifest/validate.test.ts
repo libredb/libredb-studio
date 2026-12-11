@@ -7360,6 +7360,30 @@ describe("rules the schema cannot state", () => {
     );
   });
 
+  test("a dialect row names a Generate Test Data function only beside the json query language", () => {
+    const INSERT = "/engines/0/editor/dialect/requestFunctions/insert";
+    const requestFunctions = { table: "treeClickRequest", select: "generateQueryRequest", insert: "insertRequest" };
+    const stating = (queryLanguage: string) =>
+      manifest((m) => {
+        const editor = editorOf(m);
+        editor.dialect = { ...dialect(), requestFunctions };
+        (editor.language as Record<string, unknown>).queryLanguage = queryLanguage;
+      });
+
+    expect(refusalsFor(stating("json"))).toEqual([]);
+    expect(refusalsFor(stating("sql"))).toContainEqual(refusal("dialect-request-insert-language", INSERT));
+    expect(
+      refusalsFor(
+        manifest(
+          (m) => (editorOf(m).dialect = { ...dialect(), requestFunctions: { ...requestFunctions, insert: "X-y" } }),
+        ),
+      ),
+    ).toContainEqual(refusal("pattern-mismatch", INSERT));
+    expect(refusalSentence(refusal("dialect-request-insert-language", INSERT))).toBe(
+      `The Generate Test Data function at ${INSERT} is named for an engine whose query language is not json, and Studio adds the documents it generates only to a JSON request.`,
+    );
+  });
+
   test("a dialect row names a row action function exactly where the engine's object model declares row actions", () => {
     const ROW_ACTIONS = "/engines/0/objects/rowActions";
     const ROW_ACTION_FUNCTION = "/engines/0/editor/dialect/requestFunctions/rowAction";

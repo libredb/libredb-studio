@@ -4,10 +4,11 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the forty-one function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of
+ * value a function. The table serves exactly the forty-two function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of
  * an engine's agent overlay (its plan reading's summary among them), the reader of its statement language's request
- * form and the inventory check its text form may name, the four request functions of its
- * editor's dialect row (the tree click's, Generate Query's, a row action's and Generate Count Query's), the two request
+ * form and the inventory check its text form may name, the five request functions of its
+ * editor's dialect row (the tree click's, Generate Query's, a row action's, Generate Count Query's and Generate Test
+ * Data's), the two request
  * functions of its SQL statement facts (the tree click's and Generate Query's), its connection string's seed check, the
  * reader of its SQL text's command redaction, the confirmation reader of its statement language, the reader of its
  * connection import, the check of its statement language's recommendation card, the reader of its connection string's
@@ -60,7 +61,8 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } fro
  * drop and a column added, dropped or changed, then the key clause of its result export's CREATE TABLE, then the
  * function its container discovery names, then the inventory check its statement language's text request form names,
  * then the function its resource discovery names, then its plan's statement function and renderer and the summary its
- * agent overlay's plan reading names. The list grows by capability, each new slot appended.
+ * agent overlay's plan reading names, then the function a dialect row names for Generate Test Data's request. The list
+ * grows by capability, each new slot appended.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogRead/compose/columns",
@@ -104,6 +106,7 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/editor/plan/statement",
   "/editor/plan/render",
   "/agent/overlay/dialect/planReading/summarise",
+  "/editor/dialect/requestFunctions/insert",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -375,7 +378,7 @@ export interface DialectRequestScope {
 
 /**
  * The form of a function at a request slot of a dialect row (`editor.dialect.requestFunctions`), the tree click's,
- * Generate Query's or Generate Count Query's, or of an SQL engine's statement facts (`sqlStatements.requestFunctions`),
+ * Generate Query's, Generate Count Query's or Generate Test Data's, or of an SQL engine's statement facts (`sqlStatements.requestFunctions`),
  * the tree click's or Generate Query's: handed the
  * object's path, its columns as the caller holds them (an empty list where it holds none) and the request's scope
  * (`DialectRequestScope`), it answers the request's text, or null where it writes no request for the object. A package
@@ -1042,7 +1045,7 @@ export const PLAN_PROCESSED_MAX_CHARACTERS = 64;
  * error is the one the retry answers, a boolean) and its rewrite (the statement to send instead, a composed
  * statement), a shape test's fragment, a schema name, the catalog rows a row mapper turns a catalog read's rows into, the estimates of a statistics read, the tables
  * of a catalog capture, a request reading, a dialect's request
- * (a tree click's, Generate Query's, a row action's or Generate Count Query's) or an SQL engine's (a tree click's or
+ * (a tree click's, Generate Query's, a row action's, Generate Count Query's or Generate Test Data's) or an SQL engine's (a tree click's or
  * Generate Query's), a text or null where the function writes no request for the
  * object it was handed, a seed check's refusals, the text the query event log keeps of a statement, a confirmation
  * reading, a connection import's entries, a card check, a paste reading, a typed literal, a type read from a sample, a
@@ -1092,6 +1095,7 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/editor/plan/statement": "plan-statement",
   "/editor/plan/render": "plan",
   "/agent/overlay/dialect/planReading/summarise": "plan-summary",
+  "/editor/dialect/requestFunctions/insert": "request",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */

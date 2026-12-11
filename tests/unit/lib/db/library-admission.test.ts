@@ -780,7 +780,7 @@ describe("the library's object requests", () => {
       library.writeObjectRequest(connection(engine), { ...asked, form: "total" } as unknown as ObjectRequestInput),
     );
     expect((form as Error).message).toBe(
-      'The object request input\'s "form" must be "table", "select", "count" or "rowAction".',
+      'The object request input\'s "form" must be "table", "select", "count", "insert" or "rowAction".',
     );
     expect(calls).toBe(0);
 

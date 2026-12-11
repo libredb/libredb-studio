@@ -1419,7 +1419,7 @@ describe("useConnectionAdapter and the object request seam", () => {
   /** `input` as a tree click's or Generate Query's input; a row action's is a defect of the case that reads it so. */
   function requestInput(
     input: ObjectRequestInput | undefined,
-  ): Extract<ObjectRequestInput, { form: "table" | "select" | "count" }> {
+  ): Extract<ObjectRequestInput, { form: "table" | "select" | "count" | "insert" }> {
     if (input === undefined || input.form === "rowAction")
       throw new Error("the host was asked no request of a column form");
     return input;
@@ -1433,7 +1433,7 @@ describe("useConnectionAdapter and the object request seam", () => {
     try {
       // A row of the tree's own, holding more members than a request reads.
       const row: ColumnSchema = { name: "id", type: "text", nullable: false, isPrimary: true };
-      const columns: Extract<ObjectRequestInput, { form: "table" | "select" | "count" }>["columns"] = [row];
+      const columns: Extract<ObjectRequestInput, { form: "table" | "select" | "count" | "insert" }>["columns"] = [row];
       return {
         text: await writer(result.current.connections[0], { form: "select", path: ["app", "orders"], columns }),
       };

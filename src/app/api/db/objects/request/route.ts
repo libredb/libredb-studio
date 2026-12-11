@@ -23,14 +23,14 @@ import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 export const dynamic = "force-dynamic";
 
 /**
- * The body's `form`: one of the three request forms a dialect writes for an object, or `rowAction`, the request of a
+ * The body's `form`: one of the four request forms a dialect writes for an object, or `rowAction`, the request of a
  * row action the engine's object model declares.
  */
 function requireRequestForm(body: Record<string, unknown>): DialectRequestForm | "rowAction" {
   if (body.form === "rowAction") return "rowAction";
   const forms: readonly unknown[] = DIALECT_REQUEST_FORMS;
   if (!forms.includes(body.form)) {
-    throw new ObjectRouteError('"form" must be "table", "select", "count" or "rowAction"', 400);
+    throw new ObjectRouteError('"form" must be "table", "select", "count", "insert" or "rowAction"', 400);
   }
   return body.form as DialectRequestForm;
 }
@@ -103,8 +103,9 @@ function requestScope(body: Record<string, unknown>, connection: EngineConnectio
 }
 
 /**
- * The request a provider package engine's tree click runs (`form: "table"`), Generate Query writes (`form: "select"`)
- * or Generate Count Query writes (`form: "count"`) for the object at `path`, or a row action its object model declares opens (`form: "rowAction"`, `writtenRowAction`:
+ * The request a provider package engine's tree click runs (`form: "table"`), Generate Query writes (`form: "select"`),
+ * Generate Count Query writes (`form: "count"`) or Generate Test Data adds its documents to (`form: "insert"`) for the
+ * object at `path`, or a row action its object model declares opens (`form: "rowAction"`, `writtenRowAction`:
  * the function its row names for row actions, handed the path, the body's `action` and `kind` and the read-only mode),
  * answered as `{ text }`: the text the function the engine's dialect row names for that form answered, called on this
  * server with the object's path, the `columns` the body carries, each column's name and type alone, and the scope

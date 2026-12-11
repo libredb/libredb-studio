@@ -132,6 +132,7 @@ describe("the built bundle", () => {
             "mongoConfirmation",
             "mongoIndexCardCheck",
             "mongodbCount",
+            "mongodbInsert",
             "mongodbSelect",
             "mongodbTable",
             "pasteReader",

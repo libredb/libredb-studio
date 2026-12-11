@@ -2,7 +2,8 @@
  * The requests a provider package engine's own functions write for its query dialect: where an engine's dialect row
  * names request functions (`editor.dialect.requestFunctions` in its manifest) in place of request templates, a tree
  * click runs, and Generate Query writes into a tab, the text the function the row names answers for the object's path
- * and columns, and so does Generate Count Query where the row offers it and names its count function. Where an SQL
+ * and columns, and so does Generate Count Query where the row offers it and names its count function, and Generate Test
+ * Data, which adds the documents it generates to the request, where the row names its insert function. Where an SQL
  * engine's statement facts name request functions (`sqlStatements.requestFunctions`), its tree click and its Generate
  * Query are written the same way by the functions they name, handed the same arguments and held to the same form; its
  * count stays Studio's.
@@ -45,17 +46,26 @@ import { declaredSessionModel, type EngineRecord } from "@/lib/db/server-catalog
 import type { ColumnSchema } from "@/lib/types";
 import { callPackageFunction } from "./package-functions";
 
-/** The request a dialect writes: a tree click's (`table`), Generate Query's (`select`) or Generate Count Query's (`count`). */
+/**
+ * The request a dialect writes: a tree click's (`table`), Generate Query's (`select`), Generate Count Query's (`count`)
+ * or Generate Test Data's (`insert`).
+ */
 export type DialectRequestForm = ServerRequestForm;
 
-/** The three request forms, in the order the function table states their slots. */
-export const DIALECT_REQUEST_FORMS: readonly DialectRequestForm[] = Object.freeze(["table", "select", "count"]);
+/** The four request forms, in the order the function table states their slots. */
+export const DIALECT_REQUEST_FORMS: readonly DialectRequestForm[] = Object.freeze([
+  "table",
+  "select",
+  "count",
+  "insert",
+]);
 
 /** The function table slot of each request form. */
 const REQUEST_SLOTS = Object.freeze({
   table: "/editor/dialect/requestFunctions/table",
   select: "/editor/dialect/requestFunctions/select",
   count: "/editor/dialect/requestFunctions/count",
+  insert: "/editor/dialect/requestFunctions/insert",
 } as const satisfies Record<DialectRequestForm, string>);
 
 /** The function table slot of each request form an SQL engine's statement facts may name a function for. */
@@ -68,14 +78,14 @@ const SQL_REQUEST_SLOTS = Object.freeze({
  * The slot of the function that writes `engine`'s request of `form`: its dialect row's where the row names request
  * functions, else its SQL statement facts'.
  *
- * @throws {TypeError} A host defect: a count asked of an engine whose SQL statement facts write its requests, whose
- * count Studio writes, which every caller refuses first (`requestFunctionNamed`).
+ * @throws {TypeError} A host defect: a count or Generate Test Data's request asked of an engine whose SQL statement
+ * facts write its requests, each of which Studio writes, which every caller refuses first (`requestFunctionNamed`).
  */
 function requestSlot(engine: EngineRecord, form: DialectRequestForm) {
   if (engine.client.editor.dialect?.requestFunctions !== undefined) return REQUEST_SLOTS[form];
-  if (form === "count") {
+  if (form === "count" || form === "insert") {
     throw new TypeError(
-      `writePackageRequest: the engine ${engine.id} names no count function in its SQL statement facts`,
+      `writePackageRequest: the engine ${engine.id} names no ${form} function in its SQL statement facts`,
     );
   }
   return SQL_REQUEST_SLOTS[form];

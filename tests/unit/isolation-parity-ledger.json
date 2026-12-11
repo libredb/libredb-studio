@@ -861,13 +861,13 @@
       "openedBy": "#3142",
       "foundIn": null,
       "legacy": "Generate Test Data on a MongoDB collection wrote an insertDocuments command (src/components/TestDataGenerator.tsx@99045ca7a over the insertDocuments row of src/lib/db/engine-declarations/mongodb.json@99045ca7a).",
-      "now": "Recorded as the answer change mongodb/testDataGeneration (a lead decision of the parity sweep): MongoDB's manifest states no document writer, its SQL writing holding no insertDocuments member and no writing forms, so a MongoDB collection is not offered Generate Test Data: the tree's menus.",
+      "now": "Restored: MongoDB's dialect row names the package's own Generate Test Data function (requestFunctions.insert, mongodbInsert), called on Studio's server, which writes the insertMany addressed as the tree click is, and the test data dialog adds the documents it generates as the request's last member, nested by dotted path, unique fields distinct, so a MongoDB collection is offered Generate Test Data again and Execute runs the legacy request: the tree's menus and the test data dialog.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",
       "heldBy": {
-        "file": "packages/provider-mongodb/tests/unit/manifest.test.ts",
-        "test": "the engine states MongoDB's dialect, language data and schema refresh as data, keeps the legacy editor language and write paths, and states no insertDocuments writer where the legacy declaration named Studio's"
+        "file": "tests/components/TestDataGenerator.test.tsx",
+        "test": "writes one insertMany: the package's address and operation, then the generated documents"
       }
     },
     {
@@ -6456,8 +6456,8 @@
       "surface": "providerMetaCapabilities",
       "openedBy": "#3142",
       "legacy": "MongoDBProvider.getCapabilities in src/lib/db/providers/document/mongodb/index.ts@99045ca7a: supportsConnectionString and supportsTestDataGeneration true, supportsInlineRowEdit and supportsResultPagination false, containerPathShapes exact, answered by POST /api/db/provider-meta.",
-      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: supportsConnectionString false, the false members, supportsTestDataGeneration and containerPathShapes left out, supportsColumnProfiling and supportsQueryCancel false added, and queryDialect mongodb (measured by the stage 4 probe of the served record).",
-      "why": "Every reader of these members asks === true or reads the declaration; the connection dialog reads the paste form from GET /api/engines, not supportsConnectionString, and Profile and Generate Test Data are the gaps mongodb/columnProfile and mongodb/testDataGeneration."
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: supportsConnectionString false, the false members and containerPathShapes left out, supportsTestDataGeneration true from the dialect row's Generate Test Data function, supportsColumnProfiling and supportsQueryCancel false added, and queryDialect mongodb (measured by the stage 4 probe of the served record).",
+      "why": "Every reader of these members asks === true or reads the declaration; the connection dialog reads the paste form from GET /api/engines, not supportsConnectionString; Profile is the gap mongodb/columnProfile, and Generate Test Data is offered again (the closed gap mongodb/testDataGeneration)."
     },
     {
       "id": "mongodb/providerMetaDefaultPort",
@@ -9149,15 +9149,6 @@
       "legacy": "The completions of Oracle offered a catalog name as the catalog spells it and read no quoted qualifier: the completion of src/lib/db/engine-declarations/oracle.json@06446c4c0 named no formatSegment and no readQuotedQualifier.",
       "now": "Oracle's manifest states its completion quoting as data: a name is offered bare only where it is upper case, a letter then letters, digits, _, $ and #, and no Oracle SQL reserved word, and otherwise in double quotes; a qualifier written in double quotes before a dot offers that table's columns: the editor.",
       "why": "Oracle folds a bare name to upper case, so a catalog name created quoted in lower or mixed case, offered bare, resolved to another object or to none, and a reserved word offered bare was refused; quoting such a name keeps the object the catalog names. Stated beside PostgreSQL's quoting from Oracle's documented nonquoted identifier rule and reserved word list; not measured on a live server."
-    },
-    {
-      "id": "mongodb/testDataGeneration",
-      "engine": "mongodb",
-      "surface": "testDataGeneration",
-      "openedBy": "#3146",
-      "legacy": "Generate Test Data on a MongoDB collection wrote an insertDocuments command (src/components/TestDataGenerator.tsx@99045ca7a over the insertDocuments row of src/lib/db/engine-declarations/mongodb.json@99045ca7a).",
-      "now": "MongoDB's manifest states no document writer, its SQL writing holding no insertDocuments member and no writing forms, so a MongoDB collection is not offered Generate Test Data, and nothing else changes: the tree's menus.",
-      "why": "The document insert was Studio's own writer, which only package code could restate now, and the test data dialog is published, synchronous and handed no connection, so it cannot ask Studio's server for a package's request; the dialog is withheld rather than offered broken, and nothing a person runs is refused or rewritten (a lead decision of the parity sweep)."
     },
     {
       "id": "snowflake/dialogFunctions",

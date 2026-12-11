@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import { WandSparkles, X, Play, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CopyButton } from "@/components/copy-button";
@@ -12,6 +12,31 @@ import { unavailableConnectionNotice } from "@/lib/connection-availability";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import { quoteIdentifier, quoteObjectPath } from "@/lib/query-generators";
+import { requestFunctionNamed } from "@/lib/db/query-generators";
+
+/**
+ * The request Generate Test Data's documents are added to, written on a server by the engine's provider package (its
+ * dialect row's `requestFunctions.insert`) for the object at `path` and its columns, each a name and a type alone.
+ * Rejects with a sentence the user reads where it was refused.
+ */
+export type TestDataRequestWriter = (
+  path: readonly string[],
+  columns: readonly { readonly name: string; readonly type: string }[],
+) => Promise<string>;
+
+/**
+ * The sentence the dialog draws in place of the request where the engine's provider package writes Generate Test Data's
+ * request on a server and the shell handed no way to ask for it.
+ */
+export const TEST_DATA_REQUEST_UNAVAILABLE_SENTENCE =
+  "Studio cannot ask for this engine's test data request here: its provider package writes it on Studio's server, and this page offers no way to ask for it.";
+
+/**
+ * The sentence the dialog draws where the request the engine's provider package wrote is not a JSON object the
+ * generated documents can be added to: one holding no `documents` member of its own.
+ */
+export const TEST_DATA_REQUEST_UNREADABLE_SENTENCE =
+  "Studio cannot add test data to the request this engine's provider package wrote: it is not a JSON object that leaves its documents to Studio.";
 
 export interface TestDataGeneratorProps {
   isOpen: boolean;
@@ -40,6 +65,14 @@ export interface TestDataGeneratorProps {
    * `databaseType` names.
    */
   capabilities?: ProviderCapabilities;
+  /**
+   * How the dialog asks for the request a JSON engine's provider package writes for Generate Test Data, where its
+   * dialect row names that function (`requestFunctions.insert`): the package's code never runs in the browser, so the
+   * shell asks a server. The dialog adds the documents it generates to the answer as its last member, `documents`.
+   * Asked once per opening and object; omitted, such an engine is drawn the reason in place of the request and offered
+   * neither Copy nor Execute. Not read for any other engine.
+   */
+  writeInsertRequest?: TestDataRequestWriter;
   onExecuteQuery: (query: string) => void;
 }
 
@@ -145,6 +178,10 @@ const FORMAT_BOUND_GENERATORS: ReadonlySet<string> = new Set([
   "phone",
   "hash",
   "json",
+  "object",
+  "array",
+  "null",
+  "objectId",
 ]);
 
 /** How many draws a unique column's value gets before the generator is taken to have run out. */
@@ -193,6 +230,128 @@ function uniqueValue(
  */
 function randomHex(bytes: number): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function randomUuidV4(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const hex = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
+ * The type a document field is written as. A provider reports a field seen with several types as `mixed(a|b)`; the
+ * first that is a value wins, and one seen only as null or absent is null.
+ */
+function documentFieldType(declared: string): string {
+  const type = declared.toLowerCase();
+  const mixed = /^mixed\((.*)\)$/.exec(type);
+  if (mixed === null) return type;
+  return mixed[1].split("|").find((member) => member !== "null" && member !== "undefined") ?? "null";
+}
+
+/**
+ * The generator for one field of a JSON document (#1468), where a dot in the name is a document path. Name rules read
+ * the LEAF, so `address.city` is a city rather than a street address because an ancestor is called `address`, and the
+ * type the provider inferred decides the JSON type of the value. Only `_id` is left to the server: it is the one field
+ * the engine fills in.
+ */
+function inferDocumentFakerType(path: string, declared: string): { generator: string; example: string } {
+  if (path === "_id") return { generator: "autoIncrement", example: "ObjectId" };
+  const type = documentFieldType(declared);
+  const leaf = path.slice(path.lastIndexOf(".") + 1);
+  const byName = inferFakerType(leaf, type);
+  const picked = byName.generator === "autoIncrement" ? { generator: "text", example: "Lorem ipsum" } : byName;
+  switch (type) {
+    case "object":
+      return { generator: "object", example: "{}" };
+    case "array":
+      return { generator: "array", example: "[]" };
+    case "null":
+    case "undefined":
+      return { generator: "null", example: "null" };
+    case "boolean":
+      return { generator: "boolean", example: "true" };
+    case "date":
+      return { generator: "datetime", example: '{"$date": "2024-03-15T14:30:00.000Z"}' };
+    case "objectid":
+      return { generator: "objectId", example: '{"$oid": "65f1a2b3c4d5e6f708192a3b"}' };
+    case "uuid":
+      return { generator: "uuid", example: '{"$uuid": "a1b2c3d4-e5f6-4890-abcd-ef1234567890"}' };
+    case "number":
+    case "int":
+    case "long":
+    case "double":
+    case "decimal":
+      if (NUMERIC_GENERATORS.has(picked.generator)) return picked;
+      return type === "double" || type === "decimal"
+        ? { generator: "decimal", example: "3.14" }
+        : { generator: "integer", example: "42" };
+    default:
+      return picked;
+  }
+}
+
+/**
+ * One generated value for a document field, in the JSON type its inferred type names. The request is read as Extended
+ * JSON, so a date, an ObjectId, a UUID, a 64-bit integer and a Decimal128 are written as their `$date`, `$oid`,
+ * `$uuid`, `$numberLong` and `$numberDecimal` wrappers and reach the server as those types rather than as strings.
+ */
+function documentFieldValue(generator: string, declared: string, index: number): unknown {
+  const type = documentFieldType(declared);
+  switch (generator) {
+    case "object":
+      return {};
+    case "array":
+      return [];
+    case "null":
+      return null;
+    case "boolean":
+      return Math.random() > 0.5;
+    case "objectId":
+      return { $oid: randomHex(12) };
+    case "uuid":
+      return { $uuid: randomUuidV4() };
+  }
+  // A date. Any other field whose name picked the datetime generator, such as a Timestamp, keeps the text it had: a
+  // `$date` would change its type.
+  if (type === "date") return { $date: new Date(Date.now() - Math.random() * 365 * 86400000).toISOString() };
+  const text = FAKE[generator as keyof typeof FAKE](index);
+  if (type === "long") return { $numberLong: String(Math.trunc(Number(text))) };
+  if (type === "decimal") return { $numberDecimal: text };
+  if (NUMERIC_GENERATORS.has(generator) && (type === "number" || type === "int" || type === "double"))
+    return Number(text);
+  return text;
+}
+
+/** Writes `value` at the dotted `path` of `doc`, each ancestor an object of its own, `__proto__` a field like any other. */
+function setNestedValue(doc: Record<string, unknown>, path: string, value: unknown): void {
+  const parts = path.split(".");
+  let current = doc;
+  for (let index = 0; index < parts.length - 1; index++) {
+    const part = parts[index];
+    if (!Object.hasOwn(current, part) || typeof current[part] !== "object" || current[part] === null) {
+      current[part] = Object.create(null) as Record<string, unknown>;
+    }
+    current = current[part] as Record<string, unknown>;
+  }
+  current[parts[parts.length - 1]] = value;
+}
+
+/**
+ * The request `text` a provider package wrote for Generate Test Data, read as the JSON object the documents are added
+ * to, or null where it is no such object: not JSON, not a plain object, or one holding a `documents` member already.
+ */
+function insertEnvelopeOf(text: string): Readonly<Record<string, unknown>> | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  return Object.hasOwn(parsed, "documents") ? null : (parsed as Record<string, unknown>);
 }
 
 // Lightweight fake data generators
@@ -270,6 +429,17 @@ const FAKE = {
     ["Sample text", "Test data", "Example value", "Test content", "Placeholder"][Math.floor(Math.random() * 5)],
 };
 
+/**
+ * Whether the connected engine's statements are documents of a JSON language: the dialog's one read of the
+ * declared language, for the document insert (refused without a package-written request) and the document paths.
+ */
+function writesDocuments(capabilities: ProviderCapabilities | undefined): boolean {
+  if (capabilities?.queryLanguage === "json") {
+    return true;
+  }
+  return false;
+}
+
 export function TestDataGenerator({
   isOpen,
   onClose,
@@ -277,9 +447,11 @@ export function TestDataGenerator({
   tableSchema,
   databaseType,
   capabilities,
+  writeInsertRequest,
   onExecuteQuery,
 }: TestDataGeneratorProps) {
   const queryLanguage = capabilities?.queryLanguage;
+  const documentLanguage = writesDocuments(capabilities);
   const tableName = objectPathLabel(tablePath);
   // The comparable spelling of the address, for the memo's dependency list: an array prop is
   // a new identity on every render and would defeat the memo.
@@ -299,7 +471,56 @@ export function TestDataGenerator({
   const engine =
     typeRefusal !== null || databaseType === undefined ? undefined : servedEngine(engineCatalog, databaseType);
   // This dialog takes no connection name, so the notice names "This connection".
-  const refusalNotice = typeRefusal === null ? null : unavailableConnectionNotice({}, typeRefusal.sentence);
+  const typeNotice = typeRefusal === null ? null : unavailableConnectionNotice({}, typeRefusal.sentence);
+
+  // A JSON engine whose provider package writes Generate Test Data's request on a server (its dialect row names an
+  // insert function): the dialog asks the shell for it once per opening and object, and adds the documents to it.
+  const writesInsertOnServer = engine !== undefined && documentLanguage && requestFunctionNamed(engine, "insert");
+  const insertKey = `${databaseType ?? ""}\u0000${tablePathKey}`;
+  const [insertAnswer, setInsertAnswer] = useState<{
+    readonly key: string;
+    readonly envelope?: Readonly<Record<string, unknown>>;
+    readonly sentence?: string;
+  } | null>(null);
+  useEffect(() => {
+    if (!isOpen || !writesInsertOnServer || writeInsertRequest === undefined) return undefined;
+    let current = true;
+    const columns = (tableSchema?.columns ?? []).map(({ name, type }) => ({ name, type }));
+    writeInsertRequest(tablePath, columns).then(
+      (text) => {
+        if (!current) return;
+        const envelope = insertEnvelopeOf(text);
+        setInsertAnswer(
+          envelope === null
+            ? { key: insertKey, sentence: TEST_DATA_REQUEST_UNREADABLE_SENTENCE }
+            : { key: insertKey, envelope },
+        );
+      },
+      (error: unknown) => {
+        if (!current) return;
+        const sentence =
+          error instanceof Error && error.message !== "" ? error.message : TEST_DATA_REQUEST_UNAVAILABLE_SENTENCE;
+        setInsertAnswer({ key: insertKey, sentence });
+      },
+    );
+    return () => {
+      current = false;
+    };
+    // `tablePath` is read through its key, and the columns through `tableSchema`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, writesInsertOnServer, writeInsertRequest, insertKey, tableSchema]);
+  // The answer for this opening's object, or undefined while it is asked for.
+  const answered = insertAnswer?.key === insertKey ? insertAnswer : undefined;
+  const insertSentence = !writesInsertOnServer
+    ? null
+    : writeInsertRequest === undefined
+      ? TEST_DATA_REQUEST_UNAVAILABLE_SENTENCE
+      : (answered?.sentence ?? null);
+  const insertEnvelope = writesInsertOnServer ? answered?.envelope : undefined;
+  const refusalNotice =
+    typeNotice ?? (insertSentence === null ? null : { title: "Test data unavailable", description: insertSentence });
+  // Copy and Execute wait for a request to hand over.
+  const awaitingRequest = writesInsertOnServer && refusalNotice === null && insertEnvelope === undefined;
 
   const columnConfigs = useMemo(() => {
     if (!tableSchema?.columns) return [];
@@ -308,12 +529,16 @@ export function TestDataGenerator({
       // The FAMILY where the provider reports one, and the declaration otherwise (#1033):
       // An engine may report `enum('int','text')` in `type`, and every test below is a
       // substring test, so the declaration alone types an ENUM of two words as a number.
-      const inferred = inferFakerType(col.name, col.baseType ?? col.type);
+      // A JSON language's dotted name is a document path, and a SQL column's dot is part of
+      // its name, so only the JSON arm reads the leaf (#1468).
+      const inferred = documentLanguage
+        ? inferDocumentFakerType(col.name, col.baseType ?? col.type)
+        : inferFakerType(col.name, col.baseType ?? col.type);
       // A foreign key is decided by the catalog, not by its name: `dept_id` and `manager` are both
       // references, and `manager` would otherwise be generated as an age (#1400).
       return { ...col, faker: foreignKeyColumns.has(col.name) ? FOREIGN_KEY_FAKER : inferred };
     });
-  }, [tableSchema]);
+  }, [tableSchema, documentLanguage]);
 
   const foreignKeyNames = columnConfigs.filter((c) => c.faker.generator === "foreignKey").map((c) => c.name);
 
@@ -340,9 +565,33 @@ export function TestDataGenerator({
     const taken = new Map<string, Set<string>>();
 
     // Read through `capabilities`; `queryLanguage` is the same field and stays in the deps.
-    if (capabilities?.queryLanguage === "json") {
-      // A JSON language's insert is a request of the engine's own, which no SQL writing row writes.
-      throw new Error(`Cannot generate test data: the ${databaseType} writing row declares no document insert.`);
+    if (writesDocuments(capabilities)) {
+      // A JSON language's insert is a request of the engine's own, which no SQL writing row writes: its provider
+      // package writes it on a server where its dialect row names an insert function, and no other is written.
+      if (!writesInsertOnServer) {
+        throw new Error(`Cannot generate test data: the ${databaseType} writing row declares no document insert.`);
+      }
+      if (insertEnvelope === undefined) return "";
+      // The inferred schema contains parent paths alongside their dotted children.
+      // Generate values for leaves and rebuild those paths as nested objects.
+      const leafCols = cols.filter(
+        (col) => !cols.some((other) => other.name !== col.name && other.name.startsWith(`${col.name}.`)),
+      );
+      const docs = Array.from({ length: rowCount }, (_, i) => {
+        const doc = Object.create(null) as Record<string, unknown>;
+        for (const col of leafCols) {
+          const next = () => documentFieldValue(col.faker.generator, col.baseType ?? col.type, i);
+          setNestedValue(
+            doc,
+            col.name,
+            uniqueColumns.has(col.name) ? uniqueValue(col.name, col.faker.generator, next, i, runToken, taken) : next(),
+          );
+        }
+        return doc;
+      });
+      // The package's request, its address and operation, with the documents as its last member: the address carries
+      // the database as its own key, so the insert lands in the collection the tree drew (#843).
+      return JSON.stringify({ ...insertEnvelope, documents: docs }, null, 2);
     }
 
     // SQL INSERT
@@ -422,6 +671,8 @@ export function TestDataGenerator({
     engine,
     refreshKey,
     typeRefusal,
+    writesInsertOnServer,
+    insertEnvelope,
   ]);
 
   if (!isOpen) return null;
@@ -530,7 +781,7 @@ export function TestDataGenerator({
               clipboard wherever `navigator.clipboard` is absent — plain HTTP off loopback,
               which several distribution channels are. A refused type offers neither: there is no statement.
             */}
-            {refusalNotice === null && (
+            {refusalNotice === null && !awaitingRequest && (
               <>
                 <CopyButton
                   text={generatedQuery}

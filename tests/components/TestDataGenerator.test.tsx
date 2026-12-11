@@ -1500,3 +1500,194 @@ describe("TestDataGenerator and a databaseType outside the union (FND-1)", () =>
     expect(queryByTestId("test-data-copy")).toBeNull();
   });
 });
+
+/**
+ * Generate Test Data on a MongoDB collection (the 1.3.0 behaviour, restored): the dialog asks the shell for the request
+ * the engine's provider package writes at its dialect row's insert slot, an insertMany addressed as the tree click is,
+ * and adds the documents it generates as the request's last member, so the request it runs is the one 1.3.0 ran.
+ */
+describe("TestDataGenerator on a MongoDB collection", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  const column = (name: string, type: string, extra: Partial<DetailedObject["columns"][number]> = {}) => ({
+    name,
+    type,
+    nullable: true,
+    isPrimary: false,
+    ...extra,
+  });
+
+  /** The package's answer for `path`, as mongodbInsert writes it. */
+  const envelope = (path: readonly string[]) =>
+    JSON.stringify({ database: path[0], collection: path[1], operation: "insertMany" }, null, 2);
+
+  /** Renders the dialog on MongoDB with `writer` and answers the request Execute hands over, once the writer answered. */
+  async function executedOnMongo(
+    tableSchema: DetailedObject,
+    writer: (path: readonly string[], columns: readonly { name: string; type: string }[]) => Promise<string> = (path) =>
+      Promise.resolve(envelope(path)),
+  ): Promise<string> {
+    const onExecuteQuery = mock((query: string) => {
+      void query;
+    });
+    const { findByText } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={tableSchema.path}
+        tableSchema={tableSchema}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        writeInsertRequest={writer}
+        onExecuteQuery={onExecuteQuery}
+      />,
+    );
+    fireEvent.click(await findByText("Execute"));
+    return onExecuteQuery.mock.calls[0][0] as string;
+  }
+
+  const users: DetailedObject = {
+    name: "users",
+    kind: "collection",
+    path: ["shop", "users"],
+    indexes: [],
+    columns: [column("_id", "objectId", { isPrimary: true }), column("name", "string"), column("email", "string")],
+  };
+
+  test("writes one insertMany: the package's address and operation, then the generated documents", async () => {
+    const writer = mock((path: readonly string[], columns: readonly { name: string; type: string }[]) => {
+      void columns;
+      return Promise.resolve(envelope(path));
+    });
+    const request = JSON.parse(await executedOnMongo(users, writer)) as Record<string, unknown>;
+    expect(writer).toHaveBeenCalledTimes(1);
+    expect(writer.mock.calls[0]?.[0]).toEqual(["shop", "users"]);
+    expect(writer.mock.calls[0]?.[1]).toEqual([
+      { name: "_id", type: "objectId" },
+      { name: "name", type: "string" },
+      { name: "email", type: "string" },
+    ]);
+    // The legacy writer's member order: the address, the operation, the documents.
+    expect(Object.keys(request)).toEqual(["database", "collection", "operation", "documents"]);
+    expect(request).toMatchObject({ database: "shop", collection: "users", operation: "insertMany" });
+    const documents = request.documents as Record<string, unknown>[];
+    expect(documents).toHaveLength(10);
+    // `_id` is left to the server, as the SQL arm leaves a serial column to the engine.
+    expect(documents[0]).not.toHaveProperty("_id");
+    expect(documents[0]?.email).toBe("user1@example.com");
+  });
+
+  test("dotted fields are rebuilt as nested documents, each from its leaf's generator", async () => {
+    const customers: DetailedObject = {
+      name: "customers",
+      kind: "collection",
+      path: ["shop", "customers"],
+      indexes: [],
+      columns: [
+        column("name", "string"),
+        column("address", "object"),
+        column("address.city", "string"),
+        column("address.zip", "string"),
+        column("address.geo", "object"),
+        column("address.geo.lat", "double"),
+        column("metadata", "object"),
+      ],
+    };
+    const [doc] = (JSON.parse(await executedOnMongo(customers)) as { documents: Record<string, unknown>[] }).documents;
+    const address = doc?.address as Record<string, unknown>;
+    expect(Object.keys(doc ?? {}).some((key) => key.includes("."))).toBe(false);
+    expect(typeof address.city).toBe("string");
+    expect(address.zip).toMatch(/^\d{5}$/);
+    expect(typeof (address.geo as Record<string, unknown>).lat).toBe("number");
+    // A standalone object field is an empty subdocument.
+    expect(doc?.metadata).toEqual({});
+  });
+
+  test("values are written in the JSON type their inferred field type names", async () => {
+    const typed: DetailedObject = {
+      name: "typed",
+      kind: "collection",
+      path: ["shop", "typed"],
+      indexes: [],
+      columns: [
+        column("qty", "number"),
+        column("views", "long"),
+        column("balance", "decimal"),
+        column("active", "boolean"),
+        column("tags", "array"),
+        column("createdAt", "date"),
+        column("owner", "objectId"),
+        column("ref", "uuid"),
+        column("gone", "null"),
+        column("note", "mixed(null|string)"),
+      ],
+    };
+    const docs = (JSON.parse(await executedOnMongo(typed)) as { documents: Record<string, unknown>[] }).documents;
+    for (const doc of docs) {
+      expect(Number.isInteger(doc.qty)).toBe(true);
+      expect(doc.views).toEqual({ $numberLong: expect.stringMatching(/^\d+$/) });
+      expect(doc.balance).toEqual({ $numberDecimal: expect.stringMatching(/^\d+\.\d{2}$/) });
+      expect(typeof doc.active).toBe("boolean");
+      expect(doc.tags).toEqual([]);
+      expect(doc.createdAt).toEqual({ $date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) });
+      expect(doc.owner).toEqual({ $oid: expect.stringMatching(/^[0-9a-f]{24}$/) });
+      expect(doc.ref).toEqual({
+        $uuid: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
+      });
+      expect(doc.gone).toBeNull();
+      expect(typeof doc.note).toBe("string");
+    }
+  });
+
+  test("a UNIQUE index's field gets distinct values, within a run and between runs", async () => {
+    const unique: DetailedObject = { ...users, indexes: [{ name: "email_1", columns: ["email"], unique: true }] };
+    const emails = async () =>
+      ((JSON.parse(await executedOnMongo(unique)) as { documents: { email: string }[] }).documents ?? []).map(
+        (doc) => doc.email,
+      );
+    const first = await emails();
+    cleanup();
+    const second = await emails();
+    for (const email of first) expect(email).toMatch(/^user\d+\.[0-9a-f]{6}@example\.com$/);
+    expect(new Set(first).size).toBe(10);
+    expect(first.filter((email) => second.includes(email))).toEqual([]);
+  });
+
+  test("a refused request draws the shell's sentence in place of the request, and offers neither Copy nor Execute", async () => {
+    const { findByTestId, queryByText, queryByTestId } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={users.path}
+        tableSchema={users}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        writeInsertRequest={() => Promise.reject(new Error("The server refused the request."))}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    expect((await findByTestId("test-data-refusal")).textContent).toContain("The server refused the request.");
+    expect(queryByText("Execute")).toBeNull();
+    expect(queryByTestId("test-data-copy")).toBeNull();
+  });
+
+  test("a shell that cannot ask for the request draws why, and offers neither Copy nor Execute", () => {
+    const { getByTestId, queryByText } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={users.path}
+        tableSchema={users}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    expect(getByTestId("test-data-refusal").textContent).toContain(
+      "Studio cannot ask for this engine's test data request here",
+    );
+    expect(queryByText("Execute")).toBeNull();
+  });
+});

@@ -123,6 +123,7 @@ const RESOURCE_CONNECTION = "/resourceDiscovery/connection";
 const PLAN_STATEMENT = "/editor/plan/statement";
 const PLAN_RENDER = "/editor/plan/render";
 const PLAN_SUMMARY = "/agent/overlay/dialect/planReading/summarise";
+const INSERT_REQUEST = "/editor/dialect/requestFunctions/insert";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -144,9 +145,9 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's forty-one slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(41);
-    expect(FUNCTION_TABLE_SLOTS.slice(-29)).toEqual([
+  test("reads the names an engine states at the table's forty-two slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(42);
+    expect(FUNCTION_TABLE_SLOTS.slice(-30)).toEqual([
       READER,
       TREE_CLICK,
       GENERATE_QUERY,
@@ -176,6 +177,7 @@ describe("readFunctionSlots", () => {
       PLAN_STATEMENT,
       PLAN_RENDER,
       PLAN_SUMMARY,
+      INSERT_REQUEST,
     ]);
     const engine = {
       agent: {
@@ -208,6 +210,7 @@ describe("readFunctionSlots", () => {
             select: "generateQuery",
             rowAction: "rowActionRequest",
             count: "countRequest",
+            insert: "insertRequest",
           },
         },
         plan: { statement: "planStatement", render: "renderPlan", background: true },
@@ -283,6 +286,7 @@ describe("readFunctionSlots", () => {
         { slot: PLAN_STATEMENT, name: "planStatement" },
         { slot: PLAN_RENDER, name: "renderPlan" },
         { slot: PLAN_SUMMARY, name: "summarisePlan" },
+        { slot: INSERT_REQUEST, name: "insertRequest" },
       ],
       unread: [],
     });
@@ -587,6 +591,7 @@ describe("checkFunctionAnswer", () => {
       COUNT_REQUEST,
       SQL_TREE_CLICK,
       SQL_GENERATE_QUERY,
+      INSERT_REQUEST,
     ] as const) {
       expect(FUNCTION_ANSWER_FORMS[slot]).toBe("request");
       const within = {
@@ -633,6 +638,7 @@ describe("checkFunctionAnswer", () => {
       COUNT_REQUEST,
       SQL_TREE_CLICK,
       SQL_GENERATE_QUERY,
+      INSERT_REQUEST,
     ] as const) {
       const cases: [string, string][] = [
         ["soft hyphen", "\u00ad"],
@@ -1409,7 +1415,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(41);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(42);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {

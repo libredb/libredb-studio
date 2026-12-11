@@ -289,6 +289,7 @@ export interface PackageFunctionArguments {
   readonly "/agent/overlay/dialect/planReading/summarise": readonly [
     rows: readonly Readonly<Record<string, unknown>>[],
   ];
+  readonly "/editor/dialect/requestFunctions/insert": PackageFunctionArguments["/editor/dialect/requestFunctions/table"];
 }
 
 /** The slot of a statement language's request reader, read through `readPackageRequest` alone. */
@@ -499,6 +500,7 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/editor/plan/statement": "its plan statement",
   "/editor/plan/render": "its plan renderer",
   "/agent/overlay/dialect/planReading/summarise": "its plan reading's summary",
+  "/editor/dialect/requestFunctions/insert": "its Generate Test Data request",
 });
 
 /** How a function failed, in Studio's words. */
@@ -564,6 +566,7 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/editor/plan/statement": PLAN_STATEMENT_FAILURE_LINE,
   "/editor/plan/render": PLAN_RENDER_FAILURE_LINE,
   "/agent/overlay/dialect/planReading/summarise": PLAN_SUMMARY_FAILURE_LINE,
+  "/editor/dialect/requestFunctions/insert": EDITOR_FAILURE_LINE,
 });
 
 /** A composed SQL refusal a package's function raised, in Studio's words. */

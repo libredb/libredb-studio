@@ -18,6 +18,7 @@ import {
 } from "@/components/studio/index";
 import { cancelControlMode } from "@/components/studio/QueryToolbar";
 import { StudioModals } from "@/components/studio/StudioModals";
+import type { TestDataRequestWriter } from "@/components/TestDataGenerator";
 import { StudioOverlays } from "@/components/studio/StudioOverlays";
 import { AgentRail } from "@/components/agent/AgentRail";
 import { DatabaseConnection, type ColumnSchema, SavedQuery } from "@/lib/types";
@@ -198,6 +199,13 @@ export default function Studio() {
       if (applyInFlightNow.current) throw new Error(REQUEST_ANSWERED_WHILE_APPLYING_SENTENCE);
       return text;
     };
+  }, [conn.activeConnection]);
+  // Generate Test Data's request on an engine whose package writes it, asked of this shell's route as a tree click's is.
+  // The dialog draws its own refusal and opens no tab, so no apply guard stands between.
+  const writeTestDataRequest = useMemo<TestDataRequestWriter | undefined>(() => {
+    if (conn.activeConnection === null) return undefined;
+    const write = httpServerRequestWriter(conn.activeConnection);
+    return (path, columns) => write("insert", path, columns, { namesKey: false });
   }, [conn.activeConnection]);
   const tabMgr = useTabManager({
     activeConnection: conn.activeConnection,
@@ -1969,6 +1977,7 @@ export default function Studio() {
         testDataPath={testDataPath}
         onCloseTestData={closeTestData}
         onExecuteTestData={runTestData}
+        writeTestDataRequest={writeTestDataRequest}
         unlimitedWarningOpen={queryExec.unlimitedWarningOpen}
         onUnlimitedWarningChange={queryExec.setUnlimitedWarningOpen}
         onLoadAll={queryExec.handleUnlimitedQuery}

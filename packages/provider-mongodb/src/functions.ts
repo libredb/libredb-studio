@@ -4,7 +4,8 @@
  * `sqlText.redaction.reader` and its granted redaction state, and mongo's two readers under the names its statement
  * language data states: the confirmation reader (`confirmation.ts`) under `mongoConfirmation`, and the agent request
  * reader (`agent-request.ts`) under `mongoAgentRequest`; and the dialect's request functions (`generators.ts`), the
- * tree click under `mongodbTable`, Generate Query under `mongodbSelect` and Generate Count Query under `mongodbCount`;
+ * tree click under `mongodbTable`, Generate Query under `mongodbSelect`, Generate Count Query under `mongodbCount` and
+ * Generate Test Data under `mongodbInsert`;
  * and its paste reader (`paste.ts`) under `pasteReader`, the name its `connection.connectionString.paste.reader`
  * states; and the check of mongo's recommendation card (`card.ts`) under `mongoIndexCardCheck`, the name its
  * `agent.card.check` states; and its container discovery function (`discovery.ts`) under `discoveredConnection`, the
@@ -17,7 +18,7 @@ import { readMongoAgentRequest } from "./agent-request";
 import { mongoIndexCardCheck } from "./card";
 import { mongoConfirmation } from "./confirmation";
 import { discoveredConnection } from "./discovery";
-import { mongodbCount, mongodbSelect, mongodbTable } from "./generators";
+import { mongodbCount, mongodbInsert, mongodbSelect, mongodbTable } from "./generators";
 import { mongoInventoryCheck } from "./inventory-check";
 import { pasteReader } from "./paste";
 import { redactMongoCommand } from "./redaction";
@@ -33,6 +34,7 @@ export const MONGODB_FUNCTIONS = Object.freeze({
     pasteReader,
     mongoIndexCardCheck,
     mongodbCount,
+    mongodbInsert,
     discoveredConnection,
     inventoryCheck: mongoInventoryCheck,
     resourceConnection,

@@ -439,6 +439,7 @@ export interface QueryDialectEntry {
     readonly select: string;
     readonly rowAction?: string;
     readonly count?: string;
+    readonly insert?: string;
   };
 }
 
@@ -815,7 +816,8 @@ function valuesOf<Value>(stated: ReadonlyMap<string, { readonly value: Value }>)
  * function names copied; the column profile, code generation and count offers composed once, each false where the row
  * leaves it out, the SQL export offered unless the row states that it withholds it, and the request templates null
  * where it leaves them out (`absentReading`); the request functions left out where the row names none, and the row
- * action function and the count function each where it names none, as the manifest leaves them out. The one reading of the row, for the catalog's dialect rows and the server
+ * action function, the count function and the Generate Test Data function each where it names none, as the manifest
+ * leaves them out. The one reading of the row, for the catalog's dialect rows and the server
  * catalog's profile offer (`packageProfileOffer` in src/lib/db/server-catalog-compose.ts).
  */
 export function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEntry {
@@ -842,6 +844,7 @@ export function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDi
               ? {}
               : { rowAction: dialect.requestFunctions.rowAction }),
             ...(dialect.requestFunctions.count === undefined ? {} : { count: dialect.requestFunctions.count }),
+            ...(dialect.requestFunctions.insert === undefined ? {} : { insert: dialect.requestFunctions.insert }),
           },
         }),
   });

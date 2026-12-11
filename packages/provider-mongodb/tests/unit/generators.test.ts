@@ -11,7 +11,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { checkFunctionAnswer, type DialectRequestColumn, dialectRequestArguments } from "@libredb/provider-sdk/calls";
-import { mongodbCount, mongodbSelect, mongodbTable, outermostFieldPaths } from "../../src/generators";
+import { mongodbCount, mongodbInsert, mongodbSelect, mongodbTable, outermostFieldPaths } from "../../src/generators";
 
 /** A request function's text; MongoDB's two answer one for every path they read, never null. */
 function written(slot: string, path: readonly string[], text: string | null): string {
@@ -154,6 +154,23 @@ describe("generateCountQuery", () => {
       JSON.stringify({ database: "shop", collection: "users", operation: "count", filter: {} }, null, 2),
     );
     expect(() => mongodbCount(...dialectRequestArguments(["users"], []))).toThrow(
+      'Cannot generate a query: the object path is [schema, name], received ["users"].',
+    );
+  });
+});
+
+describe("generateInsertRequest", () => {
+  test("Generate Test Data's request is an insertMany addressed as the tree click is, its documents left to Studio", () => {
+    const path = ["shop", "users"];
+    const text = mongodbInsert(...dialectRequestArguments(path, sampleColumns));
+    expect(checkFunctionAnswer("/editor/dialect/requestFunctions/insert", text, [path, sampleColumns])).toEqual({
+      kind: "read",
+      answer: text,
+    });
+    // The legacy writer's insertMany less its documents, which Studio adds as the request's last member, so the
+    // request it runs is the legacy one: the database and the collection, the operation, then the documents.
+    expect(text).toBe(JSON.stringify({ database: "shop", collection: "users", operation: "insertMany" }, null, 2));
+    expect(() => mongodbInsert(...dialectRequestArguments(["users"], []))).toThrow(
       'Cannot generate a query: the object path is [schema, name], received ["users"].',
     );
   });

@@ -12,7 +12,7 @@ import { DataImportModal } from "@/components/DataImportModal";
 import { QuerySafetyDialog } from "@/components/QuerySafetyDialog";
 import { DataProfiler } from "@/components/DataProfiler";
 import { CodeGenerator } from "@/components/CodeGenerator";
-import { TestDataGenerator } from "@/components/TestDataGenerator";
+import { TestDataGenerator, type TestDataRequestWriter } from "@/components/TestDataGenerator";
 import { SaveQueryModal } from "@/components/SaveQueryModal";
 import { TriangleAlert } from "lucide-react";
 import {
@@ -91,6 +91,12 @@ interface StudioModalsProps {
   testDataPath: readonly string[] | null;
   onCloseTestData: () => void;
   onExecuteTestData: (sql: string) => void;
+  /**
+   * How the dialog asks a server for the request a JSON engine's provider package writes for Generate Test Data: each
+   * shell's own server request writer for the open connection. Absent where the shell can ask none, and the dialog then
+   * draws why for such an engine.
+   */
+  writeTestDataRequest?: TestDataRequestWriter;
 
   // The unlimited-rows warning both shells draw.
   unlimitedWarningOpen: boolean;
@@ -129,6 +135,7 @@ export function StudioModals({
   testDataPath,
   onCloseTestData,
   onExecuteTestData,
+  writeTestDataRequest,
   unlimitedWarningOpen,
   onUnlimitedWarningChange,
   onLoadAll,
@@ -202,6 +209,7 @@ export function StudioModals({
           tableSchema={objectAtPath(schema, testDataPath)}
           databaseType={databaseType}
           capabilities={capabilities}
+          writeInsertRequest={writeTestDataRequest}
           onExecuteQuery={onExecuteTestData}
         />
       )}

@@ -3777,7 +3777,8 @@ export type ObjectRequestColumn = DialectRequestColumn;
 
 /**
  * What a request is written from, one record per form:
- * - a tree click's (`table`), Generate Query's (`select`) and Generate Count Query's (`count`): the object's path, its columns as the tree holds them (an
+ * - a tree click's (`table`), Generate Query's (`select`), Generate Count Query's (`count`) and Generate Test Data's
+ *   (`insert`): the object's path, its columns as the tree holds them (an
  *   empty list where it holds none), each a record of a name and a type alone, `namesKey`, true where the path names
  *   one key the key browser opened and left out otherwise, and `readRanges`, the object's readable pieces as the tree
  *   listed them (`DatabaseObject.readRanges`), left out where it listed none;
@@ -3790,7 +3791,7 @@ export type ObjectRequestColumn = DialectRequestColumn;
  */
 export type ObjectRequestInput =
   | {
-      readonly form: "table" | "select" | "count";
+      readonly form: "table" | "select" | "count" | "insert";
       readonly path: readonly string[];
       readonly columns: readonly ObjectRequestColumn[];
       readonly namesKey?: true;

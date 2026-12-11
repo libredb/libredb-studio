@@ -167,12 +167,13 @@ const OBJECT_REQUEST_MEMBERS: Readonly<Record<ObjectRequestInput["form"], readon
   table: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
   select: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
   count: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
+  insert: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
   rowAction: Object.freeze(["form", "path", "action", "kind"]),
 });
 
 /**
  * `input` held to `ObjectRequestInput` as a host's value, not trusted by its type, since a host's server passes on what
- * its browser sent: a plain record holding `form`, one of the three request forms or `rowAction`, `path`, a list of one
+ * its browser sent: a plain record holding `form`, one of the four request forms or `rowAction`, `path`, a list of one
  * or more texts, and the members of its form (`OBJECT_REQUEST_MEMBERS`) and no other member:
  * - for a request form, `columns`, a list of records each holding a name and a type, both texts, and nothing else
  *   (`isRequestColumnList`), where the path names one key the key browser opened `namesKey`, the literal true, which
@@ -196,7 +197,9 @@ function objectRequestInput(input: unknown): ObjectRequestInput {
   const record = input as Record<PropertyKey, unknown>;
   const forms: readonly unknown[] = [...DIALECT_REQUEST_FORMS, "rowAction"];
   if (!forms.includes(record.form)) {
-    throw new TypeError('The object request input\'s "form" must be "table", "select", "count" or "rowAction".');
+    throw new TypeError(
+      'The object request input\'s "form" must be "table", "select", "count", "insert" or "rowAction".',
+    );
   }
   const form = record.form as ObjectRequestInput["form"];
   for (const key of Reflect.ownKeys(record)) {
@@ -404,8 +407,8 @@ export const withOneShotTunnel = LIBRARY_ADMISSION.withOneShotTunnel;
 
 /**
  * The request a provider package engine's own function writes for the object at `input.path` and its `input.columns`,
- * in `input.form`: the text a tree click runs (`table`), Generate Query writes (`select`) or Generate Count Query writes
- * (`count`), for an engine whose dialect row names request functions. It is what a host's server answers its browser's `WorkspaceObjectReader.writeObjectRequest` with
+ * in `input.form`: the text a tree click runs (`table`), Generate Query writes (`select`), Generate Count Query writes
+ * (`count`) or Generate Test Data adds its documents to (`insert`), for an engine whose dialect row names request functions. It is what a host's server answers its browser's `WorkspaceObjectReader.writeObjectRequest` with
  * (src/workspace/types.ts): the workspace never runs a package's code, so its host asks here. The function is called as
  * Studio's own server calls it (`writePackageRequest`, ./dialect-requests), after the library's admission when the type
  * asks for it. Only `connection.type` is read; the whole connection is taken, as the other entry points take it.
