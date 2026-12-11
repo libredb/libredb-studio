@@ -363,6 +363,42 @@ describe("the withheld sentences", () => {
     expect(withheld?.message).toBe(withheldErrorMessage(replaced));
     expect(withheld?.message).not.toContain("***");
   });
+
+  // The hint holds ordinary words, so a password such as "password" occurs in a withheld sentence itself. A second
+  // pass over an already withheld text or error keeps it, class name included, instead of withholding it again.
+  describe("a second pass", () => {
+    const scrub = providerTextScrub(connectionWith({ password: "password" }), "any");
+    const first = () => {
+      const withheld = withheldProviderError(scrub, new ConnectionError('password "password" refused', "postgres"));
+      if (withheld === null) throw new Error("the first pass withheld nothing");
+      return withheld;
+    };
+
+    test("keeps an already withheld error and its class name", () => {
+      const withheld = first();
+      expect(withheld.message).toBe(withheldErrorMessage("ConnectionError"));
+      expect(withheldProviderError(scrub, withheld)).toBeNull();
+      expect(withholdProviderError(scrub, withholdProviderError(scrub, withheld))).toBe(withheld);
+    });
+
+    test("keeps the withheld sentences as texts", () => {
+      expect(scrubProviderText(scrub, first().message)).toBe(withheldErrorMessage("ConnectionError"));
+      expect(scrubProviderText(scrub, PROVIDER_TEXT_WITHHELD)).toBe(PROVIDER_TEXT_WITHHELD);
+    });
+
+    test("withholds a sentence of that shape whose class holds a form", () => {
+      const secret = `Pw${crypto.randomUUID().replaceAll("-", "")}`;
+      const holding = providerTextScrub(connectionWith({ password: secret }), "any");
+      expect(scrubProviderText(holding, withheldErrorMessage(secret))).toBe(PROVIDER_TEXT_WITHHELD);
+      const other = new ProviderTextWithheldError(withheldErrorMessage(secret), "postgres");
+      expect(withheldProviderError(holding, other)?.message).toBe(withheldErrorMessage("ProviderTextWithheldError"));
+    });
+
+    test("withholds a sentence of that shape where a form spans its class and the fixed words", () => {
+      const holding = providerTextScrub(connectionWith({ password: "Xq7 because it" }), "any");
+      expect(scrubProviderText(holding, withheldErrorMessage("Xq7"))).toBe(PROVIDER_TEXT_WITHHELD);
+    });
+  });
 });
 
 describe("withholdProviderError", () => {
