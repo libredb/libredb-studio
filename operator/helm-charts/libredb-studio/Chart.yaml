@@ -2,8 +2,8 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.123
-appVersion: "2.0.0-rc.1"
+version: 0.1.124
+appVersion: "2.0.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
 icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
@@ -370,10 +370,10 @@ annotations:
   # False: 0.1.122 changes no value and no default - the description and the README name the
   # engines without a count and link the generated provider list, the README's dead links are
   # restated, and the multi-replica agent refusal no longer cites a document the repository lacks.
-  artifacthub.io/containsSecurityUpdates: "false"
+  artifacthub.io/containsSecurityUpdates: "true"
   artifacthub.io/images: |
     - name: libredb-studio
-      image: ghcr.io/libredb/libredb-studio:2.0.0-rc.1
+      image: ghcr.io/libredb/libredb-studio:2.0.0
       platforms:
         - linux/amd64
         - linux/arm64
@@ -391,7 +391,10 @@ annotations:
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
     - "Every engine is served by a provider package the image bundles"
-    - "Track app release 2.0.0-rc.1 (appVersion bump; default image tag follows)"
+    - "Hardening: connection TLS settings are applied as configured, also through an SSH tunnel"
+    - "Hardening: statement checks read an executable comment as code, and an import writes each column name as one identifier"
+    - "Back up the server store before upgrading: stored credentials move to envelope version 2, which 1.3.0 cannot read"
+    - "Track app release 2.0.0 (appVersion bump; default image tag follows)"
 dependencies:
   - name: postgresql
     version: "16.x.x"
