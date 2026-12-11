@@ -410,11 +410,12 @@ Nothing was measured on Redpanda Cloud.
 
 `node build.mjs --outdir <absolute directory>` builds the package, and Studio's pack step runs it so.
 It bundles `src/index.ts` with everything it reaches, the driver `@platformatic/kafka` and the SDK included, so the host installs nothing for it.
-Three facts of the driver make the bundle one the pack step, the lock and admission take, each held by `build-steps.mjs` and its test:
+Four facts of the driver make the bundle one the pack step, the lock and admission take, each held by `build-steps.mjs` and its test:
 
 1. `@platformatic/wasm-utils` resolves to its bundled entry, which inlines its WebAssembly CRC32C, so the artifact reads no file by URL.
 2. A CommonJS `require()` of a Node built-in becomes a static ES import of it, so the bundle needs no `createRequire`.
 3. The driver's two optional run-time loads, the native CRC32C and `protobufjs`, are removed from its source by exact text, and a driver upgrade that moves either text fails the build.
+4. The driver's own run-time loads of its protocol codecs, of ajv and of mnemonist are made ones the bundle holds: each codec's dynamic import becomes a static import and the codecs' `require()` is removed, and the `createRequire` of ajv and mnemonist is removed so esbuild bundles both; a driver upgrade that changes any of these texts fails the build.
 
 The bundle carries the driver's own ajv 8, so no installation can leave the client an ajv it cannot load.
 Beside the bundle, the build writes `THIRD_PARTY_NOTICES.txt`: each bundled package by name, version and licence, followed by the text of its licence and notice files.

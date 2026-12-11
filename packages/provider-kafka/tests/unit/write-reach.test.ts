@@ -479,7 +479,7 @@ const LIBRARY_RECEIVERS = new Set(["admin", "consumer", "connection", "fetchPool
 
 /**
  * Every library call the adapter may make, and the APIs it sends: the client's own reads, each the request the
- * library builds for it (dist/clients/admin/admin.js and dist/clients/consumer/consumer.js in 2.14.0), and the
+ * library builds for it (dist/clients/admin/admin.js and dist/clients/consumer/consumer.js in 2.21.0), and the
  * connection's version and authentication exchange, which a connection or a pooled one sends when it opens. A
  * connection's error listener sends nothing.
  */

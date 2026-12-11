@@ -196,7 +196,7 @@ const DECLARED_SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>
  * no trace any other rule reads. A change here is a K4 decision.
  */
 const PINNED_LOADER =
-  'export async function loadPlatformatic(load: () => Promise<typeof import("@platformatic/kafka")> = () => import("@platformatic/kafka")): Promise<PlatformaticLib> { const lib = await load(); const protocolLog = lib.loggers.protocol; if (protocolLog === undefined) throw new Error("@platformatic/kafka no longer exports loggers.protocol; re-check spec 3.6 K3"); protocolLog.enabled = false; return { Admin: lib.Admin as never, Consumer: lib.Consumer as never, Connection: lib.Connection as never, ConnectionPool: lib.ConnectionPool as never, consumerGroupDescribeV0: lib.consumerGroupDescribeV0 as never, fetchV13: lib.fetchV13 as never, }; }';
+  'export async function loadPlatformatic(load: () => Promise<typeof import("@platformatic/kafka")> = () => import("@platformatic/kafka"), loadApis: () => Promise<typeof import("@platformatic/kafka/apis")> = () => import("@platformatic/kafka/apis")): Promise<PlatformaticLib> { const [lib, apis] = await Promise.all([load(), loadApis()]); const protocolLog = lib.loggers.protocol; if (protocolLog === undefined) throw new Error("@platformatic/kafka no longer exports loggers.protocol; re-check spec 3.6 K3"); protocolLog.enabled = false; return { Admin: lib.Admin as never, Consumer: lib.Consumer as never, Connection: lib.Connection as never, ConnectionPool: lib.ConnectionPool as never, consumerGroupDescribeV0: apis.consumerGroupDescribeV0 as never, fetchV13: apis.fetchV13 as never, }; }';
 /**
  * The adapter's type predicates and, outside loadPlatformatic(), its type assertions, as the
  * printer writes each one, and as many times as each is written. Each gives a value a type its
@@ -236,6 +236,8 @@ const FORBIDDEN = [
   "incrementalAlterConfigs",
   "alterConsumerGroupOffsets",
   "deleteConsumerGroupOffsets",
+  "alterShareGroupOffsets",
+  "deleteShareGroupOffsets",
   "deleteRecords",
   "deleteGroups",
   "removeMembersFromConsumerGroup",
@@ -265,7 +267,9 @@ const LIBRARY_CLASS_FILES = [
  * Members of those classes the adapter neither calls nor forbids: reads, state, event listeners
  * and bookkeeping, none of which writes or names a group to the broker (read in the 2.11.0 dist
  * on 2026-09-25; Consumer.getLag asks listOffsets, and takes committed offsets from the Consumer's
- * own streams, in memory; a pool's iterator yields the connections get() hands out).
+ * own streams, in memory; a pool's iterator yields the connections get() hands out), and the two
+ * share group reads of the Admin, ShareGroupDescribe and DescribeShareGroupOffsets (KIP-932, read
+ * in the 2.21.0 dist on 2026-12-11), which name a group to the broker but change nothing.
  */
 const UNUSED_MEMBERS = new Set([
   "[Symbol.iterator]",
@@ -280,6 +284,7 @@ const UNUSED_MEMBERS = new Set([
   "currentMetadata",
   "describeAcls",
   "describeClientQuotas",
+  "describeShareGroups",
   "emitWithDebug",
   "fetch",
   "generationId",
@@ -294,6 +299,7 @@ const UNUSED_MEMBERS = new Set([
   "isActive",
   "isConnected",
   "lastHeartbeat",
+  "listShareGroupOffsets",
   "memberId",
   "off",
   "once",

@@ -13,6 +13,7 @@ import {
 import { kafkaFixture, recordedLib } from "../helpers/kafka-fixtures";
 import path from "node:path";
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 const OPTIONS = { clientId: "libredb-studio", broker: { host: "localhost", port: 9092 }, timeoutMs: 5000 };
 const big = (value: number) => BigInt(value);
@@ -245,12 +246,18 @@ describe("loadPlatformatic", () => {
       Consumer: class {},
       Connection: class {},
       ConnectionPool: class {},
+      Producer: class {},
+    };
+    // The codecs come from the library's apis entry point, the one that does not deprecate them.
+    const apis = {
       consumerGroupDescribeV0: { api: { async: async () => undefined } },
       fetchV13: { api: { async: async () => undefined } },
       fetchV17: { api: { async: async () => undefined } },
-      Producer: class {},
     };
-    const lib = await loadPlatformatic(async () => library as never);
+    const lib = await loadPlatformatic(
+      async () => library as never,
+      async () => apis as never,
+    );
     expect(protocol.enabled).toBe(false);
     // The client logger is not the provider's to silence.
     expect(library.loggers.client.enabled).toBe(true);
@@ -266,12 +273,17 @@ describe("loadPlatformatic", () => {
     expect(lib.Consumer).toBe(library.Consumer as never);
     expect(lib.Connection).toBe(library.Connection as never);
     expect(lib.ConnectionPool).toBe(library.ConnectionPool as never);
-    expect(lib.consumerGroupDescribeV0).toBe(library.consumerGroupDescribeV0 as never);
-    expect(lib.fetchV13).toBe(library.fetchV13 as never);
+    expect(lib.consumerGroupDescribeV0).toBe(apis.consumerGroupDescribeV0 as never);
+    expect(lib.fetchV13).toBe(apis.fetchV13 as never);
   });
 
   test("refuses a library that no longer exports its protocol logger, rather than run with it unmuted", async () => {
-    await expect(loadPlatformatic(async () => ({ loggers: {} }) as never)).rejects.toThrow("loggers.protocol");
+    await expect(
+      loadPlatformatic(
+        async () => ({ loggers: {} }) as never,
+        async () => ({}) as never,
+      ),
+    ).rejects.toThrow("loggers.protocol");
   });
 
   test("loads the installed library by default", async () => {
@@ -284,6 +296,24 @@ describe("loadPlatformatic", () => {
     ]);
     expect(typeof lib.consumerGroupDescribeV0.api.async).toBe("function");
     expect(typeof lib.fetchV13.api.async).toBe("function");
+  });
+
+  test("takes the codecs from the library's apis entry point, so reading them raises no deprecation", () => {
+    // The library's main entry point answers each codec with a proxy that warns PLT_KFK_DEP_APIS
+    // once per process and loads the codec by a require relative to its own file, which a bundle
+    // does not hold; a fresh process is the only one that has not warned yet.
+    const adapter = pathToFileURL(path.join(import.meta.dir, "..", "..", "src", "platformatic-client.ts")).href;
+    const script = [
+      "const warnings = [];",
+      'process.on("warning", (w) => warnings.push(w.code ?? w.name));',
+      `const lib = await (await import(${JSON.stringify(adapter)})).loadPlatformatic();`,
+      "const kinds = [typeof lib.consumerGroupDescribeV0.api.async, typeof lib.fetchV13.api.async];",
+      "await new Promise((resolve) => setTimeout(resolve, 0));",
+      "console.log(JSON.stringify({ kinds, warnings }));",
+    ].join("\n");
+    const run = Bun.spawnSync([process.execPath, "-e", script], { stderr: "pipe", stdout: "pipe" });
+    expect({ exitCode: run.exitCode, stderr: run.stderr.toString() }).toMatchObject({ exitCode: 0 });
+    expect(JSON.parse(run.stdout.toString())).toEqual({ kinds: ["function", "function"], warnings: [] });
   });
 });
 
