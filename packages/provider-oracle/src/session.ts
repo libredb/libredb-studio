@@ -2958,6 +2958,11 @@ export class OracleSession {
 
         await conn.execute(sql);
         return { success: true, message: `${type.toUpperCase()} completed successfully` };
+      } catch (error) {
+        // The engine's refusal as its kind, so ORA-01031 on a kill the credential may not run is a permission refusal
+        // (403 PERMISSION_DENIED), as 1.3's route classified it, and not a defect of the package; the package's own
+        // refusals pass as they are.
+        throw mapDriverError(error);
       } finally {
         if (conn) await conn.close();
       }

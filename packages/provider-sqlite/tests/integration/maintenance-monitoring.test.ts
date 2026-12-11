@@ -32,6 +32,7 @@ import type {
   ProviderImpl,
   TableStats,
 } from "@libredb/provider-sdk/calls";
+import { checkPanelAnswer } from "@libredb/provider-sdk/calls";
 import type { ServedHandle } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { SQLITE_OPEN_BUSY_TIMEOUT_MS } from "../../src/handle";
@@ -250,6 +251,27 @@ describe("health and the monitoring panels", () => {
         expect(entry.indexSize).toBe("N/A");
         expect("indexSizeBytes" in entry).toBe(false);
       }
+    });
+  });
+
+  /**
+   * `PRAGMA index_info` publishes a NULL name for a key that is an expression (and for one that keys the rowid). The
+   * contract holds an index's columns to text, so such a key is answered as the stored `CREATE INDEX` writes it, the
+   * index keeping one entry per key as SQLite counts them.
+   */
+  test("an index on an expression answers its key as written, a contract-valid answer", async () => {
+    await withSession(":memory:", async (provider, handle) => {
+      await query(provider, handle, "CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, total REAL)");
+      await query(provider, handle, "CREATE INDEX idx_orders_customer ON orders(customer_id)");
+      await query(provider, handle, "CREATE INDEX idx_orders_doubled ON orders(total * 2)");
+      await query(provider, handle, "CREATE INDEX idx_orders_mixed ON orders(customer_id, lower(total) DESC)");
+      const answer = await panelOf(provider, handle, "indexes");
+      expect(checkPanelAnswer({ panel: "indexes" }, answer).kind).toBe("read");
+      expect(answer.indexes.map((entry) => [entry.indexName, entry.columns])).toEqual([
+        ["idx_orders_customer", ["customer_id"]],
+        ["idx_orders_doubled", ["total * 2"]],
+        ["idx_orders_mixed", ["customer_id", "lower(total) DESC"]],
+      ]);
     });
   });
 
