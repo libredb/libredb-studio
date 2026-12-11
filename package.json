@@ -234,7 +234,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
-    "cytoscape": "3.34.4",
+    "cytoscape": "3.35.0",
     "cytoscape-fcose": "2.2.0",
     "date-fns": "^4.4.0",
     "elkjs": "^0.12.0",
