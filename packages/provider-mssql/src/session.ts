@@ -424,6 +424,17 @@ const SLOW_QUERIES_BODY_SQL = `
         ORDER BY qs.total_elapsed_time DESC
       `;
 
+/**
+ * A session row's duration, as text and in milliseconds. GETDATE() is read once as the statement starts, so a session
+ * whose request starts while the statement runs, another panel of the same dashboard among them, answers a negative
+ * DATEDIFF; it has run no time yet, so it is 0 ms, and 0s, which the contract reads as a measure (finite, not negative)
+ * where a negative figure refuses the whole panel.
+ */
+function sessionDuration(r: Record<string, unknown>): { readonly duration: string; readonly durationMs: number } {
+  const durationMs = Number(r.duration_ms ?? 0);
+  return durationMs < 0 ? { duration: "0s", durationMs: 0 } : { duration: String(r.duration || "N/A"), durationMs };
+}
+
 // Interpolated after "SELECT TOP <limit>" in getActiveSessions().
 const ACTIVE_SESSIONS_BODY_SQL = `
           s.session_id AS pid,
@@ -3771,6 +3782,7 @@ export class MssqlSession {
       );
 
       return (res.recordset || []).map((r: Record<string, unknown>) => ({
+        ...sessionDuration(r),
         pid: Number(r.pid || 0),
         user: String(r.user || "unknown"),
         database: String(r.database || ""),
@@ -3781,8 +3793,6 @@ export class MssqlSession {
         activity: mssqlSessionActivity(String(r.state || "unknown"), r.wait_type ? String(r.wait_type) : undefined),
         query: String(r.query || ""),
         ...(r.query_start ? { queryStart: new Date(String(r.query_start)) } : {}),
-        duration: String(r.duration || "N/A"),
-        durationMs: Number(r.duration_ms || 0),
         ...(r.wait_type ? { waitEventType: String(r.wait_type) } : {}),
         ...(r.last_wait_type ? { waitEvent: String(r.last_wait_type) } : {}),
         blocked: Boolean(r.is_blocked),

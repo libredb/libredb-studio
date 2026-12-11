@@ -16,6 +16,7 @@ import { identifierDoubleQuoted } from "@libredb/provider-sdk/sql";
 import { formatBytes } from "@libredb/provider-sdk/values";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { parseSqliteIndexDdl } from "./ddl";
 import type { SQLiteHandle } from "./handle";
 
 /** The health answer's cache hit ratio where none is measured: Studio's own word for that absence, copied. */
@@ -57,7 +58,7 @@ const DBSTAT_INDEX_OWNERS_SQL = `
     `;
 
 const STATS_INDEXES_SQL = `
-      SELECT name, tbl_name FROM sqlite_master
+      SELECT name, tbl_name, sql FROM sqlite_master
       WHERE type = 'index' AND name NOT LIKE 'sqlite_%'
       ORDER BY tbl_name, name
     `;
@@ -207,11 +208,12 @@ export async function readTableStats(handle: SQLiteHandle): Promise<TableStats[]
 
 /** The indexes panel: each user index's columns and uniqueness; SQLite publishes no per-index size or scan count. */
 export async function readIndexStats(handle: SQLiteHandle): Promise<IndexStats[]> {
-  const indexes = (await handle.all(STATS_INDEXES_SQL)) as { name: string; tbl_name: string }[];
+  const indexes = (await handle.all(STATS_INDEXES_SQL)) as { name: string; tbl_name: string; sql: string | null }[];
   const stats: IndexStats[] = [];
-  for (const { name: indexName, tbl_name: tableName } of indexes) {
+  for (const { name: indexName, tbl_name: tableName, sql } of indexes) {
     const columns = (await handle.all(`PRAGMA index_info(${identifierDoubleQuoted(indexName)})`)) as {
-      name: string;
+      seqno: number;
+      name: string | null;
     }[];
     const list = (await handle.all(`PRAGMA index_list(${identifierDoubleQuoted(tableName)})`)) as {
       name: string;
@@ -221,7 +223,7 @@ export async function readIndexStats(handle: SQLiteHandle): Promise<IndexStats[]
       schemaName: "main",
       tableName,
       indexName,
-      columns: columns.map((column) => column.name),
+      columns: keyColumns(columns, sql),
       isUnique: list.find((entry) => entry.name === indexName)?.unique === 1,
       isPrimary: false,
       indexSize: "N/A",
@@ -229,6 +231,21 @@ export async function readIndexStats(handle: SQLiteHandle): Promise<IndexStats[]
     });
   }
   return stats;
+}
+
+/**
+ * An index's keys as text. `PRAGMA index_info` publishes a NULL name for a key that is an expression or the rowid; such
+ * a key is answered as the stored `CREATE INDEX` writes it at the same position, so `total * 2` is listed rather than
+ * dropped or sent as a null the contract refuses. A key the stored text does not spell is left out, as the object
+ * tree's index columns leave it.
+ */
+function keyColumns(columns: readonly { seqno: number; name: string | null }[], sql: string | null): string[] {
+  const written = sql === null ? null : parseSqliteIndexDdl(sql);
+  return columns.flatMap((column) => {
+    if (column.name !== null) return [column.name];
+    const term = written?.columns[column.seqno];
+    return term === undefined ? [] : [term];
+  });
 }
 
 /** A file's size, or absent where it is not there. */

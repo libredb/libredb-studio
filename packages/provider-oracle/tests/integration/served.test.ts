@@ -485,4 +485,32 @@ describe("health, the panels, the pool and maintenance", () => {
     ]);
     expect(answer).toMatchObject({ success: true, message: "ANALYZE completed successfully" });
   });
+
+  test("a kill the credential may not run reaches the host as a permission refusal, as 1.3 answered 403 PERMISSION_DENIED", async () => {
+    const { provider, handle } = await opened();
+    const denied = "ORA-01031: insufficient privileges\nHelp: https://docs.oracle.com/error-help/db/ora-01031/";
+    fake.answer = () => ({ fails: Object.assign(new Error(denied), { errorNum: 1031 }) });
+    const refused = refusalOf(
+      await rejection(
+        Promise.resolve(provider.maintenance?.run?.(handle, { operation: "kill", target: "1,1" }, callContext())),
+      ),
+    );
+    expect(statementsSent().map((sent) => sent.sql)).toEqual(["ALTER SYSTEM KILL SESSION '1,1'"]);
+    expect(refused.kind).toBe("permission");
+    expect(refused.message).toBe(`Permission denied: ${denied}`);
+  });
+
+  test("any other failure of a maintenance statement reaches the host as its kind, in the engine's words", async () => {
+    const { provider, handle } = await opened();
+    fake.answer = () => ({
+      fails: Object.assign(new Error("ORA-00030: User session ID does not exist."), { errorNum: 30 }),
+    });
+    const refused = refusalOf(
+      await rejection(
+        Promise.resolve(provider.maintenance?.run?.(handle, { operation: "kill", target: "1,1" }, callContext())),
+      ),
+    );
+    expect(refused.kind).toBe("database");
+    expect(refused.message).toBe("ORA-00030: User session ID does not exist.");
+  });
 });
