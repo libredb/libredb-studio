@@ -9,8 +9,8 @@
  * generator written here, so one set of options builds one corpus on every platform. `checkRequestReader` reads each
  * request twice, forward and then in reverse order, and reports a finding where the reader throws, answers outside the
  * slot's form (`checkFunctionAnswer`), refuses by a code its language does not declare, answers one request two ways,
- * or stays over its budget on each of five more calls. The check is a corpus, not a proof: a request outside it can
- * still take longer.
+ * or stays over its budget on both readings and on each of five more calls after both passes (`settleReadings`). The
+ * check is a corpus, not a proof: a request outside it can still take longer.
  *
  * The budget is linear in the request, as the confirmation reader check's is: `REQUEST_READER_BUDGET_MS_PER_KIB`
  * milliseconds for each KiB of its UTF-8 bytes, and never less than `REQUEST_READER_BUDGET_FLOOR_MS`. A fixed budget
@@ -27,14 +27,15 @@
  * heap limit, measured with Bun 1.4.4).
  *
  * The confirmation reader check (`confirmation-reader-check.ts`) builds its corpus with this generator,
- * `readerCorpusEntries`, and runs its child with this runner, `runReaderCheckChild`.
+ * `readerCorpusEntries`, settles its times with `settleReadings` and runs its child with this runner,
+ * `runReaderCheckChild`.
  */
 import { spawnSync } from "node:child_process";
 import { checkFunctionAnswer, type RequestReading } from "../calls/functions";
 import { utf8Length } from "../calls/results";
 
 /**
- * The milliseconds one reading may take for each KiB of its request's UTF-8 bytes, settled over five more calls. Twice
+ * The milliseconds one reading may take for each KiB of its request's UTF-8 bytes, as `settleReadings` settles it. Twice
  * the confirmation reader check's rate: a request reader runs on a loaded CI runner at three or more times its local
  * cost, and a reader that loops or is quadratic still fails this rate by orders of magnitude.
  */
@@ -45,9 +46,6 @@ export const REQUEST_READER_BUDGET_FLOOR_MS = 5;
 
 /** The slot of a request reader in the function table. */
 const READER_SLOT = "/statementLanguageData/agent/request/reader";
-
-/** How many more times a call over its budget is timed before the least of those times is read as its own. */
-const RETIMES = 5;
 
 /** What the corpus is built from. */
 export interface RequestReaderCorpusOptions {
@@ -78,7 +76,8 @@ export interface RequestReaderCheckOptions extends RequestReaderCorpusOptions {
 
 /**
  * Why a reader fails the check: it threw; it answered outside the slot's form; it refused by a code its language does
- * not declare; it answered one request two ways; or a call stayed over its budget on each of five more calls.
+ * not declare; it answered one request two ways; or a request stayed over its budget on every reading, as
+ * `settleReadings` times it.
  */
 export type RequestReaderFindingKind = "threw" | "wrong-form" | "undeclared-refusal" | "changed" | "over-budget";
 
@@ -109,6 +108,63 @@ export function readingBudget(rate: number, floor: number): (text: string) => nu
     throw new RangeError("The check's budgetMsPerKiB is not a finite positive number");
   }
   return (text) => Math.max(floor, (rate * utf8Length(text)) / 1024);
+}
+
+/**
+ * How many rounds `settleReadings` times again every text still over its budget after a check's two passes, before
+ * the least of its times is read as its own.
+ */
+const RETIMES = 5;
+
+/** What `settleReadings` found: the first text whose settled time stays over its budget, and the worst of them all. */
+export interface SettledReadings {
+  /** The index of the first text in corpus order over its budget on every reading, or -1 where none is. */
+  readonly overAt: number;
+  /** The longest settled time of any text, in milliseconds. */
+  readonly worstSettledMs: number;
+  /** The largest share of its own budget any text's settled time took. */
+  readonly worstBudgetShare: number;
+}
+
+/**
+ * The settled time of each text of a reader check's corpus: `least` holds, for each text, the least time of its
+ * readings in the check's forward and reverse passes, and `budgets` its budget. After both passes, every text still
+ * over its budget is read again by `retime`, which answers the milliseconds of one more reading of the text at that
+ * index, in `RETIMES` rounds, each round over every such text in corpus order, and the least of all its times is its
+ * settled time. The readings of one text are so spread over the check: a runner stalled for a moment, by other processes
+ * on its CPUs or a pause of the runtime, covers the readings of that moment and none of a text's others, where five
+ * retimes back to back were covered by one stall together. Measured on 2026-12-11 under Node 24 on one CPU shared with
+ * busy loops that ran 0.3 s of each 1.5 s: back to back, 5 of 40 checks of a reader spinning 1.5 ms per KiB, and 10
+ * of 20 checks of a shipped package's request reader under `--jitless`, a slower runner's stand-in, found a request
+ * over budget that was in it; spread, none of 40 and none of 20 did. A runner loaded for the whole check, as three busy processes
+ * on one CPU are, still slows every reading, so no order of readings by a wall clock settles it. A reader over its
+ * budget on every reading is still over it. `least` is updated in place.
+ */
+export function settleReadings(
+  least: number[],
+  budgets: readonly number[],
+  retime: (index: number) => number,
+): SettledReadings {
+  for (let round = 0; round < RETIMES; round += 1) {
+    let over = false;
+    for (const [index, budget] of budgets.entries()) {
+      const ms = least[index] as number;
+      if (ms <= budget) continue;
+      over = true;
+      least[index] = Math.min(ms, retime(index));
+    }
+    if (!over) break;
+  }
+  let overAt = -1;
+  let worstSettledMs = 0;
+  let worstBudgetShare = 0;
+  for (const [index, budget] of budgets.entries()) {
+    const ms = least[index] as number;
+    if (overAt < 0 && ms > budget) overAt = index;
+    worstSettledMs = Math.max(worstSettledMs, ms);
+    worstBudgetShare = Math.max(worstBudgetShare, ms / budget);
+  }
+  return { overAt, worstSettledMs, worstBudgetShare };
 }
 
 /** A generator of numbers in [0, 1) from one 32-bit seed (mulberry32), the same sequence on every platform. */
@@ -256,8 +312,9 @@ function sameVerdict(a: Verdict, b: Verdict): boolean {
  * `reader` checked over the corpus `options` builds: each request read forward and then in reverse order, a finding for
  * each kind on the first request that shows it, the longest settled time and the largest share of its budget any
  * reading took. A reading's budget is `budgetMsPerKiB` for each KiB of its request's UTF-8 bytes, and never less than
- * `REQUEST_READER_BUDGET_FLOOR_MS`. A call over its budget is timed five more times and the least of the six times is
- * its settled time, so one pause of the runtime is not a finding. A `budgetMsPerKiB` that is not a finite positive
+ * `REQUEST_READER_BUDGET_FLOOR_MS`. A request over its budget on both its readings is timed five more times after both
+ * passes, spread as `settleReadings` spreads them, and the least of its times is its settled time, so a stall of the
+ * runner is not a finding. A `budgetMsPerKiB` that is not a finite positive
  * number is refused by a `RangeError` before the corpus is built or any request read. Synchronous, and it never returns
  * where the reader never does: run it in a bounded child (`runRequestReaderCheck`).
  */
@@ -274,35 +331,31 @@ export function checkRequestReader(
   const find = (kind: RequestReaderFindingKind, text: string): void => {
     if (!findings.has(kind)) findings.set(kind, text);
   };
-  let worstSettledMs = 0;
-  let worstBudgetShare = 0;
-  const settled = (text: string): Verdict => {
-    const budget = budgetOf(text);
+  const least: number[] = [];
+  const forward = corpus.map((text) => {
     const first = read(reader, text);
-    let least = first.ms;
-    for (let retime = 0; least > budget && retime < RETIMES; retime += 1)
-      least = Math.min(least, read(reader, text).ms);
-    if (least > budget) find("over-budget", text);
-    worstSettledMs = Math.max(worstSettledMs, least);
-    worstBudgetShare = Math.max(worstBudgetShare, least / budget);
+    least.push(first.ms);
     return first.verdict;
-  };
-  const forward = corpus.map(settled);
+  });
   for (let index = corpus.length - 1; index >= 0; index -= 1) {
     const text = corpus[index] as string;
     const first = forward[index] as Verdict;
-    if (!sameVerdict(first, settled(text))) find("changed", text);
+    const again = read(reader, text);
+    least[index] = Math.min(least[index] as number, again.ms);
+    if (!sameVerdict(first, again.verdict)) find("changed", text);
     if (first.kind === "threw") find("threw", text);
     else if (first.kind === "wrong-form") find("wrong-form", text);
     else if (!first.reading.admitted && !options.refusalCodes.includes(first.reading.refusal)) {
       find("undeclared-refusal", text);
     }
   }
+  const settled = settleReadings(least, corpus.map(budgetOf), (index) => read(reader, corpus[index] as string).ms);
+  if (settled.overAt >= 0) find("over-budget", corpus[settled.overAt] as string);
   return {
     findings: [...findings].map(([kind, text]) => ({ kind, text })),
     inputs: corpus.length,
-    worstSettledMs,
-    worstBudgetShare,
+    worstSettledMs: settled.worstSettledMs,
+    worstBudgetShare: settled.worstBudgetShare,
   };
 }
 

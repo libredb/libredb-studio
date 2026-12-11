@@ -88,6 +88,19 @@ function plantedWriting(own: OwnNames, functions: Readonly<Record<string, Provid
   });
 }
 
+/** `diff` with one added foreign key on its first table, `members` beside the members every key holds. */
+function withForeignKey(diff: SchemaDiff, members: Record<string, unknown>): unknown {
+  const [first, ...rest] = diff.tables;
+  const key = {
+    action: "added",
+    columnName: "customer_id",
+    targetReferencedTable: "s.customers",
+    changes: [],
+    ...members,
+  };
+  return { ...diff, tables: [{ ...first, foreignKeys: [key] }, ...rest] };
+}
+
 /** A diff that adds a table of two columns and alters another: drops an index and modifies a column. */
 function diffOf(table: string): SchemaDiff {
   return {
@@ -418,12 +431,66 @@ describe("the SQL writing route", () => {
       { connection: own, ...exportBody, columnTypes: { a: 1 } },
       { connection: own, ...exportBody, extra: true },
       { connection: own, form: "migration", diff: { tables: "x" } },
+      {
+        connection: own,
+        form: "migration",
+        diff: withForeignKey(diffOf("t"), { targetReferencedPath: "s.customers" }),
+      },
+      { connection: own, form: "migration", diff: withForeignKey(diffOf("t"), { targetReferencedPath: ["s", 1] }) },
       { connection: own, form: "bound-edit", edits: [{ text: 1, declaredType: null }] },
     ]) {
       const answer = await post(writing.server, body);
       expect({ body, status: answer.status }).toEqual({ body, status: 400 });
     }
     expect(calls).toBe(0);
+  });
+
+  // A migration the server writes: the engine names a migration function of its own, so the diff reaches the generator
+  // and nothing but the input check stands between a malformed path and a written statement. An empty path wrote
+  // `REFERENCES ("id")`, and a path of any depth was quoted segment by segment.
+  test("a foreign key's referenced path is held to a path an engine's objects have, and a table's path too", async () => {
+    const planted = plantedWriting(
+      { columnDef: "acmeColumn" },
+      { acmeColumn: (column: { targetType?: string }, quoted: string) => `${quoted} ${column.targetType ?? ""}` },
+    );
+    const connection = connectionOf(planted.engine.id);
+    const refusal = { error: 'The SQL writing input\'s "diff" must be a schema diff of its tables and summary.' };
+    const withTablePath = (path: unknown): unknown => {
+      const diff = diffOf("t");
+      return { ...diff, tables: [{ ...diff.tables[0], path }, ...diff.tables.slice(1)] };
+    };
+
+    for (const path of ["s.customers", ["s", 1], [], [""], ["s", ""], ["a", "b", "c", "d"]]) {
+      const key = await post(planted.server, {
+        connection,
+        form: "migration",
+        diff: withForeignKey(diffOf("t"), { targetReferencedPath: path, targetReferencedColumn: "id" }),
+      });
+      expect({ path, status: key.status, body: key.body }).toEqual({ path, status: 400, body: refusal });
+      const own = await post(planted.server, { connection, form: "migration", diff: withTablePath(path) });
+      expect({ path, status: own.status, body: own.body }).toEqual({ path, status: 400, body: refusal });
+    }
+  });
+
+  test("a foreign key whose referenced path is one to three names is written by that path", async () => {
+    const planted = plantedWriting(
+      { columnDef: "acmeColumn" },
+      { acmeColumn: (column: { targetType?: string }, quoted: string) => `${quoted} ${column.targetType ?? ""}` },
+    );
+    const connection = connectionOf(planted.engine.id);
+    const written = async (path: readonly string[]): Promise<string> => {
+      const answer = await post(planted.server, {
+        connection,
+        form: "migration",
+        diff: withForeignKey(diffOf("t"), { targetReferencedPath: path, targetReferencedColumn: "id" }),
+      });
+      expect(answer.status).toBe(200);
+      return (answer.body as { text: string }).text;
+    };
+
+    expect(await written(["customers"])).toContain('REFERENCES "customers"("id")');
+    expect(await written(["s", "customers"])).toContain('REFERENCES "s"."customers"("id")');
+    expect(await written(["d", "s", "customers"])).toContain('REFERENCES "d"."s"."customers"("id")');
   });
 
   test("an export and a bound edit of an engine on the standard writing are refused 400 as written in the browser, and no function of its package is called", async () => {

@@ -213,7 +213,9 @@ type Frame = "declare" | "body" | "case" | "section";
  * A unit whose frames never close - a construct this reader does not model - holds its
  * `;` to the end of the input or to the next separator line, which is a client tool's own rule for a PL/SQL
  * unit: it ends at `/`. That is the fail-safe direction, one statement too long rather than a
- * fragment the engine stores INVALID.
+ * fragment the engine stores INVALID. An unterminated body form's start likewise holds the rest
+ * of the text, and the engine then refuses the whole text unparsed, so no statement after the
+ * start runs (measured; the engine's package states the refusal).
  */
 class BodyReader {
   private state: "lead" | "unit" | "plain";
@@ -273,11 +275,17 @@ class BodyReader {
     }
     if (this.state !== "unit") return word.end;
 
+    // A body form opens a block where its whole body start is read outside parentheses, never at the first word of a
+    // longer one: inside a parameter list its words are names and types (`f(begin atomic)`).
+    const started =
+      typeof this.rule === "object" && this.parens === 0 ? bodyStartEnd(this.rule.bodyStart, word, peek) : null;
+    if (started !== null || (typeof this.rule !== "object" && word.text === "BEGIN")) {
+      if (this.frames.at(-1) === "declare") this.frames[this.frames.length - 1] = "body";
+      else this.open("body");
+      return started ?? word.end;
+    }
+
     switch (word.text) {
-      case "BEGIN":
-        if (this.frames.at(-1) === "declare") this.frames[this.frames.length - 1] = "body";
-        else this.open("body");
-        return word.end;
       case "CASE":
         this.open("case");
         return word.end;
@@ -388,6 +396,21 @@ class BodyReader {
     if (begun.length === 0) this.state = "plain";
     else if (begun.some((opener) => opener.length === lead.length)) this.state = "unit";
   }
+}
+
+/**
+ * Where a body form's `bodyStart` ends when it is read at `word`: `word` is its first word and the code words after it,
+ * past white space and comments, are its other words in order. Null where it is not read there.
+ */
+function bodyStartEnd(bodyStart: readonly string[], word: SqlWord, peek: Peek): number | null {
+  if (word.text !== bodyStart[0]) return null;
+  let end = word.end;
+  for (const expected of bodyStart.slice(1)) {
+    const next = peek(end);
+    if (next === null || next.text !== expected) return null;
+    end = next.end;
+  }
+  return end;
 }
 
 /** A statement and the batch it belongs to: the count of separator lines before it. */

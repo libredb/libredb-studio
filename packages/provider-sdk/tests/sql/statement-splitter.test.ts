@@ -883,6 +883,7 @@ describe("splitStatements: bodies a BEGIN opens and an END closes", () => {
     facts.script = {
       blocks: {
         openers: [["EXECUTE", "BLOCK"], ...VERBS.flatMap((verb) => ROUTINES.map((kind) => [...verb, kind]))],
+        bodyStart: ["BEGIN"],
         declarationsAfter: "AS",
       },
       separatorLine: null,
@@ -994,6 +995,104 @@ describe("splitStatements: bodies a BEGIN opens and an END closes", () => {
 
     expect(sqlsOf(splitStatements(open, BODIES))).toEqual([open]);
     expect(isMultiStatement(open, BODIES)).toBe(false);
+  });
+});
+
+describe("splitStatements: bodies a keyword sequence opens", () => {
+  /**
+   * A grammar whose routine bodies open with two words, `BEGIN ATOMIC`, and in which `BEGIN` alone is a word like any
+   * other: a name a parameter or a column may carry, and the statement that opens a transaction.
+   */
+  const ATOMIC = plantedGrammar((facts) => {
+    facts.script = {
+      blocks: {
+        openers: [
+          ["CREATE", "FUNCTION"],
+          ["CREATE", "PROCEDURE"],
+          ["CREATE", "OR", "REPLACE", "FUNCTION"],
+          ["CREATE", "OR", "REPLACE", "PROCEDURE"],
+        ],
+        bodyStart: ["BEGIN", "ATOMIC"],
+      },
+      separatorLine: null,
+      unit: "statement",
+      terminatedStatements: [],
+    };
+  });
+  const NEXT = "SELECT 2";
+
+  test("a body holds every ; from its start to the END that closes it, a CASE inside it counted", () => {
+    const fn = "CREATE FUNCTION add_one(x int) RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT x + 1; END";
+    const procedure = [
+      "CREATE OR REPLACE PROCEDURE p(a int)",
+      "LANGUAGE sql",
+      "BEGIN ATOMIC",
+      "  INSERT INTO t VALUES (CASE WHEN a > 0 THEN a ELSE 0 END);",
+      "  SELECT CASE a WHEN 1 THEN 'one' END;",
+      "  DELETE FROM u;",
+      "END",
+    ].join("\n");
+
+    expect(sqlsOf(splitStatements(`${fn};\n${NEXT};`, ATOMIC))).toEqual([fn, NEXT]);
+    expect(sqlsOf(splitStatements(`${procedure};\n${NEXT}`, ATOMIC))).toEqual([procedure, NEXT]);
+    expect(sqlsOf(splitStatements(`${procedure.toLowerCase()};\n${NEXT}`, ATOMIC))).toEqual([
+      procedure.toLowerCase(),
+      NEXT,
+    ]);
+  });
+
+  test("white space and comments may stand between the words of the start", () => {
+    const fn = "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN /* one */ -- two\n ATOMIC SELECT 1; SELECT 2; END";
+
+    expect(sqlsOf(splitStatements(`${fn}; ${NEXT}`, ATOMIC))).toEqual([fn, NEXT]);
+  });
+
+  // The first word of the start alone opens nothing. Read as an opener wherever it stood, a column, a parameter or a
+  // returned value named `begin` opened a level no END closes, and the rest of the text became one statement.
+  test("the first word of the start alone opens nothing: in a column list, as a parameter, as a returned name", () => {
+    const table = "CREATE FUNCTION spans() RETURNS TABLE (begin timestamptz, finish timestamptz) AS $$ SELECT 1 $$";
+    const parameter = "CREATE FUNCTION f(begin int) RETURNS int LANGUAGE sql RETURN 1";
+    const returned = "CREATE FUNCTION g(begin int) RETURNS int LANGUAGE sql RETURN begin";
+    const last = "CREATE PROCEDURE q(begin int) LANGUAGE sql AS 'SELECT 1'";
+
+    expect(sqlsOf(splitStatements(`${table}; ${parameter}; ${returned}; ${last}; ${NEXT};`, ATOMIC))).toEqual([
+      table,
+      parameter,
+      returned,
+      last,
+      NEXT,
+    ]);
+  });
+
+  // Neither word need be reserved, so a parameter may be named by the first word and typed by the second. A body opens
+  // only outside parentheses: read inside the parameter list, the start opened a level no END closes, and the rest of
+  // the text, a COMMIT among it, became one statement.
+  test("the start opens a body only outside parentheses: a parameter named by its first word and typed by its second", () => {
+    const fn = "CREATE FUNCTION f(begin atomic) RETURNS int LANGUAGE sql RETURN 1";
+
+    expect(sqlsOf(splitStatements(`${fn};\nDELETE FROM t;\nCOMMIT;`, ATOMIC))).toEqual([fn, "DELETE FROM t", "COMMIT"]);
+  });
+
+  test("inside a body the first word alone opens no second level", () => {
+    const fn = "CREATE FUNCTION h() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT begin FROM spans; SELECT 1; END";
+
+    expect(sqlsOf(splitStatements(`${fn}; ${NEXT}`, ATOMIC))).toEqual([fn, NEXT]);
+  });
+
+  test("a statement that opens with no opener is cut at every ;, the start's words among them", () => {
+    expect(sqlsOf(splitStatements("BEGIN; DELETE FROM t; END; BEGIN ATOMIC; SELECT 1;", ATOMIC))).toEqual([
+      "BEGIN",
+      "DELETE FROM t",
+      "END",
+      "BEGIN ATOMIC",
+      "SELECT 1",
+    ]);
+  });
+
+  test("a body that never closes holds to the end of the input", () => {
+    const open = "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT 2;";
+
+    expect(sqlsOf(splitStatements(open, ATOMIC))).toEqual([open]);
   });
 });
 

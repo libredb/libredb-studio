@@ -128,7 +128,7 @@ describe("the manifest", () => {
     );
   });
 
-  test("the calls offer console execute with offset and readOnly and the tree, and nothing else", () => {
+  test("the calls offer console execute with offset and readOnly, the tree and the overview panel, and nothing else", () => {
     // No `sessions` on execute: the editor's session runs requests too, as the agent's read-only session does.
     expect(manifest.calls).toEqual({
       console: {
@@ -139,9 +139,14 @@ describe("the manifest", () => {
       },
       objects: { tree: "offered", source: "not-offered", keyScan: "not-offered" },
       maintenance: { run: "not-offered", preview: "not-offered" },
-      monitoring: { panel: "not-offered", poolStats: "not-offered" },
+      monitoring: { panel: "offered", poolStats: "not-offered" },
     });
-    expect(Object.values(engine?.facets.monitoring ?? {}).every((offer) => offer === "not-offered")).toBe(true);
+    // The overview alone, which 1.3 answered from the map; every other panel 1.3 answered empty.
+    expect(
+      Object.entries(engine?.facets.monitoring ?? {})
+        .filter(([, offer]) => offer === "offered")
+        .map(([panel]) => panel),
+    ).toEqual(["overview"]);
     expect(engine?.facets).not.toHaveProperty("maintenance");
     // An absent refresh pattern re-reads the tree after no statement, as the legacy "(?!)" did.
     expect(legacyCapabilities.capabilities.schemaRefreshPattern).toBe("(?!)");

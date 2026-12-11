@@ -616,7 +616,15 @@ function detailOf(over: Record<string, unknown> = {}): Record<string, unknown> {
       { name: marker(), type: marker(), nullable: false, isPrimary: true },
     ],
     indexes: [{ name: marker(), columns: [marker()], unique: true }],
-    foreignKeys: [{ columnName: marker(), referencedTable: marker(), referencedColumn: marker() }],
+    foreignKeys: [
+      {
+        columnName: marker(),
+        referencedTable: marker(),
+        referencedPath: [marker(), marker()],
+        referencedColumn: marker(),
+      },
+      { columnName: marker(), referencedTable: marker(), referencedColumn: marker() },
+    ],
     exclusionConstraints: [{ name: marker(), definition: marker() }],
     ...over,
   };
@@ -772,7 +780,7 @@ describe("checkTreeAnswer", () => {
             { name: planted, nullable: "no", isPrimary: false, provenance: "inferred", projectable: 1, [extra]: 1 },
           ],
           indexes: [{ name: planted, columns: planted, unique: true }],
-          foreignKeys: [{ columnName: planted, referencedTable: planted }],
+          foreignKeys: [{ columnName: planted, referencedTable: planted, referencedPath: [planted, 1] }],
           exclusionConstraints: [{ name: planted }],
           comment: planted,
         },
@@ -784,6 +792,7 @@ describe("checkTreeAnswer", () => {
       treeUnreadable(`/detail/columns/0/${extra}`, extra),
       treeUnreadable("/detail/columns/0/type"),
       treeUnreadable("/detail/indexes/0/columns"),
+      treeUnreadable("/detail/foreignKeys/0/referencedPath/1"),
       treeUnreadable("/detail/foreignKeys/0/referencedColumn"),
       treeUnreadable("/detail/exclusionConstraints/0/definition"),
       treeUnreadable("/detail/comment", "comment"),
@@ -816,6 +825,30 @@ describe("checkTreeAnswer", () => {
     expect(refusals.map(callRefusalSentence)).toEqual([
       'The tree answer value at "/objects/0/status" is missing, an accessor, or not what the provider contract allows there for the request, so Studio did not read it.',
       `The tree answer has the key ${JSON.stringify(extra)} at ${JSON.stringify(`/${extra}`)}, which the provider contract does not define there, so Studio did not read it.`,
+    ]);
+  });
+
+  // A referenced path names one table: an empty one wrote `REFERENCES ` with no table, and no engine's object is deeper
+  // than two container levels and its name.
+  test("a foreign key's referenced path of no segment, an empty segment or more than three segments is refused", () => {
+    const requests = requestsOf();
+    const keyWith = (referencedPath: unknown) => ({
+      detail: detailOf({
+        foreignKeys: [{ columnName: marker(), referencedTable: marker(), referencedPath, referencedColumn: marker() }],
+      }),
+    });
+
+    for (const admitted of [[marker()], [marker(), marker()], [marker(), marker(), marker()]]) {
+      expect(treeRefusals(requests.describe, keyWith(admitted))).toEqual([]);
+    }
+    expect(treeRefusals(requests.describe, keyWith([]))).toEqual([
+      treeUnreadable("/detail/foreignKeys/0/referencedPath"),
+    ]);
+    expect(treeRefusals(requests.describe, keyWith([marker(), ""]))).toEqual([
+      treeUnreadable("/detail/foreignKeys/0/referencedPath/1"),
+    ]);
+    expect(treeRefusals(requests.describe, keyWith([marker(), marker(), marker(), marker()]))).toEqual([
+      treeUnreadable("/detail/foreignKeys/0/referencedPath"),
     ]);
   });
 
@@ -1834,12 +1867,18 @@ describe("checkPanelAnswer, checkPoolStatsAnswer, checkHealthAnswer, checkMainte
     expect(pool([])).toEqual([poolUnreadable("")]);
 
     expect(health(healthOf())).toEqual([]);
-    // Three keys beside the shared shape, each named.
-    expect(health(healthOf({ uptime: marker(), description: marker(), roundTripMs: 3 }))).toEqual([
-      healthUnreadable("/uptime", "uptime"),
-      healthUnreadable("/description", "description"),
-      healthUnreadable("/roundTripMs", "roundTripMs"),
+    // What a server says about itself rides beside the shared figures: its uptime and description as text, the
+    // health read's round trip as a count of milliseconds.
+    expect(health(healthOf({ uptime: marker(), description: marker(), roundTripMs: 3 }))).toEqual([]);
+    expect(health(healthOf({ uptime: 1, description: 2 }))).toEqual([
+      healthUnreadable("/uptime"),
+      healthUnreadable("/description"),
     ]);
+    for (const value of NON_COUNTS) {
+      expect(health(healthOf({ roundTripMs: value }))).toEqual([healthUnreadable("/roundTripMs")]);
+    }
+    const plantedHealth = marker();
+    expect(health(healthOf({ [plantedHealth]: 1 }))).toEqual([healthUnreadable(`/${plantedHealth}`, plantedHealth)]);
     const noSlowQueries = without(healthOf(), "slowQueries");
     expect(health(noSlowQueries)).toEqual([healthUnreadable("/slowQueries")]);
     for (const value of NON_COUNTS) {

@@ -120,6 +120,7 @@ import { callStudioVersion } from "@/lib/app-version";
 import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError, markNotSent } from "@/lib/db/errors";
 import { socketEgress } from "@/lib/db/http/egress-policy";
+import { openedHostOf } from "@/lib/db/http/endpoint";
 import { admittedFile, admittedHostPaths, type FileRefusalForm, packageStateDirectory } from "@/lib/db/provider-files";
 import { handedReadRoots } from "@/lib/db/read-roots";
 import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
@@ -355,6 +356,9 @@ function declaredValues(
     }
     values[field] = Array.isArray(value) ? Object.freeze([...value]) : value;
   }
+  // A bare host is handed as the open check read it, one `/` at its end left off; a host the engine states as an
+  // endpoint URL is the package's to read, and is handed as written (`openedHostOf`).
+  if (typeof values.host === "string") values.host = openedHostOf(engine.connection, values.host) as string;
   if (farEnd !== undefined) {
     values.host = connection.host as string;
     values.port = connection.port as number;
@@ -381,12 +385,16 @@ function tlsOf(connection: EngineConnection, engine: EngineRecord): TlsSettings 
   if (ssl === undefined || ssl === null) return undefined;
   const settings = ssl as Readonly<Record<string, unknown>>;
   const modes: readonly unknown[] = engine.connection.tlsModes;
-  if (typeof ssl !== "object" || !modes.includes(settings.mode)) {
+  // A saved or seeded ssl may leave out the mode (src/lib/seed/types.ts). It is read as verify-full, the mode that
+  // verifies most, so a panel naming no mode opens wherever the engine lists verify-full and never with less checking
+  // than a stated mode; an engine that does not list verify-full refuses it as any mode it does not declare.
+  const mode = typeof ssl === "object" && settings.mode === undefined ? "verify-full" : settings.mode;
+  if (typeof ssl !== "object" || !modes.includes(mode)) {
     throw refused(
       "The connection's TLS mode is not one its provider package declares for the engine, so Studio does not open it.",
     );
   }
-  const copy: Record<string, unknown> = { mode: settings.mode };
+  const copy: Record<string, unknown> = { mode };
   for (const [member, type] of Object.entries(TLS_MEMBERS)) {
     const value = settings[member];
     if (value === undefined) continue;

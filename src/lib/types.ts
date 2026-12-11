@@ -300,7 +300,13 @@ export interface DatabaseConnection {
 
 export interface ForeignKeySchema {
   columnName: string;
+  /** The referenced table as the engine's dialect spells it, which a person reads. */
   referencedTable: string;
+  /**
+   * The referenced table's path, segment by segment, where the provider package gave it (the SDK's
+   * `ForeignKeySchema.referencedPath`). Absent in a snapshot stored before it, and from a package that does not read it.
+   */
+  referencedPath?: readonly string[];
   referencedColumn: string;
 }
 

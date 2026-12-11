@@ -15,6 +15,7 @@ import {
 const PLANTED = plantedSqlGrammar();
 const BATCHES = batchScriptGrammar();
 const DUCKDB = committedPackageGrammar("provider-duckdb", "duckdb");
+const POSTGRES = committedPackageGrammar("provider-postgres", "postgres");
 const TWO = "SELECT 1;\n\nSELECT 2;"; // targets [0, 8) and [11, 19); length 20
 /** A rule that holds a grammar, as `runnableTarget` takes it. */
 type GrammarInput = RunTargetInput & { readonly grammar: SqlGrammar };
@@ -230,6 +231,41 @@ describe("offsets it cannot honour", () => {
     expect(() => runTarget(sqlAt(TWO, 4.7, { selection: { start: 0, end: 0 } }))).toThrow(RunTargetRangeError);
     expect(() => runTarget(sqlAt(TWO, 5, { selection: { start: 5, end: 2 } }))).toThrow(RunTargetRangeError);
     expect(new RangeError("Maximum call stack size exceeded.")).not.toBeInstanceOf(RunTargetRangeError);
+  });
+});
+
+// PostgreSQL's grammar holds a routine's `BEGIN ATOMIC ... END` body as one statement, and reads `BEGIN` alone as the
+// name it may be. Read as the start of a body wherever it stood, a routine that only named `begin` held the rest of
+// the editor's text, so the statement under the caret was that routine and every statement after it.
+describe("the cursor on PostgreSQL, around a routine", () => {
+  const routines = [
+    "CREATE FUNCTION spans() RETURNS TABLE (begin timestamptz, finish timestamptz) AS $$ SELECT now(), now() $$ LANGUAGE sql",
+    "CREATE FUNCTION f(begin int) RETURNS int LANGUAGE sql RETURN 1",
+    "CREATE FUNCTION g(begin int) RETURNS int LANGUAGE sql RETURN begin",
+    "CREATE FUNCTION h(x int) RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT x + 1; SELECT x + 2; END",
+  ];
+
+  test("in the routine, the routine alone; in a statement after it, that statement alone", () => {
+    for (const routine of routines) {
+      const text = `${routine};\nDELETE FROM t;\nCOMMIT;`;
+      const afterRoutine = routine.length + 2;
+
+      expect(runTarget(sqlAt(text, 4, { grammar: POSTGRES }))).toEqual({
+        statement: routine,
+        range: { start: 0, end: routine.length },
+      });
+      expect(runTarget(sqlAt(text, afterRoutine + 3, { grammar: POSTGRES }))).toEqual({
+        statement: "DELETE FROM t",
+        range: { start: afterRoutine, end: afterRoutine + "DELETE FROM t".length },
+      });
+    }
+  });
+
+  test("anywhere inside an atomic body, the whole routine", () => {
+    const routine = routines[3];
+    const inBody = routine.indexOf("SELECT x + 2");
+
+    expect(runTarget(sqlAt(`${routine};\nSELECT 1;`, inBody + 2, { grammar: POSTGRES })).statement).toBe(routine);
   });
 });
 

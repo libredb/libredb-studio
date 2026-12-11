@@ -226,6 +226,8 @@ const mockConnection = {
   query: (sql: MockStatement, params?: unknown[]) => answerStatement("query", sql, params),
   execute: (sql: MockStatement, params?: unknown[]) => answerStatement("execute", sql, params),
   release: () => {},
+  // mysql2's `destroy()`: closes the connection, so the pool never hands it out again.
+  destroy: () => {},
   beginTransaction: async () => {},
   commit: async () => {},
   rollback: async () => {},
@@ -2291,19 +2293,19 @@ describe("MySQLProvider", () => {
       mockExecuteFn = answering({ BEGIN: 0 });
       provider = newSession(makeMySQLConfig());
       await provider.connect();
-      const release = spyOn(mockConnection, "release");
+      const closed = spyOn(mockConnection, "destroy");
       try {
         protocolCalls.length = 0;
         await expect(provider.beginTransaction({ requireReportedState: true })).rejects.toThrow(
           TRANSACTION_STATE_UNREPORTED,
         );
         expect(provider.isInTransaction()).toBe(false);
-        expect(release).toHaveBeenCalledTimes(1);
+        expect(closed).toHaveBeenCalledTimes(1);
         // On Databend and Doris the BEGIN did open a transaction; it is rolled back before the
-        // connection returns to the pool.
+        // connection is closed.
         expect(protocolCalls.map((call) => call.sql)).toEqual(["BEGIN", "ROLLBACK"]);
       } finally {
-        release.mockRestore();
+        closed.mockRestore();
       }
       // The refusal left nothing behind: a manual transaction opens on the same provider.
       expect(await provider.beginTransaction()).toEqual({ stateReported: false });
@@ -2416,7 +2418,7 @@ describe("MySQLProvider", () => {
       ["commitTransaction", "commit"],
       ["rollbackTransaction", "rollback"],
     ] as const)(
-      "%s whose connection is lost answers a DatabaseError with outcome unknown and releases the connection",
+      "%s whose connection is lost answers a DatabaseError with outcome unknown and closes the connection",
       async (end, driverMethod) => {
         provider = newSession(makeMySQLConfig());
         await provider.connect();
@@ -2426,17 +2428,17 @@ describe("MySQLProvider", () => {
           fatal: true,
         });
         const driverEnd = spyOn(mockConnection, driverMethod).mockRejectedValueOnce(lost);
-        const release = spyOn(mockConnection, "release");
+        const closed = spyOn(mockConnection, "destroy");
         try {
           const failed = await provider[end]().catch((error: unknown) => error);
 
           expect(kindOf(failed)).toBe("database");
           expect(failed).not.toBe(lost);
-          expect(release).toHaveBeenCalledTimes(1);
+          expect(closed).toHaveBeenCalledTimes(1);
           expect(provider.isInTransaction()).toBe(false);
         } finally {
           driverEnd.mockRestore();
-          release.mockRestore();
+          closed.mockRestore();
         }
       },
     );
@@ -2451,17 +2453,17 @@ describe("MySQLProvider", () => {
         sqlState: "40001",
       });
       const commit = spyOn(mockConnection, "commit").mockRejectedValueOnce(deadlock);
-      const release = spyOn(mockConnection, "release");
+      const closed = spyOn(mockConnection, "destroy");
       try {
         const failed = await provider.commitTransaction().catch((error: unknown) => error);
 
         expect(kindOf(failed)).toBe("database");
         expect((failed as MysqlError).sqlState).toBe("40001");
-        expect(release).toHaveBeenCalledTimes(1);
+        expect(closed).toHaveBeenCalledTimes(1);
         expect(provider.isInTransaction()).toBe(false);
       } finally {
         commit.mockRestore();
-        release.mockRestore();
+        closed.mockRestore();
       }
     });
 
@@ -2477,39 +2479,39 @@ describe("MySQLProvider", () => {
       await provider.queryInTransaction("SELECT 1");
       expect(provider.isInTransaction()).toBe(true);
 
-      const release = spyOn(mockConnection, "release");
+      const closed = spyOn(mockConnection, "destroy");
       try {
         protocolCalls.length = 0;
         await provider.queryInTransaction("CREATE TABLE t2 (id INT)");
         expect(provider.isInTransaction()).toBe(false);
-        expect(release).toHaveBeenCalledTimes(1);
+        expect(closed).toHaveBeenCalledTimes(1);
         // A best-effort ROLLBACK goes out before the connection does, so a server that cleared
         // the flag with a transaction still open cannot hand one to the pool.
         expect(protocolCalls.at(-1)?.sql).toBe("ROLLBACK");
         await expect(provider.rollbackTransaction()).rejects.toThrow("No active transaction");
       } finally {
-        release.mockRestore();
+        closed.mockRestore();
       }
     });
 
-    test("a ROLLBACK that fails on an ended session still releases the connection", async () => {
+    test("a ROLLBACK that fails on an ended session still closes the connection", async () => {
       const statuses = answering({ BEGIN: 16387, CREATE: 16386 });
       mockExecuteFn = (sql: string, params?: unknown[]) =>
         sql === "ROLLBACK" ? Promise.reject(new Error("Connection lost")) : statuses(sql, params);
       provider = newSession(makeMySQLConfig());
       await provider.connect();
       await provider.beginTransaction();
-      const release = spyOn(mockConnection, "release");
+      const closed = spyOn(mockConnection, "destroy");
       try {
         await provider.queryInTransaction("CREATE TABLE t2 (id INT)");
         expect(provider.isInTransaction()).toBe(false);
-        expect(release).toHaveBeenCalledTimes(1);
+        expect(closed).toHaveBeenCalledTimes(1);
       } finally {
-        release.mockRestore();
+        closed.mockRestore();
       }
     });
 
-    test("a ROLLBACK queued behind a statement that ended the session does not release the connection twice", async () => {
+    test("a ROLLBACK queued behind a statement that ended the session does not close the connection twice", async () => {
       const statuses = answering({ BEGIN: 16387, CREATE: 16386 });
       let finish: () => void = () => {};
       mockExecuteFn = async (sql: string, params?: unknown[]) => {
@@ -2528,7 +2530,7 @@ describe("MySQLProvider", () => {
       provider = newSession(makeMySQLConfig());
       await provider.connect();
       await provider.beginTransaction();
-      const release = spyOn(mockConnection, "release");
+      const closed = spyOn(mockConnection, "destroy");
       try {
         const running = provider.queryInTransaction("CREATE TABLE t2 (id INT)");
         const rolledBack = provider.rollbackTransaction();
@@ -2537,9 +2539,9 @@ describe("MySQLProvider", () => {
         openGate();
         await rolledBack;
         expect(provider.isInTransaction()).toBe(false);
-        expect(release).toHaveBeenCalledTimes(1);
+        expect(closed).toHaveBeenCalledTimes(1);
       } finally {
-        release.mockRestore();
+        closed.mockRestore();
         rollback.mockRestore();
       }
     });
@@ -2640,6 +2642,55 @@ describe("MySQLProvider", () => {
       expect((failure as Error).message).toContain("Unknown column 'nope'");
       expect(provider.isInTransaction()).toBe(true);
       await provider.rollbackTransaction();
+    });
+
+    // MySQL rolls back rows, not the session: a user variable, a temporary table and a `GET_LOCK()` taken inside a
+    // transaction all survive its ROLLBACK. Returned to the pool, the connection was handed to the next ordinary
+    // statement of anybody on this connection, which read them.
+    describe("the transaction's connection is closed, never returned to the pool", () => {
+      /** How the fake connection was let go of while `run` ran: its `release` and `destroy` call counts. */
+      async function letGoDuring(run: () => Promise<unknown>): Promise<{ released: number; closed: number }> {
+        const release = spyOn(mockConnection, "release");
+        const destroy = spyOn(mockConnection, "destroy");
+        try {
+          await run();
+          return { released: release.mock.calls.length, closed: destroy.mock.calls.length };
+        } finally {
+          release.mockRestore();
+          destroy.mockRestore();
+        }
+      }
+
+      test("after a COMMIT and after a ROLLBACK", async () => {
+        provider = newSession(makeMySQLConfig());
+        await provider.connect();
+
+        for (const end of ["commitTransaction", "rollbackTransaction"] as const) {
+          await provider.beginTransaction();
+          await provider.queryInTransaction("SET @lp_v = 42");
+          expect([end, await letGoDuring(() => provider[end]())]).toEqual([end, { released: 0, closed: 1 }]);
+          expect(provider.isInTransaction()).toBe(false);
+        }
+      });
+
+      test("when the record closes the session under an open transaction", async () => {
+        provider = newSession(makeMySQLConfig());
+        await provider.connect();
+        await provider.beginTransaction();
+
+        expect(await letGoDuring(() => provider.expireTransaction())).toEqual({ released: 0, closed: 1 });
+      });
+
+      test("a BEGIN the server refused ran nothing, so its connection still goes back to the pool", async () => {
+        mockExecuteFn = answering({ BEGIN: 2 });
+        provider = newSession(makeMySQLConfig());
+        await provider.connect();
+
+        expect(await letGoDuring(() => provider.beginTransaction().catch(() => undefined))).toEqual({
+          released: 1,
+          closed: 0,
+        });
+      });
     });
 
     test("expireTransaction is no-op when no active transaction", async () => {

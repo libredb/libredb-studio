@@ -3,7 +3,7 @@
   "publisher": "libredb",
   "displayName": "LibreDB Studio",
   "description": "Browse and query PostgreSQL, MySQL, SQL Server, MongoDB, Redis, ClickHouse, Elasticsearch, Kafka and many more databases with LibreDB Studio.",
-  "version": "0.4.1",
+  "version": "0.6.0",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -44,7 +44,7 @@
     "Milvus",
     "Qdrant",
     "InfluxDB (InfluxQL)",
-    "InfluxDB 3 (SQL)",
+    "Oracle",
     "Oxia",
     "Databend",
     "BigQuery",
@@ -363,7 +363,9 @@
   "overrides": {
     "@vscode/test-cli": {
       "mocha": "$mocha"
-    }
+    },
+    "glob": "^14.0.9",
+    "minimatch": "^11.0.12"
   },
   "dependencies": {
     "vscode-jsonrpc": "10.0.2"

@@ -1,5 +1,5 @@
 import type { PasteReading } from "@libredb/provider-sdk/calls";
-import type { ServedPasteRow } from "@/lib/db/connection-string";
+import { bareHostUrl, type ServedPasteRow } from "@/lib/db/connection-string";
 import type { ParsedConnection } from "@/lib/db/connection-string/types";
 
 /**
@@ -82,6 +82,26 @@ function parsedFromServerAnswer(type: string, answer: ServerPasteAnswer): Parsed
 export type ServerPasteReader = (type: string, text: string) => ServerPasteAnswer;
 
 /**
+ * The rows of `rows` that claim `input`, in their order, each with the text it is offered: the paste as `pasteText`
+ * reads it. A bare host name starts with no prefix a claim can name, so where no row claims it, it is offered as its
+ * URL (`bareHostUrl`) to the rows whose package's reader answers on the server for its own hosts alone, every catch-all left
+ * out: the reader says whether the host is one of its engine's, and a host that is none of theirs is read by no row.
+ */
+function pasteClaimants(
+  input: string,
+  rows: readonly ServedPasteRow[],
+): readonly { readonly row: ServedPasteRow; readonly text: string }[] {
+  const text = pasteText(input);
+  if (!text) return [];
+  const claimed = rows.filter(({ paste }) => paste.claims(text));
+  const url = claimed.length > 0 ? null : bareHostUrl(text);
+  if (url === null) return claimed.map((row) => ({ row, text }));
+  return rows
+    .filter(({ reads, paste }) => reads === "server" && !paste.catchAll && paste.claims(url))
+    .map((row) => ({ row, text: url }));
+}
+
+/**
  * Parse `input`, a pasted connection string, over `rows`, the paste rows of the catalog a surface serves
  * (`servedPasteRows` in src/lib/db/connection-string), into its components, or null when no row reads it.
  *
@@ -90,6 +110,7 @@ export type ServerPasteReader = (type: string, text: string) => ServerPasteAnswe
  * function names no engine. It offers the text to the rows in their order: the first row that claims it and reads in
  * the browser parses it, which may be a refusal naming what to paste instead, and a row that reads on the server hands
  * it to `readOnServer`, whose unclaimed answer hands it on to the next row that claims it (`parsedFromServerAnswer`).
+ * A bare host name is offered as `pasteClaimants` states.
  *
  * @throws {Error} Naming the engine, where a row that reads on the server claims the text and no `readOnServer` was
  * handed: the caller reads in the browser alone, so it must not reach such a row (the dialog sends such a text with
@@ -100,10 +121,7 @@ export function parsePaste(
   rows: readonly ServedPasteRow[],
   readOnServer?: ServerPasteReader,
 ): ParsedConnection | null {
-  const text = pasteText(input);
-  if (!text) return null;
-  for (const row of rows) {
-    if (!row.paste.claims(text)) continue;
+  for (const { row, text } of pasteClaimants(input, rows)) {
     if (row.reads === "browser") return row.paste.parse(text);
     if (readOnServer === undefined) {
       throw new Error(`${row.type} reads its paste on Studio's server, and no server reader was handed to read it`);
@@ -123,10 +141,7 @@ export async function readPaste(
   rows: readonly ServedPasteRow[],
   readOnServer: (type: string, text: string) => Promise<ServerPasteAnswer>,
 ): Promise<ParsedConnection | null> {
-  const text = pasteText(input);
-  if (!text) return null;
-  for (const row of rows) {
-    if (!row.paste.claims(text)) continue;
+  for (const { row, text } of pasteClaimants(input, rows)) {
     if (row.reads === "browser") return row.paste.parse(text);
     // oxlint-disable-next-line no-await-in-loop -- each row is asked only once the row before it answered unclaimed.
     const parsed = parsedFromServerAnswer(row.type, await readOnServer(row.type, text));
@@ -141,6 +156,5 @@ export async function readPaste(
  * the server.
  */
 export function firstPasteClaimant(input: string, rows: readonly ServedPasteRow[]): ServedPasteRow | undefined {
-  const text = pasteText(input);
-  return text ? rows.find(({ paste }) => paste.claims(text)) : undefined;
+  return pasteClaimants(input, rows)[0]?.row;
 }

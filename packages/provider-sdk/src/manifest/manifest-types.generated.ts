@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "7edd8d4b0b7b87c88f0f684941b724267b83790062c963d39cc5c00285615087";
+export const MANIFEST_SCHEMA_SHA256 = "354cb5a864d06bfb9a939c83b12e77df0665b3ed8ed2b82b9cab88ab7ffffb13";
 
 /** A provider package's manifest under provider contract 0.1 (CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1729,20 +1729,29 @@ export interface EditorTokenizerPair {
   readonly close: string;
 }
 
-/** What the editor's completion offers in an editor language, stated as data, which the completion entry of the SDK (@libredb/provider-sdk/completion) states in full and runs; nothing a package states runs as code. triggerCharacters: the characters whose typing asks for completion besides a word's. wordLists: the fixed words offered, each list named once; left out where the table offers no fixed word. nameLists: how the names of the schema objects of stated kinds are written and offered, each list named once and never as a word list; left out where the table offers no name. Exactly one of positions, for a language whose statements its tokenizer reads, and commandLine, for a language whose text is one shell command line read by the SDK's shell word reader. Nothing is offered where no position matches, and the member's canonical JSON text is at most 32,768 UTF-8 bytes. */
+/** What the editor's completion offers in an editor language, stated as data, which the completion entry of the SDK (@libredb/provider-sdk/completion) states in full and runs; nothing a package states runs as code. triggerCharacters: the characters whose typing asks for completion besides a word's. wordLists: the fixed words offered, each list named once; left out where the table offers no fixed word. nameLists: how the names of the schema objects of stated kinds are written and offered, each list named once and never as a word list; left out where the table offers no name. Exactly one of positions, for a language whose statements its tokenizer reads, and commandLine, for a language whose text is one shell command line read by the SDK's shell word reader. arguments: what is offered inside a call's string argument, stated only beside positions, for a language whose strings, comments and calls are written as JavaScript writes them; left out where the table offers nothing there. Nothing is offered where no position matches, and the member's canonical JSON text is at most 32,768 UTF-8 bytes. */
 export interface EditorCompletion {
   readonly triggerCharacters: readonly string[];
   readonly wordLists?: readonly EditorCompletionWordList[];
   readonly nameLists?: readonly EditorCompletionNameList[];
   readonly positions?: readonly EditorCompletionPosition[];
+  readonly arguments?: readonly EditorCompletionArgument[];
   readonly commandLine?: EditorCompletionCommandLine;
 }
 
 /** The name of a completion table's word list or name list: a lower-case letter, then up to 31 letters or digits. */
 export type EditorCompletionName = string;
 
-/** How the editor draws an item a completion offers: a keyword, a property (a flag), a value (a value of a closed set), a class, a field or a folder. */
-export type EditorCompletionItemKind = "keyword" | "property" | "value" | "class" | "field" | "folder";
+/** How the editor draws an item a completion offers: a keyword, a property (a flag), a value (a value of a closed set), a class, a field, a folder, a method or an operator. */
+export type EditorCompletionItemKind =
+  | "keyword"
+  | "property"
+  | "value"
+  | "class"
+  | "field"
+  | "folder"
+  | "method"
+  | "operator";
 
 /** The detail the editor shows beside an item: 1 to 64 printable ASCII characters, spaces included. */
 export type EditorCompletionDetail = string;
@@ -1791,6 +1800,16 @@ export interface EditorCompletionPosition {
   readonly typed: EditorCompletionTyped;
   readonly offers: readonly EditorCompletionOffer[];
 }
+
+/** A string argument the completion offers items in. calls: the names written before the call's opening parenthesis. argument: the argument's place in the call, from 0. offers: the word lists and name lists offered there, in order, each text escaped for the quote the string opened with, a name written with no quote of its own list. The first one matching the innermost call and its argument answers. */
+export interface EditorCompletionArgument {
+  readonly calls: readonly string[];
+  readonly argument: number;
+  readonly offers: readonly EditorCompletionArgumentOffer[];
+}
+
+/** One thing a string argument offers: a word list's words or a name list's names. */
+export type EditorCompletionArgumentOffer = EditorCompletionWordsOffer | EditorCompletionNamesOffer;
 
 /** Which matches of the tokenizer, walking back from the cursor, are the text being typed and replaced: a match drawn as one of tokens or whose text is one of texts, at most one where run is false and every touching one where it is true. Where the cursor is in a nested state, the position matches only if open lists it, and the match that pushed it, with everything after it, is one part of the text. The text may be empty. tokens, texts and open are each left out where they list none. */
 export interface EditorCompletionTyped {
@@ -2030,9 +2049,10 @@ export interface ScriptFacts {
 /** Which statements carry a procedural body, inside which a ; ends a body statement. none: no statement does. trigger-body: CREATE TRIGGER ... BEGIN ... END is the one statement with a body. pl-sql: an anonymous block and every stored unit with a procedural body. A record: the statements its openers name, each body read as procedureBodyOpeners says. */
 export type ProcedureBodies = "none" | "trigger-body" | "pl-sql" | ProcedureBodyOpeners;
 
-/** The body statements of a dialect whose bodies are BEGIN ... END blocks with no paired closer. openers: the keyword sequences a body statement's leading code words open with; any other statement is cut at its first ; as before. Inside a body statement a BEGIN and a CASE each open one level and an END closes one, so in END IF the END closes a level and the IF starts the body's next statement. Every ; is held from the first BEGIN until the level returns to zero, and also from declarationsAfter, the word read outside parentheses before that BEGIN that opens the body's declarations, where it is stated. Read again inside open declarations, the word opens a sub-routine's own declarations, whose BEGIN and END close only them; inside a body or a CASE it opens nothing. A body statement drops its terminating ; like any statement, and one whose levels never close holds to the end of the input or the next separator line. */
+/** The body statements of a dialect whose bodies are blocks an END closes, with no paired closer. openers: the keyword sequences a body statement's leading code words open with; any other statement is cut at its first ; as before. bodyStart: the keyword sequence that opens a body, BEGIN alone or BEGIN ATOMIC, its words read in order with white space or comments between them and only outside parentheses, holding neither END nor CASE and no word twice; where it is longer than one word, its first word alone opens nothing and is a word like any other, a name among them. Inside a body statement a body start and a CASE each open one level and an END closes one, so in END IF the END closes a level and the IF starts the body's next statement. Every ; is held from the first body start until the level returns to zero, and also from declarationsAfter, the word read outside parentheses before that body start that opens the body's declarations, where it is stated. Read again inside open declarations, the word opens a sub-routine's own declarations, whose body start and END close only them; inside a body or a CASE it opens nothing. A body statement drops its terminating ; like any statement, and one whose levels never close holds to the end of the input or the next separator line. */
 export interface ProcedureBodyOpeners {
   readonly openers: readonly KeywordSequence[];
+  readonly bodyStart: readonly SqlKeyword[];
   readonly declarationsAfter?: SqlKeyword;
 }
 

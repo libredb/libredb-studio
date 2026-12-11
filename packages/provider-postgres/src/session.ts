@@ -2242,14 +2242,19 @@ function objectPath(container: readonly string[], row: ObjectRow): string[] {
 }
 
 /**
- * What `pg_total_relation_size()` answered, or nothing.
+ * A foreign key's referenced table as the detail spells it for a person: `schema.table`, and the bare name only for a
+ * reference into `public` from a table that is in `public` itself.
  *
- * Absence and 0 are different facts here for the same reason `estimatedRowCount()` keeps
- * them apart: a NULL means the size was not read - the fallback chain can replace the
- * call with a literal, and a fork may not have the function at all - while 0 is a real
- * measurement of a relation with no storage yet. `DatabaseObject.sizeBytes` is optional
- * so the badge is simply not drawn for the first.
+ * Studio's readers that place a spelling with no path (the diagram, and a schema diff of a snapshot stored before
+ * `referencedPath` existed) resolve a bare name in the referencing table's own schema first; PostgreSQL itself
+ * resolves an unqualified name through `search_path`. So `public` is left out only where both readings agree: spelled
+ * bare from `app.orders`, a reference to `public.customers` read as one to `app.customers` wherever the schema held a
+ * table of that name too. The key's `referencedPath` names the table whatever this spelling leaves out.
  */
+function referencedTableSpelling(ownSchema: string | undefined, schema: string, table: string): string {
+  return schema === "public" && ownSchema === "public" ? table : `${schema}.${table}`;
+}
+
 /**
  * One catalog row turned into one `ObjectDetail`, shared by the single and the bulk read.
  *
@@ -2257,12 +2262,9 @@ function objectPath(container: readonly string[], row: ObjectRow): string[] {
  * joins their results together: two copies of this mapping would be two chances for the
  * bulk read to spell a foreign key differently from the single read of the same table.
  *
- * `referencedTable` is spelled the way `getSchema()` spells it, public-qualified and
- * joined with a dot, because `ForeignKeySchema` carries one string and both surfaces are
- * live through Phase 1. The phase that removes `getSchema` is where that string becomes a
- * path.
+ * A foreign key carries its referenced table twice: spelled by `referencedTableSpelling` for a person, and as its
+ * path, `[schema, table]`, for a reader that names it in a statement.
  */
-
 function objectDetailFromRow(path: readonly string[], row: ObjectDetailRow): ObjectDetail {
   // Only an array is a key list: a string here is an unparsed array literal, and a
   // substring test on it is how a column named `i` became a key of `{id}` (#1394).
@@ -2290,13 +2292,22 @@ function objectDetailFromRow(path: readonly string[], row: ObjectDetailRow): Obj
       : {}),
     foreignKeys: (row.foreign_keys || []).map((fk) => ({
       columnName: fk.columnName,
-      referencedTable:
-        fk.referencedSchema === "public" ? fk.referencedTable : `${fk.referencedSchema}.${fk.referencedTable}`,
+      referencedTable: referencedTableSpelling(path[0], fk.referencedSchema, fk.referencedTable),
+      referencedPath: [fk.referencedSchema, fk.referencedTable],
       referencedColumn: fk.referencedColumn,
     })),
   };
 }
 
+/**
+ * What `pg_total_relation_size()` answered, or nothing.
+ *
+ * Absence and 0 are different facts here for the same reason `estimatedRowCount()` keeps
+ * them apart: a NULL means the size was not read - the fallback chain can replace the
+ * call with a literal, and a fork may not have the function at all - while 0 is a real
+ * measurement of a relation with no storage yet. `DatabaseObject.sizeBytes` is optional
+ * so the badge is simply not drawn for the first.
+ */
 function measuredSizeBytes(raw: string | null | undefined): number | undefined {
   if (raw === null || raw === undefined) return undefined;
   const parsed = parseInt(raw);
@@ -2537,9 +2548,28 @@ function postgresSessionActivity(state: string, waitEventType: string | null | u
   return "other";
 }
 
-const ACTIVE_SESSIONS_SQL = `
+/**
+ * Whether another session holds the lock this one waits for.
+ *
+ * `pg_blocking_pids()` takes the lock manager's shared state on every call, so it is asked only of a session waiting
+ * on a heavyweight lock, the one wait it answers for; every other session is blocked by nobody. A session queued
+ * behind another's row lock answers its holder's pid, and the holder an empty array.
+ */
+const SESSION_BLOCKED_COLUMN = `
+          CASE
+            WHEN wait_event_type = 'Lock' THEN cardinality(pg_blocking_pids(pid)) > 0
+            ELSE false
+          END AS blocked,`;
+
+/**
+ * The session list, with the blocked column or without it. A wire-compatible relative may have `pg_stat_activity` and
+ * no `pg_blocking_pids()`, and one missing function fails the whole statement, so the list is asked again without the
+ * column rather than lost; `blocked` is then left out of each session, which says "not known", not "not blocked".
+ */
+function activeSessionsSql(blockedColumn: string): string {
+  return `
         SELECT
-          pid,
+          pid,${blockedColumn}
           usename as user,
           datname as database,
           application_name,
@@ -2572,6 +2602,15 @@ const ACTIVE_SESSIONS_SQL = `
           query_start DESC NULLS LAST
         LIMIT $2
       `;
+}
+
+const ACTIVE_SESSIONS_SQL = activeSessionsSql(SESSION_BLOCKED_COLUMN);
+const ACTIVE_SESSIONS_WITHOUT_BLOCKING_SQL = activeSessionsSql("");
+
+/** Whether the server refused the sessions statement for its `pg_blocking_pids()`, read from the name it quotes. */
+function isMissingBlockingPidsError(error: unknown): boolean {
+  return error instanceof Error && error.message.toLowerCase().includes("pg_blocking_pids");
+}
 
 // The three size builtins the table statistics read, each taking `relid` - the table's own
 // oid, which pg_stat_user_tables already carries.
@@ -3861,7 +3900,8 @@ export class PostgresSession {
       } catch {
         /* the release below is what matters: a client that could not roll back is not handed out holding it */
       } finally {
-        this.txClient.release();
+        // Destroyed, not returned: see `releaseHeldClient()`.
+        this.txClient.release(true);
         this.txClient = null;
         this.txActive = false;
       }
@@ -3944,14 +3984,23 @@ export class PostgresSession {
   }
 
   /**
-   * Hand `client` back and forget the session, but only while it is still THE session's
+   * Destroy `client` and forget the session, but only while it is still THE session's
    * client. A COMMIT or ROLLBACK queued behind an in-flight `queryInTransaction()` can find
    * that statement's `endHeldTransaction()` already released it, and releasing a client twice
    * (or `null`) is a crash rather than a no-op.
+   *
+   * Destroyed, never returned to the pool. The transaction is one person's session, and what it
+   * leaves on the session outlives it: a session-level advisory lock taken inside it survives
+   * its ROLLBACK, and a temporary table and a `SET SESSION` survive its COMMIT. Returned, the
+   * client was handed to the next ordinary statement of anybody on this connection, which read
+   * all three (measured on PostgreSQL 18.6: six of six later statements ran on the
+   * transaction's backend). Not `DISCARD ALL`: it would also undo what the pool's `connect`
+   * handler sets on every session, and a wire-compatible relative may not have it. The pool
+   * opens a fresh client on the next borrow.
    */
   private releaseHeldClient(client: PoolClient): void {
     if (this.txClient !== client) return;
-    client.release();
+    client.release(true);
     this.txClient = null;
     this.txActive = false;
   }
@@ -5550,7 +5599,8 @@ export class PostgresSession {
       let databaseSize = "N/A";
       try {
         const sizeRes = await client.query("SELECT pg_size_pretty(pg_database_size($1))", [this.monitoredDatabase()]);
-        databaseSize = sizeRes.rows[0].pg_size_pretty;
+        // YugabyteDB answers null here, and the health contract reads the size only as text: it is unknown.
+        databaseSize = sizeRes.rows[0].pg_size_pretty ?? "N/A";
       } catch {
         databaseSize = "N/A";
       }
@@ -5904,7 +5954,8 @@ export class PostgresSession {
       try {
         const connRes = await client.query(OVERVIEW_CONNECTIONS_SQL, [this.monitoredDatabase()]);
         activeConnections = parseInt(connRes.rows[0].active_connections || "0");
-        maxConnections = parseInt(connRes.rows[0].max_connections || "100");
+        // CockroachDB answers -1 for no limit, and the overview contract reads a count only as non-negative.
+        maxConnections = Math.max(0, parseInt(connRes.rows[0].max_connections || "100"));
       } catch {
         activeConnections = undefined;
         maxConnections = 0;
@@ -6077,8 +6128,10 @@ export class PostgresSession {
           queryId: r.query_id,
           query: r.query || "",
           calls: parseInt(r.calls || "1"),
-          totalTime: parseFloat(r.total_time || "0"),
-          avgTime: parseFloat(r.avg_time || "0"),
+          // now() is this reading's transaction start, so a query that began after it answers a negative time:
+          // it has run for no measurable time, and the monitoring contract reads a time only as non-negative.
+          totalTime: Math.max(0, parseFloat(r.total_time || "0")),
+          avgTime: Math.max(0, parseFloat(r.avg_time || "0")),
           minTime: undefined,
           maxTime: undefined,
           rows: parseInt(r.rows || "0"),
@@ -6106,23 +6159,32 @@ export class PostgresSession {
       // No pg_stat_activity at all (Materialize, RisingWave): no sessions to show,
       // not a failure - matches getSlowQueries()'s exhausted-fallback behavior.
       try {
-        const res = await client.query(ACTIVE_SESSIONS_SQL, [this.monitoredDatabase(), limit]);
+        const params = [this.monitoredDatabase(), limit];
+        const res = await client.query(ACTIVE_SESSIONS_SQL, params).catch((error: unknown) => {
+          // Only the refusal that names the function is asked again; any other is the empty list below.
+          if (!isMissingBlockingPidsError(error)) throw error;
+          return client.query(ACTIVE_SESSIONS_WITHOUT_BLOCKING_SQL, params);
+        });
 
+        // A member the engine answered NULL or empty is left out, never `undefined`: the answer crosses to Studio as
+        // JSON, which holds no such value, so a session with no client address (a local socket) or no wait event did
+        // not cross as it was handed.
         return res.rows.map((r) => ({
           pid: r.pid,
           user: r.user || "unknown",
           database: r.database || "",
-          applicationName: r.application_name || undefined,
-          clientAddr: r.client_addr || undefined,
+          ...(r.application_name ? { applicationName: r.application_name } : {}),
+          ...(r.client_addr ? { clientAddr: r.client_addr } : {}),
           state: r.state,
           activity: postgresSessionActivity(String(r.state), r.wait_event_type),
           query: r.query || "",
-          queryStart: r.query_start ? new Date(r.query_start) : undefined,
+          ...(r.query_start ? { queryStart: new Date(r.query_start) } : {}),
           duration: r.duration,
           durationMs: parseFloat(r.duration_ms || "0"),
-          waitEventType: r.wait_event_type || undefined,
-          waitEvent: r.wait_event || undefined,
-          blocked: false, // Could be enhanced with pg_locks query
+          ...(r.wait_event_type ? { waitEventType: r.wait_event_type } : {}),
+          ...(r.wait_event ? { waitEvent: r.wait_event } : {}),
+          // Left out where the statement was asked without the column: that read cannot say.
+          ...(typeof r.blocked === "boolean" ? { blocked: r.blocked } : {}),
         }));
       } catch {
         return [];

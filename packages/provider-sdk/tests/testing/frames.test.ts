@@ -131,7 +131,9 @@ function objectDetail(change: (draft: Json) => void = () => {}): Json {
       { name: "label", type: "text", nullable: true, isPrimary: false },
     ],
     indexes: [{ name: marker(), columns: ["id"], unique: true }],
-    foreignKeys: [{ columnName: "id", referencedTable: marker(), referencedColumn: "id" }],
+    foreignKeys: [
+      { columnName: "id", referencedTable: marker(), referencedPath: ["public", "t"], referencedColumn: "id" },
+    ],
     exclusionConstraints: [{ name: marker(), definition: marker() }],
   };
   change(draft);
@@ -972,11 +974,13 @@ describe("readFrame", () => {
           d.columns[0].provenance = "declared";
           d.columns[1].nullable = "yes";
           d.foreignKeys[0].referencedColumn = null;
+          d.foreignKeys[0].referencedPath = "public.t";
         }),
       }),
     ).toEqual([
       unreadable("objects.tree", "answer", "/detail/columns/0/provenance"),
       unreadable("objects.tree", "answer", "/detail/columns/1/nullable"),
+      unreadable("objects.tree", "answer", "/detail/foreignKeys/0/referencedPath"),
       unreadable("objects.tree", "answer", "/detail/foreignKeys/0/referencedColumn"),
     ]);
     expect(readFrame("open", "answer", { serverVersion: marker(), engineUser: 1 })).toEqual([
@@ -1385,6 +1389,21 @@ describe("readFrame", () => {
     expect(tree(null)).toEqual([unreadable("")]);
     expect(tree([])).toEqual([unreadable("")]);
     expect(reads).toBe(0);
+  });
+
+  test("a foreign key's referenced path is one to three segments, none empty", () => {
+    const tree = (referencedPath: unknown) =>
+      readFrame("objects.tree", "answer", {
+        detail: objectDetail((d) => {
+          d.foreignKeys[0].referencedPath = referencedPath;
+        }),
+      });
+    const unreadable = (pointer: string) => refusal("frame-value-unreadable", "objects.tree", "answer", pointer);
+
+    for (const admitted of [["t"], ["s", "t"], ["c", "s", "t"]]) expect(tree(admitted)).toEqual([]);
+    expect(tree([])).toEqual([unreadable("/detail/foreignKeys/0/referencedPath")]);
+    expect(tree(["s", ""])).toEqual([unreadable("/detail/foreignKeys/0/referencedPath/1")]);
+    expect(tree(["c", "s", "t", "u"])).toEqual([unreadable("/detail/foreignKeys/0/referencedPath")]);
   });
 
   test("a tree answer is exactly one of its five forms, each read as its closed shape", () => {

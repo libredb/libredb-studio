@@ -129,6 +129,7 @@ let editingOverride: Record<string, unknown> = {};
 let capabilitiesOverride: Record<string, unknown> = {};
 let metadataOverride: Record<string, unknown> = {};
 let txnOverride: Record<string, unknown> = {};
+let storageSyncOverride: Record<string, unknown> = {};
 // The split views whose stub throws on render (X5). A throw from the lazy component lands
 // where a rejected import does, at the lazy element, so it reaches the same boundary.
 const failingSplitViews = new Set<"diagram" | "connection-dialog" | "schema-explorer">();
@@ -290,6 +291,7 @@ mock.module("@/hooks/use-storage-sync", () => ({
     isReady: true,
     lastSyncedAt: null,
     syncError: null,
+    ...storageSyncOverride,
   })),
 }));
 
@@ -648,6 +650,7 @@ describe("Studio", () => {
     capabilitiesOverride = {};
     metadataOverride = {};
     txnOverride = {};
+    storageSyncOverride = {};
     failingSplitViews.clear();
 
     // Clear trackable mocks
@@ -754,6 +757,17 @@ describe("Studio", () => {
     const editor = getByTestId("query-editor");
     expect(editor).not.toBeNull();
     expect(editor.textContent).toBe("QueryEditor");
+  });
+
+  test("shows the storage sync error", () => {
+    storageSyncOverride = { syncError: "Value cannot be sealed" };
+    const { getByTestId } = render(<Studio />);
+    expect(getByTestId("storage-sync-error").textContent).toContain("Value cannot be sealed");
+  });
+
+  test("shows no storage sync error without one", () => {
+    const { queryByTestId } = render(<Studio />);
+    expect(queryByTestId("storage-sync-error")).toBeNull();
   });
 
   test("shows query toolbar", () => {

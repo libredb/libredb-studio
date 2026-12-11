@@ -93,7 +93,7 @@ import {
 } from "@/lib/data-masking";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { Database, Plus } from "lucide-react";
+import { Database, Plus, TriangleAlert } from "lucide-react";
 import { DryRunBadge } from "@/components/studio/DryRunBadge";
 import { useDryRunEstimate } from "@/hooks/use-dry-run-estimate";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
@@ -139,7 +139,7 @@ export default function Studio() {
   const { user, isAdmin, handleLogout } = useAuth();
 
   // 1.5. Storage sync (write-through cache for server mode)
-  const { isReady: storageReady } = useStorageSync();
+  const { isReady: storageReady, syncError: storageSyncError } = useStorageSync();
 
   // 2. Connection Manager + Provider Metadata
   const conn = useConnectionManager(storageReady);
@@ -1607,6 +1607,19 @@ export default function Studio() {
               <p role="note" className="px-3 py-1 text-xs text-fg-secondary border-b border-hairline bg-sunken">
                 {STATEMENT_CAPTURE_NOTICE}
               </p>
+            )}
+
+            {storageSyncError !== null && (
+              <div
+                data-testid="storage-sync-error"
+                role="alert"
+                className="flex items-start gap-2 border-b border-hairline bg-danger-tint/10 px-3 py-1.5 text-danger"
+              >
+                <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                <span className="min-w-0 text-xs break-words">
+                  <span className="font-medium">Changes could not be saved.</span> {storageSyncError}
+                </span>
+              </div>
             )}
 
             <main className="flex-1 overflow-hidden relative">

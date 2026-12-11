@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type * as vscode from "vscode";
@@ -8,7 +8,8 @@ import { PassThrough } from "node:stream";
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node";
 import { committedPackageCatalog } from "../fakes/package-catalog";
 import { engineCatalog } from "../../src/backend/engine-catalog";
-import type { BackendCrash, BackendSupervisor } from "../../src/host/backend-supervisor";
+import type { BackendCrash, BackendSupervisor, SupervisorDeps } from "../../src/host/backend-supervisor";
+import { ADOPTION_MARKER } from "../../src/host/data-directory";
 import { activate, deactivate } from "../../src/host/extension";
 import { ResultsViewProvider } from "../../src/host/results/results-view-provider";
 import { ConnectionsTree } from "../../src/host/tree/connections-tree";
@@ -290,6 +291,17 @@ describe("activate's editors", () => {
     ]);
     assert.equal(supervisorOf().generation, 0);
     assert.equal(supervisorOf().state, "stopped");
+  });
+
+  it("hands the supervisor a data directory under the extension's global storage, prepared at each start", () => {
+    const context = fakeExtensionContext();
+    activate(context as vscode.ExtensionContext);
+    const { deps } = supervisorOf() as unknown as { deps: SupervisorDeps };
+    const data = deps.dataDirectory();
+    assert.equal(data, join(context.globalStorageUri.fsPath, "data"));
+    assert.equal(statSync(data).isDirectory(), true);
+    // Adoption ran once, beside the data directory, and found no earlier version beside this test's folder.
+    assert.equal(existsSync(join(context.globalStorageUri.fsPath, ADOPTION_MARKER)), true);
   });
 
   it("forgets every run when the backend crashes, which republishes libredb.runningQueries empty", async () => {

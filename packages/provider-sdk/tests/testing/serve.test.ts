@@ -2177,10 +2177,15 @@ describe("serve", () => {
     expect((dropped as FrameRefusalError).refusals).toEqual([
       { rule: "round-trip-changed", call: "health", part: "answer", pointer: "/activeConnections" },
     ]);
-    fx.answers.health = () => ({ ...answer, uptime: marker() });
+    // What a server says about itself crosses beside the shared figures; a key the SDK does not name is refused.
+    const described: HealthInfo = { ...answer, uptime: marker(), description: marker(), roundTripMs: 2 };
+    fx.answers.health = () => described;
+    expect(await impl.health(opened.handle, callContext())).toEqual(described);
+    const planted = marker();
+    fx.answers.health = () => ({ ...answer, [planted]: marker() });
     const unknownKey = await failure(() => impl.health(opened.handle, callContext()));
     expect((unknownKey as FrameRefusalError).refusals).toEqual([
-      { rule: "frame-key-unknown", call: "health", part: "answer", pointer: "/uptime", name: "uptime" },
+      { rule: "frame-key-unknown", call: "health", part: "answer", pointer: `/${planted}`, name: planted },
     ]);
   });
 

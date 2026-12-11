@@ -19,7 +19,8 @@ import type { ConnectionStringPasteReader, ParsedConnection } from "./types";
  * - `claims` and `names`: whether the text starts with `<scheme>://` for a scheme the form lists. The parser hands
  *   `claims` the paste with its scheme lower-cased and `names` the whole paste lower-cased, and a listed scheme is
  *   lower-case, so both read the same prefix.
- * - `parse`: one `new URL` of the text, then the parts the form names: `host` (the URL's host, `localhost` where empty,
+ * - `parse`: one `new URL` of the text, then the parts the form names: `host` (the URL's host, the first of a
+ *   comma-separated list, since a cluster's URL may name several nodes and the form holds one, `localhost` where empty,
  *   as Studio's generic reader answers), `port` (the URL's, else the scheme's default port; `new URL` drops a special
  *   scheme's own default port, so `https://h:443` answers the form's port), `password` (the first occurrence of the
  *   form's query parameter, decoded, an empty value included, where the query names it in the form's letter case; else
@@ -56,7 +57,7 @@ export function urlFormReader(type: ParsedConnection["type"], form: ComposedUrlF
     const database = form.database && url.pathname.length > 1 ? safeDecodeURIComponent(url.pathname.slice(1)) : null;
     return {
       type,
-      host: url.hostname || "localhost",
+      host: url.hostname.split(",")[0] || "localhost",
       port: url.port || String(scheme.defaultPort),
       ...(user === null ? {} : { user }),
       ...(password === null ? {} : { password }),

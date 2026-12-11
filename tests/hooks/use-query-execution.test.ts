@@ -6211,10 +6211,10 @@ describe("a run asks a plan beside it only where the entry says so and the text 
 describe("the server's confirmation", () => {
   const TOKEN = () => crypto.randomUUID();
   const ASKED = (token: string) => ({
-    status: 428,
+    ok: true,
     json: {
-      error: "This statement needs a confirmation before it runs.",
-      code: "CONFIRMATION_REQUIRED",
+      outcome: "confirmation-required",
+      message: "This statement needs a confirmation before it runs.",
       confirmation: { token, expiresAt: "2026-11-22T12:05:00.000Z", unreadable: false, typedConfirmation: null },
     },
   });
@@ -6226,14 +6226,14 @@ describe("the server's confirmation", () => {
       .map((call) => JSON.parse(String((call[1] as RequestInit).body)) as Record<string, unknown>);
   }
 
-  /** A server that answers the first "ask" for a run that is not an explain with a 428, and runs every other request. */
+  /** A server that answers the first ask of a run that is not an explain with its confirmation result, and runs every other request. */
   function askingServer(token: string, route = "/api/db/query") {
     let asked = false;
     return mockGlobalFetch({
       [route]: async (req) => {
         const body = (await req.json()) as Record<string, unknown>;
         if (body.action !== undefined && body.action !== "query") return { ok: true, json: { status: "ok" } };
-        if (body.confirmation === "ask" && body.explain === undefined && !asked) {
+        if (body.confirmation === "ask-as-result" && body.explain === undefined && !asked) {
           asked = true;
           return ASKED(token);
         }
@@ -6278,7 +6278,7 @@ describe("the server's confirmation", () => {
       ...bodiesTo(fetchMock, "/api/db/transaction"),
     ];
     expect(runs).toHaveLength(3);
-    for (const body of runs) expect(body.confirmation).toBe("ask");
+    for (const body of runs) expect(body.confirmation).toBe("ask-as-result");
   });
 
   test("an explain and the background plan do not ask", async () => {
@@ -6293,7 +6293,7 @@ describe("the server's confirmation", () => {
     for (const body of explains) expect(body).not.toHaveProperty("confirmation");
   });
 
-  test("Proceed resends a 428 once with its token and draws no second dialog", async () => {
+  test("Proceed resends an ask once with its token and draws no second dialog", async () => {
     const token = TOKEN();
     const fetchMock = askingServer(token);
     const { result } = renderHook(() => useQueryExecution(createDefaultParams()));
@@ -6306,12 +6306,12 @@ describe("the server's confirmation", () => {
       result.current.forceExecuteQuery("DELETE FROM users WHERE id = 1");
     });
     await waitFor(() => expect(bodiesTo(fetchMock, "/api/db/query")).toHaveLength(2));
-    expect(bodiesTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask", { token }]);
+    expect(bodiesTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask-as-result", { token }]);
     expect(result.current.safetyCheckQuery).toBeNull();
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
-  test("an inline edit, a page and a SANDBOX run resend a 428 once with its token", async () => {
+  test("an inline edit, a page and a SANDBOX run resend an ask once with its token", async () => {
     // An inline edit: Proceed's flag, which the grid's apply loop passes.
     const editToken = TOKEN();
     let fetchMock = askingServer(editToken);
@@ -6325,7 +6325,7 @@ describe("the server's confirmation", () => {
     });
     expect(ran).toBe(true);
     expect(bodiesTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual([
-      "ask",
+      "ask-as-result",
       { token: editToken },
     ]);
     expect(hook.result.current.safetyCheckQuery).toBeNull();
@@ -6340,7 +6340,7 @@ describe("the server's confirmation", () => {
       await hook.result.current.executeQuery("DELETE FROM users RETURNING *", undefined, false, { offset: 500 });
     });
     expect(bodiesTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual([
-      "ask",
+      "ask-as-result",
       { token: pageToken },
     ]);
     expect(hook.result.current.safetyCheckQuery).toBeNull();
@@ -6357,7 +6357,7 @@ describe("the server's confirmation", () => {
     const sent = bodiesTo(fetchMock, "/api/db/transaction");
     expect(sent.map((body) => [body.action, body.confirmation ?? null])).toEqual([
       ["begin", null],
-      ["query", "ask"],
+      ["query", "ask-as-result"],
       ["query", { token: sandboxToken }],
       ["rollback", null],
     ]);
@@ -6366,7 +6366,7 @@ describe("the server's confirmation", () => {
 
   const MERGE_STATEMENT = "MERGE INTO users USING s ON (users.id = s.id) WHEN MATCHED THEN UPDATE SET a = 1";
 
-  test("a 428 for a run the local gate let through opens the dialog", async () => {
+  test("an ask for a run the local gate let through opens the dialog", async () => {
     const token = TOKEN();
     const fetchMock = askingServer(token);
     const onFailure = mock(() => {});
@@ -6398,7 +6398,7 @@ describe("the server's confirmation", () => {
       result.current.forceExecuteQuery(MERGE_STATEMENT);
     });
     await waitFor(() => expect(bodiesTo(fetchMock, "/api/db/query")).toHaveLength(2));
-    expect(bodiesTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask", { token }]);
+    expect(bodiesTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask-as-result", { token }]);
     expect(result.current.safetyCheckQuery).toBeNull();
   });
 
@@ -6418,10 +6418,13 @@ describe("the server's confirmation", () => {
       result.current.forceExecuteQuery(MERGE_STATEMENT);
     });
     await waitFor(() => expect(bodiesTo(fetchMock, "/api/db/query")).toHaveLength(2));
-    expect(bodiesTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask", "ask"]);
+    expect(bodiesTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual([
+      "ask-as-result",
+      "ask-as-result",
+    ]);
   });
 
-  test("a second 428 ends the run as a failure", async () => {
+  test("a confirmation result to the run that sent its token ends the run as a failure", async () => {
     const fetchMock = mockGlobalFetch({ "/api/db/query": ASKED(TOKEN()) });
     const onFailure = mock((_message: string) => {});
     const { result } = renderHook(() => useQueryExecution(createDefaultParams()));
@@ -6435,12 +6438,59 @@ describe("the server's confirmation", () => {
     expect(result.current.safetyCheckQuery).toBeNull();
   });
 
+  test.each([
+    ["its sentence", { message: "asked" }, "asked"],
+    ["the editor's sentence where it has none", {}, "The server asked for a confirmation it gave no token for."],
+  ])(
+    "a confirmation result whose offer carries no token ends the run as a failure with %s and sends nothing more",
+    async (_case, said, expected) => {
+      const fetchMock = mockGlobalFetch({
+        "/api/db/query": {
+          ok: true,
+          json: { outcome: "confirmation-required", ...said, confirmation: { token: null, typedConfirmation: null } },
+        },
+      });
+      const onFailure = mock((_message: string) => {});
+      const { result } = renderHook(() => useQueryExecution(createDefaultParams()));
+      let ran = true;
+      await act(async () => {
+        ran = await result.current.executeQuery("DELETE FROM users", undefined, false, { skipSafety: true, onFailure });
+      });
+      expect(ran).toBe(false);
+      expect(bodiesTo(fetchMock, "/api/db/query")).toHaveLength(1);
+      expect(onFailure).toHaveBeenCalledWith(expected);
+    },
+  );
+
+  test("a 428 to the run that sent its token ends the run as a failure", async () => {
+    const token = TOKEN();
+    const fetchMock = mockGlobalFetch({
+      "/api/db/query": async (req) => {
+        const body = (await req.json()) as Record<string, unknown>;
+        if (body.confirmation === "ask-as-result") return ASKED(token);
+        return {
+          status: 428,
+          json: { error: "This statement needs a typed confirmation before it runs.", code: "CONFIRMATION_REQUIRED" },
+        };
+      },
+    });
+    const onFailure = mock((_message: string) => {});
+    const { result } = renderHook(() => useQueryExecution(createDefaultParams()));
+    let ran = true;
+    await act(async () => {
+      ran = await result.current.executeQuery("DELETE FROM users", undefined, false, { skipSafety: true, onFailure });
+    });
+    expect(ran).toBe(false);
+    expect(bodiesTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask-as-result", { token }]);
+    expect(onFailure).toHaveBeenCalledWith("This statement needs a typed confirmation before it runs.");
+  });
+
   test("CONFIRMATION_INVALID ends the run with the server's sentence", async () => {
     const token = TOKEN();
     const fetchMock = mockGlobalFetch({
       "/api/db/query": async (req) => {
         const body = (await req.json()) as Record<string, unknown>;
-        if (body.confirmation === "ask") return ASKED(token);
+        if (body.confirmation === "ask-as-result") return ASKED(token);
         return {
           status: 400,
           json: { error: "this confirmation was issued for another connection", code: "CONFIRMATION_INVALID" },
@@ -6452,7 +6502,7 @@ describe("the server's confirmation", () => {
     await act(async () => {
       await result.current.executeQuery("DELETE FROM users", undefined, false, { skipSafety: true, onFailure });
     });
-    expect(bodiesTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask", { token }]);
+    expect(bodiesTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask-as-result", { token }]);
     expect(onFailure).toHaveBeenCalledWith("this confirmation was issued for another connection");
   });
 });
@@ -6500,10 +6550,10 @@ describe("the server's typed confirmation", () => {
         const token = crypto.randomUUID();
         tokens.push(token);
         return {
-          status: 428,
+          ok: true,
           json: {
-            error: "This statement needs a typed confirmation before it runs.",
-            code: "CONFIRMATION_REQUIRED",
+            outcome: "confirmation-required",
+            message: "This statement needs a typed confirmation before it runs.",
             confirmation: {
               token,
               expiresAt: "2026-11-23T12:05:00.000Z",
@@ -6560,7 +6610,7 @@ describe("the server's typed confirmation", () => {
     expect(hook.result.current.safetyCheckTypedConfirmation).toBeUndefined();
   });
 
-  test("Proceed resends a typed 428 with the token and what was typed", async () => {
+  test("Proceed resends a typed ask with the token and what was typed", async () => {
     const { fetchMock, tokens } = typedServer();
     const { result } = renderHook(() => useQueryExecution(createDefaultParams({ activeConnection: production })));
     await act(async () => {
@@ -6572,7 +6622,7 @@ describe("the server's typed confirmation", () => {
     });
     await waitFor(() => expect(runsTo(fetchMock, "/api/db/query")).toHaveLength(2));
     expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual([
-      "ask",
+      "ask-as-result",
       { token: tokens[0], typed: name },
     ]);
     expect(result.current.safetyCheckQuery).toBeNull();
@@ -6631,7 +6681,7 @@ describe("the server's typed confirmation", () => {
   ];
 
   test.each(CASES.map((c) => [c.label, c] as const))(
-    "a typed 428 to %s opens the dialog and waits: Proceed resends in the same run",
+    "a typed ask to %s opens the dialog and waits: Proceed resends in the same run",
     async (_label, c) => {
       const { fetchMock, tokens } = typedServer(c.route);
       const onFailure = mock((_message: string) => {});
@@ -6644,7 +6694,7 @@ describe("the server's typed confirmation", () => {
       });
       await waitFor(() => expect(result.current.safetyCheckQuery).toBe(c.query));
       expect(result.current.safetyCheckTypedConfirmation).toEqual(nameAsk());
-      expect(runsTo(fetchMock, c.route).map((body) => body.confirmation)).toEqual(["ask"]);
+      expect(runsTo(fetchMock, c.route).map((body) => body.confirmation)).toEqual(["ask-as-result"]);
       await act(async () => {
         result.current.forceExecuteQuery(c.query, name);
       });
@@ -6654,7 +6704,7 @@ describe("the server's typed confirmation", () => {
       });
       expect(ran).toBe(true);
       expect(runsTo(fetchMock, c.route).map((body) => body.confirmation)).toEqual([
-        "ask",
+        "ask-as-result",
         { token: tokens[0], typed: name },
       ]);
       expect(result.current.safetyCheckQuery).toBeNull();
@@ -6709,7 +6759,7 @@ describe("the server's typed confirmation", () => {
     expect(ran).toBe(false);
     expect(bodiesTo(fetchMock, "/api/db/transaction").map((body) => [body.action, body.confirmation ?? null])).toEqual([
       ["begin", null],
-      ["query", "ask"],
+      ["query", "ask-as-result"],
       ["rollback", null],
     ]);
   });
@@ -6723,10 +6773,10 @@ describe("the server's typed confirmation", () => {
         if (body.action === "rollback") return { status: 500, json: { error: "gone" } };
         asked = true;
         return {
-          status: 428,
+          ok: true,
           json: {
-            error: "typed",
-            code: "CONFIRMATION_REQUIRED",
+            outcome: "confirmation-required",
+            message: "typed",
             confirmation: { token: crypto.randomUUID(), typedConfirmation: nameAsk() },
           },
         };
@@ -6771,8 +6821,8 @@ describe("the server's typed confirmation", () => {
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
-  test("a run aborted while it read the typed 428 opens no dialog and sends nothing more", async () => {
-    // The 428's body is handed over only when the test says so, after a newer run of the tab aborted this one.
+  test("a run aborted while it read the typed ask opens no dialog and sends nothing more", async () => {
+    // The ask's body is handed over only when the test says so, after a newer run of the tab aborted this one.
     let answer: (body: unknown) => void = () => {};
     const body = new Promise<unknown>((resolve) => {
       answer = resolve;
@@ -6782,7 +6832,7 @@ describe("the server's typed confirmation", () => {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
       sent.push(request);
       if (String(request.sql).startsWith("SELECT")) return new Response(JSON.stringify(mockQueryResult));
-      return { status: 428, ok: false, clone: () => ({ json: () => body }) } as unknown as Response;
+      return { status: 200, ok: true, json: () => body } as unknown as Response;
     }) as unknown as typeof fetch;
     const { result } = renderHook(() => useQueryExecution(createDefaultParams({ activeConnection: production })));
     let pending: Promise<boolean> = Promise.resolve(true);
@@ -6794,7 +6844,7 @@ describe("the server's typed confirmation", () => {
       await result.current.executeQuery("SELECT 1");
     });
     answer({
-      code: "CONFIRMATION_REQUIRED",
+      outcome: "confirmation-required",
       confirmation: { token: crypto.randomUUID(), typedConfirmation: nameAsk() },
     });
     let ran = true;
@@ -6856,9 +6906,9 @@ describe("the server's typed confirmation", () => {
     });
     expect(outcomes).toEqual([true, true]);
     expect(runsTo(fetchMock, "/api/db/query").map((body) => [body.params, body.confirmation])).toEqual([
-      [["Ada", 1], "ask"],
+      [["Ada", 1], "ask-as-result"],
       [["Ada", 1], { token: tokens[0], typed: name }],
-      [["Ada", 2], "ask"],
+      [["Ada", 2], "ask-as-result"],
       [["Ada", 2], { token: tokens[1], typed: name }],
     ]);
   });
@@ -6885,7 +6935,7 @@ describe("the server's typed confirmation", () => {
       result.current.forceExecuteQuery("DELETE FROM users");
     });
     await waitFor(() => expect(runsTo(fetchMock, "/api/db/query")).toHaveLength(3));
-    expect(runsTo(fetchMock, "/api/db/query")[2].confirmation).toBe("ask");
+    expect(runsTo(fetchMock, "/api/db/query")[2].confirmation).toBe("ask-as-result");
     await waitFor(() => expect(result.current.safetyCheckTypedConfirmation).toEqual(nameAsk()));
     act(() => result.current.setSafetyCheckQuery(null));
   });
@@ -6905,7 +6955,7 @@ describe("the server's typed confirmation", () => {
     });
     expect(ran).toBe(false);
     expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual([
-      "ask",
+      "ask-as-result",
       { token: tokens[0], typed: wrong },
     ]);
     expect(onFailure).toHaveBeenCalledWith(MISMATCH);
@@ -7239,7 +7289,7 @@ describe("a planted package engine's connection", () => {
 // =============================================================================
 //
 // Such a reader runs on the server only, so this editor's own gate cannot tell what a statement of the engine runs: the
-// hook skips it and takes the verdict from the run's own answer, a 428 that asks (with a typed ask or without) or a 400
+// hook skips it and takes the verdict from the run's own answer, a confirmation result that asks (with a typed ask or without) or a 400
 // `STATEMENT_REFUSED` with the reader's sentence. The server here is a fetch mock that answers as the server's run gate
 // answers each reading of the planted reader (tests/unit/lib/api/run-confirmation-package-reader.test.ts holds the
 // gate).
@@ -7262,15 +7312,15 @@ describe("an engine whose confirmation reader is its package's", () => {
       .map((call) => JSON.parse(String((call[1] as RequestInit).body)) as Record<string, unknown>);
   }
 
-  /** A 428 for `typedConfirmation`, with a fresh token that `tokens` lists. */
+  /** The confirmation result for `typedConfirmation`, with a fresh token that `tokens` lists. */
   function asked(typedConfirmation: TypedConfirmation | null): MockFetchResponse {
     const token = crypto.randomUUID();
     tokens.push(token);
     return {
-      status: 428,
+      ok: true,
       json: {
-        error: "This statement needs a confirmation before it runs.",
-        code: "CONFIRMATION_REQUIRED",
+        outcome: "confirmation-required",
+        message: "This statement needs a confirmation before it runs.",
         confirmation: { token, expiresAt: "2026-12-03T12:05:00.000Z", unreadable: false, typedConfirmation },
       },
     };
@@ -7288,7 +7338,7 @@ describe("an engine whose confirmation reader is its package's", () => {
         const sql = String(body.sql);
         if (sql.startsWith("refuse")) return { status: 400, json: { error: sentence, code: "STATEMENT_REFUSED" } };
         const confirmation = body.confirmation as { token?: string; typed?: string } | string | undefined;
-        if (body.explain === undefined && confirmation === "ask") {
+        if (body.explain === undefined && confirmation === "ask-as-result") {
           if (sql.startsWith("drop all")) return asked({ type: "text", expected: key });
           if (sql.startsWith("drop")) return asked(null);
         }
@@ -7337,12 +7387,12 @@ describe("an engine whose confirmation reader is its package's", () => {
     expect(isDangerousQueryMock).not.toHaveBeenCalled();
     expect(result.current.safetyCheckQuery).toBeNull();
     expect(runsTo(fetchMock, "/api/db/query").map((body) => [body.sql, body.confirmation])).toEqual([
-      ["DROP TABLE kept", "ask"],
+      ["DROP TABLE kept", "ask-as-result"],
     ]);
     expect(addToHistorySpy).toHaveBeenCalledTimes(1);
   });
 
-  test("its 428 opens the dialog and Proceed sends the token", async () => {
+  test("its ask opens the dialog and Proceed sends the token", async () => {
     const fetchMock = readerServer();
     const { catalog, connection } = plantedReaderEngine();
     const onFailure = mock((_message: string) => {});
@@ -7352,8 +7402,8 @@ describe("an engine whose confirmation reader is its package's", () => {
     await act(async () => {
       expect(await result.current.executeQuery("drop x", undefined, false, { onFailure })).toBe(false);
     });
-    // The server's 428 opened the dialog, not this editor's gate.
-    expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask"]);
+    // The server's ask opened the dialog, not this editor's gate.
+    expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask-as-result"]);
     expect(result.current.safetyCheckQuery).toBe("drop x");
     expect(result.current.safetyCheckTypedConfirmation).toBeNull();
     expect(onFailure).not.toHaveBeenCalled();
@@ -7361,12 +7411,15 @@ describe("an engine whose confirmation reader is its package's", () => {
       result.current.forceExecuteQuery("drop x");
     });
     await waitFor(() => expect(runsTo(fetchMock, "/api/db/query")).toHaveLength(2));
-    expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask", { token: tokens[0] }]);
+    expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual([
+      "ask-as-result",
+      { token: tokens[0] },
+    ]);
     expect(result.current.safetyCheckQuery).toBeNull();
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
-  test("its typed 428 waits for the typed value", async () => {
+  test("its typed ask waits for the typed value", async () => {
     const fetchMock = readerServer();
     const { catalog, connection } = plantedReaderEngine();
     const { result } = renderHook(() => useQueryExecution(createDefaultParams({ activeConnection: connection })), {
@@ -7378,13 +7431,13 @@ describe("an engine whose confirmation reader is its package's", () => {
     });
     await waitFor(() => expect(result.current.safetyCheckQuery).toBe("drop all"));
     expect(result.current.safetyCheckTypedConfirmation).toEqual({ type: "text", expected: key });
-    expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask"]);
+    expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask-as-result"]);
     await act(async () => {
       result.current.forceExecuteQuery("drop all", key);
     });
     expect(await pending).toBe(true);
     expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual([
-      "ask",
+      "ask-as-result",
       { token: tokens[0], typed: key },
     ]);
     expect(mockToastError).not.toHaveBeenCalled();
@@ -7406,7 +7459,7 @@ describe("an engine whose confirmation reader is its package's", () => {
     await act(async () => {
       expect(await result.current.executeQuery("refuse x", undefined, false, { onFailure })).toBe(false);
     });
-    expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask"]);
+    expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask-as-result"]);
     expect([tabs[0].runError, tabs[0].result, tabs[0].isExecuting]).toEqual([sentence, null, false]);
     expect(mockToastError).toHaveBeenCalledWith("Statement Refused", { description: sentence });
     expect(onFailure).toHaveBeenCalledWith(sentence);
@@ -7443,7 +7496,7 @@ describe("an engine whose confirmation reader is its package's", () => {
       expect(await result.current.executeQuery()).toBe(false);
     });
     expect(runsTo(fetchMock, "/api/db/query").map((body) => [body.sql, body.confirmation])).toEqual([
-      ["drop x", "ask"],
+      ["drop x", "ask-as-result"],
     ]);
   });
 });
@@ -7491,12 +7544,13 @@ describe("the safety confirmation and the connection it was raised on", () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/query": async (req) => {
         const body = (await req.json()) as Record<string, unknown>;
-        if (body.confirmation !== "ask" || body.explain !== undefined) return { ok: true, json: mockQueryResult };
+        if (body.confirmation !== "ask-as-result" || body.explain !== undefined)
+          return { ok: true, json: mockQueryResult };
         return {
-          status: 428,
+          ok: true,
           json: {
-            error: "This statement needs a typed confirmation before it runs.",
-            code: "CONFIRMATION_REQUIRED",
+            outcome: "confirmation-required",
+            message: "This statement needs a typed confirmation before it runs.",
             confirmation: {
               token,
               expiresAt: "2026-12-08T12:05:00.000Z",
@@ -7524,7 +7578,7 @@ describe("the safety confirmation and the connection it was raised on", () => {
       mockConnection.id,
     ]);
     expect(sent.map((body) => body.sql)).toEqual(["DROP TABLE users", "DROP TABLE users"]);
-    expect(sent.map((body) => body.confirmation)).toEqual(["ask", { token, typed }]);
+    expect(sent.map((body) => body.confirmation)).toEqual(["ask-as-result", { token, typed }]);
     expect(result.current.safetyCheckQuery).toBeNull();
     expect(mockToastError).not.toHaveBeenCalled();
   });
@@ -7597,10 +7651,10 @@ describe("the safety confirmation and the connection it was raised on", () => {
     const production: DatabaseConnection = { ...mockConnection, name: randomUUID(), environment: "production" };
     const fetchMock = mockGlobalFetch({
       "/api/db/query": {
-        status: 428,
+        ok: true,
         json: {
-          error: "This statement needs a typed confirmation before it runs.",
-          code: "CONFIRMATION_REQUIRED",
+          outcome: "confirmation-required",
+          message: "This statement needs a typed confirmation before it runs.",
           confirmation: {
             token: randomUUID(),
             expiresAt: "2026-12-08T12:05:00.000Z",
@@ -7631,7 +7685,7 @@ describe("the safety confirmation and the connection it was raised on", () => {
     });
 
     expect(ran).toBe(false);
-    expect(runsSent(fetchMock).map((body) => body.confirmation)).toEqual(["ask"]);
+    expect(runsSent(fetchMock).map((body) => body.confirmation)).toEqual(["ask-as-result"]);
     expect(result.current.safetyCheckQuery).toBeNull();
     expect(onFailure).not.toHaveBeenCalled();
     expect(mockToastError).toHaveBeenCalledWith(CONFIRMATION_REFUSED_TITLE, {
@@ -7645,14 +7699,14 @@ describe("the safety confirmation and the connection it was raised on", () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/query": async (req) => {
         const body = (await req.json()) as Record<string, unknown>;
-        if (body.confirmation === "ask" && body.explain === undefined) {
+        if (body.confirmation === "ask-as-result" && body.explain === undefined) {
           const token = randomUUID();
           tokens.push(token);
           return {
-            status: 428,
+            ok: true,
             json: {
-              error: "This statement needs a confirmation before it runs.",
-              code: "CONFIRMATION_REQUIRED",
+              outcome: "confirmation-required",
+              message: "This statement needs a confirmation before it runs.",
               confirmation: {
                 token,
                 expiresAt: "2026-12-08T12:05:00.000Z",
@@ -7669,7 +7723,7 @@ describe("the safety confirmation and the connection it was raised on", () => {
     await act(async () => {
       await result.current.executeQuery(statement);
     });
-    // The server's 428 opened the dialog, not this editor's gate.
+    // The server's ask opened the dialog, not this editor's gate.
     expect(result.current.safetyCheckQuery).toBe(statement);
     openNow(elsewhere);
 
@@ -7677,7 +7731,7 @@ describe("the safety confirmation and the connection it was raised on", () => {
       result.current.proceedSafetyCheck();
     });
 
-    expect(runsSent(fetchMock).map((body) => body.confirmation)).toEqual(["ask"]);
+    expect(runsSent(fetchMock).map((body) => body.confirmation)).toEqual(["ask-as-result"]);
     expect(result.current.safetyCheckQuery).toBeNull();
     expect(mockToastError).toHaveBeenCalledWith(CONFIRMATION_REFUSED_TITLE, {
       description: confirmationRefusal(raisedOn(mockConnection), elsewhere),
@@ -7689,6 +7743,10 @@ describe("the safety confirmation and the connection it was raised on", () => {
       result.current.forceExecuteQuery(statement);
     });
     await waitFor(() => expect(runsSent(fetchMock)).toHaveLength(3));
-    expect(runsSent(fetchMock).map((body) => body.confirmation)).toEqual(["ask", "ask", { token: tokens[1] }]);
+    expect(runsSent(fetchMock).map((body) => body.confirmation)).toEqual([
+      "ask-as-result",
+      "ask-as-result",
+      { token: tokens[1] },
+    ]);
   });
 });

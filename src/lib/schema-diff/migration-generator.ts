@@ -6,9 +6,13 @@
  * (spec 5.3); this file only orders them and quotes every identifier with the
  * engine's declared identifier quoting. It reads the served engine and never a type id.
  *
- * A diff is not a complete migration plan: source constraint names and
- * cross-table dependency order are not recorded here, and a foreign key's
- * referenced table is written as the reading spelled it. Tables are named by
+ * A diff is not a complete migration plan: source constraint names are not
+ * recorded here. New tables are created in the order their foreign keys need,
+ * the table a key references first, and a key into a table on its own cycle of
+ * foreign keys that is created later is added after all of them exist; a dropped table is dropped before
+ * any other change, whatever still references it. A foreign key's referenced
+ * table is named by its path where the target reading holds it or its package
+ * gave one, and otherwise as the reading spelled it. Tables are named by
  * their full path when the diff carries one, and an object that is not a table
  * (a view, a materialized view) is named in a comment rather than altered.
  * Review the generated SQL before executing it against the target database.
@@ -105,16 +109,202 @@ function indexDdl(table: TableDiff, idx: IndexDiff, quote: Quote): IndexDdl {
   };
 }
 
+/**
+ * The referenced table as the statement names it: each segment of its path quoted on its own where the diff placed
+ * it, so `app.customers` is `"app"."customers"` and not the one name `"app.customers"` that is no table. A reference
+ * the diff could not place, from a reading whose package gave no path, is the reading's spelling quoted whole, as it
+ * always was: a spelling joined with dots is never split, since a quoted name may hold a dot.
+ *
+ * The containers it shares with the referencing table are left out, down to the innermost one, which is always kept:
+ * an engine whose tables are addressed by three segments takes `schema.table` in its REFERENCES, and no engine's
+ * foreign key leaves the referencing table's outermost container. A table with no container is its name alone.
+ */
+function referencedTableId(table: TableDiff, fk: ForeignKeyDiff, quote: Quote): string {
+  const path = fk.targetReferencedPath;
+  if (path === undefined) return quote(fk.targetReferencedTable || "");
+  const own = (table.path ?? []).slice(0, -1);
+  let shared = 0;
+  while (shared < own.length && shared < path.length - 2 && own[shared] === path[shared]) shared++;
+  return path
+    .slice(shared)
+    .map((segment) => quote(segment))
+    .join(".");
+}
+
 /** The quoted parts of one foreign key; the `fk_<table>_<column>` name is this generator's own. */
 function foreignKeyDdl(table: TableDiff, fk: ForeignKeyDiff, quote: Quote): ForeignKeyDdl {
   return {
     constraint: quote(`fk_${table.tableName}_${fk.columnName}`),
     column: quote(fk.columnName),
-    references: `${quote(fk.targetReferencedTable || "")}(${quote(fk.targetReferencedColumn || "")})`,
+    references: `${referencedTableId(table, fk, quote)}(${quote(fk.targetReferencedColumn || "")})`,
   };
 }
 
-function generateCreateTable(table: TableDiff, spec: TableDdlWritten, quote: Quote): string {
+/** One table's identity, as its own path or, in a diff without paths, its name. */
+function tableKey(path: readonly string[] | undefined, name: string): string {
+  return JSON.stringify(path ?? [name]);
+}
+
+/** The table a foreign key references, keyed the way `tableKey` keys the table itself. */
+function referenceKey(fk: ForeignKeyDiff): string {
+  return tableKey(fk.targetReferencedPath, fk.targetReferencedTable ?? "");
+}
+
+/**
+ * New tables in the order their foreign keys need: a table is written once every other new table it references has
+ * been. In the reading's order a table and its key came before the table the key references existed, and the script
+ * stopped there.
+ *
+ * The unit ordered is a strongly connected component of the new tables' references, a set of tables each of which
+ * reaches every other through foreign keys: a single table, or the tables on one cycle of references or on cycles that
+ * share a table. Components are written in dependency order, each once every component it references has been, so a
+ * key from one component to another always finds its table created. Stable, so a component nothing orders keeps its
+ * place, by its first table in the reading's order. The tables of a component of more than one are written in the
+ * reading's order, and a key among them into a table not yet created is the one that waits (`deferred` in
+ * `generateCreateTable`); a key of a table to itself orders nothing.
+ */
+function inDependencyOrder(tables: readonly TableDiff[]): TableDiff[] {
+  const indexOf = new Map(tables.map((t, index) => [tableKey(t.path, t.tableName), index]));
+  const needs = tables.map((t, index) => [
+    ...new Set(
+      t.foreignKeys
+        .filter((fk) => fk.action === "added")
+        .map((fk) => indexOf.get(referenceKey(fk)))
+        .filter((needed): needed is number => needed !== undefined && needed !== index),
+    ),
+  ]);
+  const componentOf = stronglyConnectedComponents(needs);
+  // Each component's tables in the reading's order, and the components in the order of their first table.
+  const members = new Map<number, number[]>();
+  componentOf.forEach((component, index) => {
+    const list = members.get(component);
+    if (list === undefined) members.set(component, [index]);
+    else list.push(index);
+  });
+  const components = [...members.values()];
+  const rank = new Map([...members.keys()].map((component, position) => [component, position]));
+  // The components each one waits for, and the ones waiting for it, by their rank.
+  const waitsFor = components.map(() => 0);
+  const waiting: number[][] = components.map(() => []);
+  components.forEach((tablesOf, position) => {
+    const needed = new Set(
+      tablesOf.flatMap((index) => needs[index].map((other) => rank.get(componentOf[other]) ?? -1)),
+    );
+    needed.delete(position);
+    waitsFor[position] = needed.size;
+    needed.forEach((other) => waiting[other].push(position));
+  });
+  // The components' references form no cycle, so while any is left one is ready; the first ready one in the reading's
+  // order is written next, the smallest rank in the heap.
+  const ready = new MinHeap();
+  waitsFor.forEach((count, position) => {
+    if (count === 0) ready.push(position);
+  });
+  const ordered: TableDiff[] = [];
+  for (let next = ready.pop(); next !== undefined; next = ready.pop()) {
+    components[next].forEach((index) => ordered.push(tables[index]));
+    for (const other of waiting[next]) {
+      waitsFor[other] -= 1;
+      if (waitsFor[other] === 0) ready.push(other);
+    }
+  }
+  return ordered;
+}
+
+/** The smallest of a set of numbers, taken one at a time. */
+class MinHeap {
+  private readonly items: number[] = [];
+
+  push(item: number): void {
+    const items = this.items;
+    items.push(item);
+    let at = items.length - 1;
+    while (at > 0) {
+      const parent = (at - 1) >> 1;
+      if (items[parent] <= item) break;
+      items[at] = items[parent];
+      at = parent;
+    }
+    items[at] = item;
+  }
+
+  pop(): number | undefined {
+    const items = this.items;
+    const top = items[0];
+    const last = items.pop();
+    if (items.length === 0 || last === undefined) return top;
+    let at = 0;
+    for (;;) {
+      const left = 2 * at + 1;
+      if (left >= items.length) break;
+      const child = left + 1 < items.length && items[left + 1] < items[left] ? left + 1 : left;
+      if (items[child] >= last) break;
+      items[at] = items[child];
+      at = child;
+    }
+    items[at] = last;
+    return top;
+  }
+}
+
+/**
+ * The strongly connected component of each node of a graph given as each node's successors, as a number per node
+ * (Tarjan's algorithm): two nodes share a number exactly when each reaches the other. Walked with a stack of its own
+ * rather than by recursion, so a chain of references as long as a schema holds cannot overflow the call stack.
+ */
+function stronglyConnectedComponents(successors: readonly (readonly number[])[]): number[] {
+  const component: number[] = new Array(successors.length).fill(-1);
+  const order: number[] = new Array(successors.length).fill(-1);
+  const low: number[] = new Array(successors.length).fill(0);
+  const onStack: boolean[] = new Array(successors.length).fill(false);
+  const stack: number[] = [];
+  let visited = 0;
+  let found = 0;
+  const open = (node: number, walk: { node: number; next: number }[]): void => {
+    order[node] = low[node] = visited++;
+    stack.push(node);
+    onStack[node] = true;
+    walk.push({ node, next: 0 });
+  };
+  for (let root = 0; root < successors.length; root++) {
+    if (order[root] !== -1) continue;
+    // Each frame is a node and the index of the next of its successors to look at.
+    const walk: { node: number; next: number }[] = [];
+    open(root, walk);
+    while (walk.length > 0) {
+      const frame = walk[walk.length - 1];
+      const node = frame.node;
+      if (frame.next < successors[node].length) {
+        const next = successors[node][frame.next++];
+        if (order[next] === -1) open(next, walk);
+        else if (onStack[next]) low[node] = Math.min(low[node], order[next]);
+        continue;
+      }
+      walk.pop();
+      if (walk.length > 0) {
+        const parent = walk[walk.length - 1].node;
+        low[parent] = Math.min(low[parent], low[node]);
+      }
+      if (low[node] !== order[node]) continue;
+      for (let member = stack.pop(); member !== undefined; member = stack.pop()) {
+        onStack[member] = false;
+        component[member] = found;
+        if (member === node) break;
+      }
+      found++;
+    }
+  }
+  return component;
+}
+
+function generateCreateTable(
+  table: TableDiff,
+  spec: TableDdlWritten,
+  quote: Quote,
+  /** Whether a key's referenced table is a new one this script has not created yet: its statement waits. */
+  notYetCreated: (fk: ForeignKeyDiff) => boolean,
+  deferred: string[],
+): string {
   const lines: string[] = [];
   const id = tableId(table, quote);
 
@@ -133,9 +323,21 @@ function generateCreateTable(table: TableDiff, spec: TableDdlWritten, quote: Quo
 
   // A key the target can only declare here has to be emitted here, so the closing paren is not
   // written until the constraint list is complete.
-  const foreignKeys = table.foreignKeys
-    .filter((fk) => fk.action === "added")
-    .map((fk) => create.foreignKey(foreignKeyDdl(table, fk, quote), id));
+  const added = table.foreignKeys.filter((fk) => fk.action === "added");
+  const foreignKeys = added.map((fk) => create.foreignKey(foreignKeyDdl(table, fk, quote), id));
+
+  // A key written inside the statement cannot wait for a later one. Where it references a new table this script has
+  // not created yet, a table on a cycle of foreign keys with this one, the script says so: an engine that resolves a
+  // reference when a row is written takes it, and one that resolves it when the table is created refuses the CREATE
+  // TABLE.
+  foreignKeys.forEach((fk, index) => {
+    if ("inside" in fk && notYetCreated(added[index])) {
+      const reference = added[index].targetReferencedPath?.at(-1) ?? added[index].targetReferencedTable ?? "";
+      lines.push(
+        `-- The foreign key on "${commentName(added[index].columnName)}" references "${commentName(reference)}", which this script creates after "${commentName(table.tableName)}": the tables are on one cycle of foreign keys and this engine declares a foreign key only inside CREATE TABLE. An engine that resolves a reference when its table is created refuses the next statement.`,
+      );
+    }
+  });
 
   lines.push(`CREATE TABLE ${id} (`);
   lines.push(colDefs.join(",\n"));
@@ -173,9 +375,10 @@ function generateCreateTable(table: TableDiff, spec: TableDdlWritten, quote: Quo
     .forEach((idx) => lines.push(spec.createIndex(indexDdl(table, idx, quote), id)));
 
   // Foreign keys. Already emitted above for the engines that can only declare one inside the
-  // statement; for everyone else this separate statement is the shape that has always been emitted here.
-  foreignKeys.forEach((fk) => {
-    if ("after" in fk) lines.push(fk.after);
+  // statement; for everyone else this separate statement is the shape that has always been emitted here. One into a
+  // new table not created yet, a key among tables on one cycle, waits until every new table exists.
+  foreignKeys.forEach((fk, index) => {
+    if ("after" in fk) (notYetCreated(added[index]) ? deferred : lines).push(fk.after);
   });
 
   return lines.join("\n");
@@ -304,13 +507,21 @@ export function generateMigrationWith(
   }
 
   // Create new tables
-  const addedTables = diff.tables.filter((t) => t.action === "added" && isTableDdlTarget(t));
+  const addedTables = inDependencyOrder(diff.tables.filter((t) => t.action === "added" && isTableDdlTarget(t)));
   if (addedTables.length > 0) {
     sections.push("-- Create new tables");
+    const uncreated = new Set(addedTables.map((t) => tableKey(t.path, t.tableName)));
+    const deferred: string[] = [];
     addedTables.forEach((t) => {
-      sections.push(generateCreateTable(t, spec, quote));
+      uncreated.delete(tableKey(t.path, t.tableName));
+      sections.push(generateCreateTable(t, spec, quote, (fk) => uncreated.has(referenceKey(fk)), deferred));
       sections.push("");
     });
+    if (deferred.length > 0) {
+      sections.push("-- Foreign keys between new tables that reference each other");
+      sections.push(...deferred);
+      sections.push("");
+    }
   }
 
   // Alter existing tables

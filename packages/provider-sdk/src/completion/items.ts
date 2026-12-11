@@ -1,9 +1,17 @@
 /**
  * The items a compiled completion table offers at a cursor: the one reader the browser and a package's own tests run.
  */
-import type { CompiledCompletions } from "./compile";
+import { insideQuote, readArgument } from "./arguments";
+import type { CompiledArgument, CompiledCompletions } from "./compile";
 import { commandLineItems } from "./command-line";
-import { type CompletionItem, type CompletionSchemaObject, columnItems, nameItems, wordItems } from "./names";
+import {
+  argumentNameItems,
+  type CompletionItem,
+  type CompletionSchemaObject,
+  columnItems,
+  nameItems,
+  wordItems,
+} from "./names";
 import { readPosition } from "./positions";
 
 /** The longest text before the cursor, in UTF-16 code units, a completion reads; past it nothing is offered. */
@@ -42,6 +50,10 @@ export function completionItemsAt(
   if (reader.kind === "command-line") {
     return commandLineItems(reader.commandLine, reader.wordLists, reader.nameLists, before, objects) ?? nothing;
   }
+  if (reader.arguments.length > 0) {
+    const within = argumentItems(reader.arguments, before, objects);
+    if (within !== undefined) return within ?? nothing;
+  }
   const reading = readPosition(reader.tokenizer, reader.positions, before);
   if (reading === null) return nothing;
   const typed = before.slice(reading.start);
@@ -55,5 +67,30 @@ export function completionItemsAt(
         return columnItems(offer.columns, offer.list, objects, typed);
     }
   });
+  return { start: reading.start, items };
+}
+
+/**
+ * What `stringArguments` offer at the end of `before`: undefined where the cursor is in no string and no comment, so
+ * the table's positions are read; null where it is in one that offers nothing, a string no argument matches or whose
+ * text so far holds a line break among them.
+ */
+function argumentItems(
+  stringArguments: readonly CompiledArgument[],
+  before: string,
+  objects: readonly CompletionSchemaObject[],
+): CompletionAnswer | null | undefined {
+  const reading = readArgument(before);
+  if (reading.kind === "code") return undefined;
+  if (reading.kind === "comment" || /[\r\n]/.test(before.slice(reading.start))) return null;
+  const matched = stringArguments.find(
+    (candidate) => candidate.argument === reading.argument && candidate.calls.has(reading.call),
+  );
+  if (matched === undefined) return null;
+  const items = matched.offers.flatMap((offer) =>
+    offer.kind === "words"
+      ? wordItems(offer.list).map((item) => ({ ...item, insertText: insideQuote(item.insertText, reading.quote) }))
+      : argumentNameItems(offer.list, objects, reading.quote),
+  );
   return { start: reading.start, items };
 }

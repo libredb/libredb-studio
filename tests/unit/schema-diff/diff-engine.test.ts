@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
 import type { StoredObject } from "@/lib/db/detailed-object";
-import type { ColumnSchema } from "@/lib/types";
+import type { ColumnSchema, ForeignKeySchema } from "@/lib/types";
 
 // ============================================================================
 // Helpers
@@ -472,6 +472,79 @@ describe("diffSchemas: foreign keys", () => {
     ];
     const result = diffSchemas(source, target);
     expect(result.tables[0].foreignKeys[0].action).toBe("removed");
+  });
+
+  const pathed = (path: string[], foreignKeys: ForeignKeySchema[] = []): StoredObject =>
+    makeTable({ name: path[path.length - 1], path, kind: "table", foreignKeys });
+  const toCustomers = (referencedTable: string, referencedPath?: string[]): ForeignKeySchema => ({
+    columnName: "customer_id",
+    referencedTable,
+    referencedColumn: "id",
+    ...(referencedPath === undefined ? {} : { referencedPath }),
+  });
+
+  // A snapshot of `app.orders` stored its key into `public.customers` bare; today's reading spells it qualified and
+  // carries its path. Compared by spelling, the key was dropped by a constraint name that names nothing and added
+  // again, which left the table with two foreign keys.
+  test("two spellings of one referenced table are the same foreign key", () => {
+    const customers = pathed(["public", "customers"]);
+    const stored = [customers, pathed(["app", "orders"], [toCustomers("customers")])];
+    const qualified = [customers, pathed(["app", "orders"], [toCustomers("public.customers")])];
+    const withPath = [customers, pathed(["app", "orders"], [toCustomers("public.customers", ["public", "customers"])])];
+
+    expect(diffSchemas(stored, qualified).hasChanges).toBe(false);
+    expect(diffSchemas(stored, withPath).hasChanges).toBe(false);
+    expect(diffSchemas(withPath, stored).hasChanges).toBe(false);
+  });
+
+  // A table neither reading holds, such as one an extension owns that the listing leaves out, is compared by the path
+  // its package gave, below each reading's root where it is under it, as an object's key is.
+  test("a key into a table neither reading holds is compared by its path", () => {
+    const outside = (schema: string) =>
+      pathed([schema, "orders"], [toCustomers("public.spatial_ref_sys", ["public", "spatial_ref_sys"])]);
+    const below = (schema: string, table: string) =>
+      pathed([schema, "orders"], [toCustomers(`${schema}.${table}`, [schema, table])]);
+
+    expect(diffSchemas([outside("prod")], [outside("staging")]).hasChanges).toBe(false);
+    expect(diffSchemas([below("prod", "ghost")], [below("staging", "ghost")]).hasChanges).toBe(false);
+    expect(diffSchemas([below("prod", "ghost")], [below("staging", "other")]).hasChanges).toBe(true);
+  });
+
+  // A snapshot stored before keys carried a path spelled a reference into `public` bare whatever the referencing
+  // schema; today's reading spells it qualified with its path. Neither reading holds the table (an extension's, left
+  // out of the listing), so the key pairs with the other side's on the same columns, and the migration no longer drops
+  // a constraint by a name of its own making and adds a second foreign key.
+  test("a key into a table neither reading holds pairs with the other side's where its spelling is the path's name", () => {
+    const anchor = pathed(["app", "anchor"]);
+    const changes = (before: ForeignKeySchema[], after: ForeignKeySchema[]) =>
+      diffSchemas([anchor, pathed(["app", "places"], before)], [anchor, pathed(["app", "places"], after)]).hasChanges;
+    const bare = toCustomers("spatial_ref_sys");
+    const pathedKey = toCustomers("public.spatial_ref_sys", ["public", "spatial_ref_sys"]);
+
+    expect(changes([bare], [pathedKey])).toBe(false);
+    expect(changes([pathedKey], [bare])).toBe(false);
+
+    // A key that moves to another table on the same column is a change: a bare spelling to another table's path, two
+    // bare spellings, a path to another bare spelling, and a dropped key beside an added one in another schema.
+    expect(changes([bare], [toCustomers("public.other_sys", ["public", "other_sys"])])).toBe(true);
+    expect(changes([bare], [toCustomers("other_sys")])).toBe(true);
+    expect(changes([pathedKey], [toCustomers("geo_sys")])).toBe(true);
+    expect(changes([toCustomers("ext1")], [toCustomers("x.ext2", ["x", "ext2"])])).toBe(true);
+
+    // Two paths that end in the spelling's name: nothing says which was meant, so both keys are reported.
+    const geo = toCustomers("geo.spatial_ref_sys", ["geo", "spatial_ref_sys"]);
+    expect(changes([bare], [pathedKey, geo])).toBe(true);
+  });
+
+  test("a key that now references another table is still a change", () => {
+    const here = pathed(["app", "customers"]);
+    const there = pathed(["public", "customers"]);
+    const before = [here, there, pathed(["app", "orders"], [toCustomers("customers")])];
+    const after = [here, there, pathed(["app", "orders"], [toCustomers("public.customers", ["public", "customers"])])];
+
+    const keys = diffSchemas(before, after).tables[0].foreignKeys;
+
+    expect(keys.map((key) => key.action).sort()).toEqual(["added", "removed"]);
   });
 });
 
