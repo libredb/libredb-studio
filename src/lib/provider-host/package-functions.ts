@@ -213,7 +213,7 @@ import type { Plan, PlanMode } from "@libredb/provider-sdk/plan";
 import type { MigrationColumn, MigrationIndex, SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
-import { BOUND_FUNCTION_SLOTS } from "./bound-function-slots";
+import type { BoundFunctionSlot } from "./bound-function-slots";
 
 /** The arguments Studio hands the function at each slot it binds. */
 export interface PackageFunctionArguments {
@@ -677,18 +677,15 @@ type Invocation<Slot extends AnsweredFunctionSlot> =
  * and bound, what it threw, or why its answer is refused, a Proxy answer refused before anything reads it and a throw
  * inside the check read as a throw.
  *
- * @throws {TypeError} A host defect: `slot` is not one Studio binds, the engine
- * states no name at it, or admission copied no function under that name.
+ * @throws {TypeError} A host defect: the engine states no name at `slot`, a slot Studio binds (`BoundFunctionSlot`), or
+ * admission copied no function under that name.
  */
-function invokePackageFunction<Slot extends AnsweredFunctionSlot>(
+function invokePackageFunction<Slot extends BoundFunctionSlot>(
   engine: Pick<EngineRecord, "id" | "source">,
   slot: Slot,
   args: PackageFunctionArguments[Slot],
 ): Invocation<Slot> {
   const served = engine.source.package;
-  if (!BOUND_FUNCTION_SLOTS.includes(slot)) {
-    throw new TypeError(`callPackageFunction: Studio binds no function at ${slot}`);
-  }
   const declaration = served.record.manifest.engines.find((candidate) => candidate.id === engine.id);
   const name = declaration && readFunctionSlots(declaration).names.find((item) => item.slot === slot)?.name;
   if (name === undefined) {
@@ -724,8 +721,8 @@ function invokePackageFunction<Slot extends AnsweredFunctionSlot>(
  *
  * @throws {AgentComposedSqlError} Of the code a function threw as its own `reasonCode`, in Studio's words.
  * @throws {PackageFunctionError} For any other throw, and for an answer the check refuses.
- * @throws {TypeError} A host defect: `slot` is not one Studio binds, the engine
- * states no name at it, or admission copied no function under that name.
+ * @throws {TypeError} A host defect: the engine states no name at `slot`, or admission copied no function under that
+ * name.
  */
 export function callPackageFunction<Slot extends ComposingFunctionSlot>(
   engine: EngineRecord,

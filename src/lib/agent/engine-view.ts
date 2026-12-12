@@ -127,10 +127,8 @@ function addressSpellingOf(engine: EngineRecord, declaration: EngineDeclaration)
   const name = declaration.objects?.addressNameList;
   if (name === undefined) return undefined;
   const table = declaration.editor.language.completionData;
-  const list =
-    table === undefined
-      ? undefined
-      : composeCompletionData(table).nameLists.find((candidate) => candidate.name === name);
+  const lists = table === undefined ? [] : composeCompletionData(table).nameLists;
+  const list = lists.find((candidate) => candidate.name === name);
   if (list === undefined) {
     throw new Error(
       `The engine ${quoteTypeId(engine.id)} names the address name list "${name}", which its completion table does not hold and admission refuses: a host defect.`,

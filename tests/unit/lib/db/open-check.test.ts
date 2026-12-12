@@ -349,7 +349,7 @@ describe("the one ordered open check", () => {
       assertOpenable(PACKAGE, connectionOf(PACKAGE, { sshTunnel: { ...tunnelOn(), enabled: false } }), {}, "connect"),
     ).not.toThrow();
 
-    // The crafted cross cases: the offer decides, never the source. A package record offering a tunnel, with a grant
+    // The crafted cross cases: the grant decides, never the source. A package record offering a tunnel, with a grant
     // that takes one, is decided by core as a legacy one is; a legacy record offering none is refused with its
     // grant's sentence.
     const tunnelledPackage = granted(offering(PACKAGE, { sshTunnel: true }), { sshTunnel: null });

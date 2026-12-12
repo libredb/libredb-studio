@@ -62,7 +62,7 @@ import {
   type ToolResult,
 } from "../output";
 import { redactErrorMessage } from "../serializer";
-import { McpDatabaseChoiceError, packageDatabaseChoice } from "./database-choice";
+import { packageDatabaseRefusal } from "./database-choice";
 import {
   classifyReadQueryFailure,
   nextPageHint,
@@ -89,7 +89,7 @@ import {
  * The order is run_read_query's: the host core, signal, resolve, availability, the served-engine gate, canonicalize,
  * fence, the decision record, the open's `textScrub`, the target within the call: the provider package's read-only
  * statement session (`statementTargetWithinCall`), which takes no database and refuses one named before it opens
- * (`packageDatabaseChoice`); then the page, the
+ * (`packageDatabaseRefusal`); then the page, the
  * statement through the host core's read-only execute with that page (`runReadOnlyPage`) under the provider budgets,
  * which refuses an answer past either budget again in core, the cut to max_rows and the result cap, the outcome record.
  * An arm that pages asks for one row past max_rows from the
@@ -467,12 +467,8 @@ async function executeOpened(
   // The target: the provider package's read-only statement session, which takes no database (a declared arm's strict
   // schema refuses one, and the SQL arm's call that names one is refused here, before the open, as inspect_schema
   // refuses it).
-  try {
-    packageDatabaseChoice(args.database);
-  } catch (error) {
-    if (error instanceof McpDatabaseChoiceError) return [ownWordsError(error.message), "mcp_execution_failed"];
-    throw error;
-  }
+  const databaseRefusal = packageDatabaseRefusal(args.database);
+  if (databaseRefusal !== null) return [ownWordsError(databaseRefusal), "mcp_execution_failed"];
   const opened = await statementTargetWithinCall(tool, connection, deadline);
   if (opened.kind === "cancelled") return [ownWordsError(MCP_CANCELLED_TEXT), "mcp_cancelled"];
   if (opened.kind === "timeout") return [ownWordsError(timeoutText(args.timeout_ms)), "mcp_timeout"];

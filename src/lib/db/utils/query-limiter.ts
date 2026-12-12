@@ -74,13 +74,27 @@ export interface ParsedQueryInfo {
   hasSubquery: boolean;
 }
 
-export interface LimitedQueryResult {
-  sql: string;
-  wasLimited: boolean;
-  originalLimit?: number;
-  appliedLimit: number;
-  appliedOffset: number;
-}
+/**
+ * What the limiter wrote: the statement as written where it added no bound, or with the bound it inserted, and where in
+ * `sql` that clause starts (`boundAt`), so a reader rewriting the clause need not search for it.
+ */
+export type LimitedQueryResult =
+  | {
+      sql: string;
+      wasLimited: false;
+      originalLimit?: number;
+      appliedLimit: number;
+      appliedOffset: number;
+    }
+  | {
+      sql: string;
+      wasLimited: true;
+      /** The index in `sql` of the `LIMIT` clause the limiter inserted. */
+      boundAt: number;
+      originalLimit?: number;
+      appliedLimit: number;
+      appliedOffset: number;
+    };
 
 // ============================================================================
 // Query Analysis
@@ -746,6 +760,7 @@ function limitUnderGrammar(
   return {
     sql: `${statement} ${limitClause}${midTrivia}${clauseRun}${trailing}`,
     wasLimited: true,
+    boundAt: statement.length + 1,
     originalLimit: info.existingLimit,
     appliedLimit: limit,
     appliedOffset: offset,

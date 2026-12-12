@@ -22,10 +22,10 @@
  * 5. the execution context is plain data (`assertExecutionContextIsPlainData`);
  * 6. an owner without a whole pool size (`assertOwnerPoolHonoured`);
  * 7. a denied file-access posture where `grants.deniedFileAccessRefusal` refuses one;
- * 8. the SSH tunnel: for a record whose `offers.sshTunnel` is true, core's decision with the record's `grants.sshTunnel`
+ * 8. the SSH tunnel: for a record whose `grants.sshTunnel` is null, the grant taking a tunnel, core's decision
  *    (`assertProviderTunnel` in ./tunnel-decision), a tunnel that is on required to have been opened to connect, and
  *    its far end, before it is opened, held to the host form rule and to the egress policy's always-on link-local
- *    refusal; for a record that offers none, a tunnel that is on is refused with
+ *    refusal; for a record whose grant takes none, a tunnel that is on is refused with
  *    the sentence its `grants.sshTunnel` holds (the declaration's refusal, its grant row's, or
  *    `UNGRANTED_SSH_TUNNEL_SENTENCE` in ./claim-grants), and one that is off must hold its `host` and `username` as
  *    text, which the cache key's route frames;
@@ -62,7 +62,7 @@
  *
  * Wording reads the record's offers: the read-only and owner-pool sentences name a provider package's engine or
  * session, the tunnel refusal reads
- * `offers.sshTunnel` and `grants.sshTunnel`, and the host file refusal follows `offers.hostFiles`. Every refusal `assertOpenable` throws is marked not-sent:
+ * `grants.sshTunnel`, and the host file refusal follows `offers.hostFiles`. Every refusal `assertOpenable` throws is marked not-sent:
  * nothing was opened. So is every refusal `assertOpenableBeforeTunnel` throws, run before a package session's cache key
  * and tunnel by its two callers, `openPackageEntry` in ./factory and the session's `validate` in
  * src/lib/provider-host/session-backed-provider.ts. The step functions it exports run outside this module in Test
@@ -194,15 +194,14 @@ function assertFileAccessPostureHonoured(engine: EngineRecord, execution: Provid
 }
 
 /**
- * The tunnel step (8 in the module's docblock): the record's tunnel offer decides which refusal applies, and
- * `requireOpened` whether a tunnel that is on must have been opened.
- *
- * @throws {Error} A host defect, for a record that offers no tunnel while its grant takes one: the composer offers a
- *   package's engine a tunnel exactly where its grant takes one, so no sentence is
- *   answered for it.
+ * The tunnel step (8 in the module's docblock): the record's tunnel grant decides which refusal applies, and
+ * `requireOpened` whether a tunnel that is on must have been opened. The grant is read rather than
+ * `offers.sshTunnel`, which the composer sets exactly where the grant takes a tunnel (`grants.sshTunnel` null), so
+ * one fact is read once and the refusal's sentence comes with it.
  */
 function assertTunnelOffered(engine: EngineRecord, connection: EngineConnection, requireOpened: boolean): void {
-  if (engine.offers.sshTunnel) {
+  const sentence = engine.grants.sshTunnel;
+  if (sentence === null) {
     assertProviderTunnel(connection, engine, requireOpened);
     return;
   }
@@ -210,15 +209,7 @@ function assertTunnelOffered(engine: EngineRecord, connection: EngineConnection,
   if (tunnel === undefined || tunnel === null) return;
   // The tunnel is plain data (step 4), so its fields are read as they stand.
   const { enabled, host, username } = tunnel as Readonly<Record<string, unknown>>;
-  if (enabled !== false && enabled !== null && enabled !== undefined) {
-    const sentence = engine.grants.sshTunnel;
-    if (sentence === null) {
-      throw new Error(
-        `The engine record of ${JSON.stringify(engine.id)} offers no SSH tunnel while its grant takes one: a host defect.`,
-      );
-    }
-    throw refusal(sentence);
-  }
+  if (enabled !== false && enabled !== null && enabled !== undefined) throw refusal(sentence);
   // A tunnel that is off still has its route framed into the key (`tunnelRoute`), which reads both as text.
   if (typeof host !== "string" || typeof username !== "string") {
     throw refusal("The connection's sshTunnel.host and sshTunnel.username must be text; nothing was sent.");

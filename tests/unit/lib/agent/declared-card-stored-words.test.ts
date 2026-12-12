@@ -13,7 +13,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { AgentRecommendationCard } from "@libredb/provider-sdk/manifest";
 import { declaredCardPriorProgress } from "@/lib/agent/languages/declared-card";
-import type { AgentRunEvent } from "@/lib/agent/types";
+import type { AgentDeclaredRecommendation } from "@/lib/agent/types";
 import { clearProviderCache } from "@/lib/db/factory";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -109,7 +109,7 @@ afterAll(async () => {
   removeScratch(providers);
 });
 
-type Recommendation = Extract<AgentRunEvent, { kind: "recommendation" }>;
+type Recommendation = AgentDeclaredRecommendation;
 const evidence = [{ source: "artifact" as const, correlationId: "corr-1" }] as const;
 
 /** A resources card as an earlier Studio's own arm stored it. */
@@ -153,17 +153,5 @@ describe("a stored card of a word Studio's own cards no longer hold, told to a r
     expect(declaredCardPriorProgress(undefined, LEGACY_RESOURCES)).toBe(undeclared("resources"));
     expect(declaredCardPriorProgress(undefined, LEGACY_DOCUMENT_INDEX)).toBe(undeclared("document-index"));
     expect(declaredCardPriorProgress(LANGUAGE, LEGACY_DOCUMENT_INDEX)).toBe(undeclared("document-index"));
-
-    // Studio's own statement card is read by its own arm, never by a declared card's.
-    const index = {
-      kind: "recommendation",
-      atMs: 3,
-      change: "index",
-      statement: "CREATE INDEX ix ON orders (customer)",
-      rationale: "The filtered column has no index.",
-      evidence,
-    } as unknown as Recommendation;
-    expect(declaredCardPriorProgress(undefined, index)).toBeUndefined();
-    expect(declaredCardPriorProgress(LANGUAGE, index)).toBeUndefined();
   });
 });

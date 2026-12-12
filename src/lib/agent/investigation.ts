@@ -2061,22 +2061,17 @@ function describeSettled(event: AgentSettledStepEvent, toolName: string, connect
 }
 
 /**
- * A recommendation a resumed run already made, told apart by its `change`: first by the card the run's language
- * `language` declares, in the card's own words or in Studio's sentence for a card its provider package no longer
- * declares (`declaredCardPriorProgress`), then by Studio's own cards. Every name in it is the model's own argument to an
- * earlier call (a statement, a declared card's values), so none of it is database text.
+ * A recommendation a resumed run already made, told apart by its `change`: Studio's own cards by their words, which the
+ * provider SDK refuses to a declared card (`agent-card-change-studio`), and every other word by the card the run's
+ * language `language` declares, in the card's own words or in Studio's sentence for a card its provider package no
+ * longer declares (`declaredCardPriorProgress`). Every name in it is the model's own argument to an earlier call (a
+ * statement, a declared card's values), so none of it is database text.
  */
 function describePriorRecommendation(
   event: Extract<AgentRunEvent, { kind: "recommendation" }>,
   language: AgentStatementLanguageId | undefined,
 ): string {
-  const declared = declaredCardPriorProgress(language, event);
-  if (declared !== undefined) return declared;
-  if (!isStudioRecommendation(event)) {
-    throw new Error(
-      `A recommendation of the card ${JSON.stringify(event.change)} is read as no card of Studio's own and was not read as a declared one: a host defect.`,
-    );
-  }
+  if (!isStudioRecommendation(event)) return declaredCardPriorProgress(language, event);
   switch (event.change) {
     case "index":
     case "rewrite":

@@ -299,11 +299,18 @@ export function sqlWritingInput(value: unknown): SqlWritingInput {
   return { form, edits: value.edits as { text: string; declaredType: string | null }[] };
 }
 
-/** Whether Studio's server writes `form` of `engine`'s SQL: its package names a function of its own for that form. */
-function writtenOnServer(engine: EngineRecord, form: SqlWritingInput["form"]): boolean {
-  if (form === "migration") return migrationWrittenOnServer(engine);
+/** An engine's SQL writing entry that names its writers, neither none nor Studio's standard SQL writing by name. */
+type NamedSqlWritingEntry = Exclude<EngineRecord["client"]["sqlWriting"], null | "standard">;
+
+/**
+ * `engine`'s SQL writing entry where Studio's server writes `form` of its SQL, its package naming a function of its own
+ * for that form (`sqlWrittenOnServer`), or null where it does not.
+ */
+function writtenOnServer(engine: EngineRecord, form: "export" | "bound-edit"): NamedSqlWritingEntry | null {
+  const entry = engine.client.sqlWriting;
+  if (entry === null || entry === "standard") return null;
   const written = sqlWrittenOnServer(engine);
-  return form === "export" ? written.export : written.boundEdit;
+  return (form === "export" ? written.export : written.boundEdit) ? entry : null;
 }
 
 /** `name` as a package's own function at an SQL writing slot, or undefined where it is a shared name or none. */
@@ -364,21 +371,11 @@ function packageBoundEdit(engine: EngineRecord): NonNullable<InlineEditSpec["bou
 }
 
 /**
- * `engine`'s SQL writing row with its package's own functions bound in the slots it names them at: composed by
- * `composeSqlWriting`, handed the package's function at each slot whose name the entry gives is no shared one.
- *
- * @throws {Error} A host defect, where the engine states no SQL writing or takes Studio's standard SQL writing by name,
- * which names no function of its package, so no form of its SQL is written on the server: every caller asks
- * `sqlWrittenOnServer` first.
+ * `engine`'s SQL writing row, from `entry`, the entry it names its writers in (`writtenOnServer`), with its package's
+ * own functions bound in the slots it names them at: composed by `composeSqlWriting`, handed the package's function at
+ * each slot whose name the entry gives is no shared one.
  */
-function serverSqlWriting(engine: EngineRecord): SqlWritingSpec {
-  const entry = engine.client.sqlWriting;
-  if (entry === null) throw new Error(`serverSqlWriting: the engine ${engine.id} states no SQL writing`);
-  if (entry === "standard") {
-    throw new Error(
-      `serverSqlWriting: the engine ${engine.id} takes Studio's standard SQL writing, which names no function of its package`,
-    );
-  }
+function serverSqlWriting(engine: EngineRecord, entry: NamedSqlWritingEntry): SqlWritingSpec {
   const { typedLiteral } = entry.export;
   const declareFromSample =
     entry.export.declareFromSample ?? absentReading("engines[].sqlWriting.export.declareFromSample");
@@ -532,11 +529,13 @@ function exportEngine(engine: EngineRecord): SqlWritingEngine & SqlTextEngine {
  * `callPackageFunction`, its text quoting nothing the function wrote or was handed.
  */
 export function writeEngineSql(engine: EngineRecord, input: SqlWritingInput): SqlWritingAnswer {
-  if (!writtenOnServer(engine, input.form)) throw new SqlWrittenInBrowserError();
   if (input.form === "migration") {
+    if (!migrationWrittenOnServer(engine)) throw new SqlWrittenInBrowserError();
     return Object.freeze({ text: generateMigrationWith(input.diff, engine, serverMigrationDdl(engine)) });
   }
-  const writing = serverSqlWriting(engine);
+  const entry = writtenOnServer(engine, input.form);
+  if (entry === null) throw new SqlWrittenInBrowserError();
+  const writing = serverSqlWriting(engine, entry);
   if (input.form === "bound-edit") return boundEdits(writing, input.edits);
   const file = buildSqlExport(
     input.format,

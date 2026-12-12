@@ -30,7 +30,6 @@
  */
 
 import type { AgentProfileComposition } from "@libredb/provider-sdk/agent";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
 import type { ColumnSchema } from "@/lib/types";
 import { AgentComposedSqlError, MAX_CATALOG_SELECTOR_LENGTH } from "./composed-sql-primitives";
 import { engineServerDialect } from "./package-dialect";
@@ -253,23 +252,6 @@ function quoteTarget(quoteIdentifier: (name: string) => string, segments: readon
 }
 
 /**
- * The identifier writer of engine `dialect`'s record (`EngineRecord.sqlWriting`),
- * composed from its provider package's declaration.
- *
- * @throws {Error} A host defect, for an engine with a profile composition and no SQL writing, which the SDK's validator
- *   refuses for a package.
- */
-function identifierWriter(dialect: string): (name: string) => string {
-  const writing = servedEngineRecord(dialect).sqlWriting;
-  if (writing === null) {
-    throw new Error(
-      `composeTableProfile: the engine ${dialect} composes a profile and states no SQL writing: a host defect`,
-    );
-  }
-  return writing.quoteIdentifier;
-}
-
-/**
  * The spelling a TYPE TEST must match against, which is not always the declared one.
  *
  * One engine's alias types are why: `Person.PersonPhone.PhoneNumber` is declared `Phone`,
@@ -328,7 +310,7 @@ export function composeTableProfile(
   if (columns.length === 0) {
     throw new AgentComposedSqlError("that table has no columns to profile", "INVALID_SELECTOR");
   }
-  const quoteIdentifier = identifierWriter(dialect);
+  const { quoteIdentifier } = composition;
 
   const parts = ["count(*) AS row_count"];
   columns.forEach((column, index) => {
