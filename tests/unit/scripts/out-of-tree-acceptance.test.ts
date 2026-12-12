@@ -1334,7 +1334,7 @@ describe("the out-of-tree acceptance's checks over captured output", () => {
     });
     const good = metafile(["src/index.ts", "libredb-provider.json", sdkInput], [{ path: "node:crypto" }]);
     expect(bundleProblems(good, outfile, "src/index.ts")).toEqual([]);
-    const outside = metafile(["src/index.ts", sdkInput, "../../repo/packages/provider-sdk/src/calls/index.ts"], []);
+    const outside = metafile(["src/index.ts", sdkInput, "../../repo/sdk/src/calls/index.ts"], []);
     expect(bundleProblems(outside, outfile, "src/index.ts").join(" ")).toContain("outside");
     expect(
       bundleProblems(metafile(["/abs/x.ts", "src/index.ts", sdkInput], []), outfile, "src/index.ts").join(" "),

@@ -79,10 +79,6 @@
       "reason": "a generated or third-party file: its generator's input or its upstream is where the words live"
     },
     {
-      "paths": "^patches/",
-      "reason": "a generated or third-party file: its generator's input or its upstream is where the words live"
-    },
-    {
       "paths": "^\\.github/dependabot\\.yml$",
       "reason": "the dependency updater's configuration: it names the provider packages' npm dependencies by their package names to group and pin them"
     },

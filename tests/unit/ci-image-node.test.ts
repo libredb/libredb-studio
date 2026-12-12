@@ -4,9 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
 
-// The `Unit & Integration Tests` job runs the runtime-sensitive cases (the byte transport, the SDK's request, the S3 client wire, the
-// RabbitMQ and MQTT dials, the Snowflake key intake, the Redis driver, the shutdown drain's channel, the built-in names
-// a provider package may import, the lock command's scanner) once more on the Node release the image ships. That release used to be a literal in
+// The `Unit & Integration Tests` job runs the runtime-sensitive cases (the byte transport, the SDK's request, the shutdown
+// drain's channel, the built-in names a provider package may import, the lock command's scanner) once more on the Node release the image ships. That release used to be a literal in
 // ci.yml, which said it was the Dockerfile's runner stage: it stayed at 26.10.0 from #1696 on while Dependabot moved
 // the image through 26.11.1, 26.12.0, 26.12.1 and 26.13.0, because Dependabot reads the Dockerfiles and not a
 // workflow's setup-node input. So the job now reads the version from the Dockerfiles when it runs, and this file holds
@@ -37,11 +36,6 @@ const READ = STEPS.find((step) => step.id === "image-node");
 const RUNTIME_FILES = [
   "tests/unit/db/http/node-transport-runtimes.test.ts",
   "packages/provider-sdk/tests/net/request-runtimes.test.ts",
-  "packages/provider-s3/tests/unit/client-wire.test.ts",
-  "packages/provider-rabbitmq/tests/unit/dial-runtimes.test.ts",
-  "packages/provider-mqtt/tests/unit/dial-runtimes.test.ts",
-  "packages/provider-snowflake/tests/unit/key-runtimes.test.ts",
-  "packages/provider-redis/tests/integration/driver.test.ts",
   "tests/unit/lib/shutdown-drain-runtimes.test.ts",
   "tests/unit/lib/provider-host/node-builtins-runtimes.test.ts",
   "tests/unit/scripts/providers-lock.test.ts",

@@ -1,15 +1,15 @@
 #!/usr/bin/env bun
 /**
- * Packs in-repository provider packages into artifacts a providers directory holds (docs/TOOLCHAIN.md, "The provider
- * pack step (`providers:pack`)"): for each package it runs the package's own `build` script, judges what the build
- * wrote with the lock command's artifact sequence and admission's own checks, and places the artifact as
+ * Packs the provider package directories it is given into artifacts a providers directory holds (docs/TOOLCHAIN.md,
+ * "The provider pack step (`providers:pack`)"): for each package it runs the package's own `build` script, judges what
+ * the build wrote with the lock command's artifact sequence and admission's own checks, and places the artifact as
  * `<out>/<name>/<version>/`. It writes no lock: the lock command (scripts/providers-lock.ts) locks what it
  * placed.
  * Studio holds no bundler configuration of any package and names no engine: what a build needs, a driver's optional
  * requires or its WebAssembly entry, stays in the package's `build` script.
  *
- * The packages are the directories named on the command line, or, when none is named, every provider package of the
- * repository (`providerPackageDirectories` in scripts/workspace-packages.mjs: `packages/provider-*` but the SDK).
+ * The packages are the directories named on the command line, at least one: the step has no default set, since the
+ * provider packages live in libredb/libredb-studio-plugins.
  * Before any package, the output directory and the temporary directory must each exist, be a directory and lie
  * outside the repository's real path; each failure is one sentence, and nothing is built. Then, one package after
  * another, each failure a sentence on its own, the package's later steps skipped and a closing sentence that nothing
@@ -87,9 +87,8 @@ import {
   type StringForm,
 } from "../src/lib/provider-host/providers-lock-format";
 import { artifactRecord, type RuntimeLoad, runtimeLoadRefusals } from "./providers-lock";
-import { PACKAGES_DIRECTORY, providerPackageDirectories } from "./workspace-packages.mjs";
 
-const USAGE = "Usage: bun run providers:pack -- --out <absolute directory> [<absolute package directory> ...]";
+const USAGE = "Usage: bun run providers:pack -- --out <absolute directory> <absolute package directory> ...";
 const PREFIX = "providers:pack";
 
 /** The caller's variables a build sees, by name in lower case; `HOME` and `USERPROFILE` are set by the step. */
@@ -360,16 +359,8 @@ export function packProviders(options: PackOptions): PackResult {
   if (typeof temporaryRoot === "string") refusals.push(temporaryRoot);
   if (typeof out === "string" || typeof temporaryRoot === "string") return { packed: [], refusals };
 
-  const directories =
-    options.packageDirectories.length > 0
-      ? options.packageDirectories
-      : providerPackageDirectories(repositoryRoot).map((directory: string) =>
-          path.join(repositoryRoot, ...directory.split("/")),
-        );
-  if (directories.length === 0) {
-    const packages = path.join(repositoryRoot, PACKAGES_DIRECTORY);
-    return { packed: [], refusals: [`${PREFIX}: ${packages} holds no provider package, and none was named`] };
-  }
+  const directories = options.packageDirectories;
+  if (directories.length === 0) return { packed: [], refusals: [`${PREFIX}: no package directory was named`] };
   const packed: PackedPackage[] = [];
   for (const directory of directories) {
     const result = packOne(directory, options, out.real, temporaryRoot.real);
@@ -382,7 +373,7 @@ export function packProviders(options: PackOptions): PackResult {
 /** The output directory and package directories the arguments name, or null when the command line is not the usage. */
 function commandLine(argv: readonly string[]): { out: string; packageDirectories: string[] } | null {
   const [flag, out, ...packageDirectories] = argv;
-  if (flag !== "--out" || out === undefined) return null;
+  if (flag !== "--out" || out === undefined || packageDirectories.length === 0) return null;
   if (![out, ...packageDirectories].every((value) => path.isAbsolute(value))) return null;
   return { out, packageDirectories };
 }

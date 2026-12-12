@@ -5,9 +5,10 @@
  * build output) or its `node_modules` (the packages Next.js traced and the payload script copied) equals a file of a
  * provider package's source or of a driver the package declares, or holds the package's name.
  *
- * The packages are every provider package of the repository (`providerPackageDirectories` in
- * scripts/workspace-packages.mjs) and each package directory named on the command line, each once by real path; with
- * none at all the check is refused, since a check that compares nothing asserts nothing. For each package:
+ * The packages are every package of the repository's bundled set, its installed copy under the bundled install
+ * (`bundledSet` in scripts/bundled-set.mjs, whose refusal of a list or an install is the check's), and each package
+ * directory named on the command line, each once by real path; with none at all the check is refused, since a check
+ * that compares nothing asserts nothing. For each package:
  * - its package.json must be a JSON object with a string `name`, refused naming the file;
  * - its source files are every regular file of its directory outside any directory named `node_modules` (its own
  *   install is no part of its source); a symbolic link or junction in it is refused by name wherever it points, since
@@ -16,7 +17,9 @@
  *   it may load at run time, never its `devDependencies`, which are build tools. Each is found as Node.js finds a
  *   package directory from the package's directory: the nearest `node_modules/<name>/package.json` above it, its real
  *   path taken, so a workspace link reaches the package itself. A declared driver that is not installed is refused by
- *   name. A driver's files are every regular file of its directory outside its own nested `node_modules` (its
+ *   name, except a driver the package declares only under `optionalDependencies`: the install leaves out an optional
+ *   package for another platform, such as another target's native binding, and a package on no disk here is in no
+ *   build made here, so it is named on the package's pass line as not installed and not compared. A driver's files are every regular file of its directory outside its own nested `node_modules` (its
  *   dependencies are not the package's declaration); a link in it is judged by the rule below, its tree being that
  *   directory without its nested `node_modules`;
  * - an empty file is left out of the compared files: it equals every other empty file and identifies nothing; so is an
@@ -113,7 +116,7 @@ import manifestSchema from "@libredb/provider-sdk/manifest.schema.json";
 import ts from "typescript";
 import { MANIFEST_FILE_NAME } from "../src/lib/provider-host/provider-artifact";
 import { packageNameOf } from "./check-lib-load.mjs";
-import { providerPackageDirectories } from "./workspace-packages.mjs";
+import { bundledSet } from "./bundled-set.mjs";
 
 const USAGE =
   "Usage: bun scripts/check-build-output.ts --standalone <absolute directory> [<absolute package directory> ...]";
@@ -494,6 +497,8 @@ interface ComparedPackage {
   readonly sourceFiles: number;
   readonly driverFiles: number;
   readonly drivers: readonly string[];
+  /** The drivers declared only under `optionalDependencies` that are not installed, so not compared. */
+  readonly absent: readonly string[];
   readonly excepted: readonly CoreImportedDriver[];
   readonly grants: readonly Marker[];
   readonly sentences: readonly Marker[];
@@ -537,10 +542,21 @@ function comparedPackage(
     ...new Set(DRIVER_FIELDS.flatMap((field) => Object.keys(isRecord(manifest[field]) ? manifest[field] : {}))),
   ].sort();
   const excepted = exceptions.filter((entry) => declared.includes(entry.driver));
-  const drivers = declared.filter((driver) => !excepted.some((entry) => entry.driver === driver));
+  const required = new Set(
+    ["dependencies", "peerDependencies"].flatMap((field) =>
+      Object.keys(isRecord(manifest[field]) ? manifest[field] : {}),
+    ),
+  );
+  const candidates = declared.filter((driver) => !excepted.some((entry) => entry.driver === driver));
+  const drivers: string[] = [];
+  const absent: string[] = [];
   let driverFiles = 0;
-  for (const driver of drivers) {
+  for (const driver of candidates) {
     const installed = installedPackage(driver, directory);
+    if (installed === null && !required.has(driver)) {
+      absent.push(driver);
+      continue;
+    }
     if (installed === null) {
       refusals.push(
         `${PREFIX}: ${driver}, a driver ${name} declares, is not installed in any node_modules above ${directory}`,
@@ -551,12 +567,13 @@ function comparedPackage(
       refusals.push(
         `${PREFIX}: ${refused.link} is a symbolic link or junction inside ${driver}'s directory, a driver ${name} declares, ${linkReason(refused, "that directory or in its nested node_modules")}${refused.exists ? ", so the check would not compare it" : ""}`,
       );
+    drivers.push(driver);
     driverFiles += filesOutsideNodeModules(installed, [installed], onLink).filter((file) =>
       record(file, `${driver} ${relativeOf(installed, file)}, a driver ${name} declares`),
     ).length;
   }
   if (refusals.length > 0 || Array.isArray(markers)) return refusals;
-  return { name, sourceFiles: sources.length, driverFiles, drivers, excepted, ...markers };
+  return { name, sourceFiles: sources.length, driverFiles, drivers, absent, excepted, ...markers };
 }
 
 /** Every string under `value`, in order: the value itself, or the strings of its items or member values. */
@@ -699,10 +716,10 @@ export function checkBuildOutput(options: CheckOptions): CheckResult {
 
   const directories: string[] = [];
   const seen = new Set<string>();
+  const bundled = bundledSet(repositoryRoot);
+  if (!bundled.ok) refusals.push(bundled.refusal);
   const candidates = [
-    ...providerPackageDirectories(repositoryRoot).map((directory: string) =>
-      path.join(repositoryRoot, ...directory.split("/")),
-    ),
+    ...(bundled.ok ? bundled.packages.map((pkg) => pkg.directory) : []),
     ...options.packageDirectories,
   ];
   for (const directory of candidates) {
@@ -720,8 +737,8 @@ export function checkBuildOutput(options: CheckOptions): CheckResult {
     seen.add(real);
     directories.push(directory);
   }
-  if (candidates.length === 0) {
-    refusals.push(`${PREFIX}: no provider package to compare: the repository holds none and none was named`);
+  if (bundled.ok && candidates.length === 0) {
+    refusals.push(`${PREFIX}: no provider package to compare: the bundled list names none and none was named`);
   }
 
   const digests = new Map<string, string>();
@@ -769,7 +786,7 @@ export function checkBuildOutput(options: CheckOptions): CheckResult {
     lines: packages
       .flatMap((pkg) =>
         [
-          `${pkg.name}: none of ${files.length} files under ${path.join(standalone, ".next")} and node_modules equals one of its ${pkg.sourceFiles} source files or ${pkg.driverFiles} files of its drivers (${pkg.drivers.length === 0 ? "none" : pkg.drivers.join(", ")}), or holds its name`,
+          `${pkg.name}: none of ${files.length} files under ${path.join(standalone, ".next")} and node_modules equals one of its ${pkg.sourceFiles} source files or ${pkg.driverFiles} files of its drivers (${pkg.drivers.length === 0 ? "none" : pkg.drivers.join(", ")}), or holds its name${pkg.absent.length === 0 ? "" : `; its optional drivers ${pkg.absent.join(", ")} are not installed, so not compared`}`,
         ].concat(
           pkg.excepted.map((entry) => `${pkg.name}: ${entry.driver} not compared, since ${entry.importer} imports it`),
         ),

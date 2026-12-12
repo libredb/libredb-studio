@@ -37,7 +37,6 @@ import {
   workspaceDependencyFailures,
 } from "../../scripts/check-lib-load.mjs";
 import {
-  providerPackageDirectories,
   workspacePackageManifests,
   workspacePackageNames,
   workspacePackageSourcePaths,
@@ -275,16 +274,14 @@ describe("workspaceDependencyFailures", () => {
 
   for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {
     test(`fails a packed manifest that names a workspace package under ${field}`, () => {
-      expect(workspaceDependencyFailures({ [field]: { "@libredb/planted": "0.0.0" } }, [planted], [])).toEqual([
+      expect(workspaceDependencyFailures({ [field]: { "@libredb/planted": "0.0.0" } }, [planted])).toEqual([
         expect.stringContaining(`the workspace package "@libredb/planted" under ${field}`),
       ]);
     });
   }
 
   test("passes a workspace package under devDependencies", () => {
-    expect(workspaceDependencyFailures({ devDependencies: { "@libredb/planted": "0.0.0" } }, [planted], [])).toEqual(
-      [],
-    );
+    expect(workspaceDependencyFailures({ devDependencies: { "@libredb/planted": "0.0.0" } }, [planted])).toEqual([]);
   });
 
   test("fails a workspace package dependency the root does not declare, naming the package and the dependency", () => {
@@ -293,7 +290,7 @@ describe("workspaceDependencyFailures", () => {
       manifest: { name: "@libredb/planted", dependencies: { "planted-driver": "1.0.0" } },
     };
 
-    expect(workspaceDependencyFailures({ dependencies: {} }, [driver], [])).toEqual([
+    expect(workspaceDependencyFailures({ dependencies: {} }, [driver])).toEqual([
       expect.stringMatching(/^packages\/planted depends on "planted-driver"/),
     ]);
   });
@@ -309,11 +306,9 @@ describe("workspaceDependencyFailures", () => {
     };
 
     expect(
-      workspaceDependencyFailures(
-        { dependencies: { "planted-driver": "1.0.0" }, peerDependencies: { react: "*" } },
-        [driver],
-        [],
-      ),
+      workspaceDependencyFailures({ dependencies: { "planted-driver": "1.0.0" }, peerDependencies: { react: "*" } }, [
+        driver,
+      ]),
     ).toEqual([]);
   });
 
@@ -324,43 +319,13 @@ describe("workspaceDependencyFailures", () => {
       manifest: { name: "@libredb/user", dependencies: { "@libredb/sdk": "workspace:*" } },
     };
 
-    expect(workspaceDependencyFailures({ dependencies: {} }, [sdk, user], [])).toEqual([]);
-  });
-
-  test("a provider package's dependencies need not be root dependencies, since the library bundles no provider package's source", () => {
-    const provider = {
-      directory: "packages/provider-acmelib",
-      manifest: { name: "@libredb/provider-acmelib", dependencies: { "acmelib-driver": "1.0.0" } },
-    };
-    const library = {
-      directory: "packages/planted",
-      manifest: { name: "@libredb/planted", dependencies: { "planted-driver": "1.0.0" } },
-    };
-
-    // The second rule passes over the provider package and still holds every other workspace package.
-    expect(workspaceDependencyFailures({ dependencies: {} }, [provider, library], [provider.directory])).toEqual([
-      expect.stringMatching(/^packages\/planted depends on "planted-driver"/),
-    ]);
-    // The first rule still holds a provider package: the packed manifest may not name it where a consumer installs.
-    expect(
-      workspaceDependencyFailures(
-        { dependencies: { "@libredb/provider-acmelib": "0.0.0" } },
-        [provider],
-        [provider.directory],
-      ),
-    ).toEqual([expect.stringContaining('the workspace package "@libredb/provider-acmelib" under dependencies')]);
+    expect(workspaceDependencyFailures({ dependencies: {} }, [sdk, user])).toEqual([]);
   });
 
   test("the repository has no failure today", () => {
     const manifest = JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"));
 
-    expect(
-      workspaceDependencyFailures(
-        manifest,
-        workspacePackageManifests(REPOSITORY_ROOT),
-        providerPackageDirectories(REPOSITORY_ROOT),
-      ),
-    ).toEqual([]);
+    expect(workspaceDependencyFailures(manifest, workspacePackageManifests(REPOSITORY_ROOT))).toEqual([]);
   });
 });
 
@@ -1003,7 +968,7 @@ describe("packing a planted workspace root", () => {
     expect(packed.packageDir).toBe(path.join(temp, "node_modules", "planted-library"));
     expect(packed.manifest.dependencies).toEqual({ "@libredb/planted": "0.0.0" });
     expect(existsSync(path.join(packed.packageDir, "dist", "index.mjs"))).toBe(true);
-    expect(workspaceDependencyFailures(packed.manifest, workspacePackageManifests(root), [])).toEqual([
+    expect(workspaceDependencyFailures(packed.manifest, workspacePackageManifests(root))).toEqual([
       expect.stringContaining('the workspace package "@libredb/planted" under dependencies'),
     ]);
   });

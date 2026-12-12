@@ -8,8 +8,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { bundledProviderPackages } from "../../scripts/bundled-providers";
-import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
 import {
   publishedConnectableProductCount,
   publishedPackageEngineDeclarations,
@@ -20,19 +18,6 @@ import { installedDirectory, plantedBundledList, plantedInstalledPackage } from 
 import { shippedEngineIds, shippedEngines } from "../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..");
-
-/**
- * The engine ids of the in-repo provider packages' manifests, read from the workspace directly rather than through the
- * bundled set, so the helpers that read the set are compared with an independent read.
- */
-function workspaceManifestIds(): string[] {
-  return providerPackageDirectories(ROOT).flatMap((directory: string) => {
-    const manifest = JSON.parse(readFileSync(path.join(ROOT, directory, "libredb-provider.json"), "utf8")) as {
-      engines: { id: string }[];
-    };
-    return manifest.engines.map(({ id }) => id);
-  });
-}
 
 /**
  * The engine ids of the listed packages' installed manifests, each read from its directory in the bundled install by
@@ -56,21 +41,11 @@ describe("the shipped engines", () => {
     expect(engines).toHaveLength(44);
     expect(new Set(shippedEngineIds()).size).toBe(44);
     expect(shippedEngineIds()).toEqual(installedManifestIds());
+    expect(publishedPackageEngineDeclarations().map(({ id }) => id)).toEqual(installedManifestIds());
     for (const engine of engines) {
       expect(engine.declaration.id).toBe(engine.id);
       expect(engine.packageDirectory).toStartWith(installedDirectory("@libredb/provider-"));
     }
-  });
-
-  test("the in-repo provider packages are the packages distribution/bundled/package.json lists, engine for engine", () => {
-    const listed = bundledProviderPackages(ROOT);
-    if (!listed.ok) throw new Error(listed.refusal);
-    const workspaceNames = providerPackageDirectories(ROOT).map(
-      (directory: string) =>
-        (JSON.parse(readFileSync(path.join(ROOT, directory, "package.json"), "utf8")) as { name: string }).name,
-    );
-    expect(workspaceNames).toEqual(listed.packages.map(({ name }) => name));
-    expect(publishedPackageEngineDeclarations().map(({ id }) => id)).toEqual(workspaceManifestIds());
   });
 
   test("the fleet counts over the union: shipped, external, wire-compatible relatives and connectable products", () => {

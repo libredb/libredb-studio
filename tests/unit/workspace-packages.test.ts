@@ -6,22 +6,12 @@
  * it would leave its tests unrun and its source unmeasured without a word.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   isPackageSourcePath,
   isPackageTestPath,
-  providerPackageDirectories,
   workspacePackageDirectories,
   workspacePackageManifests,
   workspacePackageNames,
@@ -102,30 +92,6 @@ describe("the bundled install", () => {
       false,
       false,
     ]);
-  });
-});
-
-describe("providerPackageDirectories", () => {
-  test("lists every workspace package under packages/provider- but the SDK, sorted", () => {
-    const scratch = root({
-      "packages/provider-zeta/package.json": "{}",
-      "packages/provider-alpha/package.json": "{}",
-      "packages/provider-sdk/package.json": "{}",
-      "packages/grant-register/package.json": "{}",
-      "packages/providers/package.json": "{}",
-    });
-
-    expect(providerPackageDirectories(scratch)).toEqual(["packages/provider-alpha", "packages/provider-zeta"]);
-  });
-
-  test("the repository's provider packages are its packages/provider-* directories that state a provider manifest", () => {
-    const stating = readdirSync(path.join(repositoryRoot, "packages"))
-      .filter((name) => name.startsWith("provider-") && name !== "provider-sdk")
-      .filter((name) => existsSync(path.join(repositoryRoot, "packages", name, "libredb-provider.json")))
-      .map((name) => `packages/${name}`)
-      .sort();
-    expect(stating.length).toBeGreaterThan(0);
-    expect(providerPackageDirectories(repositoryRoot)).toEqual(stating);
   });
 });
 

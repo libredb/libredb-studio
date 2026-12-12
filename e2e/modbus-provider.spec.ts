@@ -4,7 +4,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * The Modbus provider in a browser, against the compose fixture on 127.0.0.1:1502
- * (`packages/provider-modbus/tests/fixtures/docker/README.md`).
+ * (`https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/providers/modbus/tests/fixtures/docker/README.md`).
  *
  * WHY A BROWSER IS THE ONLY PLACE THIS CAN BE ASKED. The defect this file holds was invisible to
  * every other layer: the provider answers a column called `address` carrying the register the
@@ -36,7 +36,7 @@ const FIXTURE = {
 };
 const READ = '{"unit":1,"table":"holding_register","address":0,"count":5}';
 
-/** The fixture's holding table, as the formula `packages/provider-modbus/tests/fixtures/docker/README.md` documents. */
+/** The fixture's holding table, as the formula `https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/providers/modbus/tests/fixtures/docker/README.md` documents. */
 const holding = (address: number): number => 7000 + 11 * address;
 
 /**
@@ -50,7 +50,7 @@ const holding = (address: number): number => 7000 + 11 * address;
  * `opcua-screens.spec.ts` guard their live cases this same way, and the dialog cases below need
  * nothing but a browser and keep running everywhere.
  *
- * NOT "does the port accept". MEASURED and recorded in `packages/provider-modbus/tests/live/modbus-ready-probe.ts`:
+ * NOT "does the port accept". MEASURED and recorded in `https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/providers/modbus/tests/live/modbus-ready-probe.ts`:
  * against a published container port Docker itself answers the accept in 5 ms while the server
  * behind it took 332 ms to listen, so an accept is not a readiness fact. This asks the device for
  * one register and requires the reply's MBAP header to echo the transaction and unit it was sent.

@@ -18,95 +18,6 @@
         "scripts/*.ts"
       ]
     },
-    "packages/provider-bigquery": {
-      "entry": ["tests/live/*.ts"]
-    },
-    "packages/provider-cassandra": {
-      "entry": ["tests/fixtures/cassandra/5.0.9/agent-boundary/*.mjs"]
-    },
-    "packages/provider-couchbase": {
-      "entry": ["tests/fixtures/couchbase/8.0.2/agent-boundary/*.mjs"]
-    },
-    "packages/provider-db2": {
-      "entry": ["tests/live/*.ts", "tests/helpers/open-child.mjs"]
-    },
-    "packages/provider-druid": {
-      "entry": ["tests/fixtures/druid/37.0.0/agent-boundary/probe.mjs"]
-    },
-    "packages/provider-duckdb": {
-      "entry": ["tests/fixtures/object-fixture/build-fixture.ts"],
-      "ignore": ["native/bindings.cjs"]
-    },
-    "packages/provider-elasticsearch": {
-      "entry": ["tests/live/*.ts"]
-    },
-    "packages/provider-etcd": {
-      "entry": ["tests/live/etcd-agent-boundary.ts"]
-    },
-    "packages/provider-firebird": {
-      "entry": ["native-absent.cjs", "tests/live/*.ts", "tests/live/*.mjs"]
-    },
-    "packages/provider-firestore": {
-      "entry": ["tests/live/*.ts"]
-    },
-    "packages/provider-influxdb": {
-      "entry": ["tests/live/*.ts", "tests/fixtures/influxdb/agent-boundary-probe.mjs"]
-    },
-    "packages/provider-milvus": {
-      "entry": ["tests/fixtures/milvus/*-probe.ts"]
-    },
-    "packages/provider-neo4j": {
-      "entry": ["tests/live/*.ts"]
-    },
-    "packages/provider-mssql": {
-      "entry": ["tests/live/*.ts"]
-    },
-    "packages/provider-mysql": {
-      "entry": ["tests/live/*.ts"]
-    },
-    "packages/provider-libredb": {
-      "entry": ["tests/fixtures/object-fixture/*.ts"]
-    },
-    "packages/provider-mongodb": {
-      "entry": ["tests/fixtures/docker/mongodb-init/*.js"]
-    },
-    "packages/provider-netconf": {
-      "entry": ["tests/fixtures/docker/verify.mjs"]
-    },
-    "packages/provider-oracle": {
-      "entry": ["tests/live/*.ts", "tests/fixtures/oracle/23.26.3-free/agent-boundary/*.mjs"],
-      "ignore": ["native/thick-addon.cjs"]
-    },
-    "packages/provider-oxia": {
-      "entry": ["tests/live/oxia-agent-boundary.ts"]
-    },
-    "packages/provider-postgres": {
-      "entry": ["tests/live/*.ts"]
-    },
-    "packages/provider-prometheus": {
-      "entry": ["tests/live/prometheus-agent-boundary.ts", "tests/live/prometheus-write-reach.ts"]
-    },
-    "packages/provider-redis": {
-      "entry": ["tests/live/agent-boundary-probe.ts"]
-    },
-    "packages/provider-s3": {
-      "entry": ["tests/live/*.ts", "tests/fixtures/docker/s3/make-data.ts"]
-    },
-    "packages/provider-spark": {
-      "entry": ["tests/live/*.ts"]
-    },
-    "packages/provider-snowflake": {
-      "entry": ["tests/live/*.ts"]
-    },
-    "packages/provider-qdrant": {
-      "entry": ["tests/fixtures/qdrant/*-probe.mjs"]
-    },
-    "packages/provider-trino": {
-      "entry": ["tests/fixtures/trino/476/agent-boundary/probe.mjs"]
-    },
-    "packages/provider-weaviate": {
-      "entry": ["tests/fixtures/*-probe.mjs"]
-    },
     "vscode-extension": {
       "entry": [
         ".vscode-test.mjs",
@@ -138,10 +49,8 @@
   "ignoreBinaries": [
     "genhtml",
     "import",
-    "java",
     "kubectl",
     "oc",
-    "openssl",
     "prlimit"
   ],
   "ignoreExportsUsedInFile": {

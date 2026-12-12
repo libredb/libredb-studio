@@ -1,4 +1,0 @@
-# The built-in sample is a binary database file held to the digest the manifest's `sample` member states, and the
-# package's tests check that digest on Windows checkouts too, so no line-ending conversion may touch it, whatever NUL
-# detection decides.
-sample/*.db binary

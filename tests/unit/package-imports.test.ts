@@ -356,8 +356,8 @@ describe("the package import rule", () => {
         ].join("\n"),
         "packages/planted/build.mjs": 'import "node:child_process";\n',
         // A copy of a plugins repository's package: its own guard reads it, Studio's does not.
-        "packages/provider-acme/package.json": JSON.stringify({ name: "@libredb/provider-acme" }),
-        "packages/provider-acme/src/index.ts": 'import "left-pad";\nimport "@/lib/types";\n',
+        "packages/acme-copy/package.json": JSON.stringify({ name: "@libredb/provider-acme" }),
+        "packages/acme-copy/src/index.ts": 'import "left-pad";\nimport "@/lib/types";\n',
         "src/lib/a.ts": 'import "../../packages/planted/src/index";\nexport const note = "packages/x";\n',
         "scripts/b.ts": 'import "../packages/planted";\n',
         "vscode-extension/src/c.ts": 'import "@/../packages/planted/src";\n',
@@ -466,9 +466,9 @@ describe("the package import rule", () => {
       workspaces: true,
       linkNodeModules: false,
       files: {
-        "packages/provider-alpha/package.json": JSON.stringify({ name: "@libredb/provider-alpha" }),
-        "packages/provider-alpha/src/index.ts": "export const x = 1;\n",
-        "packages/provider-sdk/package.json": JSON.stringify({ name: SDK }),
+        "packages/alpha/package.json": JSON.stringify({ name: "@libredb/provider-alpha" }),
+        "packages/alpha/src/index.ts": "export const x = 1;\n",
+        "packages/beta/package.json": JSON.stringify({ name: "@libredb/beta" }),
       },
     });
     try {
@@ -477,11 +477,11 @@ describe("the package import rule", () => {
       const absolute = (relative: string): string => path.join(root, relative).split(path.sep).join("/");
       const url = (relative: string): string => pathToFileURL(path.join(root, relative)).href;
       const planted: Record<string, string> = {
-        "src/lib/a.ts": `import ${JSON.stringify(absolute("packages/provider-alpha/src/index"))};\n`,
-        "bin/b.ts": `export const b = () => import(${JSON.stringify(url("packages/provider-alpha"))});\n`,
-        "tests/unit/c.test.ts": `import ${JSON.stringify(url("packages/provider-sdk/src/index.ts"))};\n`,
-        "scripts/d.ts": `import ${JSON.stringify(absolute("packages/provider-sdk"))};\n`,
-        "e2e/e.ts": 'import "/opt/elsewhere/packages/provider-alpha/index.js";\n',
+        "src/lib/a.ts": `import ${JSON.stringify(absolute("packages/alpha/src/index"))};\n`,
+        "bin/b.ts": `export const b = () => import(${JSON.stringify(url("packages/alpha"))});\n`,
+        "tests/unit/c.test.ts": `import ${JSON.stringify(url("packages/beta/src/index.ts"))};\n`,
+        "scripts/d.ts": `import ${JSON.stringify(absolute("packages/beta"))};\n`,
+        "e2e/e.ts": 'import "/opt/elsewhere/packages/alpha/index.js";\n',
       };
       for (const [file, text] of Object.entries(planted)) {
         mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -492,10 +492,10 @@ describe("the package import rule", () => {
 
       expect(providerPackageImportFailures(root)).toEqual([]);
       expect(inwardPathFailures(root)).toEqual([
-        inward("bin/b.ts", url("packages/provider-alpha")),
-        inward("scripts/d.ts", absolute("packages/provider-sdk")),
-        inward("src/lib/a.ts", absolute("packages/provider-alpha/src/index")),
-        inward("tests/unit/c.test.ts", url("packages/provider-sdk/src/index.ts")),
+        inward("bin/b.ts", url("packages/alpha")),
+        inward("scripts/d.ts", absolute("packages/beta")),
+        inward("src/lib/a.ts", absolute("packages/alpha/src/index")),
+        inward("tests/unit/c.test.ts", url("packages/beta/src/index.ts")),
       ]);
     } finally {
       removePlantedRoot(root);

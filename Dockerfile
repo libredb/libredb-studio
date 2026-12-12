@@ -22,8 +22,6 @@ RUN mkdir manifests && for manifest in packages/*/package.json; do mkdir -p "man
 FROM oven/bun:1.4.4 AS deps
 WORKDIR /usr/src/app
 RUN apt-get update && apt-get install -y python3 make g++ --no-install-recommends && rm -rf /var/lib/apt/lists/*
-# patches/ holds the driver patches package.json's patchedDependencies names; bun install applies
-# them and refuses to run without them (docs/TOOLCHAIN.md, "Patched dependencies").
 # bunfig.toml carries the hoisted linker, and every workspace package's package.json comes from the
 # workspace-manifests stage before the install; without either the install still exits 0, in another
 # layout or without the package (packages/README.md, "Docker").
@@ -31,7 +29,6 @@ RUN apt-get update && apt-get install -y python3 make g++ --no-install-recommend
 # its package.json the install exits 0 with no code (docs/TOOLCHAIN.md, "The provider loader").
 COPY src/lib/provider-loader/ ./src/lib/provider-loader/
 COPY package.json bun.lock bunfig.toml ./
-COPY patches ./patches
 COPY --from=workspace-manifests /usr/src/workspace/manifests/packages ./packages
 RUN bun install --frozen-lockfile
 

@@ -1,5 +1,7 @@
-# Claim-bearing paths: a package's manifest states its grants, so a change to one requests the owner's review; tests/unit/codeowners.test.ts holds every rule.
-/packages/provider-*/libredb-provider.json @cevheri
+# Claim-bearing paths: a bundled package's manifest states its grants, so a change to the bundled list, its lock or its review requests the owner's review; tests/unit/codeowners.test.ts holds every rule.
+/distribution/bundled/package.json @cevheri
+/distribution/bundled/bun.lock @cevheri
+/distribution/bundled-review.json @cevheri
 /packages/grant-register/src/ @cevheri
 /src/lib/db/claim-grants.ts @cevheri
 /src/lib/db/grammar-digest.ts @cevheri

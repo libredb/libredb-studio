@@ -24,13 +24,6 @@ import { trackedFiles } from "../helpers/repo-text-scope";
 
 const ROOT = resolve(import.meta.dir, "../..");
 
-/**
- * A provider package's manifest test that holds its grant reasons to the legacy register row quotes the row's words,
- * a citation of Studio's retired engine document included, to name what the package's reason restates.
- */
-const LEGACY_REASON =
-  "quotes the legacy register row's reason, which cites Studio's retired engine document, as the text it restates";
-
 /** Test files that plant document paths and clause ids of their own, as the inputs of what they test. */
 const PLANTED: Readonly<Record<string, string>> = {
   "tests/unit/document-citation-matcher.test.ts":
@@ -57,22 +50,6 @@ const PLANTED: Readonly<Record<string, string>> = {
   "tests/unit/security-check.test.ts": "plants Markdown links in the posture pages the security check reads",
   "tests/unit/source-line-citation-matcher.test.ts":
     "plants document paths, retired ones included, as the files and texts the line citation matchers read",
-  "packages/provider-cassandra/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-clickhouse/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-couchbase/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-db2/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-elasticsearch/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-libsql/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-milvus/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-mtconnect/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-neo4j/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-netconf/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-opcua/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-oracle/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-qdrant/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-redis/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-snmp/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-weaviate/tests/unit/manifest.test.ts": LEGACY_REASON,
 };
 
 /** Id-shaped tokens that are something other than a clause id, by the file that holds them. */

@@ -237,10 +237,7 @@ export const LINE_GATES = ["coreGenerated.lines", "statementLanguages.lines"] as
 type LineGate = (typeof LINE_GATES)[number];
 
 /** The id lists the baseline records, in its order. */
-const ID_LISTS = [
-  "coreHandwritten.engineIdsNamed",
-  "coreSource.filesWithEngineInPathList",
-] as const;
+const ID_LISTS = ["coreHandwritten.engineIdsNamed", "coreSource.filesWithEngineInPathList"] as const;
 
 type IdList = (typeof ID_LISTS)[number];
 

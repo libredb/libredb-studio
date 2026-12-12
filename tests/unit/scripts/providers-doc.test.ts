@@ -61,13 +61,13 @@ function readmes(): Files {
   return Object.fromEntries(README_FILES.map((file) => [file, readme(file)]));
 }
 
-const QUOKKA = plantPackage("packages/provider-quokka", [
+const QUOKKA = plantPackage("planted/provider-quokka", [
   { id: "quokka", displayName: "Quokka Store", others: ["Wallaby Server", "Bilby"] },
   { id: "numbat", displayName: "Numbat" },
 ]);
-const ECHIDNA = plantPackage("packages/provider-echidna", [{ id: "echidna", displayName: "Echidna" }]);
-const UNLISTED = plantPackage("packages/provider-dingo", [{ id: "dingo", displayName: "Dingo" }]);
-const LISTED = ["packages/provider-quokka", "packages/provider-echidna"];
+const ECHIDNA = plantPackage("planted/provider-echidna", [{ id: "echidna", displayName: "Echidna" }]);
+const UNLISTED = plantPackage("planted/provider-dingo", [{ id: "dingo", displayName: "Dingo" }]);
+const LISTED = ["planted/provider-quokka", "planted/provider-echidna"];
 
 /**
  * The bundled package at `directory` as the bundled set answers it, its path repository-relative: its name, by default
@@ -130,10 +130,10 @@ describe("the generated provider list", () => {
   });
 
   test("a package is named as the bundled set names it, links to its npm page, and its package.json is not read", () => {
-    const run = planted({ ...QUOKKA, ...readmes(), "packages/provider-quokka/package.json": "not JSON" });
+    const run = planted({ ...QUOKKA, ...readmes(), "planted/provider-quokka/package.json": "not JSON" });
     const io: Io = {
       ...run.io,
-      packages: () => ({ ok: true, packages: [bundledAt("packages/provider-quokka", "@set/provider-quokka")] }),
+      packages: () => ({ ok: true, packages: [bundledAt("planted/provider-quokka", "@set/provider-quokka")] }),
     };
     expect(main(["--write"], io)).toBe(0);
     expect(run.errors).toEqual([]);
@@ -145,7 +145,7 @@ describe("the generated provider list", () => {
   });
 
   test("a member left out is rendered at its absent reading", () => {
-    const list = generated({ ...ECHIDNA, ...readmes() }, ["packages/provider-echidna"])[PROVIDERS_DOC];
+    const list = generated({ ...ECHIDNA, ...readmes() }, ["planted/provider-echidna"])[PROVIDERS_DOC];
     const echidna = section(list, "Echidna");
     const yesNo = (value: boolean) => (value ? "Yes" : "No");
     expect(absentReading("engines[].connection.defaults.port")).toBeNull();
@@ -181,7 +181,7 @@ describe("the generated provider list", () => {
 
   test("a file without both markers is refused by name and nothing is written", () => {
     const files = { ...QUOKKA, ...readmes(), "README_ja.md": `# README_ja.md\n\n${BLOCK_START}\n` };
-    const run = planted(files, ["packages/provider-quokka"]);
+    const run = planted(files, ["planted/provider-quokka"]);
     expect(main(["--write"], run.io)).toBe(1);
     expect(run.written).toEqual({});
     expect(run.errors).toHaveLength(1);
@@ -190,17 +190,17 @@ describe("the generated provider list", () => {
   });
 
   test("a manifest the validator refuses is refused by its file and nothing is written", () => {
-    const manifest = JSON.parse(QUOKKA["packages/provider-quokka/libredb-provider.json"]) as ProviderManifest;
+    const manifest = JSON.parse(QUOKKA["planted/provider-quokka/libredb-provider.json"]) as ProviderManifest;
     const files = {
       ...QUOKKA,
       ...readmes(),
-      "packages/provider-quokka/libredb-provider.json": JSON.stringify({ ...manifest, unknownMember: true }),
+      "planted/provider-quokka/libredb-provider.json": JSON.stringify({ ...manifest, unknownMember: true }),
     };
-    const run = planted(files, ["packages/provider-quokka"]);
+    const run = planted(files, ["planted/provider-quokka"]);
     expect(main(["--write"], run.io)).toBe(1);
     expect(run.written).toEqual({});
     expect(run.errors.length).toBeGreaterThan(0);
-    expect(run.errors.every((line) => line.startsWith("packages/provider-quokka/libredb-provider.json: "))).toBe(true);
+    expect(run.errors.every((line) => line.startsWith("planted/provider-quokka/libredb-provider.json: "))).toBe(true);
   });
 
   test("check mode names each file that differs and exits 1", () => {

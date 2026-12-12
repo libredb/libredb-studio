@@ -1047,12 +1047,12 @@ services:
 
   # ---------------------------------------------------------------------------------------
   # Apache Kafka (issue #1088). A single combined KRaft node is the default fixture, seeded
-  # by a one-shot sidecar and by the kit's seed-binary.ts from the host. Two more
+  # by a one-shot sidecar and by docker/kafka/seed-binary.mjs from the host. Two more
   # fixtures sit behind profiles: `kafka-cluster`, three nodes for replication, and
   # `kafka-auth`, TLS plus SCRAM plus an authorizer, for the answers only such a broker gives.
   # ---------------------------------------------------------------------------------------
   kafka:
-    # Pinned to the exact build the provider was live-verified against (packages/provider-kafka/docs/kafka.md):
+    # Pinned to the exact build the provider was live-verified against (https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/providers/kafka/docs/kafka.md):
     # the error names, the config sources and the group states captured under
     # the provider's captures are claims about 4.3.1, not about Kafka in general.
     # A single combined KRaft node; the listener names follow apache/kafka's own
@@ -1112,8 +1112,9 @@ services:
 
   kafka-init:
     # One-shot seed, reusing the broker image for its CLI tools (the trino-init precedent).
-    # The records the console producer cannot write come from the host afterwards:
-    #   bun docker/kafka/seed-binary.ts localhost:9092
+    # The records the console producer cannot write come from the host afterwards, from
+    # docker/kafka, whose package.json pins the client:
+    #   bun install --frozen-lockfile && bun seed-binary.mjs localhost:9092
     # No data volume: removing the two containers resets the fixture, and the seed appends,
     # so run it once per fresh broker.
     image: apache/kafka:4.3.1
@@ -1218,7 +1219,7 @@ services:
 
   kafka-cluster-init:
     # The same seed as kafka-init, with every topic at replication factor 3; then, from the
-    # host, `bun docker/kafka/seed-binary.ts localhost:9192`.
+    # host in docker/kafka, `bun install --frozen-lockfile && bun seed-binary.mjs localhost:9192`.
     image: apache/kafka:4.3.1
     container_name: libredb-kafka-cluster-init
     profiles: ["kafka-cluster"]
@@ -4026,7 +4027,7 @@ services:
   # by the same two scripts as the `kafka` service:
   #   docker run --rm --network host -v "$PWD/docker/kafka/seed.sh:/seed.sh:ro" \
   #     --entrypoint bash apache/kafka:4.3.1 /seed.sh localhost:29092
-  #   bun docker/kafka/seed-binary.ts localhost:29092
+  #   (cd docker/kafka && bun install --frozen-lockfile && bun seed-binary.mjs localhost:29092)
   #
   # PINNED to v26.2.2, the latest GitHub release on 2026-09-23. Docker Hub also carries
   # v26.2.3 with no matching tag in redpanda-data/redpanda, so it is not treated as released.

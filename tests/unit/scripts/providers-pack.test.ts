@@ -5,9 +5,8 @@
  * sequence and admission's own checks, naming every finding, and places the artifact as `<out>/<name>/<version>/`;
  * a package it refuses gets nothing written, and the others are packed in the same run.
  *
- * Every planted package lives in a planted root under the system's temporary directory, never under the repository's
- * packages/: the isolation ratchet reads any `packages/provider-<name>/` directory there as an engine package serving
- * the engines its manifest declares. A build is a fixed script the test writes, run by Node.js on PATH: `writingBuild`
+ * Every planted package lives under `providers/` of a planted root under the system's temporary directory, never in the
+ * repository, and every pack names the package directories it packs, since the step has no default set. A build is a fixed script the test writes, run by Node.js on PATH: `writingBuild`
  * writes given files into `--outdir`, and `bundlingBuild` bundles the package's source with esbuild, resolved from the
  * planted root's node_modules, a link to the repository's install. Paths are compared by real path, since macOS reaches
  * the temporary directory through `/var`, a link to `/private/var`; a child's lines are split on `\r?\n`, since a
@@ -27,13 +26,14 @@ import { readProvidersLock } from "@/lib/provider-host/providers-lock";
 import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { artifactDirectoryOf, removeScratch, scratchDirectory, writeArtifact } from "../../helpers/provider-artifacts";
+import { sdkSchemaFile } from "../../helpers/sdk-files";
 import { parsedModule, runtimeLoads } from "../../../scripts/providers-lock";
 import { packProviders, type PackResult } from "../../../scripts/providers-pack";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const FIXTURE = path.join(REPOSITORY_ROOT, "tests", "fixtures", "out-of-tree-provider");
-const SCHEMA_FILE = path.join(REPOSITORY_ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
-const USAGE = "Usage: bun run providers:pack -- --out <absolute directory> [<absolute package directory> ...]";
+const SCHEMA_FILE = sdkSchemaFile();
+const USAGE = "Usage: bun run providers:pack -- --out <absolute directory> <absolute package directory> ...";
 const PREFIX = "providers:pack";
 const BUNDLING_TIMEOUT_MS = 60_000;
 
@@ -117,21 +117,21 @@ function bundlingBuild(options: Readonly<Record<string, unknown>> = {}): string 
 /** The build options of a provider package: minified, with its names kept. */
 const MINIFIED = { minify: true, keepNames: true };
 
-/** The files of a package `packages/<directory>/` whose source is `entry`, bundled by esbuild with `options`. */
+/** The files of a package `providers/<directory>/` whose source is `entry`, bundled by esbuild with `options`. */
 function bundlingPackage(
   directory: string,
   entry: string,
   options: Readonly<Record<string, unknown>> = {},
 ): Record<string, string> {
   return {
-    [`packages/${directory}/package.json`]: packageJson(`@libredb/${directory}`),
-    [`packages/${directory}/${MANIFEST_FILE_NAME}`]: minimalManifest(directory.replace(/[^a-z]/g, "").slice(0, 32)),
-    [`packages/${directory}/src/entry.ts`]: entry,
-    [`packages/${directory}/build.mjs`]: bundlingBuild(options),
+    [`providers/${directory}/package.json`]: packageJson(`@libredb/${directory}`),
+    [`providers/${directory}/${MANIFEST_FILE_NAME}`]: minimalManifest(directory.replace(/[^a-z]/g, "").slice(0, 32)),
+    [`providers/${directory}/src/entry.ts`]: entry,
+    [`providers/${directory}/build.mjs`]: bundlingBuild(options),
   };
 }
 
-/** The files of a package `packages/<directory>/` whose build writes `files`, with a minimal manifest. */
+/** The files of a package `providers/<directory>/` whose build writes `files`, with a minimal manifest. */
 function writingPackage(
   directory: string,
   name: string,
@@ -139,9 +139,9 @@ function writingPackage(
   manifest: string = minimalManifest(directory.replace(/[^a-z]/g, "").slice(0, 32)),
 ): Record<string, string> {
   return {
-    [`packages/${directory}/package.json`]: packageJson(name),
-    [`packages/${directory}/${MANIFEST_FILE_NAME}`]: manifest,
-    [`packages/${directory}/build.mjs`]: writingBuild(files),
+    [`providers/${directory}/package.json`]: packageJson(name),
+    [`providers/${directory}/${MANIFEST_FILE_NAME}`]: manifest,
+    [`providers/${directory}/build.mjs`]: writingBuild(files),
   };
 }
 
@@ -163,11 +163,11 @@ function changingBuild(statements: readonly string[]): string {
 const FILE_LINKS_REFUSED = process.platform === "win32";
 
 /**
- * The files of `packages/provider-alpha/`: the out-of-tree fixture's manifest and provider, an entry that re-exports
+ * The files of `providers/provider-alpha/`: the out-of-tree fixture's manifest and provider, an entry that re-exports
  * it with a marker from `alpha-dep`, a CommonJS dependency in the package's own node_modules, and the bundling build.
  */
 function alphaPackage(marker: string): Record<string, string> {
-  const base = "packages/provider-alpha";
+  const base = "providers/provider-alpha";
   return {
     [`${base}/package.json`]: packageJson("@libredb/provider-alpha"),
     [`${base}/${MANIFEST_FILE_NAME}`]: fs.readFileSync(path.join(FIXTURE, MANIFEST_FILE_NAME), "utf8"),
@@ -185,7 +185,16 @@ function alphaPackage(marker: string): Record<string, string> {
   };
 }
 
-/** Packs `packageDirectories` (the default set when empty) of `repositoryRoot` into `out`. */
+/** Every planted package of `repositoryRoot`: each directory under its `providers/`, sorted. */
+function plantedPackages(repositoryRoot: string): string[] {
+  const providers = path.join(repositoryRoot, "providers");
+  return fs
+    .readdirSync(providers)
+    .sort()
+    .map((name) => path.join(providers, name));
+}
+
+/** Packs `packageDirectories` of `repositoryRoot` (every planted package when empty) into `out`. */
 function pack(
   repositoryRoot: string,
   out: string,
@@ -195,7 +204,7 @@ function pack(
   return packProviders({
     repositoryRoot,
     out,
-    packageDirectories,
+    packageDirectories: packageDirectories.length > 0 ? packageDirectories : plantedPackages(repositoryRoot),
     temporaryRoot: options.temporaryRoot ?? fresh("temporary"),
     environment: options.environment ?? process.env,
   });
@@ -389,7 +398,7 @@ describe("providers:pack", () => {
       });
       const out = fresh("out");
       const result = pack(planted, out);
-      const at = (directory: string): string => path.join(planted, "packages", directory);
+      const at = (directory: string): string => path.join(planted, "providers", directory);
       expect(result.refusals).toEqual([
         `${PREFIX}: @libredb/provider-addon 1.0.0: dist/addon.node is a native addon, which this Studio does not admit yet`,
         `${PREFIX}: @libredb/provider-addon 1.0.0: dist/second.NODE is a native addon, which this Studio does not admit yet`,
@@ -415,15 +424,15 @@ describe("providers:pack", () => {
     () => {
       const planted = root({
         ...writingPackage("provider-empty", "@libredb/provider-empty", PLAIN_ENTRY),
-        "packages/provider-empty/package.json": packageJson("@libredb/provider-empty", { scripts: { build: "" } }),
+        "providers/provider-empty/package.json": packageJson("@libredb/provider-empty", { scripts: { build: "" } }),
         ...writingPackage("provider-none", "@libredb/provider-none", PLAIN_ENTRY),
-        "packages/provider-none/package.json": packageJson("@libredb/provider-none", { scripts: undefined }),
+        "providers/provider-none/package.json": packageJson("@libredb/provider-none", { scripts: undefined }),
         ...writingPackage("provider-test", "@libredb/provider-test", PLAIN_ENTRY),
-        "packages/provider-test/package.json": packageJson("@libredb/provider-test", { scripts: { test: "true" } }),
+        "providers/provider-test/package.json": packageJson("@libredb/provider-test", { scripts: { test: "true" } }),
       });
       const out = fresh("out");
       const result = pack(planted, out);
-      const at = (directory: string): string => path.join(planted, "packages", directory);
+      const at = (directory: string): string => path.join(planted, "providers", directory);
       expect(result).toEqual({
         packed: [],
         refusals: ["provider-empty", "provider-none", "provider-test"].flatMap((directory) => [
@@ -528,7 +537,7 @@ describe("providers:pack", () => {
       }
       const inside = path.join(repository, "inside");
       fs.mkdirSync(inside);
-      const at = (directory: string): string => path.join(repository, "packages", directory);
+      const at = (directory: string): string => path.join(repository, "providers", directory);
       const before = listing(repository);
 
       const ancestor = path.dirname(repository);
@@ -563,7 +572,7 @@ describe("providers:pack", () => {
       const planted = root({
         ...writingPackage("provider-exists", "@libredb/provider-exists", PLAIN_ENTRY),
         ...writingPackage("provider-fails", "@libredb/provider-fails", PLAIN_ENTRY),
-        "packages/provider-fails/build.mjs": `console.error(${JSON.stringify(failure)});\nprocess.exit(3);\n`,
+        "providers/provider-fails/build.mjs": `console.error(${JSON.stringify(failure)});\nprocess.exit(3);\n`,
         ...writingPackage("provider-manifest", "@libredb/provider-manifest", {
           ...PLAIN_ENTRY,
           [MANIFEST_FILE_NAME]: minimalManifest("manifest"),
@@ -576,15 +585,15 @@ describe("providers:pack", () => {
           "package.json": "{}\n",
         }),
       });
-      fs.rmSync(path.join(planted, "packages", "provider-nomanifest", MANIFEST_FILE_NAME));
+      fs.rmSync(path.join(planted, "providers", "provider-nomanifest", MANIFEST_FILE_NAME));
       const out = fresh("out");
       const existing = artifactDirectoryOf(out, { name: "@libredb/provider-exists", version: "1.0.0" });
       fs.mkdirSync(existing, { recursive: true });
-      const absent = path.join(planted, "packages", "provider-absent");
+      const absent = path.join(planted, "providers", "provider-absent");
       const file = path.join(planted, "notes.txt");
       fs.writeFileSync(file, "not a package\n");
 
-      const at = (directory: string): string => path.join(planted, "packages", directory);
+      const at = (directory: string): string => path.join(planted, "providers", directory);
       const result = pack(planted, out, [
         absent,
         file,
@@ -628,12 +637,16 @@ describe("providers:pack", () => {
       expect(fs.readdirSync(existing)).toEqual([]);
       expect(fs.readdirSync(path.join(out, "@libredb"))).toEqual(["provider-exists"]);
 
-      // A root that holds no provider package, with none named, packs nothing.
-      const empty = root({ "packages/provider-sdk/package.json": packageJson("@libredb/provider-sdk") });
-      expect(pack(empty, fresh("out"))).toEqual({
-        packed: [],
-        refusals: [`${PREFIX}: ${path.join(empty, "packages")} holds no provider package, and none was named`],
-      });
+      // With no package directory named the step packs nothing: it has no default set.
+      expect(
+        packProviders({
+          repositoryRoot: planted,
+          out: fresh("out"),
+          packageDirectories: [],
+          temporaryRoot: fresh("temporary"),
+          environment: process.env,
+        }),
+      ).toEqual({ packed: [], refusals: [`${PREFIX}: no package directory was named`] });
     },
     BUNDLING_TIMEOUT_MS,
   );
@@ -645,21 +658,21 @@ describe("providers:pack", () => {
       const rewrittenPackage = packageJson("@libredb/provider-rewritespackage", { description: randomUUID() });
       const planted = root({
         ...writingPackage("provider-rewritesmanifest", "@libredb/provider-rewritesmanifest", PLAIN_ENTRY),
-        "packages/provider-rewritesmanifest/build.mjs": changingBuild([
+        "providers/provider-rewritesmanifest/build.mjs": changingBuild([
           `own.writeFileSync(${JSON.stringify(MANIFEST_FILE_NAME)}, ${JSON.stringify(rewrittenManifest)});`,
         ]),
         ...writingPackage("provider-rewritespackage", "@libredb/provider-rewritespackage", PLAIN_ENTRY),
-        "packages/provider-rewritespackage/build.mjs": changingBuild([
+        "providers/provider-rewritespackage/build.mjs": changingBuild([
           `own.writeFileSync("package.json", ${JSON.stringify(rewrittenPackage)});`,
         ]),
         ...writingPackage("provider-unchanged", "@libredb/provider-unchanged", PLAIN_ENTRY),
-        "packages/provider-unchanged/build.mjs": changingBuild([
+        "providers/provider-unchanged/build.mjs": changingBuild([
           `own.writeFileSync("notes.txt", "a build may write elsewhere in its package; the step does not look for it");`,
         ]),
         ...writingPackage("provider-overcap", "@libredb/provider-overcap", PLAIN_ENTRY),
-        [`packages/provider-overcap/${MANIFEST_FILE_NAME}`]: " ".repeat(MANIFEST_BYTE_CAP + 1),
+        [`providers/provider-overcap/${MANIFEST_FILE_NAME}`]: " ".repeat(MANIFEST_BYTE_CAP + 1),
       });
-      const at = (directory: string): string => path.join(planted, "packages", directory);
+      const at = (directory: string): string => path.join(planted, "providers", directory);
       const out = fresh("out");
       const result = pack(planted, out);
       expect(result.refusals).toEqual([
@@ -695,12 +708,12 @@ describe("providers:pack", () => {
           PLAIN_ENTRY,
           minimalManifest("linksmanifest"),
         ),
-        "packages/provider-linksmanifest/build.mjs": changingBuild([
+        "providers/provider-linksmanifest/build.mjs": changingBuild([
           `own.rmSync(${JSON.stringify(MANIFEST_FILE_NAME)});`,
           `own.symlinkSync(${JSON.stringify(outsideManifest)}, ${JSON.stringify(MANIFEST_FILE_NAME)}, "file");`,
         ]),
       });
-      const at = (directory: string): string => path.join(planted, "packages", directory);
+      const at = (directory: string): string => path.join(planted, "providers", directory);
       const linkedManifest = path.join(at("provider-linkedmanifest"), MANIFEST_FILE_NAME);
       fs.rmSync(linkedManifest);
       fs.symlinkSync(outsideManifest, linkedManifest, "file");
@@ -748,7 +761,7 @@ describe("providers:pack", () => {
       ].join("\n");
       const planted = root({
         ...writingPackage("provider-probe", "@libredb/provider-probe", PLAIN_ENTRY),
-        "packages/provider-probe/build.mjs": build,
+        "providers/provider-probe/build.mjs": build,
       });
       const out = fresh("out");
       const caller = { ...process.env, [probe]: "1", NODE_OPTIONS: "--max-old-space-size=300", NODE_PATH: scratch };
@@ -757,7 +770,7 @@ describe("providers:pack", () => {
       const artifact = artifactDirectoryOf(out, { name: "@libredb/provider-probe", version: "1.0.0" });
       const seen = JSON.parse(fs.readFileSync(path.join(artifact, "probe.json"), "utf8"));
 
-      expect(fs.realpathSync.native(seen.cwd)).toBe(path.join(planted, "packages", "provider-probe"));
+      expect(fs.realpathSync.native(seen.cwd)).toBe(path.join(planted, "providers", "provider-probe"));
       expect(seen.argv).toHaveLength(2);
       expect(seen.argv[0]).toBe("--outdir");
       const outdir: string = seen.argv[1];
@@ -780,7 +793,7 @@ describe("providers:pack", () => {
       const controlOut = fresh("control-out");
       const control = Bun.spawnSync({
         cmd: [process.execPath, "run", "--shell=bun", "build", "--", "--outdir", controlOut],
-        cwd: path.join(planted, "packages", "provider-probe"),
+        cwd: path.join(planted, "providers", "provider-probe"),
         env: { ...controlEnvironment, HOME: controlHome, USERPROFILE: controlHome },
         stdout: "pipe",
         stderr: "pipe",
@@ -809,6 +822,7 @@ describe("providers:pack", () => {
       for (const args of [
         [],
         ["--out"],
+        ["--out", out],
         ["--out", "relative"],
         ["--out", out, "relative"],
         ["--frob"],
@@ -821,7 +835,7 @@ describe("providers:pack", () => {
         ...writingPackage("provider-good", "@libredb/provider-good", PLAIN_ENTRY),
         ...writingPackage("provider-bad", "@libredb/provider-bad", { "dist/index.mjs": 'import "left-pad";\n' }),
       });
-      const bad = path.join(planted, "packages", "provider-bad");
+      const bad = path.join(planted, "providers", "provider-bad");
       const refused = runPack("--out", out, bad);
       expect([refused.exitCode, refused.stdout, lines(refused.stderr)]).toEqual([
         1,
@@ -831,7 +845,7 @@ describe("providers:pack", () => {
           wroteNothing(bad),
         ],
       ]);
-      const packed = runPack("--out", out, path.join(planted, "packages", "provider-good"));
+      const packed = runPack("--out", out, path.join(planted, "providers", "provider-good"));
       expect([packed.exitCode, packed.stderr]).toEqual([0, ""]);
       expect(lines(packed.stdout)).toEqual([
         expect.stringMatching(/^@libredb\/provider-good 1\.0\.0 sha256:[0-9a-f]{64}$/),
@@ -865,7 +879,7 @@ describe("providers:pack", () => {
         }),
       });
       const out = fresh("out");
-      const at = (directory: string): string => path.join(planted, "packages", directory);
+      const at = (directory: string): string => path.join(planted, "providers", directory);
       expect(pack(planted, out)).toEqual({
         packed: [],
         refusals: [
@@ -938,7 +952,7 @@ describe("providers:pack", () => {
         }),
       });
       const out = fresh("out");
-      const at = (directory: string): string => path.join(planted, "packages", directory);
+      const at = (directory: string): string => path.join(planted, "providers", directory);
       const reads = "reads require other than to call it with a string";
       const computedRequire = "calls require() with something other than a string";
       const computedImport = "calls import() with something other than a string";

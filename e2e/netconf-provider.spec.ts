@@ -3,7 +3,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * The NETCONF provider in a browser, against the fixture on 127.0.0.1:1830
- * (`packages/provider-netconf/tests/fixtures/docker/README.md`).
+ * (`https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/providers/netconf/tests/fixtures/docker/README.md`).
  *
  * WHY THIS FILE EXISTS, AND IT IS NOT COVERAGE. The heaviest defect of this engine's night was
  * that NETCONF could not be connected FROM THE SCREEN AT ALL, and no layer caught it. The host key
@@ -22,7 +22,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * against that defect returning, and it runs wherever this suite runs.
  *
  * MEASURED, both ways, in a Linux container with Node and the browsers (see
- * `packages/provider-netconf/tests/fixtures/docker/e2e-project.md` for why not on the workstation).
+ * `https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/providers/netconf/tests/fixtures/docker/e2e-project.md` for why not on the workstation).
  * With the drawing code in
  * place, 8 of 8 pass. With it pulled back out, 6 of the 8 go red: the two cases that name the box
  * fail with "expected visible, received hidden" on `#hostKeyFingerprint`, and all four reads fail
@@ -47,7 +47,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * It stays on the shared server rather than taking one of its own: it never clicks Test
  * Connection, which is what spends the account's per-process rate-limit bucket and what the
  * second-server projects in `playwright.config.ts` exist for
- * (`packages/provider-netconf/tests/fixtures/docker/e2e-project.md`).
+ * (`https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/providers/netconf/tests/fixtures/docker/e2e-project.md`).
  */
 
 /**
@@ -151,7 +151,7 @@ test.describe("a read of the fixture, as a reader sees it", () => {
   test.skip(
     FINGERPRINT === "" || PASSWORD === "",
     "NETCONF_E2E_FINGERPRINT and NETCONF_E2E_PASSWORD are not set, so no device was dialled: the dialog was " +
-      "measured and the reads were not (packages/provider-netconf/tests/fixtures/docker/README.md says how to " +
+      "measured and the reads were not (https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/providers/netconf/tests/fixtures/docker/README.md says how to " +
       "read both)",
   );
 

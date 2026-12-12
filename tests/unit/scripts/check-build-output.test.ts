@@ -11,8 +11,9 @@
  * The planted package states one engine, `alpha`, with a grant and an agent part whose sentences are neutral; the
  * markers of the repository's own packages are read only by the test that holds them to the committed data.
  *
- * Every planted root and standalone lives under the system's temporary directory, never under the repository's
- * packages/, where the isolation ratchet would read a planted `packages/provider-<name>/` as an engine package. Every
+ * A planted repository holds its provider package where the bundled install puts one, under
+ * `distribution/bundled/node_modules/`, named by a planted bundled list (tests/helpers/planted-bundled-list.ts). Every
+ * planted root and standalone lives under the system's temporary directory, never under the repository. Every
  * planted link is a directory junction, which Windows creates without a privilege and POSIX treats as a symbolic link,
  * so each link case runs on all three platforms (a dangling one is planted by removing its target after the link is
  * made); no file mode is asserted, and a child's lines are split on `\r?\n`, since a Windows child ends them with CRLF.
@@ -25,13 +26,16 @@ import grantRegisterSchema from "@libredb/grant-register/register.schema.json";
 import manifestSchema from "@libredb/provider-sdk/manifest.schema.json";
 import { parse as parseYaml } from "yaml";
 import * as check from "../../../scripts/check-build-output";
-import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
+import { bundledPackages } from "../../../scripts/bundled-set.mjs";
+import { installedDirectory, plantedBundledList } from "../../helpers/planted-bundled-list";
 import { testIf } from "../../helpers/posix-tools";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const SCRIPT = path.join(ROOT, "scripts", "check-build-output.ts");
 const FIXTURE = path.join(ROOT, "tests", "fixtures", "out-of-tree-provider");
 const PACKAGE_NAME = "@libredb/provider-alpha";
+/** The planted package's directory in a planted repository: where the bundled install puts it. */
+const PACKAGE_DIRECTORY = installedDirectory(PACKAGE_NAME);
 const SOURCE_TEXT = 'export const source = "the alpha package\'s own source";\n';
 const DRIVER_TEXT = 'exports.driver = "the alpha driver";\n';
 const BETA_TEXT = 'exports.driver = "the beta driver";\n';
@@ -128,9 +132,10 @@ function plantLink(directory: string, relative: string, target: string): string 
 }
 
 /**
- * A repository root holding packages/provider-alpha (its package.json declaring alpha-driver, and beta-driver too when
- * asked; its manifest; its source; an empty file; a file in its own node_modules) and alpha-driver and beta-driver in
- * the root's node_modules, alpha-driver with a nested node_modules of its own; plus `extra` files.
+ * A repository root whose bundled list names @libredb/provider-alpha, installed at `PACKAGE_DIRECTORY` (its package.json
+ * declaring alpha-driver, and beta-driver too when asked; its manifest; its source; an empty file; a file in its own
+ * node_modules), and alpha-driver and beta-driver in the root's node_modules, alpha-driver with a nested node_modules of
+ * its own; plus `extra` files.
  */
 function repository(
   options: { beta?: boolean; engines?: readonly unknown[]; extra?: Readonly<Record<string, string>> } = {},
@@ -139,11 +144,12 @@ function repository(
   if (options.beta === true) dependencies["beta-driver"] = "1.0.0";
   return planted("repository", {
     "package.json": `${JSON.stringify({ name: "planted-studio", private: true, workspaces: ["packages/*"] })}\n`,
-    "packages/provider-alpha/package.json": `${JSON.stringify({ name: PACKAGE_NAME, version: "1.0.0", dependencies })}\n`,
-    "packages/provider-alpha/libredb-provider.json": manifestText(options.engines ?? []),
-    "packages/provider-alpha/src/index.ts": SOURCE_TEXT,
-    "packages/provider-alpha/src/empty.ts": "",
-    "packages/provider-alpha/node_modules/local-tool/index.js": "the package's own install\n",
+    ...plantedBundledList([PACKAGE_NAME]),
+    [`${PACKAGE_DIRECTORY}/package.json`]: `${JSON.stringify({ name: PACKAGE_NAME, version: "1.0.0", dependencies })}\n`,
+    [`${PACKAGE_DIRECTORY}/libredb-provider.json`]: manifestText(options.engines ?? []),
+    [`${PACKAGE_DIRECTORY}/src/index.ts`]: SOURCE_TEXT,
+    [`${PACKAGE_DIRECTORY}/src/empty.ts`]: "",
+    [`${PACKAGE_DIRECTORY}/node_modules/local-tool/index.js`]: "the package's own install\n",
     "node_modules/alpha-driver/package.json": `${JSON.stringify({ name: "alpha-driver", version: "1.0.0" })}\n`,
     "node_modules/alpha-driver/index.js": DRIVER_TEXT,
     "node_modules/alpha-driver/node_modules/nested-dep/index.js": "the driver's own dependency\n",
@@ -235,7 +241,7 @@ describe("the build output check", () => {
   test("a file that is an empty ES module, as tsc emits for a module of types only, identifies nothing and is not compared, like an empty file", () => {
     const root = repository({
       extra: {
-        "packages/provider-alpha/src/types.js": "export {};\n",
+        [`${PACKAGE_DIRECTORY}/src/types.js`]: "export {};\n",
         "node_modules/alpha-driver/types.d.ts": "export {};\r\n",
       },
     });
@@ -247,7 +253,7 @@ describe("the build output check", () => {
 
     // A module that holds anything besides is compared.
     const typed = repository({
-      extra: { "packages/provider-alpha/src/types.js": "export {};\nexport const typed = 1;\n" },
+      extra: { [`${PACKAGE_DIRECTORY}/src/types.js`]: "export {};\nexport const typed = 1;\n" },
     });
     const copied = standalone({ ".next/server/typed.js": "export {};\nexport const typed = 1;\n" });
     expect(run(typed, copied).problems).toEqual([
@@ -259,7 +265,7 @@ describe("the build output check", () => {
     const empty = '"use strict";\nObject.defineProperty(exports, "__esModule", { value: true });\n';
     const root = repository({
       extra: {
-        "packages/provider-alpha/src/types.js": empty,
+        [`${PACKAGE_DIRECTORY}/src/types.js`]: empty,
         "node_modules/alpha-driver/built/types.js": empty.replaceAll("\n", "\r\n"),
       },
     });
@@ -271,7 +277,7 @@ describe("the build output check", () => {
 
     // A module that holds anything besides is compared.
     const exported = `${empty}exports.typed = 1;\n`;
-    const typed = repository({ extra: { "packages/provider-alpha/src/types.js": exported } });
+    const typed = repository({ extra: { [`${PACKAGE_DIRECTORY}/src/types.js`]: exported } });
     const copied = standalone({ ".next/server/typed.js": exported });
     expect(run(typed, copied).problems).toEqual([
       `${path.join(copied, ".next", "server", "typed.js")} equals ${PACKAGE_NAME}'s src/types.js`,
@@ -396,7 +402,7 @@ describe("the build output check", () => {
     ]);
   });
 
-  test("the packages are every provider package of the repository and each one named, each once, and none at all is refused", () => {
+  test("the packages are every bundled package of the repository and each one named, each once, and none at all is refused", () => {
     const root = repository();
     const named = planted("named", {
       "package.json": `${JSON.stringify({ name: "named-provider", version: "1.0.0" })}\n`,
@@ -405,15 +411,23 @@ describe("the build output check", () => {
     });
     const payload = standalone();
     const result = run(root, payload, {
-      packageDirectories: [named, path.join(root, "packages", "provider-alpha"), named],
+      packageDirectories: [named, path.join(root, ...PACKAGE_DIRECTORY.split("/")), named],
     });
     expect(result.problems).toEqual([]);
     expect(result.lines.map((line) => line.split(":")[0])).toEqual([PACKAGE_NAME, "named-provider", "client chunks"]);
     expect(result.lines[1]).toContain("one of its 3 source files or 0 files of its drivers (none)");
 
-    const empty = planted("empty-repository", { "package.json": "{}\n", "packages/provider-sdk/package.json": "{}\n" });
+    const empty = planted("empty-repository", { "package.json": "{}\n", ...plantedBundledList([]) });
     expect(run(empty, payload).problems).toEqual([
-      "check-build-output: no provider package to compare: the repository holds none and none was named",
+      "check-build-output: no provider package to compare: the bundled list names none and none was named",
+    ]);
+    // A bundled list naming a package the install does not hold is refused by the bundled set's sentence.
+    const uninstalled = planted("uninstalled-repository", {
+      "package.json": "{}\n",
+      ...plantedBundledList([PACKAGE_NAME]),
+    });
+    expect(run(uninstalled, payload, { packageDirectories: [named] }).problems).toEqual([
+      `bundled-providers: ${path.join(uninstalled, ...PACKAGE_DIRECTORY.split("/"), "package.json")}: the installed package.json is missing, so the bundled install does not hold the listed package "${PACKAGE_NAME}"; run bun run bundled:install`,
     ]);
     expect(run(empty, payload, { packageDirectories: [path.join(scratch, "absent")] }).problems).toEqual([
       `check-build-output: ${path.join(scratch, "absent")}: the package directory does not exist`,
@@ -461,15 +475,10 @@ describe("the build output check", () => {
     const passed = spawn(["--standalone", payload, named]);
     expect(passed.exitCode).toBe(0);
     expect(passed.err).toEqual([]);
-    // One line for each of the repository's own provider packages, which the command always checks, by name, then the
+    // One line for each of the repository's bundled packages, which the command always checks, by name, then the
     // planted one; one line for each exception used, naming the package that declares the driver and the importer; and
     // the client chunk rule's line last, over the one client chunk and the markers of every checked package.
-    const repositoryPackages = providerPackageDirectories(ROOT).map((directory: string) => {
-      const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, directory, "package.json"), "utf8")) as {
-        name: string;
-      };
-      return { name: manifest.name, directory: path.join(ROOT, ...directory.split("/")) };
-    });
+    const repositoryPackages = bundledPackages(ROOT).map(({ name, directory }) => ({ name, directory }));
     const clientLines = passed.out.filter((line) => line.startsWith("client chunks: "));
     expect(clientLines).toEqual([passed.out.at(-1) as string]);
     expect(clientLines[0]).toStartWith(
@@ -527,11 +536,29 @@ describe("the build output check", () => {
     ]);
 
     const missingDriver = planted("missing-driver", {
-      "package.json": `${JSON.stringify({ name: "missing-driver-provider", optionalDependencies: { "absent-driver": "1.0.0" } })}\n`,
+      "package.json": `${JSON.stringify({ name: "missing-driver-provider", dependencies: { "absent-driver": "1.0.0" } })}\n`,
       "libredb-provider.json": EMPTY_MANIFEST,
     });
     expect(run(repository(), payload, { packageDirectories: [missingDriver] }).problems).toEqual([
       `check-build-output: absent-driver, a driver missing-driver-provider declares, is not installed in any node_modules above ${missingDriver}`,
+    ]);
+    // An optional driver the install did not place, as another platform's binary, is on no disk a build here could
+    // trace: it is named as not installed, never compared, and a driver both optional and required is still refused.
+    const optionalDriver = planted("optional-driver", {
+      "package.json": `${JSON.stringify({ name: "optional-driver-provider", optionalDependencies: { "absent-driver": "1.0.0", "other-absent": "1.0.0" } })}\n`,
+      "libredb-provider.json": EMPTY_MANIFEST,
+    });
+    const optional = run(repository(), payload, { packageDirectories: [optionalDriver] });
+    expect(optional.problems).toEqual([]);
+    expect(optional.lines).toContain(
+      `optional-driver-provider: none of 3 files under ${path.join(payload, ".next")} and node_modules equals one of its 2 source files or 0 files of its drivers (none), or holds its name; its optional drivers absent-driver, other-absent are not installed, so not compared`,
+    );
+    const both = planted("both-driver", {
+      "package.json": `${JSON.stringify({ name: "both-driver-provider", optionalDependencies: { "absent-driver": "1.0.0" }, peerDependencies: { "absent-driver": "1.0.0" } })}\n`,
+      "libredb-provider.json": EMPTY_MANIFEST,
+    });
+    expect(run(repository(), payload, { packageDirectories: [both] }).problems).toEqual([
+      `check-build-output: absent-driver, a driver both-driver-provider declares, is not installed in any node_modules above ${both}`,
     ]);
   }, 60_000);
 
@@ -648,7 +675,7 @@ describe("the build output check", () => {
       "node_modules/beta-driver/index.js": BETA_TEXT,
     });
     // The drivers are found from the named package's directory, in the node_modules above it.
-    const result = run(planted("bare-repository", { "package.json": "{}\n" }), payload, {
+    const result = run(planted("bare-repository", { "package.json": "{}\n", ...plantedBundledList([]) }), payload, {
       packageDirectories: [path.join(declaringRoot, "provider")],
     });
     expect(result.problems).toEqual([
@@ -657,17 +684,15 @@ describe("the build output check", () => {
   });
 
   test("with no core importer of a declared driver the exception list is empty, and an entry is refused as stale", () => {
-    // The repository holds provider packages, and core imports none of their drivers, so no importer is listed.
-    expect(providerPackageDirectories(ROOT).length).toBeGreaterThan(0);
+    // The repository bundles provider packages, and core imports none of their drivers, so no importer is listed.
+    expect(bundledPackages(ROOT).length).toBeGreaterThan(0);
     expect(check.CORE_IMPORTED_DRIVERS).toEqual([]);
-    // A driver a provider package declares, named for a core module that imports none of it, excepts nothing: the
+    // A driver a bundled package declares, named for a core module that imports none of it, excepts nothing: the
     // check every run makes refuses it naming it.
-    const declaring = providerPackageDirectories(ROOT).filter(
-      (directory: string) => pinned(path.join(ROOT, ...directory.split("/")), "mqtt-packet") !== null,
-    );
+    const declaring = bundledPackages(ROOT).filter(({ directory }) => pinned(directory, "oracledb") !== null);
     expect(declaring.length).toBeGreaterThan(0);
-    expect(check.exceptionProblem({ driver: "mqtt-packet", importer: "src/lib/types.ts" }, ROOT)).toBe(
-      "check-build-output: the exception for mqtt-packet imported by src/lib/types.ts: the importer imports no module of mqtt-packet",
+    expect(check.exceptionProblem({ driver: "oracledb", importer: "src/lib/types.ts" }, ROOT)).toBe(
+      "check-build-output: the exception for oracledb imported by src/lib/types.ts: the importer imports no module of oracledb",
     );
   });
 });
@@ -813,18 +838,14 @@ describe("the client chunk rule", () => {
   test("the markers are read from the repository's committed data", () => {
     // Every server-only member yields a marker from the repository's own manifests, so a renamed member of the SDK
     // cannot leave the rule comparing nothing for it; and the $ids are the schemas' own.
-    const markers = providerPackageDirectories(ROOT).flatMap((directory: string) => {
-      const absolute = path.join(ROOT, ...directory.split("/"));
-      const name = (JSON.parse(fs.readFileSync(path.join(absolute, "package.json"), "utf8")) as { name: string }).name;
-      const read = check.packageMarkers(absolute, name);
+    const markers = bundledPackages(ROOT).flatMap(({ name, directory }) => {
+      const read = check.packageMarkers(directory, name);
       if (!("grants" in read)) throw new Error(read.join("\n"));
       return [...read.grants, ...read.sentences];
     });
-    // One grant marker for each engine of the repository that states grants.
-    const granted = providerPackageDirectories(ROOT).flatMap((directory: string) => {
-      const manifest = JSON.parse(
-        fs.readFileSync(path.join(ROOT, ...directory.split("/"), "libredb-provider.json"), "utf8"),
-      ) as { engines: { grants?: unknown }[] };
+    // One grant marker for each bundled engine that states grants.
+    const granted = bundledPackages(ROOT).flatMap(({ manifestFile }) => {
+      const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as { engines: { grants?: unknown }[] };
       return manifest.engines.filter((engine) => engine.grants !== undefined);
     });
     expect(granted.length).toBeGreaterThan(0);
