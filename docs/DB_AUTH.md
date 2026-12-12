@@ -9,12 +9,11 @@ Nothing in the layer consults a provider's type to pick an auth, and there is no
 ## Use it
 
 No provider package imports the layer: a package imports nothing of Studio's source, so a package that signs in to Google carries its own copy of these modules, which names the layer and the commit it copied.
+No file under `src/` outside the layer imports it either: every provider is a package, so in Studio only the layer's own tests call it.
 The rules below are the layer's, and a copy keeps them.
 
-A provider imports the shared functions and passes a rules object it declares.
+A caller passes the shared functions a rules object it declares.
 Every field that changes who or what may sign in is required.
-By convention, a provider that calls a shared resolver with a rules object declares that object in its own `credential-policy.ts`.
-A provider that only calls shared mechanism without a rules object needs no such file.
 
 Imports name the file, such as `@/lib/db/auth/google/credentials`: the layer has no `index.ts`.
 
