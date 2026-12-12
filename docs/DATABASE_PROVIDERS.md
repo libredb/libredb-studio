@@ -14,7 +14,7 @@ Write reach `none` means no code of the provider can send a write, `guarded` tha
 | Fact | Value |
 | :--- | :--- |
 | Type id | `cassandra` |
-| Package | [`@libredb/provider-cassandra`](../packages/provider-cassandra) |
+| Package | [`@libredb/provider-cassandra`](https://www.npmjs.com/package/@libredb/provider-cassandra) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `localDataCenter` |
 | Default host | none |
@@ -51,7 +51,7 @@ Notes on ScyllaDB:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `druid` |
-| Package | [`@libredb/provider-druid`](../packages/provider-druid) |
+| Package | [`@libredb/provider-druid`](https://www.npmjs.com/package/@libredb/provider-druid) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password` |
 | Default host | none |
@@ -76,7 +76,7 @@ Notes on Apache Druid:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `kafka` |
-| Package | [`@libredb/provider-kafka`](../packages/provider-kafka) |
+| Package | [`@libredb/provider-kafka`](https://www.npmjs.com/package/@libredb/provider-kafka) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `saslMechanism`, `user`, `password` |
 | Default host | none |
@@ -105,7 +105,7 @@ Notes on Redpanda:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `spark` |
-| Package | [`@libredb/provider-spark`](../packages/provider-spark) |
+| Package | [`@libredb/provider-spark`](https://www.npmjs.com/package/@libredb/provider-spark) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password`, `database`, `schema` |
 | Default host | none |
@@ -130,7 +130,7 @@ Notes on Apache Spark:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `bigquery` |
-| Package | [`@libredb/provider-bigquery`](../packages/provider-bigquery) |
+| Package | [`@libredb/provider-bigquery`](https://www.npmjs.com/package/@libredb/provider-bigquery) |
 | Location | `external` |
 | Connection fields | `database`, `schema`, `password`, `location` |
 | Default host | none |
@@ -155,7 +155,7 @@ Notes on BigQuery:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `clickhouse` |
-| Package | [`@libredb/provider-clickhouse`](../packages/provider-clickhouse) |
+| Package | [`@libredb/provider-clickhouse`](https://www.npmjs.com/package/@libredb/provider-clickhouse) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString` |
 | Default host | none |
@@ -180,7 +180,7 @@ Notes on ClickHouse:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `couchbase` |
-| Package | [`@libredb/provider-couchbase`](../packages/provider-couchbase) |
+| Package | [`@libredb/provider-couchbase`](https://www.npmjs.com/package/@libredb/provider-couchbase) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString` |
 | Default host | none |
@@ -205,7 +205,7 @@ Notes on Couchbase:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `databend` |
-| Package | [`@libredb/provider-databend`](../packages/provider-databend) |
+| Package | [`@libredb/provider-databend`](https://www.npmjs.com/package/@libredb/provider-databend) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `warehouse`, `allowInsecureAuth` |
 | Default host | none |
@@ -230,7 +230,7 @@ Notes on Databend:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `db2` |
-| Package | [`@libredb/provider-db2`](../packages/provider-db2) |
+| Package | [`@libredb/provider-db2`](https://www.npmjs.com/package/@libredb/provider-db2) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString`, `allowInsecureAuth` |
 | Default host | none |
@@ -255,7 +255,7 @@ Notes on Db2 LUW:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `duckdb` |
-| Package | [`@libredb/provider-duckdb`](../packages/provider-duckdb) |
+| Package | [`@libredb/provider-duckdb`](https://www.npmjs.com/package/@libredb/provider-duckdb) |
 | Location | `external` |
 | Connection fields | `database` |
 | Default host | none |
@@ -276,7 +276,7 @@ Notes on Db2 LUW:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `elasticsearch` |
-| Package | [`@libredb/provider-elasticsearch`](../packages/provider-elasticsearch) |
+| Package | [`@libredb/provider-elasticsearch`](https://www.npmjs.com/package/@libredb/provider-elasticsearch) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `apiKeyId`, `apiKeySecret` |
 | Default host | none |
@@ -301,7 +301,7 @@ Notes on Elasticsearch:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `etcd` |
-| Package | [`@libredb/provider-etcd`](../packages/provider-etcd) |
+| Package | [`@libredb/provider-etcd`](https://www.npmjs.com/package/@libredb/provider-etcd) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password` |
 | Default host | none |
@@ -322,7 +322,7 @@ Notes on Elasticsearch:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `firebird` |
-| Package | [`@libredb/provider-firebird`](../packages/provider-firebird) |
+| Package | [`@libredb/provider-firebird`](https://www.npmjs.com/package/@libredb/provider-firebird) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `database`, `user`, `password`, `role`, `charset` |
 | Default host | none |
@@ -347,7 +347,7 @@ Notes on Firebird:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `firestore` |
-| Package | [`@libredb/provider-firestore`](../packages/provider-firestore) |
+| Package | [`@libredb/provider-firestore`](https://www.npmjs.com/package/@libredb/provider-firestore) |
 | Location | `external` |
 | Connection fields | `database`, `schema`, `password` |
 | Default host | none |
@@ -373,7 +373,7 @@ Notes on Firestore:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `influxdb` |
-| Package | [`@libredb/provider-influxdb`](../packages/provider-influxdb) |
+| Package | [`@libredb/provider-influxdb`](https://www.npmjs.com/package/@libredb/provider-influxdb) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `allowInsecureAuth` |
 | Default host | none |
@@ -394,7 +394,7 @@ Notes on Firestore:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `influxdb3` |
-| Package | [`@libredb/provider-influxdb`](../packages/provider-influxdb) |
+| Package | [`@libredb/provider-influxdb`](https://www.npmjs.com/package/@libredb/provider-influxdb) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password`, `database`, `allowInsecureAuth` |
 | Default host | none |
@@ -415,7 +415,7 @@ Notes on Firestore:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `kubernetes` |
-| Package | [`@libredb/provider-kubernetes`](../packages/provider-kubernetes) |
+| Package | [`@libredb/provider-kubernetes`](https://www.npmjs.com/package/@libredb/provider-kubernetes) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password`, `database`, `namespaces`, `apiPath`, `tlsServerName` |
 | Default host | none |
@@ -436,7 +436,7 @@ Notes on Firestore:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `libredb` |
-| Package | [`@libredb/provider-libredb`](../packages/provider-libredb) |
+| Package | [`@libredb/provider-libredb`](https://www.npmjs.com/package/@libredb/provider-libredb) |
 | Location | `embedded` |
 | Connection fields | `database` |
 | Default host | none |
@@ -457,7 +457,7 @@ Notes on Firestore:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `libsql` |
-| Package | [`@libredb/provider-libsql`](../packages/provider-libsql) |
+| Package | [`@libredb/provider-libsql`](https://www.npmjs.com/package/@libredb/provider-libsql) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `connectionString` |
 | Default host | none |
@@ -482,7 +482,7 @@ Notes on libSQL:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `milvus` |
-| Package | [`@libredb/provider-milvus`](../packages/provider-milvus) |
+| Package | [`@libredb/provider-milvus`](https://www.npmjs.com/package/@libredb/provider-milvus) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database` |
 | Default host | none |
@@ -507,7 +507,7 @@ Notes on Milvus:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `modbus` |
-| Package | [`@libredb/provider-modbus`](../packages/provider-modbus) |
+| Package | [`@libredb/provider-modbus`](https://www.npmjs.com/package/@libredb/provider-modbus) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `registerMap` |
 | Default host | none |
@@ -532,7 +532,7 @@ Notes on Modbus:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `mongodb` |
-| Package | [`@libredb/provider-mongodb`](../packages/provider-mongodb) |
+| Package | [`@libredb/provider-mongodb`](https://www.npmjs.com/package/@libredb/provider-mongodb) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString`, `authSource` |
 | Default host | none |
@@ -561,7 +561,7 @@ Notes on FerretDB:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `mqtt` |
-| Package | [`@libredb/provider-mqtt`](../packages/provider-mqtt) |
+| Package | [`@libredb/provider-mqtt`](https://www.npmjs.com/package/@libredb/provider-mqtt) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `allowInsecureAuth` |
 | Default host | none |
@@ -587,7 +587,7 @@ Notes on EMQX:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `mtconnect` |
-| Package | [`@libredb/provider-mtconnect`](../packages/provider-mtconnect) |
+| Package | [`@libredb/provider-mtconnect`](https://www.npmjs.com/package/@libredb/provider-mtconnect) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `apiPath` |
 | Default host | none |
@@ -612,7 +612,7 @@ Notes on MTConnect:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `mysql` |
-| Package | [`@libredb/provider-mysql`](../packages/provider-mysql) |
+| Package | [`@libredb/provider-mysql`](https://www.npmjs.com/package/@libredb/provider-mysql) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString` |
 | Default host | none |
@@ -721,7 +721,7 @@ Notes on SingleStore:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `neo4j` |
-| Package | [`@libredb/provider-neo4j`](../packages/provider-neo4j) |
+| Package | [`@libredb/provider-neo4j`](https://www.npmjs.com/package/@libredb/provider-neo4j) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database` |
 | Default host | none |
@@ -742,7 +742,7 @@ Notes on SingleStore:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `netconf` |
-| Package | [`@libredb/provider-netconf`](../packages/provider-netconf) |
+| Package | [`@libredb/provider-netconf`](https://www.npmjs.com/package/@libredb/provider-netconf) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `privateKey`, `privateKeyPassphrase`, `hostKeyFingerprint` |
 | Default host | none |
@@ -767,7 +767,7 @@ Notes on NETCONF:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `opcua` |
-| Package | [`@libredb/provider-opcua`](../packages/provider-opcua) |
+| Package | [`@libredb/provider-opcua`](https://www.npmjs.com/package/@libredb/provider-opcua) |
 | Location | `external` |
 | Connection fields | `host`, `user`, `password`, `securityMode`, `serverCertificateThumbprint`, `securityPolicyUri`, `clientCertificatePath`, `clientPrivateKeyPath` |
 | Default host | none |
@@ -788,7 +788,7 @@ Notes on NETCONF:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `opensearch` |
-| Package | [`@libredb/provider-elasticsearch`](../packages/provider-elasticsearch) |
+| Package | [`@libredb/provider-elasticsearch`](https://www.npmjs.com/package/@libredb/provider-elasticsearch) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password` |
 | Default host | none |
@@ -813,7 +813,7 @@ Notes on OpenSearch:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `oracle` |
-| Package | [`@libredb/provider-oracle`](../packages/provider-oracle) |
+| Package | [`@libredb/provider-oracle`](https://www.npmjs.com/package/@libredb/provider-oracle) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString`, `serviceName` |
 | Default host | none |
@@ -838,7 +838,7 @@ Notes on Oracle:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `oxia` |
-| Package | [`@libredb/provider-oxia`](../packages/provider-oxia) |
+| Package | [`@libredb/provider-oxia`](https://www.npmjs.com/package/@libredb/provider-oxia) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password`, `database`, `dataServers`, `allowInsecureAuth` |
 | Default host | none |
@@ -859,7 +859,7 @@ Notes on Oracle:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `postgres` |
-| Package | [`@libredb/provider-postgres`](../packages/provider-postgres) |
+| Package | [`@libredb/provider-postgres`](https://www.npmjs.com/package/@libredb/provider-postgres) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString` |
 | Default host | none |
@@ -994,7 +994,7 @@ Notes on Percona Distribution for PostgreSQL:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `prometheus` |
-| Package | [`@libredb/provider-prometheus`](../packages/provider-prometheus) |
+| Package | [`@libredb/provider-prometheus`](https://www.npmjs.com/package/@libredb/provider-prometheus) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password` |
 | Default host | none |
@@ -1027,7 +1027,7 @@ Notes on VictoriaMetrics:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `qdrant` |
-| Package | [`@libredb/provider-qdrant`](../packages/provider-qdrant) |
+| Package | [`@libredb/provider-qdrant`](https://www.npmjs.com/package/@libredb/provider-qdrant) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password` |
 | Default host | none |
@@ -1052,7 +1052,7 @@ Notes on Qdrant:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `rabbitmq` |
-| Package | [`@libredb/provider-rabbitmq`](../packages/provider-rabbitmq) |
+| Package | [`@libredb/provider-rabbitmq`](https://www.npmjs.com/package/@libredb/provider-rabbitmq) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `amqpPort`, `apiPath`, `allowInsecureAuth` |
 | Default host | none |
@@ -1077,7 +1077,7 @@ Notes on RabbitMQ:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `redis` |
-| Package | [`@libredb/provider-redis`](../packages/provider-redis) |
+| Package | [`@libredb/provider-redis`](https://www.npmjs.com/package/@libredb/provider-redis) |
 | Location | `external` |
 | Connection fields | `topology`, `host`, `port`, `masterName`, `sentinelNodes`, `sentinelUser`, `sentinelPassword`, `user`, `password`, `database` |
 | Default host | none |
@@ -1121,7 +1121,7 @@ Notes on Garnet:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `s3` |
-| Package | [`@libredb/provider-s3`](../packages/provider-s3) |
+| Package | [`@libredb/provider-s3`](https://www.npmjs.com/package/@libredb/provider-s3) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `region`, `allowInsecureAuth` |
 | Default host | none |
@@ -1142,7 +1142,7 @@ Notes on Garnet:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `snmp` |
-| Package | [`@libredb/provider-snmp`](../packages/provider-snmp) |
+| Package | [`@libredb/provider-snmp`](https://www.npmjs.com/package/@libredb/provider-snmp) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password`, `allowInsecureAuth` |
 | Default host | none |
@@ -1167,7 +1167,7 @@ Notes on SNMP:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `snowflake` |
-| Package | [`@libredb/provider-snowflake`](../packages/provider-snowflake) |
+| Package | [`@libredb/provider-snowflake`](https://www.npmjs.com/package/@libredb/provider-snowflake) |
 | Location | `external` |
 | Connection fields | `host`, `user`, `authMethod`, `privateKey`, `privateKeyPassphrase`, `password`, `warehouse`, `database`, `schema`, `role` |
 | Default host | `` |
@@ -1192,7 +1192,7 @@ Notes on Snowflake:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `sparkplug` |
-| Package | [`@libredb/provider-sparkplug`](../packages/provider-sparkplug) |
+| Package | [`@libredb/provider-sparkplug`](https://www.npmjs.com/package/@libredb/provider-sparkplug) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `database` |
 | Default host | none |
@@ -1213,7 +1213,7 @@ Notes on Snowflake:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `mssql` |
-| Package | [`@libredb/provider-mssql`](../packages/provider-mssql) |
+| Package | [`@libredb/provider-mssql`](https://www.npmjs.com/package/@libredb/provider-mssql) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `instanceName` |
 | Default host | none |
@@ -1238,7 +1238,7 @@ Notes on SQL Server:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `sqlite` |
-| Package | [`@libredb/provider-sqlite`](../packages/provider-sqlite) |
+| Package | [`@libredb/provider-sqlite`](https://www.npmjs.com/package/@libredb/provider-sqlite) |
 | Location | `external` |
 | Connection fields | `database` |
 | Default host | none |
@@ -1263,7 +1263,7 @@ Notes on SQLite:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `trino` |
-| Package | [`@libredb/provider-trino`](../packages/provider-trino) |
+| Package | [`@libredb/provider-trino`](https://www.npmjs.com/package/@libredb/provider-trino) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `schema` |
 | Default host | none |
@@ -1288,7 +1288,7 @@ Notes on Trino:
 | Fact | Value |
 | :--- | :--- |
 | Type id | `weaviate` |
-| Package | [`@libredb/provider-weaviate`](../packages/provider-weaviate) |
+| Package | [`@libredb/provider-weaviate`](https://www.npmjs.com/package/@libredb/provider-weaviate) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password` |
 | Default host | none |
