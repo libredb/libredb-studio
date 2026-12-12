@@ -18,6 +18,8 @@ import type {
   ObjectDetail,
   ObjectRequestInput,
   ProviderCapabilities,
+  SqlWritingAnswer,
+  SqlWritingInput,
 } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
 import { SAMPLED_MARKER } from "../fixtures/sampled-schema";
@@ -1559,6 +1561,108 @@ describe("useConnectionAdapter and the object request seam", () => {
     ];
     for (const answer of answers) {
       const { error } = await outcome(new HostWritingRequests(async () => answer));
+      expect({ answer, message: (error as Error | undefined)?.message }).toEqual({ answer, message: UNREADABLE });
+    }
+  });
+});
+
+describe("useConnectionAdapter and the SQL writing seam", () => {
+  /**
+   * A host as a CLASS whose `writeEngineSql` reaches its answer through `this`, so a seam that called it with no
+   * receiver gets a TypeError rather than the SQL.
+   */
+  class HostWritingSql implements WorkspaceObjectReader {
+    public readonly asked: { connectionId: string; input: SqlWritingInput; receiver: unknown }[] = [];
+    constructor(private readonly answer: () => Promise<unknown>) {}
+    async listContainers(): Promise<readonly Container[]> {
+      return [];
+    }
+    async countObjects(): Promise<Record<string, KindCount>> {
+      return {};
+    }
+    async listObjects(): Promise<readonly DatabaseObject[]> {
+      return [];
+    }
+    writeEngineSql(connectionId: string, input: SqlWritingInput): Promise<SqlWritingAnswer> {
+      this.asked.push({ connectionId, input, receiver: this });
+      return this.answer() as Promise<SqlWritingAnswer>;
+    }
+  }
+
+  const EXPORT_INPUT: SqlWritingInput = {
+    form: "export",
+    format: "sql-insert",
+    fields: ["id"],
+    rows: [{ id: 1 }],
+    firstRow: 0,
+    tabName: "orders",
+  };
+  const BOUND_EDIT_INPUT: SqlWritingInput = { form: "bound-edit", edits: [{ text: "x", declaredType: null }] };
+  const UNREADABLE = "This host answered no SQL this workspace can read.";
+  const WITHOUT_SENTENCE = "This host's SQL writer failed without a sentence.";
+
+  function writerOf(onObjectsFetch: WorkspaceObjectReader) {
+    const connections = [makeWorkspaceConnection({ id: "host-conn-1" })];
+    const { result } = renderHook(() =>
+      useConnectionAdapter({ connections, onSchemaFetch: async () => [], onObjectsFetch }),
+    );
+    const writer = result.current.sqlWriter;
+    if (writer === undefined) throw new Error("the host declared an SQL writer and the seam holds none");
+    return (input: SqlWritingInput) => writer(result.current.connections[0], input);
+  }
+
+  /** What the seam answered for `input`, or the error it rejected with. */
+  async function outcome(
+    host: WorkspaceObjectReader,
+    input: SqlWritingInput,
+  ): Promise<{ answer?: unknown; error?: unknown }> {
+    try {
+      return { answer: await writerOf(host)(input) };
+    } catch (error) {
+      return { error };
+    }
+  }
+
+  test("a host that declares no SQL writer gives the seam none", () => {
+    const connections = [makeWorkspaceConnection({ id: "host-conn-1" })];
+    const { result } = renderHook(() =>
+      useConnectionAdapter({ connections, onSchemaFetch: async () => [], onObjectsFetch: noObjectReads }),
+    );
+    expect(result.current.sqlWriter).toBeUndefined();
+  });
+
+  test("an input reaches the host's method, bound, with the connection id, and a text answer is read as the text", async () => {
+    const text = `INSERT ${crypto.randomUUID()}`;
+    const host = new HostWritingSql(async () => ({ text, extra: "dropped" }));
+    expect(await outcome(host, EXPORT_INPUT)).toEqual({ answer: { text } });
+    expect(host.asked).toEqual([{ connectionId: "host-conn-1", input: EXPORT_INPUT, receiver: host }]);
+  });
+
+  test("a values and binds answer is read as frozen copies of its two lists", async () => {
+    const values = [`ACME(?) ${crypto.randomUUID()}`];
+    const binds = [crypto.randomUUID()];
+    const { answer } = await outcome(new HostWritingSql(async () => ({ values, binds })), BOUND_EDIT_INPUT);
+    expect(answer).toEqual({ values, binds });
+    const read = answer as { values: readonly string[]; binds: readonly string[] };
+    expect(read.values).not.toBe(values);
+    expect([read, read.values, read.binds].every((value) => Object.isFrozen(value))).toBe(true);
+  });
+
+  test("a rejection with an Error keeps its sentence, and any other rejection is the seam's own sentence", async () => {
+    const sentence = `refused ${crypto.randomUUID()}`;
+    const withError = await outcome(new HostWritingSql(() => Promise.reject(new Error(sentence))), EXPORT_INPUT);
+    expect((withError.error as Error).message).toBe(sentence);
+    for (const reason of ["a string", { sentence }, new Error("")]) {
+      const { error } = await outcome(new HostWritingSql(() => Promise.reject(reason)), EXPORT_INPUT);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toBe(WITHOUT_SENTENCE);
+    }
+  });
+
+  test("an answer that is neither a text nor values and binds of texts is refused in the seam's own sentence", async () => {
+    const answers: unknown[] = [42, null, "INSERT", {}, { text: 7 }, { values: ["v"] }, { values: ["v"], binds: [1] }];
+    for (const answer of answers) {
+      const { error } = await outcome(new HostWritingSql(async () => answer), EXPORT_INPUT);
       expect({ answer, message: (error as Error | undefined)?.message }).toEqual({ answer, message: UNREADABLE });
     }
   });
