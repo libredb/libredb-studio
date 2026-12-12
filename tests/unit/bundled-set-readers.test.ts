@@ -89,8 +89,6 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "knip.json",
       "sonar-project.properties",
       "tests/unit/codeowners.test.ts",
-      "tests/unit/isolation-parity-ledger.json",
-      "tests/unit/scripts/switch-files.test.ts",
       "tests/unit/sonar-project-properties.test.ts",
       "vscode-extension/scripts/bundle-checks.mjs",
       "vscode-extension/test/unit/scripts/bundle-checks.test.ts",

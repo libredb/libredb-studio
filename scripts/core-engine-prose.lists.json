@@ -83,10 +83,6 @@
       "reason": "a generated or third-party file: its generator's input or its upstream is where the words live"
     },
     {
-      "paths": "^tests/unit/isolation-ratchet\\.baseline\\.json$",
-      "reason": "a generated or third-party file: its generator's input or its upstream is where the words live"
-    },
-    {
       "paths": "^\\.github/dependabot\\.yml$",
       "reason": "the dependency updater's configuration: it names the provider packages' npm dependencies by their package names to group and pin them"
     },
@@ -103,7 +99,7 @@
       "reason": "the real-engine harness: it starts or drives a real engine by name"
     },
     {
-      "paths": "^tests/unit/isolation-parity-ledger\\.json$|^packages/grant-register/src/register\\.json$|^knip\\.json$",
+      "paths": "^packages/grant-register/src/register\\.json$|^knip\\.json$",
       "reason": "a registry or ledger keyed by engine, or a guard that lists engine words"
     },
     {

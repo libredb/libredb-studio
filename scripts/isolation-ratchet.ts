@@ -1,8 +1,7 @@
 #!/usr/bin/env bun
 /**
- * The isolation ratchet: counters of provider knowledge in Studio's core, of the grant register's legacy rows, of the
- * parity ledger's open gaps and of core source files named after an engine, that may only fall (issues #2514, #2580,
- * #2777 and #2778).
+ * The isolation ratchet: counters of provider knowledge in Studio's core, of the grant register's legacy rows and of
+ * core source files named after an engine, that may only fall (issues #2514, #2580, #2777 and #2778).
  * Every `packages/` directory is classified, so none holds engine knowledge no counter counts.
  * `tests/unit/isolation-ratchet.test.ts` measures the working tree and holds it to the committed baseline
  * `tests/unit/isolation-ratchet.baseline.json`, so a change that adds engine knowledge to core fails, and a change
@@ -14,16 +13,12 @@
  * the members of the smallest manifest, the engine ids the SDK's source names) is the libredb-studio-plugins
  * repository's to guard, over its own `sdk/` and `providers/`.
  *
- * Run: bun scripts/isolation-ratchet.ts [--write | --parity]
+ * Run: bun scripts/isolation-ratchet.ts [--write]
  * With no argument it prints every counter, gate and report-only, one per line, then each report id list as one JSON
  * array token, then the files of each legacy-or-package fork counter as one JSON object token.
  * `--write` (as `bun run isolation:baseline`) writes the baseline, and refuses, writing nothing, when an exception or a
- * path exception is stale, when a `packages/` directory is unclassified, when the parity ledger has a refused row, or
- * when any gate counter is worse than the committed baseline: the command never raises a gate counter, except
- * `parity.openGaps` by new open gaps the ledger's rule admits (below). It writes when no baseline exists yet.
- * `--parity` prints the parity ledger's open gaps for the lead: `parity open gaps <n>`, then for each closing item, in
- * text order, `closing <item>: <count>` followed by its open rows in id order, `  <id> <kind>, opened by <pr>`; a
- * ledger with a refused row prints the refusals to the error stream instead and exits 1.
+ * path exception is stale, when a `packages/` directory is unclassified, or when any gate counter is worse than the
+ * committed baseline: the command never raises a gate counter. It writes when no baseline exists yet.
  * A baseline that does not parse is refused by `--write` too, so a change that adds or removes a counter, or changes
  * what one counts, deletes the file and regenerates it, which review sees as a whole-file rewrite; its commit body
  * shows that only the counters and lists it names moved.
@@ -91,32 +86,6 @@
  *   source's store, the product's name, or the deployment platform's name. An entry whose file is not a core source
  *   file of the tree, whose path holds no engine id, or that repeats an earlier entry's file is stale and fails. A
  *   renamed engine-named core file is a new file, refused even at an unchanged count.
- * - The parity ledger: `PARITY_LEDGER_FILE`, hand-edited, read as JSON whenever the tree holds it; a tree without it
- *   has no rows. It lists every surface an engine moved into a provider package lost against its legacy row. Its
- *   members are exactly `//` (the rule, a list of sentences), `surfaces` (each surface id with one sentence saying what
- *   it is and where its legacy answer is read), `gaps` and `answerChanges`. A gap row is exactly `{ id, engine,
- *   surface, kind, openedBy, foundIn, legacy, now, closingItem, state, closedBy, heldBy }`, every member a string but
- *   `foundIn` and `closedBy` (a string or null) and `heldBy` (null or exactly `{ file, test }`); an answer change row,
- *   an answer that changed without losing a surface and counted by nothing, is exactly `{ id, engine, surface,
- *   openedBy, legacy, now, why }`, every member a string. Text that is not JSON or a ledger or row not of this shape is
- *   refused by name, thrown, so a ledger the ratchet cannot read never counts as no gaps.
- *   A row of the right shape is refused by name, the refusal collected in `Measurement.parity.refusals` in row order,
- *   when: its surface is not a key of `surfaces` (gaps); its engine is no bundled engine; its id is not
- *   `<engine>/<surface>` or repeats an earlier row's; its kind is neither `switch` nor `found`, a found row has no
- *   `foundIn` or a switch row has one; its state is neither `open` nor `closed`; its `openedBy`, or a set `closedBy`,
- *   is not `#<number>`; its `closingItem` is empty; an open row has a `closedBy` or a `heldBy`; a closed row has no
- *   `closedBy` or no `heldBy`, or its `heldBy.file` is not test code under a test root or a package's `tests/` (so
- *   neither the ledger nor a source file holding the title as a string can hold a row), is not in the tree, or does
- *   not hold `heldBy.test` as a whole quoted literal (`"title"`, `'title'` or a backtick pair), so a `test.each` title
- *   with a placeholder cannot hold a row, and a deleted test is caught on every run; its `legacy` names no
- *   `<path>@<sha>`; an answer change has an empty member. A ledger with a refused row fails the working tree test,
- *   `--write` and `--parity`.
- *   The rule, also the ledger's own `//`: a switch opens no gap on a user-visible surface unless its closing item is in
- *   the same milestone and named in the row; a gap found on an engine already moved enters as kind `found` with
- *   `foundIn`, in a pull request that adds ledger rows and nothing else, its baseline regenerated upward there; closing
- *   a gap is a pull request whose test is the row's `heldBy`; a row never leaves the ledger, it closes; a new surface
- *   joins `surfaces` in the pull request that finds it; the ledger is deleted when the program ends with every row
- *   closed, when both parity id lists are empty.
  *
  * Gate counters, in the baseline, each of which only falls:
  * - `coreHandwritten.distinctEngineIds`, `.filesNamingAnEngine`, `.linesNamingAnEngine`: hand-written core source,
@@ -144,7 +113,6 @@
  * - `grantRegister.legacyRows`: the grant register's legacy rows. A legacy row was deleted as its engine moved into a
  *   package, and the legacy adapter's deletion in M18a (#3204) left none, so the counter is 0 and stays as the guard
  *   against a return. A package row counts toward no gate counter.
- * - `parity.openGaps`: the parity ledger's gap rows in state `open`.
  * - `coreSource.filesWithEngineInPath`: the core files with an engine in their path, after the path exceptions.
  * - `legacyForks.offersLegacyProvider`, `.legacyProviderType`, `.legacyConnection`, `.providerForm`: the
  *   legacy-or-package forks of hand-written core source, defined below.
@@ -152,14 +120,6 @@
  * not list is refused even when the count is unchanged. It lists the files behind `coreSource.filesWithEngineInPath`
  * as `coreSource.filesWithEngineInPathList`: a file the baseline does not list is refused even at an unchanged count,
  * and one that is gone is an improvement to take in.
- * It lists the parity ledger's open and closed gap ids too, `parity.openGapIds` and `parity.closedGapIds`: a new open
- * id is refused, an open id now closed is an improvement to take in, an open id that is neither open nor closed now
- * left the ledger without being closed and is refused, and a closed id that is no longer a closed row is refused.
- * Admission: a new open id is admitted, a finding of kind `admitted` that `--write` takes in, when its row is not closed
- * in the baseline, it is a `found` row, and nothing outside the parity counters and lists moved (the ratchet's reading
- * of a pull request that adds ledger rows and nothing else; review holds the files no counter counts). A rise of
- * `parity.openGaps` whose new open ids are all admitted is admitted too. The comparison admits only when it is given
- * the measurement's open rows (`Measurement.parity.openRows`); without them it admits nothing.
  *
  * Line gates, `LINE_GATES`: every generated core module and every statement language module is counted by exactly one
  * of `coreGenerated.lines` and `statementLanguages.lines`, never both and never neither, so the projection of declared
@@ -207,7 +167,7 @@ export const REGENERATE_SENTENCE = "run bun run isolation:baseline and commit th
 
 const HEADER = "Generated by bun run isolation:baseline from scripts/isolation-ratchet.ts; never edit by hand.";
 const PARSE_SUFFIX = "; the file is generated by bun run isolation:baseline and never edited by hand";
-const USAGE = "Usage: bun scripts/isolation-ratchet.ts [--write | --parity]";
+const USAGE = "Usage: bun scripts/isolation-ratchet.ts [--write]";
 const THIS_SCRIPT = "scripts/isolation-ratchet.ts";
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
@@ -228,7 +188,6 @@ export const GATE_COUNTERS = [
   "inwardImportPairs",
   "engineKeyedTypePositions",
   "grantRegister.legacyRows",
-  "parity.openGaps",
   "coreSource.filesWithEngineInPath",
   "legacyForks.offersLegacyProvider",
   "legacyForks.legacyProviderType",
@@ -280,8 +239,6 @@ type LineGate = (typeof LINE_GATES)[number];
 /** The id lists the baseline records, in its order. */
 const ID_LISTS = [
   "coreHandwritten.engineIdsNamed",
-  "parity.openGapIds",
-  "parity.closedGapIds",
   "coreSource.filesWithEngineInPathList",
 ] as const;
 
@@ -307,20 +264,6 @@ export interface Measurement {
   readonly legacyForkFiles: Readonly<Record<LegacyForkCounter, Readonly<Record<string, number>>>>;
   readonly stale: readonly string[];
   readonly unclassified: readonly string[];
-  /** The parity ledger's open rows, sorted by id, and its refused rows' messages, in row order. */
-  readonly parity: {
-    readonly openRows: readonly OpenGap[];
-    readonly refusals: readonly string[];
-  };
-}
-
-/** An open row of the parity ledger, as the comparison and `--parity` read it. */
-interface OpenGap {
-  readonly id: string;
-  readonly engine: string;
-  readonly kind: string;
-  readonly openedBy: string;
-  readonly closingItem: string;
 }
 
 /** A reviewed line that names an engine id and carries no engine knowledge. */
@@ -377,9 +320,6 @@ export const GRANT_REGISTER_DIRECTORY = "grant-register";
 
 /** The grant register's rows, read whenever the tree holds any grant register file. */
 export const GRANT_REGISTER_FILE = "packages/grant-register/src/register.json";
-
-/** The parity ledger, hand-edited, read whenever the tree holds it. */
-export const PARITY_LEDGER_FILE = "tests/unit/isolation-parity-ledger.json";
 
 /**
  * The prefix of the plugins repository's frozen copies in this repository: the provider SDK and the provider packages
@@ -837,7 +777,6 @@ const PATH_TEST_ROOTS = ["tests/", "e2e/"];
 const LEGACY_PROVIDERS = "src/lib/db/providers/";
 const DECLARATION = /^src\/lib\/db\/engine-declarations\/([^/]+)\.json$/;
 const PACKAGE_DIRECTORY = /^packages\/([^/]+)\//;
-const PACKAGE_TESTS = /^packages\/[^/]+\/tests\//;
 const AGENT_LANGUAGE_DIR_FILE = /^src\/lib\/agent\/languages\/[^/]+\/./;
 const LANGUAGES = "src/lib/languages/";
 const LANGUAGE_ADMISSION = /^src\/lib\/db\/operations\/[^/]+-admission\.ts$/;
@@ -995,253 +934,6 @@ function singleEngineLanguages(rows: readonly CountedRow[]): string[] {
   return [...engines].filter(([, speakers]) => speakers.size === 1).map(([language]) => language);
 }
 
-/** The top-level members of the parity ledger, each required. */
-const LEDGER_MEMBERS = ["//", "surfaces", "gaps", "answerChanges"] as const;
-
-/** The members of a gap row, each required; `foundIn` and `closedBy` are a string or null, `heldBy` is checked apart. */
-const GAP_MEMBERS = [
-  "id",
-  "engine",
-  "surface",
-  "kind",
-  "openedBy",
-  "foundIn",
-  "legacy",
-  "now",
-  "closingItem",
-  "state",
-  "closedBy",
-  "heldBy",
-] as const;
-
-/** The members of an answer change row, each a required string. */
-const ANSWER_CHANGE_MEMBERS = ["id", "engine", "surface", "openedBy", "legacy", "now", "why"] as const;
-
-const NULLABLE_GAP_MEMBERS: ReadonlySet<string> = new Set(["foundIn", "closedBy"]);
-const PULL_REQUEST_OR_ISSUE = /^#\d+$/;
-const PATH_AT_COMMIT = /[\w./-]+@[0-9a-f]{9,40}/;
-const QUOTES = ['"', "'", "`"] as const;
-
-/** The test a closed gap is held by: a file of the tree and a test title it holds as a whole quoted literal. */
-interface HeldBy {
-  readonly file: string;
-  readonly test: string;
-}
-
-/** A gap row of the parity ledger, of the ledger's shape. */
-interface LedgerGap {
-  readonly id: string;
-  readonly engine: string;
-  readonly surface: string;
-  readonly kind: string;
-  readonly openedBy: string;
-  readonly foundIn: string | null;
-  readonly legacy: string;
-  readonly now: string;
-  readonly closingItem: string;
-  readonly state: string;
-  readonly closedBy: string | null;
-  readonly heldBy: HeldBy | null;
-}
-
-/** An answer change row of the parity ledger, of the ledger's shape. */
-interface LedgerAnswerChange {
-  readonly id: string;
-  readonly engine: string;
-  readonly surface: string;
-  readonly openedBy: string;
-  readonly legacy: string;
-  readonly now: string;
-  readonly why: string;
-}
-
-/** The parity ledger, of its shape; a tree without the file has an empty one. */
-interface Ledger {
-  readonly surfaces: Readonly<Record<string, string>>;
-  readonly gaps: readonly LedgerGap[];
-  readonly answerChanges: readonly LedgerAnswerChange[];
-}
-
-const EMPTY_LEDGER: Ledger = { surfaces: {}, gaps: [], answerChanges: [] };
-
-/** The article a member's name takes in a refusal. */
-function article(member: string): string {
-  return /^[aeiou]/.test(member) ? "an" : "a";
-}
-
-/** Throws a refusal naming the first member `value` lacks, then the first it holds and `members` does not list. */
-function requireExactMembers(
-  value: Record<string, unknown>,
-  members: readonly string[],
-  label: string,
-  refuse: (problem: string) => never,
-): void {
-  for (const member of members) {
-    if (!Object.hasOwn(value, member)) refuse(`${label} lacks the member ${member}`);
-  }
-  for (const member of Object.keys(value)) {
-    if (!members.includes(member)) refuse(`${label} has the unknown member ${member}`);
-  }
-}
-
-/** The rows of the ledger's list `name`, each refused by name when it is not of `members`'s shape. */
-function readLedgerRows(
-  list: unknown,
-  name: "gaps" | "answerChanges",
-  members: readonly string[],
-  refuse: (problem: string) => never,
-): Record<string, unknown>[] {
-  if (!Array.isArray(list)) return refuse(`${name} is not a list of rows`);
-  return list.map((row: unknown, index) => {
-    if (!isObject(row)) return refuse(`${name} row ${index} is not an object`);
-    const label = `${name} row ${index}${typeof row.id === "string" ? ` (${row.id})` : ""}`;
-    requireExactMembers(row, members, label, refuse);
-    for (const member of members) {
-      const value = row[member];
-      if (member === "heldBy" && name === "gaps") {
-        const held =
-          value === null ||
-          (isObject(value) &&
-            Object.keys(value).length === 2 &&
-            typeof value.file === "string" &&
-            typeof value.test === "string");
-        if (!held) {
-          refuse(`${label} has a heldBy that is neither null nor an object of exactly a string file and a string test`);
-        }
-      } else if (name === "gaps" && NULLABLE_GAP_MEMBERS.has(member)) {
-        if (typeof value !== "string" && value !== null) {
-          refuse(`${label} has ${article(member)} ${member} that is neither a string nor null`);
-        }
-      } else if (typeof value !== "string") {
-        refuse(`${label} has ${article(member)} ${member} that is not a string`);
-      }
-    }
-    return row;
-  });
-}
-
-/**
- * The parity ledger's text, read as JSON and refused by name when it is not of the ledger's shape: a ledger the ratchet
- * cannot read never counts as no gaps.
- */
-function readLedger(text: string): Ledger {
-  const refuse = (problem: string): never => {
-    throw new Error(`${PARITY_LEDGER_FILE}: ${problem}`);
-  };
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch (error) {
-    throw new Error(`${PARITY_LEDGER_FILE} is not JSON: ${(error as Error).message}`, { cause: error });
-  }
-  if (!isObject(value)) return refuse("the ledger is not a JSON object");
-  requireExactMembers(value, LEDGER_MEMBERS, "the ledger", refuse);
-  const rule = value["//"];
-  if (!Array.isArray(rule) || !rule.every((sentence) => typeof sentence === "string")) {
-    refuse("// is not a list of strings");
-  }
-  const surfaces = value.surfaces;
-  if (!isObject(surfaces) || !Object.values(surfaces).every((sentence) => typeof sentence === "string")) {
-    return refuse("surfaces is not an object of sentences");
-  }
-  const gaps = readLedgerRows(value.gaps, "gaps", GAP_MEMBERS, refuse) as unknown as LedgerGap[];
-  const answerChanges = readLedgerRows(
-    value.answerChanges,
-    "answerChanges",
-    ANSWER_CHANGE_MEMBERS,
-    refuse,
-  ) as unknown as LedgerAnswerChange[];
-  return { surfaces: surfaces as Record<string, string>, gaps, answerChanges };
-}
-
-/**
- * Whether `file` may hold a closed gap: test code (`TEST_CODE_FILE`) under `TEST_ROOTS` or a package's own
- * `packages/<directory>/tests/`. Any other file, the ledger itself included, holds quoted strings that are no test.
- */
-function isHeldByTestCode(file: string): boolean {
-  return TEST_CODE_FILE.test(file) && (under(TEST_ROOTS, file) || PACKAGE_TESTS.test(file));
-}
-
-/**
- * What is wrong with `test` as a test title `file` holds, or null: `file` must be test code (`isHeldByTestCode`), in
- * the tree, and hold `test` as a whole quoted literal (`"title"`, `'title'` or a backtick pair). The answer names the
- * file or the title, for its caller to lead.
- */
-function testTitleProblem(file: string, test: string, files: ReadonlySet<string>, tree: Tree): string | null {
-  if (!isHeldByTestCode(file)) return `${file}, which is no test code file`;
-  if (!files.has(file)) return `${file}, which the tree does not hold`;
-  const text = tree.read(file);
-  if (!QUOTES.some((quote) => text.includes(`${quote}${test}${quote}`))) {
-    return `the test "${test}", which ${file} holds as no whole quoted literal`;
-  }
-  return null;
-}
-
-/** Every refused row of a ledger of the right shape, in row order, gaps first, each message naming its row. */
-function ledgerRefusals(
-  ledger: Ledger,
-  packaged: ReadonlySet<string>,
-  files: ReadonlySet<string>,
-  tree: Tree,
-): string[] {
-  const refusals: string[] = [];
-  const unpackaged = (engine: string) => `names the engine ${engine}, which no bundled package serves`;
-  const gapIds = new Set<string>();
-  for (const gap of ledger.gaps) {
-    const refuse = (problem: string) => refusals.push(`${PARITY_LEDGER_FILE}: gap ${gap.id} ${problem}`);
-    if (!Object.hasOwn(ledger.surfaces, gap.surface)) {
-      refuse(`names the surface ${gap.surface}, which the ledger's surfaces do not list`);
-    }
-    if (!packaged.has(gap.engine)) refuse(unpackaged(gap.engine));
-    if (gap.id !== `${gap.engine}/${gap.surface}`)
-      refuse(`is not its engine and surface, ${gap.engine}/${gap.surface}`);
-    if (gapIds.has(gap.id)) refuse("is listed twice");
-    gapIds.add(gap.id);
-    if (gap.kind === "found") {
-      if (gap.foundIn === null) refuse("is a found gap with no foundIn");
-    } else if (gap.kind === "switch") {
-      if (gap.foundIn !== null) refuse("is a switch gap with a foundIn, which only a found gap has");
-    } else {
-      refuse(`has the kind ${gap.kind}, which is neither switch nor found`);
-    }
-    if (gap.state !== "open" && gap.state !== "closed") {
-      refuse(`has the state ${gap.state}, which is neither open nor closed`);
-    }
-    if (!PULL_REQUEST_OR_ISSUE.test(gap.openedBy)) refuse(`has an openedBy that is not #<number>: ${gap.openedBy}`);
-    if (gap.closedBy !== null && !PULL_REQUEST_OR_ISSUE.test(gap.closedBy)) {
-      refuse(`has a closedBy that is not #<number>: ${gap.closedBy}`);
-    }
-    if (gap.closingItem === "") refuse("has no closingItem");
-    if (gap.state === "open") {
-      if (gap.closedBy !== null) refuse("is open and has a closedBy");
-      if (gap.heldBy !== null) refuse("is open and has a heldBy");
-    } else if (gap.state === "closed") {
-      if (gap.closedBy === null) refuse("is closed with no closedBy");
-      if (gap.heldBy === null) {
-        refuse("is closed with no heldBy");
-      } else {
-        const problem = testTitleProblem(gap.heldBy.file, gap.heldBy.test, files, tree);
-        if (problem !== null) refuse(`is held by ${problem}`);
-      }
-    }
-    if (!PATH_AT_COMMIT.test(gap.legacy)) refuse("has a legacy answer that names no path at a commit (<path>@<sha>)");
-  }
-  const changeIds = new Set<string>();
-  for (const change of ledger.answerChanges) {
-    const refuse = (problem: string) => refusals.push(`${PARITY_LEDGER_FILE}: answer change ${change.id} ${problem}`);
-    if (!packaged.has(change.engine)) refuse(unpackaged(change.engine));
-    if (change.id !== `${change.engine}/${change.surface}`) {
-      refuse(`is not its engine and surface, ${change.engine}/${change.surface}`);
-    }
-    if (changeIds.has(change.id)) refuse("is listed twice");
-    changeIds.add(change.id);
-    for (const member of ANSWER_CHANGE_MEMBERS) {
-      if (change[member] === "") refuse(`has an empty ${member}`);
-    }
-  }
-  return refusals;
-}
-
 /** Whether a file is a statement language module, counted by `statementLanguages.lines`. */
 function isStatementLanguageModule(file: string): boolean {
   return file.startsWith(LANGUAGES) || AGENT_LANGUAGE_DIR_FILE.test(file) || LANGUAGE_ADMISSION.test(file);
@@ -1369,12 +1061,6 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
   ) as Record<LegacyForkCounter, number>;
   const keyed = handwritten.reduce((sum, file) => sum + (tree.read(file).match(KEYED_TYPE)?.length ?? 0), 0);
 
-  const fileSet = new Set(files);
-  const ledger = fileSet.has(PARITY_LEDGER_FILE) ? readLedger(tree.read(PARITY_LEDGER_FILE)) : EMPTY_LEDGER;
-  const parityRefusals = ledgerRefusals(ledger, packaged, fileSet, tree);
-  const openGaps = ledger.gaps.filter((gap) => gap.state === "open");
-  const closedGaps = ledger.gaps.filter((gap) => gap.state === "closed");
-
   const testCode = files.filter((file) => under(TEST_ROOTS, file) && TEST_CODE_FILE.test(file));
   const testNaming = scanNaming(tree, testCode, pattern, [], new Set());
   const pathTestFiles = files.filter((file) => under(PATH_TEST_ROOTS, file) && inPath(file));
@@ -1395,7 +1081,6 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
     inwardImportPairs: lists.inward.reduce((sum, entry) => sum + entry.modules.length, 0),
     engineKeyedTypePositions: keyed,
     "grantRegister.legacyRows": registerRows.filter((row) => row.legacy).length,
-    "parity.openGaps": openGaps.length,
     "coreSource.filesWithEngineInPath": pathFiles.length,
     ...forkCounts,
   };
@@ -1404,8 +1089,6 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
       counters,
       ids: {
         "coreHandwritten.engineIdsNamed": [...naming.ids].sort(),
-        "parity.openGapIds": [...new Set(openGaps.map((gap) => gap.id))].sort(),
-        "parity.closedGapIds": [...new Set(closedGaps.map((gap) => gap.id))].sort(),
         "coreSource.filesWithEngineInPathList": pathFiles,
       },
     },
@@ -1431,27 +1114,14 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
     legacyForkFiles: forks,
     stale,
     unclassified,
-    parity: {
-      openRows: openGaps
-        .map(({ id, engine, kind, openedBy, closingItem }) => ({ id, engine, kind, openedBy, closingItem }))
-        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
-      refusals: parityRefusals,
-    },
   };
 }
 
-/**
- * One difference from the baseline: a move the wrong way, an improvement the baseline has not taken in, or a new open
- * gap of the parity ledger that the ledger's rule admits, which `--write` takes in as it takes an improvement.
- */
+/** One difference from the baseline: a move the wrong way, or an improvement the baseline has not taken in. */
 export interface Finding {
-  readonly kind: "worse" | "better" | "admitted";
+  readonly kind: "worse" | "better";
   readonly message: string;
 }
-
-const PARITY_COUNTER = "parity.openGaps";
-const OPEN_GAP_IDS = "parity.openGapIds";
-const CLOSED_GAP_IDS = "parity.closedGapIds";
 
 /** The finding of one gate counter's move, or null when it did not move. */
 function counterFinding(baseline: Baseline, current: Baseline, name: string): Finding | null {
@@ -1468,78 +1138,11 @@ function counterFinding(baseline: Baseline, current: Baseline, name: string): Fi
 }
 
 /**
- * The new open gaps the ledger's rule admits, each with its kind: a `found` row when nothing outside the parity
- * counters moved (a pull request that adds ledger rows and nothing else). A row the baseline lists as closed is not
- * new, so reopening one is never admitted.
- */
-function admittedGaps(
-  baseline: Baseline,
-  current: Baseline,
-  openRows: readonly OpenGap[],
-  outside: boolean,
-): Map<string, string> {
-  const admitted = new Map<string, string>();
-  if (outside) return admitted;
-  for (const id of current.ids[OPEN_GAP_IDS]) {
-    if (baseline.ids[OPEN_GAP_IDS].includes(id) || baseline.ids[CLOSED_GAP_IDS].includes(id)) continue;
-    const row = openRows.find((open) => open.id === id);
-    if (row?.kind === "found") admitted.set(id, row.kind);
-  }
-  return admitted;
-}
-
-/** The findings of the two parity id lists. */
-function parityIdFindings(baseline: Baseline, current: Baseline, admitted: ReadonlyMap<string, string>): Finding[] {
-  const findings: Finding[] = [];
-  const open = current.ids[OPEN_GAP_IDS];
-  const closed = current.ids[CLOSED_GAP_IDS];
-  for (const id of open) {
-    if (baseline.ids[OPEN_GAP_IDS].includes(id)) continue;
-    const kind = admitted.get(id);
-    findings.push(
-      kind === undefined
-        ? { kind: "worse", message: `${OPEN_GAP_IDS}: ${id} is a new open gap and the baseline does not list it` }
-        : {
-            kind: "admitted",
-            message: `${OPEN_GAP_IDS}: ${id} is a new ${kind} gap the ledger admits; ${REGENERATE_SENTENCE}`,
-          },
-    );
-  }
-  for (const id of baseline.ids[OPEN_GAP_IDS]) {
-    if (open.includes(id)) continue;
-    findings.push(
-      closed.includes(id)
-        ? { kind: "better", message: `${OPEN_GAP_IDS}: ${id} is closed; ${REGENERATE_SENTENCE}` }
-        : { kind: "worse", message: `${OPEN_GAP_IDS}: ${id} left the ledger without being closed` },
-    );
-  }
-  for (const id of baseline.ids[CLOSED_GAP_IDS]) {
-    if (!closed.includes(id)) {
-      findings.push({ kind: "worse", message: `${CLOSED_GAP_IDS}: ${id} is no longer a closed row of the ledger` });
-    }
-  }
-  for (const id of closed) {
-    if (!baseline.ids[CLOSED_GAP_IDS].includes(id)) {
-      findings.push({
-        kind: "better",
-        message: `${CLOSED_GAP_IDS}: ${id} is a new closed gap; ${REGENERATE_SENTENCE}`,
-      });
-    }
-  }
-  return findings;
-}
-
-/**
  * Every difference between the committed baseline and a measurement, counters first in the baseline's order, then
- * the id lists. Equal measurements yield none. `openRows` are the measurement's open ledger rows
- * (`Measurement.parity.openRows`); with none passed no new open gap is admitted, the strictest reading.
+ * the id lists. Equal measurements yield none.
  */
-export function compareWithBaseline(
-  baseline: Baseline,
-  current: Baseline,
-  openRows: readonly OpenGap[] = [],
-): Finding[] {
-  const counters = GATE_COUNTERS.map((name) => ({ name, finding: counterFinding(baseline, current, name) }));
+export function compareWithBaseline(baseline: Baseline, current: Baseline): Finding[] {
+  const counters = GATE_COUNTERS.flatMap((name) => counterFinding(baseline, current, name) ?? []);
   const ids: Finding[] = [
     ...namedIdFindings(baseline, current, "coreHandwritten.engineIdsNamed", "core"),
     ...listFindings(
@@ -1550,29 +1153,7 @@ export function compareWithBaseline(
       "no longer counts",
     ),
   ];
-  const outside = ids.length > 0 || counters.some(({ name, finding }) => finding !== null && name !== PARITY_COUNTER);
-  const admitted = admittedGaps(baseline, current, openRows, outside);
-  const newOpen = current.ids[OPEN_GAP_IDS].filter((id) => !baseline.ids[OPEN_GAP_IDS].includes(id));
-
-  const findings: Finding[] = [];
-  for (const { name, finding } of counters) {
-    if (finding === null) continue;
-    if (
-      name === PARITY_COUNTER &&
-      finding.kind === "worse" &&
-      newOpen.length > 0 &&
-      newOpen.every((id) => admitted.has(id))
-    ) {
-      findings.push({
-        kind: "admitted",
-        message: `${name}: baseline ${baseline.counters[name]}, now ${current.counters[name]}, admitted for ${newOpen.join(", ")}; ${REGENERATE_SENTENCE}`,
-      });
-    } else {
-      findings.push(finding);
-    }
-  }
-  findings.push(...ids, ...parityIdFindings(baseline, current, admitted));
-  return findings;
+  return [...counters, ...ids];
 }
 
 /** The findings of one list of ids named in `place`: a new id is worse, a gone id an improvement to take in. */
@@ -1700,8 +1281,7 @@ export function realIo(root: string, baselineFile: string): Io {
 /** The command line; returns the exit code. */
 export function main(argv: readonly string[], io: Io): number {
   const write = argv.length === 1 && argv[0] === "--write";
-  const parity = argv.length === 1 && argv[0] === "--parity";
-  if (!write && !parity && argv.length !== 0) {
+  if (!write && argv.length !== 0) {
     io.error(USAGE);
     return 2;
   }
@@ -1709,20 +1289,6 @@ export function main(argv: readonly string[], io: Io): number {
     { files: io.list(), read: io.read, bundled: io.bundled() },
     { inward: INWARD_IMPORTS, exceptions: EXCEPTIONS, pathExceptions: PATH_EXCEPTIONS },
   );
-  if (parity) {
-    if (measured.parity.refusals.length > 0) {
-      for (const line of measured.parity.refusals) io.error(line);
-      return 1;
-    }
-    const { openRows } = measured.parity;
-    io.log(`parity open gaps ${openRows.length}`);
-    for (const item of [...new Set(openRows.map((row) => row.closingItem))].sort()) {
-      const rows = openRows.filter((row) => row.closingItem === item);
-      io.log(`closing ${item}: ${rows.length}`);
-      for (const row of rows) io.log(`  ${row.id} ${row.kind}, opened by ${row.openedBy}`);
-    }
-    return 0;
-  }
   if (!write) {
     for (const name of GATE_COUNTERS) io.log(`gate ${name} ${measured.baseline.counters[name]}`);
     for (const name of REPORT_COUNTERS) io.log(`report ${name} ${measured.report[name]}`);
@@ -1741,14 +1307,9 @@ export function main(argv: readonly string[], io: Io): number {
     io.error("The baseline is not rewritten: classify each packages/ directory above.");
     return 1;
   }
-  if (measured.parity.refusals.length > 0) {
-    for (const line of measured.parity.refusals) io.error(line);
-    io.error("The baseline is not rewritten: correct each refused ledger row above.");
-    return 1;
-  }
   const committed = io.readBaseline();
   if (committed !== null) {
-    const worse = compareWithBaseline(parseBaseline(committed), measured.baseline, measured.parity.openRows).filter(
+    const worse = compareWithBaseline(parseBaseline(committed), measured.baseline).filter(
       (finding) => finding.kind === "worse",
     );
     if (worse.length > 0) {
