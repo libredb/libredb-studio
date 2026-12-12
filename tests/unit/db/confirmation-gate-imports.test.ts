@@ -13,8 +13,11 @@
  * package declaration that states its language as data.
  */
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { shippedStatementLanguages } from "../../helpers/declared-language-census";
+import { nonBrowserSdkSpecifiers } from "../../helpers/sdk-browser-entries";
 import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { valueImportClosure, valueImportsOf } from "../../helpers/value-import-closure";
 
@@ -51,13 +54,16 @@ const BROWSER_GATE_MODULES = [
   ...BROWSER_GATE_READERS,
 ] as const;
 
-/** A declared language's agent, MCP or request-form data, the composers of its facets and registries from it. */
+/**
+ * A declared language's agent or MCP data, Studio's composers of its facets and registries from it. The SDK's composer
+ * of a language's request form is reached only through the SDK's root entry and `./manifest`, which are no browser
+ * entry (tests/helpers/sdk-browser-entries.ts), so a browser gate module's import of either is refused by its specifier.
+ */
 const LANGUAGE_DATA_MODULES: readonly string[] = [
   "src/lib/agent/languages/declared-client.ts",
   "src/lib/agent/languages/declared-registry.ts",
   "src/lib/agent/languages/declared-server.ts",
   "src/lib/agent/languages/declared-mcp.ts",
-  "packages/provider-sdk/src/manifest/declared-request-form.ts",
 ];
 
 /** An engine that states its statement language as data, the language's name and the engine's package directory. */
@@ -65,6 +71,21 @@ interface DeclaredLanguage {
   readonly engine: string;
   readonly name: string;
   readonly packageDirectory: string;
+}
+
+/**
+ * What the browser gate module `entry` reaches of a declared language's data, by its value import closure: each module
+ * of `LANGUAGE_DATA_MODULES` it reaches, then each SDK specifier it imports that is no browser entry, the SDK's root
+ * entry and `./manifest` among them. The closure records an SDK specifier and does not follow it, so the SDK's entry is
+ * judged by its name; what the entry reaches is the SDK's own guard's.
+ */
+function languageDataReach(entry: string): string[] {
+  const closure = valueImportClosure(entry);
+  expect([entry, closure.unresolved]).toEqual([entry, []]);
+  return [
+    ...closure.modules.filter((member) => LANGUAGE_DATA_MODULES.includes(member)),
+    ...nonBrowserSdkSpecifiers(closure.packages),
+  ];
 }
 
 /** Every module the gate's entries reach by value, repository-relative and sorted. */
@@ -116,11 +137,7 @@ describe("the confirmation gate's imports", () => {
   });
 
   test("the browser's confirmation gate modules load no statement language data", () => {
-    for (const entry of BROWSER_GATE_MODULES) {
-      const closure = valueImportClosure(entry);
-      expect([entry, closure.unresolved]).toEqual([entry, []]);
-      expect([entry, closure.modules.filter((member) => LANGUAGE_DATA_MODULES.includes(member))]).toEqual([entry, []]);
-    }
+    for (const entry of BROWSER_GATE_MODULES) expect([entry, languageDataReach(entry)]).toEqual([entry, []]);
     // Vacuity: each React reader's walk reaches the browser's catalog store, which it reads the entry from.
     for (const entry of BROWSER_GATE_READERS) {
       expect([entry, valueImportClosure(entry).modules.includes("src/lib/catalog/client-catalog.ts")]).toEqual([
@@ -171,6 +188,28 @@ describe("the confirmation gate's imports", () => {
       "src/lib/db/editor-language/declared-console.ts",
     );
   }, 30_000); // Twelve walks of the module graph, each a few hundred modules read and scanned.
+
+  test("a planted browser gate module importing @libredb/provider-sdk/manifest is refused", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "confirmation-gate-"));
+    try {
+      const planted = path.join(directory, "planted-gate.ts");
+      writeFileSync(
+        planted,
+        'import { composeRequestForm } from "@libredb/provider-sdk/manifest";\nexport const x = composeRequestForm;\n',
+      );
+      const entry = path.relative(ROOT, planted).split(path.sep).join("/");
+      expect(languageDataReach(entry)).toEqual(["@libredb/provider-sdk/manifest"]);
+      writeFileSync(
+        planted,
+        'import { SQL } from "@libredb/provider-sdk/sql";\nimport type { M } from "@libredb/provider-sdk";\nexport const x = SQL;\n',
+      );
+      expect(languageDataReach(entry)).toEqual([]);
+      writeFileSync(planted, 'export const x = () => import("@libredb/provider-sdk");\n');
+      expect(languageDataReach(entry)).toEqual(["@libredb/provider-sdk"]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 
   // The check naming a gate module of a crafted declared language left: the gate reaches no family module since
   // MongoDB's move (backlog PP380).
