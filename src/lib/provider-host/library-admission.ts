@@ -57,7 +57,6 @@
  * (src/workspace/library-catalog.ts): a package refused here is listed there and answered as unavailable when opened.
  */
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { enabledProvidersListed } from "@/lib/db/enabled-providers";
 import { buildPhase } from "@/lib/db/errors";
 import { withOneShotTunnel as factoryWithOneShotTunnel } from "@/lib/db/factory";
 import {
@@ -67,7 +66,6 @@ import {
   installServerCatalog,
   servedEngineRecord,
   serverCatalogInstalled,
-  serverEngine,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { requestFunctionNamed, requestWrittenOnServer, testDataFunctionNamed } from "@/lib/db/query-generators";
@@ -131,8 +129,8 @@ export interface LibraryAdmissionSummary {
  */
 export interface LibraryAdmission {
   readonly admitBundledProviders: () => Promise<LibraryAdmissionSummary>;
-  /** The guard every open of the providers entry runs first: it admits or waits as the module's docblock states for an open of `type`. */
-  readonly admitFor: (type: unknown) => Promise<void>;
+  /** The guard every open of the providers entry runs first: it admits while no catalog is installed, as the module's docblock states. */
+  readonly admitFor: () => Promise<void>;
   readonly createDatabaseProvider: (
     connection: DatabaseConnection,
     options?: ProviderOptions,
@@ -312,20 +310,12 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
     return admission;
   };
   /**
-   * Admits before an open of `type` when no catalog is installed and no engine of `type` is served, or
-   * `LIBREDB_ENABLED_PROVIDERS` lists an id no engine is served under (`enabledProvidersListed`), whose open then
-   * answers the admission's rejection. With no catalog installed no engine is served, so every open before the install
-   * admits; the wait for an admission in flight that ends it is for an open of an engine served without a catalog, of
-   * which there is none.
+   * Admits before an open while no catalog is installed: with none installed no engine is served
+   * (`serverEngine` in src/lib/db/server-catalog.ts reads an empty catalog), so every open before the install admits,
+   * and an open whose admission rejected answers that rejection. With a catalog installed it admits nothing.
    */
-  const admitFor = async (type: unknown): Promise<void> => {
-    if (serverCatalogInstalled()) return;
-    const listed = enabledProvidersListed() ?? [];
-    if (serverEngine(type).kind !== "served" || listed.some((id) => serverEngine(id).kind !== "served")) {
-      await admitBundledProviders();
-      return;
-    }
-    if (admission !== undefined) await Promise.allSettled([admission]);
+  const admitFor = async (): Promise<void> => {
+    if (!serverCatalogInstalled()) await admitBundledProviders();
   };
   return Object.freeze({
     admitBundledProviders,
@@ -335,7 +325,7 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
       options?: ProviderOptions,
       execution: ProviderExecutionContext = {},
     ): Promise<DatabaseProvider> => {
-      await admitFor(connection.type);
+      await admitFor();
       // The engine's record first: a package's provider is session-backed.
       const engine = await packageEngineRecord(connection);
       return await sessionBackedProvider(connection, engine, execution);
@@ -346,7 +336,7 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
       execution?: EditorExecutionContext,
       wait?: OpenWait,
     ): Promise<DatabaseProvider> => {
-      await admitFor(connection.type);
+      await admitFor();
       // The engine's record first: a package's provider is session-backed over the factory's cached session.
       const engine = await packageEngineRecord(connection);
       return await cachedSessionBackedProvider(connection, engine, execution ?? {}, wait);
@@ -355,13 +345,13 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
       connection: DatabaseConnection,
       run: (effective: DatabaseConnection) => Promise<T>,
     ): Promise<T> => {
-      await admitFor(connection.type);
+      await admitFor();
       return await factoryWithOneShotTunnel(connection, run);
     },
     writeObjectRequest: async (connection: DatabaseConnection, input: ObjectRequestInput): Promise<string> => {
       // Validate, then admit, then call: a malformed input admits nothing and calls no package.
       const request = objectRequestInput(input);
-      await admitFor(connection.type);
+      await admitFor();
       const engine = await buildPhase(async () => servedEngineRecord(connection.type));
       if (!requestWrittenOnServer(engine)) throw new Error(NOT_WRITTEN_ON_SERVER_SENTENCE);
       if (
@@ -394,14 +384,14 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
     writeEngineSql: async (connection: DatabaseConnection, input: SqlWritingInput): Promise<SqlWritingAnswer> => {
       // Validate, then admit, then call: a malformed input admits nothing and calls no package.
       const held = sqlWritingInput(input);
-      await admitFor(connection.type);
+      await admitFor();
       const engine = await buildPhase(async () => servedEngineRecord(connection.type));
       return writeServerSql(engine, held);
     },
     readStatementVerdict: async (connection: DatabaseConnection, statement: string): Promise<StatementVerdict> => {
       // Validate, then admit, then call: a statement that is no text admits nothing and calls no package.
       if (typeof statement !== "string") throw new TypeError("The statement must be a text.");
-      await admitFor(connection.type);
+      await admitFor();
       const engine = await buildPhase(async () => servedEngineRecord(connection.type));
       if (engine.statementLanguageData?.confirmation.reader !== "package-function") {
         throw new Error(VERDICT_READ_IN_BROWSER_SENTENCE);
