@@ -307,29 +307,6 @@ function reviewedStatementGrammar(
 }
 
 /**
- * The statement grammar a register row reviewed of the engine `id`: `grammar`, its record's statement grammar, where
- * `grants` say a row reviewed it, and null where none did. A row reviews only the digest the grant request carries
- * (`grantSqlText` in ./claim-grants), and the request carries one only where the declaration states SQL text
- * (`declaredSqlTextRequest`), the text `grammar` is compiled from, so a reviewed grammar is always held. That tie is
- * Studio's own composition, which no type or SDK admission rule states, so its break is raised here, once.
- *
- * @throws {Error} A host defect naming the engine, for a grant of a reviewed grammar beside no statement grammar.
- */
-function reviewedStatementGrammar(
-  id: string,
-  grants: Pick<EngineGrants, "reviewedGrammar">,
-  grammar: SqlGrammar | null,
-): SqlGrammar | null {
-  if (!grants.reviewedGrammar) return null;
-  if (grammar === null) {
-    throw new Error(
-      `composeServerCatalog: the engine ${id} is granted a reviewed grammar and holds no statement grammar, a host defect`,
-    );
-  }
-  return grammar;
-}
-
-/**
  * Whether Studio offers the column profile of a package engine (`POST /api/db/profile`): exactly where `queryLanguage`,
  * its declaration's query language, is SQL, the one language the route writes a package's statements in,
  * where it writes its names with Studio's own SQL forms, `editorStatements`, its execute serving the editor's session,
