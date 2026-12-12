@@ -70,11 +70,11 @@ const UNLISTED = plantPackage("packages/provider-dingo", [{ id: "dingo", display
 const LISTED = ["packages/provider-quokka", "packages/provider-echidna"];
 
 /**
- * The bundled package at `directory` as the bundled set answers it, its paths repository-relative: its name, by default
+ * The bundled package at `directory` as the bundled set answers it, its path repository-relative: its name, by default
  * the one its planted package.json states, and its manifest file.
  */
 function bundledAt(directory: string, name = `@planted/${path.basename(directory)}`) {
-  return { name, directory, manifestFile: `${directory}/libredb-provider.json` };
+  return { name, manifestFile: `${directory}/libredb-provider.json` };
 }
 
 /** A planted Io over `files`, the bundled packages at `packages`, recording every write, log and error. */
@@ -129,7 +129,7 @@ describe("the generated provider list", () => {
     expect(list).not.toContain("Dingo");
   });
 
-  test("a package is named as the bundled set names it, and its package.json is not read", () => {
+  test("a package is named as the bundled set names it, links to its npm page, and its package.json is not read", () => {
     const run = planted({ ...QUOKKA, ...readmes(), "packages/provider-quokka/package.json": "not JSON" });
     const io: Io = {
       ...run.io,
@@ -138,7 +138,10 @@ describe("the generated provider list", () => {
     expect(main(["--write"], io)).toBe(0);
     expect(run.errors).toEqual([]);
     const quokka = section(run.written[PROVIDERS_DOC], "Quokka Store");
-    expect(quokka).toContain("[`@set/provider-quokka`](../packages/provider-quokka)");
+    expect(quokka).toContain(
+      "| Package | [`@set/provider-quokka`](https://www.npmjs.com/package/@set/provider-quokka) |",
+    );
+    expect(run.written[PROVIDERS_DOC]).not.toContain("](../");
   });
 
   test("a member left out is rendered at its absent reading", () => {

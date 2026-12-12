@@ -10,8 +10,8 @@
  * metadata and statement sessions (`readOnlyMetadataSession`, `readOnlyStatementSession` in
  * src/lib/api/editor-provider.ts) for the actor's role.
  *
- * Nothing here registers a `mock.module`: the core suite mocks `pg` process-wide, and this module must not add to what
- * a file importing it shares its process with.
+ * Nothing here registers a `mock.module`: a module mock is process-wide, and this module must not add to what a file
+ * importing it shares its process with.
  */
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
