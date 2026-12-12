@@ -13,6 +13,7 @@ import {
   webviewOutputViolations,
   webviewViolations,
 } from "../../../scripts/bundle-checks.mjs";
+import { bundledPackages } from "../../../../scripts/bundled-set.mjs";
 
 const wd = "/repo/vscode-extension";
 
@@ -328,9 +329,13 @@ describe("webviewViolations", () => {
     const repository = join(__dirname, "..", "..", "..", "..");
     const readJson = (path: string) => JSON.parse(readFileSync(join(repository, path), "utf8"));
     const studio = new Set(Object.keys(readJson("package.json").dependencies ?? {}));
-    const bundled: string[] = readJson("distribution/bundled-providers.json").packages;
-    const drivers = new Set(bundled.flatMap((dir) => Object.keys(readJson(`${dir}/package.json`).dependencies ?? {})));
-    assert.ok(bundled.length > 0, "distribution/bundled-providers.json lists no package");
+    const bundled = bundledPackages(repository);
+    const drivers = new Set(
+      bundled.flatMap(({ directory }) =>
+        Object.keys(JSON.parse(readFileSync(join(directory, "package.json"), "utf8")).dependencies ?? {}),
+      ),
+    );
+    assert.ok(bundled.length > 0, "the bundled set holds no package");
     assert.deepEqual(
       WEBVIEW_FORBIDDEN_PACKAGES.filter((name) => drivers.has(name) && !studio.has(name)),
       [],

@@ -20,7 +20,7 @@ import { bundledPackageSamples } from "@/lib/provider-host/declared-samples";
 import { samplePathVariable, sampleSeedId, sampleSwitchVariable } from "@/lib/seed/sample-names";
 import { readSampleOrder, SAMPLE_ORDER_FILE, SampleOrderError } from "@/lib/seed/sample-order";
 import { resetSampleSeedStates, SAMPLE_ORDER, sampleAdmissions } from "@/lib/seed/samples";
-import { bundledProviderPackages } from "../../../scripts/bundled-providers";
+import { bundledPackages } from "../../../scripts/bundled-set.mjs";
 import { admittedFor, admittedManifest, packageRow, withCatalog, withSample } from "../../helpers/package-catalog";
 import { publishedPackagesAdmitted } from "../../helpers/planted-client-catalog";
 
@@ -54,12 +54,10 @@ describe("the sample order", () => {
     const committed = readSampleOrder(JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, SAMPLE_ORDER_FILE), "utf8")));
     expect(SAMPLE_ORDER).toEqual(committed);
 
-    const listed = bundledProviderPackages(REPOSITORY_ROOT);
-    if (!listed.ok) throw new Error(listed.refusal);
-    const declared = listed.packages.flatMap((directory) => {
-      const manifest = JSON.parse(
-        readFileSync(path.join(REPOSITORY_ROOT, ...directory.split("/"), "libredb-provider.json"), "utf8"),
-      ) as { engines: { id: string; sample?: unknown }[] };
+    const declared = bundledPackages(REPOSITORY_ROOT).flatMap(({ manifestFile }) => {
+      const manifest = JSON.parse(readFileSync(manifestFile, "utf8")) as {
+        engines: { id: string; sample?: unknown }[];
+      };
       return manifest.engines.filter(({ sample }) => sample !== undefined).map(({ id }) => id);
     });
     for (const engine of declared) expect(committed).toContain(engine);

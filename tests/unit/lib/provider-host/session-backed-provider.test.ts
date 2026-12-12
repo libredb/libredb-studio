@@ -82,7 +82,7 @@ import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { supportsQueryCancel } from "@/lib/db/query-cancel";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import type { DatabaseConnection } from "@/lib/types";
-import { bundledProviderPackages } from "../../../../scripts/bundled-providers";
+import { bundledPackages } from "../../../../scripts/bundled-set.mjs";
 import {
   admittedFor,
   plantedPresentation,
@@ -2299,18 +2299,12 @@ type BundledPackage = ReturnType<typeof admittedFor>;
 async function overBundledEngines(
   each: (pkg: BundledPackage, declared: ProviderManifest["engines"][number], seen: string[]) => Promise<void>,
 ): Promise<void> {
-  const listed = bundledProviderPackages(REPOSITORY_ROOT);
-  if (!listed.ok) throw new Error(listed.refusal);
-  expect(listed.packages.length).toBeGreaterThan(0);
+  const bundled = bundledPackages(REPOSITORY_ROOT);
+  expect(bundled.length).toBeGreaterThan(0);
   const seen: string[] = [];
   let register = STUDIO_GRANT_REGISTER;
-  const admitted = listed.packages.map((directory) => {
-    const base = path.join(REPOSITORY_ROOT, ...directory.split("/"));
-    const { name, version } = JSON.parse(readFileSync(path.join(base, "package.json"), "utf8")) as {
-      name: string;
-      version: string;
-    };
-    const verdict = VALIDATOR.validate(JSON.parse(readFileSync(path.join(base, "libredb-provider.json"), "utf8")));
+  const admitted = bundled.map(({ name, version, manifestFile }) => {
+    const verdict = VALIDATOR.validate(JSON.parse(readFileSync(manifestFile, "utf8")));
     if (!verdict.admitted) throw new Error(`${name}'s manifest is refused`);
     // Each is a package the distribution ships, so a state directory its manifest states is granted.
     const pkg = admittedFor(name, verdict.manifest, { version, bundled: true });
@@ -2478,12 +2472,8 @@ describe("the published library's host core", () => {
 
 /** The first engine of the first package the distribution bundles, which the census left installed. */
 function bundledEngineId(): string {
-  const listed = bundledProviderPackages(REPOSITORY_ROOT);
-  if (!listed.ok) throw new Error(listed.refusal);
-  const [first] = listed.packages;
+  const [first] = bundledPackages(REPOSITORY_ROOT);
   if (first === undefined) throw new Error("the distribution bundles no package");
-  const manifest = JSON.parse(
-    readFileSync(path.join(REPOSITORY_ROOT, ...first.split("/"), "libredb-provider.json"), "utf8"),
-  ) as ProviderManifest;
+  const manifest = JSON.parse(readFileSync(first.manifestFile, "utf8")) as ProviderManifest;
   return manifest.engines[0]?.id ?? "";
 }

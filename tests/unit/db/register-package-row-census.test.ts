@@ -46,7 +46,7 @@ import {
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
-import { BUNDLED_LIST, bundledProviderPackages } from "../../../scripts/bundled-providers";
+import { BUNDLED_LIST, bundledPackages } from "../../../scripts/bundled-set.mjs";
 import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
 
 const REPOSITORY_ROOT = fs.realpathSync.native(path.resolve(import.meta.dir, "..", "..", ".."));
@@ -75,8 +75,7 @@ function manifestPointer(pointer: string, rowEngines: readonly number[]): string
 
 /** The census of the provider packages of the repository at `root`, a real path; see the module's docblock. */
 function firstPartyGrantCensus(root: string): Census {
-  const listed = bundledProviderPackages(root);
-  if (!listed.ok) throw new Error(listed.refusal);
+  const bundled = new Set(bundledPackages(root).map(({ directory }) => directory));
   const held: string[] = [];
   const problems: string[] = [];
   for (const directory of providerPackageDirectories(root) as string[]) {
@@ -100,8 +99,7 @@ function firstPartyGrantCensus(root: string): Census {
     }
     for (const engine of manifest.engines) {
       if (engine.grants === undefined) {
-        if (listed.packages.includes(directory))
-          problems.push(`${name} ${engine.id}: a bundled engine states no grants`);
+        if (bundled.has(absolute)) problems.push(`${name} ${engine.id}: a bundled engine states no grants`);
         continue;
       }
       held.push(`${name} ${version} ${engine.id}`);
@@ -196,12 +194,8 @@ describe("the first-party grant census", () => {
     const answered = firstPartyGrantCensus(REPOSITORY_ROOT);
     expect(answered.problems).toEqual([]);
     // Every engine of every listed package states its grant, and the census held it.
-    const listed = bundledProviderPackages(REPOSITORY_ROOT);
-    if (!listed.ok) throw new Error(listed.refusal);
-    const expected = listed.packages.flatMap((directory) => {
-      const absolute = path.join(REPOSITORY_ROOT, ...directory.split("/"));
-      const { name, version } = JSON.parse(fs.readFileSync(path.join(absolute, "package.json"), "utf8"));
-      const manifest = JSON.parse(fs.readFileSync(path.join(absolute, MANIFEST_FILE_NAME), "utf8")) as {
+    const expected = bundledPackages(REPOSITORY_ROOT).flatMap(({ name, version, manifestFile }) => {
+      const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as {
         readonly engines: readonly { readonly id: string }[];
       };
       return manifest.engines.map((engine) => `${name} ${version} ${engine.id}`);

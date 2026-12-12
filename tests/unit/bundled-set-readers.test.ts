@@ -236,7 +236,53 @@ function workspacePathReaders(): string[] {
     .sort();
 }
 
+/**
+ * A read of the bundled list itself: a call of the list's readers, which answer its entries as workspace directories,
+ * or a read of the list's file by its path.
+ */
+const LIST_READ =
+  /\b(?:bundledProviderPackages|bundledList)\(|\(\s*["'`]distribution\/bundled-providers\.json["'`]\s*\)|["'`]distribution["'`]\s*,\s*["'`]bundled-providers\.json["'`]/;
+
+/** A take of the list's entries, the `packages` its answer or its file holds. */
+const LIST_ENTRIES = /\.packages\b|\{\s*packages\s*\}/;
+
+/**
+ * The files that read the bundled list's entries, each a workspace directory, instead of the bundled set's packages,
+ * each with the reason it does. A reader of the entries joins its own path to a package's files onto each, which the
+ * bundled set's `directory`, `manifestFile` and `name` answer, so any other file reads `bundledPackages`.
+ */
+const LIST_ENTRY_READERS: Readonly<Record<string, string>> = {
+  "scripts/bundled-set.mjs": "the module that reads the list and answers the bundled set",
+  "scripts/bundled-providers.ts":
+    "the bundled step, which packs the listed workspace directories: it moves to an installed set on its own",
+  "tests/unit/bundled-set.test.ts": "tests the module's reading of planted lists",
+  "tests/unit/scripts/bundled-providers.test.ts": "tests the bundled step's reading of planted lists",
+  "tests/unit/shipped-engines.test.ts":
+    "holds the list's entries equal to the workspace's provider packages, the layout the set reads today",
+};
+
+/** Every tracked file outside `packages/` whose code reads the bundled list and takes its entries. */
+function listEntryReaders(): string[] {
+  return trackedFiles(REPOSITORY_ROOT)
+    .filter((file) => !file.startsWith("packages/") && !isProse(file) && file !== SELF)
+    .filter((file) => commentOpeners(file).length > 0)
+    .filter((file) => {
+      const code = codeText(file, readFileSync(path.join(REPOSITORY_ROOT, file), "utf8"));
+      return LIST_READ.test(code) && LIST_ENTRIES.test(code);
+    })
+    .sort();
+}
+
 describe("the readers of the provider packages' workspace layout", () => {
+  test("only the list's module, its bundled step and their tests read the bundled list's entries", () => {
+    const readers = listEntryReaders();
+    const listed = Object.keys(LIST_ENTRY_READERS);
+    expect({
+      unlisted: readers.filter((file) => !listed.includes(file)),
+      stale: listed.filter((file) => !readers.includes(file)).sort(),
+    }).toEqual({ unlisted: [], stale: [] });
+  });
+
   test("every file outside packages/ that spells a provider package's workspace path in code is a classified reader", () => {
     const listed = Object.values(READERS).flatMap(({ files }) => files);
     expect(new Set(listed).size).toBe(listed.length);
