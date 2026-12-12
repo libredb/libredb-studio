@@ -2725,6 +2725,38 @@ describe("MySQLProvider", () => {
       }
     });
 
+    test("the record's close that is rolling back when the five minutes pass ends the transaction once, without an error", async () => {
+      provider = newSession(makeMySQLConfig());
+      await provider.connect();
+      jest.useFakeTimers();
+      let openGate: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        openGate = resolve;
+      });
+      const closed = spyOn(mockConnection, "destroy");
+      try {
+        await provider.beginTransaction();
+        const rollback = spyOn(mockConnection, "rollback").mockImplementation(() => gate);
+        try {
+          jest.advanceTimersByTime(5 * 60 * 1000 - 10);
+          const closing = provider.expireTransaction();
+          jest.advanceTimersByTime(10);
+          openGate();
+
+          await closing;
+          await Promise.resolve();
+          await Promise.resolve();
+          expect(provider.isInTransaction()).toBe(false);
+          expect(closed).toHaveBeenCalledTimes(1);
+        } finally {
+          rollback.mockRestore();
+        }
+      } finally {
+        closed.mockRestore();
+        jest.useRealTimers();
+      }
+    });
+
     test("expireTransaction is no-op when no active transaction", async () => {
       provider = newSession(makeMySQLConfig());
       await provider.connect();

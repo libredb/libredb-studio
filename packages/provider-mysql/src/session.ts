@@ -4004,16 +4004,20 @@ export class MysqlSession {
    * (see `releaseHeldConnection()`).
    */
   public async expireTransaction(): Promise<void> {
-    if (this.txActive && this.txConn) {
+    const held = this.txConn;
+    if (this.txActive && held) {
+      // The timer is cleared before the await, so it never rolls back and closes the same connection a second time.
+      this.clearTxTimeout();
       try {
-        await this.txConn.rollback();
+        await held.rollback();
       } catch {
         /* closing the connection below is what matters */
       } finally {
-        this.txConn.destroy();
-        this.txConn = null;
-        this.txActive = false;
-        this.clearTxTimeout();
+        held.destroy();
+        if (this.txConn === held) {
+          this.txConn = null;
+          this.txActive = false;
+        }
       }
     }
   }
