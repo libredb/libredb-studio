@@ -15,7 +15,7 @@
     "import/no-named-as-default": "off",
     // What eslint-config-next (core-web-vitals and typescript) held under ESLint, at the severity
     // it had there, for each rule the categories above leave off or hold at another severity
-    // (docs/TOOLCHAIN.md, "Linting").
+    // (docs/TOOLCHAIN.md, "Linting (oxlint)").
     "react/display-name": "error",
     "react/no-unescaped-entities": "warn",
     "react/require-render-return": "error",
