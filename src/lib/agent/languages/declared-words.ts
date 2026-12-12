@@ -11,7 +11,7 @@
  */
 import { type AgentCardValues, readAgentCardValues } from "@libredb/provider-sdk/calls";
 import type { AgentCardField, AgentRecommendationCard, AgentText } from "@libredb/provider-sdk/manifest";
-import { type AgentRunEvent, isStudioRecommendation } from "../types";
+import { type AgentDeclaredRecommendation, type AgentRunEvent, isStudioRecommendation } from "../types";
 
 /**
  * `text` written out: a string as it stands, and parts joined with nothing between them, each fill replaced by its
@@ -77,24 +77,38 @@ export function declaredCardFills(
   return Object.freeze(fills);
 }
 
+/** How a declared card reads a stored recommendation of a word none of Studio's own cards records. */
+type DeclaredCardEventReading =
+  | { readonly kind: "declared"; readonly fills: Readonly<Record<string, string>> }
+  | { readonly kind: "undeclared" };
+
 /** The stored members of a declared card's event beside the card's own fields. */
 const CARD_EVENT_MEMBERS: ReadonlySet<string> = new Set(["kind", "atMs", "change", "rationale", "evidence"]);
 
 /**
  * How `card`, the card a run's language states or undefined where it states none, reads `event`, a stored
- * recommendation: `declared`, with the fills of its values (`declaredCardFills`), where the card's word is the event's
- * and the card reads the event's other members (`readAgentCardValues`); `undeclared` where it does not and the word is
- * no word of Studio's own cards (`isStudioRecommendation`); and null for one of Studio's own cards, which its own arm
- * reads. The one rule of a stored card's reading: the server reads it with the card the installed catalog's language
- * states (`declaredCardPriorProgress` in `./declared-card.ts`), and the timeline with the run's engine's card words.
+ * recommendation: null for one of Studio's own cards (`isStudioRecommendation`), which its own arm reads, and otherwise
+ * as `readDeclaredCardWord` reads it. The provider SDK refuses Studio's words to a declared card
+ * (`agent-card-change-studio`), so no card of a word of Studio's is ever read here. The one rule of a stored card's
+ * reading: the server reads it with the card the installed catalog's language states (`declaredCardPriorProgress` in
+ * `./declared-card.ts`), and the timeline with the run's engine's card words.
  */
 export function readDeclaredCardEvent(
   card: Pick<AgentRecommendationCard, "change" | "fields"> | undefined,
   event: Extract<AgentRunEvent, { kind: "recommendation" }>,
-):
-  | { readonly kind: "declared"; readonly fills: Readonly<Record<string, string>> }
-  | { readonly kind: "undeclared" }
-  | null {
+): DeclaredCardEventReading | null {
+  return isStudioRecommendation(event) ? null : readDeclaredCardWord(card, event);
+}
+
+/**
+ * How `card` reads `event`, a stored recommendation of a word none of Studio's own cards records: `declared`, with the
+ * fills of its values (`declaredCardFills`), where the card's word is the event's and the card reads the event's other
+ * members (`readAgentCardValues`), and `undeclared` where it does not.
+ */
+export function readDeclaredCardWord(
+  card: Pick<AgentRecommendationCard, "change" | "fields"> | undefined,
+  event: AgentDeclaredRecommendation,
+): DeclaredCardEventReading {
   if (card !== undefined && event.change === card.change) {
     const candidate = Object.fromEntries(Object.entries(event).filter(([member]) => !CARD_EVENT_MEMBERS.has(member)));
     const read = readAgentCardValues(card, candidate);
@@ -102,5 +116,5 @@ export function readDeclaredCardEvent(
       ? { kind: "declared", fills: declaredCardFills(card.fields, read.values) }
       : { kind: "undeclared" };
   }
-  return isStudioRecommendation(event) ? null : { kind: "undeclared" };
+  return { kind: "undeclared" };
 }

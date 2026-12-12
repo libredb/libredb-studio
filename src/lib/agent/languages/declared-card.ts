@@ -43,9 +43,14 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
 import { readPackageCardCheck } from "@/lib/provider-host/package-functions";
 import { AGENT_EVIDENCE_CONTRACT, evidenceSchema, unavailable } from "../tool-contracts";
 import type { AgentRecommendationOutcome, AgentToolDefinition } from "../tools";
-import type { AgentDeclaredCardChange, AgentEvidenceReference, AgentRunEvent } from "../types";
+import type {
+  AgentDeclaredCardChange,
+  AgentDeclaredRecommendation,
+  AgentEvidenceReference,
+  AgentRunEvent,
+} from "../types";
 import { nameForPrompt } from "../untrusted-content";
-import { declaredCardFills, fillAgentText, readDeclaredCardEvent } from "./declared-words";
+import { declaredCardFills, fillAgentText, readDeclaredCardWord } from "./declared-words";
 import { composeDeclaredLanguages } from "./declared-registry";
 import type { AgentRecommendationCard } from "./pack";
 
@@ -175,20 +180,16 @@ function servedDeclaredCard(language: string | undefined): DeclaredCard | undefi
 }
 
 /**
- * What a resumed run of language `language` is told of `event`, a stored recommendation, read by the card the installed
- * catalog's language states (`readDeclaredCardEvent`): the card's `text.priorProgress` filled with its values; Studio's
- * sentence naming the stored word, as a plain name or quoted (`nameForPrompt`), for a card its provider package no
- * longer declares; and undefined for one of Studio's own cards.
+ * What a resumed run of language `language` is told of `event`, a stored recommendation of a word none of Studio's own
+ * cards records, read by the card the installed catalog's language states (`readDeclaredCardWord`): the card's
+ * `text.priorProgress` filled with its values, or Studio's sentence naming the stored word, as a plain name or quoted
+ * (`nameForPrompt`), for a card its provider package no longer declares.
  *
  * @throws The errors of `servedDeclaredCard`.
  */
-export function declaredCardPriorProgress(
-  language: string | undefined,
-  event: Extract<AgentRunEvent, { kind: "recommendation" }>,
-): string | undefined {
+export function declaredCardPriorProgress(language: string | undefined, event: AgentDeclaredRecommendation): string {
   const card = servedDeclaredCard(language);
-  const read = readDeclaredCardEvent(card, event);
-  if (read === null) return undefined;
+  const read = readDeclaredCardWord(card, event);
   if (read.kind === "declared") return fillAgentText((card as DeclaredCard).text.priorProgress, read.fills);
   return `A change was already recommended under the card ${nameForPrompt(event.change)}, which its provider package no longer declares; it is recorded, so do not propose it a second time.`;
 }

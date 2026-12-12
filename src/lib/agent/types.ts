@@ -329,6 +329,12 @@ export type AgentStudioRecommendation = Exclude<
   { readonly change: AgentDeclaredCardChange }
 >;
 
+/** A `recommendation` event of a word none of Studio's own cards records: a declared card's, read by its word. */
+export type AgentDeclaredRecommendation = Exclude<
+  Extract<AgentRunEvent, { kind: "recommendation" }>,
+  AgentStudioRecommendation
+>;
+
 /**
  * The change words Studio's own card records, total over the event's arms, so an arm added to the contract does not
  * compile until it is listed: the statement card's two, the words the provider SDK reserves for Studio's card
