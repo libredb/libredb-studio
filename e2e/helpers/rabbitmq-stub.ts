@@ -1,11 +1,11 @@
 /**
  * A stub RabbitMQ management API for e2e/rabbitmq-provider.spec.ts: plain HTTP on a loopback port the system picks,
- * answering every GET from the 4.3.6 capture `session-studio-reader` of the RabbitMQ provider package's
- * tests/fixtures/, read as data: core imports no provider package, so the capture is read by file from the working
- * directory, the repository root Playwright runs from. A GET finds its answer by the exchange's recorded `path` and
- * `query`, the query being the request's pairs decoded, sorted and joined by "&" as the capture states it. A request
- * nobody recorded answers a `text/plain` 404 and is kept in `unrecorded`, so a failing spec can say which read the
- * capture plan lacks; every request is kept in `requests`. The stub opens no AMQP listener: stream reads in the
+ * answering every GET from the 4.3.6 capture `session-studio-reader` the RabbitMQ provider package recorded, copied
+ * under e2e/fixtures/rabbitmq/, read as data: core imports no provider package, so the capture is read by file from the
+ * working directory, the repository root Playwright runs from. A GET finds its answer by the exchange's recorded `path`
+ * and `query`, the query being the request's pairs decoded, sorted and joined by "&" as the capture states it. A
+ * request nobody recorded answers a `text/plain` 404 and is kept in `unrecorded`, so a failing spec can say which read
+ * the capture plan lacks; every request is kept in `requests`. The stub opens no AMQP listener: stream reads in the
  * browser are the manual live pass.
  */
 import { readFileSync } from "node:fs";
@@ -37,10 +37,7 @@ export interface RabbitMQStub {
 
 export async function startRabbitMQStub(): Promise<RabbitMQStub> {
   const capture = JSON.parse(
-    readFileSync(
-      path.join(process.cwd(), "packages/provider-rabbitmq/tests/fixtures/4.3.6/management/session-studio-reader.json"),
-      "utf8",
-    ),
+    readFileSync(path.join(process.cwd(), "e2e/fixtures/rabbitmq/4.3.6/management/session-studio-reader.json"), "utf8"),
   ) as { readonly exchanges: readonly RecordedExchange[] };
   const answers = new Map(
     capture.exchanges

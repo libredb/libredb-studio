@@ -282,8 +282,8 @@ jobs:
           # No severity filter and nothing that can fail the job: this run only
           # reports. Trivy reads six dependency files here - bun.lock,
           # packaging/windows/launcher/go.mod, desktop/src-tauri/Cargo.lock,
-          # packages/provider-milvus/tests/fixtures/docker/requirements.txt,
-          # packages/provider-qdrant/tests/fixtures/docker/requirements.txt and
+          # docker/milvus/requirements.txt,
+          # docker/qdrant/requirements.txt and
           # vscode-extension/package-lock.json - so one scan covers the npm
           # closure, the Windows launcher, the desktop shell and the seed
           # images. The VS Code extension's lockfile adds no package today:
@@ -324,7 +324,7 @@ jobs:
           {
             echo "## Dependency findings"
             echo
-            echo "Source: \`bun.lock\`, \`packaging/windows/launcher/go.mod\`, \`desktop/src-tauri/Cargo.lock\`, \`packages/provider-milvus/tests/fixtures/docker/requirements.txt\`, \`packages/provider-qdrant/tests/fixtures/docker/requirements.txt\` and \`vscode-extension/package-lock.json\` (devDependencies only, so no findings)."
+            echo "Source: \`bun.lock\`, \`packaging/windows/launcher/go.mod\`, \`desktop/src-tauri/Cargo.lock\`, \`docker/milvus/requirements.txt\`, \`docker/qdrant/requirements.txt\` and \`vscode-extension/package-lock.json\` (devDependencies only, so no findings)."
             echo "Suppressions: \`.trivyignore.yaml\`."
             echo
             echo '```'

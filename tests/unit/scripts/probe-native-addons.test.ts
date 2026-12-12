@@ -297,7 +297,9 @@ describe("the load probe", () => {
     });
 
     const declared = bundledPackages(REPOSITORY_ROOT).flatMap(({ manifestFile }) => {
-      const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as { runtime?: { native?: { targets: PlantedTarget[] }[] } };
+      const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as {
+        runtime?: { native?: { targets: PlantedTarget[] }[] };
+      };
       return (manifest.runtime?.native ?? []).flatMap((nativePackage) => nativePackage.targets);
     });
     expect(declared.length).toBeGreaterThan(0);

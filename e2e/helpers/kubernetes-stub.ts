@@ -1,15 +1,14 @@
 /**
  * A stub Kubernetes API server for e2e/kubernetes-provider.spec.ts: https on a loopback port the system picks, with the
  * throwaway certificate of tests/fixtures/tls/ (for localhost, 127.0.0.1 and ::1), answering every request from the
- * v1.35.5 captures the Kubernetes provider package holds (packages/provider-kubernetes/tests/fixtures/kubernetes/,
- * read as files) through ./kubernetes-replay.ts, which matches a request by the key the package's integration test
- * replays by. The bearer token picks
- * the persona's capture; a request nobody recorded answers a `text/plain` 404, and one whose Accept differs from the
- * recorded one a 406, and both are kept in `unrecorded`, so the spec can say which read the capture plan still lacks.
- * Every request is kept in `requests`, so a spec can say that a refused statement sent none. The shop-only capture
- * holds no `/readyz` or `/version`, which the connection's health check reads and which the built-in
- * system:public-info-viewer role answers the same for every identity, so that persona's are answered from the
- * reader's capture.
+ * v1.35.5 captures the Kubernetes provider package recorded, copied under e2e/fixtures/kubernetes/ and read as files,
+ * through ./kubernetes-replay.ts, which matches a request by the key the package's integration test replays by. The
+ * bearer token picks the persona's capture; a request nobody recorded answers a `text/plain` 404, and one whose Accept
+ * differs from the recorded one a 406, and both are kept in `unrecorded`, so the spec can say which read the capture
+ * plan still lacks. Every request is kept in `requests`, so a spec can say that a refused statement sent none. The
+ * shop-only capture holds no `/readyz` or `/version`, which the connection's health check reads and which the built-in
+ * system:public-info-viewer role answers the same for every identity, so that persona's are answered from the reader's
+ * capture.
  */
 import { createPrivateKey, type webcrypto } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -36,8 +35,8 @@ export interface KubernetesStub {
 }
 
 const ROOT = process.cwd();
-/** The v1.35.5 capture set, in the provider package that holds it. */
-const CAPTURES = path.join(ROOT, "packages/provider-kubernetes/tests/fixtures/kubernetes/v1.35.5");
+/** The v1.35.5 capture set, copied from the provider package that recorded it. */
+const CAPTURES = path.join(ROOT, "e2e/fixtures/kubernetes/v1.35.5");
 
 /** The paths the health check reads that every identity may read alike. */
 const PUBLIC_INFO_PATHS: ReadonlySet<string> = new Set(["/readyz", "/version"]);

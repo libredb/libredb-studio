@@ -78,7 +78,7 @@ services:
       # container has to be recreated before an edit to that file takes effect. Connect
       # against the `app` database it creates; `configstore` is there so the reserved
       # database names stay excluded by exact name rather than by prefix.
-      - ./packages/provider-mongodb/tests/fixtures/docker/mongodb-init:/docker-entrypoint-initdb.d:ro
+      - ./docker/mongodb/mongodb-init:/docker-entrypoint-initdb.d:ro
   mysql:
     image: mysql:latest
     container_name: libredb-mysql
@@ -162,12 +162,12 @@ services:
       # the .sql it feeds to the CLP is mounted elsewhere. The script loads the fixture once
       # and skips it when APP.ORDERS exists, so an edit takes effect on a fresh volume only.
       # Connect as db2inst1 / Password123 to TESTDB.
-      - ./packages/provider-db2/tests/fixtures/docker/db2-init/01-object-fixture.sh:/var/custom/01-object-fixture.sh:ro
-      - ./packages/provider-db2/tests/fixtures/docker/db2-init/01-object-fixture.sql:/var/custom-fixture/01-object-fixture.sql:ro
+      - ./docker/db2/db2-init/01-object-fixture.sh:/var/custom/01-object-fixture.sh:ro
+      - ./docker/db2/db2-init/01-object-fixture.sql:/var/custom-fixture/01-object-fixture.sql:ro
       # The agent's least-privilege user AGENT_RO (password not-a-real-password) and the PUBLIC revokes its check
       # needs on a fresh database. This revokes from every user of TESTDB.
-      - ./packages/provider-db2/tests/fixtures/docker/db2-init/02-agent-principal.sh:/var/custom/02-agent-principal.sh:ro
-      - ./packages/provider-db2/tests/fixtures/docker/db2-init/02-agent-principal.sql:/var/custom-fixture/02-agent-principal.sql:ro
+      - ./docker/db2/db2-init/02-agent-principal.sh:/var/custom/02-agent-principal.sh:ro
+      - ./docker/db2/db2-init/02-agent-principal.sql:/var/custom-fixture/02-agent-principal.sql:ro
     healthcheck:
       # The first start creates the instance and the database, which takes minutes.
       test: ["CMD-SHELL", "su - db2inst1 -c 'db2gcf -s' | grep -q Available"]
@@ -197,7 +197,7 @@ services:
       # The live fixture: the image runs it once, right after it created the database, so an
       # edit takes effect on a fresh volume only. Connect as LIBREDB to
       # /var/lib/firebird/data/libredb.fdb.
-      - ./packages/provider-firebird/tests/fixtures/docker/firebird-init:/docker-entrypoint-initdb.d:ro
+      - ./docker/firebird/firebird-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3050"]
       interval: 5s
@@ -256,7 +256,7 @@ services:
       # the bucket and the bucket-level primary index exist. The script is
       # re-runnable, so `docker compose up couchbase-init` re-applies an edit
       # without recreating the data node.
-      - ./packages/provider-couchbase/tests/fixtures/docker/couchbase-init:/fixture:ro
+      - ./docker/couchbase/couchbase-init:/fixture:ro
     entrypoint: ["/bin/bash", "-c"]
     command:
       # $$ escapes compose interpolation: these expand in the container's shell.
@@ -515,7 +515,7 @@ services:
     # The object-browser fixture (#789) is NOT mounted here on purpose: this image has no
     # init-script directory and no entrypoint hook of any kind, so there is nowhere to mount
     # it that would run it. Apply it by hand, in one command, once the service is up:
-    #   docker exec -i libredb-redis redis-cli --no-raw < packages/provider-redis/tests/fixtures/docker/01-object-fixture.redis
+    #   docker exec -i libredb-redis redis-cli --no-raw < docker/redis/01-object-fixture.redis
     # redis-cli reading stdin uses ONE connection for the whole file, which is what makes the
     # `SELECT 3` in the middle of it land in database 3.
     healthcheck:
@@ -563,7 +563,7 @@ services:
       # template and a data stream are all created over REST - so the fixture is a
       # script, mounted read-only and run by hand or by `docker exec`. The exact
       # commands are in the script's header.
-      - ./packages/provider-elasticsearch/tests/fixtures/docker/search-init:/opt/search-init:ro
+      - ./docker/elasticsearch/search-init:/opt/search-init:ro
     ports:
       # 9200 is the HTTP API, the only protocol this provider speaks. 9300 (transport) is
       # deliberately not published: there is no transport-protocol client in this codebase.
@@ -595,7 +595,7 @@ services:
     volumes:
       # The same fixture script, unchanged: every endpoint it calls answered identically
       # on both products (#789). The script's header has the commands.
-      - ./packages/provider-elasticsearch/tests/fixtures/docker/search-init:/opt/search-init:ro
+      - ./docker/elasticsearch/search-init:/opt/search-init:ro
     ports:
       # 9201 on the host because both products ship on 9200 in the container and the
       # elasticsearch service above already publishes it. The provider's default port stays
@@ -783,7 +783,7 @@ services:
       spark-auth:
         condition: service_healthy
     volumes:
-      - ./packages/provider-spark/tests/fixtures/docker/spark/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/spark/spark/nginx.conf:/etc/nginx/nginx.conf:ro
       # Without SPARK_TLS_DIR the source does not exist and this service alone refuses to start.
       - type: bind
         source: ${SPARK_TLS_DIR:-/nonexistent/set-SPARK_TLS_DIR}
@@ -958,7 +958,7 @@ services:
       #
       # The full recipe, including the optional trigger step, is in the fixture's header and
       # its trigger section.
-      - ./packages/provider-cassandra/tests/fixtures/docker/cassandra-init:/fixtures:ro
+      - ./docker/cassandra/cassandra-init:/fixtures:ro
     # No seed sidecar, because there is nothing for one to hook into: see the volume
     # above. The object fixture (issue #789) builds keyspace `probe` with three tables, a
     # materialized view, three indexes of two different catalog kinds, a user-defined
@@ -990,7 +990,7 @@ services:
       # with the edge of the provider's object model it exists for. Prometheus reads it at
       # start, so restart the service after an edit; for a change that must reach the
       # fixtures, recreate it with --force-recreate --renew-anon-volumes and capture again.
-      - ./packages/provider-prometheus/tests/fixtures/docker/prometheus:/etc/prometheus:ro
+      - ./docker/prometheus/prometheus:/etc/prometheus:ro
     ports:
       - "9090:9090"
     healthcheck:
@@ -1022,7 +1022,7 @@ services:
       - "--storage.tsdb.path=/prometheus"
       - "--web.config.file=/etc/prometheus/web-auth.yml"
     volumes:
-      - ./packages/provider-prometheus/tests/fixtures/docker/prometheus:/etc/prometheus:ro
+      - ./docker/prometheus/prometheus:/etc/prometheus:ro
     ports:
       # 9091 on the host because the service above owns 9090. The provider's default port
       # stays 9090: this is a collision on THIS machine, not a fact about the product.
@@ -1366,7 +1366,7 @@ services:
     environment: &rabbitmq-admin
       # The fixture's administrator; the seed creates the four Studio users. No password is
       # written here: both come from the shell, with no default, and
-      #   eval "$(bun packages/provider-rabbitmq/tests/live/rabbitmq-seed.ts --env)"
+      #   eval "$(bun docker/rabbitmq/seed/live/rabbitmq-seed.ts --env)"
       # exports the ones the seed builds. RabbitMQ would take an empty one as unset and fall back
       # to its default password, so each broker's entrypoint refuses to start without one.
       RABBITMQ_DEFAULT_USER: libredb-admin
@@ -1374,11 +1374,11 @@ services:
     entrypoint: &rabbitmq-entry
       - /bin/sh
       - -c
-      - test -n "$$RABBITMQ_DEFAULT_PASS" || { echo "RABBITMQ_LIVE_ADMIN_PASSWORD is not set, see packages/provider-rabbitmq/tests/fixtures/docker/README.md" >&2; exit 1; }; exec docker-entrypoint.sh rabbitmq-server
+      - test -n "$$RABBITMQ_DEFAULT_PASS" || { echo "RABBITMQ_LIVE_ADMIN_PASSWORD is not set, see docker/rabbitmq/README.md" >&2; exit 1; }; exec docker-entrypoint.sh rabbitmq-server
     volumes:
       # The image enables rabbitmq_management and rabbitmq_prometheus only; the Test Connection
       # queue check needs rabbitmq_stream_management, so the plugin list is mounted.
-      - ./packages/provider-rabbitmq/tests/fixtures/docker/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./docker/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
     ports:
       # Loopback only. 15692 is the Prometheus endpoint the read-only check's oracle scrapes.
       - "127.0.0.1:5672:5672"
@@ -1415,7 +1415,7 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
-    volumes: &rabbitmq-seed-mounts ["./packages/provider-rabbitmq/tests:/repo/tests:ro"]
+    volumes: &rabbitmq-seed-mounts ["./docker/rabbitmq/seed:/repo/tests:ro"]
     working_dir: /repo
     environment:
       RABBITMQ_LIVE_HOST: rabbitmq
@@ -1443,7 +1443,7 @@ services:
     environment: *rabbitmq-admin
     entrypoint: *rabbitmq-entry
     volumes:
-      - ./packages/provider-rabbitmq/tests/fixtures/docker/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./docker/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
     ports:
       - "127.0.0.1:5682:5672"
       - "127.0.0.1:15682:15672"
@@ -1493,10 +1493,10 @@ services:
     entrypoint: &rabbitmq-cluster-entry
       - /bin/sh
       - -c
-      - test -n "$$RABBITMQ_DEFAULT_PASS" || { echo "RABBITMQ_LIVE_ADMIN_PASSWORD is not set, see packages/provider-rabbitmq/tests/fixtures/docker/README.md" >&2; exit 1; }; printf '%s' "$$RABBITMQ_FIXTURE_COOKIE" > /var/lib/rabbitmq/.erlang.cookie && chown rabbitmq:rabbitmq /var/lib/rabbitmq/.erlang.cookie && chmod 400 /var/lib/rabbitmq/.erlang.cookie && exec docker-entrypoint.sh rabbitmq-server
+      - test -n "$$RABBITMQ_DEFAULT_PASS" || { echo "RABBITMQ_LIVE_ADMIN_PASSWORD is not set, see docker/rabbitmq/README.md" >&2; exit 1; }; printf '%s' "$$RABBITMQ_FIXTURE_COOKIE" > /var/lib/rabbitmq/.erlang.cookie && chown rabbitmq:rabbitmq /var/lib/rabbitmq/.erlang.cookie && chmod 400 /var/lib/rabbitmq/.erlang.cookie && exec docker-entrypoint.sh rabbitmq-server
     volumes: &rabbitmq-cluster-mounts
-      - ./packages/provider-rabbitmq/tests/fixtures/docker/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
-      - ./packages/provider-rabbitmq/tests/fixtures/docker/cluster.conf:/etc/rabbitmq/conf.d/20-cluster.conf:ro
+      - ./docker/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./docker/rabbitmq/cluster.conf:/etc/rabbitmq/conf.d/20-cluster.conf:ro
     ports:
       - "127.0.0.1:5695:5672"
       - "127.0.0.1:15695:15672"
@@ -1551,7 +1551,7 @@ services:
     container_name: libredb-rabbitmq-tls-certs
     profiles: ["rabbitmq-tls"]
     restart: "no"
-    volumes: ["./packages/provider-rabbitmq/tests/fixtures/docker:/rabbitmq:ro", "rabbitmq-tls-certs:/certs"]
+    volumes: ["./docker/rabbitmq:/rabbitmq:ro", "rabbitmq-tls-certs:/certs"]
     entrypoint: ["sh", "/rabbitmq/certs.sh", "/certs"]
     deploy: *rabbitmq-seed-limits
     memswap_limit: 512M
@@ -1566,8 +1566,8 @@ services:
     environment: *rabbitmq-admin
     entrypoint: *rabbitmq-entry
     volumes:
-      - ./packages/provider-rabbitmq/tests/fixtures/docker/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
-      - ./packages/provider-rabbitmq/tests/fixtures/docker/tls.conf:/etc/rabbitmq/conf.d/20-tls.conf:ro
+      - ./docker/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./docker/rabbitmq/tls.conf:/etc/rabbitmq/conf.d/20-tls.conf:ro
       - rabbitmq-tls-certs:/etc/rabbitmq/certs:ro
     ports:
       - "127.0.0.1:5671:5671"
@@ -1644,7 +1644,7 @@ services:
       etcd:
         condition: service_healthy
     volumes:
-      - ./packages/provider-etcd/tests/fixtures/docker:/etcd:ro
+      - ./docker/etcd:/etcd:ro
     entrypoint: ["sh", "/etcd/seed.sh", "http://etcd:2379"]
     <<: &etcd-one-shot-limits
       deploy:
@@ -1755,7 +1755,7 @@ services:
       etcd-cluster-3:
         condition: service_healthy
     volumes:
-      - ./packages/provider-etcd/tests/fixtures/docker:/etcd:ro
+      - ./docker/etcd:/etcd:ro
     entrypoint: ["sh", "/etcd/seed.sh", "http://etcd-cluster-1:2379"]
     <<: *etcd-one-shot-limits
 
@@ -1771,7 +1771,7 @@ services:
     restart: "no"
     volumes:
       - etcd-auth-certs:/certs
-      - ./packages/provider-etcd/tests/fixtures/docker:/etcd:ro
+      - ./docker/etcd:/etcd:ro
     entrypoint: ["sh", "/etcd/certs.sh", "/certs"]
     <<: *etcd-one-shot-limits
 
@@ -1850,7 +1850,7 @@ services:
         condition: service_healthy
     volumes:
       - etcd-auth-certs:/certs:ro
-      - ./packages/provider-etcd/tests/fixtures/docker:/etcd:ro
+      - ./docker/etcd:/etcd:ro
     environment:
       ETCD_TLS: "--cacert /certs/ca.pem --cert /certs/gateway-client.crt --key /certs/gateway-client.key"
       ETCD_PASSWORD_DIR: /certs
@@ -1917,7 +1917,7 @@ services:
         condition: service_healthy
     volumes:
       - etcd-auth-certs:/certs:ro
-      - ./packages/provider-etcd/tests/fixtures/docker:/etcd:ro
+      - ./docker/etcd:/etcd:ro
     environment:
       ETCD_TLS: "--cacert /certs/ca.pem"
       ETCD_PASSWORD_DIR: /certs
@@ -1994,7 +1994,7 @@ services:
       oxia:
         condition: service_healthy
     volumes:
-      - ./packages/provider-oxia/tests/fixtures/docker:/seed:ro
+      - ./docker/oxia:/seed:ro
     entrypoint: ["sh", "/seed/seed.sh", "oxia:6648", "full"]
     <<: &oxia-one-shot-limits
       deploy:
@@ -2077,7 +2077,7 @@ services:
       oxia-natural-blind:
         condition: service_healthy
     volumes:
-      - ./packages/provider-oxia/tests/fixtures/docker:/seed:ro
+      - ./docker/oxia:/seed:ro
     entrypoint: ["sh", "-c", "sh /seed/seed.sh oxia-natural:6648 small && sh /seed/seed.sh oxia-natural-blind:6648 blind"]
     <<: *oxia-one-shot-limits
 
@@ -2130,7 +2130,7 @@ services:
       oxia-017:
         condition: service_healthy
     volumes:
-      - ./packages/provider-oxia/tests/fixtures/docker:/seed:ro
+      - ./docker/oxia:/seed:ro
     entrypoint: ["sh", "/seed/seed.sh", "oxia-017:6648", "full"]
     <<: *oxia-one-shot-limits
 
@@ -2146,7 +2146,7 @@ services:
     restart: "no"
     volumes:
       - oxia-auth-material:/certs
-      - ./packages/provider-oxia/tests/fixtures/docker:/seed:ro
+      - ./docker/oxia:/seed:ro
     entrypoint: ["sh", "/seed/certs.sh", "/certs"]
     deploy:
       resources:
@@ -2182,7 +2182,7 @@ services:
       - "127.0.0.1:6678:6678"
     volumes:
       - oxia-auth-material:/certs:ro
-      - ./packages/provider-oxia/tests/fixtures/docker:/seed:ro
+      - ./docker/oxia:/seed:ro
     environment:
       GOMEMLIMIT: 900MiB
     healthcheck: &oxia-internal-health
@@ -2228,7 +2228,7 @@ services:
       - -m
       - 0.0.0.0:6653
     volumes:
-      - ./packages/provider-oxia/tests/fixtures/docker:/seed:ro
+      - ./docker/oxia:/seed:ro
     environment:
       GOMEMLIMIT: 200MiB
     healthcheck:
@@ -2324,8 +2324,8 @@ services:
       COMMON_SECURITY_AUTHORIZATIONENABLED: "true"
     volumes:
       - milvus-data:/var/lib/milvus
-      - ./packages/provider-milvus/tests/fixtures/docker/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml
-      - ./packages/provider-milvus/tests/fixtures/docker/user.yaml:/milvus/configs/user.yaml
+      - ./docker/milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml
+      - ./docker/milvus/user.yaml:/milvus/configs/user.yaml
     ports:
       # gRPC and REST share 19530. The management port 9091 answers without authentication on
       # 3.0.2, so it is published on loopback alone, as 19091, for the live check's telemetry
@@ -2366,7 +2366,7 @@ services:
       milvus:
         condition: service_healthy
     volumes:
-      - ./packages/provider-milvus/tests/fixtures/docker:/seed:ro
+      - ./docker/milvus:/seed:ro
       - milvus-credentials:/credentials
     environment: &seed-env
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -2398,7 +2398,7 @@ services:
     restart: "no"
     volumes:
       - milvus-certs:/certs
-      - ./packages/provider-milvus/tests/fixtures/docker:/milvus:ro
+      - ./docker/milvus:/milvus:ro
     entrypoint: ["sh", "/milvus/certs.sh", "/certs"]
     <<: &vector-one-shot-limits
       deploy:
@@ -2430,8 +2430,8 @@ services:
     volumes:
       - milvus-tls-data:/var/lib/milvus
       - milvus-certs:/milvus/tls:ro
-      - ./packages/provider-milvus/tests/fixtures/docker/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml
-      - ./packages/provider-milvus/tests/fixtures/docker/user.yaml:/milvus/configs/user.yaml
+      - ./docker/milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml
+      - ./docker/milvus/user.yaml:/milvus/configs/user.yaml
     ports:
       - "127.0.0.1:19531:19530"
       - "127.0.0.1:19541:8080"
@@ -2460,8 +2460,8 @@ services:
     volumes:
       - milvus-mtls-data:/var/lib/milvus
       - milvus-certs:/milvus/tls:ro
-      - ./packages/provider-milvus/tests/fixtures/docker/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml
-      - ./packages/provider-milvus/tests/fixtures/docker/user.yaml:/milvus/configs/user.yaml
+      - ./docker/milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml
+      - ./docker/milvus/user.yaml:/milvus/configs/user.yaml
     ports:
       - "127.0.0.1:19532:19530"
     healthcheck: *milvus-health
@@ -2527,7 +2527,7 @@ services:
       qdrant:
         condition: service_healthy
     volumes:
-      - ./packages/provider-qdrant/tests/fixtures/docker:/seed:ro
+      - ./docker/qdrant:/seed:ro
       - qdrant-keys:/keys:ro
     environment: *seed-env
     entrypoint:
@@ -2551,7 +2551,7 @@ services:
     restart: "no"
     volumes:
       - qdrant-keys:/keys
-      - ./packages/provider-qdrant/tests/fixtures/docker:/qdrant-scripts:ro
+      - ./docker/qdrant:/qdrant-scripts:ro
     entrypoint: ["sh", "/qdrant-scripts/keys.sh", "/keys"]
     <<: *vector-one-shot-limits
 
@@ -2674,7 +2674,7 @@ services:
       weaviate:
         condition: service_healthy
     volumes:
-      - ./packages/provider-weaviate/tests/fixtures/docker:/seed:ro
+      - ./docker/weaviate:/seed:ro
     environment: *seed-env
     entrypoint: ["python", "/seed/seed.py"]
     command: ["--url", "http://weaviate:8080"]
@@ -2733,7 +2733,7 @@ services:
       weaviate-nographql:
         condition: service_healthy
     volumes:
-      - ./packages/provider-weaviate/tests/fixtures/docker:/seed:ro
+      - ./docker/weaviate:/seed:ro
     environment: *seed-env
     entrypoint:
       - sh
@@ -2755,7 +2755,7 @@ services:
     restart: "no"
     volumes:
       - weaviate-keys:/keys
-      - ./packages/provider-weaviate/tests/fixtures/docker:/weaviate-scripts:ro
+      - ./docker/weaviate:/weaviate-scripts:ro
     entrypoint: ["sh", "/weaviate-scripts/keys.sh", "/keys"]
     <<: *vector-one-shot-limits
 
@@ -2845,7 +2845,7 @@ services:
       weaviate-tls:
         condition: service_healthy
     volumes:
-      - ./packages/provider-weaviate/tests/fixtures/docker:/seed:ro
+      - ./docker/weaviate:/seed:ro
       - weaviate-keys:/keys
     environment: *seed-env
     entrypoint:
@@ -2992,7 +2992,7 @@ services:
       influxdb3:
         condition: service_healthy
     volumes:
-      - ./packages/provider-influxdb/tests/fixtures/docker/influxdb:/seed:ro
+      - ./docker/influxdb/influxdb:/seed:ro
       - influxdb2-read-token:/tokens
     environment:
       INFLUXDB1_URL: http://influxdb1:8086
@@ -3118,7 +3118,7 @@ services:
 
   # ---------------------------------------------------------------------------------------
   # S3-compatible object storage (the s3 provider). The four servers the provider is verified on
-  # (packages/provider-s3/tests/fixtures/docker/s3/README.md): MinIO, built here from its last community release because MinIO
+  # (docker/s3/s3/README.md): MinIO, built here from its last community release because MinIO
   # publishes no image any more, and the region-strict MinIO variant, both behind profiles
   # because that build is frozen and unpatched (the MinIO kit's README); Silo, Garage and RustFS,
   # pulled and pinned by tag and digest. Each server's principals and objects come from one-shots
@@ -3126,7 +3126,7 @@ services:
   # the principals and every seeded object.
   # ---------------------------------------------------------------------------------------
   minio:
-    build: { context: ./packages/provider-s3/tests/fixtures/docker/minio, target: server }
+    build: { context: ./docker/s3/minio, target: server }
     image: libredb-fixture/minio:RELEASE.2025-10-15T17-29-55Z
     pull_policy: build
     container_name: libredb-minio
@@ -3158,14 +3158,14 @@ services:
     memswap_limit: 2816M
 
   minio-principals:
-    build: { context: ./packages/provider-s3/tests/fixtures/docker/minio, target: mc }
+    build: { context: ./docker/s3/minio, target: mc }
     image: libredb-fixture/mc:RELEASE.2025-08-13T08-35-41Z
     pull_policy: build
     container_name: libredb-minio-principals
     profiles: ["s3-minio"]
     restart: "no"
     depends_on: { minio: { condition: service_healthy } }
-    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro"]
+    volumes: ["./docker/s3/s3:/s3:ro"]
     environment: &s3-root-env
       S3_ROOT_ACCESS_KEY: libredb
       S3_ROOT_SECRET_KEY: "Probe123pass!"
@@ -3191,7 +3191,7 @@ services:
     profiles: ["s3-minio"]
     restart: "no"
     depends_on: { minio: { condition: service_healthy } }
-    volumes: &s3-seed-mounts ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro", "./packages/provider-s3/tests/fixtures/s3/preview:/preview:ro"]
+    volumes: &s3-seed-mounts ["./docker/s3/s3:/s3:ro", "./docker/s3/preview:/preview:ro"]
     environment: &s3-seed-root-env
       S3_SEED_ACCESS_KEY: libredb
       S3_SEED_SECRET_KEY: "Probe123pass!"
@@ -3199,7 +3199,7 @@ services:
     <<: *s3-one-shot-limits
 
   minio-region:
-    build: { context: ./packages/provider-s3/tests/fixtures/docker/minio, target: server }
+    build: { context: ./docker/s3/minio, target: server }
     image: libredb-fixture/minio:RELEASE.2025-10-15T17-29-55Z
     pull_policy: build
     container_name: libredb-minio-region
@@ -3221,14 +3221,14 @@ services:
     memswap_limit: 2560M
 
   minio-region-principals:
-    build: { context: ./packages/provider-s3/tests/fixtures/docker/minio, target: mc }
+    build: { context: ./docker/s3/minio, target: mc }
     image: libredb-fixture/mc:RELEASE.2025-08-13T08-35-41Z
     pull_policy: build
     container_name: libredb-minio-region-principals
     profiles: ["s3-region"]
     restart: "no"
     depends_on: { minio-region: { condition: service_healthy } }
-    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro"]
+    volumes: ["./docker/s3/s3:/s3:ro"]
     environment: *s3-root-env
     entrypoint: ["sh", "/s3/principals.sh", "http://minio-region:9000"]
     <<: *s3-one-shot-limits
@@ -3274,7 +3274,7 @@ services:
     container_name: libredb-silo-principals
     restart: "no"
     depends_on: { silo: { condition: service_healthy } }
-    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro"]
+    volumes: ["./docker/s3/s3:/s3:ro"]
     environment:
       <<: *s3-root-env
       MC_CONFIG_DIR: /tmp/.mc
@@ -3297,7 +3297,7 @@ services:
     container_name: libredb-s3-certs
     profiles: ["s3-tls"]
     restart: "no"
-    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro", "s3-certs:/certs"]
+    volumes: ["./docker/s3/s3:/s3:ro", "s3-certs:/certs"]
     entrypoint: ["sh", "/s3/certs.sh", "/certs", "0"]
     <<: *s3-one-shot-limits
 
@@ -3332,7 +3332,7 @@ services:
     image: alpine/openssl:3.5.8@sha256:3f25da71f70eba788067daac3f3df03bd1de7a7c52ed89fa93b94ad2c92d986b
     container_name: libredb-garage-keys
     restart: "no"
-    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro", "s3-garage-keys:/keys"]
+    volumes: ["./docker/s3/s3:/s3:ro", "s3-garage-keys:/keys"]
     entrypoint: ["sh", "/s3/garage-keys.sh", "/keys"]
     <<: *s3-one-shot-limits
 
@@ -3345,7 +3345,7 @@ services:
       GARAGE_RPC_SECRET_FILE: /keys/rpc.secret
       GARAGE_ADMIN_TOKEN_FILE: /keys/admin.token
       GARAGE_METRICS_TOKEN_FILE: /keys/metrics.token
-    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3/garage.toml:/etc/garage.toml:ro", "s3-garage-keys:/keys:ro"]
+    volumes: ["./docker/s3/s3/garage.toml:/etc/garage.toml:ro", "s3-garage-keys:/keys:ro"]
     ports:
       # Only the S3 API; RPC (3901) and admin (3903) stay on the compose network.
       - "127.0.0.1:3900:3900"
@@ -3373,7 +3373,7 @@ services:
     # service_started: the health probe passes before any layout exists, so garage-setup polls
     # GetClusterHealth itself until the status is healthy.
     depends_on: { garage: { condition: service_started } }
-    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro", "s3-garage-keys:/keys:ro"]
+    volumes: ["./docker/s3/s3:/s3:ro", "s3-garage-keys:/keys:ro"]
     environment:
       GARAGE_KEYS_DIR: /keys
     entrypoint: ["sh", "/s3/garage-setup.sh", "http://garage:3903"]
@@ -3384,7 +3384,7 @@ services:
     container_name: libredb-garage-seed
     restart: "no"
     depends_on: { garage-setup: { condition: service_completed_successfully } }
-    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro", "./packages/provider-s3/tests/fixtures/s3/preview:/preview:ro", "s3-garage-keys:/keys:ro"]
+    volumes: ["./docker/s3/s3:/s3:ro", "./docker/s3/preview:/preview:ro", "s3-garage-keys:/keys:ro"]
     environment:
       S3_SEED_ACCESS_KEY: GK000000000000000000000001
       S3_SEED_SECRET_KEY_FILE: /keys/rw.secret
@@ -3424,7 +3424,7 @@ services:
     container_name: libredb-rustfs-principals
     restart: "no"
     depends_on: { rustfs: { condition: service_healthy } }
-    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro"]
+    volumes: ["./docker/s3/s3:/s3:ro"]
     environment:
       <<: *s3-root-env
       MC_CONFIG_DIR: /tmp/.mc
@@ -4013,7 +4013,7 @@ services:
     command:
       - "-promscrape.config=/etc/victoriametrics/scrape.yml"
     volumes:
-      - ./packages/provider-prometheus/tests/fixtures/docker/victoriametrics:/etc/victoriametrics:ro
+      - ./docker/prometheus/victoriametrics:/etc/victoriametrics:ro
     ports:
       - "8428:8428"
     depends_on:
@@ -4099,7 +4099,7 @@ services:
       firestore:
         condition: service_healthy
     volumes:
-      - ./packages/provider-firestore/tests/fixtures/docker/firestore:/seed:ro
+      - ./docker/firestore/firestore:/seed:ro
     entrypoint: ["python3", "/seed/seed.py"]
     command: ["--host", "firestore:8080"]
     deploy:
@@ -4154,7 +4154,7 @@ services:
     depends_on:
       - mtconnect-adapter
     volumes:
-      - ./packages/provider-mtconnect/tests/fixtures/docker/init:/mtconnect/config:ro
+      - ./docker/mtconnect/init:/mtconnect/config:ro
     ports:
       - "127.0.0.1:17322:5000"
     healthcheck:
@@ -4171,7 +4171,7 @@ services:
     container_name: libredb-mtconnect-adapter
     init: true
     volumes:
-      - ./packages/provider-mtconnect/tests/fixtures/docker/init:/fixture:ro
+      - ./docker/mtconnect/init:/fixture:ro
     command: ["python", "/fixture/adapter.py"]
 
 volumes:

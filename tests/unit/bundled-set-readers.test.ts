@@ -31,9 +31,6 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
     reason:
       "tests or guards a package's own code, fixtures or layout, or the SDK's source: moves to the plugins repository, or splits into a Studio half that reads the installed set",
     files: [
-      "e2e/helpers/firestore-stub.ts",
-      "e2e/helpers/kubernetes-stub.ts",
-      "e2e/helpers/rabbitmq-stub.ts",
       "e2e/netconf-provider.spec.ts",
       "scripts/generate-manifest-types.ts",
       "scripts/isolation-ratchet.ts",
@@ -93,10 +90,8 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
     files: [
       ".github/CODEOWNERS",
       ".github/workflows/ci.yml",
-      ".github/workflows/security-scan.yml",
       ".gitignore",
       "bun.lock",
-      "database-compose.yml",
       "eslint.config.mjs",
       "knip.json",
       "sonar-project.properties",

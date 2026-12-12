@@ -111,8 +111,7 @@ describe("the list refuses by name", () => {
     path.join(root, ...installedDirectory("@libredb/provider-planted").split("/"), "libredb-provider.json");
 
   /** A manifest's text stating `engines` and a runtime entry, which the bundled set reads before the list does. */
-  const manifestText = (engines: unknown): string =>
-    JSON.stringify({ engines, runtime: { entry: "dist/index.mjs" } });
+  const manifestText = (engines: unknown): string => JSON.stringify({ engines, runtime: { entry: "dist/index.mjs" } });
 
   /** A planted package engine with grants, copied from the first shipped engine's. */
   function plantedEngine(id: string): Record<string, unknown> {
