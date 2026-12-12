@@ -510,6 +510,32 @@ describe("treeCall", () => {
     expect(late).toEqual([]);
   });
 
+  test("on a session that withholds its inventory, a describe of a path the caller wrote is answered by reference, its detail withheld from nothing", async () => {
+    const { ports, late } = portsOf();
+    const path = [marker(), marker()];
+    const answer: TreeAnswer = {
+      detail: {
+        path,
+        columns: [{ name: marker(), type: "text", nullable: true, isPrimary: false }],
+        indexes: [],
+        foreignKeys: [],
+      },
+    };
+    const fx = sessionOf(async () => answer);
+    const session: ObjectsSession = {
+      ...fx.session,
+      objectModel: composeObjectModel({ ...authoredModelOf(), agentWalkScope: { mode: "none" } }),
+      withholdsInventory: true,
+    };
+
+    const record = await treeCall(session, { action: "describe", path, kind: "table" }, contextOf(), ports);
+
+    if (record.kind !== "answered") throw new Error(`An answer was expected, not ${record.kind}.`);
+    expect(record.answer).toBe(answer);
+    expect(fx.reads).toHaveLength(1);
+    expect(late).toEqual([]);
+  });
+
   // A bridged session's tree answer was held to the same form until LibreDB, the last engine the bridge served, moved
   // into its provider package (#3182); the bridge goes with the legacy machinery (backlog PP398).
 });
