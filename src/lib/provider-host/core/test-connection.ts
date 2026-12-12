@@ -2,9 +2,9 @@
  * The host's Test Connection check call, part of the provider host core.
  *
  * `testConnectionCheckCall` makes one `testConnection.check` call on a session and answers a record of how it ended. It
- * is checked before it is made: `checkCallStart` refuses a call whose deadline passed or whose signal aborted, then
- * `checkTestConnectionFacet` a session that does not offer the check, each answered as a record, `called` false, and
- * the package is never called. Then the context is frozen in place (`freezeContext`), so the caller builds it fresh for
+ * is checked before it is made: `checkCallStart` refuses a call whose deadline passed or whose signal aborted, then a
+ * session that does not offer the check is refused as `checkTestConnectionFacet` refused its calls when the session was
+ * bound (`testConnectionCheckMember`), each answered as a record, `called` false, and the package is never called. Then the context is frozen in place (`freezeContext`), so the caller builds it fresh for
  * each call.
  *
  * The call is waited for with `awaitWithin` until the context's signal. Its answer is read once with
@@ -22,6 +22,7 @@
 import {
   awaitWithin,
   type CallContext,
+  type CallRefusal,
   type CheckCaution,
   checkCallStart,
   checkTestConnectionAnswer,
@@ -42,12 +43,35 @@ import {
 } from "./console";
 
 /**
- * One session as the host core calls its Test Connection check: its calls, and its check function with the handle
- * already bound, present exactly where its calls offer the check.
+ * A session's Test Connection check: offered, with its function, the handle already bound; or not offered, with the
+ * refusals `checkTestConnectionFacet` answered for the session's calls.
  */
+export type TestConnectionCheckMember =
+  | {
+      readonly offered: true;
+      readonly call: (ctx: CallContext) => Promise<TestConnectionCheckAnswer>;
+    }
+  | { readonly offered: false; readonly refusals: readonly CallRefusal[] };
+
+/**
+ * The Test Connection check of a session whose calls are `calls`: `call` where they offer it, and otherwise the
+ * refusals `checkTestConnectionFacet` answers for them, so a session holds its function exactly where it offers it.
+ * Frozen.
+ */
+export function testConnectionCheckMember(
+  calls: ComposedCalls,
+  call: (ctx: CallContext) => Promise<TestConnectionCheckAnswer>,
+): TestConnectionCheckMember {
+  const refusals = checkTestConnectionFacet(calls, "check");
+  return refusals.length === 0
+    ? Object.freeze({ offered: true as const, call })
+    : Object.freeze({ offered: false as const, refusals: Object.freeze([...refusals]) });
+}
+
+/** One session as the host core calls its Test Connection check: its calls, and its check (`testConnectionCheckMember`). */
 export interface TestConnectionSession {
   readonly calls: ComposedCalls;
-  testConnectionCheck?(ctx: CallContext): Promise<TestConnectionCheckAnswer>;
+  readonly testConnectionCheck: TestConnectionCheckMember;
 }
 
 /** How a check call ended: answered with Studio's copy of the cautions, refused before or after the call, or stopped. */
@@ -56,35 +80,25 @@ export type TestConnectionCheckRecord =
   | StoppedRecord
   | { readonly kind: "answered"; readonly cautions: readonly CheckCaution[] };
 
-/** The session's check; a host defect when the session offers it and holds no function for it. */
-function sessionCheck(session: TestConnectionSession, ctx: CallContext): Promise<TestConnectionCheckAnswer> {
-  if (session.testConnectionCheck === undefined) {
-    throw new Error(
-      "The session offers testConnection.check and has no check function, a defect of the host's session.",
-    );
-  }
-  return session.testConnectionCheck(ctx);
-}
-
 /**
  * One `testConnection.check` call on `session`: checked, the facet included, frozen, waited for until `ctx.signal`, its
  * answer read by `checkTestConnectionAnswer` and answered as a record with Studio's frozen copy of the cautions, or
  * refused, `called` true, when it is outside the form. A failure after the wait ended reaches `ports.late` once, and a
  * later answer is dropped.
  *
- * @throws The package's error by reference, or a host defect when the session offers the check and holds no function.
+ * @throws The package's error by reference.
  */
 export async function testConnectionCheckCall(
   session: TestConnectionSession,
   ctx: CallContext,
   ports: Pick<HostCallPorts, "late">,
 ): Promise<TestConnectionCheckRecord> {
-  for (const check of [() => checkCallStart(ctx), () => checkTestConnectionFacet(session.calls, "check")]) {
-    const refusals = check();
-    if (refusals.length > 0) return refusedBefore(refusals, ctx);
-  }
+  const started = checkCallStart(ctx);
+  if (started.length > 0) return refusedBefore(started, ctx);
+  const member = session.testConnectionCheck;
+  if (!member.offered) return refusedBefore(member.refusals, ctx);
   freezeContext(ctx);
-  const running = startCall(() => sessionCheck(session, ctx));
+  const running = startCall(() => member.call(ctx));
   let answer: unknown;
   try {
     answer = await awaitWithin(running, ctx.signal, lateFailure(ctx, ports.late));
