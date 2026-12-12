@@ -271,7 +271,13 @@ describe("the connection form layout", () => {
     ).client;
     const form = engineConnectionForm(catalog, "acmeadvanced");
     const layout = connectionFormLayout(form, {});
-    expect(layout.advanced).toEqual(["tenantNote", "tenantSeal"]);
+    // Each carries the descriptor its form composed, so the renderer draws it without a lookup by name.
+    expect(
+      layout.advanced.map(({ field, descriptor }) => [field, descriptor === form.declaredFields?.[field]]),
+    ).toEqual([
+      ["tenantNote", true],
+      ["tenantSeal", true],
+    ]);
     expect(layout.body.map(word)).not.toContain("tenantNote");
     expect(layout.body.map(word)).not.toContain("tenantSeal");
     expect(form.declaredFields?.tenantNote?.control).toEqual({ kind: "text", typing: "free", compact: true });
@@ -286,8 +292,10 @@ describe("the connection form layout", () => {
 
   test("draws Oracle's service name and SQL Server's instance name behind Advanced, and MongoDB's authentication database and Cassandra's local data center in the open, as their packages declare", () => {
     const catalog = publishedClientCatalog();
-    expect(connectionFormLayout(engineConnectionForm(catalog, "oracle"), {}).advanced).toEqual(["serviceName"]);
-    expect(connectionFormLayout(engineConnectionForm(catalog, "mssql"), {}).advanced).toEqual(["instanceName"]);
+    const advanced = (type: string) =>
+      connectionFormLayout(engineConnectionForm(catalog, type), {}).advanced.map(({ field }) => field);
+    expect(advanced("oracle")).toEqual(["serviceName"]);
+    expect(advanced("mssql")).toEqual(["instanceName"]);
     const mongodb = connectionFormLayout(engineConnectionForm(catalog, "mongodb"), {});
     expect([mongodb.advanced, mongodb.body.map(word).includes("authSource")]).toEqual([[], true]);
     const cassandra = connectionFormLayout(engineConnectionForm(catalog, "cassandra"), {});

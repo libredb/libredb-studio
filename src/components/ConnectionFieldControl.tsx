@@ -7,18 +7,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { connectionFieldHint, connectionFieldLabel, connectionFieldPlaceholder } from "@/lib/db-ui-config";
-import { type ConnectionFormSpec, type DialogField, dialogFieldDescriptor } from "@/lib/db/connection-form";
+import type { ConnectionFormSpec, DialogField } from "@/lib/db/connection-form";
 import type { DrawnField } from "@/lib/db/connection-field-layout";
 import {
   type BodyConnectionField,
+  type BodyFieldDescriptor,
+  bodyFieldDescriptor,
   type ConnectionFieldIcon,
   type ConnectionFieldTyping,
 } from "@/lib/db/connection-fields";
 
 /**
  * The one renderer for every connection field the dialog does not lay out itself: it draws the control a field's
- * descriptor names (`dialogFieldDescriptor` in src/lib/db/connection-form.ts: a core field's row of
- * src/lib/db/connection-fields.ts, or the descriptor composed for a field its engine declares for itself), with the
+ * descriptor names (a core field's row of src/lib/db/connection-fields.ts, or the descriptor composed for a field its
+ * engine declares for itself, `declaredFieldDescriptor` in src/lib/db/connection-form.ts), with the
  * engine's declared label, placeholder, hint, options and required rule over the descriptor's own words, so a new core
  * field is a descriptor row, a declared field is data of its engine, and neither is markup in `ConnectionModal.tsx`.
  */
@@ -186,6 +188,11 @@ function PrivateKeyBox({
 interface ConnectionFieldControlProps<Field extends DrawnField> {
   readonly config: ConnectionFormSpec;
   readonly field: Field;
+  /**
+   * How the field is drawn: its descriptor row for a core field (`bodyFieldDescriptor`), or the descriptor its form
+   * composed for a field its engine declares for itself, as the layout carries it (src/lib/db/connection-field-layout.ts).
+   */
+  readonly descriptor: BodyFieldDescriptor;
   readonly value: string;
   /** Called with the control's own field, so a caller that hands a core field is called with that core field. */
   readonly onChange: (field: Field, value: string) => void;
@@ -199,12 +206,12 @@ interface ConnectionFieldControlProps<Field extends DrawnField> {
 export function ConnectionFieldControl<Field extends DrawnField>({
   config,
   field,
+  descriptor,
   value,
   onChange,
   className,
   credentialWarning,
 }: ConnectionFieldControlProps<Field>) {
-  const descriptor = dialogFieldDescriptor(config, field);
   const { control } = descriptor;
   const label = connectionFieldLabel(config, field, descriptor.label);
   const placeholder =
@@ -343,6 +350,7 @@ export function ConnectionFieldGroupRow({
           key={field}
           config={config}
           field={field}
+          descriptor={bodyFieldDescriptor(field)}
           value={values[field] ?? ""}
           onChange={onChange}
           className={fields.length === 1 ? "md:col-span-2" : undefined}

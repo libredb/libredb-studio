@@ -4,7 +4,8 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { ConnectionFieldControl, ConnectionFieldGroupRow } from "@/components/ConnectionFieldControl";
-import type { ConnectionFormSpec, DialogField } from "@/lib/db/connection-form";
+import { type ConnectionFormSpec, type DialogField, declaredFieldDescriptor } from "@/lib/db/connection-form";
+import { type BodyFieldDescriptor, bodyFieldDescriptor, isBodyConnectionField } from "@/lib/db/connection-fields";
 
 /**
  * The one renderer every connection field the dialog does not lay out itself is drawn by: each control kind a
@@ -42,12 +43,21 @@ function declaringSpec(
   });
 }
 
+/** The descriptor the dialog's layout hands the control for `field`: its descriptor row, or the one its form composed. */
+function drawnDescriptor(config: ConnectionFormSpec, field: DialogField): BodyFieldDescriptor {
+  if (isBodyConnectionField(field)) return bodyFieldDescriptor(field);
+  const declared = declaredFieldDescriptor(config, field);
+  if (declared === undefined) throw new Error(`the probe form declares no field ${field}`);
+  return declared;
+}
+
 function draw(field: DialogField, value = "", config = spec(), extra: { credentialWarning?: string } = {}) {
   const onChange = mock<(field: DialogField, value: string) => void>(() => {});
   const view = render(
     <ConnectionFieldControl
       config={config}
       field={field as never}
+      descriptor={drawnDescriptor(config, field)}
       value={value}
       onChange={onChange}
       credentialWarning={extra.credentialWarning}

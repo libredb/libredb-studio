@@ -25,7 +25,6 @@ import {
 import {
   type ConnectionFormSpec,
   declaredFieldStarts,
-  dialogFieldDescriptor,
   isDeclaredField,
   savedDeclaredValues,
 } from "@/lib/db/connection-form";
@@ -364,12 +363,12 @@ export interface DeclaredValueRefusal {
  */
 function declaredValueRefusal(config: ConnectionFormSpec, connection: DatabaseConnection): DeclaredValueRefusal | null {
   const record = connection as unknown as Readonly<Record<string, unknown>>;
-  for (const field of Object.keys(config.declaredFields ?? {})) {
+  for (const [field, { label }] of Object.entries(config.declaredFields ?? {})) {
     const value = record[field];
     if (value === undefined || value === null || typeof value === "string") continue;
     return {
       reason: "declared-value-not-text",
-      sentence: `This connection holds a value in ${dialogFieldDescriptor(config, field).label} that is not text, which the connection dialog cannot draw or save.`,
+      sentence: `This connection holds a value in ${label} that is not text, which the connection dialog cannot draw or save.`,
     };
   }
   return null;
@@ -931,7 +930,7 @@ export function useConnectionForm({
         ...savedFieldValues(values),
         ...savedDeclaredValues(config, declared),
       });
-      if (layout.advanced.some((field) => (declared[field] ?? "") !== "")) setShowAdvanced(true);
+      if (layout.advanced.some(({ field }) => (declared[field] ?? "") !== "")) setShowAdvanced(true);
     },
     [formOf],
   );
