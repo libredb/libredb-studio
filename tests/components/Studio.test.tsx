@@ -9,6 +9,7 @@ import { craftedCatalog, engineIn, plantedEditorEngine } from "../helpers/plante
 import { plantedClientCatalog, publishedPlantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedEngineId } from "../helpers/generator-engine";
 import { plantedSqlEngine, withBacktickSqlWriting } from "../helpers/planted-sql-engine";
+import { withSqlWritingFacts } from "../helpers/package-catalog";
 import React from "react";
 // What `lazyRetry` throws when a split view's chunk never arrives, so the fixtures below fail the way production does.
 import { ChunkLoadError } from "@/lib/lazy";
@@ -2237,6 +2238,65 @@ describe("Studio", () => {
       if (originalClipboard === undefined) Reflect.deleteProperty(globalThis.navigator, "clipboard");
       else Object.defineProperty(globalThis.navigator, "clipboard", originalClipboard);
     }
+  });
+
+  /**
+   * A planted package engine whose package names its own typed literal, so its SQL export is written by Studio's server,
+   * its connection active with one row of `users` on screen, and the SQL writing route answering `status` and `body`.
+   */
+  function serverWrittenExport(status: number, body: unknown) {
+    const writing = plantedSqlEngine({
+      functions: { acmeTyped: () => null },
+      edit: (engine) => {
+        withSqlWritingFacts(engine).export.typedLiteral = "acmeTyped";
+      },
+    });
+    const posted: Record<string, unknown>[] = [];
+    globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+      if (!String(url).endsWith("/api/db/sql-writing")) return originalFetch(url, init);
+      posted.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(JSON.stringify(body), { status });
+    }) as unknown as typeof fetch;
+    const connection = { id: "conn-writes", type: writing.engine.id, name: "Acme", createdAt: new Date("2026-01-01") };
+    connMgrOverride = { activeConnection: connection, connections: [connection] };
+    tabMgrOverride = {
+      currentTab: {
+        id: "tab-1",
+        name: "users",
+        query: "SELECT 1",
+        result: { rows: [{ id: 1, name: "Ada" }], fields: ["id", "name"], rowCount: 1, executionTime: 1 },
+        isExecuting: false,
+        type: "sql",
+      },
+    };
+    render(<Studio />, { catalog: writing.catalog });
+    return posted;
+  }
+
+  test("an engine whose package writes its SQL export downloads the text Studio's server wrote from the rows on screen", async () => {
+    const marker = crypto.randomUUID();
+    const posted = serverWrittenExport(200, { text: `-- ${marker}` });
+    const exportFn = capturedBottomPanelProps.onExportResults as (format: string) => void;
+    await act(async () => exportFn("sql-insert"));
+    await waitFor(() => expect(mockCreateObjectURL).toHaveBeenCalledTimes(1));
+    expect(await blobText(0)).toBe(`-- ${marker}`);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ form: "export", format: "sql-insert", rows: [{ id: 1, name: "Ada" }] });
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  test("an SQL export Studio's server refuses writes no file and toasts the server's sentence", async () => {
+    const sentence = `refused ${crypto.randomUUID()}`;
+    serverWrittenExport(422, { error: sentence });
+    const exportFn = capturedBottomPanelProps.onExportResults as (format: string) => void;
+    await act(async () => exportFn("sql-ddl"));
+    await waitFor(() => expect(mockToast).toHaveBeenCalledTimes(1));
+    expect(mockToast.mock.calls[0]?.[0]).toEqual({
+      title: "SQL export refused",
+      description: sentence,
+      variant: "destructive",
+    });
+    expect(mockCreateObjectURL).not.toHaveBeenCalled();
   });
 
   /**

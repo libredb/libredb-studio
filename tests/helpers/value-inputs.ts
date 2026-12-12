@@ -4,7 +4,7 @@
  * reads the grant reader's inputs with it.
  */
 import path from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 export interface Input {
   /** `<name> from <specifier>`, or the call that loads a module at run time. */

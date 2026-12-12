@@ -17,7 +17,7 @@ import { agentLanguageMcpFacets, MODULE_MCP_TOOLS } from "@/lib/agent/languages/
 import {
   LANGUAGE_BASE_DEFINITIONS,
   LANGUAGE_SHORTFALL_NOTICES,
-  REFERENCE_RECOMMENDATION_CARD,
+  REFERENCE_RECOMMEND_CHANGE,
   workflowToolRules,
   languageServer,
   languageServerPack,
@@ -193,12 +193,11 @@ describe("the definitions the packs register", () => {
   });
 
   test("a language's recommendation card is the schema its recommend_change offer parses with", () => {
-    const statement = languageServerPack("sql").recommendationCard;
+    const offered = agentToolDefinition("sql", "query-optimization", "recommend_change");
+    expect(offered).toBe(REFERENCE_RECOMMEND_CHANGE);
+    const statement = REFERENCE_RECOMMEND_CHANGE.card;
     expect(Object.isFrozen(statement)).toBe(true);
-    expect(statement?.inputSchema as unknown).toBe(
-      agentToolDefinition("sql", "query-optimization", "recommend_change").inputSchema,
-    );
-    expect(REFERENCE_RECOMMENDATION_CARD as unknown).toBe(statement);
+    expect(statement.inputSchema as unknown).toBe(offered.inputSchema);
   });
 });
 

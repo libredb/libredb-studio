@@ -44,14 +44,6 @@ export const MCP_CALL_READ_ALLOWANCE = 2_000;
 export const MCP_ENGINE_MESSAGE_CAP_BYTES = 4_096;
 export const MCP_ENGINE_MESSAGE_CUT_SUFFIX = " (message cut at 4 KiB)";
 export const MCP_ENGINE_ERROR_PREFIX = "The database refused or failed the call: ";
-/**
- * The lead of the refusal of an answer that holds a value outside the value codec (a class instance, a typed array
- * other than bytes, an invalid date, nesting past the codec's bound): the codec's own sentence follows it, naming the
- * kind and the place, never the value. The place quotes column names and document keys, so the refusal stands behind
- * the notice naming the provider, as an engine message does.
- */
-export const MCP_CELL_REFUSED_PREFIX = "The result holds a value this server cannot answer: ";
-
 /** What each tag's payload is, by tag: a `Record` over `ValueTag`, so a tag the schema adds must be described here. */
 const CELL_TAG_PAYLOADS: Record<ValueTag, string> = {
   i64: "a 64-bit integer, as its decimal digits",

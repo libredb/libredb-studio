@@ -94,6 +94,12 @@ describe("generateMigrationSQL: no changes", () => {
     const sql = generateMigrationSQL(noChangesDiff, "postgres");
     expect(sql).toBe("-- No schema changes detected.");
   });
+
+  test("Studio's server answers the same comment for a diff with no changes of an engine whose package writes its migration", async () => {
+    const mssql = (await servingCommittedPackagesWithFunctions("provider-mssql")).engines.get("mssql") as EngineRecord;
+    expect(migrationWrittenOnServer(mssql)).toBe(true);
+    expect(serverMigration(noChangesDiff, mssql)).toBe("-- No schema changes detected.");
+  });
 });
 
 // ============================================================================

@@ -1,5 +1,4 @@
 import {
-  COMPOSED_STATEMENT_MAX_BYTES,
   type Column,
   deadlineSignal,
   type ExecuteAnswer,
@@ -10,7 +9,6 @@ import { contextOn, hostPorts } from "@/lib/api/editor-query";
 import { packageStatementFailure } from "@/lib/api/package-errors";
 import { type BudgetGrant, budgetGrantEnd } from "@/lib/api/provider-monitoring";
 import { type ComposedStatementsTarget, markedCall, readOnlyPageResult } from "@/lib/api/session-target";
-import { markNotSent, QueryError } from "@/lib/db/errors";
 import type { HostCore } from "@/lib/provider-host/core/host-core";
 import { hostCore } from "@/lib/provider-host/instance";
 import type { QueryResult } from "@/lib/types";
@@ -30,9 +28,11 @@ import type { QueryResult } from "@/lib/types";
  * `runComposedSessionStatement` is that facade for the agent's composed statements on a provider package's engine:
  * plan mode's and agent mode's statistics availability probe and statistics read
  * (`readStatisticsForGrounding`), sent on the console target of the engine's read-only metadata session, opened under
- * the read-only policy that does not send the model's statements (`ComposedStatementsTarget`). A statement longer than `COMPOSED_STATEMENT_MAX_BYTES`
- * UTF-8 bytes, the bound a composer's answer is held to, is refused as a not-sent `QueryError` before anything is
- * read. The call is one host core execute of the form's request, the statement and every row as its page, with no
+ * the read-only policy that does not send the model's statements (`ComposedStatementsTarget`). Each statement it is
+ * handed is already bounded where it was made: a composer's answer within `COMPOSED_STATEMENT_MAX_BYTES` UTF-8 bytes
+ * by the SDK's answer check (`callPackageFunction` in src/lib/provider-host/package-functions.ts), and the declared
+ * availability probe within the 2000 characters the manifest schema admits, so no bound is checked a second time here.
+ * The call is one host core execute of the form's request, the statement and every row as its page, with no
  * `readOnly` member, counted on the session's cache entry (`markedCall`), on a context of the grant's deadline, a signal
  * that aborts at it alone, and the session's declared environment and socket egress. A stop or a refused start is the
  * grant's own time refusal (`budgetGrantEnd`), a refused start answered by the record as a statement failure; a failure
@@ -48,14 +48,10 @@ export interface ComposedStatementCall extends BudgetGrant {
   readonly statement: string;
 }
 
-/** Studio's sentence for a composed statement past the bound a composer's answer is held to. */
-const OVER_BOUND_SENTENCE = `A statement Studio composed is longer than the ${COMPOSED_STATEMENT_MAX_BYTES} bytes a composed statement may be, so Studio sent nothing.`;
-
 /**
  * Runs `call.statement` on `target`, a provider package's read-only metadata session, through the host core, exactly as
  * composed, within `call`'s grant; see the module's docblock.
  *
- * @throws {QueryError} Not-sent, for a statement past `COMPOSED_STATEMENT_MAX_BYTES` UTF-8 bytes, before anything is read.
  * @throws {HostCoreBootOrderError} Synchronously, before the host core is installed, before any call.
  * @returns A promise of the page's result; it rejects with the grant's time refusal when the deadline ended the call,
  * with `StudioByteBudgetRefusal` for a page the host cut by bytes, and with a package's failure as a statement failure.
@@ -64,11 +60,6 @@ export async function runComposedSessionStatement(
   target: ComposedStatementsTarget,
   call: ComposedStatementCall,
 ): Promise<QueryResult> {
-  if (Buffer.byteLength(call.statement, "utf8") > COMPOSED_STATEMENT_MAX_BYTES) {
-    const refused = new QueryError(OVER_BOUND_SENTENCE);
-    markNotSent(refused);
-    throw refused;
-  }
   const core = hostCore();
   const { console: consoleTarget, engine, scrub } = target;
   const form = consoleTarget.statement({

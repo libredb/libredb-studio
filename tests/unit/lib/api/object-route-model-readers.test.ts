@@ -12,7 +12,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const ROUTES = path.join("src", "app", "api", "db", "objects");

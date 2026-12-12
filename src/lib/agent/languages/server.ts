@@ -268,12 +268,11 @@ export function serverLanguageClientPack(language: AgentStatementLanguageId): Ag
 export const REFERENCE_STATEMENT_DEFINITIONS = SQL_STATEMENT_DEFINITIONS;
 
 /**
- * The default family's `recommend_change` definition and the statement card it offers. `AGENT_TOOL_DEFINITIONS` holds
- * the definition, and `recommendChangeTool` reads a call with the card wherever the offered definition is this one:
- * every workflow whose family's `toolOverrides` leave `recommend_change` alone.
+ * The default family's `recommend_change` definition, carrying the statement card. `AGENT_TOOL_DEFINITIONS` holds it,
+ * and `recommendChangeTool` reads a call with its card wherever it is the offered definition: every workflow whose
+ * family's `toolOverrides` leave `recommend_change` alone.
  */
 export const REFERENCE_RECOMMEND_CHANGE = SQL_RECOMMEND_CHANGE;
-export const REFERENCE_RECOMMENDATION_CARD = SQL_SERVER_PACK.recommendationCard;
 
 /**
  * Every pack's base definitions, the tools only one language offers. Global by tool name, because

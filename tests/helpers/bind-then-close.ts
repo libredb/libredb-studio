@@ -29,7 +29,7 @@
  * fixed port cannot stand in there, because the session must first reach a listener). Both forms are reviewed by
  * hand.
  */
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { matchesAny } from "./repo-text-scope";
 
 export interface BindThenCloseFinding {

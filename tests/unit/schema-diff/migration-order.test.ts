@@ -89,6 +89,20 @@ describe("generateMigrationSQL: new tables follow their foreign keys", () => {
     expect([...order].sort((x, y) => x - y)).toEqual(order);
   });
 
+  // `a` references `b`, and `c` and `d` reference nothing. Once `b` is created, `a` is the first table in the reading's
+  // order that can be, so it comes before `c` and `d`, which were ready from the start.
+  test("a table is created as soon as the table it references is, ahead of later tables that were ready before it", () => {
+    const a = table(["app", "a"], [column("b_id")], [fk("b_id", "b")]);
+    const b = table(["app", "b"], [column("id")]);
+    const c = table(["app", "c"], [column("id")]);
+    const d = table(["app", "d"], [column("id")]);
+
+    const sql = generateMigrationSQL(diffSchemas([], [a, b, c, d]), "postgres");
+
+    expect(created(sql)).toEqual(['"b"', '"a"', '"c"', '"d"']);
+    expect(deferredKeys(sql)).toEqual([]);
+  });
+
   test("a foreign key to itself or to a table that already exists does not move a table", () => {
     const tree = table(["app", "tree"], [column("id"), column("parent_id")], [fk("parent_id", "tree")]);
     const users = table(["app", "users"], [column("id")]);

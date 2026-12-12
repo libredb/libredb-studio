@@ -73,7 +73,7 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import * as manifest from "@/lib/agent/agent-manifest";
 import * as languages from "@/lib/agent/languages";
 import * as languageClients from "@/lib/agent/languages/client";
@@ -1326,13 +1326,12 @@ describe("planted violations yield exactly their findings", () => {
     // The verdict reads the module languages' client facets to tell a declared language's rule form, so its closure
     // reaches them directly.
     // `tools.ts` reads `statementFamilyOf` itself too, so the shortest cycle through the client packs closes on it.
-    // The SQL statement card reads the manifest's plan operations, so a cycle closes there from both of its importers.
+    // The SQL statement card reads the manifest's plan operations, so a cycle closes there from its importer.
     const toCard = `${manifest} -> ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts`;
     expect(layeringFindings(planted)).toEqual([
       `R3 client: ${clients} reaches ${TOOLS} through ${clients} -> ${client} -> ${TOOLS}`,
       `R3 client: ${client} reaches ${TOOLS} through ${client} -> ${TOOLS}`,
       `R3 cycle: ${toCard} -> ${LANGUAGES}/sql/recommendation.ts -> ${manifest}`,
-      `R3 cycle: ${toCard} -> ${LANGUAGES}/sql/server.ts -> ${LANGUAGES}/sql/recommendation.ts -> ${manifest}`,
       `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${clients}`,
       `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${clients}`,
       `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-card.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,

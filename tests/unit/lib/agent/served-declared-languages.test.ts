@@ -16,7 +16,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { parseGrantRegister, type RegisterGrants, type RegisterRow } from "@/lib/grant-register";
 import { composeStatementLanguageData, type StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { type AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";

@@ -578,6 +578,25 @@ describe("admitConnectionRows", () => {
     expect(opened).toEqual([]);
   });
 
+  test("a boolean definition key admits only a boolean, and any other value is DEFINITION_INVALID at its path", async () => {
+    // skipObjectScan and ssl.rejectUnauthorized are the allowlist's boolean domains (contract.ts): the control plane's
+    // form offers a switch for each, and a value that is no boolean is refused at its path rather than read as one.
+    const admitted = { ...DEFINITION, skipObjectScan: true, ssl: { mode: "verify-full", rejectUnauthorized: false } };
+    const refused: readonly (readonly [string, Readonly<Record<string, unknown>>])[] = [
+      ["skipObjectScan", { ...DEFINITION, skipObjectScan: "true" }],
+      ["ssl.rejectUnauthorized", { ...DEFINITION, ssl: { mode: "verify-full", rejectUnauthorized: 0 } }],
+    ];
+    await governed(() => {
+      const result = admit([connectionRow({ definition: admitted })]);
+      expect(itemsOf(result)).toEqual([]);
+      expect(result.admitted.map((connection) => connection.id)).toEqual([ID]);
+      for (const [path, definition] of refused) {
+        const skipped = admit([connectionRow({ definition, columns: { read_secret: UNOPENED } })]);
+        expect([path, itemsOf(skipped)]).toEqual([path, [skipItem(ID, "DEFINITION_INVALID", { path })]]);
+      }
+    });
+  });
+
   test("a malformed id is DEFINITION_INVALID, and every row of a duplicated id is skipped at path connection_id", async () => {
     const longest = "a".repeat(64);
     const rows = [

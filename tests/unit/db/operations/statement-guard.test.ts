@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import {
   admitComposedStatement,
   agentPlanExecutionSqlInput,

@@ -37,7 +37,7 @@ import {
   sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
 import { PROVIDER_PROFILE_DENY_CODES, providerError } from "@libredb/provider-sdk/errors";
-import { encodeValue, ValueCodecError } from "@libredb/provider-sdk/values";
+import { encodeValue, MAX_VALUE_DEPTH, ValueCodecError } from "@libredb/provider-sdk/values";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import type { ReadOnlyStatementTarget } from "@/lib/api/session-target";
 import { getServerAuditBuffer } from "@/lib/audit";
@@ -65,6 +65,7 @@ import {
 import {
   moreRowsThanPageableHint,
   nextPageHint,
+  offsetRefusalText,
   profileRefusalText,
   timeoutText,
 } from "@/lib/mcp/tools/read-query-limits";
@@ -173,6 +174,21 @@ const SESSION_SQL_PACKAGE: SessionPackage = {
       statements: SQL_STATEMENTS,
       sessionPaging: { paging: SESSION_SQL_PAGING, pagesWithOffset: true },
     };
+  },
+};
+/**
+ * A package SQL engine whose pages Studio writes with LIMIT alone: its SQL has no OFFSET, so no call to it is paged with
+ * an offset.
+ */
+const LIMIT_SQL = "acmemcplimitsql";
+const LIMIT_SQL_PACKAGE: SessionPackage = {
+  name: "acme-mcp-limit-sql",
+  engine: LIMIT_SQL,
+  honours: ["readOnly"],
+  offered: ["monitoring.panel"],
+  edit: (engine) => {
+    SQL_PACKAGE.edit?.(engine);
+    (engine.sqlText.paging as { clause: string }).clause = "limit";
   },
 };
 const PACKAGES = {
@@ -318,6 +334,7 @@ beforeAll(async () => {
       { name: PACKAGES[COUNT], engine: COUNT, honours: ["readOnly"], edit: withMcpPackageLanguage(COUNT_DATA) },
       SQL_PACKAGE,
       SESSION_SQL_PACKAGE,
+      LIMIT_SQL_PACKAGE,
     ],
     {
       [CODE]: { ...OPEN, ...mcpPackageLanguageRow(CODE_DATA.name, languageDataSha256(CODE_DATA)) },
@@ -364,6 +381,16 @@ beforeAll(async () => {
         agentCredentialRequired: false,
         readRootsRequired: false,
         grammarSha256: declaredGrammarSha256(SESSION_SQL_PACKAGE),
+      },
+      [LIMIT_SQL]: {
+        ...OPEN,
+        agentExecution: true,
+        exposable: true,
+        statementRead: true,
+        statementLanguage: "sql",
+        agentCredentialRequired: false,
+        readRootsRequired: false,
+        grammarSha256: declaredGrammarSha256(LIMIT_SQL_PACKAGE),
       },
     },
   );
@@ -1588,6 +1615,28 @@ describe("a provider package's SQL engine on run_read_query", () => {
     expect(answered.content.map((block) => block.text).join("\n")).toContain(`[{"n":"${label}","m":null}]`);
   });
 
+  test("a package SQL engine's cell nested as deep as the host's pump admits reaches an MCP client whole", async () => {
+    // The pump measures each row as an array of its cells, so a cell nested inside 255 arrays is inside 256 with its
+    // row, the deepest the value codec carries. The answer writes the same row as an object of its cells, the same
+    // depth, so the cell is answered as the pump admitted it.
+    const depth = MAX_VALUE_DEPTH - 1;
+    let cell: unknown = randomUUID();
+    for (let level = 0; level < depth; level += 1) cell = [cell];
+    hooksFor(SQL, {
+      execute: () =>
+        Promise.resolve({
+          results: [rowsSource([{ name: "n" }], [[cell]])],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+    });
+    const answered = await call(SQL, listedOf(SQL), "VALUES (1)", {}, { arm: SQL_ARM() });
+
+    expect(answered.isError).toBeUndefined();
+    expect(answered.structuredContent?.rows).toEqual([{ n: cell }]);
+  });
+
   test("a package SQL engine's undefined cell is refused as it is today, and no row is answered", async () => {
     hooksFor(SQL, {
       execute: () =>
@@ -1611,6 +1660,71 @@ describe("a provider package's SQL engine on run_read_query", () => {
     } finally {
       error.mockRestore();
     }
+  });
+
+  test("a package's refusal of a statement before it was sent is answered as not sent, behind the notice naming the package", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      hooksFor(SQL, {
+        execute: () => Promise.reject(providerError("refused-before-send", { message: `held ${randomUUID()}` })),
+      });
+      getServerAuditBuffer().clear();
+      const refused = await call(SQL, listedOf(SQL), "SELECT n FROM t", {}, { arm: SQL_ARM() });
+
+      expect(refused.isError).toBe(true);
+      expect(refused.content.map(({ text }) => text)).toEqual([
+        providerTextNotice(authorOf(SQL)),
+        "The statement was refused before it reached the database: The provider package's execute failed (QUERY_ERROR); the server's log holds its words.",
+      ]);
+      expect(refused.structuredContent).toEqual({
+        error: { kind: "refused-before-send", code: "QUERY_ERROR", outcome: "not-sent" },
+      });
+      expect(auditEvents().at(-1)).toMatchObject({ target: "mcp/execution", reason: "mcp_statement_refused" });
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("a session-paged package's refusal of a non-zero offset is answered as an offset refusal, behind the notice naming the package", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      hooksFor(SESSION_SQL, {
+        execute: () => Promise.reject(providerError("offset-unsupported", { message: `no offset ${randomUUID()}` })),
+      });
+      getServerAuditBuffer().clear();
+      const refused = await call(
+        SESSION_SQL,
+        listedOf(SESSION_SQL),
+        "SELECT n FROM t",
+        { offset: 2 },
+        { arm: SQL_ARM() },
+      );
+
+      expect(refused.isError).toBe(true);
+      expect(refused.content.map(({ text }) => text)).toEqual([
+        providerTextNotice(authorOf(SESSION_SQL)),
+        "The offset was refused before the statement was sent: The provider package's execute failed (QUERY_ERROR); the server's log holds its words.",
+      ]);
+      expect(auditEvents().at(-1)).toMatchObject({ target: "mcp/execution", reason: "mcp_offset_unsupported" });
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("an offset on an engine whose SQL has no OFFSET is refused in the words that say how to page there, and nothing is sent", async () => {
+    const seen = hooksFor(LIMIT_SQL, {});
+    getServerAuditBuffer().clear();
+    const refused = await call(LIMIT_SQL, listedOf(LIMIT_SQL), "SELECT n FROM t", { offset: 2 }, { arm: SQL_ARM() });
+
+    expect(refused).toEqual({
+      isError: true,
+      content: [{ type: "text", text: offsetRefusalText("SELECT n FROM t", LIMIT_SQL) }],
+    });
+    expect(offsetRefusalText("SELECT n FROM t", LIMIT_SQL)).toStartWith(
+      "This engine's SQL has no OFFSET, so this query cannot be paged with offset.",
+    );
+    expect(auditEvents().at(-1)).toMatchObject({ target: "mcp/execution", reason: "mcp_offset_unsupported" });
+    expect(seen.executes).toEqual([]);
   });
 
   test("a database named on a package engine's connection is refused before its session opens", async () => {

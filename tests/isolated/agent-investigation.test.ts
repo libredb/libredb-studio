@@ -6134,6 +6134,35 @@ describe("a run that would report an answer it never presented", () => {
   });
 });
 
+describe("a statement argument the model sends as an object", () => {
+  test("is refused before the database is reached, drafts no statement, and says which field did not match", async () => {
+    // The step identity reads an object argument through the language's canonicalize, which reads text only: the
+    // object stays the step's input, and the tool's own schema refuses it.
+    const b = boot(freshDataDir());
+    const run = await startRun(b, "agent", "data-analysis", false);
+    const script = scriptedModel(
+      callsTool("run_read_query", { sql: { select: "id", from: "orders" }, rationale: "the question, as an object" }),
+      answersProse("done"),
+      answersProse("done"),
+    );
+
+    await runInvestigation(run.runId, {
+      service: b.service,
+      model: await modelOver(script.fetch),
+      resources: b.resources,
+    });
+
+    const events = await eventsOf(b.store, run.runId);
+    const kinds = events.map((event) => event.kind);
+    expect(kinds).toContain("tool-refused");
+    expect(kinds).not.toContain("statement-drafted");
+    expect(kinds).not.toContain("tool-completed");
+    const told = JSON.stringify(script.turns[1]?.body.messages ?? []);
+    expect(told).toContain("The arguments did not match the shape this tool declares, so nothing was done.");
+    expect(told).toContain("sql: expected string, received object");
+  });
+});
+
 describe("the handover an answer records comes from the run's own setting", () => {
   /** Presents whatever result this run has already read, as a table. */
   const presentsTheRead =

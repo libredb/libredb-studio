@@ -51,6 +51,7 @@ const WRITTEN_ON_SERVER = await servingCommittedPackagesWithFunctions(
   "provider-postgres",
   "provider-duckdb",
   "provider-cassandra",
+  "provider-snowflake",
 );
 
 /**
@@ -317,6 +318,16 @@ describe("buildResultExport — sql-insert", () => {
     const file = exportFile("sql-insert", source({ rows: [{}], fields: [] }));
 
     expect(file.content).toBe("-- No columns to export.");
+  });
+
+  test("writes each row as INSERT ... SELECT for an engine that states the select insert form", () => {
+    // Snowflake's package states `export.insertForm: "select"` and names a typed literal of its own, so the export is
+    // written on Studio's server, each row with a SELECT list in place of a VALUES list.
+    const file = exportFile(
+      "sql-insert",
+      source({ dialect: "snowflake", rows: [{ id: 1, name: "Ada" }], columnTypes: { id: "number", name: "varchar" } }),
+    );
+    expect(file.content).toBe(`INSERT INTO users ("id", "name") SELECT 1, 'Ada';`);
   });
 });
 

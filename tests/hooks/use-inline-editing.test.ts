@@ -781,6 +781,66 @@ describe("useInlineEditing", () => {
       ]);
     });
 
+    /**
+     * Applies an edit of `name` and of `email` on an engine whose package writes its bound edits, with the SQL writing
+     * route answering `status` and `body`.
+     */
+    async function applyingBoundEdits(status: number, body: unknown) {
+      const { catalog, engine } = plantedSqlEngine({
+        functions: { acmeBound: () => null },
+        edit: (planted) => {
+          declaring("placeholderQuestion")(planted as Record<string, Record<string, unknown>>);
+          (
+            (planted.sqlWriting as Record<string, Record<string, unknown>>).inlineEdit as Record<string, unknown>
+          ).boundEdit = "acmeBound";
+        },
+      });
+      const key = globalThis.fetch;
+      globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+        if (!String(url).endsWith("/api/db/sql-writing")) return key(url, init);
+        return new Response(JSON.stringify(body), { status });
+      }) as unknown as typeof fetch;
+      try {
+        const { result } = renderHook(
+          () =>
+            useInlineEditing({
+              activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+              currentTab: makeTab({ result: makeResult({ columnTypes: { id: "INTEGER", name: "DATE" } }) }),
+              executeQuery: mockExecuteQuery as (sql: string) => void,
+            }),
+          { catalog },
+        );
+        act(() => {
+          result.current.handleCellChange(makeChange({ newValue: "2026-12-12" }));
+          result.current.handleCellChange(
+            makeChange({ columnId: "email", originalValue: "alice@test.com", newValue: "b@new.test" }),
+          );
+        });
+        await act(async () => {
+          await result.current.handleApplyChanges();
+        });
+      } finally {
+        globalThis.fetch = key;
+      }
+    }
+
+    test("a bound edit Studio's server refuses writes nothing and names the refusal in the Cannot Apply Changes toast", async () => {
+      const sentence = `refused ${randomUUID()}`;
+      await applyingBoundEdits(422, { error: sentence });
+      expect(updateCalls()).toEqual([]);
+      expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
+        description: `${sentence} Edit the SQL manually.`,
+      });
+    });
+
+    test("bound values Studio's server answered for fewer edits than the row holds write nothing and say so", async () => {
+      await applyingBoundEdits(200, { values: ["ACME(?)"], binds: [randomUUID()] });
+      expect(updateCalls()).toEqual([]);
+      expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
+        description: "Studio's server answered values that do not match these edits. Edit the SQL manually.",
+      });
+    });
+
     test("a package SQL engine that declares no placeholder and every key float64 writes its values as its declared literals", async () => {
       const { catalog, engine } = plantedSqlEngine({ edit: declaring(null) });
       const { result } = renderHook(

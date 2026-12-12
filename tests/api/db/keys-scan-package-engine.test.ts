@@ -259,14 +259,15 @@ function connectionOf(engine: string): Record<string, unknown> {
   return { id: `conn-${randomUUID()}`, name: "Walk", type: engine, host: "walk.local", password: randomUUID() };
 }
 
-/** The status and body the route answers for `body`. */
-async function post(body: Record<string, unknown>): Promise<{ status: number; body: unknown }> {
+/** The status and body the route answers for `body`, under `signal` when given. */
+async function post(body: Record<string, unknown>, signal?: AbortSignal): Promise<{ status: number; body: unknown }> {
   clearRateLimitState();
   const response = await route.POST(
     new Request("http://localhost:3000/api/db/keys/scan", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
+      ...(signal === undefined ? {} : { signal }),
     }) as never,
   );
   return { status: response.status, body: await parseResponseJSON<unknown>(response) };
@@ -336,6 +337,41 @@ describe("POST /api/db/keys/scan on a provider package's engine", () => {
     expect(answer.status).toBe(400);
     expect(answer.body).toMatchObject({ code: "FACET_NOT_OFFERED", outcome: "not-sent" });
     expect(names(narrowed)).toEqual(["open"]);
+  });
+
+  test("a walk whose request leaves while the package walks answers the leave, and the package's failure afterwards is logged by its kind and code alone", async () => {
+    const secret = randomUUID();
+    const reached = Promise.withResolvers<void>();
+    const walking = Promise.withResolvers<never>();
+    hooksFor(WALK, {
+      keyScan: () => {
+        reached.resolve();
+        return walking.promise;
+      },
+    });
+    const line = "A key scan Studio stopped waiting for failed afterwards";
+    const warned: unknown[][] = [];
+    const logged = Promise.withResolvers<void>();
+    const warn = spyOn(logger, "warn").mockImplementation((...args: unknown[]) => {
+      warned.push(args);
+      if (args[0] === line) logged.resolve();
+    });
+    try {
+      const leaving = new AbortController();
+      const posting = post({ connection: connectionOf(WALK), pattern: "a/" }, leaving.signal);
+      await reached.promise;
+      leaving.abort(new Error("the reader closed the tab"));
+      expect((await posting).status).toBe(499);
+
+      walking.reject(new Error(secret));
+      await logged.promise;
+      expect(warned.filter(([text]) => text === line)).toEqual([
+        [line, { route: "api/db/keys/scan", kind: "internal", code: "INTERNAL_ERROR" }],
+      ]);
+      expect(JSON.stringify(warned)).not.toContain(secret);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("a package walk's request is refused before the call by the checks a legacy walk of its shape meets", async () => {

@@ -284,6 +284,30 @@ describe("openProfileReads: the composed reads", () => {
     expect(errorOutcome(refused)).toBe("unknown");
   });
 
+  test("a composed read whose page the host cut by bytes answers no figure, its refusal handed to the request's answer", async () => {
+    // Three rows of 12 MiB each: every row fits a page, and together they pass the page's 32 MiB.
+    const rows = Array.from({ length: 3 }, (_, index) => ({ wide: `${index}`.repeat(12 * 1024 * 1024) }));
+    const { provider } = providerOf(async () => resultOf(rows));
+    const answered: unknown[] = [];
+    const reads = openProfileReads(await sessions.console(provider), {
+      caller: new AbortController().signal,
+      route: ROUTE,
+      scrub: SCRUB,
+      answer: (error) => {
+        answered.push(error);
+        return error;
+      },
+    });
+
+    const refused = await failure(() => reads.composed("SELECT wide FROM t"));
+
+    expect(refused).toBeInstanceOf(StudioByteBudgetRefusal);
+    expect((refused as Error).message).toBe(
+      "The data profile's read answered more than the 33554432 bytes one page of a result may hold, so Studio answers no figure from it.",
+    );
+    expect(answered).toEqual([refused]);
+  });
+
   test("a composed read passes the provider's error as the same object", async () => {
     const thrown = new Error(marker());
     const { provider } = providerOf(async () => {

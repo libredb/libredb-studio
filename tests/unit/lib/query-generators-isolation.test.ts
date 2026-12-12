@@ -10,7 +10,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { LANGUAGE_GENERATORS } from "@/lib/db/query-generators";
 
 import { shippedEngines } from "../../helpers/shipped-engines";

@@ -265,3 +265,130 @@ describe("a provider package's engine in the connection form hook", () => {
     expect(result.current.pasteFormats.split(", ")).toContain("acmeform://");
   });
 });
+
+describe("a provider package's engine whose Host box takes an address", () => {
+  /** The refusal of an address that carries a user before its host, which the Host box takes no credential in. */
+  async function refusalOf(text: string): Promise<string> {
+    const { result } = renderForm();
+    act(() => result.current.setType(PACKAGE_ENGINE));
+    act(() => result.current.setHost(text, "insertFromPaste"));
+    const sentence = result.current.hostError;
+    if (sentence === undefined) throw new Error(`the Host box took ${text}`);
+    return sentence;
+  }
+
+  test("a pasted address replaces what the Host box holds and fills Host and Port, and a bare host is left to the box", () => {
+    const { result } = renderForm();
+    act(() => result.current.setType(PACKAGE_ENGINE));
+    expect(result.current.host).toBe("acme.example");
+    let taken = false;
+    act(() => {
+      taken = result.current.takeHostAddress("https://vault.acme.example:9443");
+    });
+    expect(taken).toBe(true);
+    expect([result.current.host, result.current.port, result.current.sslMode]).toEqual([
+      "vault.acme.example",
+      "9443",
+      "verify-full",
+    ]);
+    act(() => {
+      taken = result.current.takeHostAddress("vault2.acme.example");
+    });
+    expect(taken).toBe(false);
+    expect(result.current.host).toBe("vault.acme.example");
+  });
+
+  test("a pasted address the box refuses shows its refusal under the box and fills nothing", () => {
+    const { result } = renderForm();
+    act(() => result.current.setType(PACKAGE_ENGINE));
+    act(() => result.current.setHost("https://reader@vault.acme.example:9443", "insertFromPaste"));
+    expect(result.current.hostError).toBeString();
+    expect(result.current.testResult).toEqual({ tone: "error", message: result.current.hostError as string });
+    expect(result.current.port).toBe("7443");
+  });
+
+  test("Test Connection refuses a typed address the box refuses, in the same sentence, and sends nothing", async () => {
+    const sentence = await refusalOf("https://reader@vault.acme.example:9443");
+    const { result, sent } = renderForm();
+    act(() => result.current.setType(PACKAGE_ENGINE));
+    act(() => result.current.setHost("https://reader@vault.acme.example:9443"));
+    expect(result.current.hostError).toBeUndefined();
+    await act(async () => {
+      await result.current.handleTestConnection();
+    });
+    expect(sent).toEqual([]);
+    expect([result.current.hostError, result.current.testResult?.message]).toEqual([sentence, sentence]);
+  });
+});
+
+describe("a provider package's engine whose paste is read on Studio's server", () => {
+  /** The planted engine offering the connection string mode beside its fields, as MongoDB's package does. */
+  const URI_MODE_CATALOG = plantedClientCatalog([PACKAGE_ENGINE], [], {
+    [PACKAGE_ENGINE]: (engine) => {
+      withDialogFacts(engine);
+      (engine.connection.connectionString as Record<string, unknown>).dialogOffersUri = true;
+    },
+  }).client;
+
+  /** The hook over `catalog`, its pasted text answered by `answer`, after `text` is pasted. */
+  async function pasted(answer: () => Promise<unknown>, catalog = CATALOG) {
+    const { result } = renderHook(
+      () =>
+        useConnectionForm({
+          isOpen: true,
+          onClose: () => {},
+          onConnect: () => {},
+          onReadConnectionPaste: answer as never,
+        }),
+      { catalog },
+    );
+    act(() => result.current.setPasteInput("acmeform://acme.example:7443/main"));
+    await act(async () => {
+      await result.current.handlePasteConnectionString();
+    });
+    return result;
+  }
+
+  test("a reading with a connection string, on an engine that offers that mode, switches the form to it", async () => {
+    const connectionString = `acmeform://${randomUUID()}.acme.example:7443/main`;
+    const result = await pasted(
+      async () => ({ outcome: "read", fields: { host: "acme.example", connectionString }, notices: [], cautions: [] }),
+      URI_MODE_CATALOG,
+    );
+    expect([result.current.connectionMode, result.current.connectionString]).toEqual([
+      "connectionString",
+      connectionString,
+    ]);
+    expect(result.current.testResult?.tone).toBe("success");
+  });
+
+  test("a reading with cautions fills its fields and shows the cautions and its notice as a warning", async () => {
+    const caution = `The ${randomUUID()} option was not applied.`;
+    const result = await pasted(async () => ({
+      outcome: "read",
+      fields: { host: "vault.acme.example" },
+      notices: ["Review the vault."],
+      cautions: [caution],
+    }));
+    expect(result.current.host).toBe("vault.acme.example");
+    expect(result.current.testResult).toEqual({ tone: "warning", message: `${caution} Review the vault.` });
+  });
+
+  test("an answer of no shape the route answers reads as the reader's failure", async () => {
+    for (const answer of [{ outcome: "read", fields: 7, notices: [], cautions: [] }, { outcome: "later" }, null]) {
+      // oxlint-disable-next-line no-await-in-loop -- one form at a time, each on a fresh hook.
+      const result = await pasted(async () => answer);
+      expect({ answer, result: result.current.testResult }).toEqual({
+        answer,
+        result: { tone: "error", message: "The pasted connection string could not be read." },
+      });
+      expect(result.current.type).toBeNull();
+    }
+  });
+
+  test("a server read that rejects shows the network error and fills nothing", async () => {
+    const result = await pasted(() => Promise.reject(new Error("offline")));
+    expect(result.current.testResult).toEqual({ tone: "error", message: "Network error - could not reach server" });
+    expect(result.current.type).toBeNull();
+  });
+});

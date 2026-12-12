@@ -12,7 +12,7 @@
  * Every piece is split into physical lines and each line keeps the zero-based line it sits on, so a guard can read
  * the whole source line around a hit.
  */
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 export interface TextLine {
   /** Zero-based line of the source file. */

@@ -303,6 +303,33 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     expect([result.current.showPasteInput, result.current.pasteInput]).toEqual([false, ""]);
   });
 
+  test("a connection string the entry gives switches the form to connection string mode, the string it connects with", () => {
+    const { result } = renderForm();
+    act(() => result.current.setType("mongodb"));
+    expect(result.current.connectionMode).toBe("host");
+    const connectionString = `mongodb://reader:${MARKER}@db.example:27017/app`;
+    act(() => result.current.applyImported(entry({ fields: { connectionString } })));
+    expect([result.current.connectionMode, result.current.connectionString]).toEqual([
+      "connectionString",
+      connectionString,
+    ]);
+  });
+
+  test("a save in connection string mode writes the string, and no host, port, user or password beside it", async () => {
+    const { result, onConnect } = renderForm();
+    act(() => result.current.setType("mongodb"));
+    const connectionString = `mongodb://reader:${MARKER}@db.example:27017/app`;
+    act(() => result.current.applyImported(entry({ fields: { ...entry().fields, connectionString } })));
+    expect(result.current.host).toBe("db.example");
+    await act(async () => {
+      await result.current.handleConnect();
+    });
+    expect(onConnect).toHaveBeenCalledTimes(1);
+    const saved = onConnect.mock.calls[0][0];
+    expect(saved.connectionString).toBe(connectionString);
+    expect([saved.host, saved.port, saved.user, saved.password]).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
   test("the entry is read once: a value that changes after the check is not the one filled", () => {
     const { result } = renderForm();
     let reads = 0;

@@ -17,8 +17,8 @@
  *   process ever sees the library's boot pending, and a rejected admission, a list that cannot be read or a manifest
  *   grant the register refuses among them, leaves the boot's state as it found it: the rejection is the instance's own
  *   answer, not the process's, and the readers of the enabled set and the other compositions keep answering as with
- *   no catalog installed, when no engine is served. An install that throws after the boot began ends it unfinished and is thrown on, as the server's
- *   boot does. The first call's promise answers every later call, a rejection included. Both formats of the library
+ *   no catalog installed, when no engine is served. The install cannot throw once the boot began: both refuse only an
+ *   installed catalog, and nothing runs between them. The first call's promise answers every later call, a rejection included. Both formats of the library
  *   loaded in one process share the one catalog slot, so the second format's admission rejects at
  *   `beginServerCatalogBoot`.
  * - `createDatabaseProvider` and `getOrCreateProvider` are the library's own, answering the session-backed providers
@@ -62,7 +62,6 @@ import { withOneShotTunnel as factoryWithOneShotTunnel } from "@/lib/db/factory"
 import {
   beginServerCatalogBoot,
   type EngineRecord,
-  endServerCatalogBootUnfinished,
   installServerCatalog,
   servedEngineRecord,
   serverCatalogInstalled,
@@ -278,12 +277,7 @@ async function admitAndInstall(composed: () => Promise<readonly ComposedPackage[
   });
   const catalog = composeServerCatalog(answer.admitted, answer.refused, answer.register);
   beginServerCatalogBoot();
-  try {
-    installServerCatalog(catalog);
-  } catch (error) {
-    endServerCatalogBootUnfinished();
-    throw error;
-  }
+  installServerCatalog(catalog);
   return Object.freeze({
     admitted: Object.freeze(
       answer.admitted.map(({ name, version, digest, manifest }) =>

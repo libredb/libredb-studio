@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
 import {
@@ -166,8 +166,15 @@ describe("the served resource kinds", () => {
       const supplied = { id: "supplied", at: "/spec/secretName", as: "reference" as const, ...absentField };
       const tls = { id: "tls", at: "/spec/tls", as: "boolean" as const, ...absentField };
       const own = { id: "own", at: "/secretName", as: "objectName" as const, ...absentField };
+      // Each kind carries the served record of the engine that declares it, by identity.
+      const widgets = serverEngine("acmereswidget");
+      if (widgets.kind !== "served") throw new Error("the catalog serves no acmereswidget");
+      const widgetRecord = widgets.engine;
+      expect(served.kinds.get("widget")?.record).toBe(widgetRecord);
+      expect(served.kinds.get("gadget")?.record).toBe(widgetRecord);
       expect(served.kinds.get("widget")).toEqual({
         engine: "acmereswidget",
+        record: widgetRecord,
         slug: "widget",
         label: "Acme Widget Operator",
         group: "widgets.acme.example",
@@ -227,6 +234,7 @@ describe("the served resource kinds", () => {
       };
       expect(served.kinds.get("gadget")).toEqual({
         engine: "acmereswidget",
+        record: widgetRecord,
         slug: "gadget",
         label: "Acme Gadget Operator",
         group: "gadgets.acme.example",

@@ -48,11 +48,6 @@ interface Reader {
  */
 const ALLOWED: readonly Reader[] = [
   {
-    path: "src/app/api/db/profile/route.ts",
-    text: 'const dialect = capabilities.queryDialect === undefined ? "" : ` in the ${capabilities.queryDialect} dialect`;',
-    owner: "the profile route's refusal sentence, which names the declared dialect after offersColumnProfiling refused",
-  },
-  {
     path: "src/components/TestDataGenerator.tsx",
     text: 'if (capabilities?.queryLanguage === "json") {',
     owner: "Generate Test Data: a JSON language's document insert, refused, since no SQL writing row writes one",

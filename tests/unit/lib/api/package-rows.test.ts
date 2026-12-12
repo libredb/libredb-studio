@@ -153,4 +153,37 @@ describe("packageRows", () => {
     // Inside a cell, an undefined element is refused in a sparse page too: only a row's own cell can be absent.
     expect(() => packageRows(["list"], [[[1, undefined]]], { sparseRows: true })).toThrow("a value of type undefined");
   });
+
+  test("an invalid Date or an instance of a class is refused by its kind, never by its value", () => {
+    const marker = randomUUID();
+    class Shelf {
+      readonly label = marker;
+    }
+    const anonymous = new (class {
+      readonly label = marker;
+    })();
+    const nameless = Object.create(Object.create(null), {
+      constructor: { value: undefined },
+      label: { value: marker },
+    });
+    for (const [value, kind] of [
+      [new Date(Number.NaN), "an invalid Date"],
+      [new Shelf(), "an instance of Shelf"],
+      [anonymous, "an instance of a class"],
+      [nameless, "an instance of a class"],
+      [new Map([[marker, marker]]), "an instance of Map"],
+    ] as const) {
+      let refusal: unknown;
+      try {
+        cell(value);
+      } catch (error) {
+        refusal = error;
+      }
+      expect(refusal, kind).toBeInstanceOf(Error);
+      expect((refusal as Error).message, kind).toStartWith(
+        `Studio cannot answer ${kind} in a provider package's result cell:`,
+      );
+      expect((refusal as Error).message, kind).not.toContain(marker);
+    }
+  });
 });

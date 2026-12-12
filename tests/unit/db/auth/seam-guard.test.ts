@@ -31,7 +31,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { platformTimeoutMs } from "../../../helpers/platform-timeout";
 import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 
