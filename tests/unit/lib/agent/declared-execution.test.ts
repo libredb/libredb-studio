@@ -661,6 +661,30 @@ describe("a package engine's declared curated reading", () => {
     expect(told).toContain("No sampler answers in space w9.");
   });
 
+  test("a reading its ledger holds as invoked and never settled is not read again, and the run is told it is indeterminate", async () => {
+    // The step a call of these values is: what a first drive invoked it as.
+    hooksOf(ENGINE, () => rowsAnswer(1));
+    const first = await drive([callsTool("sample_widgets", { space: "w1" }), answersProse("Nothing more.")]);
+    const invoked = first.events.find((event) => event.kind === "tool-invoked");
+    if (invoked?.kind !== "tool-invoked") throw new Error("the first drive invoked no reading");
+
+    // A drive that died after invoking it: the ledger holds the invocation and no settlement.
+    const seen = hooksOf(ENGINE, () => rowsAnswer(1));
+    const { events, turns } = await drive(
+      [callsTool("sample_widgets", { space: "w1" }), answersProse("Nothing more.")],
+      [{ ...invoked, atMs: 1 }],
+    );
+
+    expect(seen.readings).toEqual([]);
+    expect(events.filter((event) => event.kind === "declared-evidence")).toEqual([]);
+    // The call's own answer, the last message the next turn was sent.
+    const messages = (turns[1]?.body.messages ?? []) as { role?: string; content?: string }[];
+    expect(messages.at(-1)).toMatchObject({
+      role: "tool",
+      content: `Step ${invoked.stepId} (sample_widgets) was started before this run was interrupted and its outcome was never recorded, so whether it reached the database cannot be known. It will not be repeated. Draft a different call if you still need what it would have produced.`,
+    });
+  });
+
   test("two inputs differing in case are two reads", async () => {
     // A refused reading is recorded in the repair ledger so the identical reading is not asked for twice; one whose
     // value differs only in case is another reading, and reaches the package.
