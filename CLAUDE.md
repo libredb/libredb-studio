@@ -41,6 +41,7 @@ bun run test:coverage    # coverage report (merged lcov)
 bun run coverage:check   # enforce the line coverage floors on the merged lcov: 99% of the report, 90% of each package and of src/
 bun run build:lib        # tsup → @libredb/studio package dist (see rule below)
 bun run attw             # type-resolution check against the packed tarball (run build:lib first)
+bun run bundled:review   # rewrite distribution/bundled-review.json, the bundled engines' grants and confirmation records (a test holds it)
 bun run shortcuts:sync   # rewrite the shortcut line of docs/FEATURES.md from the shortcut registry (a test holds it)
 # drift guards, all five run inside the required "Lint, Typecheck and Build" check:
 bun run chart:check              # chart version sync guard (#138; CI sets CHART_SYNC_STRICT=1 and fetches origin/main)

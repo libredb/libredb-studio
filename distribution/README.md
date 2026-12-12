@@ -27,6 +27,8 @@ Keep this README a pointer; do not duplicate that content here.
 
 [`bundled-providers.json`](bundled-providers.json) lists the provider packages every server payload bundles in its `providers/`: [docs/DISTRIBUTION.md, "Bundled providers directory"](../docs/DISTRIBUTION.md#bundled-providers-directory).
 
+[`bundled-review.json`](bundled-review.json) holds every bundled engine's composed grants and confirmation records, written by `bun run bundled:review` and held to the bundled set by [tests/unit/write-confirmation-set.test.ts](../tests/unit/write-confirmation-set.test.ts), so a bump that changes one shows it as a diff.
+
 [`sample-order.json`](sample-order.json) lists the engine ids the built-in sample connections are listed in the order of: [docs/SEED_CONNECTIONS.md, "Built-in Sample Connections"](../docs/SEED_CONNECTIONS.md#built-in-sample-connections).
 
 [`showcase-order.json`](showcase-order.json) lists every shipped engine id once, in the order the login page's showcase draws them: [docs/ui/login-page.md, "Changing the engine and channel lists"](../docs/ui/login-page.md#changing-the-engine-and-channel-lists).
