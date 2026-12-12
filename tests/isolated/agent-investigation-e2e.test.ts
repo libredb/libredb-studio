@@ -27,7 +27,8 @@ import {
 } from "../helpers/package-session-fixture";
 import { plantedSqlAgent } from "../helpers/planted-sql-agent";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
-import { driveArc, expectTheWholeArc, type Fixture, removeTempDirs, TIME } from "./fixtures/agent-e2e-arc";
+import { driveArc, expectTheWholeArc, type Fixture, TIME } from "./fixtures/agent-e2e-arc";
+import { releaseLedgerFolders } from "../helpers/local-world";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -450,7 +451,7 @@ beforeEach(() => {
 afterEach(async () => {
   await clearProviderCache();
   consoleSpy.mockRestore();
-  removeTempDirs();
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 /** The arc's fixture over `arc`'s engine, its facts read as a drive reads a package engine's, from its declarations. */

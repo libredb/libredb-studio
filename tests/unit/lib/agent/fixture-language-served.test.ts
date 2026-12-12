@@ -30,7 +30,6 @@
  */
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseGrantRegister } from "@libredb/grant-register";
@@ -43,7 +42,6 @@ import {
   type ProviderModule,
 } from "@libredb/provider-sdk/calls";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { createWorld } from "@workflow/world-local";
 import { notReviewedSentence } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { agentLanguageMcpFacets, MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
@@ -86,6 +84,7 @@ import {
   scriptedModel,
 } from "../../../isolated/fixtures/agent-scripted-model";
 import { workflowAvailability } from "../../../helpers/bundled-agent-registry";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 pinMcpTestEnvironment();
 const SESSION = { role: "admin" as const, username: "admin", iat: 1_700_000_000 };
@@ -95,8 +94,8 @@ mock.module("@/lib/auth", () => ({
   getSession: mock(async () => SESSION),
   readSession: mock(async () => ({ kind: "authenticated", session: SESSION })),
 }));
-const ledger = fs.mkdtempSync(path.join(os.tmpdir(), "fixture-language-served-"));
-const world = createWorld({ dataDir: ledger, recoverActiveRuns: false });
+const ledger = ledgerFolder("fixture-language-served-");
+const world = localWorldAt(ledger);
 /** The model the drive builds, set by the agent case; null outside a drive. */
 let model: Promise<AgentModel> | null = null;
 const realRunStore = { ...(await import("@/lib/agent/run-store")) };
@@ -190,7 +189,7 @@ afterEach(async () => {
 });
 
 const savedSeedPath = process.env.SEED_CONFIG_PATH;
-afterAll(() => {
+afterAll(async () => {
   restoreAgentModel();
   if (savedSeedPath === undefined) delete process.env.SEED_CONFIG_PATH;
   else process.env.SEED_CONFIG_PATH = savedSeedPath;
@@ -198,7 +197,7 @@ afterAll(() => {
   forgetHostCore();
   removeScratch(providers);
   removeScratch(seeds);
-  fs.rmSync(ledger, { recursive: true, force: true });
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 /** The query route's answer to `statement` on the seed connection, asking to be confirmed when `confirmation` says so. */

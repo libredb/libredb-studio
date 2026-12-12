@@ -11,10 +11,6 @@
  */
 
 import { describe, test, expect, mock, beforeAll, beforeEach, afterEach, afterAll } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createWorld } from "@workflow/world-local";
 import { PROVIDER_PROFILE_DENY_CODES, type ProviderProfileDenyCode } from "@libredb/provider-sdk/errors";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
@@ -41,23 +37,20 @@ import { servingCommittedPackagesWithFunctions } from "../helpers/committed-pack
 import { servedResolveOver } from "../helpers/served-resolve";
 import type { AgentRunFailureReason, AgentRunWorkflowType } from "@/lib/agent/types";
 import type { DatabaseConnection } from "@/lib/types";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
 
 // PostgreSQL is served from its provider package (#3177) with its function table, as boot admits it: the run reads its
 // record, and its package's declarations stand for the engine's capabilities and labels.
 beforeAll(async () => installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres")));
 afterAll(forgetServerCatalog);
 
-const dataDirs: string[] = [];
-
 function freshDataDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-runtime-"));
-  dataDirs.push(dir);
-  return dir;
+  return ledgerFolder("agent-runtime-");
 }
 
 // One world for the whole file: `driveAgentRun` opens its own service each call, and
 // the run it reads has to be the one the previous call wrote.
-const world = createWorld({ dataDir: freshDataDir(), recoverActiveRuns: false });
+const world = localWorldAt(freshDataDir());
 
 // Only the fields the composition root reads; the run loop is mocked away here. A provider package engine that grants
 // agent execution in SQL, the language a run opened with no other records: no legacy engine is left since LibreDB moved
@@ -117,8 +110,8 @@ afterEach(() => {
   restoreAgentModel();
 });
 
-afterAll(() => {
-  for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
+afterAll(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 describe("getAgentRunService", () => {

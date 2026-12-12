@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createWorld, type LocalWorld } from "@workflow/world-local";
+import type { LocalWorld } from "@workflow/world-local";
 import { logger } from "@/lib/logger";
 import { agentResumeSweepIntervalMs, agentStaleRunAfterMs } from "@/lib/agent/config";
 import { AgentRunService } from "@/lib/agent/run-service";
@@ -18,6 +15,7 @@ import {
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import type { QueryResult } from "@/lib/types";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 const ACTOR = { sessionId: "sess_1", role: "admin" } as const;
 
@@ -28,12 +26,8 @@ const START_INPUT = {
   objective: "Why is the orders report slow?",
 } as const;
 
-const dataDirs: string[] = [];
-
 function freshDataDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-resume-sweep-"));
-  dataDirs.push(dir);
-  return dir;
+  return ledgerFolder("agent-resume-sweep-");
 }
 
 function fakeClock(startAt = 1_700_000_000_000): { read: () => number; set: (value: number) => void } {
@@ -48,18 +42,15 @@ function fakeClock(startAt = 1_700_000_000_000): { read: () => number; set: (val
 
 function harness(clock?: () => number): { service: AgentRunService; dataDir: string; world: LocalWorld } {
   const dataDir = freshDataDir();
-  const world = createWorld({ dataDir, recoverActiveRuns: false });
+  const world = localWorldAt(dataDir);
   const store = new AgentRunStore({ world, clock });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 20 });
   return { service: new AgentRunService({ store, resources: { tracker, artifacts }, clock }), dataDir, world };
 }
 
-afterEach(() => {
-  while (dataDirs.length > 0) {
-    const dir = dataDirs.pop();
-    if (dir) fs.rmSync(dir, { recursive: true, force: true });
-  }
+afterEach(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 describe("isStaleRun", () => {

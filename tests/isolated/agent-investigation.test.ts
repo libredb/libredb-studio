@@ -1,9 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import type { RegisterGrants } from "@libredb/grant-register";
-import { createWorld } from "@workflow/world-local";
 import { streamText, tool } from "ai";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
 import { unreadStopAsksFor } from "@/lib/agent/models";
@@ -84,6 +80,7 @@ import {
   walkedEngineSessions,
 } from "../helpers/walked-package-engine";
 import { workflowAvailability } from "../helpers/bundled-agent-registry";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
 
 /**
  * The investigation workflow (#329 T7b): the loop that turns one objective into a
@@ -189,12 +186,8 @@ function queryResult(overrides: Partial<QueryResult> = {}): QueryResult {
   return { rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 9, ...overrides };
 }
 
-const dataDirs: string[] = [];
-
 function freshDataDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-investigation-"));
-  dataDirs.push(dir);
-  return dir;
+  return ledgerFolder("agent-investigation-");
 }
 
 /**
@@ -318,7 +311,7 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
       return open();
     };
 
-  const store = new AgentRunStore({ world: createWorld({ dataDir, recoverActiveRuns: false }) });
+  const store = new AgentRunStore({ world: localWorldAt(dataDir) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 32 });
   // The deadline's clock reads its start, and every later reading is that start
@@ -490,9 +483,9 @@ beforeEach(() => {
   forgetHeldSnapshots();
 });
 
-afterEach(() => {
+afterEach(async () => {
   consoleSpy.mockRestore();
-  for (const dir of dataDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 // ─── the whole arc ──────────────────────────────────────────────────────────

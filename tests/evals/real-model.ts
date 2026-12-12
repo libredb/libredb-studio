@@ -595,7 +595,7 @@ async function readInventoryOnce(engine: EvalEngine): Promise<void> {
     // before letting it stop, and a scripted model that runs dry throws.
     await reader.drive([answersProse("Nothing to add."), answersProse("Nothing to add.")]);
   } finally {
-    reader.dispose();
+    await reader.dispose();
   }
 }
 
@@ -621,7 +621,7 @@ async function runCase(testCase: RealModelCase): Promise<CaseOutcome> {
       note: error instanceof Error ? error.message : String(error),
     };
   } finally {
-    run?.dispose();
+    await run?.dispose();
   }
 }
 

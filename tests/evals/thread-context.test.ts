@@ -42,8 +42,8 @@ beforeEach(() => {
   forgetHeldSnapshots();
 });
 
-afterEach(() => {
-  for (const run of runs.splice(0)) run.dispose();
+afterEach(async () => {
+  await Promise.all(runs.splice(0).map((run) => run.dispose()));
   forgetHeldSnapshots();
 });
 

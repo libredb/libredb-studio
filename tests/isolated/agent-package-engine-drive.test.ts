@@ -22,9 +22,6 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import {
   type CallContext,
   DEFAULT_CONNECT_BUDGET_MS,
@@ -34,7 +31,6 @@ import {
 } from "@libredb/provider-sdk/calls";
 import { PROVIDER_PROFILE_DENY_CODES, type ProviderProfileDenyCode, providerError } from "@libredb/provider-sdk/errors";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
-import { createWorld } from "@workflow/world-local";
 import {
   languageNoLongerGrantedSentence,
   noStatementSessionSentence,
@@ -93,6 +89,7 @@ import {
   scriptedModel,
   type Turn,
 } from "./fixtures/agent-scripted-model";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
 
 /** The display names of the served engines whose records grant agent execution, in the catalog's order. */
 function servedExecutingNames(): string[] {
@@ -101,8 +98,8 @@ function servedExecutingNames(): string[] {
     .map((record) => record.displayName);
 }
 
-const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-package-engine-drive-"));
-const world = createWorld({ dataDir, recoverActiveRuns: false });
+const dataDir = ledgerFolder("agent-package-engine-drive-");
+const world = localWorldAt(dataDir);
 
 /** The connection the run's drive resolves to, set by a case; null outside a drive. */
 let connection: EngineConnection | null = null;
@@ -562,7 +559,7 @@ afterAll(async () => {
   await realFactory.clearProviderCache();
   forgetHostCore();
   removeScratch(providers);
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 /** Whether the default `open` of `hooksFor` answered `handle` under `policy.readOnly`. */

@@ -1,8 +1,4 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createWorld } from "@workflow/world-local";
 import { AgentRunService, AgentRunServiceError } from "@/lib/agent/run-service";
 import type { AgentRunStepSettlement } from "@/lib/agent/run-service";
 import { AgentRunStore, AgentRunStoreError } from "@/lib/agent/run-store";
@@ -11,6 +7,7 @@ import type { AgentRunActor } from "@/lib/agent/types";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import type { QueryResult } from "@/lib/types";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 /**
  * As in `run-store.test.ts`, the backend here is a REAL `@workflow/world-local`
@@ -31,8 +28,6 @@ const START_INPUT = {
   objective: "Why is the orders report slow?",
 } as const;
 
-const dataDirs: string[] = [];
-
 interface Harness {
   readonly service: AgentRunService;
   readonly store: AgentRunStore;
@@ -44,9 +39,8 @@ interface Harness {
 }
 
 function harness(clock?: () => number): Harness {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-run-service-"));
-  dataDirs.push(dataDir);
-  const store = new AgentRunStore({ world: createWorld({ dataDir, recoverActiveRuns: false }), clock });
+  const dataDir = ledgerFolder("agent-run-service-");
+  const store = new AgentRunStore({ world: localWorldAt(dataDir), clock });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 20 });
   return {
@@ -55,7 +49,7 @@ function harness(clock?: () => number): Harness {
     dataDir,
     tracker,
     artifacts,
-    reader: () => new AgentRunStore({ world: createWorld({ dataDir, recoverActiveRuns: false }), clock }),
+    reader: () => new AgentRunStore({ world: localWorldAt(dataDir), clock }),
   };
 }
 
@@ -121,11 +115,8 @@ function whenTrackerWaits(tracker: ExecutionBudgetTracker): Promise<void> {
   });
 }
 
-afterEach(() => {
-  while (dataDirs.length > 0) {
-    const dir = dataDirs.pop();
-    if (dir) fs.rmSync(dir, { recursive: true, force: true });
-  }
+afterEach(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 // ─── the lifecycle ──────────────────────────────────────────────────────────

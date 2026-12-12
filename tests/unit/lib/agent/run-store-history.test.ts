@@ -1,12 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createWorld, type LocalWorld } from "@workflow/world-local";
+import type { LocalWorld } from "@workflow/world-local";
 import { type AgentHistoryEntry, decodeHistoryCursor } from "@/lib/agent/history";
 import { AgentRunStore } from "@/lib/agent/run-store";
 import { AgentStateError } from "@/lib/agent/state-guard";
 import { platformTimeoutMs } from "../../../helpers/platform-timeout";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 /**
  * The history index over a REAL `@workflow/world-local`, for the same reason
@@ -14,8 +12,6 @@ import { platformTimeoutMs } from "../../../helpers/platform-timeout";
  * properties. A mock world would prove the store calls what it calls; it would
  * not prove that a second store reads a history entry the first one wrote.
  */
-
-const dataDirs: string[] = [];
 
 /**
  * The time the listing over 10 000 entries is held to, and the kill bound the test and its
@@ -32,13 +28,12 @@ const dataDirs: string[] = [];
 const LISTING_BUDGET_MS = platformTimeoutMs(120_000);
 
 function freshDataDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-run-history-"));
-  dataDirs.push(dir);
+  const dir = ledgerFolder("agent-run-history-");
   return dir;
 }
 
 function storeAt(dataDir = freshDataDir()): { store: AgentRunStore; dataDir: string } {
-  const world: LocalWorld = createWorld({ dataDir, recoverActiveRuns: false });
+  const world: LocalWorld = localWorldAt(dataDir);
   return { store: new AgentRunStore({ world }), dataDir };
 }
 
@@ -59,11 +54,8 @@ function finish(overrides: Partial<AgentHistoryEntry> = {}): Omit<AgentHistoryEn
   };
 }
 
-afterEach(() => {
-  while (dataDirs.length > 0) {
-    const dir = dataDirs.pop();
-    if (dir) fs.rmSync(dir, { recursive: true, force: true });
-  }
+afterEach(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 describe("AgentRunStore — the history index", () => {
@@ -147,7 +139,7 @@ describe("AgentRunStore — the history index", () => {
     const first = storeAt();
     await first.store.recordHistoryFinish(finish());
 
-    const second = new AgentRunStore({ world: createWorld({ dataDir: first.dataDir, recoverActiveRuns: false }) });
+    const second = new AgentRunStore({ world: localWorldAt(first.dataDir) });
     const page = await second.listConversations("ada");
 
     expect(page.conversations).toHaveLength(1);
@@ -232,7 +224,7 @@ describe("AgentRunStore — the history index", () => {
     // A restarted process reads the same files: the run is still the authority,
     // and the index has no entry for it. There is no rebuild, by design.
     const second = new AgentRunStore({
-      world: createWorld({ dataDir: first.dataDir, recoverActiveRuns: false }),
+      world: localWorldAt(first.dataDir),
     });
     expect((await second.read(record.runId))?.record.status).toBe("succeeded");
     expect((await second.listConversations("ada")).conversations).toEqual([]);

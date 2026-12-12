@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { createWorld, type LocalWorld } from "@workflow/world-local";
+import type { LocalWorld } from "@workflow/world-local";
 import { type AgentDeclaredLanguageId, type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { AGENT_ENABLED_ENV, AGENT_WORLD_TARGET_ENV, AgentConfigError } from "@/lib/agent/config";
 import type { AgentLedgerEntry, AgentLedgerWorld } from "@/lib/agent/run-store";
@@ -24,6 +23,7 @@ import { AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry
 import { agentPackageLanguageCatalog, mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, withCatalog } from "../../../helpers/package-catalog";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 /**
  * These tests run against a REAL `@workflow/world-local` instance over a real
@@ -43,16 +43,12 @@ const OPEN_INPUT = {
   objective: "Why is the orders report slow?",
 } as const;
 
-const dataDirs: string[] = [];
-
 function freshDataDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-run-store-"));
-  dataDirs.push(dir);
-  return dir;
+  return ledgerFolder("agent-run-store-");
 }
 
 function worldAt(dataDir: string): LocalWorld {
-  return createWorld({ dataDir, recoverActiveRuns: false });
+  return localWorldAt(dataDir);
 }
 
 /** A store plus the data directory behind it, so a test can open a second one on the same files. */
@@ -113,11 +109,8 @@ async function takeEntries(
   return entries;
 }
 
-afterEach(() => {
-  while (dataDirs.length > 0) {
-    const dir = dataDirs.pop();
-    if (dir) fs.rmSync(dir, { recursive: true, force: true });
-  }
+afterEach(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 // ─── opening a run ──────────────────────────────────────────────────────────
@@ -1177,14 +1170,20 @@ describe("resolveAgentLedgerWorld", () => {
     const dataDir = freshDataDir();
     await withWorldEnv({ ...MODEL_ENV, WORKFLOW_LOCAL_DATA_DIR: dataDir }, async () => {
       const world = await resolveAgentLedgerWorld();
-      const store = new AgentRunStore({ world });
+      try {
+        const store = new AgentRunStore({ world });
 
-      const record = await store.openRun(OPEN_INPUT);
+        const record = await store.openRun(OPEN_INPUT);
 
-      expect((await store.read(record.runId))?.record.objective).toBe(OPEN_INPUT.objective);
-      // The ledger really landed in the configured backend's data directory,
-      // rather than in whatever default the SDK would have picked.
-      expect(fs.existsSync(path.join(dataDir, "world.db"))).toBe(true);
+        expect((await store.read(record.runId))?.record.objective).toBe(OPEN_INPUT.objective);
+        // The ledger really landed in the configured backend's data directory,
+        // rather than in whatever default the SDK would have picked.
+        expect(fs.existsSync(path.join(dataDir, "world.db"))).toBe(true);
+      } finally {
+        // The world the runtime built and holds, closed so its folder can be removed.
+        const { getWorld } = await import("workflow/runtime");
+        await (await getWorld()).close?.();
+      }
     });
   });
 

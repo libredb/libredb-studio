@@ -22,7 +22,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { readAgentCardValues } from "@libredb/provider-sdk/calls";
 import type { AgentRecommendationCard, StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { createWorld } from "@workflow/world-local";
 import { declaredCardFills, fillAgentText } from "@/lib/agent/languages/declared-words";
 import { servedClientPacks } from "@/lib/agent/languages/server";
 import { AgentRunStore } from "@/lib/agent/run-store";
@@ -40,6 +39,7 @@ import { admitSessionPackages, setHooks } from "../../../helpers/package-session
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import { answersProse, callsTool, type ScriptedTurn, type Turn } from "../../../isolated/fixtures/agent-scripted-model";
 import { chatToolCallStream } from "../../../isolated/fixtures/agent-transport";
+import { localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -59,7 +59,6 @@ const statesLanguage = (engine: Record<string, Record<string, unknown>>) => {
 };
 
 const providers = scratchDirectory("studio-declared-card-");
-const dataDirs: string[] = [];
 beforeAll(async () => {
   await admitSessionPackages(
     providers,
@@ -90,7 +89,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await clearProviderCache();
   removeScratch(providers);
-  for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 /** Hooks of the engine's package: each reading answers two rows, and the card check answers `check`. */
@@ -135,7 +134,6 @@ const recommends =
 const driveCard = (turns: readonly ScriptedTurn[], prior: readonly AgentRunEvent[] = []) =>
   driveDeclaredReading(ENGINE, {
     workflowType: "query-optimization",
-    dataDirs,
     prior,
     turns: [callsTool("gauge_widgets", { space: "w1" }, "call_gauge"), ...turns],
   });
@@ -256,8 +254,7 @@ describe("a package engine's declared recommendation card", () => {
       }),
     );
     // Read back by a second store over the same files, as a later request reads it.
-    const dataDir = dataDirs.at(-1) as string;
-    const store = new AgentRunStore({ world: createWorld({ dataDir, recoverActiveRuns: false }) });
+    const store = new AgentRunStore({ world: localWorldAt(run.dataDir) });
     const view = await store.read(run.record.runId);
     expect(JSON.stringify(recommendations(view?.record.events ?? []))).toBe(JSON.stringify([recorded]));
 
