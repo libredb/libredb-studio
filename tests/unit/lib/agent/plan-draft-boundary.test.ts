@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isSdkSpecifier, nonBrowserSdkSpecifiers } from "../../../helpers/sdk-browser-entries";
 
 /**
  * The boundary that keeps the plan-draft reader reachable from a browser (#396).
@@ -30,14 +31,9 @@ const ROOT = path.resolve(import.meta.dir, "../../../..");
 
 const SOURCE = fs.readFileSync(path.join(ROOT, "src/lib/agent/plan-draft.ts"), "utf8");
 
-/** The SDK's SQL grammar facts, by package name, and the directory its `exports` entry resolves into. */
+/** The SDK's SQL grammar facts, by the entry's specifier. */
 const SDK_SQL = "@libredb/provider-sdk/sql";
-const SDK_DIRECTORY = "packages/provider-sdk";
-const SDK_MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, SDK_DIRECTORY, "package.json"), "utf8")) as {
-  exports: Record<string, string>;
-};
-const SDK_SQL_SOURCE = "packages/provider-sdk/src/sql/";
-/** The SDK's leaf table of each optional manifest member's absent reading, which imports nothing. */
+/** The SDK's table of each optional manifest member's absent reading, by the entry's specifier. */
 const SDK_ABSENT_READINGS = "@libredb/provider-sdk/absent-readings";
 
 /** Every module specifier the file imports, type-only imports included. */
@@ -66,8 +62,8 @@ const ALLOWED: ReadonlySet<string> = new Set([
 
     Admitted on the ONE ground this file accepts: it imported nothing at all, which the test below
     asserted rather than this comment claiming. It is now core's re-export of the SDK's statement
-    splitter, so its one specifier is `@libredb/provider-sdk/sql`, every file of whose entry the test
-    below holds to value imports of its own directory. That matters more here than "it is pure today",
+    splitter, so its one specifier is `@libredb/provider-sdk/sql`, every file of whose entry the SDK's
+    own guard in the plugins repository holds to value imports of its own directory. That matters more here than "it is pure today",
     because the lesson recorded above is precisely that direct imports were inspected and the
     transitive cost is what the policy measures — and a specifier list for THIS file cannot see a
     dependency the splitter gains later.
@@ -120,8 +116,9 @@ describe("the plan-draft reader stays reachable from a browser", () => {
       readers now take both from the SDK, so the splitter reaches neither the registry nor `@/lib/types`.
       The splitter and the four readers it reached left core for the SDK's sql entry, and core's
       `statement-splitter.ts` re-exports the splitter from it, so the walk reads re-export lines as well
-      as imports and finds the entry alone; the entry's files are walked with the registry below, which
-      holds each of them to value imports of its own directory.
+      as imports and finds the entry alone; the entry is one of Studio's browser SDK entries, and the
+      SDK's own guard in the plugins repository holds each of its files to value imports of its own
+      directory.
     */
     const read = (specifier: string) =>
       fs.readFileSync(path.join(ROOT, "src/lib/sql", `${specifier.replace("./", "")}.ts`), "utf8");
@@ -137,84 +134,53 @@ describe("the plan-draft reader stays reachable from a browser", () => {
       }
     }
 
-    expect([...closure].sort()).toEqual(["@libredb/provider-sdk/sql"]);
-    // The one member is the SDK's sql entry, walked with the registry below. The shared grammar
+    expect([...closure].sort()).toEqual([SDK_SQL]);
+    // The one member is the SDK's sql entry, a browser entry whose files the SDK's own guard holds. The shared grammar
     // building blocks import nothing.
     const shared = fs.readFileSync(path.join(ROOT, "src/lib/db/sql-grammar/shared.ts"), "utf8");
     expect(specifiers(shared)).toEqual([]);
 
     // The SQL grammar registry joined the closure when `grammar.ts` started reading each engine's row from it (engine
     // contract spec 5.3). Its own closure is walked here, re-exports included and type-only lines left out: every
-    // module it reaches is the registry, an engine's `sql-grammar` function module, or the one leaf an engine module
-    // may import, and that leaf imports nothing at all. The type-id refusal it held from FND-1 left with the by-type
-    // parameter of `sqlGrammarFor` in M18a (#3204), so the registry reaches no type-id module and no error class. The
-    // SDK's SQL grammar facts joined it when the engine rows started importing the compatibility default from
-    // `@libredb/provider-sdk/sql`: the specifier resolves through the package's `exports`, and each file it reaches
-    // value-imports only files of its own directory. The grammar compiler and the canonical JSON text it compares a
-    // fact with its absent reading by are the SDK's since they moved there, so the registry reaches them through the
-    // same entry. The registry reads an absent select list head set from the SDK's table of absent readings, a leaf
-    // that imports nothing, through its own subpath.
+    // module it reaches is the registry or the one leaf an engine module may import, and that leaf imports nothing at
+    // all. The type-id refusal it held from FND-1 left with the by-type parameter of `sqlGrammarFor` in M18a (#3204),
+    // so the registry reaches no type-id module and no error class. The SDK's SQL grammar facts, its grammar compiler
+    // and the canonical JSON text it compares a fact with its absent reading by are the SDK's sql entry's, and the
+    // registry reads an absent select list head set from the SDK's table of absent readings: the walk stops at an SDK
+    // specifier and holds the exact set of SDK entries the registry imports, each an entry of Studio's browser list
+    // (tests/helpers/sdk-browser-entries.ts). What each entry reaches is the SDK's own guard's in the plugins
+    // repository, which holds the sql entry's files to value imports of its own directory.
     const valueSpecifiers = (source: string): readonly string[] =>
       [...source.matchAll(/^(?:import|export)\s(?!type\s)[^;]*?from\s+"([^"]+)"/gm)].map((match) => match[1]);
     const resolve = (specifier: string, from: string): string => {
-      if (specifier === SDK_SQL) return path.posix.join(SDK_DIRECTORY, SDK_MANIFEST.exports["./sql"]);
-      if (specifier === SDK_ABSENT_READINGS) {
-        return path.posix.join(SDK_DIRECTORY, SDK_MANIFEST.exports["./absent-readings"]);
-      }
       const base = specifier.startsWith("@/")
         ? `src/${specifier.slice(2)}`
         : path.posix.join(path.posix.dirname(from), specifier);
       return fs.existsSync(path.join(ROOT, `${base}.ts`)) ? `${base}.ts` : `${base}/index.ts`;
     };
-    const LEAVES = new Set([
-      "src/lib/is-record.ts",
-      path.posix.join(SDK_DIRECTORY, SDK_MANIFEST.exports["./absent-readings"]),
-    ]);
+    const LEAVES = new Set(["src/lib/is-record.ts"]);
     const registry = new Set<string>();
+    const sdkEntries = new Set<string>();
     const walk = ["src/lib/db/sql-grammar/index.ts"];
     while (walk.length > 0) {
       const file = walk.pop() as string;
       if (registry.has(file)) continue;
       registry.add(file);
       const source = fs.readFileSync(path.join(ROOT, file), "utf8");
-      for (const specifier of valueSpecifiers(source)) walk.push(resolve(specifier, file));
+      for (const specifier of valueSpecifiers(source)) {
+        if (isSdkSpecifier(specifier)) sdkEntries.add(specifier);
+        else walk.push(resolve(specifier, file));
+      }
     }
     const outside = [...registry].filter(
       (file) =>
         !file.startsWith("src/lib/db/sql-grammar/") &&
         !(file.startsWith("src/lib/db/providers/") && /(?:^|[/-])sql-grammar\.ts$/.test(file)) &&
-        !LEAVES.has(file) &&
-        !file.startsWith(SDK_SQL_SOURCE),
+        !LEAVES.has(file),
     );
     expect(outside).toEqual([]);
-    const sdkFiles = [...registry].filter((file) => file.startsWith(SDK_SQL_SOURCE));
-    // The entry re-exports the shared SQL writing vocabulary and the functions it names, the shared migration DDL
-    // vocabulary, the declared column types collector, the span and word readers, the statement splitter with the
-    // leading and operative keyword readers and the parenthesised run reader, the query prefix reader, the confirmation
-    // forms reader, the grammar compiler and its canonical JSON text, beside the grammar facts, each a module that
-    // imports only modules of its own directory.
-    expect(sdkFiles.sort()).toEqual([
-      `${SDK_SQL_SOURCE}canonical-json.ts`,
-      `${SDK_SQL_SOURCE}column-types.ts`,
-      `${SDK_SQL_SOURCE}confirm-forms.ts`,
-      `${SDK_SQL_SOURCE}grammar-facts.ts`,
-      `${SDK_SQL_SOURCE}grammar.ts`,
-      `${SDK_SQL_SOURCE}index.ts`,
-      `${SDK_SQL_SOURCE}leading-keyword.ts`,
-      `${SDK_SQL_SOURCE}migration-ddl.ts`,
-      `${SDK_SQL_SOURCE}operative-keyword.ts`,
-      `${SDK_SQL_SOURCE}parenthesised.ts`,
-      `${SDK_SQL_SOURCE}select-prefix.ts`,
-      `${SDK_SQL_SOURCE}spans.ts`,
-      `${SDK_SQL_SOURCE}sql-writing.ts`,
-      `${SDK_SQL_SOURCE}statement-splitter.ts`,
-      `${SDK_SQL_SOURCE}words.ts`,
-    ]);
-    for (const file of sdkFiles) {
-      for (const specifier of valueSpecifiers(fs.readFileSync(path.join(ROOT, file), "utf8"))) {
-        expect(resolve(specifier, file).startsWith(SDK_SQL_SOURCE)).toBe(true);
-      }
-    }
+    expect([...sdkEntries].sort()).toEqual([SDK_ABSENT_READINGS, SDK_SQL]);
+    expect(nonBrowserSdkSpecifiers(sdkEntries)).toEqual([]);
     // No engine module: PostgreSQL's completion quoting, the last the grammar registry imported, left with PostgreSQL
     // for its provider package (#3177).
     expect([...registry].filter((file) => file.startsWith("src/lib/db/providers/")).sort()).toEqual([]);

@@ -10,18 +10,21 @@
  * And the app's own pages and components never reach the published library's catalog, composed when its bundle loads
  * (src/workspace/library-catalog.ts): Studio's pages read the server's catalog.
  *
- * And no client module composes a statement language declared as data (issue #2678): none reaches a language's agent,
- * MCP or request-form data, that is a composer of a declared language's facets or registries (src/lib/agent/
- * languages/declared-client.ts, declared-registry.ts, declared-server.ts, declared-mcp.ts, and
- * packages/provider-sdk/src/manifest/declared-request-form.ts), but
- * through the crossings `PENDING_LANGUAGE_CROSSINGS` lists, each with the change that removes it; the list is closed and
+ * And no client module composes a statement language declared as data (issue #2678): none reaches a language's agent
+ * or MCP data, that is a composer of a declared language's facets or registries (src/lib/agent/languages/
+ * declared-client.ts, declared-registry.ts, declared-server.ts, declared-mcp.ts), but through the crossings `PENDING_LANGUAGE_CROSSINGS` lists, each with the change that removes it; the list is closed and
  * only shrinks, as the grant crossings' is. A declared language's words reach the browser composed by the server in
- * its engine's catalog entry. The statement language row module (src/lib/db/statement-language-row.ts) is allowed: it
+ * its engine's catalog entry. The SDK's composer of a language's request form is reached only through the SDK's root
+ * entry and `./manifest`, which no client module imports, by the rule below. The statement language row module (src/lib/db/statement-language-row.ts) is allowed: it
  * compiles a confirmation part the catalog entry serves, and holds no language's agent, MCP or request-form data.
  *
  * And no client module reaches the server's plan seam (src/lib/plan/server-plan.ts) or Studio's row drawing
  * (src/lib/plan/row-drawing.ts): the server builds a plan statement, declines one with its sentence and draws the plan,
  * and the browser draws the plan it is handed.
+ *
+ * And no client module imports a provider package, or an SDK entry outside the browser list
+ * (tests/helpers/sdk-browser-entries.ts): an SDK or provider specifier is a leaf, judged by its name, and what an SDK
+ * entry reaches is the SDK's own guard's in the plugins repository.
  *
  * And every component the package's components entry (src/exports/components.ts) exports that reaches the page's
  * engine catalog (src/hooks/use-client-catalog.ts) is exported from src/workspace/library-components.tsx, the one
@@ -38,9 +41,11 @@
  * - an `@/` specifier resolves through tsconfig's `src/*`, a relative one against its module's directory, each as
  *   written, with `.ts`, with `.tsx`, or as a directory's `index.ts` or `index.tsx`, and one no tracked file answers is
  *   refused by name;
- * - a workspace package (`@libredb/<name>`, packages/<directory>/) resolves through its package.json `exports`, and a
- *   subpath its `exports` does not name is refused by name;
- * - any other bare specifier is not followed: what a package imports is the package's affair;
+ * - one of Studio's own workspace packages (`@libredb/<name>`, the grant register) resolves through its package.json
+ *   `exports`, and a subpath its `exports` does not name is refused by name; a workspace package named
+ *   `@libredb/provider-<name>` is the plugins repository's, and is not Studio's to walk;
+ * - any other bare specifier is recorded with its importer and not followed: what a package imports is the package's
+ *   affair;
  * - a module that is not TypeScript, a JSON module among them, is a leaf.
  *
  * A finding names the importer, the module it reaches and one shortest path from an entry to the importer.
@@ -49,7 +54,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { workspacePackageManifests } from "../../../scripts/workspace-packages.mjs";
 import { trackedFiles } from "../../helpers/repo-text-scope";
+import { isSdkSpecifier, nonBrowserSdkSpecifiers } from "../../helpers/sdk-browser-entries";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 
@@ -65,8 +72,8 @@ const ENGINE_CATALOG_HOOK = "src/hooks/use-client-catalog.ts";
 const COMPONENTS_ENTRY = "src/exports/components.ts";
 /** The one module that wraps each published component that reads the engine catalog in the library's catalog. */
 const LIBRARY_COMPONENTS = "src/workspace/library-components.tsx";
-/** The provider SDK's package directory: the one workspace package named provider- that a browser module may reach. */
-const SDK = "packages/provider-sdk/";
+/** The npm scope prefix of the SDK and the provider packages, the plugins repository's packages. */
+const PLUGINS_PREFIX = "@libredb/provider-";
 /** Studio's one Monaco binding of a completion table an engine states as data. */
 const DECLARED_COMPLETIONS = "src/lib/editor/declared-completions.ts";
 /** The editor's pre-screen before it asks for a built plan: whether a text leads with SELECT or WITH. */
@@ -98,7 +105,6 @@ const LANGUAGE_DATA_MODULES: readonly string[] = [
   "src/lib/agent/languages/declared-registry.ts",
   "src/lib/agent/languages/declared-server.ts",
   "src/lib/agent/languages/declared-mcp.ts",
-  "packages/provider-sdk/src/manifest/declared-request-form.ts",
 ];
 
 /**
@@ -119,10 +125,14 @@ interface WorkspacePackage {
 /** The workspace packages by name. */
 type Workspace = ReadonlyMap<string, WorkspacePackage>;
 
-/** What a walk reached: each module with the module it was first reached from, null for an entry, and every edge. */
+/**
+ * What a walk reached: each module with the module it was first reached from, null for an entry, every edge, and the
+ * bare specifiers each module imports, which the walk does not follow.
+ */
 interface Walk {
   readonly parent: ReadonlyMap<string, string | null>;
   readonly edges: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly bare: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 const TYPESCRIPT = /\.tsx?$/;
@@ -191,14 +201,19 @@ function valueSpecifiers(file: string, text: string): string[] {
 function walk(tree: Tree, workspace: Workspace, entries: readonly string[]): Walk {
   const parent = new Map<string, string | null>(entries.map((entry) => [entry, null]));
   const edges = new Map<string, Set<string>>();
+  const bare = new Map<string, Set<string>>();
   const queue = [...entries];
   for (let at = 0; at < queue.length; at++) {
     const file = queue[at] as string;
     if (!TYPESCRIPT.test(file)) continue;
     const targets = new Set<string>();
+    const unfollowed = new Set<string>();
     for (const specifier of valueSpecifiers(file, tree.get(file) as string)) {
       const target = resolve(tree, workspace, file, specifier);
-      if (target === null) continue;
+      if (target === null) {
+        unfollowed.add(specifier);
+        continue;
+      }
       targets.add(target);
       if (!parent.has(target)) {
         parent.set(target, file);
@@ -206,8 +221,9 @@ function walk(tree: Tree, workspace: Workspace, entries: readonly string[]): Wal
       }
     }
     edges.set(file, targets);
+    bare.set(file, unfollowed);
   }
-  return { parent, edges };
+  return { parent, edges, bare };
 }
 
 /** One shortest path from an entry to `file`, which the walk reached. */
@@ -295,6 +311,27 @@ function languageCrossings(
   return findings.sort();
 }
 
+/**
+ * Every client module of `tree` that imports, by value, an SDK entry outside the browser list or a provider package,
+ * each by its specifier with one shortest path to the importer, sorted.
+ */
+function packageImportFindings(tree: Tree, workspace: Workspace): string[] {
+  const reached = walk(tree, workspace, clientEntries(tree));
+  const findings: string[] = [];
+  for (const [importer, specifiers] of reached.bare) {
+    const via = `reached by ${pathTo(reached, importer)}`;
+    for (const specifier of nonBrowserSdkSpecifiers(specifiers)) {
+      findings.push(`${importer} imports ${specifier}, an SDK entry no browser module may import, ${via}`);
+    }
+    for (const specifier of specifiers) {
+      if (specifier.startsWith(PLUGINS_PREFIX) && !isSdkSpecifier(specifier)) {
+        findings.push(`${importer} imports ${specifier}, a provider package, ${via}`);
+      }
+    }
+  }
+  return findings.sort();
+}
+
 /** Every module under src/app and src/components that reaches the library's catalog, with its path, sorted. */
 function libraryCatalogReaches(tree: Tree, workspace: Workspace): string[] {
   const entries = clientEntries(tree).filter(
@@ -329,41 +366,43 @@ function unservedComponentReaders(tree: Tree, workspace: Workspace): string[] {
 }
 
 /**
- * The tracked TypeScript and JSON modules under src, under the workspace packages and at the repository's root (its
- * package.json, which the legacy adapter reads its version from), with their text.
- */
-function repositoryTree(): Tree {
-  return new Map(
-    trackedFiles(ROOT)
-      .filter(
-        (file) =>
-          (file.startsWith("src/") || file.startsWith("packages/") || !file.includes("/")) &&
-          /\.(tsx?|json)$/.test(file),
-      )
-      .map((file) => [file, readFileSync(path.join(ROOT, file), "utf8")]),
-  );
-}
-
-/**
- * The workspace packages, each package.json under packages/ by its name.
+ * Studio's own workspace packages, each by its name: every workspace package but those named `@libredb/provider-<name>`,
+ * the plugins repository's, whose copies in the workspace Studio does not walk.
  *
  * @throws {Error} For an `exports` member that is not a path, which the walk would not know how to resolve.
  */
 function repositoryWorkspace(): Workspace {
   const packages = new Map<string, WorkspacePackage>();
-  for (const manifest of trackedFiles(ROOT).filter((file) => /^packages\/[^/]+\/package\.json$/.test(file))) {
-    const json = JSON.parse(readFileSync(path.join(ROOT, manifest), "utf8")) as {
-      name: string;
-      exports?: Record<string, unknown>;
-    };
+  for (const { directory, manifest } of workspacePackageManifests(ROOT)) {
+    const json = manifest as { name: string; exports?: Record<string, unknown> };
+    if (json.name.startsWith(PLUGINS_PREFIX)) continue;
     const exports: Record<string, string> = {};
     for (const [subpath, target] of Object.entries(json.exports ?? {})) {
-      if (typeof target !== "string") throw new Error(`${manifest} exports ${subpath} as no path`);
+      if (typeof target !== "string") throw new Error(`${directory}/package.json exports ${subpath} as no path`);
       exports[subpath] = target;
     }
-    packages.set(json.name, { directory: path.posix.dirname(manifest), exports });
+    packages.set(json.name, { directory, exports });
   }
   return packages;
+}
+
+/**
+ * The tracked TypeScript and JSON modules under src, under Studio's own workspace packages and at the repository's
+ * root (its package.json, which the legacy adapter reads its version from), with their text.
+ */
+function repositoryTree(): Tree {
+  const directories = [...repositoryWorkspace().values()].map(({ directory }) => `${directory}/`);
+  return new Map(
+    trackedFiles(ROOT)
+      .filter(
+        (file) =>
+          (file.startsWith("src/") ||
+            !file.includes("/") ||
+            directories.some((directory) => file.startsWith(directory))) &&
+          /\.(tsx?|json)$/.test(file),
+      )
+      .map((file) => [file, readFileSync(path.join(ROOT, file), "utf8")]),
+  );
 }
 
 describe("the browser's import graph", () => {
@@ -374,11 +413,13 @@ describe("the browser's import graph", () => {
     const tree = repositoryTree();
     const workspace = repositoryWorkspace();
     expect(grantCrossings(tree, workspace, PENDING_GRANT_CROSSINGS)).toEqual([]);
-    // Vacuity: the walk starts from many entries, resolves a workspace package and finds each listed crossing.
+    // Vacuity: the walk starts from many entries, records the SDK entries it does not follow, reads the grant
+    // register's package by its exports, and finds each listed crossing.
     const entries = clientEntries(tree);
     expect(entries.length).toBeGreaterThan(100);
     const reached = walk(tree, workspace, entries);
-    expect([...reached.parent.keys()].some((file) => file.startsWith("packages/provider-sdk/"))).toBe(true);
+    expect([...reached.bare.values()].some((specifiers) => specifiers.has("@libredb/provider-sdk/sql"))).toBe(true);
+    expect(workspace.has("@libredb/grant-register")).toBe(true);
     expect(importersOf(reached, (file) => file === GRANT_READER)).toEqual(Object.keys(PENDING_GRANT_CROSSINGS).sort());
   }, 60_000);
 
@@ -406,22 +447,16 @@ describe("the browser's import graph", () => {
     expect(app.parent.has("src/lib/db/statement-language-row.ts")).toBe(true);
   }, 60_000);
 
-  test("no client module imports a provider package", () => {
+  test("no client module imports a provider package, or an SDK entry outside the browser list", () => {
     const tree = repositoryTree();
     const workspace = repositoryWorkspace();
+    expect(packageImportFindings(tree, workspace)).toEqual([]);
+    // The binding of a completion table stated as data is reached, reaches no module outside src/, and imports the
+    // SDK's completion entry by its specifier.
     const reached = walk(tree, workspace, clientEntries(tree));
-    const isProviderPackage = (file: string) => file.startsWith("packages/provider-") && !file.startsWith(SDK);
-    expect(
-      importersOf(reached, isProviderPackage).map((importer) => `${importer}, reached by ${pathTo(reached, importer)}`),
-    ).toEqual([]);
-    // The binding of a completion table stated as data is reached, and reaches only the SDK's entries.
     expect(reached.parent.has(DECLARED_COMPLETIONS)).toBe(true);
-    expect(
-      [...(reached.edges.get(DECLARED_COMPLETIONS) ?? [])].filter(
-        (file) => !file.startsWith("src/") && !file.startsWith(SDK),
-      ),
-    ).toEqual([]);
-    expect(reached.edges.get(DECLARED_COMPLETIONS)?.has(`${SDK}src/completion/index.ts`)).toBe(true);
+    expect([...(reached.edges.get(DECLARED_COMPLETIONS) ?? [])].filter((file) => !file.startsWith("src/"))).toEqual([]);
+    expect(reached.bare.get(DECLARED_COMPLETIONS)?.has("@libredb/provider-sdk/completion")).toBe(true);
   }, 60_000);
 
   // The server builds a plan statement, declines one with its sentence and draws the plan from the rows, so the browser
@@ -603,6 +638,22 @@ describe("the walk reads value imports the way the build does", () => {
       ),
     ).toEqual([
       "src/components/r.ts is imported by src/components/b.ts, src/components/c.ts, not by src/components/b.ts alone",
+    ]);
+  });
+
+  test("a planted client module importing an SDK entry outside the browser list is refused by its specifier", () => {
+    const tree = planted({
+      "src/components/a.tsx": '"use client";\nimport { b } from "./b";',
+      "src/components/b.ts": 'export { composeRequestForm as b } from "@libredb/provider-sdk/manifest";',
+      "src/components/c.tsx": '"use client";\nimport { splitStatements } from "@libredb/provider-sdk/sql";',
+      "src/components/d.tsx": '"use client";\nimport type { Manifest } from "@libredb/provider-sdk";',
+      "src/components/e.tsx": '"use client";\nconst m = import("@libredb/provider-sdk");',
+      "src/components/f.tsx": '"use client";\nimport { open } from "@libredb/provider-acme";',
+    });
+    expect(packageImportFindings(tree, WORKSPACE)).toEqual([
+      "src/components/b.ts imports @libredb/provider-sdk/manifest, an SDK entry no browser module may import, reached by src/components/a.tsx -> src/components/b.ts",
+      "src/components/e.tsx imports @libredb/provider-sdk, an SDK entry no browser module may import, reached by src/components/e.tsx",
+      "src/components/f.tsx imports @libredb/provider-acme, a provider package, reached by src/components/f.tsx",
     ]);
   });
 
