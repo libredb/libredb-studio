@@ -671,6 +671,28 @@ describe("the seed id a package's open is handed", () => {
 });
 
 describe("the socket egress service of a package's open", () => {
+  test("the operator's seed is handed a decision that reaches private hosts, as release 1.3.0 dialled it; an inline connection stays blocked", () => {
+    setEgressFlag("true");
+    const open = (id: string) =>
+      packageOpenContext({
+        connection: { ...connectionOf(plain), id, seedId: "acme" },
+        engine: plain,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    const seeded = open("seed:acme");
+    expect(seeded.egress).toEqual({ blocksPrivateHosts: false, source: "set" });
+    expect(() => (seeded.socketEgress as SocketEgress).lookup("10.0.0.1")).not.toThrow();
+    // The addresses no connection reaches, whatever the flag says, stay refused for a seed too.
+    expect(thrownAt(seeded.socketEgress as SocketEgress, "169.254.169.254")).toBeInstanceOf(DatabaseConfigError);
+    for (const id of ["user-conn", "seed:other"]) {
+      const inline = open(id);
+      expect(inline.egress).toEqual({ blocksPrivateHosts: true, source: "set" });
+      expect((thrownAt(inline.socketEgress as SocketEgress, "10.0.0.1") as Error).message).toBe(BLOCKED_HOST);
+    }
+  });
+
   test("the open context carries a socket egress service built from the process's egress decision, which refuses as core's not-sent configuration error", async () => {
     const openUnder = (flag: string | undefined) => {
       setEgressFlag(flag);
