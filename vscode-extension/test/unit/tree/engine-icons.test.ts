@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createElement, type SVGAttributes } from "react";
 import { LOCK_FILE_NAME, serializeProvidersLock } from "@/lib/provider-host/providers-lock-format";
+import { bundledPackage } from "../../../../scripts/bundled-set.mjs";
 import { writeEngineIcons, writeShippedEngineIcons } from "../../../scripts/engine-icons";
 import { EngineIcons, readEngineIndex } from "../../../src/host/tree/icons";
 import { writePlantedPackages } from "../../fakes/planted-package";
@@ -42,17 +43,11 @@ const REPOSITORY_ROOT = join(__dirname, "..", "..", "..", "..");
 function extensionRootWithLibreDB(): string {
   const root = freshDir();
   const providers = join(root, "dist", "providers");
-  const source = join(REPOSITORY_ROOT, "packages", "provider-libredb");
-  const { name, version } = JSON.parse(readFileSync(join(source, "package.json"), "utf8")) as {
-    name: string;
-    version: string;
-  };
+  const { name, version, manifestFile } = bundledPackage(REPOSITORY_ROOT, "provider-libredb");
   const directory = join(providers, ...name.split("/"), version);
   mkdirSync(directory, { recursive: true });
-  copyFileSync(join(source, "libredb-provider.json"), join(directory, "libredb-provider.json"));
-  const digest = createHash("sha256")
-    .update(readFileSync(join(source, "libredb-provider.json")))
-    .digest("hex");
+  copyFileSync(manifestFile, join(directory, "libredb-provider.json"));
+  const digest = createHash("sha256").update(readFileSync(manifestFile)).digest("hex");
   writeFileSync(
     join(providers, LOCK_FILE_NAME),
     serializeProvidersLock([

@@ -69,13 +69,21 @@ const ECHIDNA = plantPackage("packages/provider-echidna", [{ id: "echidna", disp
 const UNLISTED = plantPackage("packages/provider-dingo", [{ id: "dingo", displayName: "Dingo" }]);
 const LISTED = ["packages/provider-quokka", "packages/provider-echidna"];
 
-/** A planted Io over `files`, the listed packages `packages`, recording every write, log and error. */
+/**
+ * The bundled package at `directory` as the bundled set answers it, its paths repository-relative: its name, by default
+ * the one its planted package.json states, and its manifest file.
+ */
+function bundledAt(directory: string, name = `@planted/${path.basename(directory)}`) {
+  return { name, directory, manifestFile: `${directory}/libredb-provider.json` };
+}
+
+/** A planted Io over `files`, the bundled packages at `packages`, recording every write, log and error. */
 function planted(files: Files, packages: readonly string[] = LISTED) {
   const written: Files = {};
   const errors: string[] = [];
   const logs: string[] = [];
   const io: Io = {
-    packages: () => ({ ok: true, packages }),
+    packages: () => ({ ok: true, packages: packages.map((directory) => bundledAt(directory)) }),
     read: (file) => files[file] ?? null,
     write: (file, text) => {
       written[file] = text;
@@ -119,6 +127,18 @@ describe("the generated provider list", () => {
     expect(section(list, "Quokka Store")).toContain("@planted/provider-quokka");
     expect(section(list, "Echidna")).toContain("@planted/provider-echidna");
     expect(list).not.toContain("Dingo");
+  });
+
+  test("a package is named as the bundled set names it, and its package.json is not read", () => {
+    const run = planted({ ...QUOKKA, ...readmes(), "packages/provider-quokka/package.json": "not JSON" });
+    const io: Io = {
+      ...run.io,
+      packages: () => ({ ok: true, packages: [bundledAt("packages/provider-quokka", "@set/provider-quokka")] }),
+    };
+    expect(main(["--write"], io)).toBe(0);
+    expect(run.errors).toEqual([]);
+    const quokka = section(run.written[PROVIDERS_DOC], "Quokka Store");
+    expect(quokka).toContain("[`@set/provider-quokka`](../packages/provider-quokka)");
   });
 
   test("a member left out is rendered at its absent reading", () => {

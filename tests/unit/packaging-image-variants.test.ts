@@ -34,6 +34,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSyn
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { parse as parseYaml } from "yaml";
+import { bundledList, bundledPackages } from "../../scripts/bundled-set.mjs";
 import { isSourcePath, moduleSpecifiers, resolveSpecifier } from "./lib/db/provider-imports/scan";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -195,15 +196,14 @@ function runnerCarries(dockerfile: string, name: string): boolean {
 }
 
 /**
- * The drivers the bundled provider packages declare: the `dependencies` of each package
- * `distribution/bundled-providers.json` lists. A bundled package's build carries its driver inside its own output, which
- * the bundled step packs into `providers/`, so no image has a reason to copy one into `node_modules` by hand.
+ * The drivers the bundled provider packages declare: the `dependencies` of each bundled package (`bundledPackages`,
+ * scripts/bundled-set.mjs). A bundled package's build carries its driver inside its own output, which the bundled step
+ * packs into `providers/`, so no image has a reason to copy one into `node_modules` by hand.
  */
 function bundledPackageDrivers(): string[] {
-  const listed = JSON.parse(readRepoFile("distribution/bundled-providers.json")) as { packages: string[] };
-  return listed.packages.flatMap((directory) =>
+  return bundledPackages(ROOT).flatMap(({ directory }) =>
     Object.keys(
-      (JSON.parse(readRepoFile(`${directory}/package.json`)) as { dependencies?: Record<string, string> })
+      (JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as { dependencies?: Record<string, string> })
         .dependencies ?? {},
     ),
   );
@@ -747,9 +747,9 @@ describe("published image variants", () => {
   test("every variant the bundled list states is an image variant the build matrix publishes", () => {
     // A variant of distribution/bundled-providers.json is one image's packing policy, which its Dockerfile states by
     // the matrix's name for it (`--variant <name>`); a name no image carries would be a policy nothing applies.
-    const listed = Object.keys(
-      (JSON.parse(readRepoFile("distribution/bundled-providers.json")) as { variants?: object }).variants ?? {},
-    );
+    const read = bundledList(ROOT);
+    if (!read.ok) throw new Error(read.refusal);
+    const listed = [...read.variants.keys()];
     const published = matrixVariants().map((entry) => entry.variant);
 
     expect(listed.filter((name) => !published.includes(name))).toEqual([]);

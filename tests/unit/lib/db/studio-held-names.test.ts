@@ -14,6 +14,7 @@ import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
 import { type NamingEngine, unheldNamePointers } from "@/lib/provider-host/held-names";
+import { bundledPackages } from "../../../../scripts/bundled-set.mjs";
 
 const REPOSITORY_ROOT = path.join(import.meta.dir, "../../../..");
 
@@ -21,14 +22,11 @@ const sorted = (names: Iterable<string>): string[] => [...names].sort();
 
 /** The query language each engine of each bundled provider package states, read from its manifest. */
 function bundledPackageQueryLanguages(): ReadonlySet<string> {
-  const bundled: { readonly packages: readonly string[] } = JSON.parse(
-    readFileSync(path.join(REPOSITORY_ROOT, "distribution/bundled-providers.json"), "utf8"),
-  );
   return new Set(
-    bundled.packages.flatMap((directory) => {
+    bundledPackages(REPOSITORY_ROOT).flatMap(({ manifestFile }) => {
       const manifest: {
         readonly engines: readonly { readonly editor: { readonly language: { readonly queryLanguage: string } } }[];
-      } = JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, directory, "libredb-provider.json"), "utf8"));
+      } = JSON.parse(readFileSync(manifestFile, "utf8"));
       return manifest.engines.map((engine) => engine.editor.language.queryLanguage);
     }),
   );
@@ -68,19 +66,17 @@ describe("STUDIO_HELD_NAMES", () => {
   });
 
   test("every name an engine of a bundled provider package states is one Studio holds", () => {
-    const bundled: { readonly packages: readonly string[] } = JSON.parse(
-      readFileSync(path.join(REPOSITORY_ROOT, "distribution/bundled-providers.json"), "utf8"),
-    );
-    const unheld = bundled.packages.flatMap((directory) => {
+    const bundled = bundledPackages(REPOSITORY_ROOT);
+    const unheld = bundled.flatMap(({ name, manifestFile }) => {
       const manifest: { readonly engines: readonly (NamingEngine & { readonly id: string })[] } = JSON.parse(
-        readFileSync(path.join(REPOSITORY_ROOT, directory, "libredb-provider.json"), "utf8"),
+        readFileSync(manifestFile, "utf8"),
       );
       return manifest.engines.flatMap((engine) =>
-        unheldNamePointers(engine, STUDIO_HELD_NAMES).map((pointer) => `${directory} ${engine.id}${pointer}`),
+        unheldNamePointers(engine, STUDIO_HELD_NAMES).map((pointer) => `${name} ${engine.id}${pointer}`),
       );
     });
 
-    expect(bundled.packages.length).toBeGreaterThan(0);
+    expect(bundled.length).toBeGreaterThan(0);
     expect(unheld).toEqual([]);
   });
 });

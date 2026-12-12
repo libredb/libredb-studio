@@ -22,9 +22,10 @@ import { composeHostPaging, type HostPaging, prepareHostPage } from "@/lib/db/ho
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
 import type { QueryPrepareOptions } from "@/lib/db/types";
+import { bundledPackage } from "../../../../scripts/bundled-set.mjs";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
-const MANIFEST_FILE = path.join(ROOT, "packages", "provider-druid", "libredb-provider.json");
+const MANIFEST_FILE = bundledPackage(ROOT, "provider-druid").manifestFile;
 
 const manifest = JSON.parse(readFileSync(MANIFEST_FILE, "utf8")) as ProviderManifest;
 const [engine] = manifest.engines;

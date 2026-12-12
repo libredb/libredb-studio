@@ -134,7 +134,8 @@ echo "PASS: health 200 on Node $(node --version)"
 # Every provider package the payload bundles is admitted at boot, on this tier.
 # The payload's providers lock (providers/providers.lock.json, written by
 # scripts/bundled-providers.ts) must list every package
-# distribution/bundled-providers.json names, and the boot log must hold the
+# distribution/bundled-providers.json names, counted by the bundled set
+# (scripts/bundled-set.mjs), and the boot log must hold the
 # provider host's admission line for each lock entry: `logger.info("A provider
 # package was admitted", ...)` in src/lib/provider-host/boot.ts, its context
 # printed by src/lib/logger.ts as `{route=..., package=<name> <version>,
@@ -147,7 +148,7 @@ if [ -z "$LOCK_PATH" ]; then
 fi
 LOCK_JSON=$(tar -xzOf "$TARBALL" "$LOCK_PATH")
 LOCK_COUNT=$(printf '%s' "$LOCK_JSON" | node -e 'let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => console.log(JSON.parse(s).entries.length));')
-LIST_COUNT=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).packages.length)' "$ROOT_DIR/distribution/bundled-providers.json")
+LIST_COUNT=$(node -e 'import(require("node:url").pathToFileURL(process.argv[1]).href).then(({ bundledPackages }) => console.log(bundledPackages(process.argv[2]).length))' "$ROOT_DIR/scripts/bundled-set.mjs" "$ROOT_DIR")
 if [ "$LOCK_COUNT" = "$LIST_COUNT" ]; then
   echo "PASS: the providers lock lists the ${LIST_COUNT} package(s) distribution/bundled-providers.json names"
 else

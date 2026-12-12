@@ -31,7 +31,7 @@ import {
   VALIDATOR,
 } from "./package-catalog";
 import { publishedPackageRegisterRows } from "./published-engines";
-import { bundledProviderPackages } from "../../scripts/bundled-providers";
+import { bundledPackages } from "../../scripts/bundled-set.mjs";
 import { libraryPackageEnginesOf } from "../../scripts/library-providers";
 
 /** The code a planted refused package is refused with. */
@@ -242,18 +242,18 @@ export async function publishedServerCatalogWithFunctions(): Promise<ServerCatal
 }
 
 /**
- * Each listed package's function table, keyed by the package's directory (`packages/provider-<id>`), read from the
- * record its entry (`src/index.ts`) exports. It imports the code of every listed package.
+ * Each bundled package's function table, keyed by the package's key in the bundled set (`provider-<id>`,
+ * scripts/bundled-set.mjs), read from the record its entry file exports. It imports the code of every bundled package.
  */
 export async function publishedFunctionTables(): Promise<Record<string, ProviderFunctions>> {
-  const root = path.resolve(import.meta.dir, "..", "..");
-  const listed = bundledProviderPackages(root);
-  if (!listed.ok) throw new Error(listed.refusal);
   const functions: Record<string, ProviderFunctions> = {};
-  for (const directory of listed.packages) {
-    const entry = pathToFileURL(path.join(root, ...directory.split("/"), "src", "index.ts")).href;
-    const record = ((await import(entry)) as { default: { readonly functions?: ProviderFunctions } }).default;
-    functions[directory] = record.functions ?? {};
+  for (const { key, entryFile } of bundledPackages(path.resolve(import.meta.dir, "..", ".."))) {
+    const record = (
+      (await import(pathToFileURL(entryFile).href)) as {
+        default: { readonly functions?: ProviderFunctions };
+      }
+    ).default;
+    functions[key] = record.functions ?? {};
   }
   return functions;
 }
@@ -262,7 +262,7 @@ export async function publishedFunctionTables(): Promise<Record<string, Provider
  * The packages {@link publishedServerCatalog} composes, each admitted from its committed manifest, and their grant rows.
  * With `bundled`, each is admitted as boot admits the distribution's list, bundled and at its own directory, so the
  * sample its manifest declares is read (`bundledPackageSamples` in src/lib/provider-host/declared-samples.ts). With
- * `functions`, each package is admitted with the function table it holds by the package's directory, and with none
+ * `functions`, each package is admitted with the function table it holds by the package's key, and with none
  * where it holds no entry.
  *
  * @throws {Error} Naming the package, for a listed package whose manifest the validator refuses or that has no row.
@@ -274,20 +274,17 @@ export function publishedPackagesAdmitted(
   readonly rows: readonly RegisterPackageRow[];
 } {
   const root = path.resolve(import.meta.dir, "..", "..");
-  const listed = bundledProviderPackages(root);
-  if (!listed.ok) throw new Error(listed.refusal);
   const rows = publishedPackageRegisterRows(root);
-  const admitted = listed.packages.map((directory) => {
-    const raw = JSON.parse(readFileSync(path.join(root, ...directory.split("/"), "libredb-provider.json"), "utf8"));
-    const verdict = VALIDATOR.validate(raw);
+  const admitted = bundledPackages(root).map(({ key, directory, manifestFile }) => {
+    const verdict = VALIDATOR.validate(JSON.parse(readFileSync(manifestFile, "utf8")));
     if (!verdict.admitted) throw new Error(`${directory}'s manifest is refused: ${JSON.stringify(verdict.refusals)}`);
     const row = rows.find(({ engine }) => engine === verdict.manifest.engines[0]?.id);
     if (row === undefined) throw new Error(`${directory} has no grant row`);
     return admittedFor(row.package.name, verdict.manifest, {
       version: row.package.version,
       digest: row.package.digest,
-      ...(options.functions?.[directory] === undefined ? {} : { functions: options.functions[directory] }),
-      ...(options.bundled === true ? { bundled: true, directory: path.join(root, ...directory.split("/")) } : {}),
+      ...(options.functions?.[key] === undefined ? {} : { functions: options.functions[key] }),
+      ...(options.bundled === true ? { bundled: true, directory } : {}),
     });
   });
   return { admitted, rows };

@@ -14,7 +14,14 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { MISSING_POSIX_FILE_MODES, describeIf, missingPosixShell, posixShell } from "../../helpers/posix-tools";
+import {
+  MISSING_POSIX_FILE_MODES,
+  describeIf,
+  describeIfPosixShell,
+  missingPosixShell,
+  posixShell,
+} from "../../helpers/posix-tools";
+import { BUNDLED_LIST, bundledPackages } from "../../../scripts/bundled-set.mjs";
 
 const ROOT = join(import.meta.dir, "../../..");
 const SCRIPT = join(ROOT, "scripts/lib/read-idle-memory.sh");
@@ -322,6 +329,44 @@ describe("the engine smoke", () => {
     );
     expect(steps).toHaveLength(1);
     expect(steps[0].env?.BOOT_BUDGET_KIB).toBe(String(Math.floor(0.9 * kib)));
+  });
+
+  describeIfPosixShell("bash", "the count of the bundled packages the providers lock is held to", () => {
+    /** The script's one line that sets LIST_COUNT, run by bash under `root` as its ROOT_DIR. */
+    const listCount = (root: string) => {
+      const script = readFileSync(join(ROOT, "scripts/engine-smoke.sh"), "utf8");
+      const lines = script.split("\n").filter((line) => line.startsWith("LIST_COUNT="));
+      expect(lines).toHaveLength(1);
+      return Bun.spawnSync([SHELL as string, "-c", `set -euo pipefail; ${lines[0]}; printf '%s' "$LIST_COUNT"`], {
+        env: { ...process.env, ROOT_DIR: root },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+    };
+
+    test("is the bundled set's count of the repository's bundled packages", () => {
+      const result = listCount(ROOT);
+      expect([result.exitCode, result.stdout.toString()]).toEqual([0, String(bundledPackages(ROOT).length)]);
+    });
+
+    test("fails on the bundled set's refusal of a list, never counting the list's entries as written", () => {
+      const root = mkdtempSync(join(tmpdir(), "engine-smoke-list-"));
+      try {
+        mkdirSync(join(root, "scripts"));
+        for (const file of ["bundled-set.mjs", "workspace-packages.mjs"]) {
+          writeFileSync(join(root, "scripts", file), readFileSync(join(ROOT, "scripts", file)));
+        }
+        mkdirSync(join(root, "distribution"));
+        writeFileSync(join(root, BUNDLED_LIST), JSON.stringify({ packages: ["distribution/not-a-package"] }));
+        const result = listCount(root);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr.toString()).toContain(
+          'the entry "distribution/not-a-package" is not a provider package of the repository',
+        );
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
   });
 
   test("drives a db2 connection through the server and expects a network failure", () => {

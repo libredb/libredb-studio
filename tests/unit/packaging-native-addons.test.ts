@@ -21,6 +21,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
+import { bundledList } from "../../scripts/bundled-set.mjs";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -283,10 +284,13 @@ describe("the images", () => {
   const MATRIX = JSON.parse(
     /VARIANTS='(\[[^']*\])'/.exec(readRepoFile(".github/workflows/docker-build-push.yml"))?.[1] ?? "[]",
   ) as { readonly variant: string; readonly dockerfile: string }[];
-  /** The variants the bundled list states, each a distribution's packing policy (scripts/bundled-providers.ts). */
-  const LISTED_VARIANTS = Object.keys(
-    (JSON.parse(readRepoFile("distribution/bundled-providers.json")) as { readonly variants?: object }).variants ?? {},
-  );
+  /**
+   * The variants the bundled list states (scripts/bundled-set.mjs), each a distribution's packing policy
+   * (scripts/bundled-providers.ts).
+   */
+  const LISTED = bundledList(ROOT);
+  if (!LISTED.ok) throw new Error(LISTED.refusal);
+  const LISTED_VARIANTS = [...LISTED.variants.keys()];
   const PROBE = "scripts/lib/probe-native-addons.mjs";
 
   test.each(IMAGES)(

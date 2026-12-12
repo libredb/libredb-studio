@@ -13,6 +13,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { bundledPackages } from "../../scripts/bundled-set.mjs";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const SCRIPT = readFileSync(join(ROOT, "scripts", "build-standalone-payload.sh"), "utf8");
@@ -60,13 +61,10 @@ describe("the payload builder's bundled providers directory", () => {
   test("the payload script names no driver a bundled provider package declares, since that package's build carries its driver", () => {
     // The bundled step packs each listed package's build, its driver inside, into providers/; a hand copy into the
     // payload's node_modules would ship a second copy no code loads.
-    const listed = JSON.parse(readFileSync(join(ROOT, "distribution", "bundled-providers.json"), "utf8")) as {
-      packages: string[];
-    };
-    const drivers = listed.packages.flatMap((directory) =>
+    const drivers = bundledPackages(ROOT).flatMap(({ directory }) =>
       Object.keys(
         (
-          JSON.parse(readFileSync(join(ROOT, directory, "package.json"), "utf8")) as {
+          JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as {
             dependencies?: Record<string, string>;
           }
         ).dependencies ?? {},
