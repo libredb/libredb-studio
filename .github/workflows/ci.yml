@@ -54,7 +54,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -213,7 +213,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -292,7 +292,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -450,7 +450,7 @@ jobs:
       # here. npm resolves bun through platform tarballs instead, so it needs
       # no unzip. Keep the version in step with the setup-bun pins elsewhere.
       - name: Setup Bun
-        run: npm install -g bun@1.4.4
+        run: npm install -g bun@1.4.5
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -523,7 +523,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -615,7 +615,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -745,7 +745,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -794,7 +794,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -855,7 +855,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -902,7 +902,7 @@ jobs:
 
       # npm rather than oven-sh/setup-bun - see the e2e job's note on unzip.
       - name: Setup Bun
-        run: npm install -g bun@1.4.4
+        run: npm install -g bun@1.4.5
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install

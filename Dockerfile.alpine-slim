@@ -79,12 +79,12 @@
 # while those files are the same bytes, since a COPY --from is keyed by the
 # checksum of the files it copies. Its base is the deps stage's, so one image
 # bump moves both.
-FROM oven/bun:1.4.4-alpine AS workspace-manifests
+FROM oven/bun:1.4.5-alpine AS workspace-manifests
 WORKDIR /usr/src/workspace
 COPY packages ./packages
 RUN mkdir manifests && for manifest in packages/*/package.json; do mkdir -p "manifests/$(dirname "$manifest")" && cp "$manifest" "manifests/$manifest"; done
 
-FROM oven/bun:1.4.4-alpine AS deps
+FROM oven/bun:1.4.5-alpine AS deps
 WORKDIR /usr/src/app
 RUN apk add --no-cache python3 make g++
 # bunfig.toml carries the hoisted linker, and every workspace package's package.json comes from the
