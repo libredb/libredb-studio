@@ -17,6 +17,7 @@
  * every platform takes the same steps; no case awaits a timer; every password and marker is generated at run time.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { ConnectionError } from "@/lib/db/errors";
 import { randomUUID } from "node:crypto";
 import type { AgentReadingRequest, OpenContext } from "@libredb/provider-sdk/calls";
 import {
@@ -463,6 +464,25 @@ describe("a package engine's declared curated reading", () => {
       { kind: "declared-evidence", atMs: expect.any(Number), event: "sampler-offline", values: { space: "w2" } },
     ]);
     expect(events.some((event) => event.kind === "tool-refused")).toBe(true);
+  });
+
+  test("a reading whose read-only session the package fails to open ends as the package's open failure, quoting none of its words", async () => {
+    const words = randomUUID();
+    setHooks(ENGINE, { open: () => Promise.reject(new Error(words)), close: () => Promise.resolve() });
+    const { context } = await contextOf(ENGINE, LANGUAGE);
+    let thrown: unknown;
+    try {
+      await sampleTool(LANGUAGE).run(context, { space: "w1" });
+    } catch (caught) {
+      thrown = caught;
+    }
+
+    // A failure before the statement left is the drive's to answer, as every grounding read's is: the open's answer.
+    expect(thrown).toBeInstanceOf(ConnectionError);
+    expect((thrown as Error).message).toBe(
+      "The provider package's open failed (INTERNAL_ERROR); the server's log holds its words.",
+    );
+    expect((thrown as Error).message).not.toContain(words);
   });
 
   test("the reading is made only on the engine's read-only statement session", async () => {
