@@ -21,7 +21,7 @@ import {
   missingPosixShell,
   posixShell,
 } from "../../helpers/posix-tools";
-import { BUNDLED_LIST, bundledPackages } from "../../../scripts/bundled-set.mjs";
+import { BUNDLED_LIST, BUNDLED_VARIANTS, bundledPackages } from "../../../scripts/bundled-set.mjs";
 
 const ROOT = join(import.meta.dir, "../../..");
 const SCRIPT = join(ROOT, "scripts/lib/read-idle-memory.sh");
@@ -356,12 +356,16 @@ describe("the engine smoke", () => {
         for (const file of ["bundled-set.mjs", "workspace-packages.mjs"]) {
           writeFileSync(join(root, "scripts", file), readFileSync(join(ROOT, "scripts", file)));
         }
-        mkdirSync(join(root, "distribution"));
-        writeFileSync(join(root, BUNDLED_LIST), JSON.stringify({ packages: ["distribution/not-a-package"] }));
+        mkdirSync(join(root, "distribution", "bundled"), { recursive: true });
+        writeFileSync(
+          join(root, BUNDLED_LIST),
+          JSON.stringify({ private: true, dependencies: { "@libredb/provider-absent": "1.0.0" } }),
+        );
+        writeFileSync(join(root, BUNDLED_VARIANTS), JSON.stringify({ variants: {} }));
         const result = listCount(root);
         expect(result.exitCode).not.toBe(0);
         expect(result.stderr.toString()).toContain(
-          'the entry "distribution/not-a-package" is not a provider package of the repository',
+          'the entry "@libredb/provider-absent" is no provider package of the repository\'s workspace',
         );
       } finally {
         rmSync(root, { recursive: true, force: true });

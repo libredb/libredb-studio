@@ -103,12 +103,17 @@ export const GENERATED_TEST_OUTPUTS: readonly GeneratedTestOutput[] = [
   ].map((module) => ({ path: `${module}.json`, writer: `bun ${module}.ts > ${module}.json` })),
 ];
 
-/** The per-package floor: the files every package switch edits to ship one more bundled provider. */
+/**
+ * The per-package floor: the files every package switch edits to ship one more bundled provider. The list moved from
+ * `distribution/bundled-providers.json` to `distribution/bundled/package.json` (#3454), so a switch before the move and
+ * one after it each count their list.
+ */
 const FLOOR_FILES: ReadonlySet<string> = new Set([
   "Dockerfile",
   "Dockerfile.alpine",
   "Dockerfile.alpine-slim",
   "distribution/bundled-providers.json",
+  "distribution/bundled/package.json",
   "package.json",
 ]);
 
