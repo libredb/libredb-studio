@@ -126,7 +126,7 @@ function reportOmitted(omitted: OmittedSecret[]): void {
  * The connection list a write is checked against, from the `data` text of `userId`'s stored `connections` row: null
  * when there is no row, else the text parsed.
  *
- * @throws {StoredConnectionsUnreadable} When the text does not parse as JSON, naming the user and the row. It is
+ * @throws {StoredConnectionsUnreadable} When the text does not parse as JSON, carrying the user whose row it is. It is
  * raised inside the store's own write (`SealableStorageProvider.mergeOverStoredConnections`), which then writes
  * nothing, so the write that would have replaced the row is refused and the row stays as it is. A read still takes
  * such a row for no list, with a warning (`getCollection` and `getAllData` of each shipped provider).

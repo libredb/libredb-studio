@@ -33,7 +33,7 @@ const { GET } = await import("@/app/api/storage/route");
 const { PUT } = await import("@/app/api/storage/[collection]/route");
 const { closeStorageProvider } = await import("@/lib/storage/factory");
 const { resetStorageEncryptionKey } = await import("@/lib/storage/encryption");
-const { CREDENTIAL_ENVELOPE_KEY } = await import("@/lib/storage/types");
+const { CREDENTIAL_ENVELOPE_KEY, STORED_CONNECTIONS_UNREADABLE_SENTENCE } = await import("@/lib/storage/types");
 
 const KEYS = ["STORAGE_PROVIDER", "STORAGE_SQLITE_PATH", "JWT_SECRET", "STORAGE_ENCRYPTION_KEY"] as const;
 const saved: Record<string, string | undefined> = {};
@@ -217,6 +217,51 @@ describe("the storage routes seal for the session's place", () => {
     expect(((await response.json()) as { error: string }).error).toContain("connections[1] cannot be stored");
     expect(storedPassword("alice@example.com")).toBe(before);
   }, 60_000);
+});
+
+describe("a stored connections row whose text does not parse", () => {
+  test("a save over it through PUT is refused with a 409 carrying the refusal's sentence, and the row is left as it is", async () => {
+    session = { username: `torn-${randomUUID()}@example.com`, role: "user" };
+    // The first request opens the store, so the row can be planted beside its tables.
+    expect(await put([connection(randomUUID())])).toBe(200);
+    const unparsed = `[{"id":"c1","password":"${randomUUID()}`;
+    const raw = <T>(run: (db: Database.Database) => T): T => {
+      const db = new Database(path);
+      try {
+        return run(db);
+      } finally {
+        db.close();
+      }
+    };
+    raw((db) =>
+      db
+        .prepare("UPDATE user_storage SET data = ? WHERE user_id = ? AND collection = 'connections'")
+        .run(unparsed, session.username),
+    );
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      const response = await putResponse([connection(randomUUID())]);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: STORED_CONNECTIONS_UNREADABLE_SENTENCE, statusCode: 409 });
+      // One line for the operator, naming whose row it is, and no "Unhandled error" line.
+      expect(error.mock.calls).toEqual([
+        [
+          STORED_CONNECTIONS_UNREADABLE_SENTENCE,
+          undefined,
+          { route: "PUT /api/storage/[collection]", userId: session.username },
+        ],
+      ]);
+    } finally {
+      error.mockRestore();
+    }
+    const stored = raw(
+      (db) =>
+        db
+          .prepare("SELECT data FROM user_storage WHERE user_id = ? AND collection = 'connections'")
+          .get(session.username) as { data: string },
+    );
+    expect(stored.data).toBe(unparsed);
+  });
 });
 
 describe("a sealed value a client hands back through PUT", () => {

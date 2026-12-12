@@ -40,7 +40,11 @@ import {
 import { logger } from "@/lib/logger";
 import { SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { VaultError } from "@/lib/seed/vault-client";
-import { ConnectionWriteRefused } from "@/lib/storage/types";
+import {
+  ConnectionWriteRefused,
+  STORED_CONNECTIONS_UNREADABLE_SENTENCE,
+  StoredConnectionsUnreadable,
+} from "@/lib/storage/types";
 import type { DatabaseConnection } from "@/lib/types";
 
 describe("createErrorResponse: a statement's deadline", () => {
@@ -421,6 +425,28 @@ describe("createErrorResponse: a connections write the store refused", () => {
       expect(warn).toHaveBeenCalledWith("Connection write refused", { route: "/api/storage/connections", message });
     } finally {
       warn.mockRestore();
+    }
+  });
+});
+
+describe("createErrorResponse: a write over stored connections that do not parse", () => {
+  test("answers 409 with the refusal's sentence, and logs it once with the user, never as an unhandled error", async () => {
+    const lines = (["error", "warn", "info"] as const).map((level) =>
+      spyOn(logger, level).mockImplementation(() => {}),
+    );
+    try {
+      const route = "PUT /api/storage/[collection]";
+      const res = createErrorResponse(new StoredConnectionsUnreadable("alice@example.org"), { route });
+      // 409, which no client sends again by itself: the stored row refuses the save until an operator repairs it.
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: STORED_CONNECTIONS_UNREADABLE_SENTENCE, statusCode: 409 });
+      // One line for the operator, the sentence with whose row it is; the sentence itself names no user.
+      expect(lines.flatMap((spy) => spy.mock.calls)).toEqual([
+        [STORED_CONNECTIONS_UNREADABLE_SENTENCE, undefined, { route, userId: "alice@example.org" }],
+      ]);
+      expect(STORED_CONNECTIONS_UNREADABLE_SENTENCE).not.toContain("alice");
+    } finally {
+      for (const spy of lines) spy.mockRestore();
     }
   });
 });

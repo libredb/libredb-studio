@@ -254,16 +254,23 @@ export class ConnectionWriteRefused extends Error {
 }
 
 /**
+ * What a write over stored connections that do not parse is refused with: the row, why the save was refused and how
+ * an operator repairs it. It names no user and holds nothing of the row, so the API answers it to the user as it is,
+ * and it is short enough for the browser to show whole (the sync hook cuts a refusal past 300 characters).
+ */
+export const STORED_CONNECTIONS_UNREADABLE_SENTENCE =
+  'The stored connections of this user do not parse as JSON, so this save was refused and the stored row was left as it is, since writing over it would lose it. An operator repairs or deletes that row, the "connections" collection of this user in Studio\'s storage, and the next save writes the list.';
+
+/**
  * A write of a user's connection list refused because the user's stored `connections` row holds text that does not
  * parse as JSON: the list as stored cannot be read, so the write would replace a row nobody can read back, and with it
- * whatever the row held. The message names the user and the row and how an operator repairs it, never the row's text.
- * Nothing was written, and the row is as it was.
+ * whatever the row held. The message is `STORED_CONNECTIONS_UNREADABLE_SENTENCE`, and `userId` names whose row it is,
+ * for the operator's log line. Nothing was written, and the row is as it was. The API answers it as a 409: the stored
+ * state, not the request and not a failing store, is what refuses the save, and sending it again changes nothing.
  */
 export class StoredConnectionsUnreadable extends Error {
-  constructor(userId: string) {
-    super(
-      `The stored connections of ${JSON.stringify(userId)} do not parse as JSON, so this write was refused and the stored row was left as it is, since writing over it would lose it. An operator repairs or deletes that row, the "connections" collection of this user in Studio's storage, and the next save writes the list.`,
-    );
+  constructor(readonly userId: string) {
+    super(STORED_CONNECTIONS_UNREADABLE_SENTENCE);
     this.name = "StoredConnectionsUnreadable";
   }
 }

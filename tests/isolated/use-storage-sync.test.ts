@@ -51,6 +51,9 @@ import { useStorageSync } from "@/hooks/use-storage-sync";
 import { releaseAccountWorkspace } from "@/lib/storage/sign-out";
 import { workspaceTabsKey } from "@/lib/storage/local-storage";
 import { heldWorkspaceOwner, holdWorkspaceOwner } from "@/lib/config/base-path";
+import { createErrorResponse } from "@/lib/api/errors";
+import { logger } from "@/lib/logger";
+import { STORED_CONNECTIONS_UNREADABLE_SENTENCE, StoredConnectionsUnreadable } from "@/lib/storage/types";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -1099,6 +1102,48 @@ describe("useStorageSync", () => {
       await waitFor(() => expect(attempts).toBe(2), { timeout: 3000 });
       await waitFor(() => expect(result.current.syncError).toBeNull());
       expect(localStorage.getItem("libredb_unsaved_collections")).toBeNull();
+    });
+
+    test("a save refused over stored connections that do not parse is final: shown whole, once, and never retried", async () => {
+      localStorage.setItem("libredb_server_migrated", "true");
+      // What PUT /api/storage/connections answers for the refusal, from the route's own error mapping.
+      const quiet = (["error", "warn"] as const).map((level) => spyOn(logger, level).mockImplementation(() => {}));
+      const answered = createErrorResponse(new StoredConnectionsUnreadable(USERNAME), {
+        route: "PUT /api/storage/[collection]",
+      });
+      const refusal = { ok: answered.ok, status: answered.status, json: await answered.json() };
+      let attempts = 0;
+      mockGlobalFetch({
+        "/api/storage/config": { ok: true, status: 200, json: { provider: "postgres", serverMode: true } },
+        ...SIGNED_IN,
+        "/api/storage/migrate": { ok: true, status: 200, json: { ok: true, migrated: [] } },
+        "/api/storage/connections": () => {
+          attempts += 1;
+          return refusal;
+        },
+        "/api/storage": { ok: true, status: 200, json: {} },
+      });
+
+      try {
+        const { result } = renderHook(() => useStorageSync());
+        await waitFor(() => {
+          expect(result.current.isServerMode).toBe(true);
+          expect(result.current.isSyncing).toBe(false);
+        });
+        act(() => {
+          window.dispatchEvent(new CustomEvent("libredb-storage-change", { detail: { collection: "connections" } }));
+        });
+        await waitFor(() => expect(result.current.syncError).not.toBeNull(), { timeout: 3000 });
+        // Past the first retry delay of a retried failure (1000 ms).
+        await act(async () => await new Promise((r) => setTimeout(r, 1600)));
+        // Sent once and never again, and the whole sentence shown: not the store-failure line, and not a cut one.
+        expect({ attempts, shown: result.current.syncError }).toEqual({
+          attempts: 1,
+          shown: STORED_CONNECTIONS_UNREADABLE_SENTENCE,
+        });
+      } finally {
+        for (const spy of quiet) spy.mockRestore();
+      }
     });
 
     test("shows a fixed sentence, never the server's text, for a failure of the store", async () => {

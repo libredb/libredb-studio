@@ -20,7 +20,7 @@ import {
 import { RateLimitError } from "@/lib/api/rate-limit";
 import { SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { VaultError } from "@/lib/seed/vault-client";
-import { ConnectionWriteRefused } from "@/lib/storage/types";
+import { ConnectionWriteRefused, StoredConnectionsUnreadable } from "@/lib/storage/types";
 
 // ============================================================================
 // Types
@@ -99,6 +99,17 @@ export function createErrorResponse(
     const message = answered(error.message);
     if (logs) logger.warn("Connection write refused", { route, message });
     return NextResponse.json({ error: message, statusCode: 400 }, { status: 400 });
+  }
+
+  // --- Storage: a write over stored connections that do not parse ---
+  // The user's stored `connections` row holds text that is not JSON, and the store refused to write over it. 409 and
+  // not a 5xx: the stored row refuses the save until an operator repairs it, so sending it again changes nothing, and
+  // the browser's sync retries a 5xx (src/hooks/use-storage-sync.ts) while it shows a 4xx's sentence once and keeps the
+  // user's copy. The sentence names no user and nothing of the row, so it is answered as it is; the log line carries
+  // whose row it is, for the operator who repairs it.
+  if (error instanceof StoredConnectionsUnreadable) {
+    if (logs) logger.error(error.message, undefined, { route, userId: error.userId });
+    return NextResponse.json({ error: error.message, statusCode: 409 }, { status: 409 });
   }
 
   // --- DB: every DatabaseError class, answered by the Next-free error body ---

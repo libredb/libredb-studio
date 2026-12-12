@@ -453,7 +453,11 @@ export function useStorageSync(): StorageSyncState {
 
 // ── Helpers ──
 
-/** A 401 is retried: the session can come back without the collection changing. */
+/**
+ * A failure of the store (5xx), a timeout and a rate limit are retried, and so is a 401: the session can come back
+ * without the collection changing. Every other refusal is final until the collection changes again, a 409 for stored
+ * connections that do not parse among them (`StoredConnectionsUnreadable`): its sentence is shown and nothing is resent.
+ */
 function isRetryableStatus(status: number): boolean {
   return status >= 500 || status === 401 || status === 408 || status === 429;
 }

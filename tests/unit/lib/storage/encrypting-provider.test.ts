@@ -16,6 +16,7 @@ import {
   PasskeySignInConflict,
   type SealableStorageProvider,
   type ServerStorageProvider,
+  STORED_CONNECTIONS_UNREADABLE_SENTENCE,
   type StoredAccount,
   StoredConnectionsUnreadable,
 } from "@/lib/storage/types";
@@ -694,11 +695,10 @@ describe("a stored connections row whose text does not parse", () => {
         (error: unknown) => error,
       );
       expect(raised).toBeInstanceOf(StoredConnectionsUnreadable);
-      expect((raised as Error).message).toBe(
-        'The stored connections of "u" do not parse as JSON, so this write was refused and the stored row was left as it is, since writing over it would lose it. An operator repairs or deletes that row, the "connections" collection of this user in Studio\'s storage, and the next save writes the list.',
-      );
+      expect((raised as StoredConnectionsUnreadable).message).toBe(STORED_CONNECTIONS_UNREADABLE_SENTENCE);
+      expect((raised as StoredConnectionsUnreadable).userId).toBe("u");
       // The sentence names the row and never what it holds.
-      expect((raised as Error).message).not.toContain(held);
+      expect(STORED_CONNECTIONS_UNREADABLE_SENTENCE).not.toContain(held);
       expect(store.row("u", "connections")).toBe(unparsed);
     }
     // Nothing of the refused merge was written beside it.
