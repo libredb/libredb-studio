@@ -168,11 +168,11 @@ const GADGET_KIND = {
   users: { at: "/spec/users", name: "userName", defaultUser: true },
 };
 
-/** The catalog of one bundled planted package declaring the widget and gadget kinds. */
-function plantedKindCatalog(): ServerCatalog {
+/** The catalog of one bundled planted package declaring `kinds`, by default the widget and gadget kinds. */
+function plantedKindCatalog(kinds: readonly unknown[] = [WIDGET_KIND, GADGET_KIND]): ServerCatalog {
   const manifest = admittedManifest(
     "acmeexportwidget",
-    withResourceDiscovery({ connection: "acmeResourceConnection", kinds: [WIDGET_KIND, GADGET_KIND] }),
+    withResourceDiscovery({ connection: "acmeResourceConnection", kinds: [...kinds] }),
   );
   const planted = admittedFor("acme-export-widgets", manifest, {
     bundled: true,
@@ -599,6 +599,57 @@ describe("parseKubernetesDiscoveryExport", () => {
     } finally {
       set.mockRestore();
       get.mockRestore();
+    }
+  });
+
+  // Admission holds no rule for two of a kind's paths that read one member, or a member and an object under it, so a
+  // package declaring them is served; the export's schema cannot be built for such a kind, and the parse names the kind
+  // and the path at fault rather than reading the resource by one of the two.
+  it("a served kind whose fields read one pointer twice, or one under the other, fails the parse naming the kind and the pointer", async () => {
+    const { users: _users, ...gadget } = GADGET_KIND;
+    const withFields = (fields: readonly Record<string, string>[]) => ({
+      ...gadget,
+      secret: { ...gadget.secret, name: "{name}-auth" },
+      fields,
+    });
+    const cases = [
+      {
+        fields: [
+          { id: "size", at: "/spec/size", as: "text63" },
+          { id: "unit", at: "/spec/size/unit", as: "text63" },
+        ],
+        message: "the resource kind gadget reads /spec/size under a value one of its fields reads",
+      },
+      {
+        fields: [
+          { id: "size", at: "/spec/size", as: "text63" },
+          { id: "grade", at: "/spec/size", as: "text63" },
+        ],
+        message: "the resource kind gadget reads /spec/size twice, or as a value and as an object",
+      },
+      {
+        fields: [
+          { id: "unit", at: "/spec/size/unit", as: "text63" },
+          { id: "size", at: "/spec/size", as: "text63" },
+        ],
+        message: "the resource kind gadget reads /spec/size twice, or as a value and as an object",
+      },
+    ];
+    for (const { fields, message } of cases) {
+      const thrown = await withCatalogInPlaceOf(
+        () => fileCatalog,
+        plantedKindCatalog([withFields(fields)]),
+        () => {
+          try {
+            parse(document({ databases: [] }));
+          } catch (error) {
+            return error;
+          }
+          return undefined;
+        },
+      );
+      expect(thrown).toBeInstanceOf(TypeError);
+      expect((thrown as TypeError).message).toBe(message);
     }
   });
 
