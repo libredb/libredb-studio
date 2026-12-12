@@ -4136,8 +4136,10 @@ export class MysqlSession {
     if (!this.txConn || !this.txActive) throw new QueryError(NO_ACTIVE_TRANSACTION);
 
     const { result, executionTime } = await this.measureExecution(async () => {
+      // Kept in a local: the five-minute timer can let go of the transaction while the statement runs.
+      const held = this.txConn!;
       try {
-        const [rows, fields] = await runStatement(this.txConn!, sql, params, true);
+        const [rows, fields] = await runStatement(held, sql, params, true);
         // The server's own word on whether the transaction survived the statement. A
         // statement that commits implicitly (DDL, `SET autocommit = 1`, a typed
         // `COMMIT`) ends it, and from then on the held connection autocommits: a
@@ -4146,7 +4148,7 @@ export class MysqlSession {
         // server that reported the state at BEGIN: StarRocks and Doris answer an INSERT
         // inside a transaction with status 0, which says nothing, not "closed".
         if (this.txStateReported && serverReportsOpenTransaction(rows) === false) {
-          await this.endHeldTransaction(this.txConn!);
+          await this.endHeldTransaction(held);
         }
         return { rows, fields };
       } catch (error) {

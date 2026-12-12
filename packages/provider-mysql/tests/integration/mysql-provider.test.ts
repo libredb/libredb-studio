@@ -2757,6 +2757,39 @@ describe("MySQLProvider", () => {
       }
     });
 
+    test("a statement that ends the transaction while the five minutes pass is answered as the statement it was", async () => {
+      const statuses = answering({ BEGIN: 16387, CREATE: 16386 });
+      let finish: () => void = () => {};
+      mockExecuteFn = async (sql: string, params?: unknown[]) => {
+        if (sql.startsWith("CREATE")) {
+          await new Promise<void>((resolve) => {
+            finish = resolve;
+          });
+        }
+        return statuses(sql, params);
+      };
+      provider = newSession(makeMySQLConfig());
+      await provider.connect();
+      jest.useFakeTimers();
+      const closed = spyOn(mockConnection, "destroy");
+      try {
+        await provider.beginTransaction();
+        const running = provider.queryInTransaction("CREATE TABLE t2 (id INT)");
+        jest.advanceTimersByTime(5 * 60 * 1000);
+        expect(provider.isInTransaction()).toBe(false);
+        finish();
+
+        await running;
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(provider.isInTransaction()).toBe(false);
+        expect(closed).toHaveBeenCalledTimes(1);
+      } finally {
+        closed.mockRestore();
+        jest.useRealTimers();
+      }
+    });
+
     test("expireTransaction is no-op when no active transaction", async () => {
       provider = newSession(makeMySQLConfig());
       await provider.connect();
