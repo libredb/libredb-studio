@@ -69,7 +69,6 @@ import {
   profileRefusalText,
   timeoutText,
 } from "@/lib/mcp/tools/read-query-limits";
-import { type McpStatementInput, runStatement } from "@/lib/mcp/tools/run-statement";
 import { type McpStatementArm, mcpStatementArm, type McpStatementTool } from "@/lib/mcp/tools/statement-arms";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
@@ -84,6 +83,7 @@ import {
   withLoosestClaims,
   withReadQueryForms,
 } from "../../helpers/package-catalog";
+import { runArmStatement } from "../../helpers/run-arm-statement";
 import {
   admitSessionPackages,
   declaredGrammarSha256,
@@ -473,11 +473,14 @@ async function call(
   planted: { context?: PlantedContext; arm?: McpStatementArm } = {},
 ): Promise<Answered> {
   const arm = planted.arm ?? armOf(engine);
-  const parsed = arm.inputSchema.parse({ connection_id: listed.id, [arm.argument]: request, ...args });
-  return (await runStatement(arm, parsed as McpStatementInput, {
-    context: planted.context ?? new PlantedContext([listed]),
-    signal: new AbortController().signal,
-  })) as Answered;
+  return (await runArmStatement(
+    arm,
+    { connection_id: listed.id, [arm.argument]: request, ...args },
+    {
+      context: planted.context ?? new PlantedContext([listed]),
+      signal: new AbortController().signal,
+    },
+  )) as Answered;
 }
 
 /** What one package's hooks saw. */
@@ -660,7 +663,7 @@ describe("a provider package's engine on its own language's MCP statement tool",
     // The statement reaches the package as the language admitted it, under MCP's budgets, one row past the cap.
     expect(seen.executes).toEqual([
       {
-        statement: arm.canonicalize('{"read":"topics"}') as string,
+        statement: '{"read":"topics"}',
         page: { limit: MCP_PROVIDER_ROW_CAP + 1, offset: 0 },
         readOnly: { budget: { maxRows: MCP_PROVIDER_ROW_CAP, maxBytes: MCP_PROVIDER_BYTE_CAP } },
       },
@@ -809,7 +812,7 @@ describe("a provider package's engine on its own language's MCP statement tool",
           truncated: true,
           truncated_by: "max_rows",
           pagination: { offset: 0, limit: 2, hasMore: true, nextOffset: null, wasLimited: false },
-          hint: arm.moreRows(arm.canonicalize('{"read":"topics"}') as string, CODE as never, {
+          hint: arm.moreRows('{"read":"topics"}', CODE as never, {
             maxRows: 2,
             shown: 2,
             cut: "max_rows",
@@ -1178,7 +1181,7 @@ describe("a provider package's engine on its own language's MCP statement tool",
       const tooLarge = await call(WORDS, listedOf(WORDS), '{"read":"topics"}');
       expect(tooLarge.isError).toBe(true);
       expect(tooLarge.content.map(({ text }) => text)).toEqual([
-        arm.tooLarge(arm.canonicalize('{"read":"topics"}') as string, WORDS as never).rows as string,
+        arm.tooLarge('{"read":"topics"}', WORDS as never).rows as string,
       ]);
       expect(error.mock.calls.filter(([line]) => String(line).startsWith("A provider package's"))).toEqual([]);
     } finally {

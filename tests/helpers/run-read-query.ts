@@ -7,8 +7,8 @@
  */
 import type { ToolResult } from "@/lib/mcp/output";
 import type { McpToolCall } from "@/lib/mcp/context";
-import { runStatement, type McpStatementInput } from "@/lib/mcp/tools/run-statement";
 import { mcpStatementArm } from "@/lib/mcp/tools/statement-arms";
+import { runArmStatement } from "./run-arm-statement";
 
 const RUN_READ_QUERY_ARM = mcpStatementArm("run_read_query");
 
@@ -17,6 +17,6 @@ export const RUN_READ_QUERY_TYPES: readonly string[] = RUN_READ_QUERY_ARM.types;
 export const RUN_READ_QUERY_ENGINES = RUN_READ_QUERY_ARM.engines;
 export const RUN_READ_QUERY_DESCRIPTION = RUN_READ_QUERY_ARM.description;
 
-export function runReadQuery(args: McpStatementInput, call: McpToolCall): Promise<ToolResult> {
-  return runStatement(mcpStatementArm("run_read_query"), args, call);
+export function runReadQuery(args: unknown, call: McpToolCall): Promise<ToolResult> {
+  return runArmStatement(mcpStatementArm("run_read_query"), args, call);
 }

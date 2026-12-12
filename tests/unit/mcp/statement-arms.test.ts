@@ -342,8 +342,11 @@ describe("the SQL arm", () => {
     expect<readonly string[]>(RUN_READ_QUERY_ARM.types).toEqual(RUN_READ_QUERY_TYPES);
     expect(RUN_READ_QUERY_ARM.description).toBe(RUN_READ_QUERY_DESCRIPTION);
     expect(RUN_READ_QUERY_ARM.inputSchema.shape).toHaveProperty("offset");
-    expect(RUN_READ_QUERY_ARM.canonicalize("SELECT 1")).toBe("SELECT 1");
-    expect(RUN_READ_QUERY_ARM.canonicalize({ sql: "SELECT 1" })).toBeNull();
+    // The statement is parsed as a non-empty string before the handler runs, so an object or empty one never reaches it.
+    expect(
+      RUN_READ_QUERY_ARM.inputSchema.safeParse({ connection_id: "seed:shop", sql: { sql: "SELECT 1" } }).success,
+    ).toBe(false);
+    expect(RUN_READ_QUERY_ARM.inputSchema.safeParse({ connection_id: "seed:shop", sql: "" }).success).toBe(false);
     // The fence reads the record of the engine it names: PostgreSQL's served package (#3177).
     await withCatalog(SERVING_POSTGRES, () => {
       expect(RUN_READ_QUERY_ARM.fence("SELECT 1", "postgres")).toBeNull();

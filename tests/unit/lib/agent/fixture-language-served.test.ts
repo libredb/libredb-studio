@@ -57,8 +57,6 @@ import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { McpConnectionContext } from "@/lib/mcp/context";
 import { databaseContentNotice } from "@/lib/mcp/output";
-import type { McpStatementInput } from "@/lib/mcp/tools/run-statement";
-import { runStatement } from "@/lib/mcp/tools/run-statement";
 import {
   mcpStatementArm,
   mcpStatementSurface,
@@ -75,6 +73,7 @@ import { mcpPackageLanguageRow, offByOneByte } from "../../../helpers/agent-pack
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../../helpers/mcp-fixtures";
 import { packageRow } from "../../../helpers/package-catalog";
 import { placeOutOfTreeFixture } from "../../../helpers/out-of-tree-fixture";
+import { runArmStatement } from "../../../helpers/run-arm-statement";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import {
   answersProse,
@@ -216,11 +215,14 @@ async function gate(statement: string, confirmation: "ask") {
 /** The language's MCP statement tool's answer to `request` on the seed connection, called by an admin. */
 async function mcp(request: string) {
   const arm = mcpStatementArm(tool);
-  const args = arm.inputSchema.parse({ connection_id: CONNECTION_ID, [arm.argument]: request });
-  return runStatement(arm, args as McpStatementInput, {
-    context: new McpConnectionContext({ username: SESSION.username, role: SESSION.role }),
-    signal: new AbortController().signal,
-  });
+  return runArmStatement(
+    arm,
+    { connection_id: CONNECTION_ID, [arm.argument]: request },
+    {
+      context: new McpConnectionContext({ username: SESSION.username, role: SESSION.role }),
+      signal: new AbortController().signal,
+    },
+  );
 }
 
 test("the out-of-tree fixture's own language, granted by a planted row, is served on the confirmation gate, in agent mode and on MCP with no composer change", async () => {
