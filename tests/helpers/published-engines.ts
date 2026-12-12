@@ -1,6 +1,6 @@
 /**
  * The published engine set (D4): the engines every channel ships and the storefront copy counts. It is every external
- * engine of the packages `distribution/bundled-providers.json` lists (`bundledPackages` in
+ * engine of the packages `distribution/bundled/package.json` lists (`bundledPackages` in
  * scripts/bundled-set.mjs), named by its manifest's `displayName`, since every channel bundles those packages and
  * every engine is served by a provider package. A `root` argument plants the list and its packages.
  *

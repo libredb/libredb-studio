@@ -2,7 +2,7 @@
  * The review gate of what platform discovery may read: every resource kind a bundled provider package declares, whole,
  * and every bundled engine's forwarded container env keys and command password flag, written out here as test data and
  * held equal to the committed manifests (`publishedPackageEngineDeclarations`, the packages
- * distribution/bundled-providers.json lists). Each member of a kind decides a read: the list request's path, the
+ * distribution/bundled/package.json lists). Each member of a kind decides a read: the list request's path, the
  * Service and the Secret requested, the Secret type and key set that pass, the keys whose values leave the opted-in
  * namespace, the spec values exported, and the names never requested. So a package cannot change what Studio's
  * exporters request or forward without a change to this file in Studio's repository: adding a kind or a key widens

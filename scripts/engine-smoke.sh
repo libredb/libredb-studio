@@ -21,7 +21,7 @@
 #
 # Both tiers also assert that the boot admitted every provider package the
 # payload's bundled providers directory locks, and that the lock lists every
-# package distribution/bundled-providers.json names.
+# package distribution/bundled/package.json names.
 #
 # Both tiers then read the idle resident memory of the server that boot runs,
 # before any request beyond health: scripts/lib/read-idle-memory.sh reads it
@@ -134,7 +134,7 @@ echo "PASS: health 200 on Node $(node --version)"
 # Every provider package the payload bundles is admitted at boot, on this tier.
 # The payload's providers lock (providers/providers.lock.json, written by
 # scripts/bundled-providers.ts) must list every package
-# distribution/bundled-providers.json names, counted by the bundled set
+# distribution/bundled/package.json names, counted by the bundled set
 # (scripts/bundled-set.mjs), and the boot log must hold the
 # provider host's admission line for each lock entry: `logger.info("A provider
 # package was admitted", ...)` in src/lib/provider-host/boot.ts, its context
@@ -150,9 +150,9 @@ LOCK_JSON=$(tar -xzOf "$TARBALL" "$LOCK_PATH")
 LOCK_COUNT=$(printf '%s' "$LOCK_JSON" | node -e 'let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => console.log(JSON.parse(s).entries.length));')
 LIST_COUNT=$(node -e 'import(require("node:url").pathToFileURL(process.argv[1]).href).then(({ bundledPackages }) => console.log(bundledPackages(process.argv[2]).length))' "$ROOT_DIR/scripts/bundled-set.mjs" "$ROOT_DIR")
 if [ "$LOCK_COUNT" = "$LIST_COUNT" ]; then
-  echo "PASS: the providers lock lists the ${LIST_COUNT} package(s) distribution/bundled-providers.json names"
+  echo "PASS: the providers lock lists the ${LIST_COUNT} package(s) distribution/bundled/package.json names"
 else
-  echo "FAIL: the providers lock lists ${LOCK_COUNT} package(s), distribution/bundled-providers.json names ${LIST_COUNT}" >&2
+  echo "FAIL: the providers lock lists ${LOCK_COUNT} package(s), distribution/bundled/package.json names ${LIST_COUNT}" >&2
   FAILURES=$((FAILURES + 1))
 fi
 BOOT_LOG=$(cat "$LOG")

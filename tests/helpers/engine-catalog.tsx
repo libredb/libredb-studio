@@ -5,7 +5,7 @@
  * (src/hooks/use-client-catalog.ts). A test that renders a reader of the catalog imports `renderWithEngineCatalog` and
  * `renderHookWithEngineCatalog` under the testing library's own names (`as render`, `as renderHook`), so each of its
  * render calls is wrapped in the catalog without a change at the call site: the published catalog, the one GET
- * /api/engines answers in a distribution (the bundled engines, then every package `distribution/bundled-providers.json`
+ * /api/engines answers in a distribution (the bundled engines, then every package `distribution/bundled/package.json`
  * lists, admitted from its committed manifest), unless the call names another in `catalog`. A wrapper the call passes
  * renders inside the catalog. The bundled catalog alone, the one the route answers with nothing installed, is
  * `bundledClientCatalog`, which a call names in `catalog` when its subject is a legacy record.

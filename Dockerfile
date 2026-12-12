@@ -36,8 +36,8 @@ COPY --from=workspace-manifests /usr/src/workspace/manifests/packages ./packages
 RUN bun install --frozen-lockfile
 
 # Studio's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers
-# directory"): the bundled step packs and locks the packages
-# distribution/bundled-providers.json lists. It runs under Bun on the deps
+# directory"): the bundled step installs and locks the packages
+# distribution/bundled/package.json lists. It runs under Bun on the deps
 # stage's workspace install, which only this stage has, so it gets a stage of
 # its own built on deps, and the builder below stays Node only. It writes into
 # an existing empty directory outside the source tree, as the step requires
@@ -226,7 +226,7 @@ COPY --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.t
 # are copied by name (keep scripts/build-standalone-payload.sh in sync).
 COPY --from=builder /usr/src/app/LICENSE /usr/src/app/README.md ./
 
-# Studio's bundled providers directory, packed and locked in the bundled-providers
+# Studio's bundled providers directory, installed and locked in the bundled-providers
 # stage above; LIBREDB_BUNDLED_PROVIDERS_DIR names it for the server, and the Helm
 # chart and the OpenShift operator inherit this ENV (docs/DISTRIBUTION.md,
 # "Bundled providers directory").

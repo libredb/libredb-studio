@@ -4,7 +4,7 @@
  * translation from the manifests of the provider packages Studio bundles, so the engines a reader is told about are
  * the engines the packages declare, and nothing about an engine is kept by hand in Studio's documents.
  *
- * What it reads: the bundled packages of the list `distribution/bundled-providers.json`, through `bundledSet`
+ * What it reads: the bundled packages of the list `distribution/bundled/package.json`, through `bundledSet`
  * (scripts/bundled-set.mjs), the one reader of that list, each with its name, directory and manifest file; then each
  * package's manifest, which the SDK's validator must admit (a refusal is one line per refusal, naming the file). A member a manifest leaves out is rendered at its absent reading,
  * read from the SDK's table (`@libredb/provider-sdk/absent-readings`), the same reading every composer of the SDK and
@@ -202,7 +202,7 @@ function renderList(engines: readonly ListedEngine[], packageCount: number): str
     GENERATED_NOTE,
     "",
     "Every engine of the provider packages Studio bundles, as each package's `libredb-provider.json` declares it.",
-    "The packages are the ones `distribution/bundled-providers.json` lists.",
+    "The packages are the ones `distribution/bundled/package.json` lists.",
     `This list holds ${engines.length} engines from ${packageCount} packages.`,
     "A member a manifest leaves out is shown at the value Studio reads its absence as.",
     "Write reach, the two MCP rows and the agent credential form are the manifest's claims: Studio grants each only as far as the engine's grant allows.",

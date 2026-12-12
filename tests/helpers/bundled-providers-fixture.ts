@@ -39,7 +39,7 @@ function readRepositoryJson(file: string): Record<string, unknown> {
 }
 
 /**
- * The committed bundled packages, in `distribution/bundled-providers.json`'s order.
+ * The committed bundled packages, in `distribution/bundled/package.json`'s order.
  *
  * @throws {Error} With the bundled set's refusal, which names a package.json without a string name and version.
  */

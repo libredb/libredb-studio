@@ -3,7 +3,7 @@
  * stated by distribution/sample-order.json, so no package orders itself and core names no engine to order them.
  *
  * The first case reads planted values; the second reads the committed file and the manifests of the packages
- * distribution/bundled-providers.json lists; the third composes those packages as boot admits them and reads
+ * distribution/bundled/package.json lists; the third composes those packages as boot admits them and reads
  * which sample the sample service lists first under the committed order, after a planted order it refuses.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";

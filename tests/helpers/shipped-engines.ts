@@ -11,7 +11,7 @@
  * row.
  *
  * It is the in-repo list, not the published one: tests/helpers/published-engines.ts reads the packages
- * distribution/bundled-providers.json lists, and tests/unit/shipped-engines.test.ts holds the two equal.
+ * distribution/bundled/package.json lists, and tests/unit/shipped-engines.test.ts holds the two equal.
  *
  * Nothing is skipped or read twice: an id stated twice, a provider package with no readable manifest or no engines
  * array, an engine with no string id and an engine with no grants are each thrown by name, as is a list the bundled set

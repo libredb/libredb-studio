@@ -33,7 +33,7 @@
  * and none is consulted for it.
  *
  * Every run also writes Studio's bundled providers directory and names it to the Next.js CLI with
- * LIBREDB_BUNDLED_PROVIDERS_DIR, so a checkout's server admits the packages distribution/bundled-providers.json lists,
+ * LIBREDB_BUNDLED_PROVIDERS_DIR, so a checkout's server admits the packages distribution/bundled/package.json lists,
  * as a payload's does (docs/DISTRIBUTION.md, "Bundled providers directory"). The variable is Studio's own, never a
  * caller's: one set in the caller's environment, or in a .env file Next.js loads for the command, stops this launcher
  * with exit code 1 before anything is written, the refusal naming the environment or each file that sets it. Then the

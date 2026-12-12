@@ -21,8 +21,8 @@
 #                                      (scripts/generate-elkjs-notice.mjs)
 #   - providers/                    -> Studio's bundled providers directory:
 #                                      the packages
-#                                      distribution/bundled-providers.json
-#                                      lists, packed and locked by
+#                                      distribution/bundled/package.json
+#                                      lists, installed and locked by
 #                                      scripts/bundled-providers.ts (read at
 #                                      runtime from
 #                                      LIBREDB_BUNDLED_PROVIDERS_DIR), with
@@ -223,7 +223,7 @@ cp THIRD_PARTY_NOTICES.txt "$PAYLOAD_DIR/THIRD_PARTY_NOTICES.txt"
 cp LICENSE README.md "$PAYLOAD_DIR/"
 
 # Studio's bundled providers directory (providers/): the provider packages
-# distribution/bundled-providers.json lists, packed and locked by the bundled
+# distribution/bundled/package.json lists, installed and locked by the bundled
 # step straight into the payload, which is staged outside the checkout as the
 # pack step requires (docs/DISTRIBUTION.md, "Bundled providers directory").
 # The server reads it from LIBREDB_BUNDLED_PROVIDERS_DIR, which the launcher

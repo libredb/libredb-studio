@@ -1,6 +1,6 @@
 /**
  * The engine catalog the published library serves: the engines of the packages its build carries,
- * the provider packages distribution/bundled-providers.json lists, as
+ * the provider packages distribution/bundled/package.json lists, as
  * declared data, composed at build time from their packages by the library's stage step (`LIBRARY_PACKAGE_ENGINES`,
  * ./library-package-engines), so the browser lists them without loading package code. They are composed by
  * `clientCatalogOf`, the composer the server's client catalog is composed with, so the catalog

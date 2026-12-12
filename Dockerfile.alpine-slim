@@ -28,7 +28,7 @@
 # WHAT THIS VARIANT GIVES UP, so nobody has to discover it at runtime:
 #
 #   1. The native files of the provider packages this image's variant of
-#      distribution/bundled-providers.json lists (-22 MB, measured 2026-09-18):
+#      distribution/bundled/package.json lists (-22 MB, measured 2026-09-18):
 #      the single biggest removable item in the image. The bundled-providers
 #      stage leaves those packages' native files out (`--variant alpine-slim`)
 #      and keeps the packages, so the absence is inert until somebody opens a
@@ -101,8 +101,8 @@ COPY --from=workspace-manifests /usr/src/workspace/manifests/packages ./packages
 RUN bun install --frozen-lockfile
 
 # Studio's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers
-# directory"): the bundled step packs and locks the packages
-# distribution/bundled-providers.json lists. It runs under Bun on the deps
+# directory"): the bundled step installs and locks the packages
+# distribution/bundled/package.json lists. It runs under Bun on the deps
 # stage's workspace install, which only this stage has, so it gets a stage of
 # its own built on deps, and the builder below stays Node only. It writes into
 # an existing empty directory outside the source tree, as the step requires
@@ -246,7 +246,7 @@ COPY --chown=nextjs:nodejs --from=builder /usr/src/app/public ./public
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/.next/standalone ./
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/.next/static ./.next/static
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/node_modules/better-sqlite3 ./node_modules/better-sqlite3
-# Studio's bundled providers directory, packed and locked in the bundled-providers
+# Studio's bundled providers directory, installed and locked in the bundled-providers
 # stage above; LIBREDB_BUNDLED_PROVIDERS_DIR names it for the server, and the Helm
 # chart and the OpenShift operator inherit this ENV (docs/DISTRIBUTION.md,
 # "Bundled providers directory").
