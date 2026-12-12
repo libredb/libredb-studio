@@ -12,8 +12,11 @@ import {
   PROGRAMME_CONTROL_IDS,
   readEngineLayout,
 } from "../../scripts/security-check.mjs";
+import { plantedBundledList, plantedInstalledPackage } from "../helpers/planted-bundled-list";
+import { shippedEngineIds } from "../helpers/shipped-engines";
 
 const SCRIPT = path.resolve(import.meta.dir, "../../scripts/security-check.mjs");
+const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
 
 /**
  * The guard's own guard. Phase 2's digest-pinning check was structurally unable to fail; these
@@ -508,18 +511,50 @@ describe("readEngineLayout", () => {
     { engine: "delta", grants: { statementLanguage: null } },
   ]);
 
-  test("reads engine ids from the declarations", () => {
+  /** An empty bundled list: a root the bundled set reads as bundling no package. */
+  const NO_PACKAGES = plantedBundledList([]);
+
+  test("reads engine ids from the manifests of the bundled set", () => {
     const root = plant({
-      "src/lib/db/engine-declarations/acme.json": "{}",
-      "src/lib/db/engine-declarations/beta.json": "{}",
-      "src/lib/db/engine-declarations/notes.md": "",
+      ...plantedBundledList(["@libredb/provider-acme", "@libredb/provider-beta"]),
+      ...plantedInstalledPackage("@libredb/provider-acme", { engines: [{ id: "acme" }, { id: "acme-cloud" }] }),
+      ...plantedInstalledPackage("@libredb/provider-beta", { engines: [{ id: "beta" }] }),
     });
 
-    expect([...readEngineLayout(root).engineIds].sort()).toEqual(["acme", "beta"]);
+    expect([...readEngineLayout(root).engineIds].sort()).toEqual(["acme", "acme-cloud", "beta"]);
+  });
+
+  test("the real repository's engine ids are the shipped engines, so a link to a shipped engine's test is refused", () => {
+    const layout = readEngineLayout(REPOSITORY_ROOT);
+    const ids = shippedEngineIds();
+    const posture = [page(cleanRows()), ...ids.map((id) => `See [${id}](../tests/unit/db/${id}/x.test.ts).`), ""].join(
+      "\n",
+    );
+
+    expect([...layout.engineIds].sort()).toEqual([...ids].sort());
+    expect(run({ posture, engineLayout: layout })).toHaveLength(ids.length);
+  });
+
+  test("refuses a root whose bundled list the bundled set refuses, with its refusal", () => {
+    expect(() => readEngineLayout(plant({ "README.md": "" }))).toThrow("distribution/bundled/package.json");
+  });
+
+  test("refuses a bundled manifest that has no engines array of string ids, naming the file", () => {
+    for (const manifest of ["{", { engines: {} }, { engines: [{}] }, { engines: [{ id: 3 }] }]) {
+      const root = plant({
+        ...plantedBundledList(["@libredb/provider-acme"]),
+        ...plantedInstalledPackage("@libredb/provider-acme", manifest),
+      });
+
+      expect(() => readEngineLayout(root)).toThrow(
+        "distribution/bundled/node_modules/@libredb/provider-acme/libredb-provider.json",
+      );
+    }
   });
 
   test("reads the legacy provider directory names and the languages the register grants to one engine alone", () => {
     const root = plant({
+      ...NO_PACKAGES,
       "src/lib/db/providers/sql/acmefam/client.ts": "",
       "src/lib/db/providers/sql/shared.ts": "",
       "src/lib/grant-register/register.json": REGISTER,
@@ -531,8 +566,8 @@ describe("readEngineLayout", () => {
     expect([...layout.singleEngineLanguages]).toEqual(["acmeql"]);
   });
 
-  test("a root with none of these reads empty sets", () => {
-    const layout = readEngineLayout(plant({ "README.md": "" }));
+  test("a root that bundles no package and has none of the rest reads empty sets", () => {
+    const layout = readEngineLayout(plant(NO_PACKAGES));
 
     expect([layout.engineIds, layout.legacyDirectories, layout.singleEngineLanguages].map((s) => s.size)).toEqual([
       0, 0, 0,
@@ -547,11 +582,11 @@ describe("readEngineLayout", () => {
       [{ engine: "acme", grants: null }],
       [{ engine: "acme", grants: { statementLanguage: 3 } }],
     ]) {
-      const root = plant({ "src/lib/grant-register/register.json": JSON.stringify(register) });
+      const root = plant({ ...NO_PACKAGES, "src/lib/grant-register/register.json": JSON.stringify(register) });
 
       expect(() => readEngineLayout(root)).toThrow("src/lib/grant-register/register.json");
     }
-    expect(() => readEngineLayout(plant({ "src/lib/grant-register/register.json": "[" }))).toThrow(
+    expect(() => readEngineLayout(plant({ ...NO_PACKAGES, "src/lib/grant-register/register.json": "[" }))).toThrow(
       "src/lib/grant-register/register.json",
     );
   });
