@@ -62,7 +62,9 @@ const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /**
  * The JSON value `bytes` hold, decoded as strict UTF-8 with any byte order mark kept, so a file that starts with one is
- * not JSON; undefined for bytes that are not UTF-8 JSON.
+ * not JSON; undefined for bytes that are not UTF-8 JSON. It repeats `decodeJson` of
+ * src/lib/provider-host/provider-artifact.ts, since that module is TypeScript and this one stays plain JavaScript, so
+ * that a Node script can import it without a TypeScript loader.
  * @param {Uint8Array} bytes
  * @returns {{ readonly value: unknown } | undefined}
  */

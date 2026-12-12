@@ -19,18 +19,25 @@ import { shippedEngineIds, shippedEngines } from "../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..");
 
+/**
+ * The engine ids of the in-repo provider packages' manifests, read from the workspace directly rather than through the
+ * bundled set, so the helpers that read the set are compared with an independent read.
+ */
+function workspaceManifestIds(): string[] {
+  return providerPackageDirectories(ROOT).flatMap((directory: string) => {
+    const manifest = JSON.parse(readFileSync(path.join(ROOT, directory, "libredb-provider.json"), "utf8")) as {
+      engines: { id: string }[];
+    };
+    return manifest.engines.map(({ id }) => id);
+  });
+}
+
 describe("the shipped engines", () => {
   test("the shipped engines are the in-repo provider packages' engines, 44 in all, each id once", () => {
     const engines = shippedEngines();
     expect(engines).toHaveLength(44);
     expect(new Set(shippedEngineIds()).size).toBe(44);
-    const manifestIds = providerPackageDirectories(ROOT).flatMap((directory: string) => {
-      const manifest = JSON.parse(readFileSync(path.join(ROOT, directory, "libredb-provider.json"), "utf8")) as {
-        engines: { id: string }[];
-      };
-      return manifest.engines.map(({ id }) => id);
-    });
-    expect(shippedEngineIds()).toEqual(manifestIds);
+    expect(shippedEngineIds()).toEqual(workspaceManifestIds());
     for (const engine of engines) {
       expect(engine.declaration.id).toBe(engine.id);
       expect(providerPackageDirectories(ROOT)).toContain(engine.packageDirectory);
@@ -41,7 +48,7 @@ describe("the shipped engines", () => {
     const listed = bundledProviderPackages(ROOT);
     if (!listed.ok) throw new Error(listed.refusal);
     expect<readonly string[]>(providerPackageDirectories(ROOT)).toEqual(listed.packages);
-    expect(shippedEngineIds()).toEqual(publishedPackageEngineDeclarations().map(({ id }) => id));
+    expect(publishedPackageEngineDeclarations().map(({ id }) => id)).toEqual(workspaceManifestIds());
   });
 
   test("the fleet counts over the union: shipped, external, wire-compatible relatives and connectable products", () => {
