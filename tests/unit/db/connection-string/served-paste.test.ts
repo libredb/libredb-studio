@@ -251,7 +251,7 @@ describe("a served paste read on the server", () => {
     if (absent === undefined) throw new Error("the planted manifest of acmepasteabsent has no engine");
     expect(servedPasteRows([{ id: absent.id, client: { connectionString: entryOf(absent) } }])).toEqual([]);
     // The route reads the engine's admitted declaration only, and refuses before any package code runs.
-    const record = { id: absent.id, source: { package: { manifest } } } as unknown as EngineRecord;
+    const record = { id: absent.id, declaration: absent } as unknown as EngineRecord;
     expect(readServedPaste(record, "acmepasteabsent://db.example.test")).toEqual({
       kind: "refused",
       status: 400,

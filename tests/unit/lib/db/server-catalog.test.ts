@@ -131,6 +131,7 @@ const RECORD_KEYS = [
   "catalog",
   "client",
   "connection",
+  "declaration",
   "displayName",
   "explainReading",
   "fieldRules",
@@ -466,6 +467,8 @@ describe("one engine record for every engine", () => {
     expect(Object.keys(packaged.engine).sort()).toEqual(RECORD_KEYS);
     expect(Object.keys(packaged.engine.offers).sort()).toEqual(OFFER_KEYS);
     expect(Object.keys(packaged.engine.source).sort()).toEqual(["digest", "name", "package", "version"]);
+    // The record carries its engine's declaration by reference, the one its package's admitted manifest states.
+    expect(packaged.engine.declaration).toBe(packaged.engine.source.package.manifest.engines[0]);
   });
 
   // A legacy engine's record stated its facets row and true until LibreDB, the last legacy engine, moved into its provider

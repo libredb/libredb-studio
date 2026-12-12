@@ -61,9 +61,9 @@ interface ServedVariant {
   readonly envMatch: string | null;
 }
 
-/** The container discovery engine `record`'s package states, or undefined where it states none or no package serves it. */
+/** The container discovery engine `record`'s declaration states, or undefined where it states none. */
 function discoveryOf(record: EngineRecord): EngineDiscovery | undefined {
-  return record.source.package?.manifest.engines.find((candidate) => candidate.id === record.id)?.discovery;
+  return record.declaration.discovery;
 }
 
 /**
@@ -167,14 +167,15 @@ export function mapToSeedConnection(service: DiscoveredService, match: EngineMat
   }
   // The catalog may have changed since detection, and the two are exported to be called apart.
   const record = servedEngines().get(match.engine);
-  if (record === undefined || discoveryOf(record) === undefined) return unserved(match.engine);
+  const discovery = record === undefined ? undefined : discoveryOf(record);
+  if (record === undefined || discovery === undefined) return unserved(match.engine);
   const port = admitted(
     composeFormEntry(record.client.connection.form).defaults.port,
     "discovery-without-default-port",
     `The ${record.id} engine's discovery`,
   );
 
-  const answer = readPackageDiscoveredConnection(record, {
+  const answer = readPackageDiscoveredConnection(record, discovery, {
     variant: match.label,
     matchedBy: match.via,
     env: service.env,

@@ -40,15 +40,9 @@ export function planGrammar(engine: EngineRecord): SqlGrammar {
 
 /**
  * The plan `engine` declares (`editor.plan`), composed at its absent readings where it leaves members out.
- *
- * @throws {Error} A host defect, naming the engine, for a record whose package's manifest declares no engine of its id.
  */
 function declaredPlan(engine: EngineRecord): ComposedEditorPlan {
-  const declaration = engine.source.package.record.manifest.engines.find(({ id }) => id === engine.id);
-  if (declaration === undefined) {
-    throw new Error(`The engine record ${engine.id} is served by a package whose manifest declares no such engine`);
-  }
-  return composeEditorFacts(declaration.editor).plan;
+  return composeEditorFacts(engine.declaration.editor).plan;
 }
 
 /**

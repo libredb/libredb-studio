@@ -214,11 +214,6 @@ function composeKind(
   });
 }
 
-/** The engine's own declaration in its package's admitted manifest. */
-function declarationOf(record: EngineRecord) {
-  return record.source.package.manifest.engines.find((candidate) => candidate.id === record.id);
-}
-
 /** Each installed catalog's served kinds, composed on the first read of that catalog. */
 const COMPOSED = new WeakMap<ReadonlyMap<string, EngineRecord>, ServedResourceKinds>();
 
@@ -227,7 +222,7 @@ function composeServedKinds(engines: ReadonlyMap<string, EngineRecord>): ServedR
   const declared: ServedResourceKind[] = [];
   for (const record of engines.values()) {
     if (!record.source.package.bundled) continue;
-    const declaration = declarationOf(record);
+    const declaration = record.declaration;
     const discovery = declaration?.resourceDiscovery;
     if (declaration === undefined || discovery === undefined) continue;
     const refusals = Object.freeze([...(discovery.refusals ?? absentReading("engines[].resourceDiscovery.refusals"))]);

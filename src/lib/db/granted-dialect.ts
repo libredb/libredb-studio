@@ -16,9 +16,7 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
  * declaration that leaves its overlay out.
  */
 export function grantedOverlay(engine: EngineRecord): ComposedAgentOverlay | undefined {
-  const declaration = engine.source.package.record.manifest.engines.find(({ id }) => id === engine.id);
-  if (declaration === undefined) return undefined;
-  const agent = composeAgent(declaration.agent);
+  const agent = composeAgent(engine.declaration.agent);
   const granted = engine.grants.statementLanguage;
   if (granted === null || granted !== agent.statementLanguage) return undefined;
   return agent.overlay ?? undefined;

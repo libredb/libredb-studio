@@ -61,7 +61,7 @@ import {
   PLAN_LABEL_MAX_CHARACTERS,
   type ProviderFunction,
 } from "@libredb/provider-sdk/calls";
-import type { AgentRequestTextForm } from "@libredb/provider-sdk/manifest";
+import type { AgentRequestTextForm, EngineDiscovery } from "@libredb/provider-sdk/manifest";
 import { AgentComposedSqlError } from "@/lib/agent/composed-sql-primitives";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -1448,6 +1448,13 @@ function discoveryEngine(discovered: ProviderFunction): EngineRecord {
   return catalog.engines.get(id) as EngineRecord;
 }
 
+/** The container discovery `engine`'s declaration states, which a caller hands over with the container. */
+function discoveryOf(engine: EngineRecord): EngineDiscovery {
+  const { discovery } = engine.declaration;
+  if (discovery === undefined) throw new Error(`the planted engine ${engine.id} states no discovery`);
+  return discovery;
+}
+
 describe("readPackageDiscoveredConnection", () => {
   test("a discovery function is handed the container with only its engine's declared keys, and its answer is passed through", () => {
     const logged = spyOn(logger, "error").mockImplementation(() => undefined);
@@ -1459,7 +1466,7 @@ describe("readPackageDiscoveredConnection", () => {
       })) as ProviderFunction);
       const engine = discoveryEngine(counted.reader as ProviderFunction);
       const other = randomUUID();
-      const answer = readPackageDiscoveredConnection(engine, {
+      const answer = readPackageDiscoveredConnection(engine, discoveryOf(engine), {
         variant: "Acme",
         matchedBy: "env",
         env: { ACME_USER: "", ACME_PASSWORD: password, OTHER_PASSWORD: other, REDIS_PASSWORD: other },
@@ -1482,7 +1489,7 @@ describe("readPackageDiscoveredConnection", () => {
       expect(JSON.stringify(counted.calls)).not.toContain(other);
 
       // A declared command line variable is handed by name.
-      readPackageDiscoveredConnection(engine, {
+      readPackageDiscoveredConnection(engine, discoveryOf(engine), {
         variant: "Acme",
         matchedBy: "image",
         env: { ACME_USER: "admin" },
@@ -1503,9 +1510,14 @@ describe("readPackageDiscoveredConnection", () => {
       // A missing declared key and a container that is none of the engine's are passed through.
       const container = { variant: "Acme", matchedBy: "image", env: {}, commandPasswordVariable: null } as const;
       const missing = discoveryEngine((() => ({ kind: "missing", key: "ACME_PASSWORD" })) as ProviderFunction);
-      expect(readPackageDiscoveredConnection(missing, container)).toEqual({ kind: "missing", key: "ACME_PASSWORD" });
+      expect(readPackageDiscoveredConnection(missing, discoveryOf(missing), container)).toEqual({
+        kind: "missing",
+        key: "ACME_PASSWORD",
+      });
       const unmatched = discoveryEngine((() => ({ kind: "not-matched" })) as ProviderFunction);
-      expect(readPackageDiscoveredConnection(unmatched, container)).toEqual({ kind: "not-matched" });
+      expect(readPackageDiscoveredConnection(unmatched, discoveryOf(unmatched), container)).toEqual({
+        kind: "not-matched",
+      });
       expect(logged).not.toHaveBeenCalled();
       expect(counted.calls).toHaveLength(2);
     } finally {
@@ -1549,7 +1561,7 @@ describe("readPackageDiscoveredConnection", () => {
       for (const [name, discovered, kind] of cases) {
         logged.mockClear();
         const engine = discoveryEngine(discovered);
-        const answer = readPackageDiscoveredConnection(engine, container);
+        const answer = readPackageDiscoveredConnection(engine, discoveryOf(engine), container);
         expect({ name, answer }).toEqual({ name, answer: { kind: "failed" } });
         expect({ name, calls: logged.mock.calls.length }).toEqual({ name, calls: 1 });
         expect({ name, line: logged.mock.calls[0]?.[0], named: logged.mock.calls[0]?.[1] }).toEqual({
