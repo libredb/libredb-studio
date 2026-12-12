@@ -556,6 +556,20 @@ describe("POST /api/agent/runs", () => {
     expect(res.status).toBe(400);
   });
 
+  test.each([[""], ["   "], [7], [null]])(
+    "a catalog of %p is refused before the connection is resolved: one named must be a non-empty string",
+    async (catalog) => {
+      const res = await POST(startRequest({ ...VALID_BODY, catalog }));
+
+      expect(res.status).toBe(400);
+      expect((await parseResponseJSON<{ error: string }>(res)).error).toBe(
+        "catalog must be a non-empty string when provided",
+      );
+      expect(mockResolveConnection).not.toHaveBeenCalled();
+      expect(mockStart).not.toHaveBeenCalled();
+    },
+  );
+
   test("a previousRunId the ledger cannot name opens the run anyway", async () => {
     // The store refuses an id outside AGENT_RUN_ID_PATTERN before touching anything.
     // It joins the same `unavailable`, because a caller guessing ids must not be able
@@ -873,6 +887,38 @@ describe("POST /api/agent/runs", () => {
 
     expect(res.status).toBe(202);
     expect(mockStart).toHaveBeenCalledTimes(1);
+  });
+
+  test("auto-execute is refused on a data-analysis run whose engine's variant cannot auto-execute, before a run is opened", async () => {
+    // MongoDB's package states its own statement language with a data-analysis variant, whose answer is never run in
+    // the editor, so the engine's variant refuses the hand-over the workflow itself would allow.
+    const mongodb = () => servingCommittedPackages("provider-mongodb");
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:docs", name: "Docs", type: "mongodb", database: "docs" });
+
+    const { status, body, variant } = await withCatalogInPlaceOf(fileCatalog, mongodb(), async () => {
+      const res = await POST(
+        startRequest({ ...VALID_BODY, connectionId: "seed:docs", workflowType: "data-analysis", autoExecute: true }),
+      );
+      const availability = realManifest.workflowAvailability(
+        "agent",
+        "data-analysis",
+        servedEngineRecord("mongodb"),
+        servedAvailabilityTables(),
+      );
+      return {
+        status: res.status,
+        body: await parseResponseJSON<{ error: string }>(res),
+        variant: availability.open ? availability.variant : undefined,
+      };
+    });
+
+    // Vacuity: the workflow opens on the engine, and only its variant refuses the setting.
+    expect(variant?.canAutoExecute).toBe(false);
+    expect(status).toBe(400);
+    expect(body.error).toBe(
+      "autoExecute is not offered for this workflow on this engine: its answer is never run in the editor.",
+    );
+    expect(mockStart).not.toHaveBeenCalled();
   });
 
   test.each(["no-variant", "requirement-unmet"] as const)(
