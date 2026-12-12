@@ -20,8 +20,15 @@ import {
   sessionCalls,
   sessionExplainFormat,
   sessionMaintenance,
+  sessionObjectModel,
 } from "@libredb/provider-sdk/calls";
-import type { ComposedCalls, ComposedMaintenanceSpec, MaintenanceOperation } from "@libredb/provider-sdk/manifest";
+import type {
+  ComposedCalls,
+  ComposedMaintenanceSpec,
+  ComposedObjectKind,
+  ComposedObjectModel,
+  MaintenanceOperation,
+} from "@libredb/provider-sdk/manifest";
 
 const DECLARED: ComposedCalls = Object.freeze({
   console: Object.freeze({
@@ -961,6 +968,105 @@ describe("sessionExplainFormat", () => {
     expect(
       (thrownBy(() => sessionExplainFormat(FORMATS, accessor as Refinement)) as CallRefusalError).refusals,
     ).toEqual([refused("refinement-unreadable", "/explain")]);
+    expect(reads).toBe(0);
+  });
+});
+
+describe("sessionObjectModel", () => {
+  /** A composed kind `id`, a relation with every member it may leave out at its none. */
+  const composedKind = (id: string): ComposedObjectKind =>
+    Object.freeze({
+      id,
+      role: "relation",
+      label: id,
+      labelPlural: `${id}s`,
+      enumeratedBy: null,
+      machineNames: null,
+      hasSource: false,
+      sourceLanguage: null,
+      hasColumns: false,
+      acceptsSourceEdits: false,
+      childKinds: [],
+      attachedTo: null,
+      acceptsRowWrites: false,
+      countIsListing: false,
+      group: null,
+    });
+  /** A model every session serves `table` in, and `package` and `sequence` only where the open names them. */
+  const MODEL: ComposedObjectModel = Object.freeze({
+    containerLevels: [{ id: "schema", label: "Schema", labelPlural: "Schemas" }],
+    containerPathShapes: "exact",
+    containerNameSpelling: null,
+    objectKinds: Object.freeze([composedKind("table")]),
+    openNamedKinds: Object.freeze([composedKind("package"), composedKind("sequence")]),
+    containersNameKinds: false,
+    tablesAreDerivedGroupings: false,
+    agentWalkScope: null,
+    schemaDiffScope: null,
+    rowActions: [],
+    tablesNeedContainer: false,
+    maskedNameKinds: [],
+  } as ComposedObjectModel);
+
+  test("a session serves the kinds its open names among the open-named ones, after every session's kinds, in declaration order", () => {
+    // HATA-021: a MariaDB session names package and sequence, so its tree, search, counts and list serve them.
+    const refine: Refinement = { objectKinds: ["sequence", "package"] };
+    expect(checkRefinement(DECLARED, refine)).toEqual([]);
+    const model = sessionObjectModel(MODEL, refine);
+    expect(model?.objectKinds.map(({ id }) => id)).toEqual(["table", "package", "sequence"]);
+    expect(model?.openNamedKinds).toEqual([]);
+    expect(Object.isFrozen(model)).toBe(true);
+    expect(Object.isFrozen(model?.objectKinds)).toBe(true);
+    expect(sessionObjectModel(MODEL, { objectKinds: ["sequence"] })?.objectKinds.map(({ id }) => id)).toEqual([
+      "table",
+      "sequence",
+    ]);
+    // An open that names none, or answers no refinement, serves the kinds every session serves: a MySQL server's.
+    for (const refine of [undefined, {}, { objectKinds: [] }, { explain: null }] as const) {
+      expect(sessionObjectModel(MODEL, refine)?.objectKinds.map(({ id }) => id)).toEqual(["table"]);
+    }
+    expect(sessionObjectModel(undefined, undefined)).toBeUndefined();
+    const { objectKinds: _kinds, ...narrowing } = refine;
+    expect(sessionCalls(DECLARED, refine)).toEqual(sessionCalls(DECLARED, narrowing));
+  });
+
+  test("a kind that is no open-named kind of the model is refused as refinement-widens at its item, naming no value", () => {
+    const planted = `k_${randomUUID().replaceAll("-", "")}`;
+    for (const [model, refine, pointer] of [
+      [MODEL, { objectKinds: ["package", planted] }, "/objectKinds/1"],
+      [MODEL, { objectKinds: ["table"] }, "/objectKinds/0"],
+      [undefined, { objectKinds: ["package"] }, "/objectKinds/0"],
+    ] as const) {
+      expect(checkRefinement(DECLARED, refine)).toEqual([]);
+      const error = thrownBy(() => sessionObjectModel(model, refine));
+      expect(error).toBeInstanceOf(CallRefusalError);
+      expect((error as CallRefusalError).refusals).toEqual([refused("refinement-widens", pointer)]);
+      expect(JSON.stringify((error as CallRefusalError).refusals)).not.toContain(planted);
+    }
+  });
+
+  test("an objectKinds member that is no list of distinct kind ids is refused as refinement-unreadable, and a getter is never called", () => {
+    let reads = 0;
+    const accessor = Object.defineProperty({}, "objectKinds", {
+      get: () => {
+        reads += 1;
+        return ["package"];
+      },
+      enumerable: true,
+    });
+    for (const [value, pointer] of [
+      ["package", "/objectKinds"],
+      [{ 0: "package" }, "/objectKinds"],
+      [Array.from({ length: 65 }, (_, index) => `k${index}`), "/objectKinds"],
+      [[7], "/objectKinds/0"],
+      [["Package"], "/objectKinds/0"],
+      [["package", "package"], "/objectKinds/1"],
+    ] as const) {
+      expect(checkRefinement(DECLARED, { objectKinds: value })).toEqual([refused("refinement-unreadable", pointer)]);
+      expect(() => sessionObjectModel(MODEL, { objectKinds: value } as never)).toThrow(CallRefusalError);
+    }
+    expect(checkRefinement(DECLARED, accessor)).toEqual([refused("refinement-unreadable", "/objectKinds")]);
+    expect(() => sessionObjectModel(MODEL, accessor as Refinement)).toThrow(CallRefusalError);
     expect(reads).toBe(0);
   });
 });

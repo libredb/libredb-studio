@@ -268,6 +268,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "object-level-order",
   "object-kind-duplicate",
   "object-kind-unstated",
+  "object-kind-open-named",
   "object-row-activation-duplicate",
   "object-source-inconsistent",
   "object-source-not-offered",
@@ -1287,25 +1288,35 @@ function tokenizerDataRuleRefusals(language: EngineDeclaration["editor"]["langua
  * The rules of an editor completion table an engine states as data that the schema cannot state, at pointers under
  * `at`, the editor language: the table stands only beside a tokenizer the language states as data, since a statement
  * language's position is read through that tokenizer, refused at the table with no other rule read; each object kind a
- * name list reads is one the engine's object model declares, so a declaration stating no model declares none; and
+ * name list reads is one the engine's object model declares, so a declaration stating no model declares none, and one
+ * every session serves, a kind served only where a session's open names it refused as `object-kind-open-named`; and
  * every rule of the completion entry's `completionRefusals` holds, each refused at its pointer under the table. A
  * refusal names its rule and pointer, never the list, word or path it refuses.
  */
+/** Whether `kind` is served only by a session whose open names it, read at its absent reading where it says nothing. */
+function isOpenNamed(kind: ObjectKind): boolean {
+  return kind.servedWhereOpenNames ?? absentReading("engines[].objects.objectKinds[].servedWhereOpenNames");
+}
+
+/** The ids of the kinds `engine`'s object model serves only where a session's open names them; none without a model. */
+function openNamedKindIds(engine: EngineDeclaration): Set<string> {
+  return new Set((engine.objects?.objectKinds ?? []).filter(isOpenNamed).map(({ id }) => id));
+}
+
 function completionDataRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const { completionData, tokenizerData } = engine.editor.language;
   if (completionData === undefined) return [];
   const prefix = `${at}/completionData`;
   if (tokenizerData === undefined) return [schemaRefusal("completion-without-tokenizer", prefix)];
   const kinds = new Set((engine.objects?.objectKinds ?? []).map(({ id }) => id));
+  const openNamed = openNamedKindIds(engine);
   const refusals: SchemaRefusal[] = [];
   const nameLists = completionData.nameLists ?? absentReading("engines[].editor.language.completionData.nameLists");
   nameLists.forEach((list, index) => {
     list.objectKinds.forEach((kind, kindIndex) => {
-      if (!kinds.has(kind)) {
-        refusals.push(
-          schemaRefusal("completion-kind-undeclared", `${prefix}/nameLists/${index}/objectKinds/${kindIndex}`),
-        );
-      }
+      const pointer = `${prefix}/nameLists/${index}/objectKinds/${kindIndex}`;
+      if (!kinds.has(kind)) refusals.push(schemaRefusal("completion-kind-undeclared", pointer));
+      else if (openNamed.has(kind)) refusals.push(schemaRefusal("object-kind-open-named", pointer));
     });
   });
   for (const { rule, pointer } of completionRefusals(completionData, tokenizerData)) {
@@ -1737,7 +1748,9 @@ const CONTAINER_LEVEL_LISTS: readonly string[] = Object.freeze(["", "schema", "c
  * each object kind id once, the later repeat refused, the container levels one of `CONTAINER_LEVEL_LISTS`, refused at
  * the levels' pointer (a list with a repeated level is the duplicate rule's refusal alone), and every kind the declaration names elsewhere one the model
  * states: a masked kind, a row action's kind, a child kind, an attached kind, a maintenance spec's kind and a catalog
- * capture's kind word. A repeated kind still counts as stated, so only the repeat itself is refused. At most one row
+ * capture's kind word. A repeated kind still counts as stated, so only the repeat itself is refused. A kind every session
+ * serves names as a child kind or an attached kind no kind served only where a session's open names it
+ * (`servedWhereOpenNames`), refused at that pointer as `object-kind-open-named`. At most one row
  * action states `activates` for a kind: a later activating action naming a kind an earlier one names is refused at its
  * `activates`. A kind has source exactly where it states its `sourceLanguage`, and a kind that accepts source edits has
  * source, refused at its `acceptsSourceEdits` as `object-source-inconsistent`. A key scan shape's default count is at most its maxCount, refused at the default count
@@ -1795,11 +1808,18 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
     }
     for (const kind of action.kinds) activated.add(kind);
   });
+  const openNamed = openNamedKindIds(engine);
   model.objectKinds.forEach((kind, index) => {
+    // A kind every session serves names only kinds every session serves, since a session whose open does not name a
+    // kind has none of it in its model.
+    const reaches = (target: string, pointer: string) => {
+      named(target, pointer);
+      if (!isOpenNamed(kind) && openNamed.has(target)) refusals.push(schemaRefusal("object-kind-open-named", pointer));
+    };
     const childKinds = kind.childKinds ?? absentReading("engines[].objects.objectKinds[].childKinds");
-    childKinds.forEach((child, position) => named(child, `${base}/objectKinds/${index}/childKinds/${position}`));
+    childKinds.forEach((child, position) => reaches(child, `${base}/objectKinds/${index}/childKinds/${position}`));
     const attachedTo = kind.attachedTo ?? absentReading("engines[].objects.objectKinds[].attachedTo");
-    if (attachedTo !== null) named(attachedTo, `${base}/objectKinds/${index}/attachedTo`);
+    if (attachedTo !== null) reaches(attachedTo, `${base}/objectKinds/${index}/attachedTo`);
   });
   model.objectKinds.forEach((kind, index) => {
     const sourceLanguage = kind.sourceLanguage ?? absentReading("engines[].objects.objectKinds[].sourceLanguage");
@@ -4539,6 +4559,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The object kind id at ${at} repeats the id of an earlier kind of the engine's object model.`;
     case "object-kind-unstated":
       return `The object kind at ${at} is not one the engine's object model states, or the engine states no object model.`;
+    case "object-kind-open-named":
+      return `The object kind at ${at} is served only where a session's open names it (servedWhereOpenNames), and is named where every session reads it, so a session whose open does not name it would read a kind its model does not have.`;
     case "object-row-activation-duplicate":
       return `The row action at ${at} activates a row of a kind an earlier activating row action of the engine's object model already names.`;
     case "object-source-inconsistent":

@@ -1393,6 +1393,7 @@ const openContext = record<ContextData<OpenContext>>({
   ),
   timezone: optional(text),
   statementTimeoutMs: optional(value(isStatementTimeout)),
+  operatorQueryTimeoutMs: optional(value(isStatementTimeout)),
 });
 
 const openAnswer = record<OpenAnswerFrame>({

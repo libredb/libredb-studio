@@ -881,15 +881,46 @@ function readNarrowing(value: unknown, pointer: string, refusals: CallRefusal[])
 }
 
 /**
- * The keys a refinement may have: the narrowing of its calls, the narrowing of its maintenance and the claim of where
- * its statements run.
+ * The keys a refinement may have: the narrowing of its calls, the narrowing of its maintenance, the claim of where
+ * its statements run, the explain format it states and the open-named object kinds it serves.
  */
 const REFINEMENT_KEYS = Object.freeze([
   "calls",
   "maintenance",
   "runsStatements",
   "explain",
+  "objectKinds",
 ] as const) satisfies readonly (keyof Refinement)[];
+
+/** The form of an object kind's id, as the manifest's schema writes one (`$defs/objectKindId`). */
+const OBJECT_KIND_ID_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
+/** The most kinds a refinement's `objectKinds` may name, as the manifest bounds a list of kinds. */
+const OBJECT_KINDS_MAX = 64;
+
+/**
+ * The refusals of a refinement's `objectKinds`, at `pointer`: a list of distinct kind ids, each in the manifest's form.
+ * A list longer than the bound is refused as `refinement-unreadable` at the list, by its length, before any item is
+ * read, and an item that is no kind id, or repeats one before it, at the item. Whether each kind is one the model
+ * states as open-named is `sessionObjectModel`'s to read.
+ */
+function readObjectKinds(value: unknown, pointer: string, refusals: CallRefusal[]): void {
+  if (!Array.isArray(value) || value.length > OBJECT_KINDS_MAX) {
+    refusals.push({ rule: "refinement-unreadable", pointer });
+    return;
+  }
+  const seen: string[] = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const at = pointerTo(pointer, index);
+    const item = dataAt(value, String(index), at, refusals);
+    if (item === undefined) continue;
+    const id = item.value;
+    if (typeof id !== "string" || !OBJECT_KIND_ID_PATTERN.test(id) || seen.includes(id)) {
+      refusals.push({ rule: "refinement-unreadable", pointer: at });
+    } else {
+      seen.push(id);
+    }
+  }
+}
 
 /**
  * The form of an explain format, as the manifest's schema writes one (`$defs/explainFormat`): a lower-case letter, then
@@ -915,7 +946,9 @@ const HOST_THREAD = "on-host-thread" satisfies Refinement["runsStatements"];
  * alone, since whether each operation is the engine's is `sessionMaintenance`'s to read, and its `runsStatements` is
  * admitted only as its one value, any other value refused as `refinement-unreadable` at the member. Its `explain` is
  * read for its form alone, an explain format's text or null, since whether the format is one the engine declares is
- * `sessionExplainFormat`'s to read; any other value is refused as `refinement-unreadable` at the member. `undefined` is
+ * `sessionExplainFormat`'s to read; any other value is refused as `refinement-unreadable` at the member. Its
+ * `objectKinds` is read for its form alone, a list of distinct kind ids (`readObjectKinds`), since whether each is one
+ * the engine's model states as open-named is `sessionObjectModel`'s to read. `undefined` is
  * no refinement. Every pointer is rooted at the refinement, and no refusal carries a value of it; a getter is never
  * called.
  */
@@ -933,6 +966,10 @@ export function checkRefinement(declared: ComposedCalls, refine: unknown): reado
     }
     if (key === "explain") {
       if (!isExplainMember(value)) refusals.push({ rule: "refinement-unreadable", pointer: at });
+      return;
+    }
+    if (key === "objectKinds") {
+      readObjectKinds(value, at, refusals);
       return;
     }
     readClosed(value, CALLS_KEYS, at, refusals, (segment, segmentValue, segmentAt) =>
@@ -989,6 +1026,46 @@ export function sessionExplainFormat(
   }
   if (read.value === null || declared.includes(read.value)) return read.value;
   throw new CallRefusalError([{ rule: "refinement-widens", pointer: "/explain" }]);
+}
+
+/**
+ * The object model of `refine`'s session: `declared`, the model its engine states, composed (`composeObjectModel`),
+ * with each kind its open names (`objectKinds`) moved from the kinds served only where an open names them
+ * (`openNamedKinds`) to the end of the kinds it serves (`objectKinds`), in declaration order, frozen. A refinement that
+ * names no kind, or no refinement, answers `declared` itself, so a session of an engine whose servers all have the same
+ * kinds holds the engine's model. It is read by own descriptor, as `checkRefinement` reads it, so a getter is never
+ * called.
+ *
+ * @throws {CallRefusalError} With `refinement-unreadable` at `/objectKinds` for an accessor or a value that is no list
+ * of distinct kind ids, or at an item that is no kind id, as `checkRefinement` reads it, and `refinement-widens` at each
+ * item naming a kind `declared` does not state as open-named, or at every item where the engine states no model;
+ * neither names the value.
+ */
+export function sessionObjectModel(
+  declared: ComposedObjectModel | undefined,
+  refine: Refinement | undefined,
+): ComposedObjectModel | undefined {
+  if (refine === undefined) return declared;
+  const read = readOwn(refine, "objectKinds");
+  if (read.kind === "absent") return declared;
+  const refusals: CallRefusal[] = [];
+  if (read.kind === "accessor") refusals.push({ rule: "refinement-unreadable", pointer: "/objectKinds" });
+  else readObjectKinds(read.value, "/objectKinds", refusals);
+  if (refusals.length > 0) throw new CallRefusalError(refusals);
+  const named = read.kind === "data" ? (read.value as readonly string[]) : [];
+  const openNamed = declared?.openNamedKinds ?? [];
+  for (let index = 0; index < named.length; index += 1) {
+    if (!openNamed.some((kind) => kind.id === named[index])) {
+      refusals.push({ rule: "refinement-widens", pointer: `/objectKinds/${index}` });
+    }
+  }
+  if (refusals.length > 0) throw new CallRefusalError(refusals);
+  if (declared === undefined || named.length === 0) return declared;
+  return Object.freeze({
+    ...declared,
+    objectKinds: Object.freeze([...declared.objectKinds, ...openNamed.filter((kind) => named.includes(kind.id))]),
+    openNamedKinds: Object.freeze(openNamed.filter((kind) => !named.includes(kind.id))),
+  });
 }
 
 /**

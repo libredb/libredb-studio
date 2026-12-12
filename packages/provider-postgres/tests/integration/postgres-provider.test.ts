@@ -90,7 +90,7 @@
  *
  * Every credential is made at run time.
  */
-import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:test";
+import { jest, describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
@@ -2161,6 +2161,72 @@ describe("PostgresProvider", () => {
 
         expect(await releasesDuring(() => provider.query("SELECT 1"))).toEqual([[]]);
       });
+    });
+
+    test("a transaction left open is rolled back five minutes after its BEGIN, and one that ended first is left alone", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+      jest.useFakeTimers();
+      const release = spyOn(mockClient, "release");
+      try {
+        await provider.beginTransaction();
+        jest.advanceTimersByTime(5 * 60 * 1000 - 1);
+        expect(provider.isInTransaction()).toBe(true);
+        jest.advanceTimersByTime(1);
+        expect(provider.isInTransaction()).toBe(false);
+        // A COMMIT sent while the rollback runs is refused, never answered as a commit.
+        await expect(provider.commitTransaction()).rejects.toThrow("No active transaction");
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(release.mock.calls.map((call): unknown[] => [...call])).toEqual([[true]]);
+
+        // The timer of a transaction that ended never reaches the one opened after it.
+        await provider.beginTransaction();
+        jest.advanceTimersByTime(4 * 60 * 1000);
+        await provider.commitTransaction();
+        await provider.beginTransaction();
+        jest.advanceTimersByTime(4 * 60 * 1000);
+        expect(provider.isInTransaction()).toBe(true);
+        await provider.rollbackTransaction();
+        expect(release.mock.calls.map((call): unknown[] => [...call])).toEqual([[true], [true], [true]]);
+      } finally {
+        release.mockRestore();
+        jest.useRealTimers();
+      }
+    });
+
+    test("the record's close that is rolling back when the five minutes pass ends the transaction once, without an error", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+      jest.useFakeTimers();
+      const originalMock = mockQueryFn;
+      const pendingRollbacks: Array<() => void> = [];
+      const release = spyOn(mockClient, "release");
+      try {
+        await provider.beginTransaction();
+        mockQueryFn = async (sql: string) => {
+          if (/^\s*ROLLBACK/i.test(sql)) {
+            return new Promise((resolve) => pendingRollbacks.push(() => resolve({ rows: [], rowCount: 0 })));
+          }
+          return defaultMockQuery(sql);
+        };
+        jest.advanceTimersByTime(5 * 60 * 1000 - 10);
+        const closing = provider.expireTransaction();
+        jest.advanceTimersByTime(10);
+        for (const resolve of pendingRollbacks.splice(0)) resolve();
+        await Promise.resolve();
+        for (const resolve of pendingRollbacks.splice(0)) resolve();
+
+        await closing;
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(provider.isInTransaction()).toBe(false);
+        expect(release.mock.calls.map((call): unknown[] => [...call])).toEqual([[true]]);
+      } finally {
+        release.mockRestore();
+        mockQueryFn = originalMock;
+        jest.useRealTimers();
+      }
     });
 
     test("expireTransaction is no-op when no active transaction", async () => {

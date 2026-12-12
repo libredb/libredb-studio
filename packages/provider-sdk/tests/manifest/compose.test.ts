@@ -121,6 +121,30 @@ describe("the composed object model", () => {
     expect(composed.agentWalkScope?.alsoWalk).toEqual([["main"]]);
     expect(composeObjectModel(model({ agentWalkScope: null })).agentWalkScope).toBeNull();
   });
+
+  test("a kind served only where a session's open names it is held apart from the kinds every session serves, in declaration order", () => {
+    // HATA-021: MariaDB's packages and sequences, which a MySQL server does not have, are stated by the manifest and
+    // served only by a session whose open names them, so the declared model draws no folder that can never fill.
+    const composed = composeObjectModel(
+      model({
+        objectKinds: [
+          kind("item"),
+          kind("package", { role: "group", servedWhereOpenNames: true }),
+          kind("view"),
+          kind("sequence", { role: "config", servedWhereOpenNames: true }),
+        ],
+      }),
+    );
+
+    expect(composed.objectKinds.map(({ id }) => id)).toEqual(["item", "view"]);
+    expect(composed.openNamedKinds.map(({ id }) => id)).toEqual(["package", "sequence"]);
+    expect(composed.openNamedKinds[0]).toMatchObject({ role: "group", hasColumns: true, childKinds: [] });
+    expect(
+      [...composed.objectKinds, ...composed.openNamedKinds].some((stated) => "servedWhereOpenNames" in stated),
+    ).toBe(false);
+    expect(Object.isFrozen(composed.openNamedKinds)).toBe(true);
+    expect(composeObjectModel(model()).openNamedKinds).toEqual([]);
+  });
 });
 
 describe("the composed maintenance", () => {

@@ -23,7 +23,8 @@
  * them or would walk inside a withheld subtree, then sent over an exchange opened for that read alone, through the
  * agent's client (`agent-client.ts`), and answered by `agent-read.ts` within the row, byte and time budgets.
  *
- * TIME IS THE CALL'S (`time.ts`): each request waits the shorter of five seconds and what its call has left, the open's
+ * TIME IS THE CALL'S (`time.ts`): each request waits five seconds, or the operator's query timeout where one is set,
+ * and never past what its call has left, the open's
  * wait for the egress service's answer ends with the open's signal, a walk ends between two requests when its call's
  * signal aborts, and a call with no time left sends nothing. The record reads the call's time on the clock it is built
  * with, `Date.now` unless a test hands its own.
@@ -66,7 +67,7 @@ import { describeEnd, firstRequest, resolveName, startWalk, stepWalk, type WalkS
 import type { SnmpAgentBudget } from "./read-only-budget";
 import { EXCEPTION_TAGS, syntaxFromTag, tableRows, toWalkVarbind } from "./rows";
 import { DEFAULT_WALK_BUDGET, parseStatement, type Statement } from "./statement";
-import { type Clock, requestDeadlineMs, stoppedError, timeLeftMs, untilStopped } from "./time";
+import { type Clock, requestDeadlineMs, SILENCE_DEADLINE_MS, stoppedError, timeLeftMs, untilStopped } from "./time";
 import { PDU_GET, PDU_GET_BULK, PDU_GET_NEXT } from "./valve";
 import { renderValue } from "./values";
 
@@ -83,6 +84,8 @@ export interface SnmpSession {
    * on the first result alone would reach the first request after an open and no later one.
    */
   readonly notices: readonly string[];
+  /** How long one request of the session waits for the agent: the operator's query timeout, or five seconds. */
+  readonly silenceMs: number;
 }
 
 /** Studio's own refusal on the agent's statement path, made before anything is sent. */
@@ -185,9 +188,16 @@ async function open(seams: SnmpSeams, ctx: OpenContext): Promise<OpenAnswer<Snmp
     const checked = checkConnection(input);
     const community = input.community ?? "";
     const target = await untilStopped(resolveTarget(input.host, input.port, lookupOf(ctx)), ctx, now);
-    const exchange = await openExchange({ target, community, deadlineMs: requestDeadlineMs(ctx, now), now });
+    const silenceMs = ctx.operatorQueryTimeoutMs ?? SILENCE_DEADLINE_MS;
+    const exchange = await openExchange({ target, community, deadlineMs: requestDeadlineMs(ctx, now, silenceMs), now });
     try {
-      const probe = await exchange.send(PDU_GET, nextRequestId(), [SYS_UPTIME], undefined, requestDeadlineMs(ctx, now));
+      const probe = await exchange.send(
+        PDU_GET,
+        nextRequestId(),
+        [SYS_UPTIME],
+        undefined,
+        requestDeadlineMs(ctx, now, silenceMs),
+      );
       if (!("varbinds" in probe)) {
         throw new DatabaseConfigError(
           `No SNMP agent answered at ${input.host}:${input.port}. ${probe.reason} ` +
@@ -205,6 +215,7 @@ async function open(seams: SnmpSeams, ctx: OpenContext): Promise<OpenAnswer<Snmp
         community,
         exchange,
         agentMode: ctx.policy.readOnly,
+        silenceMs,
         notices: [...checked.cautions.map((caution) => caution.text), ...allNotices()],
       },
     };
@@ -245,7 +256,7 @@ async function run(
     // returns nothing from the same subtree that `-Cr10` returns sixteen objects from.
     const bulk =
       request.maxRepetitions === undefined ? undefined : { nonRepeaters: 0, maxRepetitions: request.maxRepetitions };
-    const deadlineMs = requestDeadlineMs(ctx, now);
+    const deadlineMs = requestDeadlineMs(ctx, now, session.silenceMs);
     // oxlint-disable-next-line no-await-in-loop -- each step asks from where the one before it ended.
     const answer = await session.exchange.send(PDU_TAGS[request.pdu], nextRequestId(), request.oids, bulk, deadlineMs);
     if (!("varbinds" in answer)) {
@@ -398,7 +409,7 @@ async function health(seams: SnmpSeams, session: SnmpSession, ctx: CallContext):
       nextRequestId(),
       [SYS_DESCR, SYS_UPTIME],
       undefined,
-      requestDeadlineMs(ctx, seams.now),
+      requestDeadlineMs(ctx, seams.now, session.silenceMs),
     );
     const roundTripMs = Math.max(0, Math.round(seams.now() - sent));
     if (!("varbinds" in answer)) throw new QueryError(`The agent did not answer the health read. ${answer.reason}`);
@@ -441,7 +452,7 @@ async function overview(seams: SnmpSeams, session: SnmpSession, ctx: CallContext
     nextRequestId(),
     [SYS_DESCR, SYS_UPTIME],
     undefined,
-    requestDeadlineMs(ctx, seams.now),
+    requestDeadlineMs(ctx, seams.now, session.silenceMs),
   );
   // An exception (noSuchObject and the rest) carries no value, so it is read as no answer rather than rendered as an
   // empty one.

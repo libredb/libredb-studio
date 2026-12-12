@@ -28,6 +28,12 @@ describe("the call's time", () => {
     expect(requestDeadlineMs(context(AT + 1200), clock)).toBe(1200);
   });
 
+  test("a request waits the query timeout an operator set in place of five seconds, within what the call has left", () => {
+    expect(requestDeadlineMs(context(AT + 60_000), clock, 20_000)).toBe(20_000);
+    expect(requestDeadlineMs(context(AT + 9_000), clock, 20_000)).toBe(9_000);
+    expect(requestDeadlineMs(context(AT + 60_000), clock, 2_000)).toBe(2_000);
+  });
+
   test("a request's deadline is read from one reading of the clock, so the millisecond the deadline passes is the timeout and never a wait of nothing", () => {
     // A clock one millisecond on at each reading: the call has 1 ms left at the first and none at the second.
     let reading = AT;

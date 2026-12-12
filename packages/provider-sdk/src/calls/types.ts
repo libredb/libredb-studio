@@ -27,6 +27,7 @@ import type {
   MaintenanceOperation,
   MonitoringCalls,
   MonitoringPanels,
+  ObjectKindId,
   ObjectsCalls,
   ProviderManifest,
   TestConnectionCalls,
@@ -418,6 +419,13 @@ export interface OpenContext extends CallContext {
    * its connect by the time left alone.
    */
   readonly statementTimeoutMs?: number;
+  /**
+   * The query timeout an operator set on the connection, in the whole milliseconds `statementTimeoutMs` takes: present
+   * only where one is set, so a package that waits less than a call's time of its own accord, as one whose server may
+   * answer with silence does, can wait as long as the operator asked. `statementTimeoutMs` cannot say it, since Studio's
+   * default stands there where no operator set one.
+   */
+  readonly operatorQueryTimeoutMs?: number;
 }
 
 /**
@@ -483,6 +491,13 @@ export interface Refinement {
    * format it states.
    */
   readonly explain?: string | null;
+  /**
+   * The kinds the session's server has among the ones its engine's object model states as served only where the open
+   * names them (`servedWhereOpenNames`), each once, by its id, where the engine's servers do not all have the same
+   * kinds. Left out, or empty, the session serves only the kinds every session serves. Studio's object tree, search,
+   * counts, listings, descriptions and source reads of the session then take the kinds it names.
+   */
+  readonly objectKinds?: readonly ObjectKindId[];
 }
 
 /**

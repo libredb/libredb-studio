@@ -905,6 +905,54 @@ describe("a session opened on a provider package", () => {
     }
   });
 
+  test("an opened session's object model serves the kinds its open names among the open-named ones, and a kind outside them is refused", async () => {
+    // A MariaDB session names package and sequence, which a MySQL session does not, so the routes that read
+    // the session's model (search, counts, list, describe, source) serve them on MariaDB alone.
+    const handle = { session: randomUUID() };
+    const modelled: ComposedObjectModel = composeObjectModel({
+      containerLevels: [{ id: "schema", label: "Folder", labelPlural: "Folders" }],
+      containerPathShapes: "exact",
+      containerNameSpelling: null,
+      containersNameKinds: false,
+      tablesAreDerivedGroupings: false,
+      agentWalkScope: null,
+      schemaDiffScope: null,
+      objectKinds: [
+        { id: "item", role: "relation", label: "Item", labelPlural: "Items", enumeratedBy: null, machineNames: null },
+        {
+          id: "sequence",
+          role: "config",
+          label: "Sequence",
+          labelPlural: "Sequences",
+          enumeratedBy: null,
+          machineNames: null,
+          servedWhereOpenNames: true,
+        },
+      ],
+    });
+    const opened = async (refine: unknown) =>
+      openContractSession(
+        implOf(async () => ({ handle, ...(refine === undefined ? {} : { refine }) }), []),
+        contextOf(),
+        { ...declared(callsOf(["objects.tree"])), objectModel: modelled },
+        onLate,
+      );
+
+    const named = await opened({ objectKinds: ["sequence"] });
+    const unnamed = await opened(undefined);
+    if (named.kind !== "opened" || unnamed.kind !== "opened")
+      throw new Error("an open naming a declared kind was refused");
+    expect(named.session.objectModel?.objectKinds.map(({ id }) => id)).toEqual(["item", "sequence"]);
+    expect(unnamed.session.objectModel).toBe(modelled);
+    expect(unnamed.session.objectModel?.objectKinds.map(({ id }) => id)).toEqual(["item"]);
+
+    expect(await opened({ objectKinds: ["package"] })).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [{ rule: "refinement-widens", pointer: "/objectKinds/0" }],
+    });
+  });
+
   test("an opened session keeps the claim its open stated, and a value outside the form is the open's defect", async () => {
     const handle = { session: randomUUID() };
     const offersCancel = callsOf(["console.cancel"]);

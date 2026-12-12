@@ -18,8 +18,9 @@
  * placements, and the explain grammar it accepts, as the refinement's `explain`: `mysql-json`, `mysql-text` (TiDB,
  * Apache Doris, StarRocks and SingleStore), which the manifest declares beside it, or null where the server explains
  * neither, which withdraws Explain. A server the maintenance probe could not read leaves the manifest's maintenance as
- * declared. The MariaDB kinds the session also measures are not answered: the manifest states MySQL's six kinds, and
- * the SDK has no per-session member for them. A failed open ends the pool it built.
+ * declared. A MariaDB server's package and sequence kinds, which the manifest states as served only where the open names
+ * them, are named as the refinement's `objectKinds`, so its session serves eight kinds and any other server's six. A
+ * failed open ends the pool it built.
  *
  * THE PAGE. The manifest states host paging (`sqlText.paging`, LIMIT and OFFSET), so Studio writes the bound into a
  * statement before it is sent and the package sends every statement exactly as it receives it (`pageApplied` false).
@@ -47,7 +48,6 @@ import type {
   ExecuteAnswer,
   ExecuteRequest,
   HealthInfo,
-  KindCount,
   MaintenanceAccepted,
   MaintenanceRunAnswer,
   MaintenanceRunRequest,
@@ -68,12 +68,8 @@ import type {
 } from "@libredb/provider-sdk/calls";
 import { rowsSource, SOURCE_CHARACTER_LIMIT } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
-import manifest from "../libredb-provider.json" with { type: "json" };
 import { TimeBudgetRefusal, toThrown } from "./errors";
 import type { MaintenanceType, MysqlSession, QueryResult, QueryResultSet } from "./session";
-
-/** The kinds the manifest states, the only ones the session's counts answer for (a MariaDB server has two more). */
-const DECLARED_KINDS: ReadonlySet<string> = new Set(manifest.engines[0].objects.objectKinds.map((kind) => kind.id));
 
 /** The columns of a result set: each field, with the type MySQL declared for it where it declared one. */
 function columnsOf(set: QueryResultSet): Column[] {
@@ -115,19 +111,24 @@ function sessionStateOf(session: MysqlSession): SessionState {
 
 /**
  * The refinement of an opened session: the explain grammar the connect probe measured, null where the server explains
- * neither grammar, and the placements of each maintenance operation the probe measured, in the probe's order, left out
- * where the probe could not read the server.
+ * neither grammar, the placements of each maintenance operation the probe measured, in the probe's order, left out
+ * where the probe could not read the server, and the kinds the server has beyond MySQL's six (a MariaDB server's
+ * package and sequence), which the manifest states as served only where the open names them, left out where it has none.
  */
-export function refinementOf(session: Pick<MysqlSession, "measuredMaintenance" | "explainFormat">): Refinement {
+export function refinementOf(
+  session: Pick<MysqlSession, "measuredMaintenance" | "explainFormat" | "openNamedKinds">,
+): Refinement {
   const explain = session.explainFormat() ?? null;
+  const kinds = session.openNamedKinds();
+  const objectKinds = kinds.length === 0 ? {} : { objectKinds: [...kinds] };
   const measured = session.measuredMaintenance();
-  if (measured === undefined) return { explain };
+  if (measured === undefined) return { explain, ...objectKinds };
   const maintenance: MaintenanceAccepted[] = Object.entries(measured).map(([operation, placements]) => ({
     operation: operation as MaintenanceAccepted["operation"],
     perEntity: placements.perEntity,
     global: placements.global,
   }));
-  return { maintenance, explain };
+  return { maintenance, explain, ...objectKinds };
 }
 
 async function open(ctx: OpenContext): Promise<OpenAnswer<MysqlSession>> {
@@ -215,18 +216,13 @@ async function transaction(session: MysqlSession, request: TransactionRequest): 
   }
 }
 
-/** The counts of the manifest's kinds alone: a MariaDB server's package and sequence folders are not stated. */
-function declaredCounts(counts: Record<string, KindCount>): Record<string, KindCount> {
-  return Object.fromEntries(Object.entries(counts).filter(([kind]) => DECLARED_KINDS.has(kind)));
-}
-
 async function tree(session: MysqlSession, request: TreeRequest): Promise<TreeAnswer> {
   try {
     switch (request.action) {
       case "containers":
         return { containers: await session.listContainers(request.parent) };
       case "count":
-        return { counts: declaredCounts(await session.countObjects(request.container)) };
+        return { counts: await session.countObjects(request.container) };
       case "list":
         return { objects: await session.listObjects(request.container, request.kind) };
       case "describe":

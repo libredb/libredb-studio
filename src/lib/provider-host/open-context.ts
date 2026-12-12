@@ -101,6 +101,7 @@
  *   Connection's own, and on every other Studio open the connection's query timeout or Studio's default
  *   (`connectionStatementTimeout` in src/lib/db/statement-timeout.ts); no key where a request states none, which
  *   `openEngine` refuses as a host defect. It is no deadline, and the package bounds its connect's waits by it.
+ * - `operatorQueryTimeoutMs`: the connection's own query timeout, exactly where it sets one a call may run under.
  * No `tunnelRoute` or `timezone`: a tunnel core opens is handed as above.
  */
 import { lookup as runtimeLookup } from "node:dns";
@@ -111,6 +112,7 @@ import {
   DEFAULT_CONNECT_BUDGET_MS,
   type EnvReader,
   envReader,
+  isStatementTimeout,
   type OpenContext,
   type SocketEgress,
   type TlsSettings,
@@ -534,5 +536,7 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
     env,
     ...(studioVersion !== undefined && { studioVersion }),
     ...(request.statementTimeoutMs !== undefined && { statementTimeoutMs: request.statementTimeoutMs }),
+    ...(connection.queryTimeout !== undefined &&
+      isStatementTimeout(connection.queryTimeout) && { operatorQueryTimeoutMs: connection.queryTimeout }),
   };
 }

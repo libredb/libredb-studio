@@ -8,9 +8,9 @@
  *
  * WHY FIVE SECONDS AND NOT WHAT THE CALL HAS LEFT. Over UDP there is no refusal to read, so every one of the ordinary
  * mistakes - a wrong community, an object outside the view, a dropped datagram - arrives as silence, and the sentence
- * the user needs is not worth a minute. The package sees only the call's deadline, never whether an operator set the
- * query timeout behind it or the host's default did, so each request waits the shorter of five seconds and what the
- * call has left: the legacy provider's wait for every connection that set no query timeout above five seconds.
+ * the user needs is not worth a minute. Where the operator set a query timeout on the connection
+ * (`OpenContext.operatorQueryTimeoutMs`), that is how long they asked a slow agent to be waited for, so a request waits
+ * it in place of the five seconds, as Studio 1.3.0 did, and never past what the call has left.
  */
 import type { CallContext } from "@libredb/provider-sdk/calls";
 import { CancelledError, TimeoutError } from "./kinds";
@@ -27,16 +27,21 @@ export function timeLeftMs(ctx: Pick<CallContext, "deadline">, now: Clock): numb
 }
 
 /**
- * The deadline of one request the call is about to send: the shorter of five seconds and what the call has left, both
+ * The deadline of one request the call is about to send: the shorter of `silenceMs` (the operator's query timeout, or
+ * five seconds where none is set) and what the call has left, both
  * read from one reading of the clock, so a call found to have time left is never handed a wait of nothing.
  *
  * @throws {TimeoutError | CancelledError} Before anything is sent, when the call has no time left or its signal has
  *   aborted, which is how a walk ends between two requests.
  */
-export function requestDeadlineMs(ctx: Pick<CallContext, "deadline" | "signal">, now: Clock): number {
+export function requestDeadlineMs(
+  ctx: Pick<CallContext, "deadline" | "signal">,
+  now: Clock,
+  silenceMs: number = SILENCE_DEADLINE_MS,
+): number {
   const left = timeLeftMs(ctx, now);
   if (ctx.signal.aborted || left <= 0) throw stoppedError(ctx, now);
-  return Math.min(SILENCE_DEADLINE_MS, left);
+  return Math.min(silenceMs, left);
 }
 
 /**

@@ -346,6 +346,20 @@ describe("an editor completion table stated as data", () => {
     ]);
   });
 
+  test("a name list's object kind served only where the open names it is refused at the kind", () => {
+    const openNamed = manifest(statementCompletion(), statementTokenizer(), (data, whole) => {
+      whole.engines[0].objects.objectKinds.push({ ...objectKind("crate"), servedWhereOpenNames: true });
+      data.nameLists[0].objectKinds.push("crate");
+    });
+    expect(refusalsFor(openNamed)).toEqual([
+      {
+        code: "PROVIDER_SCHEMA_INVALID",
+        rule: "object-kind-open-named",
+        pointer: `${DATA}/nameLists/0/objectKinds/1`,
+      },
+    ]);
+  });
+
   test("a table with refusals is not compiled, and the error names each refusal's rule and pointer", () => {
     const table = statementCompletion() as Json;
     table.positions[0].states[0] = "nowhere";

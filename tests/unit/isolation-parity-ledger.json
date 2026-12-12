@@ -1643,13 +1643,13 @@
       "openedBy": "#3168",
       "foundIn": null,
       "legacy": "objectKindsFor and MARIADB_EXTRA_OBJECT_KINDS in src/lib/db/providers/sql/mysql.ts@a3e79b594 answered eight object kinds on a MariaDB server, MySQL's six with Packages and Sequences.",
-      "now": "The manifest states MySQL's six kinds for every server, so a MariaDB connection's tree has no Packages and Sequences folders: the schema tree. A manifest states one object model, and the SDK has no per-session object model. Recorded as the answer change of the same id.",
+      "now": "The manifest states MySQL's six kinds for every server and MariaDB's package and sequence as served only where the open names them (objects.objectKinds[].servedWhereOpenNames), and the open names them as its refinement's objectKinds on a server whose version names MariaDB (openNamedKinds in packages/provider-mysql/src/session.ts), so a MariaDB session's search, counts, listings, descriptions and source reads serve eight kinds and any other server's six: the object routes.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",
       "heldBy": {
-        "file": "packages/provider-mysql/tests/unit/session.test.ts",
-        "test": "the object model is the legacy provider's one level and six kinds"
+        "file": "packages/provider-mysql/tests/integration/served.test.ts",
+        "test": "a MariaDB server's session serves its packages and sequences, and a MySQL server's six kinds alone"
       }
     },
     {
@@ -4469,15 +4469,6 @@
       "legacy": "A seed file whose Oxia connection set mcp: true failed as a whole at load: mcp is not offered for oxia (refuseMcpWhereNotOffered in src/lib/seed/types.ts@d2654e78b), so GET /api/connections/managed answered 500 seed-config-unreadable and MCP's list_connections answered that no connection was available.",
       "now": "The file loads with the connection, its mcp kept as written; GET /api/connections/managed lists it, and MCP's list_connections lists it with read_tool null and unavailable: This connection is not available to MCP: LibreDB Studio does not offer its engine to MCP clients, so an operator removes mcp from this seed. No MCP tool opens it (mcpConnectionUnavailable in src/lib/mcp/availability.ts): the seed loader, the managed connections list and MCP's list_connections.",
       "why": "A provider package engine's seed entry is checked by what its package declares and Studio grants, and its MCP opt-in is decided by MCP from the same exposable grant when it lists or opens the connection (packageSeedSchema in src/lib/seed/types.ts), as the out-of-tree acceptance's MCP step holds."
-    },
-    {
-      "id": "snmp/requestSilenceDeadline",
-      "engine": "snmp",
-      "surface": "requestSilenceDeadline",
-      "openedBy": "#2915",
-      "legacy": "Each request of the console, the connect probe, health and the overview waited the connection's query timeout where one was set, and five seconds otherwise (the exchange's deadlineMs in connect and SILENCE_DEADLINE_MS in src/lib/db/providers/network/snmp/index.ts@91593a3d5).",
-      "now": "Each request waits the shorter of five seconds and the time the call has left, so a connection whose query timeout is above five seconds stops waiting for one request at five: the console, Test Connection and the overview panel.",
-      "why": "A package reads a call's deadline, not the operator's query timeout, and cannot tell an operator's timeout from the host's default, so the five-second silence bound is the package's own (src/time.ts)."
     },
     {
       "id": "snmp/hostTypedOptions",
@@ -8224,15 +8215,6 @@
       "why": "A package writes no line to Studio's log."
     },
     {
-      "id": "mysql/transactionTimeout",
-      "engine": "mysql",
-      "surface": "transactionTimeout",
-      "openedBy": "#3168",
-      "legacy": "The provider rolled an open transaction back five minutes after BEGIN (TX_TIMEOUT_MS in src/lib/db/providers/sql/mysql.ts@a3e79b594).",
-      "now": "The package session arms no timer at BEGIN: an open transaction is rolled back when the session closes, as the factory ends a cached session, and the transaction route's own lease still ends it for anyone else: POST /api/db/transaction.",
-      "why": "A package session keeps no owner and no timer of its own; ending the session's scope is Studio's."
-    },
-    {
       "id": "mysql/readOnlyTimeBudget",
       "engine": "mysql",
       "surface": "readOnlyTimeBudget",
@@ -8699,15 +8681,6 @@
       "legacy": "The provider wrote two lines to Studio's log (src/lib/db/providers/sql/postgres.ts@704cd08d5): the warning PostgreSQL connection error on a pooled session for a session that failed, and the warning of a failed read of the user-defined types from pg_catalog.pg_type.",
       "now": "Neither line is written; a failure the caller waits on still reaches it as the call's error: operators reading Studio's log.",
       "why": "A package writes no line to Studio's log."
-    },
-    {
-      "id": "postgres/transactionTimeout",
-      "engine": "postgres",
-      "surface": "transactionTimeout",
-      "openedBy": "#3177",
-      "legacy": "The provider rolled an open transaction back five minutes after BEGIN (TX_TIMEOUT_MS in src/lib/db/providers/sql/postgres.ts@704cd08d5).",
-      "now": "The package session arms no timer at BEGIN: an open transaction is rolled back when its scope ends or the session closes, as the factory ends a cached session, and the transaction route's own lease still ends it for anyone else: POST /api/db/transaction.",
-      "why": "A package session keeps no owner and no timer of its own; ending the session's scope is Studio's."
     },
     {
       "id": "postgres/providerMetaCapabilities",

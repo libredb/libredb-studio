@@ -14,9 +14,8 @@
  * `measuredMaintenance()` and the object model the tree reads (`MYSQL_OBJECT_MODEL`, which a MariaDB server's two
  * further kinds extend inside the session's own catalog reads). Its log lines are gone (the binding switch, the cancel
  * failure, the two read-only KILL warnings and the transaction expiry): a failure a caller waits on still reaches it as
- * the call's error. Its transaction timer, armed on a provider governance created for one user, is gone too: a
- * transaction still open when the host closes the session is rolled back by the record's `close`
- * (`expireTransaction`).
+ * the call's error. A transaction still open when the host closes the session is rolled back by the record's
+ * `close` (`expireTransaction`), and one left open five minutes after its BEGIN by its own timer (`armTxTimeout`).
  *
  * The errors are the package's own classes (`./errors`), each carrying the contract kind Studio answers it as, in the
  * legacy provider's words.
@@ -2127,7 +2126,7 @@ const MYSQL_OBJECT_KINDS: readonly ObjectKindSpec[] = [
  * statement about the engine, and the provider surface is container-scoped end to end, so
  * a Procedures folder under a package would render, never badge, and expand to nothing.
  */
-const MARIADB_EXTRA_OBJECT_KINDS: readonly ObjectKindSpec[] = [
+export const MARIADB_EXTRA_OBJECT_KINDS: readonly ObjectKindSpec[] = [
   {
     id: "package",
     role: "group",
@@ -3160,6 +3159,11 @@ export class MysqlSession {
   // Transaction support: dedicated connection held outside pool
   private txConn: PoolConnection | null = null;
   private txActive = false;
+  /**
+   * The rollback of a transaction left open five minutes after its BEGIN, as the legacy provider's `TX_TIMEOUT_MS` ran
+   * it: a transaction its owner abandoned does not hold its locks for the life of the session.
+   */
+  private txTimeout: ReturnType<typeof setTimeout> | null = null;
   /** Whether the server reported the state of the held transaction when it opened (`beginTransaction()`). */
   private txStateReported = false;
 
@@ -3196,6 +3200,14 @@ export class MysqlSession {
     | Partial<Record<MeasuredMaintenanceOperation, MeasuredMaintenancePlacements>>
     | undefined {
     return this.maintenanceMeasured;
+  }
+
+  /**
+   * The ids of the kinds the connected server has beyond MySQL's six, which the manifest states as served only where the
+   * open names them: MariaDB's package and sequence, and none on any other server or before connect.
+   */
+  public openNamedKinds(): readonly string[] {
+    return this.measuredFlavour === "mariadb" ? MARIADB_EXTRA_OBJECT_KINDS.map((kind) => kind.id) : [];
   }
 
   /**
@@ -3952,22 +3964,60 @@ export class MysqlSession {
   // Transaction Support
   // ============================================================================
 
+  /** Five minutes, the legacy provider's `TX_TIMEOUT_MS`: how long a transaction may stay open after its BEGIN. */
+  static readonly TX_TIMEOUT_MS = 5 * 60 * 1000;
+
+  /**
+   * Arms the rollback of the transaction held on `held` once `TX_TIMEOUT_MS` have passed since its BEGIN. The session
+   * lets go of it at once, so a COMMIT sent while the rollback runs is refused with NO_ACTIVE_TRANSACTION rather than
+   * answered; a transaction that ended first clears the timer, and the timer never reaches a later transaction. The
+   * connection is closed, as at every other end of a transaction (`releaseHeldConnection()`). The timer never holds the
+   * process open on its own.
+   */
+  private armTxTimeout(held: PoolConnection): void {
+    this.clearTxTimeout();
+    const timer = setTimeout(() => {
+      if (this.txConn !== held || !this.txActive) return;
+      this.txConn = null;
+      this.txActive = false;
+      this.txTimeout = null;
+      void held
+        .rollback()
+        .catch(() => undefined)
+        .finally(() => held.destroy());
+    }, MysqlSession.TX_TIMEOUT_MS);
+    timer.unref?.();
+    this.txTimeout = timer;
+  }
+
+  private clearTxTimeout(): void {
+    if (this.txTimeout !== null) {
+      clearTimeout(this.txTimeout);
+      this.txTimeout = null;
+    }
+  }
+
   /**
    * Rolls an active transaction back and lets go of its held connection: what the record's `close` does to a
-   * transaction still open before it ends the pools. The legacy provider's own five-minute timer called it, and that
-   * timer is the record's now. A rollback that fails is not raised: the connection is closed all the same (see
-   * `releaseHeldConnection()`).
+   * transaction still open before it ends the pools. A transaction left open five minutes after its BEGIN is rolled
+   * back by its own timer (`armTxTimeout`). A rollback that fails is not raised: the connection is closed all the same
+   * (see `releaseHeldConnection()`).
    */
   public async expireTransaction(): Promise<void> {
-    if (this.txActive && this.txConn) {
+    const held = this.txConn;
+    if (this.txActive && held) {
+      // The timer is cleared before the await, so it never rolls back and closes the same connection a second time.
+      this.clearTxTimeout();
       try {
-        await this.txConn.rollback();
+        await held.rollback();
       } catch {
         /* closing the connection below is what matters */
       } finally {
-        this.txConn.destroy();
-        this.txConn = null;
-        this.txActive = false;
+        held.destroy();
+        if (this.txConn === held) {
+          this.txConn = null;
+          this.txActive = false;
+        }
       }
     }
   }
@@ -4006,6 +4056,7 @@ export class MysqlSession {
       throw new QueryError(TRANSACTION_STATE_UNREPORTED);
     }
     this.txActive = true;
+    this.armTxTimeout(this.txConn!);
     this.txStateReported = stateReported;
     return { stateReported };
   }
@@ -4056,6 +4107,7 @@ export class MysqlSession {
     conn.destroy();
     this.txConn = null;
     this.txActive = false;
+    this.clearTxTimeout();
   }
 
   /**
@@ -4084,8 +4136,10 @@ export class MysqlSession {
     if (!this.txConn || !this.txActive) throw new QueryError(NO_ACTIVE_TRANSACTION);
 
     const { result, executionTime } = await this.measureExecution(async () => {
+      // Kept in a local: the five-minute timer can let go of the transaction while the statement runs.
+      const held = this.txConn!;
       try {
-        const [rows, fields] = await runStatement(this.txConn!, sql, params, true);
+        const [rows, fields] = await runStatement(held, sql, params, true);
         // The server's own word on whether the transaction survived the statement. A
         // statement that commits implicitly (DDL, `SET autocommit = 1`, a typed
         // `COMMIT`) ends it, and from then on the held connection autocommits: a
@@ -4094,7 +4148,7 @@ export class MysqlSession {
         // server that reported the state at BEGIN: StarRocks and Doris answer an INSERT
         // inside a transaction with status 0, which says nothing, not "closed".
         if (this.txStateReported && serverReportsOpenTransaction(rows) === false) {
-          await this.endHeldTransaction(this.txConn!);
+          await this.endHeldTransaction(held);
         }
         return { rows, fields };
       } catch (error) {

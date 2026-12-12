@@ -22,7 +22,7 @@ import { grammarFromFacts } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import record from "../../src/index";
 import { planStatement, renderPlan } from "../../src/plan";
-import { MYSQL_OBJECT_MODEL } from "../../src/session";
+import { MARIADB_EXTRA_OBJECT_KINDS, MYSQL_OBJECT_MODEL } from "../../src/session";
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
 const manifest = manifestJson as unknown as ProviderManifest;
@@ -246,6 +246,22 @@ describe("the manifest", () => {
     expect(objects.declaresForeignKeys).toBe(true);
   });
 
+  test("MariaDB's packages and sequences are stated as served only where the open names them, as the session states them", () => {
+    const objects = engine?.objects && composeObjectModel(engine.objects);
+    if (objects === undefined) throw new Error("The manifest states no object model.");
+    const facts = (kinds: readonly { id: string; role: string; label: string; labelPlural: string }[]) =>
+      kinds.map(({ id, role, label, labelPlural }) => [id, role, label, labelPlural]);
+    expect(facts(objects.openNamedKinds)).toEqual(facts(MARIADB_EXTRA_OBJECT_KINDS));
+    expect(objects.openNamedKinds.map((kind) => [kind.id, kind.hasSource, kind.hasColumns, kind.childKinds])).toEqual(
+      MARIADB_EXTRA_OBJECT_KINDS.map((kind) => [
+        kind.id,
+        kind.hasSource === true,
+        kind.hasColumns === true,
+        kind.childKinds ?? [],
+      ]),
+    );
+  });
+
   test("the grants equal the legacy register row, its reasons byte for byte", () => {
     // The register gained metadataEndpoint after the move, false for an engine whose package declares no metadata endpoint.
     // The digests are of the manifest's own text, restated when #3253 left its none members out.
@@ -331,11 +347,13 @@ describe("the manifest", () => {
     }
   });
 
-  test("a relative that refuses the JSON explain grammar says the Explain panel shows the refusal, as the package states one format", () => {
+  test("a relative that refuses the JSON explain grammar says the Explain panel draws its plain EXPLAIN, as the connect probe picks that format", () => {
+    expect(engine?.editor.explainFormatAlternatives).toEqual(["mysql-text"]);
     const notesOf = (product: string) =>
       manifest.compatibility.find((entry) => entry.product === product)?.notes?.join(" ") ?? "";
     for (const product of ["TiDB", "StarRocks", "SingleStore"]) {
-      expect(notesOf(product)).toContain("the Explain panel shows that refusal");
+      expect(notesOf(product)).toContain("the Explain panel draws");
+      expect(notesOf(product)).not.toContain("refusal;");
     }
   });
 });

@@ -44,10 +44,16 @@ describe("the explain grammar a MySQL session states", () => {
     const neither = server((sql) => !sql.startsWith("EXPLAIN"));
     expect(await probeExplainFormat(neither.connection)).toBeUndefined();
 
-    const unmeasured = { measuredMaintenance: () => undefined };
+    const unmeasured = { measuredMaintenance: () => undefined, openNamedKinds: () => [] };
     expect(refinementOf({ ...unmeasured, explainFormat: () => "mysql-json" })).toEqual({ explain: "mysql-json" });
     expect(refinementOf({ ...unmeasured, explainFormat: () => "mysql-text" })).toEqual({ explain: "mysql-text" });
     expect(refinementOf({ ...unmeasured, explainFormat: () => undefined })).toEqual({ explain: null });
+
+    // A MariaDB server's session names its two kinds, which the manifest states as served where the open names them;
+    // a MySQL server's names none.
+    expect(
+      refinementOf({ ...unmeasured, explainFormat: () => "mysql-json", openNamedKinds: () => ["package", "sequence"] }),
+    ).toEqual({ explain: "mysql-json", objectKinds: ["package", "sequence"] });
 
     // Every format the session may state is one the manifest declares.
     const editor = manifest.engines[0]?.editor as { explainFormat: string; explainFormatAlternatives: string[] };
