@@ -10,7 +10,10 @@
  * holds the installed set equal to it, so a bump that drops a confirmation record or widens a grant fails by package,
  * engine and record until the review is rewritten and committed in the same pull request, where its diff is what the
  * reviewer reads. A package's own confirmation function is code no record states, so each engine whose reader is its
- * package's function runs one statement that must ask and one that must not through the installed package's reader.
+ * package's function runs one write, which must be refused or asked as stated, and one read, which must run, through
+ * the installed package's reader. A package-function reader's behaviour beyond that one pair per engine is held by the
+ * package's own tests in the plugins repository, not by Studio, since a fuller corpus here would be per-engine
+ * knowledge in Studio.
  *
  * Every file of the set runs in the required "Unit & Integration Tests" job on every pull request: ci.yml's
  * `pull_request` trigger states no path or branch filter, which tests/unit/workflow-triggers.test.ts holds, so no
@@ -19,11 +22,14 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { engineLanguageSha256 } from "@/lib/db/language-digest";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
+import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
+import { rowRefusal } from "@/lib/db/statement-language-row";
 import { readingOfRecord, statementAsks } from "@/lib/sql/dangerous-query";
 import {
   BUNDLED_REVIEW,
@@ -68,24 +74,47 @@ const WRITE_CONFIRMATION_SET: readonly string[] = Object.freeze([
 const BUNDLED_READERS =
   /\b(?:bundledPackages?|readBundledReview|servingBundledCommittedPackages\w*|servingCommittedPackage\w*|committedPackageEngine|publishedServerCatalog|publishedPackagesAdmitted|publishedLibraryPackageEngines)\(/;
 
+/** What the server's gate does with a statement: refuses it with a sentence, asks before it runs, or runs it. */
+type Outcome = "refused" | "asks" | "runs";
+
 /**
- * One statement that must ask and one that must not, for each engine whose confirmation reader is its package's own
- * function, each read by that reader as the package's own tests read it.
+ * For each engine whose confirmation reader is its package's own function: one write and the outcome it must get, a
+ * refusal or an ask, and one read, which must run, each read by that reader as the package's own tests read it.
  */
-const PACKAGE_FUNCTION_CORPUS: Readonly<Record<string, { readonly asks: string; readonly runs: string }>> = {
-  etcd: { asks: "del /a", runs: "get /a" },
-  firestore: { asks: "db.collection('users').doc('a').delete()", runs: "db.collection('users').get()" },
-  influxdb: { asks: "DROP MEASUREMENT cpu", runs: "SHOW DATABASES" },
-  kubernetes: { asks: "delete pod web -n shop", runs: "get pods -n shop" },
-  libredb: { asks: "delete users:1", runs: "get users:1" },
-  mongodb: {
-    asks: '{"collection": "orders", "operation": "deleteMany", "filter": {}}',
-    runs: '{"collection": "orders", "operation": "find", "filter": {}}',
+const PACKAGE_FUNCTION_CORPUS: Readonly<
+  Record<string, { readonly write: string; readonly outcome: "refused" | "asks"; readonly read: string }>
+> = {
+  etcd: { write: "del /a", outcome: "asks", read: "get /a" },
+  firestore: {
+    write: "db.collection('users').doc('a').delete()",
+    outcome: "refused",
+    read: "db.collection('users').get()",
   },
-  oxia: { asks: "delete /a", runs: "get /admin/policies/public" },
-  redis: { asks: "FLUSHALL", runs: "DBSIZE" },
-  s3: { asks: "aws s3api delete-bucket --bucket sales", runs: "aws s3api list-buckets" },
+  influxdb: { write: "DROP MEASUREMENT cpu", outcome: "refused", read: "SHOW DATABASES" },
+  kubernetes: { write: "delete pod web -n shop", outcome: "refused", read: "get pods -n shop" },
+  libredb: { write: "delete users:1", outcome: "asks", read: "get users:1" },
+  mongodb: {
+    write: '{"collection": "orders", "operation": "deleteMany", "filter": {}}',
+    outcome: "asks",
+    read: '{"collection": "orders", "operation": "find", "filter": {}}',
+  },
+  oxia: { write: "delete /a", outcome: "refused", read: "get /admin/policies/public" },
+  redis: { write: "FLUSHALL", outcome: "asks", read: "DBSIZE" },
+  s3: { write: "aws s3api delete-bucket --bucket sales", outcome: "refused", read: "aws s3api list-buckets" },
 };
+
+/**
+ * The outcome `record`'s gate gives `text`: refused where its row's refusal states a sentence, which the server's run
+ * gate answers before it asks; otherwise asks or runs as the gate reads it.
+ */
+function corpusOutcome(record: EngineRecord, text: string): Outcome {
+  const refusal = rowRefusal(record.statementLanguageRow, text);
+  if (refusal !== undefined) {
+    if (refusal.trim() === "") throw new Error(`${record.id} refuses ${JSON.stringify(text)} with no sentence`);
+    return "refused";
+  }
+  return statementAsks(text, readingOfRecord(record)) ? "asks" : "runs";
+}
 
 /** The members of a manifest engine a case edits. */
 interface EditedEngine {
@@ -93,6 +122,7 @@ interface EditedEngine {
   sqlText?: { grammar: { confirmForms?: unknown[] } & Record<string, unknown> };
   statementLanguageData?: { confirmation: { operations: unknown[]; reader: string } & Record<string, unknown> };
   grants?: { grants: Record<string, unknown> };
+  editor?: { language?: { consoleData?: unknown } };
 }
 
 /** One bundled package as the review reads it: its name and its parsed manifest. */
@@ -112,6 +142,16 @@ function installedSet(): InstalledPackage[] {
 /** The engines of `pkg`'s manifest, for a case to edit. */
 function enginesOf(pkg: InstalledPackage): EditedEngine[] {
   return pkg.manifest.engines as unknown as EditedEngine[];
+}
+
+/** The console data `engine` states, for a case to edit, or an error naming the engine. */
+function consoleDataOf(engine: EditedEngine): {
+  dialect: Record<string, number>;
+  routes: Record<string, unknown>[];
+} {
+  const data = engine.editor?.language?.consoleData;
+  if (data === undefined) throw new Error(`${engine.id} states no console data`);
+  return data as { dialect: Record<string, number>; routes: Record<string, unknown>[] };
 }
 
 /** Engine `id` of package `name` in `set`, for a case to edit. */
@@ -212,11 +252,73 @@ describe("the bundled review", () => {
     expect(reviewDifferences(HELD, composed)).toEqual([
       `@libredb/provider-influxdb influxdb3: the review holds it, the package states it no more`,
       `@libredb/provider-mysql acmeextra: the package states it, the review holds none: ${JSON.stringify(extra)}`,
-      `@libredb/provider-postgres postgres: grammar.confirmForms is ${JSON.stringify([...heldForms].reverse())}, the review holds ${JSON.stringify(heldForms)}`,
+      `@libredb/provider-postgres postgres: grammar.confirmForms is reordered: it is ${JSON.stringify([...heldForms].reverse())}, the review holds ${JSON.stringify(heldForms)}`,
       `@libredb/provider-redis redis: confirmation is null, the review holds ${JSON.stringify(HELD["@libredb/provider-redis"]?.redis?.confirmation)}`,
       `@libredb/provider-snowflake: the review holds it, the bundled set lists it no more`,
       `@libredb/provider-acmeadded: the bundled set lists it, the review holds none`,
     ]);
+  });
+
+  test("a bump that changes any grammar or console member the gate reads fails naming the member, not only a digest", () => {
+    // MySQL's executing keywords are what make the gate ask about `ANALYZE DELETE FROM t`.
+    const set = installedSet();
+    const mysql = engineOf(set, "@libredb/provider-mysql", "mysql");
+    const grammar = mysql.sqlText?.grammar ?? {};
+    const keywords = grammar.executingKeywords as unknown[];
+    delete grammar.executingKeywords;
+    const grants = mysql.grants?.grants ?? {};
+    const before = grants.grammarSha256;
+    grants.grammarSha256 = grammarSha256(grammar as never);
+    expect(reviewDifferences(HELD, bundledReview(set))).toEqual([
+      `@libredb/provider-mysql mysql: grants.grammarSha256 is ${JSON.stringify(grants.grammarSha256)}, the review holds ${JSON.stringify(before)}`,
+      ...keywords.map(
+        (keyword) => `@libredb/provider-mysql mysql: grammar.executingKeywords drops ${JSON.stringify(keyword)}`,
+      ),
+    ]);
+
+    // A member of a console's dialect, below the route table, by its path.
+    const relisted = installedSet();
+    const milvus = engineOf(relisted, "@libredb/provider-milvus", "milvus");
+    const { dialect } = consoleDataOf(milvus);
+    const depth = dialect.maxDepth as number;
+    dialect.maxDepth = depth + 1;
+    const milvusGrants = milvus.grants?.grants ?? {};
+    const held = milvusGrants.languageSha256;
+    milvusGrants.languageSha256 = engineLanguageSha256(milvus as never);
+    expect(reviewDifferences(HELD, bundledReview(relisted))).toEqual([
+      `@libredb/provider-milvus milvus: grants.languageSha256 is ${JSON.stringify(milvusGrants.languageSha256)}, the review holds ${JSON.stringify(held)}`,
+      `@libredb/provider-milvus milvus: consoleData.dialect.maxDepth is ${depth + 1}, the review holds ${depth}`,
+    ]);
+  });
+
+  test("a member's key order alone changes nothing, and a reordered list or engine list is named as reordered", () => {
+    const set = installedSet();
+    const milvus = engineOf(set, "@libredb/provider-milvus", "milvus");
+    const { routes } = consoleDataOf(milvus);
+    const { class: routeClass, ...rest } = routes[0] as Record<string, unknown>;
+    routes[0] = { class: routeClass, ...rest };
+    expect(Object.keys(routes[0] as object)[0]).toBe("class");
+    expect(reviewDifferences(HELD, bundledReview(set))).toEqual([]);
+    expect(reviewText(bundledReview(set))).toBe(fs.readFileSync(path.join(ROOT, BUNDLED_REVIEW), "utf8"));
+
+    const elastic = set.find(({ name }) => name === "@libredb/provider-elasticsearch") as InstalledPackage;
+    const heldIds = enginesOf(elastic).map(({ id }) => id);
+    enginesOf(elastic).reverse();
+    const [first, second] = [set[0] as InstalledPackage, set[1] as InstalledPackage];
+    [set[0], set[1]] = [second, first];
+    const heldNames = Object.keys(HELD);
+    expect(reviewDifferences(HELD, bundledReview(set))).toEqual([
+      `@libredb/provider-elasticsearch: its engines are reordered: they are ${JSON.stringify([...heldIds].reverse())}, the review holds ${JSON.stringify(heldIds)}`,
+      `the bundled set's packages are reordered: they are ${JSON.stringify(set.map(({ name }) => name))}, the review holds ${JSON.stringify(heldNames)}`,
+    ]);
+  });
+
+  test("a committed review that is not JSON is refused by name", () => {
+    const planted = fs.mkdtempSync(path.join(os.tmpdir(), "bundled-review-"));
+    roots.push(planted);
+    fs.mkdirSync(path.join(planted, "distribution"));
+    fs.writeFileSync(path.join(planted, BUNDLED_REVIEW), "{");
+    expect(() => heldReview(planted)).toThrow(`${BUNDLED_REVIEW} is not JSON: `);
   });
 
   test("an engine that states no grants is refused by name", () => {
@@ -269,7 +371,8 @@ describe("the bundled review", () => {
 });
 
 describe("each engine whose package reads its confirmation", () => {
-  test("asks before a write and runs a read, through the installed package's reader", async () => {
+  /** The bundled catalog serving every engine whose confirmation reader is its package's function, and their ids. */
+  async function packageFunctionEngines(): Promise<{ catalog: ServerCatalog; ids: readonly string[] }> {
     const engines = nonEmptySubjects(
       "the bundled engines whose confirmation reader is their package's function",
       bundledPackages(ROOT).flatMap(({ key, manifestFile }) =>
@@ -278,18 +381,38 @@ describe("each engine whose package reads its confirmation", () => {
           .map((engine) => ({ key, id: engine.id })),
       ),
     );
-    expect(engines.map(({ id }) => id).sort()).toEqual(Object.keys(PACKAGE_FUNCTION_CORPUS).sort());
     const catalog = await servingBundledCommittedPackagesWithFunctions(...new Set(engines.map(({ key }) => key)));
-    for (const { id } of engines) {
-      const record = catalog.engines.get(id);
-      if (record === undefined) throw new Error(`the bundled catalog serves no ${id}`);
+    return { catalog, ids: engines.map(({ id }) => id) };
+  }
+
+  /** `id`'s record in `catalog`, or an error naming it. */
+  function recordOf(catalog: ServerCatalog, id: string): EngineRecord {
+    const record = catalog.engines.get(id);
+    if (record === undefined) throw new Error(`the bundled catalog serves no ${id}`);
+    return record;
+  }
+
+  test("refuses or asks before a write, as stated, and runs a read, through the installed package's reader", async () => {
+    const { catalog, ids } = await packageFunctionEngines();
+    expect([...ids].sort()).toEqual(Object.keys(PACKAGE_FUNCTION_CORPUS).sort());
+    for (const id of ids) {
+      const record = recordOf(catalog, id);
       // The row reads through the package's bound reader, on the server, never the browser's row that asks about all.
       expect([id, record.statementLanguageRow?.refusesOnServer]).toEqual([id, true]);
-      const { asks, runs } = PACKAGE_FUNCTION_CORPUS[id] as { asks: string; runs: string };
-      const reading = readingOfRecord(record);
-      expect([id, asks, statementAsks(asks, reading)]).toEqual([id, asks, true]);
-      expect([id, runs, statementAsks(runs, reading)]).toEqual([id, runs, false]);
+      const { write, outcome, read } = PACKAGE_FUNCTION_CORPUS[id] as (typeof PACKAGE_FUNCTION_CORPUS)[string];
+      expect([id, write, corpusOutcome(record, write)]).toEqual([id, write, outcome]);
+      expect([id, read, corpusOutcome(record, read)]).toEqual([id, read, "runs"]);
     }
+  }, 30_000); // Nine packages' code imported once.
+
+  test("a reader that stops refusing a write is told from one that refuses it", async () => {
+    const { catalog } = await packageFunctionEngines();
+    const record = recordOf(catalog, "firestore");
+    const { write } = PACKAGE_FUNCTION_CORPUS.firestore as (typeof PACKAGE_FUNCTION_CORPUS)[string];
+    const row = record.statementLanguageRow;
+    if (row === null) throw new Error("firestore's record holds no statement language row");
+    const planted: EngineRecord = { ...record, statementLanguageRow: { ...row, refuse: () => undefined } };
+    expect([corpusOutcome(record, write), corpusOutcome(planted, write)]).toEqual(["refused", "asks"]);
   }, 30_000); // Nine packages' code imported once.
 });
 

@@ -12,31 +12,37 @@
  * (`EngineReview`):
  * - `grants`: the engine's `grants` composed by the SDK (`composeEngineGrant`), every member stated, as the grant
  *   register reads its row; the grant's review notes (`reasons`) are not claims and are left out;
- * - `grammar`: the members of its `sqlText.grammar` the confirmation gate reads (`GRAMMAR_MEMBERS`), each one left out
- *   at its absent reading, or null where the engine states no SQL text;
+ * - `grammar`: its whole `sqlText.grammar`, every input the confirmation gate reads of it, composed (`composedAt`), or
+ *   null where the engine states no SQL text;
  * - `confirmation`: its `statementLanguageData.confirmation` composed by the SDK (`composeStatementLanguageData`), or
  *   null where it states no statement language data;
- * - `consoleRoutes`: the routes of the console it states as data (`editor.language.consoleData.routes`), whose classes
- *   a console-route reader confirms by, or null where it states none.
- * No version is held, so a bump that changes none of these needs no new review.
+ * - `consoleData`: the whole console it states as data (`editor.language.consoleData`), its dialect and the routes whose
+ *   classes a console-route reader confirms by, composed (`composedAt`), or null where it states none.
+ * Composed is the SDK's sense: each member the SDK's table of absent readings (`ABSENT_READINGS`) names below the part
+ * and the declaration leaves out is written at that reading, so the review states no default of its own.
+ * No version is held, so a bump that changes none of these needs no new review. Each part is written in a canonical
+ * form, its object keys sorted at every depth (`canonical`), so a member's key order alone never changes the review;
+ * a list keeps its order, which can mean something, and the packages and engines keep the list's and the manifest's.
  *
- * `reviewDifferences(held, current)` names each difference in one sentence: `<package> <engine>: <record> drops <x>` and
- * `adds <x>` for a list record, each element as JSON; `<record> is <new>, the review holds <old>` otherwise, a member
- * left out read as `absent`; and each package or engine one side holds and the other does not.
+ * `reviewDifferences(held, current)` names each difference in one sentence by package, engine and the member's path:
+ * `<record> drops <x>` and `adds <x>` for a list, each element as JSON; `<record> is reordered: it is <new>, the review
+ * holds <old>` for a list that differs by its order alone; `<record> is <new>, the review holds <old>` otherwise, a
+ * member left out read as `absent`; each package or engine one side holds and the other does not; and a package's
+ * engines, or the set's packages, reordered.
  *
  * The command line is `--write` alone (`bun run bundled:review`), which writes the review where its text differs; any
  * other command line prints the usage and answers 2. It imports nothing under tests/.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { absentReading } from "@libredb/provider-sdk/absent-readings";
+import { ABSENT_READINGS } from "@libredb/provider-sdk/absent-readings";
 import {
   type ComposedGrantClaims,
   type ComposedStatementLanguageData,
   composeEngineGrant,
   composeStatementLanguageData,
 } from "@libredb/provider-sdk/compose";
-import type { EngineDeclaration, ProviderManifest } from "@libredb/provider-sdk/manifest";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { bundledPackages } from "./bundled-set.mjs";
 
 /** The review, relative to the repository's root. */
@@ -47,25 +53,12 @@ export const REVIEW_COMMAND = "bun run bundled:review";
 
 const USAGE = `Usage: ${REVIEW_COMMAND}, which runs bun scripts/bundled-review.ts --write`;
 
-type Grammar = NonNullable<EngineDeclaration["sqlText"]>["grammar"];
-
-/** The members of an engine's grammar the confirmation gate reads, held as the gate reads them. */
-export interface GrammarReview {
-  readonly confirmForms: NonNullable<Grammar["confirmForms"]>;
-  readonly confirmFormsWhen: NonNullable<Grammar["confirmFormsWhen"]>;
-  readonly confirmCodeForms: NonNullable<Grammar["confirmCodeForms"]>;
-  readonly confirmExemptForms: NonNullable<Grammar["confirmExemptForms"]>;
-  readonly confirmConfigKeys: Grammar["confirmConfigKeys"];
-  readonly script: Grammar["script"];
-  readonly explainExecutesWithAnalyze: Grammar["explainExecutesWithAnalyze"];
-}
-
-/** One engine's review; see the module's docblock. */
+/** One engine's review; see the module's docblock. Each part is in its canonical form. */
 export interface EngineReview {
   readonly grants: ComposedGrantClaims;
-  readonly grammar: GrammarReview | null;
+  readonly grammar: Readonly<Record<string, unknown>> | null;
   readonly confirmation: ComposedStatementLanguageData["confirmation"] | null;
-  readonly consoleRoutes: readonly unknown[] | null;
+  readonly consoleData: Readonly<Record<string, unknown>> | null;
 }
 
 /** The review: each package's engines' reviews, by package name, then by engine id. */
@@ -77,19 +70,40 @@ export interface ReviewedPackage {
   readonly manifest: ProviderManifest;
 }
 
-/** `engine`'s grammar members the gate reads, or null where it states no SQL text. */
-function grammarReview(engine: EngineDeclaration): GrammarReview | null {
-  const grammar = engine.sqlText?.grammar;
-  if (grammar === undefined) return null;
-  return {
-    confirmForms: grammar.confirmForms ?? absentReading("engines[].sqlText.grammar.confirmForms"),
-    confirmFormsWhen: grammar.confirmFormsWhen ?? absentReading("engines[].sqlText.grammar.confirmFormsWhen"),
-    confirmCodeForms: grammar.confirmCodeForms ?? absentReading("engines[].sqlText.grammar.confirmCodeForms"),
-    confirmExemptForms: grammar.confirmExemptForms ?? absentReading("engines[].sqlText.grammar.confirmExemptForms"),
-    confirmConfigKeys: grammar.confirmConfigKeys,
-    script: grammar.script,
-    explainExecutesWithAnalyze: grammar.explainExecutesWithAnalyze,
-  };
+/** Whether `value` is a JSON object. */
+function isObject(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The absent readings, by the member path the SDK's table names them by. */
+const READINGS: ReadonlyMap<string, unknown> = new Map(Object.entries(ABSENT_READINGS));
+
+/**
+ * `value`, declared at member path `at` (the SDK table's spelling, `engines[].sqlText.grammar` and below), composed:
+ * every member the table names directly below `at` that `value` leaves out written at its absent reading, at every
+ * depth, a list's items read at `<at>[]`.
+ */
+function composedAt(value: unknown, at: string): unknown {
+  if (Array.isArray(value)) return value.map((item) => composedAt(item, `${at}[]`));
+  if (!isObject(value)) return value;
+  const composed: Record<string, unknown> = {};
+  for (const [member, reading] of READINGS) {
+    const name = member.startsWith(`${at}.`) ? member.slice(at.length + 1) : null;
+    if (name !== null && !/[.[]/.test(name) && value[name] === undefined) composed[name] = reading;
+  }
+  for (const [name, member] of Object.entries(value)) composed[name] = composedAt(member, `${at}.${name}`);
+  return composed;
+}
+
+/** `value` with its object keys sorted in code unit order at every depth; a list keeps its order. */
+function canonical<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((item) => canonical(item)) as T;
+  if (!isObject(value)) return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((name) => [name, canonical(value[name])]),
+  ) as T;
 }
 
 /**
@@ -106,14 +120,24 @@ export function bundledReview(packages: readonly ReviewedPackage[]): BundledRevi
           if (engine.grants === undefined) {
             throw new Error(`${name} ${engine.id} states no grants: every bundled engine states its grant`);
           }
+          const grammar = engine.sqlText?.grammar;
+          const consoleData = engine.editor?.language?.consoleData;
           return [
             engine.id,
-            {
+            canonical({
               grants: composeEngineGrant(engine.grants).grants,
-              grammar: grammarReview(engine),
+              grammar:
+                grammar === undefined
+                  ? null
+                  : (composedAt(grammar, "engines[].sqlText.grammar") as Readonly<Record<string, unknown>>),
               confirmation: composeStatementLanguageData(engine.statementLanguageData)?.confirmation ?? null,
-              consoleRoutes: engine.editor?.language?.consoleData?.routes ?? null,
-            },
+              consoleData:
+                consoleData === undefined
+                  ? null
+                  : (composedAt(consoleData, "engines[].editor.language.consoleData") as Readonly<
+                      Record<string, unknown>
+                    >),
+            }),
           ];
         }),
       ),
@@ -151,7 +175,11 @@ export function heldReview(root: string): BundledReview {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     throw new Error(`${BUNDLED_REVIEW} is missing: run \`${REVIEW_COMMAND}\` and commit it`, { cause: error });
   }
-  return JSON.parse(text) as BundledReview;
+  try {
+    return JSON.parse(text) as BundledReview;
+  } catch (error) {
+    throw new Error(`${BUNDLED_REVIEW} is not JSON: ${(error as Error).message}`, { cause: error });
+  }
 }
 
 /** The review's text as written: two-space JSON and a final newline. */
@@ -159,16 +187,21 @@ export function reviewText(review: BundledReview): string {
   return `${JSON.stringify(review, null, 2)}\n`;
 }
 
-/** A value as a sentence names it: JSON, or `absent` for a member left out. */
-function named(value: unknown): string {
-  return value === undefined ? "absent" : JSON.stringify(value);
+/** `value` as JSON in its canonical form, so two values that differ by key order alone read as one. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(canonical(value));
 }
 
-/** The elements of `from` that `minus` does not hold, counted as a multiset of their JSON. */
+/** A value as a sentence names it: JSON, or `absent` for a member left out. */
+function named(value: unknown): string {
+  return value === undefined ? "absent" : canonicalJson(value);
+}
+
+/** The elements of `from` that `minus` does not hold, counted as a multiset of their canonical JSON. */
 function without(from: readonly unknown[], minus: readonly unknown[]): string[] {
-  const left = minus.map((element) => JSON.stringify(element));
+  const left = minus.map((element) => canonicalJson(element));
   return from
-    .map((element) => JSON.stringify(element))
+    .map((element) => canonicalJson(element))
     .filter((element) => {
       const at = left.indexOf(element);
       if (at === -1) return true;
@@ -177,37 +210,41 @@ function without(from: readonly unknown[], minus: readonly unknown[]): string[] 
     });
 }
 
-/** The sentences naming how record `record` of `label` differs, `held` the review's value and `current` the set's. */
+/**
+ * The sentences naming how member `record` of `label` differs, `held` the review's value and `current` the set's: an
+ * object member by member at every depth, a list by what it drops and adds or, where it differs by order alone, as
+ * reordered, and any other value as what it is and what the review holds.
+ */
 function recordDifferences(label: string, record: string, held: unknown, current: unknown): string[] {
-  if (JSON.stringify(held) === JSON.stringify(current)) return [];
+  if (canonicalJson(held) === canonicalJson(current)) return [];
+  if (isObject(held) && isObject(current)) {
+    const members = [...new Set([...Object.keys(current), ...Object.keys(held)])].sort();
+    return members.flatMap((member) => recordDifferences(label, `${record}.${member}`, held[member], current[member]));
+  }
   if (Array.isArray(held) && Array.isArray(current)) {
     const sentences = [
       ...without(held, current).map((element) => `${label}: ${record} drops ${element}`),
       ...without(current, held).map((element) => `${label}: ${record} adds ${element}`),
     ];
     if (sentences.length > 0) return sentences;
+    return [`${label}: ${record} is reordered: it is ${named(current)}, the review holds ${named(held)}`];
   }
   return [`${label}: ${record} is ${named(current)}, the review holds ${named(held)}`];
 }
 
-/** Whether `value` is a JSON object. */
-function isObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** The sentences naming how part `part` of `label`'s review differs, member by member where both sides hold one. */
-function partDifferences(label: string, part: string, held: unknown, current: unknown): string[] {
-  if (!isObject(held) || !isObject(current)) return recordDifferences(label, part, held, current);
-  const members = [...new Set([...Object.keys(current), ...Object.keys(held)])];
-  return members.flatMap((member) => recordDifferences(label, `${part}.${member}`, held[member], current[member]));
+/** Whether the names both `held` and `current` list stand in another order in each. */
+function reordered(held: readonly string[], current: readonly string[]): boolean {
+  const common = held.filter((name) => current.includes(name));
+  return canonicalJson(common) !== canonicalJson(current.filter((name) => held.includes(name)));
 }
 
 /** The parts of an engine's review, in the order a sentence names them. */
-const PARTS = ["grants", "grammar", "confirmation", "consoleRoutes"] as const;
+const PARTS = ["grants", "grammar", "confirmation", "consoleData"] as const;
 
 /**
  * One sentence per difference between `held`, the committed review, and `current`, the bundled set's: in the review's
- * package and engine order, then each package or engine only the set holds. Empty where they agree.
+ * package and engine order, then each package or engine only the set holds, a package's engines reordered after its
+ * engines, and the set's packages reordered last. Empty where they agree.
  */
 export function reviewDifferences(held: BundledReview, current: BundledReview): string[] {
   const sentences: string[] = [];
@@ -224,7 +261,7 @@ export function reviewDifferences(held: BundledReview, current: BundledReview): 
         continue;
       }
       for (const part of PARTS) {
-        sentences.push(...partDifferences(`${name} ${id}`, part, heldEngine[part], currentEngine[part]));
+        sentences.push(...recordDifferences(`${name} ${id}`, part, heldEngine[part], currentEngine[part]));
       }
     }
     for (const [id, engine] of Object.entries(currentEngines)) {
@@ -232,9 +269,21 @@ export function reviewDifferences(held: BundledReview, current: BundledReview): 
         sentences.push(`${name} ${id}: the package states it, the review holds none: ${JSON.stringify(engine)}`);
       }
     }
+    const [heldIds, currentIds] = [Object.keys(heldEngines), Object.keys(currentEngines)];
+    if (reordered(heldIds, currentIds)) {
+      sentences.push(
+        `${name}: its engines are reordered: they are ${JSON.stringify(currentIds)}, the review holds ${JSON.stringify(heldIds)}`,
+      );
+    }
   }
   for (const name of Object.keys(current)) {
     if (!(name in held)) sentences.push(`${name}: the bundled set lists it, the review holds none`);
+  }
+  const [heldNames, currentNames] = [Object.keys(held), Object.keys(current)];
+  if (reordered(heldNames, currentNames)) {
+    sentences.push(
+      `the bundled set's packages are reordered: they are ${JSON.stringify(currentNames)}, the review holds ${JSON.stringify(heldNames)}`,
+    );
   }
   return sentences;
 }
