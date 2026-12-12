@@ -42,8 +42,8 @@ The guard reads the source before the run instead, and reports a file and a line
 `next build` runs the same `tsc` for its own type check (Next.js's `experimental.useTypeScriptCli`, on by default).
 TypeScript 7 ships no compiler API, so the scripts and tests that read source through one import `@typescript/typescript6`, TypeScript 6 under its own package name; nothing installs another package under the name `typescript`.
 A Node.js heap option bounds no native program, so the type check runs without one.
-`next build` keeps `--max-old-space-size=8192`, the heap it needed while the type check ran inside Node.js and outgrew the default heap, and then 6 GB, on GitHub's runners.
-[`tests/unit/ci-node-heap.test.ts`](../tests/unit/ci-node-heap.test.ts) holds every workflow step that builds the app to that heap and every type check to none.
+`next build` runs on Node.js's default heap too: its own processes completed from a cold `.next` under a 768 MiB heap, and the 8 GB raise it carried was needed only while TypeScript 6 checked the tree inside Node.js.
+[`tests/unit/ci-node-heap.test.ts`](../tests/unit/ci-node-heap.test.ts) holds every workflow step that builds the app or runs the type check, and both scripts, to no heap.
 
 ## Unused code (knip)
 

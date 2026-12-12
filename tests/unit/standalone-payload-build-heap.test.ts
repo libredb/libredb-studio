@@ -1,29 +1,19 @@
 /**
- * The Node heap the standalone payload build runs under.
+ * The Node heap the standalone payload build and its smoke test run under: Node's default, as
+ * `tests/unit/ci-node-heap.test.ts` states for every build, with the measurement.
  *
- * `next build` type-checks the whole tree, and on a fresh checkout that outgrows the default heap of
- * the smaller release runners: the 0.18.0 tag stopped on macos-14 and macos-15-intel with
- * "JavaScript heap out of memory" at about 2 GB, while the Linux runners, whose default is larger,
- * passed. The pull request checks build on Linux only, so this is the one place that holds it.
+ * The release payload build once raised it: under TypeScript 6 `next build` type-checked the whole tree inside Node.js,
+ * and the 0.18.0 tag stopped on macos-14 and macos-15-intel with "JavaScript heap out of memory" at about 2 GB.
+ * The pull request checks build on Linux only, so this file holds the release script to the same rule.
  */
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const script = readFileSync(join(import.meta.dir, "..", "..", "scripts/build-standalone-payload.sh"), "utf8");
-const smokeStart = script.indexOf('if [ "$RUN_SMOKE" = "true" ]');
-const build = script.slice(0, smokeStart);
-const smoke = script.slice(smokeStart);
 
-describe("the standalone payload build", () => {
-  test("raises the Node heap for next build, keeping any NODE_OPTIONS the caller set", () => {
-    expect(build).toMatch(
-      /NODE_OPTIONS="\$\{NODE_OPTIONS:\+\$NODE_OPTIONS \}--max-old-space-size=8192"[^\n]* bun run build\n/,
-    );
-  });
-
-  test("starts the smoke test's server on the defaults a user gets", () => {
-    expect(smokeStart).toBeGreaterThan(0);
-    expect(smoke).not.toContain("max-old-space-size");
-  });
+test("the standalone payload build and its smoke test set no Node heap", () => {
+  expect(script).toMatch(/\bbun run build\n/);
+  expect(script).toContain('if [ "$RUN_SMOKE" = "true" ]');
+  expect(script).not.toContain("max-old-space-size");
 });
