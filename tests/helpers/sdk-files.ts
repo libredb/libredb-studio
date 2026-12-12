@@ -1,6 +1,6 @@
 /**
- * The provider SDK's files a Studio test reads as its input: the manifest schema, the smallest manifest, a fixture and
- * the testing module, each resolved from the installed package `@libredb/provider-sdk` as Node's resolution finds it
+ * The provider SDK's files a Studio test reads as its input: the manifest schema, the smallest manifest, a fixture, the
+ * testing module and the package's own package.json, each resolved from the installed package `@libredb/provider-sdk` as Node's resolution finds it
  * from `root` (the repository's root unless a caller passes another), never by a repository path. A root that installs no
  * SDK is refused by the resolution's own error.
  *
@@ -61,6 +61,15 @@ export function sdkSmallestManifestFile(root: string = repositoryRoot()): string
  */
 export function sdkFixtureFile(name: string, root: string = repositoryRoot()): string {
   return path.join(sdkRoot(root), "tests", "fixtures", name);
+}
+
+/**
+ * The installed SDK's package.json, read from the package root `sdkRoot` finds, so a reader of the SDK's own pins (its
+ * peer dependencies, its exports) reads the package Studio installs and never a repository path. A root whose resolved
+ * package names another package is refused, as `sdkRoot` refuses it.
+ */
+export function sdkPackageManifest(root: string = repositoryRoot()): Record<string, unknown> {
+  return JSON.parse(readFileSync(path.join(sdkRoot(root), "package.json"), "utf8")) as Record<string, unknown>;
 }
 
 /** The SDK's testing module, its export `./testing`, as a file a generated child imports. */

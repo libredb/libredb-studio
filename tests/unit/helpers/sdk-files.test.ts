@@ -7,7 +7,13 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { sdkFixtureFile, sdkSchemaFile, sdkSmallestManifestFile, sdkTestingModule } from "../../helpers/sdk-files";
+import {
+  sdkFixtureFile,
+  sdkPackageManifest,
+  sdkSchemaFile,
+  sdkSmallestManifestFile,
+  sdkTestingModule,
+} from "../../helpers/sdk-files";
 
 /** The planted package's files, by their path inside it, each with bytes no other planted file has. */
 const PLANTED: Readonly<Record<string, string>> = {
@@ -84,10 +90,26 @@ describe("the SDK's files a Studio test reads", () => {
     );
   });
 
+  test("the package manifest is the installed package's package.json, read from its root", () => {
+    const root = plantedRoot();
+    expect(sdkPackageManifest(root)).toEqual(JSON.parse(PLANTED["package.json"] as string));
+    expect(() => sdkPackageManifest(plantedRoot(false))).toThrow();
+  });
+
+  test("sdkPackageManifest refuses a resolved package that names another", () => {
+    const root = plantedRoot();
+    const manifest = path.join(root, "node_modules", "@libredb", "provider-sdk", "package.json");
+    writeFileSync(manifest, readFileSync(manifest, "utf8").replace('"@libredb/provider-sdk"', '"@acme/elsewhere"'));
+    expect(() => sdkPackageManifest(root)).toThrow(
+      /planted\.schema\.json lies in the package @acme\/elsewhere, not @libredb\/provider-sdk$/,
+    );
+  });
+
   test("the repository's own reads resolve the installed SDK", () => {
     const schema = JSON.parse(readFileSync(sdkSchemaFile(), "utf8")) as { $defs?: unknown };
     expect(typeof schema.$defs).toBe("object");
     const minimal = JSON.parse(readFileSync(sdkFixtureFile("minimal-manifest.json"), "utf8")) as { engines?: unknown };
     expect(Array.isArray(minimal.engines)).toBe(true);
+    expect(sdkPackageManifest().name).toBe("@libredb/provider-sdk");
   });
 });
