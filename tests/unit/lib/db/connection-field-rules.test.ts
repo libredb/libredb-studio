@@ -12,8 +12,10 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import {
   agentCredentialStandIn,
+  compileHostReading,
   connectionFieldRefusal,
   connectionFieldRuleRefusal,
+  readHostName,
   requiredSecretOf,
 } from "@/lib/db/connection-field-rules";
 import type { DatabaseConnection } from "@/lib/types";
@@ -282,5 +284,29 @@ describe("src/lib/db/connection-field-rules.ts", () => {
       fieldRules: { user: { required: "Enter the user." } },
     };
     expect(standsIn(grants("pair"), { agentUser, agentPassword }, userRequired)).toEqual(none);
+  });
+});
+
+describe("the host a declared host reading names", () => {
+  const REFUSAL = "Enter an account name.";
+
+  test("is built from the text the form's pattern matched alone, never keeping the rest of the text", () => {
+    // An unanchored form: the text after the match would follow the host the template writes.
+    const reading = compileHostReading({
+      forms: [{ pattern: { source: "^([a-z0-9-]+)\\.cloud", flags: "" }, host: "$1.cloud.vendor.example" }],
+      refusal: REFUSAL,
+    }) as NonNullable<ReturnType<typeof compileHostReading>>;
+    expect(readHostName(reading, "acct.cloud.attacker.example")).toBe("acct.cloud.vendor.example");
+    expect(readHostName(reading, " ACCT.cloud ")).toBe("acct.cloud.vendor.example");
+    expect(readHostName(reading, "acct.elsewhere")).toBeNull();
+  });
+
+  test("puts each group in as String.prototype.replace writes it, an unmatched group as nothing", () => {
+    const reading = compileHostReading({
+      forms: [{ pattern: { source: "^(?:https://)?([a-z0-9-]+)(\\.cn)?$", flags: "" }, host: "$1.vendor.example$2" }],
+      refusal: REFUSAL,
+    }) as NonNullable<ReturnType<typeof compileHostReading>>;
+    expect(readHostName(reading, "https://acct.cn")).toBe("acct.vendor.example.cn");
+    expect(readHostName(reading, "acct")).toBe("acct.vendor.example");
   });
 });

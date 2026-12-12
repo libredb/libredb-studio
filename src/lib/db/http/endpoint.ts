@@ -101,7 +101,9 @@ export interface HostFormEngine {
  * states neither a host endpoint nor a host reading, as `bareHostOf` reads it; a host stated as an endpoint URL or as
  * a name of the engine's own as written, since it is the package's to read. The open context
  * (src/lib/provider-host/open-context.ts) hands this host, and every reader that decides something about the host the
- * open connects to, the billed compute reading (`recordResumesBilledCompute`) among them, reads it here.
+ * open connects to, the billed compute reading (`recordResumesBilledCompute`) among them, reads it here, except where
+ * the record states a host reading: there such a reader reads the host the reading names (`readHostName` in
+ * ../connection-field-rules), not the text as written.
  */
 export function openedHostOf(connection: HostFormEngine, host: unknown): unknown {
   return connection.hostEndpoint === null && connection.hostReading === null ? bareHostOf(host) : host;

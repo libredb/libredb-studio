@@ -45,8 +45,8 @@
  *     the form rule a host holding `@` with its own sentence, which says the user name and password belong in their
  *     own fields and never repeats the value, and a host holding a scheme or a port with the sentence that says where
  *     they go; for a record whose host is a name of the engine's own (`connection.hostReading`), the host is read by
- *     `readHostName` (./connection-field-rules), a text no form reads refused with the reading's own sentence and the
- *     host read held to the host rule; for
+ *     `readHostName` (./connection-field-rules) and the host a form reads held to the host rule, while a text no form
+ *     reads is left to the package, whose own open refuses it with the reading's sentence; for
  *     a record whose host is an endpoint URL (`connection.hostEndpoint`), the host is read by `hostEndpointOf`
  *     (./host-endpoint) instead, which refuses a text that is no endpoint URL of a scheme it lists with the SDK's own
  *     sentence and holds the URL's host and port to the same two rules. With a tunnel on, step 8's tunnel decision
@@ -82,7 +82,7 @@
  * directory refused by name too (`packageStateDirectory` in ./provider-files).
  */
 import { storageLocation } from "@/lib/data-dir";
-import { readHostName, requiredSecretOf } from "./connection-field-rules";
+import { type HostReading, readHostName, requiredSecretOf } from "./connection-field-rules";
 import { egressDecision } from "./egress-decision";
 import { enabledProviderTypes } from "./enabled-providers";
 import { DatabaseConfigError, markNotSent } from "./errors";
@@ -241,15 +241,14 @@ function assertHostFilesOffered(engine: EngineRecord, connection: EngineConnecti
 }
 
 /**
- * The host step's reading of a host the record states as a name of its own (`connection.hostReading`, read by
- * `readHostName` in ./connection-field-rules): the host a form reads is held to the host form rule, and a text no form
- * reads is left to the package, whose own open refuses it not-sent, so a refusal of such a text is the package's own,
- * as the library load check (scripts/check-lib-load.mjs) proves of a host no account form reads. A host that is no
- * text is held to the host form rule as it is.
+ * The host step's reading of a host the record states as a name of its own under `reading` (`connection.hostReading`,
+ * read by `readHostName` in ./connection-field-rules): the host a form reads is held to the host form rule, and a text
+ * no form reads is left to the package, whose own open refuses it not-sent, so a refusal of such a text is the
+ * package's own, as the library load check (scripts/check-lib-load.mjs) proves of a host no form reads. A host that
+ * is no text is held to the host form rule as it is.
  */
-function validateReadHost(engine: EngineRecord, host: unknown): void {
-  const reading = engine.connection.hostReading;
-  if (reading === null || typeof host !== "string") {
+function validateReadHost(reading: HostReading, host: unknown): void {
+  if (typeof host !== "string") {
     validateHost(host);
     return;
   }
@@ -270,11 +269,12 @@ function validateReadHost(engine: EngineRecord, host: unknown): void {
  */
 function assertHostAndPort(engine: EngineRecord, connection: EngineConnection): void {
   const fields: readonly string[] = engine.connection.fields;
+  const reading = engine.connection.hostReading;
   const hostRule =
     engine.connection.hostEndpoint !== null
       ? (host: unknown) => hostEndpointOf(engine, host)
-      : engine.connection.hostReading !== null
-        ? (host: unknown) => validateReadHost(engine, host)
+      : reading !== null
+        ? (host: unknown) => validateReadHost(reading, host)
         : (host: unknown) => validateBareHost(engine.connection, host);
   for (const [field, validate] of [
     ["host", hostRule],
