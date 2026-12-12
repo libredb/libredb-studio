@@ -18,7 +18,7 @@
  * Imports nothing of the server: the shells' bundles load it.
  */
 import { sqlWrittenOnServer } from "@/lib/db/sql-writing";
-import type { SqlWritingAnswer, SqlWritingInput } from "@/lib/db/types";
+import type { SqlWritingAnswerOf, SqlWritingInput } from "@/lib/db/types";
 import { cellOf, resolveColumns } from "./csv";
 import {
   buildResultExport,
@@ -54,9 +54,12 @@ export class SqlExportUnavailableError extends Error {
   }
 }
 
-/** How a shell asks Studio's server for SQL, and how many bytes of an input's JSON one ask may carry. */
+/**
+ * How a shell asks Studio's server for SQL, answered with the arm the input's form asks for (`answerOfForm` in
+ * src/lib/db/sql-writing-answer.ts), and how many bytes of an input's JSON one ask may carry.
+ */
 export interface ServerSqlWriter {
-  readonly write: (input: SqlWritingInput) => Promise<SqlWritingAnswer>;
+  readonly write: <I extends SqlWritingInput>(input: I) => Promise<SqlWritingAnswerOf<I["form"]>>;
   /** The most UTF-8 bytes of an input's JSON one ask carries, its connection's share of the body taken out. */
   readonly inputBytes: number;
 }
@@ -64,14 +67,6 @@ export interface ServerSqlWriter {
 /** The UTF-8 length of `text`. */
 function utf8Bytes(text: string): number {
   return new TextEncoder().encode(text).length;
-}
-
-/** The text an export's answer holds, or a refusal naming what came back. */
-function answeredText(answer: SqlWritingAnswer): string {
-  if (!("text" in answer) || typeof answer.text !== "string") {
-    throw new Error("Studio's server answered an export with no text.");
-  }
-  return answer.text;
 }
 
 /** One row of the first value each column holds that is not null, a column no row holds a value of left out. */
@@ -113,7 +108,7 @@ async function serverSqlExport(
   const sql = (content: string): ResultExportFile => ({ content, mimeType: "text/sql", extension: "sql" });
   if (format === "sql-ddl" || source.rows.length === 0) {
     const rows = format === "sql-ddl" && source.rows.length > 0 ? [sampleRow(source.rows, fields)] : [];
-    return sql(answeredText(await writer.write({ ...base, rows, firstRow: 0 })));
+    return sql((await writer.write({ ...base, rows, firstRow: 0 })).text);
   }
   const empty = utf8Bytes(JSON.stringify({ ...base, rows: [], firstRow: source.rows.length }));
   const texts: string[] = [];
@@ -121,7 +116,7 @@ async function serverSqlExport(
   let bytes = empty;
   let firstRow = 0;
   const send = async (): Promise<void> => {
-    texts.push(answeredText(await writer.write({ ...base, rows: chunk, firstRow })));
+    texts.push((await writer.write({ ...base, rows: chunk, firstRow })).text);
     firstRow += chunk.length;
     chunk = [];
     bytes = empty;

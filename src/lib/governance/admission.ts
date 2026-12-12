@@ -24,8 +24,8 @@
  *    which the manifest publishes, so a control plane that builds its connection form from it never writes a row
  *    Studio skips. A credential in the definition is told apart from any other key, because it belongs in an envelope.
  * 5. The read envelope opens, and the record merged from the row and its credentials
- *    (docs/GOVERNANCE.md#sealed-credentials-lsb1) passes `LiteralSeedEntrySchema`, the validation an operator's seed
- *    entry read in literal mode passes: the engine's own seed schema, which refuses by name each key its package
+ *    (docs/GOVERNANCE.md#sealed-credentials-lsb1) passes `literalPackageSeedEntrySchema` of the row's engine record, the
+ *    validation an operator's seed entry of that engine read in literal mode passes: the engine's own seed schema, which refuses by name each key its package
  *    declares no field for, and runs the package's field rules, declared choices and seed check over values as written.
  *    A seed check is package code run on Studio's server: it is handed the non-secret fields and only the names of the
  *    secrets that are set, and its sentence never reaches a skip, which carries the field and the code alone.
@@ -42,9 +42,9 @@
  */
 import type { z } from "zod";
 import type { EngineGrants } from "@/lib/db/claim-grants";
-import { serverEngine } from "@/lib/db/server-catalog";
+import { type EngineRecord, serverEngine } from "@/lib/db/server-catalog";
 import { filterByRoles } from "@/lib/seed/connection-filter";
-import { isSeedConnection, LiteralSeedEntrySchema, type ManagedConnection } from "@/lib/seed/types";
+import { literalPackageSeedEntrySchema, type ManagedConnection } from "@/lib/seed/types";
 import { DEFINITION_ALLOWLIST, PLAINTEXT_KEYS, type SkippedItemSchema, type SNAPSHOT_READS } from "./contract";
 import type { EnvelopeCode } from "./hpke";
 import { byCodeUnits } from "./jcs";
@@ -213,6 +213,8 @@ interface RowContext {
   readonly id: string;
   /** The id of the engine record admission read, which is the row's `engine`. */
   readonly engine: string;
+  /** The engine record admission read, whose seed schema each merged record is parsed by. */
+  readonly record: EngineRecord;
   readonly grants: EngineGrants;
   readonly definition: Readonly<Record<string, unknown>>;
 }
@@ -291,24 +293,17 @@ function levelRecord(
   envelope: unknown,
   options: AdmissionOptions,
 ): { readonly record: ManagedConnection; readonly envelope: string } | { readonly skip: AdmissionSkip } {
-  const { id, engine, definition } = context;
+  const { id, engine, record: served, definition } = context;
   const opening = openEnvelope(options, envelope, { connectionId: id, level, engine, definition });
   if ("envelopeCode" in opening) {
     const item: SkippedItem = { kind: "connection", id, level, code: UNOPENABLE[level] };
     return { skip: { item, envelopeCode: opening.envelopeCode } };
   }
-  const parsed = LiteralSeedEntrySchema.safeParse(mergedRecord(context, opening.secret));
+  const parsed = literalPackageSeedEntrySchema(served).safeParse(mergedRecord(context, opening.secret));
   if (!parsed.success) {
     return {
       skip: { item: { kind: "connection", id, level, ...pathOf(parsed.error.issues[0]), code: "DEFINITION_INVALID" } },
     };
-  }
-  // The engine's record is served, so the seed schema parsed the record by that engine's schema: an entry of a type
-  // that names no provider here is a defect of the seed schema, not of the row.
-  if (!isSeedConnection(parsed.data)) {
-    throw new Error(
-      `Governance admission: the seed schema parsed a record of the served engine ${engine} as no connection`,
-    );
   }
   const [record] = filterByRoles([parsed.data], ["*"]);
   return { record: Object.assign(record, { literal: true as const }), envelope: opening.envelope };
@@ -341,6 +336,7 @@ function admitRow(row: ConnectionRow, repeated: ReadonlySet<unknown>, options: A
   const served = serverEngine(row.engine);
   if (served.kind !== "served") return skipOf(id, { code: "PROVIDER_UNKNOWN" });
   const { id: engine, grants } = served.engine;
+  const record = served.engine;
   if (grants.opensLocalFile || grants.singleWriterFile) return skipOf(id, { code: "ENGINE_UNSUPPORTED" });
   if (!options.allowedEngines.includes(engine)) return skipOf(id, { code: "ENGINE_NOT_ALLOWED" });
   const definition = row.definition;
@@ -357,7 +353,7 @@ function admitRow(row: ConnectionRow, repeated: ReadonlySet<unknown>, options: A
   const fault = definitionFault(definition);
   if (fault !== undefined) return skipOf(id, fault);
 
-  const context: RowContext = { row, id, engine, grants, definition };
+  const context: RowContext = { row, id, engine, record, grants, definition };
   const read = levelRecord(context, "read", row.read_secret, options);
   if ("skip" in read) return read;
   const readOnly: AdmittedConnection = { id, read: read.record, envelopes: { read: read.envelope } };

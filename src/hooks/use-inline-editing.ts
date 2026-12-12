@@ -10,7 +10,7 @@ import { appFetch } from "@/lib/config/base-path";
 import { buildConnectionPayload } from "@/hooks/use-connection-payload";
 import { asBytes } from "@/lib/export/binary";
 import { sqlWritingOf, sqlWrittenOnServer } from "@/lib/db/sql-writing";
-import type { SqlWritingAnswer } from "@/lib/db/types";
+import type { SqlWritingAnswerOf } from "@/lib/db/types";
 import { httpSqlWriter } from "@/hooks/server-request";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import { firstWord, unwrappedType } from "@/lib/db/sql-writing/shared";
@@ -737,7 +737,7 @@ export function useInlineEditing({
       let serverValues: readonly string[] | undefined;
       if (serverBoundEdits) {
         const written = changes.filter((change) => !isNullEdit(change));
-        let answer: SqlWritingAnswer;
+        let answer: SqlWritingAnswerOf<"bound-edit">;
         try {
           // oxlint-disable-next-line no-await-in-loop -- each row's values are asked after the row before, in order.
           answer = await httpSqlWriter(activeConnection).write({
@@ -755,7 +755,7 @@ export function useInlineEditing({
           });
           return;
         }
-        if (!("values" in answer) || answer.values.length !== written.length) {
+        if (answer.values.length !== written.length) {
           toast({
             title: "Cannot Apply Changes",
             description: "Studio's server answered values that do not match these edits. Edit the SQL manually.",

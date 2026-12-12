@@ -2991,7 +2991,12 @@ describe("a package engine's register row", () => {
       const served = admittedFor("acme-formed", admittedManifest("acmeformed", formed));
       const reviewed = composeServerCatalog([served], [], registerOf(reviewedRow(served, "acmeformed")));
       const forms = reviewed.engines.get("acmeformed")?.readQueryForms;
-      expect(forms).toEqual({ statements, paging: "LIMIT n OFFSET m", pagesWithOffset: true });
+      expect<unknown>(forms).toEqual({
+        statements,
+        paging: "LIMIT n OFFSET m",
+        pagesWithOffset: true,
+        grammar: reviewed.engines.get("acmeformed")?.statementGrammar,
+      });
       expect(Object.isFrozen(forms)).toBe(true);
       // The client catalog's SQL text gains nothing: the record's sqlText holds its four members.
       expect(Object.keys(reviewed.engines.get("acmeformed")?.sqlText ?? {}).sort()).toEqual([

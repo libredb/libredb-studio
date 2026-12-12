@@ -1,6 +1,7 @@
 import { buildConnectionPayload } from "@/hooks/use-connection-payload";
 import type { ServerRequestWriter, ServerRowActionWriter } from "@/hooks/use-tab-manager";
 import { appFetch } from "@/lib/config/base-path";
+import { answerOfForm } from "@/lib/db/sql-writing-answer";
 import type { SqlWritingAnswer, SqlWritingInput } from "@/lib/db/types";
 import { SQL_WRITING_BODY_MAX_BYTES, type ServerSqlWriter } from "@/lib/export/sql-export-chunks";
 import type { TestDataRequestWriter } from "@/lib/test-data/values";
@@ -111,13 +112,14 @@ async function writtenSql(body: Record<string, unknown>): Promise<SqlWritingAnsw
 /**
  * The standalone shell's writer of the SQL Studio's server writes with a provider package engine's own functions, for
  * `connection`: posts the connection's payload (`buildConnectionPayload`) and the input to `POST /api/db/sql-writing`,
- * and answers what the route wrote (`writtenSql`). Its byte budget for one input is the route's body bound less the
+ * and answers what the route wrote (`writtenSql`), read as the arm the input's form asks for (`answerOfForm`). Its byte budget for one input is the route's body bound less the
  * payload's share, so an export's row chunks (src/lib/export/sql-export-chunks.ts) fit the body the route reads.
  */
 export function httpSqlWriter(connection: DatabaseConnection): ServerSqlWriter {
   const payload = buildConnectionPayload(connection);
   return {
-    write: (input: SqlWritingInput) => writtenSql({ ...payload, ...input }),
+    write: async <I extends SqlWritingInput>(input: I) =>
+      answerOfForm(input.form as I["form"], await writtenSql({ ...payload, ...input })),
     inputBytes: SQL_WRITING_BODY_MAX_BYTES - new TextEncoder().encode(JSON.stringify(payload)).length,
   };
 }
