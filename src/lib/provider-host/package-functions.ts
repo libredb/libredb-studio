@@ -211,6 +211,7 @@ import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { AgentRequestRefusal, EngineDiscovery } from "@libredb/provider-sdk/manifest";
 import type { Plan, PlanMode } from "@libredb/provider-sdk/plan";
 import type { MigrationColumn, MigrationIndex, SqlGrammar } from "@libredb/provider-sdk/sql";
+import { admitted } from "@/lib/db/admitted";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import type { BoundFunctionSlot } from "./bound-function-slots";
@@ -677,8 +678,9 @@ type Invocation<Slot extends AnsweredFunctionSlot> =
  * and bound, what it threw, or why its answer is refused, a Proxy answer refused before anything reads it and a throw
  * inside the check read as a throw.
  *
- * @throws {TypeError} A host defect: the engine states no name at `slot`, a slot Studio binds (`BoundFunctionSlot`), or
- * admission copied no function under that name.
+ * @throws {TypeError} A host defect: the engine states no name at `slot`, a slot Studio binds (`BoundFunctionSlot`).
+ * @throws {Error} A host defect, where admission copied no function under that name, which the SDK's definition check
+ * refuses (`function-missing`).
  */
 function invokePackageFunction<Slot extends BoundFunctionSlot>(
   engine: Pick<EngineRecord, "id" | "source" | "declaration">,
@@ -690,10 +692,11 @@ function invokePackageFunction<Slot extends BoundFunctionSlot>(
   if (name === undefined) {
     throw new TypeError(`callPackageFunction: the engine ${engine.id} states no function at ${slot}`);
   }
-  const fn = served.record.functions[engine.id]?.[name];
-  if (fn === undefined) {
-    throw new TypeError(`callPackageFunction: admission copied no function ${name} of the engine ${engine.id}`);
-  }
+  const fn = admitted(
+    served.record.functions[engine.id]?.[name],
+    "function-missing",
+    `The function ${name} the engine ${engine.id} states at ${slot}`,
+  );
   const handed = Object.freeze(args.map((arg) => handedCopy(arg)));
   let answer: unknown;
   try {
@@ -720,8 +723,8 @@ function invokePackageFunction<Slot extends BoundFunctionSlot>(
  *
  * @throws {AgentComposedSqlError} Of the code a function threw as its own `reasonCode`, in Studio's words.
  * @throws {PackageFunctionError} For any other throw, and for an answer the check refuses.
- * @throws {TypeError} A host defect: the engine states no name at `slot`, or admission copied no function under that
- * name.
+ * @throws {TypeError} A host defect: the engine states no name at `slot`.
+ * @throws {Error} A host defect, where admission copied no function under that name (`function-missing`).
  */
 export function callPackageFunction<Slot extends ComposingFunctionSlot>(
   engine: EngineRecord,
@@ -755,18 +758,21 @@ export type PackageRequestReading =
  * code can, and its cost is held at author time by the SDK's request reader check (`checkRequestReader` of
  * `@libredb/provider-sdk/testing`).
  *
- * @throws {TypeError} A host defect: its grant names no statement language its data
- * states, its granted form names no reader, or, as `callPackageFunction`'s, admission copied no function by that name.
+ * @throws {TypeError} A host defect: its grant names no statement language its data states.
+ * @throws {Error} A host defect, where its granted form states its reader without the reader's refusals, which the
+ * manifest validator refuses (`request-reader-unpaired`), or, as `callPackageFunction`'s, where admission copied no
+ * function by that name (`function-missing`). Its one caller asks only where the form names a reader.
  */
 export function readPackageRequest(engine: EngineRecord, text: string): PackageRequestReading {
   const data = engine.statementLanguageData;
   if (data === null || data.agent === null || engine.grants.statementLanguage !== data.name) {
     throw new TypeError(`readPackageRequest: the engine ${engine.id} is granted no statement language it declares`);
   }
-  const { readerRefusals } = data.agent.request;
-  if (readerRefusals === undefined) {
-    throw new TypeError(`readPackageRequest: the engine ${engine.id}'s request form names no reader`);
-  }
+  const readerRefusals = admitted(
+    data.agent.request.readerRefusals,
+    "request-reader-unpaired",
+    `The engine ${engine.id}'s request form`,
+  );
   const invoked = invokePackageFunction(engine, READER_SLOT, [text]);
   let kind: PackageReadingFailure;
   if (invoked.kind === "read") {
@@ -805,8 +811,9 @@ export type PackageCardCheck = DeclaredCardCheck;
  * (`checkAgentCard` of `@libredb/provider-sdk/testing`) holds it at author time.
  *
  * @throws {TypeError} A host defect: its grant names no statement language its data
- * states, that language states no recommendation card, or, as `callPackageFunction`'s, admission copied no function by
- * that name.
+ * states, or that language states no recommendation card.
+ * @throws {Error} A host defect, as `callPackageFunction`'s: admission copied no function by that name
+ * (`function-missing`).
  */
 export function readPackageCardCheck(engine: EngineRecord, values: AgentCardValues): PackageCardCheck {
   const data = engine.statementLanguageData;
@@ -852,8 +859,9 @@ export type PackageSeedCheck =
  * No worker runs it and no timeout bounds it: a check that never returns blocks the process, as any in-process package
  * code can.
  *
- * @throws {TypeError} A host defect, as `callPackageFunction`'s: it states no seed
- * check, or admission copied no function by that name.
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: it states no seed check.
+ * @throws {Error} A host defect, as `callPackageFunction`'s: admission copied no function by that name
+ * (`function-missing`).
  */
 export function checkPackageSeed(
   engine: EngineRecord,
@@ -1007,8 +1015,9 @@ function fillsDeclared(engine: EngineRecord, entry: ConnectionImportEntry): bool
  * code can; its cost is held by the text bound its one caller enforces, `CONNECTION_IMPORT_TEXT_MAX_BYTES`, by the
  * answer's bounds, and by the rate limit of the route that calls it.
  *
- * @throws {TypeError} A host defect, as `callPackageFunction`'s: it states no import,
- * or admission copied no function by that name.
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: it states no import.
+ * @throws {Error} A host defect, as `callPackageFunction`'s: admission copied no function by that name
+ * (`function-missing`).
  */
 export function readPackageConnectionImport(engine: EngineRecord, text: string): PackageConnectionImport {
   const invoked = invokePackageFunction(engine, IMPORT_SLOT, [text]);
@@ -1059,8 +1068,9 @@ function pasteFillsDeclared(engine: EngineRecord, fields: Readonly<Record<string
  * code can; its cost is held by the text bound its one caller enforces, `CONNECTION_PASTE_TEXT_MAX_BYTES`, by the
  * answer's bounds, and by the rate limit of the route that calls it.
  *
- * @throws {TypeError} A host defect, as `callPackageFunction`'s: its paste names no
- * reader, or admission copied no function by that name.
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: its paste names no reader.
+ * @throws {Error} A host defect, as `callPackageFunction`'s: admission copied no function by that name
+ * (`function-missing`).
  */
 export function readPackagePaste(engine: EngineRecord, text: string): PackagePasteReading {
   const invoked = invokePackageFunction(engine, PASTE_SLOT, [text]);
@@ -1095,7 +1105,8 @@ export type PackageDiscoveredConnection = DiscoveredConnection | { readonly kind
  * No worker runs it and no timeout bounds it: a function that never returns blocks the process, as any in-process
  * package code can.
  *
- * @throws {TypeError} A host defect, as `callPackageFunction`'s: admission copied no function by that name.
+ * @throws {Error} A host defect, as `callPackageFunction`'s: admission copied no function by that name
+ * (`function-missing`).
  */
 export function readPackageDiscoveredConnection(
   engine: EngineRecord,
@@ -1159,8 +1170,9 @@ export type PackageResourceConnection = ResourceConnection | { readonly kind: "f
  * No worker runs it and no timeout bounds it: a function that never returns blocks the process, as any in-process
  * package code can.
  *
- * @throws {TypeError} A host defect: it states no resource discovery, it declares no kind of the resource's slug, or,
- * as `callPackageFunction`'s, admission copied no function by that name.
+ * @throws {TypeError} A host defect: it states no resource discovery, or it declares no kind of the resource's slug.
+ * @throws {Error} A host defect, as `callPackageFunction`'s: admission copied no function by that name
+ * (`function-missing`).
  */
 export function readPackageResourceConnection(
   engine: EngineRecord,
