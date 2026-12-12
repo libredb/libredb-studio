@@ -54,9 +54,18 @@ const SCRIPT_KINDS: Readonly<Record<string, ts.ScriptKind>> = {
   ".jsx": ts.ScriptKind.JSX,
 };
 
-/** The files the guard reads: code under the test directories of the repository, its packages and its extension. */
+/**
+ * The files the guard reads: code under the test directories of the repository, of Studio's own workspace package (the
+ * grant register) and of its extension. The SDK's and the provider packages' tests are the plugins repository's, whose
+ * own guard reads them.
+ */
 export const inBindThenCloseScope = (() => {
-  const directories = matchesAny(["tests/**", "e2e/**", "packages/*/tests/**", "vscode-extension/test/**"]);
+  const directories = matchesAny([
+    "tests/**",
+    "e2e/**",
+    "packages/grant-register/tests/**",
+    "vscode-extension/test/**",
+  ]);
   return (path: string): boolean => directories(path) && scriptKind(path) !== null;
 })();
 

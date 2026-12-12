@@ -49,7 +49,6 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "tests/unit/isolation-ratchet.test.ts",
       "tests/unit/lib/api/retryable-readers.test.ts",
       "tests/unit/lib/db/provider-environment-scan.test.ts",
-      "tests/unit/no-bind-then-close-port.test.ts",
       "tests/unit/no-missing-document-citations.test.ts",
       "tests/unit/package-imports.test.ts",
       "tests/unit/patched-dependencies.test.ts",
