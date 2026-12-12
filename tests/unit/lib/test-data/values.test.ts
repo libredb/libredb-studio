@@ -16,6 +16,20 @@ describe("testDataValueWriter", () => {
     expect(value("born", "born", "date", 0)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  test("answers a state, a company, a hex color and an IPv4 address for columns of those names", () => {
+    const value = testDataValueWriter(new Set());
+    const states = ["California", "New York", "Texas", "Florida", "Illinois", "Pennsylvania", "Ohio", "Georgia"];
+    const companies = ["Acme Corp", "TechStart", "GlobalSync", "NovaTech", "DataFlow", "CloudPeak", "ByteWise", "NetSphere"];
+    for (let row = 0; row < 20; row++) {
+      expect(states).toContain(value("state", "state", "string", row));
+      expect(companies).toContain(value("company", "company", "string", row));
+      expect(value("color", "color", "string", row)).toMatch(/^#[0-9a-f]{6}$/);
+      const ip = value("ip", "ip", "string", row);
+      expect(ip).toMatch(/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/);
+      for (const octet of ip.split(".")) expect(Number(octet)).toBeLessThan(256);
+    }
+  });
+
   test("answers free text where the rules pick a column an INSERT leaves out, an auto-increment key", () => {
     const value = testDataValueWriter(new Set());
     for (const name of ["id", "owner_id"]) {
