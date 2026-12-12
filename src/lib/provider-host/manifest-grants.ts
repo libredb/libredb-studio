@@ -15,30 +15,46 @@
  * its composed name, version and digest. Each hands the rows through `withManifestGrants`, which throws the same
  * sentence for a row the register refuses. The first-party grant census
  * (tests/unit/db/register-package-row-census.test.ts) and tests/helpers/published-engines.ts read the in-repository
- * manifests through this function too, so one function turns a manifest into rows.
+ * manifests through this function too, so one function turns a manifest into rows. A reader that needs an engine's
+ * composed grant with no package key, the bundled review (scripts/bundled-review.ts), reads `manifestEngineGrants`,
+ * which `manifestGrantRows` keys, so this one module composes a manifest's grants.
  */
 import type { GrantRegister, RegisterPackage, RegisterPackageRow } from "@libredb/grant-register";
-import { composeEngineGrant } from "@libredb/provider-sdk/compose";
+import { type ComposedEngineGrant, composeEngineGrant } from "@libredb/provider-sdk/compose";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 
+/** An engine's composed grant (`composeEngineGrant`): its id, its grants and its review notes where it states them. */
+export interface ManifestEngineGrant extends ComposedEngineGrant {
+  readonly engine: string;
+}
+
 /**
- * The register's package rows of the engines of `manifest` that state `grants`, each keyed by `key` and its engine,
- * each built from the engine's composed grant (`composeEngineGrant`): its grants, and its review notes where it states
- * them.
+ * Each engine of `manifest` that states `grants`, in the manifest's order, with the grant the SDK composes
+ * (`composeEngineGrant`): every member in the register's order, each left out written at its absent reading, and its
+ * review notes where it states them. An engine that states no grants is left out.
  */
-export function manifestGrantRows(key: RegisterPackage, manifest: ProviderManifest): RegisterPackageRow[] {
+export function manifestEngineGrants(manifest: ProviderManifest): ManifestEngineGrant[] {
   return manifest.engines.flatMap((engine) => {
     if (engine.grants === undefined) return [];
     const { grants, reasons } = composeEngineGrant(engine.grants);
-    return [
-      {
-        package: { name: key.name, version: key.version, digest: key.digest },
-        engine: engine.id,
-        grants,
-        ...(reasons === undefined ? {} : { reasons }),
-      },
-    ];
+    return [{ engine: engine.id, grants, ...(reasons === undefined ? {} : { reasons }) }];
   });
+}
+
+/**
+ * The register's package rows of the engines of `manifest` that state `grants`, each keyed by `key` and its engine,
+ * each built from the engine's composed grant (`manifestEngineGrants`): its grants, and its review notes where it
+ * states them.
+ */
+export function manifestGrantRows(key: RegisterPackage, manifest: ProviderManifest): RegisterPackageRow[] {
+  return manifestEngineGrants(manifest).flatMap(({ engine, grants, reasons }) => [
+    {
+      package: { name: key.name, version: key.version, digest: key.digest },
+      engine,
+      grants,
+      ...(reasons === undefined ? {} : { reasons }),
+    },
+  ]);
 }
 
 /**

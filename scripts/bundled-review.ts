@@ -10,8 +10,9 @@
  *
  * What it holds, for each package by npm name in the list's order, for each engine by id in its manifest's order
  * (`EngineReview`):
- * - `grants`: the engine's `grants` composed by the SDK (`composeEngineGrant`), every member stated, as the grant
- *   register reads its row; the grant's review notes (`reasons`) are not claims and are left out;
+ * - `grants`: the engine's `grants` composed as the grant register reads its row (`manifestEngineGrants`,
+ *   src/lib/provider-host/manifest-grants.ts, the one module that composes a manifest's grants), every member stated;
+ *   the grant's review notes (`reasons`) are not claims and are left out;
  * - `grammar`: its whole `sqlText.grammar`, every input the confirmation gate reads of it, composed (`composedAt`), or
  *   null where the engine states no SQL text;
  * - `confirmation`: its `statementLanguageData.confirmation` composed by the SDK (`composeStatementLanguageData`), or
@@ -39,10 +40,10 @@ import { ABSENT_READINGS } from "@libredb/provider-sdk/absent-readings";
 import {
   type ComposedGrantClaims,
   type ComposedStatementLanguageData,
-  composeEngineGrant,
   composeStatementLanguageData,
 } from "@libredb/provider-sdk/compose";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { manifestEngineGrants } from "../src/lib/provider-host/manifest-grants";
 import { bundledPackages } from "./bundled-set.mjs";
 
 /** The review, relative to the repository's root. */
@@ -113,35 +114,39 @@ function canonical<T>(value: T): T {
  */
 export function bundledReview(packages: readonly ReviewedPackage[]): BundledReview {
   return Object.fromEntries(
-    packages.map(({ name, manifest }) => [
-      name,
-      Object.fromEntries(
-        manifest.engines.map((engine): [string, EngineReview] => {
-          if (engine.grants === undefined) {
-            throw new Error(`${name} ${engine.id} states no grants: every bundled engine states its grant`);
-          }
-          const grammar = engine.sqlText?.grammar;
-          const consoleData = engine.editor?.language?.consoleData;
-          return [
-            engine.id,
-            canonical({
-              grants: composeEngineGrant(engine.grants).grants,
-              grammar:
-                grammar === undefined
-                  ? null
-                  : (composedAt(grammar, "engines[].sqlText.grammar") as Readonly<Record<string, unknown>>),
-              confirmation: composeStatementLanguageData(engine.statementLanguageData)?.confirmation ?? null,
-              consoleData:
-                consoleData === undefined
-                  ? null
-                  : (composedAt(consoleData, "engines[].editor.language.consoleData") as Readonly<
-                      Record<string, unknown>
-                    >),
-            }),
-          ];
-        }),
-      ),
-    ]),
+    packages.map(({ name, manifest }) => {
+      const composed = new Map(manifestEngineGrants(manifest).map(({ engine, grants }) => [engine, grants]));
+      return [
+        name,
+        Object.fromEntries(
+          manifest.engines.map((engine): [string, EngineReview] => {
+            const grants = composed.get(engine.id);
+            if (grants === undefined) {
+              throw new Error(`${name} ${engine.id} states no grants: every bundled engine states its grant`);
+            }
+            const grammar = engine.sqlText?.grammar;
+            const consoleData = engine.editor?.language?.consoleData;
+            return [
+              engine.id,
+              canonical({
+                grants,
+                grammar:
+                  grammar === undefined
+                    ? null
+                    : (composedAt(grammar, "engines[].sqlText.grammar") as Readonly<Record<string, unknown>>),
+                confirmation: composeStatementLanguageData(engine.statementLanguageData)?.confirmation ?? null,
+                consoleData:
+                  consoleData === undefined
+                    ? null
+                    : (composedAt(consoleData, "engines[].editor.language.consoleData") as Readonly<
+                        Record<string, unknown>
+                      >),
+              }),
+            ];
+          }),
+        ),
+      ];
+    }),
   );
 }
 
