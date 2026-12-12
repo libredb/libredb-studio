@@ -6,9 +6,7 @@ import { namingPattern } from "../../../../scripts/isolation-ratchet";
 import { mergeDisjoint } from "@/lib/agent/disjoint-merge";
 import { verifyRunGoal } from "@/lib/agent/goal-verifier";
 import {
-  AGENT_EVIDENCE_EVENTS,
   AGENT_PACK_READING_REFUSAL_HEADLINES,
-  AGENT_PACK_REQUIREMENTS,
   AGENT_PACK_SHORTFALL_SENTENCES,
   agentLanguageOfGrant,
   languageClientPack as moduleClientPack,
@@ -393,10 +391,8 @@ describe("the module languages' registries, against their own modules", () => {
 
     // The merged tables, captured from the hand-written registries: the same keys in the same order.
     expect({
-      events: Object.keys(AGENT_EVIDENCE_EVENTS),
       shortfalls: Object.keys(AGENT_PACK_SHORTFALL_SENTENCES),
       headlines: Object.keys(AGENT_PACK_READING_REFUSAL_HEADLINES),
-      requirements: Object.keys(AGENT_PACK_REQUIREMENTS),
       definitions: Object.keys(LANGUAGE_BASE_DEFINITIONS),
       notices: Object.keys(LANGUAGE_SHORTFALL_NOTICES),
       arms: Object.values(languageToolArms())
@@ -442,10 +438,8 @@ describe("the module languages' registries, against their own modules", () => {
  * package.
  */
 const MERGED_TABLES_ON_THE_HAND_WRITTEN_REGISTRIES = {
-  events: [],
   shortfalls: [],
   headlines: [],
-  requirements: [],
   definitions: [],
   notices: [],
   arms: ["inspect_schema,inspect_plan,profile_table"],

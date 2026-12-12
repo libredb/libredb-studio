@@ -137,19 +137,6 @@ export function composeEstimatingExplain(dialect: string, sql: string): AgentEst
 }
 
 /**
- * Whether this dialect has a verified catalog composition for every kind. The manifest's `sql-catalog` mirror is
- * pinned to it, and its `sql-composers` mirror to it together with `composesEstimatingExplainFor`.
- */
-export function composesCatalogFor(dialect: string): boolean {
-  return engineServerDialect(dialect).catalogRead !== "unsupported";
-}
-
-/** Whether this dialect has a verified estimating plan, as a prefix or as a session mode. */
-export function composesEstimatingExplainFor(dialect: string): boolean {
-  return engineServerDialect(dialect).planEstimate !== "unsupported";
-}
-
-/**
  * The statement with a leading estimating EXPLAIN removed, if the model wrote one.
  *
  * Measured across 133 optimization runs: 21 calls arrived already prefixed, 12 were refused,

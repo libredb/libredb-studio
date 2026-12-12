@@ -3,46 +3,31 @@ import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import {
-  AGENT_EVIDENCE_EVENTS,
-  AGENT_PACK_READING_REFUSAL_HEADLINES,
-  AGENT_PACK_REQUIREMENTS,
-  AGENT_PACK_SHORTFALL_SENTENCES,
-} from "@/lib/agent/languages/client";
+import { AGENT_PACK_READING_REFUSAL_HEADLINES, AGENT_PACK_SHORTFALL_SENTENCES } from "@/lib/agent/languages/client";
 
 /**
- * The evidence events a language pack declares are the pack's: no core module names one, and neither the other names
- * a pack owns.
+ * The names a language pack declares are the pack's: no core module names one.
  *
- * A pack writes an event of its own kind beside a reading its verdict asks for, and declares, in its client facet, what
- * the timeline shows for it, what a resumed run is told of it, and whether a claim may cite it. The ledger, the
- * timeline, the resume narration and the citation check read that declaration through `AGENT_EVIDENCE_EVENTS`, so a
- * new language with evidence of its own edits its pack and no core file.
- *
- * The same holds for the other names a pack owns beside its events: the reading refusal codes it alone raises, the
- * verdict shortfalls only its verifiers report and the workflow variant requirements only its engines meet. The core
- * reads each through the pack registry that merges the packs' rows. The planted cases scan for names generated at run
- * time, so the scan is held whether or not a module pack declares any name today.
+ * A pack owns the reading refusal codes it alone raises and the verdict shortfalls only its verifiers report. The core
+ * reads each through the pack registry that merges the packs' rows, so a new language with a name of its own edits
+ * its pack and no core file. The planted cases scan for names generated at run time, so the scan is held whether or
+ * not a module pack declares any name today.
  *
  * Held: every `.ts` and `.tsx` file under `src/lib/agent/` outside `src/lib/agent/languages/`, under
  * `src/components/agent/` and under `src/app/api/agent/`. A finding is a string literal, a no-substitution template or
- * a literal type whose whole text is a kind or another name a pack declares, keyed `${file}#${innermost named declaration}: "kind"`.
- * Only AST nodes are visited, so a comment never counts, and an import specifier is never a kind. There is no
- * allowlist: a kind the core needs is a kind the core owns.
+ * a literal type whose whole text is a name a pack declares, keyed `${file}#${innermost named declaration}: "name"`.
+ * Only AST nodes are visited, so a comment never counts, and an import specifier is never a name. There is no
+ * allowlist: a name the core needs is a name the core owns.
  */
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const LANGUAGES = "src/lib/agent/languages/";
 const HELD = ["src/lib/agent", "src/components/agent", "src/app/api/agent"];
 
-const PACK_KINDS: ReadonlySet<string> = new Set(Object.keys(AGENT_EVIDENCE_EVENTS));
-
-/** Every name a pack owns: its evidence event kinds, and its refusal codes, shortfalls and requirements. */
+/** Every name a pack owns: its refusal codes and its shortfalls. */
 const PACK_NAMES: ReadonlySet<string> = new Set([
-  ...PACK_KINDS,
   ...Object.keys(AGENT_PACK_READING_REFUSAL_HEADLINES),
   ...Object.keys(AGENT_PACK_SHORTFALL_SENTENCES),
-  ...Object.keys(AGENT_PACK_REQUIREMENTS),
 ]);
 
 function sourcesUnder(directory: string): string[] {
@@ -81,7 +66,7 @@ type Planted = Readonly<Record<string, string>>;
 /** A name generated at run time, `label` first: a name no pack and no core file holds. */
 const generatedName = (label: string): string => `${label}-${randomUUID()}`;
 
-function evidenceKindFindings(planted: Planted = {}, names: ReadonlySet<string> = PACK_NAMES): string[] {
+function packNameFindings(planted: Planted = {}, names: ReadonlySet<string> = PACK_NAMES): string[] {
   const findings: string[] = [];
   for (const file of CORE_FILES) {
     const text = planted[file] ?? readFileSync(join(ROOT, file), "utf8");
@@ -118,7 +103,7 @@ function plantInFunction(file: string, name: string, statement: string): Planted
   return { [file]: `${text.slice(0, at)}\n${statement}\n${text.slice(at)}` };
 }
 
-describe("the agent core names no evidence event, or other name, a pack declares", () => {
+describe("the agent core names no name a pack declares", () => {
   test("the scan reads real core files", () => {
     expect(CORE_FILES).toContain("src/lib/agent/types.ts");
     expect(CORE_FILES).toContain("src/components/agent/timeline.ts");
@@ -126,24 +111,24 @@ describe("the agent core names no evidence event, or other name, a pack declares
     expect(CORE_FILES.some((file) => file.startsWith(LANGUAGES))).toBe(false);
   });
 
-  test("the real core sources hold no pack's evidence event kind or other name", () => {
-    expect(evidenceKindFindings()).toEqual([]);
+  test("the real core sources hold no name a pack declares", () => {
+    expect(packNameFindings()).toEqual([]);
   });
 
-  test("a pack's kind compared in a core module, a component or a route is a finding, and a comment is not", () => {
-    const kind = generatedName("kind");
-    const literal = JSON.stringify(kind);
+  test("a pack's name compared in a core module or written as a type in a component is a finding, and a comment is not", () => {
+    const name = generatedName("name");
+    const literal = JSON.stringify(name);
     expect(
-      evidenceKindFindings(
+      packNameFindings(
         {
           ...plantInFunction("src/lib/agent/tools.ts", "producedArtifact", `if (correlationId === ${literal}) {}`),
           ...plantInFunction(
             "src/components/agent/timeline.ts",
             "describeEvent",
-            `// ${kind} named in a comment\nconst planted: ${literal} | null = null;`,
+            `// ${name} named in a comment\nconst planted: ${literal} | null = null;`,
           ),
         },
-        new Set([kind]),
+        new Set([name]),
       ),
     ).toEqual([
       `src/lib/agent/tools.ts#producedArtifact: ${literal}`,
@@ -151,11 +136,11 @@ describe("the agent core names no evidence event, or other name, a pack declares
     ]);
   });
 
-  test("a pack's refusal code, shortfall or requirement written in a core module or a component is a finding", () => {
+  test("a pack's refusal code or shortfall written in a core module or a component is a finding", () => {
     const planted = (name: string) => JSON.stringify(name);
-    const [code, shortfall, requirement] = ["CODE", "shortfall", "requirement"].map(generatedName);
+    const [code, shortfall] = ["CODE", "shortfall"].map(generatedName);
     expect(
-      evidenceKindFindings(
+      packNameFindings(
         {
           ...plantInFunction(
             "src/lib/agent/tools.ts",
@@ -165,15 +150,14 @@ describe("the agent core names no evidence event, or other name, a pack declares
           ...plantInFunction(
             "src/components/agent/timeline.ts",
             "describeEvent",
-            `const shortfall = ${planted(shortfall)};\nconst requirement = ${planted(requirement)};`,
+            `const shortfall = ${planted(shortfall)};`,
           ),
         },
-        new Set([code, shortfall, requirement]),
+        new Set([code, shortfall]),
       ),
     ).toEqual([
       `src/lib/agent/tools.ts#code: ${planted(code)}`,
       `src/components/agent/timeline.ts#shortfall: ${planted(shortfall)}`,
-      `src/components/agent/timeline.ts#requirement: ${planted(requirement)}`,
     ]);
   });
 });

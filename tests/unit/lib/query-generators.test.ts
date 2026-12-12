@@ -945,16 +945,5 @@ describe("the generated statement addresses an object by its path", () => {
   });
 });
 
-// ============================================================================
-// The four branches that must NOT be qualified, one test each (#789, Task 30)
-// ============================================================================
-
-describe("the dialects that address one key or collection, not a qualified name", () => {
-  test("requestAddress refuses a language whose requests carry no address of their own", () => {
-    expect(() => generators.requestAddress(["public", "users"], makeCaps({ queryLanguage: "sql" }))).toThrow(
-      "the sql language writes no request address",
-    );
-  });
-
-  // LibreDB's bare key is its provider package's request function since its move (#3182).
-});
+// The dialects that address one key or collection, not a qualified name (#789), are each written by their provider
+// package's request function since LibreDB's move (#3182), so no case of them is held here.

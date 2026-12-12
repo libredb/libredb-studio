@@ -12,7 +12,6 @@ import {
 import type { DatabaseConnection, WithLiteralSeedFile } from "@/lib/types";
 import { agentCredentialStandIn, connectionFieldRuleRefusal } from "@/lib/db/connection-field-rules";
 import { publishedDefaultPairWarningIn, readOnlySeedRefusalIn } from "@/lib/db/credential-warnings";
-import { seedOnlyRefusal } from "@/lib/db/connection-fields";
 import { type ComposedFormEntry, composeFormEntry, composeStringEntry } from "@/lib/db/connection-compose";
 import { isCredentialReference, isResolvableSeedField } from "./credential-resolver";
 import { connectionTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
@@ -53,93 +52,33 @@ const AllowedRoleSchema = z
   .refine((r) => !CONTROL_CHAR_REGEX.test(r), "Role name cannot contain control characters");
 
 /**
- * The seed-only rows of every engine the server serves (`servedEngines` in src/lib/db/server-catalog.ts), in
- * ascending code-unit order of the engine ids: each record's `connection.seedOnly`, from its provider package's
- * manifest. While no catalog is installed, a unit test, the library or a read while boot runs, there are none, since no
- * package is served.
- */
-function servedSeedOnlyRows(): readonly (readonly [string, NonNullable<EngineRecord["connection"]["seedOnly"]>])[] {
-  return [...servedEngines()]
-    .flatMap(([id, engine]) => (engine.connection.seedOnly === null ? [] : [[id, engine.connection.seedOnly] as const]))
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-}
-
-/**
- * Refuses each field of another served engine's seed-only row that `conn` carries, a field only that engine's provider
- * reads (`servedSeedOnlyRows`): one issue per present field of every "each" row, then one issue per "set" row with any
- * field present, at the first present field. The "each" pass runs first so an "each" row's issues keep their place
- * before a "set" row's. A field the entry's own engine takes (its record's `connection.fields` or its own seed-only
- * row) is never refused, so no engine's row refuses a field another engine's provider reads.
- */
-function refuseSeedOnlyFields(conn: { readonly type: string }, ctx: z.RefinementCtx): void {
-  const own = servedEngines().get(conn.type)?.connection;
-  const ownFields = new Set<string>([...(own?.fields ?? []), ...(own?.seedOnly?.fields ?? [])]);
-  const rows = servedSeedOnlyRows()
-    .filter(([id]) => id !== conn.type)
-    .map(([, row]) => row);
-  const fields = conn as Readonly<Record<string, unknown>>;
-  const refused = (field: string): boolean => fields[field] !== undefined && !ownFields.has(field);
-  for (const row of rows) {
-    if (row.kind !== "each") continue;
-    for (const field of row.fields) {
-      if (!refused(field)) continue;
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: seedOnlyRefusal(row, field), path: [field] });
-    }
-  }
-  for (const row of rows) {
-    if (row.kind !== "set") continue;
-    const present = row.fields.find(refused);
-    if (present === undefined) continue;
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: seedOnlyRefusal(row, present), path: [present] });
-  }
-}
-
-/**
- * A reader of grant `M` of the engine a connection's type `T` names: in `SeedConnectionSchema` and a provider package
- * engine's seed schema `servedGrants`, the grants of the engine's record; in a test, a reader of the test's choosing.
+ * A reader of grant `M` of the engine a connection's type `T` names: in a provider package engine's seed schema
+ * `servedGrants`, the grants of the engine's record; in a test, a reader of the test's choosing.
  * `T` is an engine id as text unless a test narrows it.
  */
 type GrantReader<M extends keyof EngineGrants, T extends string = string> = (type: T) => Pick<EngineGrants, M>;
 
 /**
  * The grants of the engine record `type` names, which the server's catalog serves (`servedEngineRecord` in
- * src/lib/db/server-catalog.ts): the reader `SeedConnectionSchema` and a provider package engine's seed schema hand
- * each refusal below that reads a grant.
+ * src/lib/db/server-catalog.ts): the reader a provider package engine's seed schema hands each refusal below that reads
+ * a grant.
  *
- * @throws {UnknownProviderError} When `type` names no engine the server knows; neither schema reaches it so, since an
- * entry is parsed by one of them only once its type names a served engine.
+ * @throws {UnknownProviderError} When `type` names no engine the server knows; the schema does not reach it so, since
+ * an entry is parsed by it only once its type names a served engine.
  * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot, likewise unreachable
- * through either schema.
+ * through the schema.
  */
 function servedGrants(type: string): EngineGrants {
   return servedEngineRecord(type).grants;
 }
 
 /**
- * The load's refusal of an MCP opt-in on an engine MCP is not offered for (#1089). Read from `grantsOf(conn.type)
- * .exposable`, the reader it is handed (`servedGrants` in `SeedConnectionSchema`), never a type-id branch, so an engine
- * is admitted by its own grant; what the reader throws propagates. Refused rather than stripped, because a stripped
- * opt-in would load a file that asks for something the product will not do. A factory over the reader, the way
- * `readOnlyControl` takes its engine's answer, so the refusal is tested before any shipped engine answers false.
- */
-function refuseMcpWhereNotOffered<T extends string = string>(grantsOf: GrantReader<"exposable", T>) {
-  return (conn: { type: T; mcp?: boolean }, ctx: z.RefinementCtx): void => {
-    if (conn.mcp !== true || grantsOf(conn.type).exposable) return;
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: `mcp is not offered for ${conn.type}: the product does not expose this engine to MCP clients. Remove mcp from this connection.`,
-      path: ["mcp"],
-    });
-  };
-}
-
-/**
  * The load's refusal of `readOnly: true` on an engine whose write reach is `open` (#1089): some path there sends a
  * write no Studio gate refuses, so the seed would be listed as read-only and still write. Accepted wherever the reach
  * is `guarded` or `none`; on a `none` engine the flag changes no write, and a policy that marks every seed read-only
- * still loads. Read from `grantsOf(conn.type).writeReach`, the reader it is handed (`servedGrants` in
- * `SeedConnectionSchema`), never a type-id branch; what the reader throws propagates. A factory over the reader for the
- * reason `refuseMcpWhereNotOffered` gives. The credential refusal and the `managed` refusal below apply on every engine
+ * still loads. Read from `grantsOf(conn.type).writeReach`, the reader it is handed (`servedGrants` in a provider
+ * package engine's seed schema), never a type-id branch; what the reader throws propagates. A factory over the reader,
+ * so the refusal is tested before any shipped engine answers `open`. The credential refusal and the `managed` refusal below apply on every engine
  * this admits, `none` included, because a read-only seed promises a boundary on the host as well as in Studio's code.
  */
 function refuseReadOnlyWhereOpen<T extends string = string>(grantsOf: GrantReader<"writeReach", T>) {
@@ -174,10 +113,10 @@ const isLiteral = (value: string | undefined): value is string => isSet(value) &
 
 /**
  * The load's refusals of an agent credential its engine's grant does not take, read from `grantsOf(conn.type)
- * .agentCredential`, the reader it is handed (`servedGrants` in `SeedConnectionSchema`), never a type-id branch, and
+ * .agentCredential`, the reader it is handed (`servedGrants` in a provider package engine's seed schema), never a type-id branch, and
  * only for a connection that sets an agent field; what the reader throws propagates. Each names the connection and the
  * field, never the value, and a reference is unknown here: load refuses what the file shows, and the factory refuses
- * the rest at open, before it connects. A factory over the reader, the way `refuseMcpWhereNotOffered` takes its own,
+ * the rest at open, before it connects. A factory over the reader, as `refuseReadOnlyWhereOpen` is,
  * so each form is tested on an engine of the test's choosing. The engine's connection fields and declared credential
  * warnings are read from the record its type names (`servedEngineRecord`), so a provider package's own declaration is
  * what a refusal reads for its engine.
@@ -263,55 +202,9 @@ export function refuseInvalidAgentCredential<T extends string = string>(grantsOf
 }
 
 /**
- * The load's refusal of an MCP opt-in without an agent credential on an engine MCP reads only under one, read from
- * `grantsOf(conn.type).agentCredentialRequired`, the reader it is handed (`servedGrants` in `SeedConnectionSchema`),
- * never a type-id branch; what the reader throws propagates. The MCP context refuses the same connection again at open
- * (`assertAgentCredentialWhereRequired` in src/lib/mcp/context.ts). A factory over the reader for the reason
- * `refuseMcpWhereNotOffered` is one.
- */
-export function refuseMcpWithoutAgentCredential<T extends string = string>(
-  grantsOf: GrantReader<"agentCredentialRequired", T>,
-) {
-  return (conn: AgentCredentialFields<T> & { readonly mcp?: boolean }, ctx: z.RefinementCtx): void => {
-    if (conn.mcp !== true || !grantsOf(conn.type).agentCredentialRequired) return;
-    if (isSet(conn.agentUser) || isSet(conn.agentPassword)) return;
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: `Seed connection "${conn.id}" sets mcp: true on ${conn.type} without a read credential of its own (agentUser and agentPassword): MCP reads this engine only under that credential, whose grants are what bound what it reads. Set agentUser and agentPassword to a read credential, or remove mcp from this connection.`,
-      path: ["mcp"],
-    });
-  };
-}
-
-/**
- * The load's refusal of an MCP opt-in without read roots on an engine MCP reads only beneath roots its seed declares,
- * read from `grantsOf(conn.type).readRootsRequired`, the reader it is handed (`servedGrants` in `SeedConnectionSchema`),
- * never a type-id branch; what the reader throws propagates. The MCP context refuses the same connection again at open
- * (`assertReadRootsWhereRequired` in src/lib/mcp/context.ts).
- */
-export function refuseMcpWithoutReadRoots<T extends string = string>(grantsOf: GrantReader<"readRootsRequired", T>) {
-  return (
-    conn: {
-      readonly id: string;
-      readonly type: T;
-      readonly mcp?: boolean;
-      readonly agentReadRoots?: unknown;
-    },
-    ctx: z.RefinementCtx,
-  ): void => {
-    if (conn.mcp !== true || !grantsOf(conn.type).readRootsRequired || conn.agentReadRoots !== undefined) return;
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: `Seed connection "${conn.id}" sets mcp: true on ${conn.type} without agentReadRoots: MCP reads this engine only beneath read roots its seed declares. Add agentReadRoots, or remove mcp from this connection.`,
-      path: ["mcp"],
-    });
-  };
-}
-
-/**
  * The load's refusal of read roots on a seed of an engine whose grant does not hold agent mode and MCP to them, read from
- * `grantsOf(conn.type).readRootsRequired`, the reader it is handed (`servedGrants` in `SeedConnectionSchema` and in a
- * provider package engine's seed schema), never a type-id branch; what the reader throws propagates. The roots are a
+ * `grantsOf(conn.type).readRootsRequired`, the reader it is handed (`servedGrants` in a provider package engine's seed
+ * schema), never a type-id branch; what the reader throws propagates. The roots are a
  * member of the connection record core reads itself, as the agent credential is, so a seed of every engine may write
  * them, and only an engine whose grant states the claim reads beneath them: on any other the roots would bound
  * nothing, and the connection would be listed as bounded when it is not. One issue at `agentReadRoots`, naming the
@@ -399,8 +292,9 @@ const atLoad = (sentence: string): string => sentence.replace(/ Nothing was sent
 // Studio bundles no engine of its own, so this schema's type takes no value: text of a type id's shape never reaches it
 // (a provider package's engine or an unavailable entry, `seedEntrySchema`), so what it refuses is a type that is not
 // text of that shape, and its refusal says what a type id is. The schema's fields are the shape every other seed schema
-// is built from (`PackageSeedFieldsSchema`, `UnavailableSeedEntrySchema`), and since its type refuses every value, zod
-// runs none of its object-level refinements.
+// is built from (`PackageSeedFieldsSchema`, `UnavailableSeedEntrySchema`). It carries no object-level refinement: zod
+// would run none, since its type refuses every value, and an engine's own rules are its seed schema's
+// (`packageSeedSchema`).
 const SeedDatabaseType = z.never({
   error:
     'type is not the type id of an installed engine and cannot name one: a type id is text of 1 to 64 ASCII letters, digits, ".", "_", "-" and spaces.',
@@ -443,106 +337,89 @@ export const SeedDefaultsSchema = z.object({
     .optional(),
 });
 
-export const SeedConnectionSchema = z
-  .object({
-    id: z
-      .string()
-      .min(1)
-      .max(64)
-      .regex(/^[a-z0-9-]+$/, "ID must be lowercase alphanumeric with hyphens"),
-    name: z.string().min(1).max(128),
-    type: SeedDatabaseType,
-    host: z.string().optional(),
-    port: z.number().int().min(1).max(65535).optional(),
-    database: z.string().optional(),
-    user: z.string().optional(),
-    password: z.string().optional(),
-    connectionString: z.string().optional(),
-    environment: ConnectionEnvironmentSchema.optional(),
-    group: z.string().max(64).optional(),
-    color: z
-      .string()
-      .regex(/^#[0-9A-Fa-f]{6}$/)
-      .optional(),
-    roles: z.array(AllowedRoleSchema).min(1, "At least one role is required"),
-    managed: z.boolean().optional(),
-    ssl: SSLConfigSchema,
-    schema: z.string().optional(),
-    // Read no catalog when this connection opens (#765). Declarable in the seed file
-    // because the deployment that ships a 40,000-object owner is the one that knows, and
-    // a managed connection is read-only in the UI, so nobody could tick the box there.
-    // Unlike the maps in `secret-fields.ts` and `use-connection-payload.ts`, this
-    // schema fails SILENTLY when a field is missing: zod strips an unknown key, so a seed
-    // file setting it would round-trip as `undefined` with no error anywhere.
-    skipObjectScan: z.boolean().optional(),
-    // Visible to MCP clients (#246). Per connection and never a default, because a file-wide
-    // default would turn the opt-in into an opt-out for every connection the file later gains.
-    // Declared for the reason skipObjectScan is: zod strips an undeclared key silently, and a seed
-    // file's opt-in would validate and vanish. src/lib/seed/connection-filter.ts copies it.
-    mcp: z.boolean().optional(),
-    // Refuse every write on this connection (#1089). Declared for the reason skipObjectScan is: zod
-    // strips an undeclared key silently, and a seed file's read-only mode would validate and vanish,
-    // leaving a connection that writes. A literal boolean, never a reference: it names no credential
-    // and no address, so it is not in RESOLVABLE_FIELDS, and a `${ENV}` here fails this type at load,
-    // naming the field. Accepted only on an engine whose provider enforces it (the second refine
-    // below), and only on a managed seed (SeedConfigSchema).
-    readOnly: z.boolean().optional(),
-    // Read by each engine that declares it (#786): accept that a connection with no TLS sends its password or token in
-    // cleartext, which the provider otherwise refuses. Declared for the reason skipObjectScan is: zod strips an
-    // undeclared key silently, and a seed file's consent would validate and vanish, leaving a
-    // connection the provider refuses with a message naming a field the file did set.
-    allowInsecureAuth: z.boolean().optional(),
-    // Read by each engine that declares it: the warehouse statements run on, a compute name rather than a credential.
-    // Declared for the reason skipObjectScan is: zod strips an undeclared key silently, and a seeded connection would
-    // lose the warehouse its service refuses to run without, or the one it names over the user's default.
-    warehouse: z.string().optional(),
-    // Read by the engine that declares them: the PEM private key's contents and the passphrase of an encrypted key,
-    // both secrets and both resolvable, so a deployment keeps them in its environment or Vault. Declared for the reason
-    // skipObjectScan is: zod strips an undeclared key silently, and a seeded key-pair connection would be refused for a
-    // key the file did name.
-    privateKey: z.string().optional(),
-    privateKeyPassphrase: z.string().optional(),
-    // Read by the engine that declares it: the role every statement runs as, which its provider requires. Declared for
-    // the reason skipObjectScan is.
-    role: z.string().optional(),
-    // Read by each engine that declares it: the API path, a path prefix on more than one engine. Declared for the
-    // reason skipObjectScan is: zod strips an undeclared key silently, and a seeded connection behind a reverse proxy
-    // would reach the proxy's own API with no word.
-    apiPath: z.string().optional(),
-    // The agent credential: the principal the agent execution profiles and MCP sign in as, the engine's own user field
-    // (a database role, a key-value store's user, an access key ID), and that principal's secret, or on a secret-only
-    // engine the whole credential (a bearer token, a service-account key JSON). Declared for the reason skipObjectScan
-    // is: zod strips an undeclared key silently, and a seed file's agent credential would validate and vanish, leaving
-    // its agent and MCP calls under the connection's own login. Strings, because both are resolvable
-    // (RESOLVABLE_FIELDS) and the file is validated before anything is resolved. Which engines take which is the grant
-    // of the engine record the type names, its `grants.agentCredential`, read by the refine below; only on a managed
-    // seed (SeedConfigSchema), and never in defaults.
-    agentUser: z.string().optional(),
-    agentPassword: z.string().optional(),
-    // The read roots, the node ids beneath which agent mode and MCP read, a member core reads itself on an engine whose
-    // grant states readRootsRequired. Declared for the reason skipObjectScan is: zod strips an undeclared key
-    // silently, and a seed's roots would validate and vanish, leaving every agent and MCP read refused for roots the
-    // file did declare. Accepted here whatever it holds: a provider package engine's entry is held to core's form rule
-    // (refuseMalformedReadRoots).
-    // Never resolved from a reference, and refused on an engine whose grant reads none (refuseReadRootsWhereNotRead).
-    agentReadRoots: z.custom<readonly string[]>(() => true).optional(),
-  })
-  // A field only one engine's provider reads, refused at load on every other type: why, at that engine's
-  // `connection.seedOnly`.
-  .superRefine(refuseSeedOnlyFields)
-  // Read roots on an engine whose grant holds agent mode and MCP to none, read from the engine record's grant.
-  .superRefine(refuseReadRootsWhereNotRead(servedGrants))
-  // An MCP opt-in on an engine MCP is not offered for (#1089), read from the engine record's grant of exposure.
-  .superRefine(refuseMcpWhereNotOffered(servedGrants))
-  // An MCP opt-in without an agent credential on an engine MCP reads only under one, read from the engine record's
-  // grant.
-  .superRefine(refuseMcpWithoutAgentCredential(servedGrants))
-  // An MCP opt-in without read roots on an engine MCP reads only beneath them, read from the engine record's grant.
-  .superRefine(refuseMcpWithoutReadRoots(servedGrants))
-  // An agent credential the engine's grant does not take, read from the engine record's grant.
-  .superRefine(refuseInvalidAgentCredential(servedGrants))
-  // A read-only mode on an engine Studio can write unguarded, read from the engine record's grant of write reach.
-  .superRefine(refuseReadOnlyWhereOpen(servedGrants));
+export const SeedConnectionSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z0-9-]+$/, "ID must be lowercase alphanumeric with hyphens"),
+  name: z.string().min(1).max(128),
+  type: SeedDatabaseType,
+  host: z.string().optional(),
+  port: z.number().int().min(1).max(65535).optional(),
+  database: z.string().optional(),
+  user: z.string().optional(),
+  password: z.string().optional(),
+  connectionString: z.string().optional(),
+  environment: ConnectionEnvironmentSchema.optional(),
+  group: z.string().max(64).optional(),
+  color: z
+    .string()
+    .regex(/^#[0-9A-Fa-f]{6}$/)
+    .optional(),
+  roles: z.array(AllowedRoleSchema).min(1, "At least one role is required"),
+  managed: z.boolean().optional(),
+  ssl: SSLConfigSchema,
+  schema: z.string().optional(),
+  // Read no catalog when this connection opens (#765). Declarable in the seed file
+  // because the deployment that ships a 40,000-object owner is the one that knows, and
+  // a managed connection is read-only in the UI, so nobody could tick the box there.
+  // Unlike the maps in `secret-fields.ts` and `use-connection-payload.ts`, this
+  // schema fails SILENTLY when a field is missing: zod strips an unknown key, so a seed
+  // file setting it would round-trip as `undefined` with no error anywhere.
+  skipObjectScan: z.boolean().optional(),
+  // Visible to MCP clients (#246). Per connection and never a default, because a file-wide
+  // default would turn the opt-in into an opt-out for every connection the file later gains.
+  // Declared for the reason skipObjectScan is: zod strips an undeclared key silently, and a seed
+  // file's opt-in would validate and vanish. src/lib/seed/connection-filter.ts copies it.
+  mcp: z.boolean().optional(),
+  // Refuse every write on this connection (#1089). Declared for the reason skipObjectScan is: zod
+  // strips an undeclared key silently, and a seed file's read-only mode would validate and vanish,
+  // leaving a connection that writes. A literal boolean, never a reference: it names no credential
+  // and no address, so it is not in RESOLVABLE_FIELDS, and a `${ENV}` here fails this type at load,
+  // naming the field. Accepted only on an engine whose provider enforces it (`refuseReadOnlyWhereOpen`
+  // in the engine's seed schema), and only on a managed seed (SeedConfigSchema).
+  readOnly: z.boolean().optional(),
+  // Read by each engine that declares it (#786): accept that a connection with no TLS sends its password or token in
+  // cleartext, which the provider otherwise refuses. Declared for the reason skipObjectScan is: zod strips an
+  // undeclared key silently, and a seed file's consent would validate and vanish, leaving a
+  // connection the provider refuses with a message naming a field the file did set.
+  allowInsecureAuth: z.boolean().optional(),
+  // Read by each engine that declares it: the warehouse statements run on, a compute name rather than a credential.
+  // Declared for the reason skipObjectScan is: zod strips an undeclared key silently, and a seeded connection would
+  // lose the warehouse its service refuses to run without, or the one it names over the user's default.
+  warehouse: z.string().optional(),
+  // Read by the engine that declares them: the PEM private key's contents and the passphrase of an encrypted key,
+  // both secrets and both resolvable, so a deployment keeps them in its environment or Vault. Declared for the reason
+  // skipObjectScan is: zod strips an undeclared key silently, and a seeded key-pair connection would be refused for a
+  // key the file did name.
+  privateKey: z.string().optional(),
+  privateKeyPassphrase: z.string().optional(),
+  // Read by the engine that declares it: the role every statement runs as, which its provider requires. Declared for
+  // the reason skipObjectScan is.
+  role: z.string().optional(),
+  // Read by each engine that declares it: the API path, a path prefix on more than one engine. Declared for the
+  // reason skipObjectScan is: zod strips an undeclared key silently, and a seeded connection behind a reverse proxy
+  // would reach the proxy's own API with no word.
+  apiPath: z.string().optional(),
+  // The agent credential: the principal the agent execution profiles and MCP sign in as, the engine's own user field
+  // (a database role, a key-value store's user, an access key ID), and that principal's secret, or on a secret-only
+  // engine the whole credential (a bearer token, a service-account key JSON). Declared for the reason skipObjectScan
+  // is: zod strips an undeclared key silently, and a seed file's agent credential would validate and vanish, leaving
+  // its agent and MCP calls under the connection's own login. Strings, because both are resolvable
+  // (RESOLVABLE_FIELDS) and the file is validated before anything is resolved. Which engines take which is the grant
+  // of the engine record the type names, its `grants.agentCredential`, read by `refuseInvalidAgentCredential` in the engine's seed schema; only on a managed
+  // seed (SeedConfigSchema), and never in defaults.
+  agentUser: z.string().optional(),
+  agentPassword: z.string().optional(),
+  // The read roots, the node ids beneath which agent mode and MCP read, a member core reads itself on an engine whose
+  // grant states readRootsRequired. Declared for the reason skipObjectScan is: zod strips an undeclared key
+  // silently, and a seed's roots would validate and vanish, leaving every agent and MCP read refused for roots the
+  // file did declare. Accepted here whatever it holds: a provider package engine's entry is held to core's form rule
+  // (refuseMalformedReadRoots).
+  // Never resolved from a reference, and refused on an engine whose grant reads none (refuseReadRootsWhereNotRead).
+  agentReadRoots: z.custom<readonly string[]>(() => true).optional(),
+});
 
 /**
  * The load's refusal of a read-only seed that is not managed (#1089). An editable seed is copied into
@@ -1001,7 +878,7 @@ type SeedEntry = SeedFileConnection | UnavailableSeedEntry;
 export const isSeedConnection = (entry: SeedEntry): entry is SeedFileConnection =>
   servedSeedEngine(entry.type) !== undefined;
 
-/** `SeedConnectionSchema` and its fields without its object-level refinements, for an entry of no engine. */
+/** `SeedConnectionSchema`, which carries no object-level refinement, and its fields, for an entry of no engine. */
 const CORE_SEED_SCHEMA = Object.freeze({
   entry: SeedConnectionSchema,
   fields: z.object(SeedConnectionSchema.shape),

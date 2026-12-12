@@ -135,7 +135,7 @@ describe("the composer of a data-declared language", () => {
     });
     expect(client.variants.operations).toBe(OPERATIONS_VARIANT);
     expect(client.planEstimateOperation).toBeNull();
-    for (const member of ["evidenceEvents", "shortfallSentences", "readingRefusalHeadlines", "requirements"] as const) {
+    for (const member of ["shortfallSentences", "readingRefusalHeadlines"] as const) {
       expect(client[member]).toEqual({});
     }
     expect(client.posture.reads(BOUNDS)).toEqual({
@@ -493,13 +493,7 @@ describe("the composer of a data-declared language", () => {
     expect(withGroup.client.copy).toEqual(without.client.copy);
     expect(withGroup.client.variants.investigation).toEqual(without.client.variants.investigation);
     expect(withGroup.client.variants.operations).toBe(without.client.variants.operations);
-    for (const member of [
-      "planEstimateOperation",
-      "evidenceEvents",
-      "shortfallSentences",
-      "readingRefusalHeadlines",
-      "requirements",
-    ] as const) {
+    for (const member of ["planEstimateOperation", "shortfallSentences", "readingRefusalHeadlines"] as const) {
       expect(withGroup.client[member]).toEqual(without.client[member]);
     }
     expect(withGroup.client.posture.reads(BOUNDS)).toEqual(without.client.posture.reads(BOUNDS));

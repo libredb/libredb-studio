@@ -76,10 +76,8 @@ function carriedChannels(source: Pick<StatementResult, "warnings" | "columnTypes
 }
 
 /**
- * What a unit's result shows. A batch that produced several result sets shows the last one,
- * empty or not (#2286) - the same rule a script's statements follow since #2271, so a plain
- * `SELECT * FROM a; SELECT * FROM b` shows what it showed when the two were separate
- * requests. A unit that produced one set shows it.
+ * What a unit's result shows: the one set its execute answered, since a provider package's session answers a unit one
+ * result (`QueryResult.resultSets` has no writer since the legacy providers left).
  *
  * The count is the shown set's own rows in a batch of several statements: the engine's
  * `rowCount` there may be the FIRST statement's (a driver's `rowsAffected[0]`), so
@@ -88,13 +86,8 @@ function carriedChannels(source: Pick<StatementResult, "warnings" | "columnTypes
  */
 function shownSet(result: QueryResult, unit: ExecutionUnit) {
   const batch = unit.statements.length > 1;
-  const sets = batch ? result.resultSets : undefined;
-  if (sets === undefined) {
-    const rowCount = batch && result.fields.length > 0 ? result.rows.length : result.rowCount;
-    return { rows: result.rows, fields: result.fields, rowCount, columnTypes: result.columnTypes };
-  }
-  const set = sets[sets.length - 1];
-  return { rows: set.rows, fields: set.fields, rowCount: set.rows.length, columnTypes: set.columnTypes };
+  const rowCount = batch && result.fields.length > 0 ? result.rows.length : result.rowCount;
+  return { rows: result.rows, fields: result.fields, rowCount, columnTypes: result.columnTypes };
 }
 
 /**

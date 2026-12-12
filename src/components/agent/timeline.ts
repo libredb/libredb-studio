@@ -5,12 +5,7 @@ import type { AgentGoalShortfall } from "@/lib/agent/goal-verifier";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
 import { inventoryGaps, unlistedInventoryReason } from "@/lib/agent/inventory-objects";
 import type { AgentPlanAccess, AgentPlanSummary } from "@/lib/agent/plan-summary";
-import {
-  AGENT_PACK_READING_REFUSAL_HEADLINES,
-  AGENT_PACK_SHORTFALL_SENTENCES,
-  evidenceEventSpec,
-  isPackEvidenceEvent,
-} from "@/lib/agent/languages/client";
+import { AGENT_PACK_READING_REFUSAL_HEADLINES, AGENT_PACK_SHORTFALL_SENTENCES } from "@/lib/agent/languages/client";
 import { fillAgentText, readDeclaredCardEvent } from "@/lib/agent/languages/declared-words";
 import type { AgentPackReadingDenyCode, AgentPackShortfall } from "@/lib/agent/languages/pack";
 import type { ClientAgentEventWords, ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
@@ -69,8 +64,8 @@ import {
  * and spelling "table"/"tables" a second time here is exactly the drift that default
  * exists to prevent; `isPlanRefusal` from `plan-draft.ts`, because the rail must
  * read a plan run's refusal with the scan the server reads its deliverable with; and
- * `languages/client.ts`, the packs' client tier, for the evidence events a language
- * pack declares, so the rail names none of their kinds.
+ * `languages/client.ts`, the packs' client tier, for the refusal headlines and shortfall
+ * sentences a language pack declares, so the rail names none of their codes.
  *
  * Some of these modules have value imports of their own (a query limit, the SQL
  * splitter, the packs' client facets and their leaves), so "types only" is not what
@@ -1334,8 +1329,6 @@ function describeEvent(
   noun: AgentInventoryNoun,
   words: ClientAgentReadingWords | undefined,
 ): Omit<AgentTimelineItem, "id" | "atMs"> {
-  // A kind a language pack declares is shown in the words its pack declares; every other kind is the core's own.
-  if (isPackEvidenceEvent(event)) return evidenceEventSpec(event).timeline(event);
   switch (event.kind) {
     case "run-started":
       return { tone: "neutral", chrome: true, headline: `Run started in ${event.mode} mode` };

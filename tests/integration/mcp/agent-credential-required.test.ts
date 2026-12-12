@@ -101,9 +101,9 @@ afterAll(() => {
 });
 
 describe("an engine the registry reads only under an agent credential", () => {
-  // The load's refusal and its control left with PostgreSQL's legacy provider (#3177): the refusal is
-  // `SeedConnectionSchema`'s (`refuseMcpWithoutAgentCredential` in src/lib/seed/types.ts), whose rules a provider
-  // package engine's entry is not parsed by, so on the package only the open's refusal below holds.
+  // The load's refusal and its control left with PostgreSQL's legacy provider (#3177): the refusal was the bundled seed
+  // schema's, whose rules a provider package engine's entry is not parsed by, so on the package the open's refusal
+  // below is the one that holds.
 
   test("refuses the open of a connection loaded past the schema, in both tools, in Studio's words", async () => {
     const refusal =

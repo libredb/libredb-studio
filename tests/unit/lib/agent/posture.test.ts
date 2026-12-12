@@ -562,10 +562,9 @@ describe("what a language pack supplies to the posture", () => {
       expect(source, language).not.toMatch(/from "(?:\.\.\/\.\.\/|@\/lib\/agent\/)posture"/);
       expect(source, language).not.toMatch(/\bAgentPosture(Tone)?\b/);
       expect(source, language).not.toMatch(/\btone:\s*"(safe|reads|widened|blocked)"/);
-      // A pack's evidence events write a timeline headline each (`AgentEvidenceTimelineEntry`), and nothing else in a
-      // client pack module may: one more is a posture headline.
+      // Nothing in a client pack module writes a headline: one would be a posture headline.
       const headlines = source.match(/\bheadline:/g)?.length ?? 0;
-      expect(headlines, language).toBe(Object.keys(languageClientPack(language as never).evidenceEvents).length);
+      expect(headlines, language).toBe(0);
     }
   });
 });

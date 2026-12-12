@@ -213,7 +213,7 @@ import type { AgentDeadlineDenyCode, AgentRunDeadline } from "./deadline";
 import { AGENT_MINIMUM_CALL_MS, AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 import type { AgentRepairDenyCode, AgentRepairLedger } from "./repair-ledger";
 import { fingerprintStatement } from "./repair-ledger";
-import { AGENT_EVIDENCE_EVENTS, statementFamilyOf } from "./languages/client";
+import { statementFamilyOf } from "./languages/client";
 import { engineServerDialect } from "./package-dialect";
 import type {
   AgentDeclaredReadOperation,
@@ -4724,17 +4724,10 @@ export function recommendChangeTool(
 }
 
 /**
- * The event kinds that carry an artifact this run produced: the core's two, and every evidence kind a language pack
- * declares citable. A set rather than comparisons, so a later reading that produces an artifact of its own is added
- * once and is citable everywhere `producedArtifact` is read.
+ * The event kinds that carry an artifact this run produced. A set rather than comparisons, so a later reading that
+ * produces an artifact of its own is added once and is citable everywhere `producedArtifact` is read.
  */
-const ARTIFACT_EVENTS: ReadonlySet<string> = new Set([
-  "tool-completed",
-  "table-profiled",
-  ...Object.entries<{ readonly citable: boolean }>(AGENT_EVIDENCE_EVENTS).flatMap(([kind, spec]) =>
-    spec.citable ? [kind] : [],
-  ),
-]);
+const ARTIFACT_EVENTS: ReadonlySet<string> = new Set(["tool-completed", "table-profiled"]);
 
 /**
  * The artifact this run produced under that id, or null.

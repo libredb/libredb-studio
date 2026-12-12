@@ -7,7 +7,7 @@ import Database from "better-sqlite3";
 import { logger } from "@/lib/logger";
 import { RETIRED_IN_STORE_WARNING, withCredentialEncryption } from "@/lib/storage/encrypting-provider";
 import { SQLiteStorageProvider } from "@/lib/storage/providers/sqlite";
-import type { StoredAccount, StoredCredentialRewrite } from "@/lib/storage/types";
+import { type StoredAccount, type StoredCredentialRewrite, StoredConnectionsUnreadable } from "@/lib/storage/types";
 
 // A real database file, as sqlite-accounts.test.ts uses: a backup, a lock and a rollback are properties of the
 // engine, and a mocked transaction() would pass whether or not they happened.
@@ -312,5 +312,33 @@ describe("SQLiteStorageProvider credential envelope", () => {
 
     expect(await provider.rewriteStoredCredentials(rewrite, LABEL)).toEqual({ kind: "already-retired" });
     expect(existsSync(`${path}.${LABEL}`)).toBe(false);
+  });
+
+  test("a connections row whose text does not parse is kept by a refused write, in the real transaction, and a read takes it for no list", async () => {
+    const unparsed = `[{"id":"c1","password":"${randomUUID()}`;
+    raw((db) =>
+      db
+        .prepare("INSERT INTO user_storage (user_id, collection, data) VALUES ('alice', 'connections', ?)")
+        .run(unparsed),
+    );
+    const stored = () =>
+      raw((db) => db.prepare("SELECT collection, data FROM user_storage WHERE user_id = 'alice'").all());
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const sealing = withCredentialEncryption(provider);
+      await sealing.initialize();
+      const write = sealing.mergeData("alice", { connections: [{ id: "c2" }] as never, history: [] });
+      await expect(write).rejects.toBeInstanceOf(StoredConnectionsUnreadable);
+      // The transaction wrote nothing: the row holds its text, and the merge's other collection has no row.
+      expect(stored()).toEqual([{ collection: "connections", data: unparsed }]);
+      // A read answers no list for the same row, with the store's own warning.
+      expect(await sealing.getCollection("alice", "connections")).toBeNull();
+      expect(warn.mock.calls).toContainEqual([
+        "Corrupted data in storage collection",
+        { provider: "sqlite", collection: "connections" },
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

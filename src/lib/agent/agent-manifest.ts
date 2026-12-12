@@ -27,7 +27,6 @@
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import type { AgentGoalVerifierId } from "./goal-verifier";
 import {
-  AGENT_PACK_REQUIREMENTS,
   type AgentClientPacks,
   DEFAULT_STATEMENT_LANGUAGE,
   grantedAgentStatementLanguage,
@@ -35,7 +34,6 @@ import {
   projectClientPacks,
   statementFamilyOf,
 } from "./languages/client";
-import type { AgentPackVariantRequirement, AgentVariantRequirementSpec } from "./languages/pack";
 import type { AgentOperationId, AgentToolName } from "./tools";
 import type { AgentRunMode, AgentRunWorkflowType } from "./types";
 import { OPERATIONS_VARIANT } from "./workflow-tool-sets";
@@ -118,24 +116,11 @@ export const PLAN_ESTIMATE_OPERATIONS: ReadonlySet<string> = new Set(
   Object.values(AGENT_PLAN_ESTIMATE_OPERATION).filter((operation): operation is AgentOperationId => operation !== null),
 );
 
-/** One member of every requirement a pack names, keyed by requirement in the order the packs declare them. */
-function packRequirementProjection<Value>(
-  pick: (spec: AgentVariantRequirementSpec) => Value,
-): Record<AgentPackVariantRequirement, Value> {
-  return Object.fromEntries(
-    Object.entries<AgentVariantRequirementSpec>(AGENT_PACK_REQUIREMENTS).map(([requirement, spec]) => [
-      requirement,
-      pick(spec),
-    ]),
-  ) as Record<AgentPackVariantRequirement, Value>;
-}
-
 /**
  * What a workflow variant needs of an engine beyond its language, evaluated over the engine's id, or its grants for
- * `agent-readings`, so a client can answer it with no provider in hand. A requirement only one language's variants
- * name is its pack's own (`AgentPackVariantRequirement`).
+ * `agent-readings`, so a client can answer it with no provider in hand.
  */
-export type AgentVariantRequirement = "sql-catalog" | "sql-composers" | "agent-readings" | AgentPackVariantRequirement;
+export type AgentVariantRequirement = "sql-catalog" | "sql-composers" | "agent-readings";
 
 /** The requirements a list of engine ids answers: every one but `agent-readings`, which the engine's grants answer. */
 type AgentListedRequirement = Exclude<AgentVariantRequirement, "agent-readings">;
@@ -147,14 +132,13 @@ type AgentListedRequirement = Exclude<AgentVariantRequirement, "agent-readings">
  * whose dialect, composed from its record, supplies one (`servedAvailabilityTables` in `languages/server.ts`). A
  * statement workflow names the one it cannot run without, so a dialect with no estimating plan still opens every
  * workflow whose verdict cites none; the assessment verdict's table profile is deliberately not held (`client.ts`).
- * A pack's requirement holds on the engines its pack names (`AGENT_PACK_REQUIREMENTS`). `agent-readings`, which the
+ * `agent-readings`, which the
  * operations variant names, has no list: it holds on an engine whose own grants hold at least one curated reading
  * (`operationsWorkflowOpens`), so a package engine's reading counts too.
  */
 export const AGENT_REQUIREMENT_ENGINES: Readonly<Record<AgentListedRequirement, readonly string[]>> = Object.freeze({
   "sql-catalog": Object.freeze([]),
   "sql-composers": Object.freeze([]),
-  ...packRequirementProjection((spec) => spec.engines),
 } satisfies Record<AgentListedRequirement, readonly string[]>);
 
 /**
@@ -431,7 +415,6 @@ const REQUIREMENT_SENTENCES: Readonly<Record<AgentVariantRequirement, (operation
       `This workflow needs both a catalog read and an estimating plan, and agent mode has no verified composition of both for this engine, so this workflow's tools could only refuse. ${operationsOpens ? "Workflows that need less still run here, the operations workflow among them, and plan mode drafts here." : "Plan mode drafts here."}`,
     "agent-readings": () =>
       "Agent mode takes no operational reading on this engine: it offers agent mode none of the session, slow-query, table, index, storage or health readings, so the operations workflow's reading tool could only refuse. Plan mode drafts here.",
-    ...packRequirementProjection((spec) => () => spec.sentence),
   } satisfies Record<AgentVariantRequirement, (operationsOpens: boolean) => string>);
 
 /** `agentVariant` over the given tables, guarded the same way against a workflow naming an inherited property. */

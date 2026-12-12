@@ -4,6 +4,7 @@ import { decryptConnections, encryptConnections, type OmittedSecret } from "./co
 import { readStoredSecret, sealSecret } from "./encryption";
 import { type AccountFactorField, accountBinding } from "./envelope-binding";
 import { requiresVersionTwo, VERSION_TWO_NOT_RECORDED } from "./envelope-settings";
+import { StoredConnectionsUnreadable } from "./types";
 import type {
   AccountUpdateOptions,
   AccountWriteOptions,
@@ -122,17 +123,20 @@ function reportOmitted(omitted: OmittedSecret[]): void {
 }
 
 /**
- * The connection list a write is checked against, from the `data` text of the user's stored `connections` row: null
- * when there is none, or when the text does not parse, which a read takes for no list either (`getCollection` of each
- * shipped provider), so such a row is replaced by the write as before. Checked against no list, a record whose engine
- * is unserved has no stored value to equal, so this reading lets through no value a parsed list would refuse.
+ * The connection list a write is checked against, from the `data` text of `userId`'s stored `connections` row: null
+ * when there is no row, else the text parsed.
+ *
+ * @throws {StoredConnectionsUnreadable} When the text does not parse as JSON, carrying the user whose row it is. It is
+ * raised inside the store's own write (`SealableStorageProvider.mergeOverStoredConnections`), which then writes
+ * nothing, so the write that would have replaced the row is refused and the row stays as it is. A read still takes
+ * such a row for no list, with a warning (`getCollection` and `getAllData` of each shipped provider).
  */
-function storedConnectionList(stored: string | null): unknown {
+function storedConnectionList(userId: string, stored: string | null): unknown {
   if (stored === null) return null;
   try {
     return JSON.parse(stored) as unknown;
   } catch {
-    return null;
+    throw new StoredConnectionsUnreadable(userId);
   }
 }
 
@@ -288,7 +292,7 @@ class CredentialEncryptingProvider implements ServerStorageProvider {
   ): Promise<void> {
     const state = this.envelopeState();
     return this.inner.mergeOverStoredConnections(userId, others, (stored) =>
-      encryptConnections(userId, connections, state, storedFieldClasses, storedConnectionList(stored)),
+      encryptConnections(userId, connections, state, storedFieldClasses, storedConnectionList(userId, stored)),
     );
   }
 
