@@ -770,7 +770,9 @@ describe("the CloudNativePG family", () => {
       ["mongo", "MongoDBCommunity team-a/keeper (MongoDB Community)"],
     ];
     for (const [kind, named] of reservers) {
-      expect(reason({ name: "orders-app", problem: "reserved_name", reservedBy: { kind, name: "keeper" } })).toBe(
+      // The export's parser carries the reserving resource's kind as its served record.
+      const reservedBy = { kind: servedResourceKinds().kinds.get(kind), name: "keeper" };
+      expect(reason({ name: "orders-app", problem: "reserved_name", reservedBy })).toBe(
         `the credential Secret orders-app is reserved by the ${named}, whose spec names it for key material or another credential, so the exporter did not request it`,
       );
     }

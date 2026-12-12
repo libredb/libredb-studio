@@ -203,7 +203,8 @@ function requiredObjectOf(node: SchemaNode): z.ZodObject {
  * A row's credential Secret: its kept keys, or the problem that stopped the exporter keeping them, never both. The name
  * is absent exactly when the exporter could not compute it (unsupported_name). `reservedBy`, the listed resource of the
  * row's namespace whose spec reserves the name, comes with reserved_name alone. A missing key is one a served kind keeps,
- * and the reserving resource is of a served kind.
+ * and the reserving resource is of a served kind, which the row carries as that kind's served record, so its reason is
+ * read with no second lookup.
  */
 function secretSchema(kept: readonly string[], served: ServedResourceKinds) {
   const keys = [...new Set([...served.kinds.values()].flatMap((kind) => kind.secret.kept))];
@@ -214,7 +215,12 @@ function secretSchema(kept: readonly string[], served: ServedResourceKinds) {
       problem: z.enum(KUBERNETES_DISCOVERY_PROBLEMS).optional(),
       key: z.enum(keys as [string, ...string[]]).optional(),
       reservedBy: z
-        .object({ kind: z.enum([...served.kinds.keys()] as [string, ...string[]]), name: OBJECT_NAME })
+        .object({
+          kind: z
+            .enum([...served.kinds.keys()] as [string, ...string[]])
+            .pipe(z.union([...served.kinds].map(([slug, kind]) => z.literal(slug).transform(() => kind)))),
+          name: OBJECT_NAME,
+        })
         .optional(),
     })
     .refine((secret) => (secret.data === undefined) !== (secret.problem === undefined))
@@ -273,7 +279,8 @@ export interface KubernetesDiscoveredDatabase {
     data?: Record<string, string | undefined>;
     problem?: KubernetesSecretProblem;
     key?: string;
-    reservedBy?: { kind: string; name: string };
+    /** The listed resource that reserves the Secret's name: its served kind's record and its name. */
+    reservedBy?: { kind: ServedResourceKind; name: string };
   };
 }
 
