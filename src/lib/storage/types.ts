@@ -253,6 +253,21 @@ export class ConnectionWriteRefused extends Error {
   }
 }
 
+/**
+ * A write of a user's connection list refused because the user's stored `connections` row holds text that does not
+ * parse as JSON: the list as stored cannot be read, so the write would replace a row nobody can read back, and with it
+ * whatever the row held. The message names the user and the row and how an operator repairs it, never the row's text.
+ * Nothing was written, and the row is as it was.
+ */
+export class StoredConnectionsUnreadable extends Error {
+  constructor(userId: string) {
+    super(
+      `The stored connections of ${JSON.stringify(userId)} do not parse as JSON, so this write was refused and the stored row was left as it is, since writing over it would lose it. An operator repairs or deletes that row, the "connections" collection of this user in Studio's storage, and the next save writes the list.`,
+    );
+    this.name = "StoredConnectionsUnreadable";
+  }
+}
+
 export const PASSKEY_TRANSPORTS = ["ble", "cable", "hybrid", "internal", "nfc", "smart-card", "usb"] as const;
 export type PasskeyTransport = (typeof PASSKEY_TRANSPORTS)[number];
 

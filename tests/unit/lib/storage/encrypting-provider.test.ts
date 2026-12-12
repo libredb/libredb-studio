@@ -17,6 +17,7 @@ import {
   type SealableStorageProvider,
   type ServerStorageProvider,
   type StoredAccount,
+  StoredConnectionsUnreadable,
 } from "@/lib/storage/types";
 import { verifyTotp } from "@/lib/totp";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -672,6 +673,39 @@ describe("the binding through the decorator", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe("a stored connections row whose text does not parse", () => {
+  test("refuses the write that would replace it, through setCollection and mergeData, and leaves the row as it is", async () => {
+    const store = new MemoryStorageProvider();
+    const provider = await ready(store);
+    // A row cut short, as a torn write or an edit by hand leaves it, still holding a value nobody may read back.
+    const held = randomUUID();
+    const unparsed = `[{"id":"c1","type":"postgres","password":"${held}`;
+    store.putRow("u", "connections", unparsed);
+    const writes = [
+      () => provider.setCollection("u", "connections", [{ ...connection, password: randomUUID() }]),
+      () => provider.mergeData("u", { connections: [{ ...connection, password: randomUUID() }], history: [] }),
+    ];
+    for (const write of writes) {
+      const raised = await write().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(raised).toBeInstanceOf(StoredConnectionsUnreadable);
+      expect((raised as Error).message).toBe(
+        'The stored connections of "u" do not parse as JSON, so this write was refused and the stored row was left as it is, since writing over it would lose it. An operator repairs or deletes that row, the "connections" collection of this user in Studio\'s storage, and the next save writes the list.',
+      );
+      // The sentence names the row and never what it holds.
+      expect((raised as Error).message).not.toContain(held);
+      expect(store.row("u", "connections")).toBe(unparsed);
+    }
+    // Nothing of the refused merge was written beside it.
+    expect(store.row("u", "history")).toBeUndefined();
+    // Another user's list, with no stored row of its own, is written as before.
+    await provider.setCollection("v", "connections", [{ ...connection, password: randomUUID() }]);
+    expect(store.row("v", "connections")).toStartWith("[");
   });
 });
 
