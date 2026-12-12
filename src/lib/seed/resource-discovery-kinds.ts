@@ -71,6 +71,8 @@ export interface ServedResourceSecret {
 export interface ServedResourceKind {
   /** The id of the engine whose package declares the kind. */
   readonly engine: string;
+  /** The served record of that engine, whose package's function reads the kind's connections. */
+  readonly record: EngineRecord;
   readonly slug: string;
   readonly label: string;
   readonly group: string;
@@ -127,17 +129,19 @@ function composeFields(fields: readonly ResourceField[], member: "fields" | "use
 }
 
 /**
- * The kind `kind` the engine `engine` declares, every member the manifest may leave out at its absent reading.
+ * The kind `kind` the engine of the served record `record` declares, every member the manifest may leave out at its
+ * absent reading.
  *
  * @throws {Error} A host defect admission refuses: a field reference names no field (`resource-field-reference-unknown`),
  * or the engine states no default port (`resource-discovery-without-default-port`).
  */
 function composeKind(
-  engine: string,
+  record: EngineRecord,
   kind: ResourceKind,
   refusals: readonly ResourceRefusal[],
   defaultPort: number | null,
 ): ServedResourceKind {
+  const engine = record.id;
   const port = admitted(
     defaultPort,
     "resource-discovery-without-default-port",
@@ -171,6 +175,7 @@ function composeKind(
   const supplied = kind.secret.supplied ?? absentReading("engines[].resourceDiscovery.kinds[].secret.supplied");
   return Object.freeze({
     engine,
+    record,
     slug: kind.slug,
     label: kind.label,
     group: kind.group,
@@ -227,9 +232,7 @@ function composeServedKinds(engines: ReadonlyMap<string, EngineRecord>): ServedR
     if (declaration === undefined || discovery === undefined) continue;
     const refusals = Object.freeze([...(discovery.refusals ?? absentReading("engines[].resourceDiscovery.refusals"))]);
     for (const kind of discovery.kinds) {
-      declared.push(
-        composeKind(record.id, kind, refusals, composeFormEntry(record.client.connection.form).defaults.port),
-      );
+      declared.push(composeKind(record, kind, refusals, composeFormEntry(record.client.connection.form).defaults.port));
     }
   }
   const contested = new Map<string, string[]>();
@@ -401,9 +404,8 @@ const REFUSAL_SLOT = /\{(secret|user|service|name|namespace)\}/g;
  * (`readPackageResourceConnection`): its fields and its pod, and its port or the engine's default port; or the reason
  * the row is skipped: the function failed, naming the engine; a kept key the Secret lacks, naming the Secret and the
  * key; or one of the engine's refusals, its sentence's slots filled from the Secret's, the user's, the Service's, the
- * resource's and the namespace's names, never from a Secret value.
- *
- * @throws {TypeError} A host defect: no served engine declares the kind.
+ * resource's and the namespace's names, never from a Secret value. The function is the one of the served record the
+ * kind was composed from (`ServedResourceKind.record`).
  */
 export function readResourceConnection(
   kind: ServedResourceKind,
@@ -412,12 +414,8 @@ export function readResourceConnection(
   data: Readonly<Record<string, string>>,
   clusterDomain: string,
 ): ResourceConnectionReading {
-  const record = servedEngines().get(kind.engine);
-  if (record === undefined) {
-    throw new TypeError(`readResourceConnection: no served engine ${kind.engine} declares the kind ${kind.slug}`);
-  }
   const { namespace, name } = resource.metadata;
-  const answer = readPackageResourceConnection(record, {
+  const answer = readPackageResourceConnection(kind.record, {
     kind: kind.slug,
     namespace,
     name,
