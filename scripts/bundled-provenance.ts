@@ -18,8 +18,9 @@
  *    string. bun records no registry URL there (measured: a scope's own registry and a changed default registry both
  *    write `""`), so the registry an install reached is proven by the integrity alone, which comes next;
  * 3. asks `DEFAULT_REGISTRY` for each locked `name@version` (`registryRefusals`, `GET <registry>/<name>/<version>`, the
- *    registry's own manifest API, so no npm answer shape is read) and refuses, by name, an answer other than 200, a
- *    manifest of another package or without a string `dist.integrity`, and an integrity other than the lock's;
+ *    registry's own manifest API, so no npm answer shape is read) and refuses, by name, a read that fails (naming the
+ *    URL and the error, with no retry), an answer other than 200, a manifest of another package or without a string
+ *    `dist.integrity`, and an integrity other than the lock's;
  * 4. installs it into a new directory under `options.temporaryRoot` with the bundled step's own install
  *    (`installBundledList` in scripts/bundled-providers.ts) for every target, `--os=* --cpu=* --libc=*`, so the audit
  *    covers every native package any channel ships, and checks the installed tree with the step's own
@@ -365,9 +366,14 @@ export type RegistryRead = (
   version: string,
 ) => Promise<{ readonly status: number; readonly body: unknown }>;
 
-/** `GET <DEFAULT_REGISTRY><name>/<version>`, the registry's manifest of one version, a scope's slash written `%2f`. */
+/** `<DEFAULT_REGISTRY><name>/<version>`, the registry's manifest of one version, a scope's slash written `%2f`. */
+export function registryUrl(name: string, version: string): string {
+  return `${DEFAULT_REGISTRY}${name.replace("/", "%2f")}/${version}`;
+}
+
+/** `GET registryUrl(name, version)`, the registry's manifest of one version. */
 export const registryRead: RegistryRead = async (name, version) => {
-  const response = await fetch(`${DEFAULT_REGISTRY}${name.replace("/", "%2f")}/${version}`, {
+  const response = await fetch(registryUrl(name, version), {
     headers: { accept: "application/json" },
     signal: AbortSignal.timeout(REGISTRY_TIMEOUT_MS),
   });
@@ -381,15 +387,23 @@ export const registryRead: RegistryRead = async (name, version) => {
   return { status: response.status, body };
 };
 
-/** Every refusal of the registry's answers for `locked`, each one sentence naming the package; see step 3. */
+/**
+ * Every refusal of the registry's answers for `locked`, each one sentence naming the package; see step 3. A read that
+ * fails (a network error, a timeout) is its package's refusal, naming the URL and the error; it is not retried.
+ */
 export async function registryRefusals(
   locked: readonly LockedPackage[],
   read: RegistryRead,
 ): Promise<readonly string[]> {
-  const answers = await Promise.all(locked.map(({ name, version }) => read(name, version)));
+  const answers = await Promise.allSettled(locked.map(({ name, version }) => read(name, version)));
   return locked.flatMap(({ name, version, integrity }, index) => {
     const label = `${PREFIX}: ${name}@${version}`;
-    const { status, body } = answers[index] as { status: number; body: unknown };
+    const answer = answers[index] as PromiseSettledResult<{ readonly status: number; readonly body: unknown }>;
+    if (answer.status === "rejected") {
+      const error = answer.reason instanceof Error ? answer.reason.message : String(answer.reason);
+      return [`${label}: reading ${registryUrl(name, version)} failed: ${error}`];
+    }
+    const { status, body } = answer.value;
     if (status !== 200) return [`${label}: ${DEFAULT_REGISTRY} answered ${status} for it`];
     const served = isObject(body) && isObject(body.dist) ? body.dist.integrity : undefined;
     if (!isObject(body) || body.name !== name || body.version !== version || typeof served !== "string") {
