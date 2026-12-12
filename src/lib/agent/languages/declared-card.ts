@@ -6,19 +6,24 @@
  *
  * Studio fixes everything a declared card holds besides its words, its fields and its check, the same for every card:
  * the tool is `recommend_change`, described by the card's `tool.description`, a space, and Studio's evidence contract;
- * a call is a strict object of `change`, the card's word, the card's fields as it states them (a leaf held to the rule
- * of a curated reading's input field, `declaredFieldSchema` in src/lib/db/operations/declared-reading.ts, an optional
- * leaf optional, a group a strict object of its fields, always written), `rationale`, a text of the same rule of at
- * most `DECLARED_CARD_RATIONALE_MAX` code units, and `evidence`, Studio's evidence schema, at least one reference.
- * A call is refused in this order: outside the input, `INVALID_TOOL_INPUT` naming the field and never the value; then
- * evidence that names nothing the run produced, `UNVERIFIABLE_EVIDENCE` (`recommendChangeTool`), so the package is never
- * called for an unverifiable card; then the package's check (`readPackageCardCheck` in
- * src/lib/provider-host/package-functions.ts), handed the card's values alone as the SDK's reader of a card's values
- * read them (`readAgentCardValues`), whose refusal is `INVALID_TOOL_INPUT` with one line per refusal, the field's path,
- * a colon and the declared sentence, or the sentence alone. A card the check accepts is recorded flat: the event is
- * `change`, the card's values as own members in the card's order, `rationale` and `evidence`, and nothing is applied
- * or handed to an editor; the model is told the card's `text.recorded` filled with its values (`declaredCardFills` in
- * `./declared-words.ts`).
+ * a call is a strict object of `change`, the card's word, the card's fields as it states them (a leaf a text, a DNS
+ * label leaf shown as the SDK's pattern, an optional leaf optional, a group a strict object of its fields, always
+ * written), `rationale`, a text held to the rule of a curated reading's input field (`declaredFieldSchema` in
+ * src/lib/db/operations/declared-reading.ts) of at most `DECLARED_CARD_RATIONALE_MAX` code units, and `evidence`,
+ * Studio's evidence schema, at least one reference.
+ * A call is refused in this order, each refusal `INVALID_TOOL_INPUT` unless named otherwise, so the package is never
+ * called for a call any of them refuses: outside the input, naming the field and never the value, a label that is no
+ * DNS label among them, refused by the SDK's rule (`fieldValueFault`) in the SDK's sentence (`agentCardValueSentence`),
+ * since the leaf that shows the model the pattern checks it, so a label is read twice, there and by the SDK's reader,
+ * which keeps the pattern in what the model sees; then evidence that names nothing the run produced,
+ * `UNVERIFIABLE_EVIDENCE` (`recommendChangeTool`); then the card's values as the SDK's reader of a card's values reads
+ * them (`readAgentCardValues`), the one reader of a text leaf's value, a leaf blank, past its length or holding a
+ * refused character answered one line per refusal in the SDK's sentence; then the package's check
+ * (`readPackageCardCheck` in src/lib/provider-host/package-functions.ts), handed the values the reader read, whose
+ * refusal is one line per refusal, the field's path, a colon and the declared sentence, or the sentence alone. A card
+ * the check accepts is recorded flat: the event is `change`, the card's values as own members in the card's order,
+ * `rationale` and `evidence`, and nothing is applied or handed to an editor; the model is told the card's
+ * `text.recorded` filled with its values (`declaredCardFills` in `./declared-words.ts`).
  *
  * A stored recommendation is resolved by the run's language (`declaredCardPriorProgress`), by the one rule of a stored card's
  * reading (`readDeclaredCardEvent` in `./declared-words.ts`, which the browser's timeline reads too): the declared card
@@ -30,9 +35,15 @@
  * card for each served declared language that states one and hands it to the server facet, and re-exports the
  * resolver's prior progress for the run loop.
  */
-import { readAgentCardValues } from "@libredb/provider-sdk/calls";
+import {
+  AGENT_DNS_LABEL_PATTERN,
+  agentCardValueSentence,
+  fieldValueFault,
+  readAgentCardValues,
+} from "@libredb/provider-sdk/calls";
 import type {
   AgentCardField,
+  AgentCardLeaf,
   AgentRecommendationCard as DeclaredCard,
   ComposedStatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
@@ -69,14 +80,33 @@ export interface DeclaredCardComposition {
   readonly definition: AgentRecommendChangeDefinition;
 }
 
-/** The members of one level of a card's call: each field it states, a group a strict object of its fields. */
-function levelShape(owner: string, fields: readonly AgentCardField[]): Record<string, z.ZodType> {
+/**
+ * The schema of one leaf of a card's call, `field` at `path`: a text, its value read by the SDK's reader of a card's
+ * values once the evidence is verified; and a DNS label, shown to the model as the SDK's pattern
+ * (`AGENT_DNS_LABEL_PATTERN`) and checked here by the SDK's rule of the value (`fieldValueFault`), refused in the SDK's
+ * sentence, since the node that shows the model a pattern checks it.
+ */
+function leafSchema(owner: string, path: string, field: AgentCardLeaf): z.ZodType<string> {
+  const text = z.string({ error: `${JSON.stringify(field.name)} must be text.` });
+  if (field.kind !== "dnsLabel") return text;
+  return text
+    .superRefine((value, context) => {
+      if (fieldValueFault(owner, field, value) !== undefined) {
+        context.addIssue({ code: "custom", message: agentCardValueSentence({ rule: "card-field-not-value", path }) });
+      }
+    })
+    .meta({ pattern: AGENT_DNS_LABEL_PATTERN });
+}
+
+/** The members of one level of a card's call at `prefix`: each field it states, a group a strict object of its fields. */
+function levelShape(owner: string, prefix: string, fields: readonly AgentCardField[]): Record<string, z.ZodType> {
   return Object.fromEntries(
     fields.map((field) => {
+      const path = `${prefix}${field.name}`;
       if (field.kind === "group") {
-        return [field.name, z.strictObject(levelShape(owner, field.fields as readonly AgentCardField[]))];
+        return [field.name, z.strictObject(levelShape(owner, `${path}.`, field.fields as readonly AgentCardField[]))];
       }
-      const schema = declaredFieldSchema(owner, field);
+      const schema = leafSchema(owner, path, field);
       return [field.name, field.required ? schema : schema.optional()];
     }),
   );
@@ -87,7 +117,7 @@ function declaredCardInput(card: DeclaredCard): z.ZodType<DeclaredCardCall> {
   const owner = `the recommendation card ${JSON.stringify(card.change)}`;
   return z.strictObject({
     change: z.literal(card.change),
-    ...levelShape(owner, card.fields),
+    ...levelShape(owner, "", card.fields),
     rationale: declaredFieldSchema(owner, {
       name: "rationale",
       kind: "text",
@@ -110,8 +140,9 @@ function recordDeclaredCard(
   const fields = Object.fromEntries(Object.entries(call).filter(([member]) => !CALL_MEMBERS.has(member)));
   const read = readAgentCardValues(card, fields);
   if (read.kind === "refused") {
-    throw new Error(
-      `The recommendation card ${JSON.stringify(card.change)} refused values its own composed input admitted (${read.refusals.map(({ rule, path }) => `${rule} at ${path}`).join(", ")}): a host defect.`,
+    return unavailable(
+      "INVALID_TOOL_INPUT",
+      read.refusals.map((refusal) => agentCardValueSentence(refusal)).join("\n"),
     );
   }
   const check = readPackageCardCheck(engine, read.values);

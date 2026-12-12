@@ -2723,8 +2723,9 @@ function describeIssue(issue: z.core.$ZodIssue, where: string, input: unknown): 
   if (issue.code === "invalid_value") return `${where}: expected one of ${issue.values.join(", ")}`;
   /*
       A custom issue carries its sentence, because a declared field's rule is written as one: a curated reading's or a
-      recommendation card's field rule (src/lib/db/operations/declared-reading.ts), and a request field's refusal in
-      its language's declared sentence. Each is Studio's or the language's own words and quotes no value, so it is
+      recommendation card's rationale rule (src/lib/db/operations/declared-reading.ts), a card's DNS label leaf
+      refused in the SDK's sentence (src/lib/agent/languages/declared-card.ts), and a request field's refusal in
+      its language's declared sentence. Each is Studio's, the SDK's or the language's own words and quotes no value, so it is
       named as it is; the bare code told a model nothing it could act on.
     */
   if (issue.code === "custom") return `${where}: ${issue.message}`;
