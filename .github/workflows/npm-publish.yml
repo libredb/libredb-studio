@@ -79,11 +79,6 @@ jobs:
 
       - name: Typecheck
         run: bun run typecheck
-        env:
-          # The whole-tree type check, and `next build`'s below, outgrew Node's
-          # default heap of about 4 GB on this runner and then a 6 GB one, so both
-          # raise the heap as ci.yml does (tests/unit/ci-node-heap.test.ts).
-          NODE_OPTIONS: --max-old-space-size=8192
 
       - name: Test
         # `bun run test` is tests/run-tests.ts: one bun process per test file, so
