@@ -830,7 +830,7 @@ describe("AgentRunService — a tool execution is in the ledger before its effec
    *
    * Read back through a SECOND store over the same files, so the figure comes off the
    * ledger bytes on disk rather than out of the object this process still holds. Those
-   * bytes are one framed JSON entry per chunk file, not NDJSON: `run-store.append`
+   * bytes are one framed JSON entry per stream chunk, not NDJSON: `run-store.append`
    * newline-terminates each entry and hands it to the world's stream, and the reader
    * concatenates the chunks and splits on newlines again. NDJSON is what
    * `GET /api/agent/runs/{runId}/stream` serves (`application/x-ndjson`), which is a

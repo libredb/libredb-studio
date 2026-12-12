@@ -13,12 +13,10 @@
  *
  * Three properties the design rests on:
  *
- *  - **The stream name is a fixed-width hash.** The world selects chunk files by
- *    prefix `<streamName>-`, so a key that is a prefix of another key would read
- *    that key's chunks too (the run-id charset rule in `run-store.ts` exists for
- *    the same reason). `sha256(sessionId)` is 64 hex characters for every input,
- *    so no two keys can be prefixes of one another and a session id of any shape
- *    — an email, an OIDC subject — reaches a safe name without a charset audit.
+ *  - **The stream name is a fixed-width hash.** `sha256(sessionId)` is 64 hex
+ *    characters for every input, so a session id of any shape (an email, an
+ *    OIDC subject) reaches a stream name of one charset and one length without
+ *    a charset audit, and two sessions never share a name.
  *  - **Entries are inert and self-contained.** Everything the listing needs is in
  *    the entry: opening one run's ledger is not required to list it, which is
  *    what keeps the listing one stream read instead of N.
