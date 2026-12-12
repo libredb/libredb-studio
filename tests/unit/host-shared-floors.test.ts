@@ -12,6 +12,12 @@ import { join } from "node:path";
  * new floor. A dependency sweep raises ranges to the newest release, so these floors are written down here, and a
  * change to one is a decision made in review, not a side effect of a sweep. bun.lock still resolves the newest release
  * for Studio's own build.
+ *
+ * A peer range states the same floor. The peer range does not protect a host: npm 12.2.3, given a host on react 19.2.0
+ * and a library declaring react `^19.3.1` in `dependencies`, installs the host's copy and nests 19.3.1 under the
+ * library without a warning, with a peer range of `^19` and of `^19.3.1` alike. It is what the package tells a host it
+ * supports, so a peer range below the floor tells a host below the floor that it is supported while it gets a second
+ * copy.
  */
 const ROOT = join(import.meta.dir, "../..");
 const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
@@ -21,43 +27,22 @@ const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as
 
 /** The ranges `dependencies` declares for each host-shared package. */
 const HOST_SHARED_FLOORS: Readonly<Record<string, string>> = {
-  next: "^16.3.6",
+  next: "^16.5.1",
   "next-themes": "^0.4.6",
-  react: "^19.2.8",
-  "react-dom": "^19.2.8",
+  react: "^19.3.1",
+  "react-dom": "^19.3.1",
   sonner: "^2.0.8",
 };
-
-/** The lower bound of a caret range, as numbers. */
-function caretFloor(range: string): readonly number[] {
-  const match = /^\^(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(range);
-  if (!match) throw new Error(`not a caret range: ${range}`);
-  return [Number(match[1]), Number(match[2] ?? 0), Number(match[3] ?? 0)];
-}
-
-/** Whether caret range `outer` admits the lower bound of caret range `inner` (same major, outer floor not above). */
-function admitsFloor(outer: string, inner: string): boolean {
-  const [a, b] = [caretFloor(outer), caretFloor(inner)];
-  if (a[0] !== b[0]) return false;
-  for (let i = 1; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i];
-  return true;
-}
 
 describe("host-shared package floors", () => {
   test.each(Object.entries(HOST_SHARED_FLOORS))("dependencies declares %s at %s", (name, range) => {
     expect(manifest.dependencies[name]).toBe(range);
   });
 
-  test("admitsFloor reads a caret range's lower bound", () => {
-    expect(admitsFloor("^19", "^19.2.8")).toBe(true);
-    expect(admitsFloor("^19.2.8", "^19.2.8")).toBe(true);
-    expect(admitsFloor("^19.3.1", "^19.2.8")).toBe(false);
-    expect(admitsFloor("^18", "^19.2.8")).toBe(false);
-  });
-
-  test("every peer dependency admits the floor dependencies declares for it", () => {
-    for (const [name, peer] of Object.entries(manifest.peerDependencies)) {
-      expect({ name, admits: admitsFloor(peer, manifest.dependencies[name]) }).toEqual({ name, admits: true });
-    }
-  });
+  test.each(Object.entries(manifest.peerDependencies))(
+    "peerDependencies states %s at the floor dependencies declares",
+    (name, range) => {
+      expect(range).toBe(manifest.dependencies[name]);
+    },
+  );
 });
