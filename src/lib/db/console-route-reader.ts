@@ -1,9 +1,4 @@
-import {
-  type ConsoleDialectSpec,
-  type ConsoleRequest,
-  parseConsole,
-  RequestRefusal,
-} from "@libredb/provider-sdk/console";
+import { type ConsoleDialectSpec, type ConsoleRequest, readConsoleRequest } from "@libredb/provider-sdk/console";
 import type { ConsoleData } from "@libredb/provider-sdk/manifest";
 import { declaredConsoleLanguage } from "./declared-console-table";
 import type { OperationReader } from "./destructive-vocabulary";
@@ -11,8 +6,8 @@ import type { OperationReader } from "./destructive-vocabulary";
 /**
  * The confirmation gate's `console-route` reader: core's engine-neutral reader of a statement language that is the
  * console its engine states as data (`editor.language.consoleData`), which names the class of the one route a text
- * matches, read with the SDK's console grammar (`parseConsole` of `@libredb/provider-sdk/console`) over the table the
- * editor draws the same console from (./declared-console-table.ts).
+ * matches, read with the SDK's console grammar (`readConsoleRequest` of `@libredb/provider-sdk/console`) over the
+ * table the editor draws the same console from (./declared-console-table.ts).
  *
  * The rules it reads a stated class by:
  * - It answers a class name or nothing: it never completes or sends a request, and the one text it builds, a
@@ -65,31 +60,23 @@ function canonicalText(spec: ConsoleDialectSpec, request: ConsoleRequest): strin
 /**
  * The `console-route` reader of the console stated as `data` under Monaco id `monacoId`.
  *
- * Each of its functions throws what the grammar throws that is not a `RequestRefusal`, a host defect, which the
- * server's run gate reads as the gate asking.
+ * Each of its functions throws what the grammar throws that is not its refusal (`readConsoleRequest`), a host
+ * defect, which the server's run gate reads as the gate asking.
  */
 export function consoleRouteReader(monacoId: string, data: ConsoleData): ConsoleRouteReader {
   const { spec, routes } = declaredConsoleLanguage(monacoId, data);
-  /** The request `text` is, or the grammar's refusal of it; any other throw passes. */
-  const parsed = (text: string): ConsoleRequest | RequestRefusal => {
-    try {
-      return parseConsole(spec, routes, text);
-    } catch (error) {
-      if (error instanceof RequestRefusal) return error;
-      throw error;
-    }
-  };
   const read: OperationReader = (text) => {
-    const request = parsed(text);
-    if (request instanceof RequestRefusal) return undefined;
+    const reading = readConsoleRequest(spec, routes, text);
+    if (!reading.ok) return undefined;
+    const { request } = reading;
     if (!Object.values(request.params).every((value) => plainSegment(value))) return undefined;
-    const canonical = parsed(canonicalText(spec, request));
-    if (canonical instanceof RequestRefusal || canonical.route !== request.route) return undefined;
+    const canonical = readConsoleRequest(spec, routes, canonicalText(spec, request));
+    if (!canonical.ok || canonical.request.route !== request.route) return undefined;
     return [request.route.class];
   };
   const refuse = (text: string): string | undefined => {
-    const request = parsed(text);
-    return request instanceof RequestRefusal ? request.message : undefined;
+    const reading = readConsoleRequest(spec, routes, text);
+    return reading.ok ? undefined : reading.refusal.message;
   };
   return Object.freeze({ read, refuse });
 }

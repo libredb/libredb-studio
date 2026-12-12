@@ -10,28 +10,11 @@
       "until": "libredb/libredb-studio-plugins#53"
     },
     {
-      "file": "src/lib/db/catalog-scope.ts",
-      "lines": [
-        "throw new Error(",
-        "\"A server-level engine's object model states a catalog level, which admission refuses (server-level-catalog-declared): a host defect.\","
-      ],
-      "reason": "Admission refuses a server-level engine whose object model states a catalog level (server-level-catalog-declared).",
-      "until": "libredb/libredb-studio-plugins#53"
-    },
-    {
       "file": "src/lib/db/connection-string/index.ts",
       "lines": [
         "throw new Error(`${type} states a paste that does not state exactly one reading, a named reader or a URL form.`);"
       ],
       "reason": "The manifest validator refuses a paste that states neither or both of a reader and a URL form (paste-reading-not-one).",
-      "until": "libredb/libredb-studio-plugins#53"
-    },
-    {
-      "file": "src/lib/db/console-route-reader.ts",
-      "lines": [
-        "throw error;"
-      ],
-      "reason": "The SDK's console grammar (parseConsole) throws nothing but a RequestRefusal, which its signature cannot state.",
       "until": "libredb/libredb-studio-plugins#53"
     }
   ]
