@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -40,6 +40,29 @@ function previousVersionStore(file: string): void {
   }
 }
 
+/**
+ * The files under `directory` this process still holds open, read from /proc/self/fd. Windows refuses to remove a
+ * file a handle still holds, so a connection a test leaves open fails only there; Linux removes it and says nothing,
+ * so this list is what tells on Linux. Elsewhere there is no /proc, and the list is empty.
+ */
+function openFilesUnder(directory: string): string[] {
+  if (process.platform !== "linux") return [];
+  const prefix = `${realpathSync(directory)}/`;
+  const open: string[] = [];
+  for (const fd of readdirSync("/proc/self/fd")) {
+    let target: string;
+    try {
+      target = readlinkSync(`/proc/self/fd/${fd}`);
+    } catch (error) {
+      // The descriptor readdir listed for itself is closed by the time it is read.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
+    if (target.startsWith(prefix)) open.push(target.slice(prefix.length));
+  }
+  return open.sort();
+}
+
 describe("SQLiteStorageProvider credential envelope", () => {
   let dir = "";
   let path = "";
@@ -57,8 +80,11 @@ describe("SQLiteStorageProvider credential envelope", () => {
 
   afterEach(async () => {
     await provider.close();
+    // Every test closes each connection it opens: the list is read before the removal, which Linux allows anyway.
+    const open = openFilesUnder(dir);
     chmodSync(dir, 0o700);
     rmSync(dir, { recursive: true, force: true });
+    expect(open).toEqual([]);
   });
 
   /** Raw SQL against the store, on a connection of its own, as an operator's tool would. */
@@ -325,6 +351,10 @@ describe("SQLiteStorageProvider credential envelope", () => {
       raw((db) => db.prepare("SELECT collection, data FROM user_storage WHERE user_id = 'alice'").all());
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
+      // The wrapper initializes the store it wraps, and each initialize opens a connection: it takes over a closed
+      // store rather than opening a second connection beside the one beforeEach opened.
+      await provider.close();
+      provider = new SQLiteStorageProvider(path);
       const sealing = withCredentialEncryption(provider);
       await sealing.initialize();
       const write = sealing.mergeData("alice", { connections: [{ id: "c2" }] as never, history: [] });
