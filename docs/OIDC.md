@@ -588,7 +588,7 @@ With `GOVERNANCE_SOURCE=postgres` a control plane decides which databases each p
 The identity provider is then the only way into Studio, and Studio applies these rules on every request:
 
 - A session counts only when it carries a non-empty `idpSubject` and an `idpIssuer` equal to `OIDC_ISSUER`, the two compared as URLs with one trailing slash ignored.
-  Only the OIDC callback and a native client's access token write those claims, so a password, passkey or launch session is refused, and so is a session whose subject is empty or whose issuer is another provider's.
+  Only the OIDC callback and a native client's access token write those claims in `oidc` mode, so a password, passkey or launch session is refused, and so is a session whose subject is empty or whose issuer is another provider's.
 - A refused session's `auth-token` cookie is cleared, so the next page load reaches the sign-in page.
   A changed `OIDC_ISSUER` therefore ends every session of the previous issuer at its next request, and with `OIDC_ISSUER` unset or not a URL no session counts.
 - The callback applies the same rule to the ID token before it mints a session: a token with an empty `sub`, or whose `iss` is not `OIDC_ISSUER`, signs no one in and lands on `/login?error=oidc_config`, so `OIDC_AUTO_REDIRECT` never repeats a sign-in that every request would refuse.
@@ -653,7 +653,7 @@ How Studio answers:
 
 - A Bearer header decides alone on an API path that needs a session, even next to a valid cookie: a refused token answers `401` with `{"error":"Invalid access token","code":"AUTH_REQUIRED"}` and `WWW-Authenticate: Bearer error="invalid_token"`, never a redirect.
   Any other scheme, such as the `Basic` credentials a reverse proxy's basic authentication forwards, is ignored and the cookie decides.
-- A token that verifies but whose account Studio refuses answers `403`, with code `BEARER_NO_ROLE` when its claims map to no role and `BEARER_NO_IDENTITY` when it carries no `sub` or no username under the rule above.
+- A token that verifies but whose account Studio refuses answers `403`, with code `BEARER_NO_ROLE` when its claims map to no role, `BEARER_NO_IDENTITY` when it carries no `sub` or no username under the rule above, and `BEARER_DOMAIN_NOT_ALLOWED` when `OIDC_ALLOWED_EMAIL_DOMAINS` is set and the token speaks for another domain.
   A fresh token for the same account is refused the same way until an administrator changes the account, so a client shows the refusal instead of refreshing.
 - The public routes that read a session, `GET /api/auth/me`, `POST /api/auth/logout` and `POST /api/db/health`, decide the header the same way.
   The other routes under `/api/auth/` never read it, so a client holding an expired token can still sign in.
@@ -665,7 +665,7 @@ How Studio answers:
   A refused token answers `401` with the challenge instead, so a client can refresh and record the sign-out.
 - `GET /api/connections/managed` never sends a bearer session a connection's credentials, an editable seed's included.
 - `POST /api/mcp/token` refuses a bearer session with `403`: an MCP token is created from a browser session only.
-- A refusal is audited as `permission_denied` with reason `bearer_token_invalid`, `bearer_no_role` or `bearer_no_identity`.
+- A refusal is audited as `permission_denied` with reason `bearer_token_invalid`, `bearer_no_role`, `bearer_no_identity` or `bearer_domain_not_allowed`.
   A bearer request writes no `login_success`, because the sign-in happened at the provider.
 - Under [governance](#governance-mode) the access token's `sub`, `iss` and own `iat` go through the same rule as a session cookie's, so a subject's `revoked_before` ends the access tokens issued before it.
   A provider that issues pairwise subjects per client, such as Microsoft Entra ID, gives the native client a different `sub` than the web sign-in, and grants written for one do not match the other.
@@ -773,7 +773,7 @@ NEXT_PUBLIC_AUTH_PROVIDER=openshift
 
 Any other value stops the server at boot, so a typo never falls back to local sign-in.
 
-Both modes use the same JWT session after authentication. The middleware, hooks, protected routes, and RBAC all work identically regardless of the auth mode.
+The `local` and `oidc` modes use the same JWT session after authentication, and the middleware, hooks, protected routes, and RBAC work identically in both; an `openshift` session is reviewed again on every request ([OPENSHIFT.md](OPENSHIFT.md)).
 A session minted in `openshift` mode reads as signed out in the other modes, and a local or OIDC session reads as signed out in `openshift` mode, so switching to or from it signs everyone out once.
 
 ---
@@ -787,11 +787,11 @@ A session minted in `openshift` mode reads as signed out in the other modes, and
 
 The OIDC subsystem follows three core principles:
 
-1. **Local JWT Session After OIDC** - After OIDC authentication, a standard `auth-token` JWT cookie is created (identical to local login). This means the proxy, `useAuth` hook, RBAC, and all protected routes are completely unaware of OIDC. Zero coupling.
+1. **Local JWT Session After OIDC** - After OIDC authentication, a standard `auth-token` JWT cookie is created (identical to local login). This means the `useAuth` hook, RBAC, and all protected routes are unaware of OIDC; the proxy knows it only for the bearer channel and the automatic redirect.
 
-2. **Vendor-Agnostic** - No provider-specific SDK (no `@auth0/nextjs-auth0`, no Keycloak adapter). Uses `openid-client` v6 which implements the OIDC spec generically. Provider differences are handled only in two places: role claim path and logout URL format.
+2. **Vendor-Agnostic** - No provider-specific SDK (no `@auth0/nextjs-auth0`, no Keycloak adapter). Uses `openid-client` v6 which implements the OIDC spec generically. Provider differences are handled in three places: role claim path, logout URL format and Google's `hd` domain claim.
 
-3. **Single Switch** - `NEXT_PUBLIC_AUTH_PROVIDER=local|oidc` is the only toggle. The login page conditionally renders, the logout route conditionally returns a redirect URL, and everything else stays the same.
+3. **Single Switch** - `NEXT_PUBLIC_AUTH_PROVIDER` (`local`, `oidc` or `openshift`) is the only toggle. The login page conditionally renders, the logout route conditionally returns a redirect URL, and everything else stays the same.
 
 ---
 
@@ -836,16 +836,16 @@ The OIDC subsystem follows three core principles:
 
 ### File Responsibilities
 
-| File | Lines | Responsibility |
-|------|-------|----------------|
-| `src/lib/oidc.ts` | ~230 | Pure OIDC logic: config, discovery, PKCE, token exchange, role mapping, state crypto, logout URL |
-| `src/lib/auth.ts` | ~72 | JWT session: `signJWT`, `verifyJWT`, `login`, `logout`, `getSession` - shared by both auth modes |
-| `src/app/api/auth/oidc/login/route.ts` | ~43 | Login initiation: generate auth URL, set state cookie, redirect |
-| `src/app/api/auth/oidc/callback/route.ts` | ~80 | Callback handler: validate state, exchange code, map role, create session |
-| `src/app/api/auth/logout/route.ts` | ~21 | Logout: clear JWT cookie, optionally return OIDC provider logout URL |
-| `src/app/login/login-form.tsx` | ~320 | Login UI: conditional SSO button vs email/password form (`page.tsx` is a thin wrapper that reads `NEXT_PUBLIC_AUTH_PROVIDER` and renders it) |
-| `src/hooks/use-auth.ts` | ~52 | Client hook: user state, `handleLogout` with OIDC redirect support |
-| `src/proxy.ts` | ~92 | Middleware: JWT verification, RBAC, route protection (auth-mode agnostic) |
+| File | Responsibility |
+|------|----------------|
+| `src/lib/oidc.ts` | Pure OIDC logic: config, discovery, PKCE, token exchange, role mapping, state crypto, logout URL |
+| `src/lib/auth.ts` | JWT session: `signJWT`, `verifyJWT`, `login`, `logout`, `getSession` - shared by both auth modes |
+| `src/app/api/auth/oidc/login/route.ts` | Login initiation: generate auth URL, set state cookie, redirect |
+| `src/app/api/auth/oidc/callback/route.ts` | Callback handler: validate state, exchange code, map role, create session |
+| `src/app/api/auth/logout/route.ts` | Logout: clear JWT cookie, optionally return OIDC provider logout URL |
+| `src/app/login/login-form.tsx` | Login UI: conditional SSO button vs email/password form (`page.tsx` is a thin wrapper that reads `NEXT_PUBLIC_AUTH_PROVIDER` and renders it) |
+| `src/hooks/use-auth.ts` | Client hook: user state, `handleLogout` with OIDC redirect support |
+| `src/proxy.ts` | Middleware: JWT verification, RBAC, route protection, the bearer channel and the automatic redirect |
 
 ---
 
@@ -1010,18 +1010,18 @@ getOIDCConfig()                     ← reads env vars
     ▼
 discoverProvider(config?)           ← openid-client discovery + 5-min cache
     │
-    ├──► generateAuthUrl(config, redirectUri, scope)
+    ├──► generateAuthUrl(config, redirectUri, scope, prompt)
     │        └─ returns { url, state: OIDCState }
     │
     └──► exchangeCode(config, callbackUrl, codeVerifier, state, nonce)
-             └─ returns OIDCClaims | null
+             └─ returns OIDCExchange | null (the claims and the raw ID token)
 
 mapOIDCRole(claims, roleClaim, adminRoles, userRoles = [])
                                              ← pure function, no deps; "admin", "user" or null
 
 encryptState(data) / decryptState(token)     ← jose JWT sign/verify
 
-buildLogoutUrl(returnTo)                     ← reads config; generic branch calls discoverProvider()
+buildLogoutUrl(returnTo, idTokenHint?)       ← reads config; generic branch calls discoverProvider()
 ```
 
 #### Discovery Cache
@@ -1049,8 +1049,9 @@ The cache prevents hitting the provider's discovery endpoint on every login. 5-m
 The JWT session layer is completely auth-mode agnostic:
 
 ```typescript
-// Same function called by every sign-in route; only the OIDC callback passes an identity:
-export async function login(role: Role, username?: string, sessionVersion?: number, identity?: { subject: string; issuer: string }) {
+// Same function called by every sign-in route; only the OIDC and OpenShift callbacks pass an identity
+// (the full signature, with claimRoles and lifetimeSeconds, is in src/lib/auth.ts):
+export async function login(role: Role, username?: string, sessionVersion?: number, identity?: { subject: string; issuer: string; sessionHandle?: string }) {
   const idp = identity ? { idpSubject: identity.subject, idpIssuer: identity.issuer } : {};
   const token = await signJWT({ role, username: username || role, sessionVersion, ...idp });
   const cookieStore = await cookies();
@@ -1075,17 +1076,15 @@ The same decision (`secureCookieDecision()` in `src/lib/auth-cookies.ts`) sets t
 
 The optional `username` parameter was added for OIDC: local login passes the email, while the OIDC callback resolves it with `oidcUsername()` (`src/lib/oidc-identity.ts`), falling back to `claims.sub`, then the role: the email unless `email_verified` is `false`, else a `preferred_username` without an `@` (so a username is always set regardless of which claims the provider returns, and never one a user could copy from someone else).
 
-The optional `identity` is passed only by the OIDC callback, as `{ subject: claims.sub, issuer: claims.iss }`, and becomes the private claims `idpSubject` and `idpIssuer` described under [Session Identity](#session-identity).
+The optional `identity` is passed by the OIDC callback, as `{ subject: claims.sub, issuer: claims.iss }`, and by the OpenShift callback, and becomes the private claims `idpSubject` and `idpIssuer` described under [Session Identity](#session-identity).
 Every other caller passes none, so password, passkey and launch sessions sign exactly `role`, `username` and `sessionVersion`.
 
 ### `src/proxy.ts`
 
-The proxy (Next.js 16 middleware) has zero OIDC awareness:
+The proxy (Next.js 16 middleware) verifies the same session cookie in every mode; in OIDC mode it also answers bearer access tokens (`authenticateBearer`) and the automatic redirect to the provider (`oidcAutoRedirect`).
+Its public paths, `/api/auth/*` among them, are an inline condition in `src/proxy.ts`:
 
 ```typescript
-// Public routes - includes /api/auth/* which covers OIDC routes
-const publicPaths = ['/api/auth', '/_next', '/favicon.ico', '/api/db/health'];
-
 // All auth checks use the same session JWT, auth-token or __Host-auth-token by the same decision
 const token = request.cookies.get(cookieScope('auth-token', getBasePath() || '/', secure).name)?.value;
 const payload = token ? await verifyJWT(token) : null;
@@ -1232,8 +1231,8 @@ Prevents replay attacks where an intercepted ID token is reused.
 ### `prompt=login`
 
 ```typescript
-// In generateAuthUrl():
-parameters.set('prompt', 'login');
+// In generateAuthUrl(), unless OIDC_PROMPT is `omit`:
+parameters.set('prompt', prompt); // `login` by default
 ```
 
 Forces the OIDC provider to show the login screen on every SSO click, even if the user has an active session at the provider. This prevents:
@@ -1245,7 +1244,7 @@ Forces the OIDC provider to show the login screen on every SSO click, even if th
 | Cookie | Name and path with Secure | HttpOnly | Secure | SameSite | MaxAge | Signed |
 |--------|---------------------------|----------|--------|----------|--------|--------|
 | `oidc-state` | `__Host-oidc-state`, `/` | Yes | Yes (prod) | Lax | 5 min | JWT (HS256) |
-| `auth-token` | `__Host-auth-token`, `/` | Yes | Yes (prod) | Lax | 24 hours | JWT (HS256) |
+| `auth-token` | `__Host-auth-token`, `/` | Yes | Yes (prod) | Lax | `AUTH_SESSION_TTL_SECONDS` (24 hours by default) | JWT (HS256) |
 | `oidc-logout-hint` | `__Host-oidc-logout-hint`, `/` | Yes | Yes (prod) | Lax | session lifetime | No (the provider's ID token) |
 
 Without the Secure flag each cookie keeps the name in the first column, at the base path (`/api/auth/logout` under it for the logout hint).
@@ -1258,7 +1257,7 @@ Under a base path the `__Host-` name also carries the path's segments joined by 
 The role mapping system converts provider-specific claims into LibreDB's binary role model (`admin` | `user`).
 With `OIDC_USER_ROLES` set it can also find that an account holds neither role, and the callback then refuses the sign-in.
 
-Studio reads role claims from the ID token returned by the authorization-code exchange; it does not read the access token.
+Web sign-in reads role claims from the ID token returned by the authorization-code exchange; the bearer channel reads them from the access token.
 
 ### Algorithm (`mapOIDCRole`)
 
@@ -1363,7 +1362,7 @@ Different OIDC providers have different logout endpoint conventions. `buildLogou
 and Zitadel integrations, then uses the provider's discovered `end_session_endpoint` for generic OIDC:
 
 ```typescript
-async function buildLogoutUrl(returnTo: string): Promise<string | null> {
+async function buildLogoutUrl(returnTo: string, idTokenHint?: string): Promise<string | null> {
   const config = getOIDCConfig();
   const issuerUrl = new URL(config.issuer);
   const roleClaim = config.roleClaim;
@@ -1401,11 +1400,12 @@ async function buildLogoutUrl(returnTo: string): Promise<string | null> {
 > other issuer uses the `end_session_endpoint` advertised by OIDC Discovery. Providers that do not advertise this
 > metadata complete the local logout without a provider redirect. **Google is a real example of that last
 > case** - its discovery document carries no `end_session_endpoint`, so signing out of Studio deliberately
-> leaves the Google session alone (the next sign-in still prompts, because Studio always sends `prompt=login`).
+> leaves the Google session alone (the next sign-in still prompts, because Studio sends `prompt=login` unless `OIDC_PROMPT` says otherwise).
 >
-> The request carries `post_logout_redirect_uri` and the `client_id` that `openid-client` adds; it does **not**
-> carry `id_token_hint`, because Studio never persists the ID token. Providers that require `id_token_hint`
-> for RP-initiated logout will reject the redirect - that is the one case the "Wired?" column below does not cover.
+> The request carries `post_logout_redirect_uri` and the `client_id` that `openid-client` adds; it carries
+> `id_token_hint` only with `OIDC_LOGOUT_HINT` on ([Logout with id_token_hint](#logout-with-id_token_hint)).
+> Without it, providers that require `id_token_hint` for RP-initiated logout will reject the redirect - that is
+> the one case the "Wired?" column below does not cover.
 
 | Provider | Native Endpoint | Return Param | Wired? |
 |----------|-----------------|--------------|--------|
@@ -1440,6 +1440,8 @@ Both OIDC routes redirect to `/login?error=<code>` on failure, and record the sa
 | `oidc_domain_not_allowed` | callback | `isEmailDomainAllowed()` returned false: `OIDC_ALLOWED_EMAIL_DOMAINS` is set and the token speaks for another domain, or names none | The account is outside the domains the operator listed; no session is created, and the audit record names the account |
 | `oidc_role_overflow` | callback | `mapOIDCClaimRoles()` returned overflow: matching roles exceed 20 or any role exceeds 64 bytes in UTF-8 | The account carries too many or excessively long roles; no session is created, and the audit record names the account |
 | `oidc_session_revoked` | callback | Governance mode only: the subject's latest `revoked_before` is at or after the current second | The control plane ended the account's sessions with a revocation that still applies, such as one dated ahead of Studio's clock; no session is created, and the audit record names the account |
+| `oidc_groups_refused` | callback | Kubernetes access review only: the token's groups claim cannot be used for the review | The claim is not a list of names, holds too many or too long ones, or holds a reserved name; no session is created, and the audit record names the account |
+| `oidc_groups_lost` | login | Kubernetes access review only: the session's groups record went missing again right after the silent sign-in that wrote it | Studio stops the loop instead of returning to the provider; signing in by hand tries once more |
 | `oidc_failed` | login, callback | Any other error after the provider answered | A discovery document that parses but lacks an endpoint, PKCE or state-cookie failure on login; network error, invalid client credentials, etc. on callback |
 
 ### Login Page Error Display
@@ -1454,6 +1456,8 @@ Both OIDC routes redirect to `/login?error=<code>` on failure, and record the sa
 | `oidc_domain_not_allowed` | Your account's email domain is not allowed to sign in to this server. Ask your administrator. |
 | `oidc_role_overflow` | Your account has too many roles or a role name is too long. Ask your administrator. |
 | `oidc_session_revoked` | An administrator has ended your sessions. Try again later, or ask your administrator. |
+| `oidc_groups_refused` | Your account's groups cannot be used for this server's access checks. Ask your administrator. |
+| `oidc_groups_lost` | This server could not keep your sign-in for its access checks. Sign in again, and ask your administrator if this repeats. |
 | anything else | Authentication failed. Please try again. |
 
 The page is unauthenticated, so it is never given the underlying error: the code names the class and nothing the issuer said reaches the browser. `tests/components/LoginPageOIDC.test.tsx` asserts the negative.
@@ -1501,7 +1505,6 @@ const mockDiscoveryFn = mock(async () => 'mock-config');
 
 mock.module('openid-client', () => ({
   discovery: mockDiscoveryFn,
-  fetchUserInfo: mock(async () => ({})),
   buildEndSessionUrl: mock(() => new URL('https://example.com')),
   authorizationCodeGrant: mock(async () => ({ claims: () => mockClaims })),
   // ...
@@ -1514,19 +1517,19 @@ const { discoverProvider, generateAuthUrl, exchangeCode } = await import('@/lib/
 Key testing patterns:
 - **`mock.module()` before dynamic `import()`** - ensures the mock is in place when the module loads
 - **Process env manipulation** - `process.env.OIDC_ISSUER = 'https://...'` in `beforeEach`, restore in `afterEach`
-- **Module-level env reads moved to function body** - `const authProvider = process.env.NEXT_PUBLIC_AUTH_PROVIDER` inside the route handler, not at module scope (for testability)
+- **No module-level env reads** - a route reads the mode through `authProvider()` (`src/lib/config/auth-provider.ts`) on every call, not at module scope (for testability)
 
 ### Test File Map
 
-| File | Tests | Coverage Target |
-|------|-------|-----------------|
-| `tests/unit/lib/oidc.test.ts` | ~30 | All `oidc.ts` functions |
-| `tests/api/auth/oidc-login.test.ts` | ~4 | Login route redirect, PKCE state |
-| `tests/api/auth/oidc-callback.test.ts` | ~9 | Code exchange, role mapping, errors |
-| `tests/api/auth/oidc-rancher.test.ts` | ~14 | Login, callback and logout against a Rancher-shaped provider, unmocked `oidc.ts` and openid-client |
-| `tests/api/auth/logout.test.ts` | ~8 | Local + OIDC logout modes |
-| `tests/hooks/use-auth.test.ts` | ~12 | Including OIDC redirect test |
-| `tests/components/LoginPageOIDC.test.tsx` | ~7 | SSO button, error display |
+| File | Coverage Target |
+|------|-----------------|
+| `tests/unit/lib/oidc.test.ts` | All `oidc.ts` functions |
+| `tests/api/auth/oidc-login.test.ts` | Login route redirect, PKCE state |
+| `tests/api/auth/oidc-callback.test.ts` | Code exchange, role mapping, errors |
+| `tests/api/auth/oidc-rancher.test.ts` | Login, callback and logout against a Rancher-shaped provider, unmocked `oidc.ts` and openid-client |
+| `tests/api/auth/logout.test.ts` | Local + OIDC logout modes |
+| `tests/hooks/use-auth.test.ts` | Including OIDC redirect test |
+| `tests/components/LoginPageOIDC.test.tsx` | SSO button, error display |
 
 ---
 
@@ -1542,12 +1545,12 @@ Future SAML support would follow the same pattern:
 1. Create `src/lib/saml.ts` (config, assertion parsing, attribute mapping)
 2. Create `/api/auth/saml/login/route.ts` and `/api/auth/saml/callback/route.ts`
 3. Call `login(role, email)` at the end - same JWT session
-4. Add `NEXT_PUBLIC_AUTH_PROVIDER=saml` as a third option
+4. Add `NEXT_PUBLIC_AUTH_PROVIDER=saml` as a fourth option
 5. No changes to proxy, hooks, or protected routes
 
 ### Adding Refresh Token Support
 
-Currently, the local JWT session has a fixed 24-hour expiry. To add OIDC refresh tokens:
+Currently, the local JWT session lasts `AUTH_SESSION_TTL_SECONDS`, 24 hours by default, and is not refreshed. To add OIDC refresh tokens:
 1. Store `refresh_token` in an encrypted httpOnly cookie during callback
 2. Create `/api/auth/refresh/route.ts` that uses `openid-client` to refresh
 3. Update `proxy.ts` to check token expiry and trigger refresh
@@ -1566,11 +1569,11 @@ The OIDC claims contain `name`, `email`, `picture` etc. To display these:
 
 | Decision | Rationale | Alternatives Considered |
 |----------|-----------|------------------------|
-| **`openid-client` v6 over `@auth0/nextjs-auth0`** | Vendor-agnostic, same author as `jose` (already in project), zero extra deps | Auth0 SDK locks to one provider; `next-auth` adds 15+ deps and complexity |
+| **`openid-client` v6 over `@auth0/nextjs-auth0`** | Vendor-agnostic, same author as `jose` (already in project), one extra dependency (`oauth4webapi`, same author) | Auth0 SDK locks to one provider; `next-auth` adds 15+ deps and complexity |
 | **Local JWT after OIDC** | Zero coupling - proxy, hooks, and routes don't know about OIDC | Forwarding provider tokens requires token refresh logic in middleware |
 | **PKCE state in JWT cookie** | Stateless - no server-side session store needed | Redis/DB session store adds infrastructure dependency |
 | **5-minute state cookie TTL** | Long enough for slow providers, short enough to limit replay window | Shorter: may fail on slow networks. Longer: increases attack window |
-| **`prompt=login` always** | Prevents confusing auto-login behavior; user expects to choose account | `prompt=consent`: too aggressive. No prompt: users get stuck with one account |
+| **`prompt=login` by default (`OIDC_PROMPT`)** | Prevents confusing auto-login behavior; user expects to choose account | `prompt=consent`: too aggressive. No prompt: users get stuck with one account |
 | **Discovery-based generic logout with Auth0/Zitadel compatibility branches** | Uses the provider-advertised `end_session_endpoint` without changing the existing special integrations | Deriving a logout path from the issuer fails when the issuer contains a path or the provider uses a different endpoint |
 | **Module-level discovery cache** | Fast (avoids HTTP on every login), simple, process-scoped | Redis cache: overkill for single-instance deployments. No cache: 200-500ms per login |
 | **Binary role model (admin/user)** | Matches existing RBAC, simple to map from any claim format | Fine-grained roles: would require schema changes in JWT, proxy, and all components |
