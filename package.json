@@ -297,5 +297,8 @@
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
     "workflow": "5.10.1"
+  },
+  "patchedDependencies": {
+    "@workflow/world-local@5.6.6": "patches/@workflow%2Fworld-local@5.6.6.patch"
   }
 }

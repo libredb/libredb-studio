@@ -67,8 +67,8 @@
       "reason": "an agent instruction file: prose for an agent working on the repository, where an engine is named as an example"
     },
     {
-      "paths": "(^|/)(bun\\.lock|package-lock\\.json|go\\.sum|Cargo\\.lock|Chart\\.lock|THIRD_PARTY_NOTICES\\.txt)$",
-      "reason": "a generated or third-party file: its generator's input or its upstream is where the words live"
+      "paths": "(^|/)(bun\\.lock|package-lock\\.json|go\\.sum|Cargo\\.lock|Chart\\.lock|THIRD_PARTY_NOTICES\\.txt)$|^patches/",
+      "reason": "a generated or third-party file, or a bun patch of one (patches/): its generator's input or its upstream is where the words live"
     },
     {
       "paths": "\\.generated\\.[^/]*$",
