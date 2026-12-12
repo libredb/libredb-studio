@@ -72,14 +72,14 @@ const CLAUSE_PAGING_WORDS: Readonly<
 
 /**
  * The read query forms of a package engine whose declaration states `declared` (its `sqlText.readQueryForms`, undefined
- * where it states none), whose pages Studio writes as `paging` states (`EngineRecord.paging`), whose statement grammar
- * is `grammar` (`EngineRecord.statementGrammar`) and whose grants are `grants`, frozen, each carrying the grammar it is
- * read under, or null where `run_read_query` serves none. The tool reads a package's statement only under a
+ * where it states none), whose pages Studio writes as `paging` states (`EngineRecord.paging`), whose statement grammar a
+ * register row reviewed is `reviewedGrammar` (null where no row reviewed one) and whose grants are `grants`, frozen,
+ * each carrying the grammar it is read under, or null where `run_read_query` serves none. The tool reads a package's statement only under a
  * grammar a register row reviewed and whose text Studio reads as SQL, since its fence and its offset refusal read the
  * statement under that grammar, and every page it names is either Studio's own writing or the engine session's:
  * - forms that state `sessionPaging`, an engine whose session writes its own page, are its declared statements and the
- *   paging words, offset paging and row limit that member states, where `grants` says a register row reviewed the
- *   grammar (`reviewedGrammar`) and Studio reads its text as SQL (`readsSqlText`);
+ *   paging words, offset paging and row limit that member states, where a register row reviewed the grammar
+ *   (`reviewedGrammar` is not null) and Studio reads its text as SQL (`grants.readsSqlText`);
  * - any other forms are its declared statements and the paging words of the clause Studio writes (`paging`, itself
  *   null without the same two grants).
  * Composed once per record (`composeServerCatalog`).
@@ -90,8 +90,8 @@ const CLAUSE_PAGING_WORDS: Readonly<
 export function composeReadQueryForms(
   declared: DeclaredReadQueryForms | undefined,
   paging: Pick<HostPaging, "clause" | "grammar"> | null,
-  grammar: SqlGrammar | null,
-  grants: Pick<EngineGrants, "reviewedGrammar" | "readsSqlText">,
+  reviewedGrammar: SqlGrammar | null,
+  grants: Pick<EngineGrants, "readsSqlText">,
 ): ReadQueryForms | null {
   if (declared === undefined) return null;
   const { statements, sessionPaging } = declared;
@@ -105,8 +105,7 @@ export function composeReadQueryForms(
       "composeReadQueryForms: the read query forms state sessionPaging beside a paging Studio writes, which admission refuses (read-query-forms-two-pagings)",
     );
   }
-  // A row reviews the grammar the engine declares, so an engine whose grammar a row reviewed holds it.
-  if (!grants.reviewedGrammar || !grants.readsSqlText || grammar === null) return null;
+  if (reviewedGrammar === null || !grants.readsSqlText) return null;
   const { rowLimit } = sessionPaging;
   return Object.freeze({
     statements,
@@ -114,7 +113,7 @@ export function composeReadQueryForms(
     pagesWithOffset:
       sessionPaging.pagesWithOffset ?? absentReading("engines[].sqlText.readQueryForms.sessionPaging.pagesWithOffset"),
     ...(rowLimit === undefined ? {} : { rowLimit: Object.freeze({ own: rowLimit.own, add: rowLimit.add }) }),
-    grammar,
+    grammar: reviewedGrammar,
   });
 }
 

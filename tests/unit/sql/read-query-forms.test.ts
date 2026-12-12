@@ -19,7 +19,7 @@ import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import { sdkSchemaFile } from "../../helpers/sdk-files";
 
 /** The grants of an engine whose grammar a register row reviewed and whose text Studio reads as SQL. */
-const REVIEWED = Object.freeze({ reviewedGrammar: true, readsSqlText: true });
+const REVIEWED = Object.freeze({ readsSqlText: true });
 
 /** A statement grammar the forms carry by reference, told apart by a generated mark. */
 const GRAMMAR = Object.freeze({ planted: randomUUID() }) as unknown as SqlGrammar;
@@ -164,9 +164,10 @@ describe("composeReadQueryForms for an engine whose session writes its own page"
     const statements = `a SELECT, or a planted ${randomUUID()}`;
     const declared = { statements, sessionPaging: SESSION_PAGING };
 
-    expect(composeReadQueryForms(declared, null, GRAMMAR, { reviewedGrammar: false, readsSqlText: true })).toBeNull();
-    expect(composeReadQueryForms(declared, null, GRAMMAR, { reviewedGrammar: true, readsSqlText: false })).toBeNull();
-    expect(composeReadQueryForms(declared, null, GRAMMAR, { reviewedGrammar: false, readsSqlText: false })).toBeNull();
+    // No reviewed grammar is null, and a reviewed one whose text Studio does not read as SQL serves nothing either.
+    expect(composeReadQueryForms(declared, null, null, { readsSqlText: true })).toBeNull();
+    expect(composeReadQueryForms(declared, null, GRAMMAR, { readsSqlText: false })).toBeNull();
+    expect(composeReadQueryForms(declared, null, null, { readsSqlText: false })).toBeNull();
 
     // Over a served record whose row reviews no grammar: no forms, so run_read_query does not serve it.
     const id = plantedEngineId();
