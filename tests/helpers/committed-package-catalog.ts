@@ -139,14 +139,6 @@ export async function committedPackagesWithFunctions(...directories: readonly st
 }
 
 /**
- * {@link committedPackagesWithFunctions} with each package's implementation too, so a session open runs the package's
- * own code over its own driver, as {@link servingCommittedPackagesWithCode} serves it.
- */
-export async function committedPackagesWithCode(...directories: readonly string[]): Promise<CommittedPackages> {
-  return committedPackages(directories, {}, await packageCode(directories));
-}
-
-/**
  * The committed packages `directories`, each with its function table if any, and with its function table and
  * implementation where `code` holds them; each bundled from its directory where `bundled`, else an operator's package.
  */
