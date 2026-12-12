@@ -9,8 +9,7 @@
  * longer names such a path on a code line fails, so the list only shrinks; a new reader fails until it reads the
  * bundled set or the installed SDK, or is classified here.
  *
- * The census helpers under tests/helpers read the bundled set, never the workspace's provider package listing; the
- * one helper that still lists the workspace guards the packages' own layout.
+ * The census helpers under tests/helpers read the bundled set, never the workspace's provider package listing.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -31,52 +30,17 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
     reason:
       "tests or guards a package's own code, fixtures or layout, or the SDK's source: moves to the plugins repository, or splits into a Studio half that reads the installed set",
     files: [
-      "e2e/helpers/firestore-stub.ts",
-      "e2e/helpers/kubernetes-stub.ts",
-      "e2e/helpers/rabbitmq-stub.ts",
-      "e2e/netconf-provider.spec.ts",
-      "scripts/generate-manifest-types.ts",
       "scripts/isolation-ratchet.ts",
       "scripts/out-of-tree-acceptance.ts",
-      "scripts/providers-pack.ts",
-      "scripts/sdk-pack.ts",
-      "tests/helpers/provider-layout.ts",
-      "tests/unit/ci-image-node.test.ts",
-      "tests/unit/core-engine-prose.test.ts",
-      "tests/unit/db/provider-triad.test.ts",
-      "tests/unit/helpers/provider-layout.test.ts",
-      "tests/unit/isolation-ratchet.test.ts",
       "tests/unit/lib/api/retryable-readers.test.ts",
       "tests/unit/lib/db/provider-environment-scan.test.ts",
-      "tests/unit/no-missing-document-citations.test.ts",
-      "tests/unit/patched-dependencies.test.ts",
-      "tests/unit/provider-package-builds.test.ts",
-      "tests/unit/provider-sdk-published-form.test.ts",
-      "tests/unit/provider-source-coupling-lint.test.ts",
-      "tests/unit/schema-diff/migration-generator.test.ts",
       "tests/unit/scripts/out-of-tree-acceptance.test.ts",
-      "tests/unit/scripts/providers-pack.test.ts",
     ],
   },
   D: {
     reason:
       "plants a fake provider package in a temporary tree for a Studio guard or script: stays as it is while its guard stays",
-    files: [
-      "tests/unit/bind-then-close-matcher.test.ts",
-      "tests/unit/bundled-set.test.ts",
-      "tests/unit/check-lib-load.test.ts",
-      "tests/unit/db/register-package-row-census.test.ts",
-      "tests/unit/document-citation-matcher.test.ts",
-      "tests/unit/helpers/published-engines.test.ts",
-      "tests/unit/lib/agent/agent-admission-imports.test.ts",
-      "tests/unit/package-imports.test.ts",
-      "tests/unit/scripts/check-build-output.test.ts",
-      "tests/unit/scripts/providers-doc.test.ts",
-      "tests/unit/security-check.test.ts",
-      "tests/unit/shipped-engines.test.ts",
-      "tests/unit/workspace-packages.test.ts",
-      "tests/unit/write-confirmation-set.test.ts",
-    ],
+    files: ["tests/unit/package-imports.test.ts", "tests/unit/workspace-packages.test.ts"],
   },
   E: {
     reason: "names the workspace layout in general, which still holds for packages/grant-register: stays",
@@ -97,21 +61,9 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
     reason:
       "a config, a generated file, a ledger or the bundled list itself: changes or goes when the packages leave the repository",
     files: [
-      ".github/CODEOWNERS",
-      ".github/workflows/ci.yml",
-      ".github/workflows/security-scan.yml",
-      ".gitignore",
-      "bun.lock",
-      "database-compose.yml",
-      "eslint.config.mjs",
-      "knip.json",
-      "sonar-project.properties",
       "tests/unit/codeowners.test.ts",
-      "tests/unit/isolation-parity-ledger.json",
-      "tests/unit/scripts/switch-files.test.ts",
       "tests/unit/sonar-project-properties.test.ts",
       "vscode-extension/scripts/bundle-checks.mjs",
-      "vscode-extension/test/unit/scripts/bundle-checks.test.ts",
     ],
   },
   H: {
@@ -205,13 +157,16 @@ const LIST_ENTRIES = /\.packages\b|\{\s*packages\s*\}/;
 const LIST_ENTRY_READERS: Readonly<Record<string, string>> = {
   "scripts/bundled-set.mjs": "the module that reads the list and answers the bundled set",
   "scripts/bundled-providers.ts": "the bundled step, which installs the listed packages and places each by its name",
+  "scripts/engine-smoke.sh":
+    "the engine smoke, whose job runs no bundled install, holds the payload's providers lock to the count of the list's entries",
   "scripts/bundled-provenance.ts":
     "the provenance check, which installs the list as the bundled step does and holds each listed provider package's attestation",
   "tests/integration/bundled-install.test.ts":
     "installs the committed list from the registry and holds every listed package placed at its listed version",
   "tests/unit/scripts/bundled-providers.test.ts": "tests the bundled step's reading of planted lists",
-  "tests/unit/shipped-engines.test.ts":
-    "holds the list's entries equal to the workspace's provider packages, the layout the set reads today",
+  "tests/unit/scripts/engine-smoke.test.ts": "tests the engine smoke's count of the list's entries",
+  "tests/unit/workspace-packages.test.ts":
+    "holds the root lockfile free of every listed package by its name, which needs no install of the list",
 };
 
 /** Every tracked file outside `packages/` whose code reads the bundled list and takes its entries. */
@@ -225,6 +180,15 @@ function listEntryReaders(): string[] {
     })
     .sort();
 }
+
+describe("the provider packages' workspace path", () => {
+  test("no tracked file names the provider packages' workspace path", () => {
+    const naming = trackedFiles(REPOSITORY_ROOT)
+      .filter((file) => file !== SELF)
+      .filter((file) => readFileSync(path.join(REPOSITORY_ROOT, file), "utf8").includes(WORKSPACE_PATH));
+    expect(naming).toEqual([]);
+  });
+});
 
 describe("the readers of the provider packages' workspace layout", () => {
   test("only the list's module, its bundled step and their tests read the bundled list's entries", () => {
@@ -246,12 +210,12 @@ describe("the readers of the provider packages' workspace layout", () => {
     }).toEqual({ unclassified: [], stale: [] });
   });
 
-  test("the census helpers read the bundled set, and only the layout guard lists the workspace's provider packages", () => {
+  test("the census helpers read the bundled set, and none lists the workspace's provider packages", () => {
     const listers = trackedFiles(REPOSITORY_ROOT)
       .filter((file) => file.startsWith("tests/helpers/"))
       .filter((file) =>
         /\bproviderPackageDirectories\b|\bPACKAGES_ROOT\b/.test(readFileSync(path.join(REPOSITORY_ROOT, file), "utf8")),
       );
-    expect(listers).toEqual(["tests/helpers/provider-layout.ts"]);
+    expect(listers).toEqual([]);
   });
 });

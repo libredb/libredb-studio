@@ -25,13 +25,16 @@ const PLANTED: Readonly<Record<string, string>> = {
       "./manifest.schema.json": "./schema/planted.schema.json",
       "./smallest-manifest.json": "./schema/planted-smallest.json",
       "./testing": "./lib/planted-testing.js",
+      "./fixtures/minimal-manifest.json": "./dist/fixtures/planted-minimal.json",
+      "./fixtures/tokenizer/command-words.json": "./dist/fixtures/tokenizer/planted-command-words.json",
     },
   })}\n`,
   "schema/planted.schema.json": '{"planted":"schema"}\n',
   "schema/planted-smallest.json": '{"planted":"smallest"}\n',
   "lib/planted-testing.js": "export const planted = 'testing';\n",
-  "tests/fixtures/minimal-manifest.json": '{"planted":"minimal"}\n',
-  "tests/fixtures/tokenizer/command-words.json": '{"planted":"command words"}\n',
+  "dist/fixtures/planted-minimal.json": '{"planted":"minimal"}\n',
+  "dist/fixtures/tokenizer/planted-command-words.json": '{"planted":"command words"}\n',
+  "tests/fixtures/minimal-manifest.json": '{"planted":"an unexported copy"}\n',
 };
 
 describe("the SDK's files a Studio test reads", () => {
@@ -63,14 +66,18 @@ describe("the SDK's files a Studio test reads", () => {
     expect(readFileSync(sdkTestingModule(root), "utf8")).toBe(PLANTED["lib/planted-testing.js"]);
   });
 
-  test("a fixture is read from the installed package's tests/fixtures, nested names included", () => {
+  test("a fixture is the installed package's export ./fixtures/<name>, nested names included", () => {
     const root = plantedRoot();
     expect(readFileSync(sdkFixtureFile("minimal-manifest.json", root), "utf8")).toBe(
-      PLANTED["tests/fixtures/minimal-manifest.json"],
+      PLANTED["dist/fixtures/planted-minimal.json"],
     );
     expect(readFileSync(sdkFixtureFile("tokenizer/command-words.json", root), "utf8")).toBe(
-      PLANTED["tests/fixtures/tokenizer/command-words.json"],
+      PLANTED["dist/fixtures/tokenizer/planted-command-words.json"],
     );
+  });
+
+  test("a fixture the installed package does not export is refused by the resolution", () => {
+    expect(() => sdkFixtureFile("sql-writing-facts.json", plantedRoot())).toThrow();
   });
 
   test("a root that installs no SDK is refused, never read from another place", () => {
@@ -79,15 +86,6 @@ describe("the SDK's files a Studio test reads", () => {
     expect(() => sdkSmallestManifestFile(root)).toThrow();
     expect(() => sdkTestingModule(root)).toThrow();
     expect(() => sdkFixtureFile("minimal-manifest.json", root)).toThrow();
-  });
-
-  test("a fixture is refused when the package the SDK's name resolves to names another package", () => {
-    const root = plantedRoot();
-    const manifest = path.join(root, "node_modules", "@libredb", "provider-sdk", "package.json");
-    writeFileSync(manifest, readFileSync(manifest, "utf8").replace('"@libredb/provider-sdk"', '"@acme/elsewhere"'));
-    expect(() => sdkFixtureFile("minimal-manifest.json", root)).toThrow(
-      /planted\.schema\.json lies in the package @acme\/elsewhere, not @libredb\/provider-sdk$/,
-    );
   });
 
   test("the package manifest is the installed package's package.json, read from its root", () => {

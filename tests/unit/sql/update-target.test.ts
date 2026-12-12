@@ -43,21 +43,21 @@ const HASH_CODE_ROW = (() => {
   return row;
 })();
 
-/** DuckDB's row as its provider package's catalog entry composes it (packages/provider-duckdb). */
+/** DuckDB's row as its provider package's catalog entry composes it (@libredb/provider-duckdb). */
 const DUCKDB_ROW = (() => {
   const row = sqlTextOf(committedPackageEngine("provider-duckdb", "duckdb").engine);
   if (row === null) throw new Error("DuckDB's package serves no SQL text");
   return row;
 })();
 
-/** SQL Server's row as its provider package's catalog entry composes it (packages/provider-mssql). */
+/** SQL Server's row as its provider package's catalog entry composes it (@libredb/provider-mssql). */
 const MSSQL_ROW = (() => {
   const row = sqlTextOf(committedPackageEngine("provider-mssql", "mssql").engine);
   if (row === null) throw new Error("SQL Server's package serves no SQL text");
   return row;
 })();
 
-/** PostgreSQL's row as its provider package's catalog entry composes it (packages/provider-postgres). */
+/** PostgreSQL's row as its provider package's catalog entry composes it (@libredb/provider-postgres). */
 const POSTGRES_ROW = (() => {
   const row = sqlTextOf(committedPackageEngine("provider-postgres", "postgres").engine);
   if (row === null) throw new Error("PostgreSQL's package serves no SQL text");

@@ -137,7 +137,7 @@ LibreDB Studio goes the other way. It deploys next to the data: a container, a H
 
 Every engine comes from a provider package, and Studio itself holds no knowledge of any one of them.
 The same explorer, editor and results grid serve each engine, and ER diagrams, schema diff and monitoring appear wherever an engine has something to report.
-The engines, with each one's connection fields, TLS modes, tunnel support and tested versions, are the generated [provider list](docs/DATABASE_PROVIDERS.md); a developer who wants to add one starts from the [provider author's guide](packages/provider-sdk/README.md).
+The engines, with each one's connection fields, TLS modes, tunnel support and tested versions, are the generated [provider list](docs/DATABASE_PROVIDERS.md); a developer who wants to add one starts from the [provider author's guide](https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/sdk/README.md).
 
 And nothing is held back. Single sign-on, ER diagrams, the AI features and the NoSQL engines all ship in the MIT build. MIT is not generosity here, it is a requirement of the architecture: you cannot place a per-seat licensed, feature-gated tool into every environment you own.
 
@@ -498,7 +498,7 @@ journalctl -u libredb-studio
 
   **Install the database drivers yourself, and apply Studio's driver patches.**
   The package keeps every driver external, so your application installs them, and your install does not carry the patches Studio applies to some of them.
-  Take the patch files from the repository's `patches/` directory at the release's tag and apply them with your package manager.
+  Take the patch files from the `patches/` directory of each provider package in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins) and apply them with your package manager.
 
   **Adopt Studio's security headers from your own Next.js config.** The `@libredb/studio/security`
   subpath publishes the header policy as pure data — `securityHeaders()` returns a plain

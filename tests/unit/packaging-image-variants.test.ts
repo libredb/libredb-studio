@@ -196,17 +196,19 @@ function runnerCarries(dockerfile: string, name: string): boolean {
 }
 
 /**
- * The drivers the bundled provider packages declare: the `dependencies` of each bundled package (`bundledPackages`,
- * scripts/bundled-set.mjs). A bundled package's build carries its driver inside its own output, which the bundled step
- * packs into `providers/`, so no image has a reason to copy one into `node_modules` by hand.
+ * The drivers the bundled provider packages declare: the `dependencies` and `optionalDependencies` of each bundled
+ * package's installed copy (`bundledPackages`, scripts/bundled-set.mjs). A published package's build carries its pure
+ * JavaScript drivers, and its native drivers are optional dependencies the bundled step installs beside it under
+ * `providers/`, so no image has a reason to copy one into `node_modules` by hand.
  */
 function bundledPackageDrivers(): string[] {
-  return bundledPackages(ROOT).flatMap(({ directory }) =>
-    Object.keys(
-      (JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as { dependencies?: Record<string, string> })
-        .dependencies ?? {},
-    ),
-  );
+  return bundledPackages(ROOT).flatMap(({ directory }) => {
+    const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as {
+      dependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+    };
+    return [...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.optionalDependencies ?? {})];
+  });
 }
 
 /** The local packages in serverExternalPackages that the server's boot reaches. */
@@ -688,7 +690,7 @@ describe("published image variants", () => {
   );
 
   test.each(VARIANTS)(
-    "%s names no driver a bundled provider package declares, since that package's build carries its driver",
+    "%s names no driver a bundled provider package declares, since the bundled step places each with its package",
     (variant) => {
       // A hand copy of such a driver would ship a second copy no code loads, and a prune of its traced copy would name
       // a path the standalone tree no longer holds, since no core module imports the driver.

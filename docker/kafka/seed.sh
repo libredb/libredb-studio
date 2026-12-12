@@ -42,7 +42,7 @@ if [ "$MODE" = "topics" ] || [ "$MODE" = "all" ]; then
 
   # Offset 0 of `bytes`: a Confluent-framed value. Every byte is ASCII or NUL, which the
   # console producer passes through. The non-UTF-8 value at offset 1 is written by
-  # docker/kafka/seed-binary.ts instead: the console producer re-encodes invalid UTF-8,
+  # docker/kafka/seed-binary.mjs instead: the console producer re-encodes invalid UTF-8,
   # measured on 2026-09-23 (`\xff\xfe\x00\x01` was stored as `efbfbdefbfbd0001`).
   topic --topic bytes --partitions 1 --replication-factor "$RF"
   printf '\x00\x00\x00\x00\x2a{"framed":true}\n' | "$T/kafka-console-producer.sh" --bootstrap-server "$B" --topic bytes
@@ -52,7 +52,7 @@ if [ "$MODE" = "topics" ] || [ "$MODE" = "all" ]; then
   topic --topic ts-append --partitions 1 --replication-factor "$RF" --config message.timestamp.type=LogAppendTime
   printf '{"stamped":1}\n{"stamped":2}\n' | "$T/kafka-console-producer.sh" --bootstrap-server "$B" --topic ts-append
 
-  # Written by docker/kafka/seed-binary.ts: one committed and one aborted transaction.
+  # Written by docker/kafka/seed-binary.mjs: one committed and one aborted transaction.
   topic --topic txn --partitions 1 --replication-factor "$RF"
 
   topic --topic lag-partial --partitions 1 --replication-factor "$RF"

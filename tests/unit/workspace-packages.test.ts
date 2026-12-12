@@ -6,22 +6,13 @@
  * it would leave its tests unrun and its source unmeasured without a word.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { bundledList } from "../../scripts/bundled-set.mjs";
 import {
   isPackageSourcePath,
   isPackageTestPath,
-  providerPackageDirectories,
   workspacePackageDirectories,
   workspacePackageManifests,
   workspacePackageNames,
@@ -82,10 +73,8 @@ describe("workspacePackageDirectories", () => {
     expect(() => workspacePackageDirectories(scratch)).toThrow("packages/linked is a symbolic link or junction");
   });
 
-  test("the repository lists its workspace packages: the provider SDK, the grant register and its provider packages", () => {
-    expect(workspacePackageDirectories(repositoryRoot)).toEqual(
-      ["packages/grant-register", "packages/provider-sdk", ...providerPackageDirectories(repositoryRoot)].sort(),
-    );
+  test("the repository's one workspace package is the grant register", () => {
+    expect(workspacePackageDirectories(repositoryRoot)).toEqual(["packages/grant-register"]);
   });
 });
 
@@ -98,36 +87,14 @@ describe("the bundled install", () => {
     expect(
       workspacePackageDirectories(repositoryRoot).filter((directory) => directory.startsWith("distribution/")),
     ).toEqual([]);
-    // The root lockfile names no member there and locks no bundled provider package.
+    // The root lockfile names no member there and locks no bundled provider package; the SDK it does lock is the
+    // root's own dependency.
     const rootLock = readFileSync(path.join(repositoryRoot, "bun.lock"), "utf8");
-    expect([rootLock.includes(`"${bundled}"`), /"@libredb\/provider-[a-z0-9-]+@\d/.test(rootLock)]).toEqual([
-      false,
-      false,
-    ]);
-  });
-});
-
-describe("providerPackageDirectories", () => {
-  test("lists every workspace package under packages/provider- but the SDK, sorted", () => {
-    const scratch = root({
-      "packages/provider-zeta/package.json": "{}",
-      "packages/provider-alpha/package.json": "{}",
-      "packages/provider-sdk/package.json": "{}",
-      "packages/grant-register/package.json": "{}",
-      "packages/providers/package.json": "{}",
-    });
-
-    expect(providerPackageDirectories(scratch)).toEqual(["packages/provider-alpha", "packages/provider-zeta"]);
-  });
-
-  test("the repository's provider packages are its packages/provider-* directories that state a provider manifest", () => {
-    const stating = readdirSync(path.join(repositoryRoot, "packages"))
-      .filter((name) => name.startsWith("provider-") && name !== "provider-sdk")
-      .filter((name) => existsSync(path.join(repositoryRoot, "packages", name, "libredb-provider.json")))
-      .map((name) => `packages/${name}`)
-      .sort();
-    expect(stating.length).toBeGreaterThan(0);
-    expect(providerPackageDirectories(repositoryRoot)).toEqual(stating);
+    const list = bundledList(repositoryRoot);
+    if (!list.ok) throw new Error(list.refusal);
+    expect(list.packages.length).toBeGreaterThan(0);
+    expect(rootLock.includes(`"${bundled}"`)).toBe(false);
+    expect(list.packages.filter(({ name }) => rootLock.includes(`"${name}@`))).toEqual([]);
   });
 });
 
@@ -161,15 +128,8 @@ describe("workspacePackageNames", () => {
     expect(workspacePackageManifests(scratch)).toEqual([{ directory: "packages/planted", manifest }]);
   });
 
-  test("the repository names its workspace packages: the provider SDK, the grant register and its provider packages", () => {
-    const providers = providerPackageDirectories(repositoryRoot).map(
-      (directory: string) =>
-        (JSON.parse(readFileSync(path.join(repositoryRoot, directory, "package.json"), "utf8")) as { name: string })
-          .name,
-    );
-    expect(workspacePackageNames(repositoryRoot)).toEqual(
-      ["@libredb/grant-register", "@libredb/provider-sdk", ...providers].sort(),
-    );
+  test("the repository names its one workspace package, the grant register", () => {
+    expect(workspacePackageNames(repositoryRoot)).toEqual(["@libredb/grant-register"]);
   });
 });
 
@@ -208,11 +168,12 @@ describe("workspacePackageSourcePaths", () => {
     expect(() => workspacePackageSourcePaths(scratch)).toThrow("packages/p/package.json has no exports object");
   });
 
-  test("the repository maps the provider SDK's root and every subpath it exports", () => {
-    const paths = workspacePackageSourcePaths(repositoryRoot);
-
-    expect(paths["@libredb/provider-sdk"]).toEqual(["./packages/provider-sdk/src/index.ts"]);
-    expect(paths["@libredb/provider-sdk/manifest"]).toEqual(["./packages/provider-sdk/src/manifest/index.ts"]);
+  test("the repository maps the grant register's root and every subpath it exports, and nothing else", () => {
+    expect(workspacePackageSourcePaths(repositoryRoot)).toEqual({
+      "@libredb/grant-register": ["./packages/grant-register/src/index.ts"],
+      "@libredb/grant-register/parse": ["./packages/grant-register/src/parse.ts"],
+      "@libredb/grant-register/register.schema.json": ["./packages/grant-register/src/register.schema.json"],
+    });
   });
 });
 

@@ -173,7 +173,7 @@ describe("generateTableQuery", () => {
   });
 
   // The LibreDB dialect's tree click and Scan Keys are its provider package's request functions since its move (#3182):
-  // packages/provider-libredb's generators test holds them.
+  // @libredb/provider-libredb's generators test holds them.
 });
 
 // ============================================================================
@@ -215,7 +215,7 @@ describe("generateSelectQuery: no constant predicate (#1410)", () => {
 });
 
 // The LibreDB dialect's Generate Command cheatsheet is its provider package's request function since its move (#3182):
-// packages/provider-libredb's generators test holds it.
+// @libredb/provider-libredb's generators test holds it.
 
 // ============================================================================
 
@@ -372,7 +372,7 @@ describe('containerNameSpelling "engine"', () => {
     expect(quoteObjectPath(["lake", "c1", "t"], BACKTICK, spelled)).toBe("`lake`.`c1`.`t`");
   });
 
-  // The probe of `engines[].objects.containerNameSpelling` in the isolation ratchet's STAMPED_MEMBERS: its none, null,
+  // The probe of `engines[].objects.containerNameSpelling` in the stamped members of the contract ratchet (libredb/libredb-studio-plugins#21 item 2): its none, null,
   // is itself a reading (every segment a raw name), so Studio writes another address under it.
   test("a container the engine spells itself is written as its parts, and one with no spelling is quoted whole", () => {
     const unspelled = makeCaps({ identifierQuoting: "backtick-always", containerLevels: LEVELS });

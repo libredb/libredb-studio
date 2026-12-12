@@ -13,7 +13,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * one line telling a reader the list might be incomplete was invisible. A screenshot is not a gate,
  * and that is the point: this file takes the pictures, and a person looks at them.
  *
- * It needs the fixture of `packages/provider-opcua/tests/fixtures/docker/README.md` on 127.0.0.1:54840. Without it the
+ * It needs the fixture of `https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/providers/opcua/tests/fixtures/docker/README.md` on 127.0.0.1:54840. Without it the
  * connection refuses and the test says so rather than passing quietly.
  *
  * The connection is made the way a reader makes it: open the dialog, pick OPC UA, type the endpoint,
@@ -49,7 +49,7 @@ test.describe("OPC UA, end to end, with pictures", () => {
   test("a reader connects, walks the address space, opens a node and reads a value", async ({ page }) => {
     /*
      * SKIPPED WITHOUT THE FIXTURE, and skipped rather than failed: this is the one OPC UA spec that
-     * needs a real server, and CI runs none. `packages/provider-opcua/tests/fixtures/docker/README.md`
+     * needs a real server, and CI runs none. `https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/providers/opcua/tests/fixtures/docker/README.md`
      * gives the one command that starts it; with it up, this walks the whole product path and leaves the pictures a person
      * then looks at - which is how three defects were found that no other suite could see.
      */
@@ -194,7 +194,7 @@ test.describe("OPC UA, end to end, with pictures", () => {
      * THE DOCUMENT'S OWN KEYS ARE NOT ASKED ABOUT HERE, and that is not an omission: the editor
      * mounts a window of its lines, so a key further down reads as absent whatever the document
      * holds - measured, `keepsHistory` came back false from a document that carries it. They are
-     * covered where the document can be read whole, in `packages/provider-opcua/tests/unit/objects.test.ts`.
+     * covered where the document can be read whole, in `https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/providers/opcua/tests/unit/objects.test.ts`.
      *
      * AN OBJECT NODE, WHICH HAS NO VALUE ATTRIBUTE AT ALL (Part 3 5.5.1): its document must SAY so
      * rather than show a bare `BadAttributeIdInvalid`, which is this round's own change and had

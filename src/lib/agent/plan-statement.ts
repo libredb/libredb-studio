@@ -212,7 +212,7 @@ function readTablePosition(
  * The tables a statement names, in the order it names them, as it wrote them.
  *
  * Reads the statement's own CODE through the shared span and word readers rather than
- * matching text, for the reason `packages/provider-sdk/src/sql/words.ts` records four defects of: a
+ * matching text, for the reason `libredb-studio-plugins/sdk/src/sql/words.ts` records four defects of: a
  * keyword or a name a statement merely MENTIONS — inside a string, a comment, a
  * quoted literal — is not the statement doing it, and `SELECT 'FROM ghosts'` names no
  * table called `ghosts`.

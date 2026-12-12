@@ -7,9 +7,6 @@
  * cases of the bundled set plant a repository on disk with a bundled list (tests/helpers/planted-bundled-list.ts) and
  * drive the real io; the last describe block measures the working tree and prints every counter, report-only ones
  * included.
- * The parity ledger `tests/unit/isolation-parity-ledger.json` (#2777) is read through the same tree: the planted cases
- * plant a ledger beside a planted bundled manifest, and the working tree's ledger is validated and counted by
- * `parity.openGaps`.
  * The legacy-or-package forks (#2671) are four gate counters under `legacyForks.*` that only fall, held to the baseline
  * like every other gate counter.
  */
@@ -25,7 +22,6 @@ import {
   compareWithBaseline,
   EXCEPTIONS,
   type Exception,
-  FROZEN_COPIES,
   GATE_COUNTERS,
   GRANT_REGISTER_DIRECTORY,
   GRANT_REGISTER_FILE,
@@ -36,7 +32,6 @@ import {
   type Measurement,
   measure,
   NON_ENGINE_GENERATED,
-  PARITY_LEDGER_FILE,
   PATH_EXCEPTIONS,
   type PathException,
   parseBaseline,
@@ -45,8 +40,7 @@ import {
   realIo,
   renderBaseline,
 } from "../../scripts/isolation-ratchet";
-import { plantedBundledList } from "../helpers/planted-bundled-list";
-import { shippedEngineIds } from "../helpers/shipped-engines";
+import { plantedBundledList, plantedInstalledPackage } from "../helpers/planted-bundled-list";
 import { INWARD_IMPORTS } from "./lib/db/provider-imports/inward-allowlist";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
@@ -54,12 +48,11 @@ const REGENERATE = "run bun run isolation:baseline and commit the result";
 
 type Files = Record<string, string>;
 
-/** Two declared engines, one hand-written core file naming one of them, and a frozen copy of the SDK. */
+/** Two declared engines and one hand-written core file naming one of them. */
 const BASE: Files = {
   "src/lib/db/engine-declarations/alpha.json": "{}\n",
   "src/lib/db/engine-declarations/postgres.json": "{}\n",
   "src/lib/core.ts": 'export const DEFAULT = "postgres";\n',
-  "packages/provider-sdk/src/index.ts": "export {};\n",
 };
 
 interface Lists {
@@ -130,96 +123,16 @@ function messagesAgainstBase(extra: Files, lists: Lists = {}): string[] {
   );
 }
 
-/** The parity ledger's path, relative to the repository root. */
-const LEDGER = PARITY_LEDGER_FILE;
-/** The test file a closed planted row is held by, and the title it holds. */
-const HELD_FILE = "tests/unit/alpha-labels.test.ts";
-const HELD_TITLE = "alpha draws its labels";
-/** A test file under a provider package's own tests, which may hold a closed row too. */
-const PACKAGE_HELD_FILE = "packages/provider-alpha/tests/labels.test.ts";
-const PARITY_SURFACES = {
-  labels: "The words drawn for the engine's objects and actions.",
-  icon: "The icon drawn beside the engine's name.",
-  colour: "The colour of that icon.",
-};
-
-/** An open gap of the packaged engine alpha on `surface`, with `members` replacing the defaults. */
-function gapRow(surface: string, members: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    id: `alpha/${surface}`,
-    engine: "alpha",
-    surface,
-    kind: "switch",
-    openedBy: "#10",
-    foundIn: null,
-    legacy: "the alpha row of src/lib/alpha-ui.ts@0123456789",
-    now: "Studio's default",
-    closingItem: "m1-01 (#11)",
-    state: "open",
-    closedBy: null,
-    heldBy: null,
-    ...members,
-  };
-}
-
-/** A gap of alpha on `surface` closed by #12 and held by the planted test. */
-function closedRow(surface: string, members: Record<string, unknown> = {}): Record<string, unknown> {
-  return gapRow(surface, {
-    state: "closed",
-    closedBy: "#12",
-    heldBy: { file: HELD_FILE, test: HELD_TITLE },
-    ...members,
-  });
-}
-
-/** An answer change of alpha on `surface`. */
-function answerRow(surface: string, members: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    id: `alpha/${surface}`,
-    engine: "alpha",
-    surface,
-    openedBy: "#10",
-    legacy: "the alpha row of src/lib/alpha-ui.ts@0123456789",
-    now: "the standard refusal",
-    why: "neither writes a request",
-    ...members,
-  };
-}
-
-/** The ledger file holding `gaps` and `answerChanges`. */
-function ledger(gaps: readonly unknown[], answerChanges: readonly unknown[] = []): Files {
-  const value = { "//": ["The rule."], surfaces: PARITY_SURFACES, gaps, answerChanges };
-  return { [LEDGER]: `${JSON.stringify(value, null, 2)}\n` };
-}
-
 /** A bundled package `id`'s manifest, serving `engines`, at the path a workspace package's manifest has. */
 function manifest(id: string, engines: readonly unknown[]): BundledManifest {
-  return { file: `packages/provider-${id}/libredb-provider.json`, text: `${JSON.stringify({ engines })}\n` };
+  return {
+    file: `node_modules/@libredb/provider-${id}/libredb-provider.json`,
+    text: `${JSON.stringify({ engines })}\n`,
+  };
 }
 
 /** The bundled set of one package serving alpha. */
 const ALPHA: readonly BundledManifest[] = [manifest("alpha", [{ id: "alpha" }])];
-
-/** The base tree with the test file a closed row is held by, measured with alpha bundled. */
-const PACKAGED: Files = {
-  ...BASE,
-  [HELD_FILE]: `test("${HELD_TITLE}", () => {});\n`,
-};
-
-/** The packaged tree holding a ledger of `gaps` and `answerChanges`, measured. */
-function measureLedger(gaps: readonly unknown[], answerChanges: readonly unknown[] = [], extra: Files = {}) {
-  return measureFiles({ ...ledger(gaps, answerChanges), ...extra }, {}, PACKAGED, ALPHA);
-}
-
-/** The message measure refuses a ledger file holding `text` with. */
-function ledgerRefusal(text: string): string {
-  try {
-    measureFiles({ [LEDGER]: text }, {}, PACKAGED, ALPHA);
-  } catch (error) {
-    return (error as Error).message;
-  }
-  throw new Error("measure accepted the ledger");
-}
 
 /** The committed lists, as the command line and the working tree tests measure with them. */
 const REAL_LISTS = { inward: INWARD_IMPORTS, exceptions: EXCEPTIONS, pathExceptions: PATH_EXCEPTIONS };
@@ -295,7 +208,7 @@ describe("naming an engine in hand-written core", () => {
     const ignored = [
       "tests/a.ts",
       "e2e/a.ts",
-      "packages/provider-alpha/src/a.ts",
+      "packages/grant-register/tests/a.ts",
       "docs/a.ts",
       "src/a.md",
       "src/a.json",
@@ -425,7 +338,7 @@ describe("directory and list counters", () => {
   });
 });
 
-describe("the bundled set and the frozen copies", () => {
+describe("the bundled set", () => {
   const roots: string[] = [];
   afterAll(() => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
@@ -443,16 +356,12 @@ describe("the bundled set and the frozen copies", () => {
     return root;
   }
 
-  /** A workspace provider package `packages/provider-<id>/`, named `@libredb/provider-<id>`, serving the engine `id`. */
+  /** The bundled install's copy of the provider package `@libredb/provider-<id>`, serving the engine `id`. */
   function plantedPackage(id: string): Files {
-    return {
-      [`packages/provider-${id}/package.json`]: `${JSON.stringify({ name: `@libredb/provider-${id}`, version: "1.0.0" })}\n`,
-      [`packages/provider-${id}/libredb-provider.json`]: `${JSON.stringify({ engines: [{ id }] })}\n`,
-      [`packages/provider-${id}/src/index.ts`]: "export {};\n",
-    };
+    return plantedInstalledPackage(`@libredb/provider-${id}`, { engines: [{ id }] });
   }
 
-  test("a planted provider directory the bundled list does not name adds no engine id, and an engine the list names counts in core", () => {
+  test("a planted installed package the bundled list does not name adds no engine id, and an engine the list names counts in core", () => {
     const root = plantedRepository({
       ...plantedBundledList(["@libredb/provider-listed"]),
       ...plantedPackage("listed"),
@@ -469,20 +378,20 @@ describe("the bundled set and the frozen copies", () => {
     expect(log).toContain("gate coreHandwritten.filesNamingAnEngine 1");
   });
 
-  test("a tree whose packages/ holds the grant register and the frozen copies measures every Studio counter, and an SDK file naming an engine moves none", () => {
+  test("a tree whose packages/ holds the grant register measures every Studio counter, and a provider package's directory there moves none and is refused by name", () => {
     const studio: Files = {
       "src/lib/core.ts": 'export const DEFAULT = "alpha";\n',
       [GRANT_REGISTER_FILE]: `${JSON.stringify([packageRow("alpha")])}\n`,
       "packages/grant-register/package.json": "{}\n",
-      "packages/provider-alpha/libredb-provider.json": `${JSON.stringify({ engines: [{ id: "alpha" }] })}\n`,
-      "packages/provider-alpha/src/index.ts": 'export const ID = "alpha";\n',
     };
-    const bundled = [{ file: "packages/provider-alpha/libredb-provider.json", text: '{"engines":[{"id":"alpha"}]}\n' }];
+    const bundled = [
+      { file: "node_modules/@libredb/provider-alpha/libredb-provider.json", text: '{"engines":[{"id":"alpha"}]}\n' },
+    ];
     const lists = { inward: [], exceptions: [], pathExceptions: [] };
     const without = measure({ ...tree(studio), bundled }, lists);
     const withSdk = measure(
       {
-        ...tree({ ...studio, "packages/provider-sdk/src/engines.ts": 'export const E = { alpha: "alpha" };\n' }),
+        ...tree({ ...studio, "packages/sdk/src/engines.ts": 'export const E = { alpha: "alpha" };\n' }),
         bundled,
       },
       lists,
@@ -504,7 +413,6 @@ describe("the bundled set and the frozen copies", () => {
       "inwardImportPairs",
       "engineKeyedTypePositions",
       "grantRegister.legacyRows",
-      "parity.openGaps",
       "coreSource.filesWithEngineInPath",
       "legacyForks.offersLegacyProvider",
       "legacyForks.legacyProviderType",
@@ -512,9 +420,10 @@ describe("the bundled set and the frozen copies", () => {
       "legacyForks.providerForm",
     ]);
     expect(withSdk.baseline.counters["coreHandwritten.linesNamingAnEngine"]).toBe(1);
-    expect(withSdk.unclassified).toEqual([]);
+    expect(without.unclassified).toEqual([]);
+    expect(withSdk.unclassified).toEqual(["packages/sdk/ is not the grant register, so no counter counts it"]);
     expect(withSdk.stale).toEqual([]);
-    expect(withSdk).toEqual(without);
+    expect(withSdk.baseline).toEqual(without.baseline);
   });
 });
 
@@ -539,16 +448,8 @@ describe("engine ids and packages", () => {
     expect(measured.report.engineIds).toBe(3);
   });
 
-  test("a ledger row may name the second engine of a bundled package", () => {
-    const row = gapRow("labels", { id: "beta/labels", engine: "beta" });
-    const measured = measureFiles(ledger([row]), {}, BASE, PAIR);
-
-    expect(measured.parity.refusals).toEqual([]);
-    expect(measured.baseline.ids["parity.openGapIds"]).toEqual(["beta/labels"]);
-  });
-
   test("a bundled manifest the ratchet cannot read, and an engine id two manifests state, are refused by name", () => {
-    const file = "packages/provider-gamma/libredb-provider.json";
+    const file = "node_modules/@libredb/provider-gamma/libredb-provider.json";
     const refusal = (bundled: readonly BundledManifest[]) => () => measureFiles({}, {}, BASE, bundled);
 
     expect(refusal([{ file, text: "{ not json\n" }])).toThrow(`${file} is not JSON: `);
@@ -558,22 +459,21 @@ describe("engine ids and packages", () => {
       `${file}: engine 0 is not an object with a string id`,
     );
     expect(refusal([...ALPHA, manifest("gamma", [{ id: "alpha" }])])).toThrow(
-      `the engine alpha is stated twice, by packages/provider-alpha/libredb-provider.json and by ${file}`,
+      `the engine alpha is stated twice, by node_modules/@libredb/provider-alpha/libredb-provider.json and by ${file}`,
     );
   });
 
-  test("a frozen copy is no engine: an id a frozen copy's manifest states, unbundled, is no engine id", () => {
+  test("a provider package's directory is no engine: an id its manifest states, unbundled, is no engine id, and the directory is refused by name", () => {
     const frozen: Files = {
-      "packages/provider-gamma/libredb-provider.json": '{"engines":[{"id":"gamma"}]}\n',
-      "packages/provider-gamma/src/index.ts": 'export const ID = "gamma";\n',
+      "packages/gamma/libredb-provider.json": '{"engines":[{"id":"gamma"}]}\n',
+      "packages/gamma/src/index.ts": 'export const ID = "gamma";\n',
       "src/lib/s.ts": 'x = "gamma";\n',
     };
     const measured = measureFiles(frozen);
 
-    expect(FROZEN_COPIES).toBe("packages/provider-");
     expect(measured.baseline.counters["coreHandwritten.filesNamingAnEngine"]).toBe(1);
     expect(measured.report.engineIds).toBe(2);
-    expect(measured.unclassified).toEqual([]);
+    expect(measured.unclassified).toEqual(["packages/gamma/ is not the grant register, so no counter counts it"]);
   });
 
   test("a core source file with an engine id as a path segment counts toward coreSource.filesWithEngineInPath, and a file whose name only contains the id inside a word does not", () => {
@@ -592,7 +492,7 @@ describe("engine ids and packages", () => {
       "src/lib/Alpha.ts",
       "src/lib/db/providers/stream/alpha.ts",
       "tests/unit/alpha.test.ts",
-      "packages/provider-alpha/src/x.ts",
+      "packages/grant-register/tests/alpha.ts",
       "src/lib/alpha.md",
     ];
     // The planted package file is measured with alpha bundled, so its path names an engine id.
@@ -882,21 +782,22 @@ describe("the grant register", () => {
     expect(rowRefusal([{ ...legacyRow("alpha"), grants: {} }])).toBe(unreadable(0, "alpha"));
   });
 
-  test("a packages/ directory that is neither a frozen copy nor the register is refused by name", () => {
+  test("a packages/ directory that is not the register is refused by name", () => {
     const measured = measureFiles({
       "packages/registry/src/index.ts": 'x = "alpha";\n',
       "packages/registry/package.json": "{}\n",
       "packages/kit/package.json": "{}\n",
       "packages/README.md": "# Packages\n",
-      "packages/provider-alpha/libredb-provider.json": '{"engines":[{"id":"alpha"}]}\n',
-      "packages/provider-alpha/src/index.ts": "",
+      "packages/alpha/libredb-provider.json": '{"engines":[{"id":"alpha"}]}\n',
+      "packages/alpha/src/index.ts": "",
       "packages/grant-register/package.json": "{}\n",
       ...EMPTY_REGISTER,
     });
 
     expect(measured.unclassified).toEqual([
-      "packages/kit/ is neither a frozen copy (packages/provider-<name>) nor the grant register, so no counter counts it",
-      "packages/registry/ is neither a frozen copy (packages/provider-<name>) nor the grant register, so no counter counts it",
+      "packages/alpha/ is not the grant register, so no counter counts it",
+      "packages/kit/ is not the grant register, so no counter counts it",
+      "packages/registry/ is not the grant register, so no counter counts it",
     ]);
     expect(measured.stale).toEqual([]);
     expect(measureFiles({}).unclassified).toEqual([]);
@@ -1032,7 +933,7 @@ describe("statement languages", () => {
       "src/lib/db/engine-catalog/rows.generated.ts",
       "src/lib/db/providers/stream/alpha.ts",
       "tests/unit/x.test.ts",
-      "packages/provider-sdk/src/x.ts",
+      "packages/grant-register/tests/x.test.ts",
     ]) {
       const measured = measureFiles({ ...rows, [file]: 'x = "alpharead";\n' });
       expect({ file, lines: measured.baseline.counters[SINGLE_LANGUAGE] }).toEqual({ file, lines: 0 });
@@ -1103,8 +1004,6 @@ describe("direction and messages", () => {
     inwardImportPairs: {},
     engineKeyedTypePositions: { "src/lib/k.ts": "type K = Record<DatabaseType, 1>;\n" },
     "grantRegister.legacyRows": register([legacyRow("alpha")]),
-    // One open row of the bundled engine alpha, compared with no measured rows, so nothing admits it.
-    "parity.openGaps": ledger([gapRow("labels")]),
     "coreSource.filesWithEngineInPath": { "src/lib/explain/alpha-x.ts": "" },
     "legacyForks.offersLegacyProvider": { "src/lib/fork.ts": "if (record.offers.legacyProvider) return;\n" },
     "legacyForks.legacyProviderType": { "src/lib/fork.ts": "const type = legacyProviderType(record);\n" },
@@ -1481,8 +1380,6 @@ describe("the baseline file", () => {
     expect(Object.keys(parsed.counters as object)).toEqual([...GATE_COUNTERS]);
     expect(Object.keys(parsed.ids as object)).toEqual([
       "coreHandwritten.engineIdsNamed",
-      "parity.openGapIds",
-      "parity.closedGapIds",
       "coreSource.filesWithEngineInPathList",
     ]);
     expect(GATE_COUNTERS.slice(-FORK_COUNTERS.length)).toEqual([...FORK_COUNTERS]);
@@ -1524,8 +1421,8 @@ describe("the baseline file", () => {
     expect(refusal(variant((copy) => Object.assign(copy.counters, { "languages.files": -1 })))).toBe(
       `${BASELINE_FILE}: counter languages.files is not a non-negative integer${suffix}`,
     );
-    expect(refusal(variant((copy) => delete copy.ids["parity.openGapIds"]))).toBe(
-      `${BASELINE_FILE}: id list parity.openGapIds is missing${suffix}`,
+    expect(refusal(variant((copy) => delete copy.ids["coreHandwritten.engineIdsNamed"]))).toBe(
+      `${BASELINE_FILE}: id list coreHandwritten.engineIdsNamed is missing${suffix}`,
     );
     expect(refusal(variant((copy) => delete copy.ids["coreSource.filesWithEngineInPathList"]))).toBe(
       `${BASELINE_FILE}: id list coreSource.filesWithEngineInPathList is missing${suffix}`,
@@ -1539,8 +1436,8 @@ describe("the baseline file", () => {
     expect(refusal(variant((copy) => Object.assign(copy.ids, { "grantRegister.engineIdsNamed": [] })))).toBe(
       `${BASELINE_FILE}: id list grantRegister.engineIdsNamed is not a baseline id list${suffix}`,
     );
-    expect(refusal(variant((copy) => Object.assign(copy.ids, { "parity.closedGapIds": [1] })))).toBe(
-      `${BASELINE_FILE}: id list parity.closedGapIds is not a list of strings${suffix}`,
+    expect(refusal(variant((copy) => Object.assign(copy.ids, { "coreSource.filesWithEngineInPathList": [1] })))).toBe(
+      `${BASELINE_FILE}: id list coreSource.filesWithEngineInPathList is not a list of strings${suffix}`,
     );
     expect(refusal(variant((copy) => Object.assign(copy.ids, { other: [] })))).toBe(
       `${BASELINE_FILE}: id list other is not a baseline id list${suffix}`,
@@ -1549,252 +1446,6 @@ describe("the baseline file", () => {
     expect(refusal('{"counters": 1, "ids": {}}')).toBe(
       `${BASELINE_FILE}: the file is not an object with counters and ids${suffix}`,
     );
-  });
-});
-
-describe("the parity ledger", () => {
-  test("parity.openGaps counts the ledger's open rows and may only fall", () => {
-    const planted = measureLedger([gapRow("labels"), gapRow("icon"), closedRow("colour")]);
-
-    expect(planted.parity.refusals).toEqual([]);
-    expect(planted.baseline.counters["parity.openGaps"]).toBe(2);
-    expect(planted.baseline.ids["parity.openGapIds"]).toEqual(["alpha/icon", "alpha/labels"]);
-    expect(planted.baseline.ids["parity.closedGapIds"]).toEqual(["alpha/colour"]);
-    const none = measureFiles({});
-    expect(none.baseline.counters["parity.openGaps"]).toBe(0);
-    expect(none.baseline.ids["parity.openGapIds"]).toEqual([]);
-    expect(none.baseline.ids["parity.closedGapIds"]).toEqual([]);
-
-    const one = measureLedger([gapRow("labels")]).baseline;
-    const two = measureLedger([gapRow("labels"), gapRow("icon")]).baseline;
-    expect(compareWithBaseline(one, two)).toEqual([
-      { kind: "worse", message: "parity.openGaps: baseline 1, now 2; it may only fall" },
-      {
-        kind: "worse",
-        message: "parity.openGapIds: alpha/icon is a new open gap and the baseline does not list it",
-      },
-    ]);
-
-    const closed = measureLedger([closedRow("labels"), gapRow("icon")]);
-    expect(closed.parity.refusals).toEqual([]);
-    expect(compareWithBaseline(two, closed.baseline)).toEqual([
-      { kind: "better", message: `parity.openGaps: baseline 2, now 1, an improvement; ${REGENERATE}` },
-      { kind: "better", message: `parity.openGapIds: alpha/labels is closed; ${REGENERATE}` },
-      { kind: "better", message: `parity.closedGapIds: alpha/labels is a new closed gap; ${REGENERATE}` },
-    ]);
-  });
-
-  test("a ledger row is refused by name for an unknown surface, an engine no bundled package serves, an open row with no closing item, or a closed row whose heldBy test is not in its file", () => {
-    const measured = measureLedger([
-      gapRow("weight"),
-      gapRow("labels", { id: "beta/labels", engine: "beta" }),
-      gapRow("icon", { closingItem: "" }),
-      closedRow("colour", { heldBy: { file: HELD_FILE, test: "alpha draws" } }),
-    ]);
-
-    expect(measured.parity.refusals).toEqual([
-      `${LEDGER}: gap alpha/weight names the surface weight, which the ledger's surfaces do not list`,
-      `${LEDGER}: gap beta/labels names the engine beta, which no bundled package serves`,
-      `${LEDGER}: gap alpha/icon has no closingItem`,
-      `${LEDGER}: gap alpha/colour is held by the test "alpha draws", which ${HELD_FILE} holds as no whole quoted literal`,
-    ]);
-  });
-
-  test("a ledger row is refused by name for a duplicate id, an id that is not its engine and surface, a found row with no foundIn, a closed row with no closedBy or no heldBy, a heldBy file the tree does not hold or that is not test code, or a legacy answer that names no path at a commit", () => {
-    const measured = measureLedger(
-      [
-        gapRow("labels"),
-        gapRow("labels"),
-        gapRow("icon", { id: "alpha/colour" }),
-        gapRow("colour", { kind: "found" }),
-        gapRow("icon", { foundIn: "#20" }),
-        gapRow("icon", { id: "alpha/icon2", kind: "later" }),
-        closedRow("icon", { id: "alpha/icon3", closedBy: null }),
-        closedRow("icon", { id: "alpha/icon4", heldBy: null }),
-        closedRow("icon", { id: "alpha/icon5", heldBy: { file: "tests/unit/gone.test.ts", test: HELD_TITLE } }),
-        gapRow("icon", { id: "alpha/icon6", legacy: "the alpha row of src/lib/alpha-ui.ts" }),
-        gapRow("icon", { id: "alpha/icon7", state: "parked", openedBy: "2737" }),
-        gapRow("icon", { id: "alpha/icon8", closedBy: "#13", heldBy: { file: HELD_FILE, test: HELD_TITLE } }),
-        // The ledger holds its own heldBy titles as quoted literals, and any source file holds string literals, so
-        // neither may hold a row: only test code under a test root may.
-        closedRow("icon", { id: "alpha/icon9", heldBy: { file: LEDGER, test: HELD_TITLE } }),
-        closedRow("icon", { id: "alpha/icon10", heldBy: { file: "src/lib/alpha-ui.ts", test: HELD_TITLE } }),
-        closedRow("icon", {
-          id: "alpha/icon11",
-          heldBy: { file: "packages/provider-alpha/src/labels.ts", test: HELD_TITLE },
-        }),
-        closedRow("icon", {
-          id: "alpha/icon12",
-          heldBy: { file: "tests/fixtures/alpha-labels.json", test: HELD_TITLE },
-        }),
-        closedRow("labels", { id: "alpha/labels", heldBy: { file: PACKAGE_HELD_FILE, test: HELD_TITLE } }),
-      ],
-      [answerRow("codeGeneration"), answerRow("codeGeneration", { why: "" }), answerRow("port", { engine: "beta" })],
-      {
-        "src/lib/alpha-ui.ts": `export const title = "${HELD_TITLE}";\n`,
-        "packages/provider-alpha/src/labels.ts": `export const title = "${HELD_TITLE}";\n`,
-        "tests/fixtures/alpha-labels.json": `["${HELD_TITLE}"]\n`,
-        [PACKAGE_HELD_FILE]: `test("${HELD_TITLE}", () => {});\n`,
-      },
-    );
-
-    expect(measured.parity.refusals).toEqual([
-      `${LEDGER}: gap alpha/labels is listed twice`,
-      `${LEDGER}: gap alpha/colour is not its engine and surface, alpha/icon`,
-      `${LEDGER}: gap alpha/colour is listed twice`,
-      `${LEDGER}: gap alpha/colour is a found gap with no foundIn`,
-      `${LEDGER}: gap alpha/icon is a switch gap with a foundIn, which only a found gap has`,
-      `${LEDGER}: gap alpha/icon2 is not its engine and surface, alpha/icon`,
-      `${LEDGER}: gap alpha/icon2 has the kind later, which is neither switch nor found`,
-      `${LEDGER}: gap alpha/icon3 is not its engine and surface, alpha/icon`,
-      `${LEDGER}: gap alpha/icon3 is closed with no closedBy`,
-      `${LEDGER}: gap alpha/icon4 is not its engine and surface, alpha/icon`,
-      `${LEDGER}: gap alpha/icon4 is closed with no heldBy`,
-      `${LEDGER}: gap alpha/icon5 is not its engine and surface, alpha/icon`,
-      `${LEDGER}: gap alpha/icon5 is held by tests/unit/gone.test.ts, which the tree does not hold`,
-      `${LEDGER}: gap alpha/icon6 is not its engine and surface, alpha/icon`,
-      `${LEDGER}: gap alpha/icon6 has a legacy answer that names no path at a commit (<path>@<sha>)`,
-      `${LEDGER}: gap alpha/icon7 is not its engine and surface, alpha/icon`,
-      `${LEDGER}: gap alpha/icon7 has the state parked, which is neither open nor closed`,
-      `${LEDGER}: gap alpha/icon7 has an openedBy that is not #<number>: 2737`,
-      `${LEDGER}: gap alpha/icon8 is not its engine and surface, alpha/icon`,
-      `${LEDGER}: gap alpha/icon8 is open and has a closedBy`,
-      `${LEDGER}: gap alpha/icon8 is open and has a heldBy`,
-      `${LEDGER}: gap alpha/icon9 is not its engine and surface, alpha/icon`,
-      `${LEDGER}: gap alpha/icon9 is held by ${LEDGER}, which is no test code file`,
-      `${LEDGER}: gap alpha/icon10 is not its engine and surface, alpha/icon`,
-      `${LEDGER}: gap alpha/icon10 is held by src/lib/alpha-ui.ts, which is no test code file`,
-      `${LEDGER}: gap alpha/icon11 is not its engine and surface, alpha/icon`,
-      `${LEDGER}: gap alpha/icon11 is held by packages/provider-alpha/src/labels.ts, which is no test code file`,
-      `${LEDGER}: gap alpha/icon12 is not its engine and surface, alpha/icon`,
-      `${LEDGER}: gap alpha/icon12 is held by tests/fixtures/alpha-labels.json, which is no test code file`,
-      `${LEDGER}: gap alpha/labels is listed twice`,
-      `${LEDGER}: answer change alpha/codeGeneration is listed twice`,
-      `${LEDGER}: answer change alpha/codeGeneration has an empty why`,
-      `${LEDGER}: answer change alpha/port names the engine beta, which no bundled package serves`,
-      `${LEDGER}: answer change alpha/port is not its engine and surface, beta/port`,
-    ]);
-    // A row in neither state counts in neither list.
-    expect(measured.baseline.ids["parity.openGapIds"]).not.toContain("alpha/icon7");
-    expect(measured.baseline.ids["parity.closedGapIds"]).not.toContain("alpha/icon7");
-  });
-
-  test("a ledger that is not JSON, or whose rows are not of the ledger's shape, is refused by name", () => {
-    const text = (value: unknown) => `${JSON.stringify(value)}\n`;
-    const whole = (members: Record<string, unknown>) =>
-      text({ "//": ["The rule."], surfaces: PARITY_SURFACES, gaps: [], answerChanges: [], ...members });
-    const gaps = (...rows: unknown[]) => whole({ gaps: rows });
-    const noHeldBy = Object.fromEntries(Object.entries(gapRow("labels")).filter(([member]) => member !== "heldBy"));
-
-    expect(ledgerRefusal("{")).toStartWith(`${LEDGER} is not JSON: `);
-    expect(ledgerRefusal("[]\n")).toBe(`${LEDGER}: the ledger is not a JSON object`);
-    expect(ledgerRefusal(whole({ extra: 1 }))).toBe(`${LEDGER}: the ledger has the unknown member extra`);
-    expect(ledgerRefusal(text({ "//": [], surfaces: {}, gaps: [] }))).toBe(
-      `${LEDGER}: the ledger lacks the member answerChanges`,
-    );
-    expect(ledgerRefusal(whole({ "//": "The rule." }))).toBe(`${LEDGER}: // is not a list of strings`);
-    expect(ledgerRefusal(whole({ surfaces: { labels: 1 } }))).toBe(`${LEDGER}: surfaces is not an object of sentences`);
-    expect(ledgerRefusal(whole({ gaps: {} }))).toBe(`${LEDGER}: gaps is not a list of rows`);
-    expect(ledgerRefusal(gaps(1))).toBe(`${LEDGER}: gaps row 0 is not an object`);
-    expect(ledgerRefusal(gaps(gapRow("labels"), noHeldBy))).toBe(
-      `${LEDGER}: gaps row 1 (alpha/labels) lacks the member heldBy`,
-    );
-    expect(ledgerRefusal(gaps(gapRow("labels", { colour: "green" })))).toBe(
-      `${LEDGER}: gaps row 0 (alpha/labels) has the unknown member colour`,
-    );
-    expect(ledgerRefusal(gaps(gapRow("labels", { closedBy: 12 })))).toBe(
-      `${LEDGER}: gaps row 0 (alpha/labels) has a closedBy that is neither a string nor null`,
-    );
-    expect(ledgerRefusal(gaps(gapRow("labels", { id: 1 })))).toBe(
-      `${LEDGER}: gaps row 0 has an id that is not a string`,
-    );
-    expect(ledgerRefusal(gaps(gapRow("labels", { heldBy: { file: HELD_FILE } })))).toBe(
-      `${LEDGER}: gaps row 0 (alpha/labels) has a heldBy that is neither null nor an object of exactly a string file and a string test`,
-    );
-    expect(ledgerRefusal(whole({ answerChanges: [answerRow("port", { why: null })] }))).toBe(
-      `${LEDGER}: answerChanges row 0 (alpha/port) has a why that is not a string`,
-    );
-    expect(ledgerRefusal(whole({ answerChanges: [answerRow("port", { kind: "found" })] }))).toBe(
-      `${LEDGER}: answerChanges row 0 (alpha/port) has the unknown member kind`,
-    );
-    const cause = (() => {
-      try {
-        measureFiles({ [LEDGER]: "{" }, {}, PACKAGED);
-      } catch (error) {
-        return (error as Error).cause;
-      }
-      return undefined;
-    })();
-    expect(cause).toBeInstanceOf(SyntaxError);
-  });
-
-  test("a gap that leaves the ledger without being closed, or a closed row that leaves it, is refused", () => {
-    const both = measureLedger([gapRow("labels"), closedRow("colour")]).baseline;
-
-    expect(compareWithBaseline(both, measureLedger([closedRow("colour")]).baseline)).toEqual([
-      { kind: "better", message: `parity.openGaps: baseline 1, now 0, an improvement; ${REGENERATE}` },
-      { kind: "worse", message: "parity.openGapIds: alpha/labels left the ledger without being closed" },
-    ]);
-    expect(compareWithBaseline(both, measureLedger([gapRow("labels")]).baseline)).toEqual([
-      { kind: "worse", message: "parity.closedGapIds: alpha/colour is no longer a closed row of the ledger" },
-    ]);
-    // Reopening a closed row: the counter rises, the id is new to the open list and gone from the closed one.
-    expect(
-      compareWithBaseline(both, measureLedger([gapRow("labels"), gapRow("colour")]).baseline).map(
-        (finding) => finding.kind,
-      ),
-    ).toEqual(["worse", "worse", "worse"]);
-    // Without a ledger file the deleted rows are refused all the same.
-    expect(compareWithBaseline(both, measureFiles({}, {}, PACKAGED).baseline)).toEqual([
-      { kind: "better", message: `parity.openGaps: baseline 1, now 0, an improvement; ${REGENERATE}` },
-      { kind: "worse", message: "parity.openGapIds: alpha/labels left the ledger without being closed" },
-      { kind: "worse", message: "parity.closedGapIds: alpha/colour is no longer a closed row of the ledger" },
-    ]);
-  });
-
-  test("a new found row is admitted only when nothing else changes, and a new switch row never", () => {
-    const before = measureLedger([gapRow("labels")]).baseline;
-    const found = measureLedger([gapRow("labels"), gapRow("icon", { kind: "found", foundIn: "#20" })]);
-
-    expect(compareWithBaseline(before, found.baseline, found.parity.openRows)).toEqual([
-      { kind: "admitted", message: `parity.openGaps: baseline 1, now 2, admitted for alpha/icon; ${REGENERATE}` },
-      {
-        kind: "admitted",
-        message: `parity.openGapIds: alpha/icon is a new found gap the ledger admits; ${REGENERATE}`,
-      },
-    ]);
-    // With no rows passed nothing is admitted.
-    expect(compareWithBaseline(before, found.baseline).map((finding) => finding.kind)).toEqual(["worse", "worse"]);
-
-    const withMore = measureLedger([gapRow("labels"), gapRow("icon", { kind: "found", foundIn: "#20" })], [], {
-      "src/lib/x.ts": 'x = "postgres";\n',
-    });
-    expect(compareWithBaseline(before, withMore.baseline, withMore.parity.openRows)).toEqual([
-      { kind: "worse", message: "coreHandwritten.filesNamingAnEngine: baseline 1, now 2; it may only fall" },
-      { kind: "worse", message: "coreHandwritten.linesNamingAnEngine: baseline 1, now 2; it may only fall" },
-      { kind: "worse", message: "parity.openGaps: baseline 1, now 2; it may only fall" },
-      {
-        kind: "worse",
-        message: "parity.openGapIds: alpha/icon is a new open gap and the baseline does not list it",
-      },
-    ]);
-
-    const switched = measureLedger([gapRow("labels")]);
-    const empty = measureLedger([]).baseline;
-    expect(compareWithBaseline(empty, switched.baseline, switched.parity.openRows)).toEqual([
-      { kind: "worse", message: "parity.openGaps: baseline 0, now 1; it may only fall" },
-      {
-        kind: "worse",
-        message: "parity.openGapIds: alpha/labels is a new open gap and the baseline does not list it",
-      },
-    ]);
-
-    // A closed row reopened as a found one is not new, so it is never admitted.
-    const closed = measureLedger([closedRow("labels")]).baseline;
-    const reopened = measureLedger([gapRow("labels", { kind: "found", foundIn: "#20" })]);
-    expect(
-      compareWithBaseline(closed, reopened.baseline, reopened.parity.openRows).map((finding) => finding.kind),
-    ).toEqual(["worse", "worse", "worse"]);
   });
 });
 
@@ -1820,16 +1471,14 @@ describe("the command line", () => {
     };
     return { io, out };
   }
-  const SDK_ONLY: Files = { "packages/provider-sdk/src/index.ts": "" };
+  const PLAIN: Files = { "src/lib/plain.ts": "" };
   /** Every real exception's line planted in its file, and every real path exception's file. */
   function withExceptionLines(): Files {
-    const files: Files = { ...SDK_ONLY };
+    const files: Files = { ...PLAIN };
     for (const entry of EXCEPTIONS) files[entry.file] = `${files[entry.file] ?? ""}${entry.line}\n`;
     for (const entry of PATH_EXCEPTIONS) files[entry.file] = files[entry.file] ?? "";
     return files;
   }
-  /** The test file a closed planted row is held by. */
-  const PACKAGED_CLI: Files = { [HELD_FILE]: `test("${HELD_TITLE}", () => {});\n` };
   const measureForCli = (files: Files) => measure(tree(files, CLI_BUNDLED), REAL_LISTS);
 
   test("--write writes the measured baseline", () => {
@@ -1868,13 +1517,13 @@ describe("the command line", () => {
     expect(main(["--write"], io)).toBe(1);
     expect(out.written).toEqual([]);
     expect(out.error).toEqual([
-      "packages/registry/ is neither a frozen copy (packages/provider-<name>) nor the grant register, so no counter counts it",
+      "packages/registry/ is not the grant register, so no counter counts it",
       "The baseline is not rewritten: classify each packages/ directory above.",
     ]);
   });
 
   test("--write refuses a stale exception and writes nothing", () => {
-    const { io, out } = fakeIo(SDK_ONLY, null);
+    const { io, out } = fakeIo(PLAIN, null);
 
     expect(main(["--write"], io)).toBe(1);
     expect(out.written).toEqual([]);
@@ -1924,61 +1573,11 @@ describe("the command line", () => {
     expect(main([], listed.io)).toBe(0);
     expect(registerIds(listed.out.log)).toBe('report grantRegister.engineIdsNamed ["alpha","postgres"]');
 
-    for (const argv of [["--check"], ["--write", "x"], ["x"], ["--parity", "x"], ["--write", "--parity"]]) {
+    for (const argv of [["--check"], ["--write", "x"], ["x"], ["--parity"], ["--write", "--write"]]) {
       const usage = fakeIo({ ...BASE }, null);
       expect(main(argv, usage.io)).toBe(2);
-      expect(usage.out.error).toEqual(["Usage: bun scripts/isolation-ratchet.ts [--write | --parity]"]);
+      expect(usage.out.error).toEqual(["Usage: bun scripts/isolation-ratchet.ts [--write]"]);
     }
-  });
-
-  test("--write takes in a rise of parity.openGaps the ledger admits, and refuses a ledger with a refused row, writing nothing", () => {
-    const files = { ...withExceptionLines(), ...PACKAGED_CLI, ...ledger([gapRow("labels")]) };
-    const found = { ...files, ...ledger([gapRow("labels"), gapRow("icon", { kind: "found", foundIn: "#20" })]) };
-    const admitted = fakeIo(found, renderBaseline(measureForCli(files).baseline));
-
-    expect(main(["--write"], admitted.io)).toBe(0);
-    expect(admitted.out.error).toEqual([]);
-    expect(admitted.out.written).toEqual([renderBaseline(measureForCli(found).baseline)]);
-    expect(JSON.parse(admitted.out.written[0] as string).counters["parity.openGaps"]).toBe(2);
-
-    const refused = { ...files, ...ledger([gapRow("labels"), gapRow("weight")]) };
-    const rejected = fakeIo(refused, renderBaseline(measureForCli(files).baseline));
-    expect(main(["--write"], rejected.io)).toBe(1);
-    expect(rejected.out.written).toEqual([]);
-    expect(rejected.out.error).toEqual([
-      `${LEDGER}: gap alpha/weight names the surface weight, which the ledger's surfaces do not list`,
-      "The baseline is not rewritten: correct each refused ledger row above.",
-    ]);
-  });
-
-  test("--parity lists the open rows grouped by closing item, and refuses a ledger with a refused row", () => {
-    const files = {
-      ...BASE,
-      ...PACKAGED_CLI,
-      ...ledger([
-        gapRow("labels", { closingItem: "m1-02 (#14)" }),
-        closedRow("colour"),
-        gapRow("icon", { kind: "found", foundIn: "#20" }),
-      ]),
-    };
-    const listed = fakeIo(files, null);
-
-    expect(main(["--parity"], listed.io)).toBe(0);
-    expect(listed.out.error).toEqual([]);
-    expect(listed.out.log).toEqual([
-      "parity open gaps 2",
-      "closing m1-01 (#11): 1",
-      "  alpha/icon found, opened by #10",
-      "closing m1-02 (#14): 1",
-      "  alpha/labels switch, opened by #10",
-    ]);
-
-    const refused = fakeIo({ ...files, ...ledger([gapRow("weight")]) }, null);
-    expect(main(["--parity"], refused.io)).toBe(1);
-    expect(refused.out.log).toEqual([]);
-    expect(refused.out.error).toEqual([
-      `${LEDGER}: gap alpha/weight names the surface weight, which the ledger's surfaces do not list`,
-    ]);
   });
 
   test("package.json runs the script with --write as isolation:baseline", () => {
@@ -2054,28 +1653,6 @@ describe("the working tree", () => {
       ids: measured.baseline.counters["coreHandwritten.distinctEngineIds"],
       paths: measured.baseline.counters["coreSource.filesWithEngineInPath"],
     }).toEqual({ lines: 0, files: 0, ids: 0, paths: 0 });
-  }, 10_000);
-
-  test("the committed ledger's rows each name a bundled engine", () => {
-    const io = realIo(ROOT, path.join(ROOT, BASELINE_FILE));
-    const measured = measure({ files: io.list(), read: io.read, bundled: io.bundled() }, REAL_LISTS);
-    const committed = JSON.parse(io.read(LEDGER)) as {
-      gaps: { id: string; engine: string; state: string }[];
-      answerChanges: { engine: string }[];
-    };
-    const packaged = shippedEngineIds(ROOT);
-
-    expect(measured.parity.refusals).toEqual([]);
-    expect(committed.gaps.length).toBeGreaterThan(0);
-    for (const row of [...committed.gaps, ...committed.answerChanges]) {
-      expect({ engine: row.engine, packaged: packaged.includes(row.engine) }).toEqual({
-        engine: row.engine,
-        packaged: true,
-      });
-    }
-    const open = committed.gaps.filter((row) => row.state === "open").map((row) => row.id);
-    expect(measured.baseline.counters["parity.openGaps"]).toBe(open.length);
-    expect(measured.baseline.ids["parity.openGapIds"]).toEqual([...open].sort());
   }, 10_000);
 
   test("every generated and statement language module of the working tree but the non-engine ones is counted by exactly one line gate", () => {

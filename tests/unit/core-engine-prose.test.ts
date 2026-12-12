@@ -47,7 +47,10 @@ function manifest(
     })),
     ...(products.length === 0 ? {} : { compatibility: products.map((product) => ({ product })) }),
   };
-  return { file: `packages/provider-${directory}/libredb-provider.json`, text: `${JSON.stringify(value, null, 2)}\n` };
+  return {
+    file: `node_modules/@libredb/provider-${directory}/libredb-provider.json`,
+    text: `${JSON.stringify(value, null, 2)}\n`,
+  };
 }
 
 /** One planted engine whose four words differ: id, display name, compatibility product and fence alias. */
@@ -179,11 +182,8 @@ describe("the word list is read from the manifests at run time", () => {
     expect(measured.baseline.counters["source.lines"]).toBe(0);
   });
 
-  test("a frozen copy's files and a binary file are not read, and the grant register is core", () => {
+  test("a binary file is not read, and the grant register is core", () => {
     const measured = measureFiles({
-      "packages/provider-quokka/src/index.ts": "// quokka\n",
-      "packages/provider-sdk/src/planted.ts": "// quokka\n",
-      "packages/provider-sdk/tests/planted.test.ts": "// quokka\n",
       "packages/grant-register/src/planted.ts": "// quokka\n",
       "src/lib/planted.bin": "quokka\0quokka\n",
     });
@@ -192,7 +192,7 @@ describe("the word list is read from the manifests at run time", () => {
   });
 
   test("a bundled manifest that is not JSON, or whose engine has no string id, is refused by name", () => {
-    const file = "packages/provider-bilby/libredb-provider.json";
+    const file = "node_modules/@libredb/provider-bilby/libredb-provider.json";
     expect(() => measureFiles({}, {}, [{ file, text: "{ not json\n" }])).toThrow(`${file} is not JSON`);
     expect(() => measureFiles({}, {}, [{ file, text: "{}\n" }])).toThrow(`${file} has no engines array`);
     expect(() => measureFiles({}, {}, [{ file, text: '{"engines":[{"displayName":"Bilby"}]}\n' }])).toThrow(

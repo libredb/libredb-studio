@@ -37,12 +37,12 @@ function publishedEngine(id: string) {
   return engine;
 }
 
-/** DuckDB as its provider package's catalog entry serves it (packages/provider-duckdb), and its migration of `diff`. */
+/** DuckDB as its provider package's catalog entry serves it (@libredb/provider-duckdb), and its migration of `diff`. */
 const DUCKDB = committedPackageEngine("provider-duckdb", "duckdb").engine;
 const duckdbMigration = (diff: SchemaDiff): string => generateFromEngine(diff, DUCKDB);
 /**
  * The CREATE TABLE statements DuckDB's migration writes for the two diffs its live cases run, pinned here and sent to
- * the engine by packages/provider-duckdb/tests/integration/migration-ddl.test.ts.
+ * the engine by libredb-studio-plugins/providers/duckdb/tests/integration/migration-ddl.test.ts.
  */
 const PINNED_FOREIGN_KEY_TABLE = [
   'CREATE TABLE "users" (',
@@ -655,7 +655,7 @@ describe("generateMigrationSQL: duckdb", () => {
     and running a transaction are two different things.
 
     Both statements are not merely asserted, they are EXECUTED against a real embedded DuckDB by
-    packages/provider-duckdb/tests/integration/migration-ddl.test.ts, which sends the very text pinned here: the key
+    libredb-studio-plugins/providers/duckdb/tests/integration/migration-ddl.test.ts, which sends the very text pinned here: the key
     read back out of `duckdb_constraints()`, and the table forgotten after a ROLLBACK and kept after the COMMIT.
   */
   test("an added table declares its foreign key inside CREATE TABLE, in the text DuckDB accepts", () => {

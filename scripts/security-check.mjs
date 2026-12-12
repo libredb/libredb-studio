@@ -10,7 +10,8 @@
  *
  * Eight checks, each of which a deliberate sabotage turns red:
  *
- *   1. RESOLVE  every markdown link in "Enforced in" and "Verified by" points at a real file
+ *   1. RESOLVE  every markdown link in "Enforced in" and "Verified by" points at a real file, or at a file of the
+ *               plugins repository's SDK pinned to a commit (`PLUGINS_SDK_EVIDENCE`); any other absolute URL is refused
  *   2. RUN      every linked path under tests/, packages/<package>/tests/ or e2e/ is actually executed by a runner
  *   3. PROVE    every "Verified by" link is itself a test - a source file or a policy document
  *               does not count, no matter how real it is (0.4 and 0.5 shipped this exact gap)
@@ -379,6 +380,23 @@ export function linkTargets(cell) {
 }
 
 /**
+ * A file of the provider SDK in the plugins repository, pinned to a commit: the one absolute URL a control row may link
+ * as evidence, since the SDK's source and tests live there and Studio installs the package it publishes. A branch name,
+ * another repository, another host or another top directory of that repository is refused.
+ */
+export const PLUGINS_SDK_EVIDENCE =
+  /^https:\/\/github\.com\/libredb\/libredb-studio-plugins\/blob\/[0-9a-f]{40}\/sdk\/[^\s#?]+$/;
+
+/** Every absolute URL a markdown link in a cell names, its fragment dropped. */
+function linkUrls(cell) {
+  const urls = [];
+  for (const match of cell.matchAll(/\]\(([^)]+)\)/g)) {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(match[1])) urls.push(match[1].replace(/#.*$/, ""));
+  }
+  return urls;
+}
+
+/**
  * Whether a linked path is actually executed by one of this repository's three runners.
  *
  * This is the check existence cannot make. A file renamed to *.disabled exists. A test moved from
@@ -435,7 +453,20 @@ export function checkPosture({ posture, discoveredTests, playwrightConfig, exist
     }
 
     const verifiers = linkTargets(verified);
-    if (verifiers.length === 0 && (status === "Implemented" || status === "Partial")) {
+    let pinnedVerifiers = 0;
+    for (const [cell, text] of [
+      ["Enforced in", enforced],
+      ["Verified by", verified],
+    ]) {
+      for (const url of linkUrls(text)) {
+        if (!PLUGINS_SDK_EVIDENCE.test(url)) {
+          violations.push(
+            `${POSTURE}: control ${id} links ${url} in its ${cell} cell, an absolute URL that is not a file of the plugins repository's SDK pinned to a commit (https://github.com/libredb/libredb-studio-plugins/blob/<40 hex>/sdk/<path>)`,
+          );
+        } else if (cell === "Verified by") pinnedVerifiers += 1;
+      }
+    }
+    if (verifiers.length + pinnedVerifiers === 0 && (status === "Implemented" || status === "Partial")) {
       violations.push(`${POSTURE}: control ${id} claims '${status}' but links nothing that verifies it`);
     }
 

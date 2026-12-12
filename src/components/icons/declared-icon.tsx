@@ -2,7 +2,7 @@
  * The icon a provider package declares for its engine, drawn by Studio itself.
  *
  * A declared icon is data, never markup: a list of shapes of the closed form the manifest schema defines
- * (`presentationIcon` in packages/provider-sdk/src/manifest/manifest.schema.json), each an object whose one key names a
+ * (`presentationIcon` in libredb-studio-plugins/sdk/src/manifest/manifest.schema.json), each an object whose one key names a
  * circle, an ellipse, a rectangle, a path or a polyline. `DeclaredIcon` draws them inside Studio's own frame, the
  * 24-unit `viewBox` and the stroke attributes Studio's bundled marks carried before every engine moved into a provider
  * package (#3182), so every declared mark sits at the same weight. Each shape becomes the one element its key names, built here with only the

@@ -37,6 +37,8 @@ dist-rel/
 /.lib-build/
 # a by-hand bundled install (bun install in distribution/bundled/); the bundled step installs elsewhere
 /distribution/bundled/node_modules/
+# a fixture seed's own install beside it, under docker/<engine>/
+/docker/*/node_modules/
 
 # misc
 .DS_Store
@@ -139,14 +141,6 @@ data-e2e-unknown-seed/
 # against the working directory, so running an agent locally writes run ledgers here.
 .workflow-data/
 *.libredb
-# The committed LibreDB sample, built by packages/provider-libredb/generate-sample.mjs and held by
-# packages/provider-libredb/tests/unit/sample-asset.test.ts; the rule above would leave it out of the repository.
-!packages/provider-libredb/sample/sample.libredb
-# The default target of `bun packages/provider-libredb/tests/fixtures/object-fixture/01-object-fixture.ts`,
-# which the fixture module documents as a hand-run for a durable file (#789). `*.libredb` covers
-# the database but not the directory or the `.lock` sidecar beside it, so the documented run left
-# an untracked directory in the repository root.
-/.libredb-fixture/
 
 docs/superpowers/
 

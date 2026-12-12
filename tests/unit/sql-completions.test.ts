@@ -20,7 +20,7 @@ import { committedPackageEngine } from "../helpers/committed-package-catalog";
 import { publishedClientCatalog } from "../helpers/planted-client-catalog";
 
 /**
- * DuckDB's row as its provider package's catalog entry composes it (packages/provider-duckdb): the dialect beside
+ * DuckDB's row as its provider package's catalog entry composes it (@libredb/provider-duckdb): the dialect beside
  * PostgreSQL these cases read.
  */
 const DUCKDB_ROW = (() => {

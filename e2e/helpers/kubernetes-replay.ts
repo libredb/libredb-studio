@@ -1,5 +1,5 @@
 /**
- * Replay of the Kubernetes captures under packages/provider-kubernetes/tests/fixtures/kubernetes/: the end-to-end stub
+ * Replay of the Kubernetes captures under e2e/fixtures/kubernetes/, copied from the Kubernetes package's: the end-to-end stub
  * API server answers its sockets with `replayAnswer`.
  *
  * An answer is found by its request key: the method, the path and the query with its pairs sorted, so a request is
@@ -13,7 +13,7 @@
  *
  * Studio's helper of the same name, moved here when the Kubernetes provider moved into its package, less the replay
  * and recording transports only its legacy tests and capture script read. The package's own replay
- * (packages/provider-kubernetes/tests/helpers/replay.ts) matches by the same key; e2e reaches no package by path, so
+ * (libredb-studio-plugins/providers/kubernetes/tests/helpers/replay.ts) matches by the same key; e2e reaches no package by path, so
  * this copy stays beside the stub. It imports nothing at run time, so the Playwright process can load it.
  */
 import { readFileSync } from "node:fs";

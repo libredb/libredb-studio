@@ -106,7 +106,7 @@ describe("the row-menu gates take a dialect's answers from the row their reader 
     expect([offersCountQuery(groupings, null), offersCountQuery(groupings, OFFERS_EVERYTHING)]).toEqual([false, false]);
   });
 
-  // The probe of `engines[].editor.dialect` in the isolation ratchet's STAMPED_MEMBERS: at its none, null, the
+  // The probe of `engines[].editor.dialect` in the stamped members of the contract ratchet (libredb/libredb-studio-plugins#21 item 2): at its none, null, the
   // language's rule offers code and the count and the result export keeps Studio's shared SQL formats.
   test("a JSON language with no dialect row is offered code, the count and the SQL export, and a row withholding them withholds each", () => {
     const caps = makeCaps({ queryLanguage: "json" });

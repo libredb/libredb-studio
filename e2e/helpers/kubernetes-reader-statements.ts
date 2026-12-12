@@ -1,8 +1,8 @@
 /**
  * The reader persona's console statements of the v1.35.5 capture set and what each grid must show, as the Kubernetes
- * provider package holds them for its integration test (packages/provider-kubernetes/tests/helpers/reader-statements.ts,
+ * provider package holds them for its integration test (libredb-studio-plugins/providers/kubernetes/tests/helpers/reader-statements.ts,
  * the same text), copied here because e2e reaches no package by path. The sample data is the package's test cluster
- * kit (packages/provider-kubernetes/tests/fixtures/docker/kubernetes/sample.yaml).
+ * kit (libredb-studio-plugins/providers/kubernetes/tests/fixtures/docker/kubernetes/sample.yaml).
  */
 
 /**

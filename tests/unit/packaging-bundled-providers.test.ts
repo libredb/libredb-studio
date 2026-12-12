@@ -58,18 +58,17 @@ describe("the payload builder's bundled providers directory", () => {
     expect(probe).toBeLessThan(lineOf("      node server.js"));
   });
 
-  test("the payload script names no driver a bundled provider package declares, since that package's build carries its driver", () => {
-    // The bundled step packs each listed package's build, its driver inside, into providers/; a hand copy into the
+  test("the payload script names no driver a bundled provider package declares, since the bundled step places each with its package", () => {
+    // A published package declares no `dependencies`: its build carries its pure JavaScript drivers, and its native
+    // drivers are `optionalDependencies` the bundled step installs beside it under providers/. A hand copy into the
     // payload's node_modules would ship a second copy no code loads.
-    const drivers = bundledPackages(ROOT).flatMap(({ directory }) =>
-      Object.keys(
-        (
-          JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as {
-            dependencies?: Record<string, string>;
-          }
-        ).dependencies ?? {},
-      ),
-    );
+    const drivers = bundledPackages(ROOT).flatMap(({ directory }) => {
+      const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as {
+        dependencies?: Record<string, string>;
+        optionalDependencies?: Record<string, string>;
+      };
+      return [...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.optionalDependencies ?? {})];
+    });
     expect(drivers.length).toBeGreaterThan(0);
 
     expect(drivers.filter((name) => SCRIPT.includes(`node_modules/${name}`))).toEqual([]);

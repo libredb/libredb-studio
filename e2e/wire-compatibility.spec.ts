@@ -15,8 +15,8 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * reduced support (StarRocks, CockroachDB, Materialize, RisingWave) must never be
  * presented as though it worked fully, so the spec asserts that each one's notes
  * list is visible with the limitation sentence its manifest states. The words are
- * literals copied from the manifests (packages/provider-mysql/libredb-provider.json
- * and packages/provider-postgres/libredb-provider.json), since a spec may not
+ * literals copied from the manifests (libredb-studio-plugins/providers/mysql/libredb-provider.json
+ * and libredb-studio-plugins/providers/postgres/libredb-provider.json), since a spec may not
  * import a package, and a manifest edit that drops one fails here.
  */
 /**

@@ -70,7 +70,7 @@ function onHashComment(sql: string): boolean {
 
 /**
  * The browser gate's verdict on `sql` under DuckDB's entry as the browser holds it from its provider package's catalog
- * (packages/provider-duckdb): the second SQL dialect beside PostgreSQL these cases read, since no engine Studio bundles
+ * (@libredb/provider-duckdb): the second SQL dialect beside PostgreSQL these cases read, since no engine Studio bundles
  * is one after DuckDB's move into its provider package.
  */
 function onDuckDb(sql: string): boolean {
@@ -1946,7 +1946,7 @@ describe("isDangerousQuery", () => {
   // because it read the `DELETE`, the name reading because it could not read the
   // statement at all (#297), which is also what the dialog then tells the operator.
   // Which reading resolves that text is pinned in the "hasUnterminatedSpan" describe
-  // of packages/provider-sdk/tests/sql/spans.test.ts. The subscript reading is a
+  // of libredb-studio-plugins/sdk/tests/sql/spans.test.ts. The subscript reading is a
   // planted engine whose grammar states it.
   const subscriptEngine = (): ClientEngine =>
     plantedSqlEngine({
@@ -2968,7 +2968,7 @@ describe("a PostgreSQL DO block asks", () => {
 });
 
 describe("DuckDB's INSERT OR REPLACE asks", () => {
-  // DuckDB's entry as the browser holds it from its provider package's catalog (packages/provider-duckdb), whose
+  // DuckDB's entry as the browser holds it from its provider package's catalog (@libredb/provider-duckdb), whose
   // declared grammar names the form and whose register row grants it.
   const duckdb = committedPackageEngine("provider-duckdb", "duckdb").engine;
   // Measured on DuckDB 1.5.5: INSERT OR REPLACE overwrote (1, 'a', 'keep-me') with (1, 'new', NULL) from the editor with

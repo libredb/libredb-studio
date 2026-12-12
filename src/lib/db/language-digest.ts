@@ -7,7 +7,7 @@
  * A grant register row states the digest of the language data LibreDB reviewed, so that the grant reader grants the
  * language, and the claims that loosen the confirmation gate, only for the data that digests to it.
  *
- * The provider SDK computes it (packages/provider-sdk/src/manifest/digests.ts, `@libredb/provider-sdk/digests`), and
+ * The provider SDK computes it (libredb-studio-plugins/sdk/src/manifest/digests.ts, `@libredb/provider-sdk/digests`), and
  * this module re-exports it: the server catalog's composer is the one module under src that imports it, to hand a
  * package engine's digest to the grant reader, and the repository's key command (scripts/providers-key.ts) calls the
  * SDK's `engineDigests` for a register row's author.

@@ -1255,15 +1255,34 @@ describe("the out-of-tree fixture", () => {
 });
 
 describe("the out-of-tree acceptance's checks over captured output", () => {
-  test("the SDK tarball is the one absolute .tgz path sdk:pack printed, inside its out directory", () => {
+  test("step 2 packs the root's installed SDK with npm, offline, into its out directory", () => {
     const out = path.join(tmpdir(), "acceptance", "sdk");
-    const tarball = path.join(out, "libredb-provider-sdk-0.1.0.tgz");
-    expect(sdkTarball(`${tarball}\n`, out)).toBe(tarball);
-    expect(() => sdkTarball("", out)).toThrow("one line");
-    expect(() => sdkTarball(`${tarball}\n${tarball}\n`, out)).toThrow("one line");
-    expect(() => sdkTarball("libredb-provider-sdk-0.1.0.tgz\n", out)).toThrow("absolute");
-    expect(() => sdkTarball(`${path.join(out, "sdk.tar")}\n`, out)).toThrow(".tgz");
-    expect(() => sdkTarball(`${path.join(tmpdir(), "elsewhere.tgz")}\n`, out)).toThrow("inside");
+    const npmDirectory = path.join(tmpdir(), "acceptance", "npm");
+    const spec = acceptance.sdkPackSpec({ npm: "/usr/bin/npm", out, npmDirectory, callerPath: "/usr/bin", home: "/h" });
+    expect(spec.label).toBe("npm pack of the installed SDK");
+    expect(spec.command.slice(0, 6)).toEqual([
+      "/usr/bin/npm",
+      "pack",
+      path.join(ROOT, "node_modules", "@libredb", "provider-sdk"),
+      "--json",
+      "--pack-destination",
+      out,
+    ]);
+    expect(spec.command).toContain("--offline");
+    expect(spec.command).toContain("--ignore-scripts");
+    expect(spec.cwd).toBe(out);
+    expect(spec.env).toEqual({ PATH: "/usr/bin", HOME: "/h" });
+  });
+
+  test("the SDK tarball is the one .tgz npm pack answered, inside its out directory", () => {
+    const out = path.join(tmpdir(), "acceptance", "sdk");
+    const tarball = path.join(out, "libredb-provider-sdk-0.1.1.tgz");
+    const answer = (...filenames: string[]) => JSON.stringify(filenames.map((filename) => ({ filename })));
+    expect(sdkTarball(answer("libredb-provider-sdk-0.1.1.tgz"), out)).toBe(tarball);
+    expect(() => sdkTarball("[]", out)).toThrow("no tarball");
+    expect(() => sdkTarball(answer("a.tgz", "b.tgz"), out)).toThrow("npm pack answered 2 tarballs, not one");
+    expect(() => sdkTarball(answer("sdk.tar"), out)).toThrow("not a .tgz file");
+    expect(() => sdkTarball(answer("../elsewhere.tgz"), out)).toThrow("not a file directly in its destination");
   });
 
   test("a temporary root inside the repository, or with node_modules above it, is refused naming why", () => {
@@ -1310,7 +1329,7 @@ describe("the out-of-tree acceptance's checks over captured output", () => {
     expect(() => packedTarballs(JSON.stringify([{ name: "ajv" }]), destination)).toThrow("filename");
   });
 
-  test("the installed SDK must be the packed one: a directory of its own whose calls entry points under dist, at the repository SDK's version", () => {
+  test("the installed SDK must be the packed one: a directory of its own whose calls entry points under dist, at the root's installed SDK's version", () => {
     const manifest = {
       name: "@libredb/provider-sdk",
       version: "0.1.0",
@@ -1334,7 +1353,7 @@ describe("the out-of-tree acceptance's checks over captured output", () => {
     });
     const good = metafile(["src/index.ts", "libredb-provider.json", sdkInput], [{ path: "node:crypto" }]);
     expect(bundleProblems(good, outfile, "src/index.ts")).toEqual([]);
-    const outside = metafile(["src/index.ts", sdkInput, "../../repo/packages/provider-sdk/src/calls/index.ts"], []);
+    const outside = metafile(["src/index.ts", sdkInput, "../../repo/sdk/src/calls/index.ts"], []);
     expect(bundleProblems(outside, outfile, "src/index.ts").join(" ")).toContain("outside");
     expect(
       bundleProblems(metafile(["/abs/x.ts", "src/index.ts", sdkInput], []), outfile, "src/index.ts").join(" "),
@@ -1660,7 +1679,7 @@ describe("the out-of-tree acceptance's checks over captured output", () => {
         write(["packages", "README.md"], "The packages.\n"),
       ];
       const planted = write(
-        ["packages", "provider-sdk", "src", "enums.ts"],
+        ["packages", "grant-register", "src", "enums.ts"],
         `export type Engine = "${engineId.toUpperCase()}";\n`,
       );
       const language = write(["scripts", "b.ts"], `// ${fixture.language.name.toUpperCase()} reads\n`);
@@ -2341,7 +2360,7 @@ describe("the out-of-tree acceptance's children", () => {
 
 describe("the out-of-tree acceptance's pack, lock and build output steps", () => {
   const launcher = createRequire(import.meta.url).resolve("esbuild/bin/esbuild");
-  const sdk = path.join(ROOT, "packages", "provider-sdk");
+  const sdk = path.join(ROOT, "node_modules", "@libredb", "provider-sdk");
 
   // The fixture's build and its acceptance run on Linux and macOS only (`platformProblem`): the build spawns `esbuild`
   // from PATH, and Windows finds no extension-less launcher there. The directory junction below and every path are
@@ -2369,7 +2388,7 @@ describe("the out-of-tree acceptance's pack, lock and build output steps", () =>
       try {
         const provider = path.join(temp, "provider");
         cpSync(FIXTURE, provider, { recursive: true });
-        // The repository's SDK source stands in for the packed SDK step 3 installs.
+        // The root's installed SDK stands in for the packed SDK step 3 installs.
         mkdirSync(path.join(provider, "node_modules", "@libredb"), { recursive: true });
         symlinkSync(sdk, path.join(provider, "node_modules", "@libredb", "provider-sdk"), "junction");
         const home = path.join(temp, "home");

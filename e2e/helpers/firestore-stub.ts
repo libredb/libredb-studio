@@ -1,8 +1,9 @@
 /**
  * A stub Firestore emulator for e2e/firestore-provider.spec.ts: plain HTTP on a fixed loopback port, the port the
  * Firestore server's FIRESTORE_EMULATOR_HOST names, answering every request from the browse and console captures of
- * the Firestore provider package's tests/fixtures/firestore/1.22.0/, read as data: core imports no provider package, so
- * the captures are read by file from the working directory, the repository root Playwright runs from. A request finds
+ * the Firestore provider package, copied under e2e/fixtures/firestore/1.22.0/ and read as data: core imports no
+ * provider package, so the captures are read by file from the working directory, the repository root Playwright runs
+ * from. A request finds
  * its answer on the emulator lane as the package's replay matches one: the method, the path with its query pairs
  * sorted by name and then by value, and a POST's body; a key recorded more than once answers in recorded order and
  * then repeats its last answer. A request nobody recorded answers a `text/plain` 404 and is kept in `unrecorded`, so
@@ -52,7 +53,7 @@ function emulatorKey(request: RecordedExchange["request"]): string {
 }
 
 export const FIRESTORE_STUB_PORT = Number(process.env.E2E_FIRESTORE_STUB_PORT ?? 3014);
-const CAPTURES = path.join(process.cwd(), "packages/provider-firestore/tests/fixtures/firestore/1.22.0");
+const CAPTURES = path.join(process.cwd(), "e2e/fixtures/firestore/1.22.0");
 
 export interface FirestoreStub {
   readonly port: number;

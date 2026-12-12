@@ -129,7 +129,7 @@ describe("credentialWarningFor: a declared jwt entry", () => {
     },
   );
 
-  // The probe of `engines[].connection.credentialWarnings[].access` in the isolation ratchet's STAMPED_MEMBERS: its
+  // The probe of `engines[].connection.credentialWarnings[].access` in the stamped members of the contract ratchet (libredb/libredb-studio-plugins#21 item 2): its
   // none, an empty list, withholds the caution, so a member left out would read as the looser value.
   test("a jwt entry warns of an access it names that the token holds, and an entry naming no access warns of none", () => {
     const naming: CredentialWarning = {

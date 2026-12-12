@@ -361,7 +361,7 @@ describe("the open context of a provider package's engine", () => {
     expect(errorOutcome(error)).toBe("not-sent");
   });
 
-  // The probe of `engines[].connection.tls.modes` in the isolation ratchet's STAMPED_MEMBERS: its none, an empty list,
+  // The probe of `engines[].connection.tls.modes` in the stamped members of the contract ratchet (libredb/libredb-studio-plugins#21 item 2): its none, an empty list,
   // is a statement that the engine takes no TLS, while the reading natural to a member left out is every mode.
   test("an engine that lists no TLS mode is refused every ssl a connection sets, and one that lists the mode is handed it", () => {
     const noTls = engineOf("acmeocnotls", (engine) => {
@@ -998,7 +998,7 @@ describe("the local file a package's open is handed", () => {
     });
   };
 
-  // The probe of `engines[].connection.opensLocalFile` in the isolation ratchet's STAMPED_MEMBERS: at its none, false,
+  // The probe of `engines[].connection.opensLocalFile` in the stamped members of the contract ratchet (libredb/libredb-studio-plugins#21 item 2): at its none, false,
   // under a row that grants no local file, the reserved-path refusal is skipped and the name is handed on as a field.
   test("a database path that names Studio's storage is refused for an engine granted a local file, and handed on for one that is not", () => {
     const declaring = admittedFor("acme-ocdeclfile", admittedManifest("acmeocdeclfile", opensLocalFile));

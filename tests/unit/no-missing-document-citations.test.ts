@@ -3,7 +3,7 @@
  * clause id.
  *
  * A citation of a retired document or of a renamed section sends the reader nowhere, and nothing tells them it went
- * stale. The provider contract (packages/provider-sdk/CONTRACT.md) is numbered by its own sections and carries no
+ * stale. The provider contract (https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/sdk/CONTRACT.md) is numbered by its own sections and carries no
  * clause ids, so a `C-n`, `M-n`, `S-n`, `E-n` or `V-n` names nothing: a sentence states its rule instead, and names
  * the code, the test or the contract section that holds it.
  *
@@ -24,13 +24,6 @@ import { trackedFiles } from "../helpers/repo-text-scope";
 
 const ROOT = resolve(import.meta.dir, "../..");
 
-/**
- * A provider package's manifest test that holds its grant reasons to the legacy register row quotes the row's words,
- * a citation of Studio's retired engine document included, to name what the package's reason restates.
- */
-const LEGACY_REASON =
-  "quotes the legacy register row's reason, which cites Studio's retired engine document, as the text it restates";
-
 /** Test files that plant document paths and clause ids of their own, as the inputs of what they test. */
 const PLANTED: Readonly<Record<string, string>> = {
   "tests/unit/document-citation-matcher.test.ts":
@@ -49,34 +42,14 @@ const PLANTED: Readonly<Record<string, string>> = {
   "tests/unit/fixed-tool-count-matcher.test.ts": "plants a retired engine document among the paths its matcher scopes",
   "tests/unit/helm-chart-agent.test.ts":
     "asserts that the chart's agent warning no longer names the retired backlog document",
-  "tests/unit/helpers/provider-layout.test.ts":
-    "plants package documents in throwaway roots to show that a document claims no type-id",
   "tests/unit/isolation-ratchet.test.ts": "plants document paths in the trees the ratchet's counters measure",
   "tests/unit/lib/db/provider-imports.test.ts":
     "plants Markdown files in the trees the import scanner must leave alone",
   "tests/unit/packaging-payload-root.test.ts":
     "plants a nested README among the files of a scratch payload whose root alone the check reads",
-  "tests/unit/scripts/switch-files.test.ts":
-    "plants package and Studio document paths as the files a switch's diff classifies",
   "tests/unit/security-check.test.ts": "plants Markdown links in the posture pages the security check reads",
   "tests/unit/source-line-citation-matcher.test.ts":
     "plants document paths, retired ones included, as the files and texts the line citation matchers read",
-  "packages/provider-cassandra/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-clickhouse/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-couchbase/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-db2/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-elasticsearch/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-libsql/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-milvus/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-mtconnect/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-neo4j/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-netconf/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-opcua/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-oracle/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-qdrant/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-redis/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-snmp/tests/unit/manifest.test.ts": LEGACY_REASON,
-  "packages/provider-weaviate/tests/unit/manifest.test.ts": LEGACY_REASON,
 };
 
 /** Id-shaped tokens that are something other than a clause id, by the file that holds them. */

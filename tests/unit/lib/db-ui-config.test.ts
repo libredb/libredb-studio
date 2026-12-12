@@ -131,7 +131,7 @@ describe("db-ui-config", () => {
     // into its provider package (#3177), and a package engine's form is its manifest's.
   });
 
-  // Db2's label, port, fields and consent hint are its provider package's manifest's (packages/provider-db2).
+  // Db2's label, port, fields and consent hint are its provider package's manifest's (@libredb/provider-db2).
 });
 
 // ============================================================================

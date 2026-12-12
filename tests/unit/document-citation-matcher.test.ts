@@ -20,11 +20,11 @@ import {
 const DOCUMENTS: Readonly<Record<string, string>> = {
   "docs/TOOLCHAIN.md":
     "# Toolchain\n\n## Workspace packages\n\n```md\n## Not a heading\n```\n\n### The packed library loads (`lib:load`) ##\n",
-  "packages/provider-acme/docs/acme.md": "# Acme\n\n## Read-only\n",
-  "packages/provider-sdk/CONTRACT.md": "# Provider contract\n\n## Errors\n",
+  "packages/acme/docs/acme.md": "# Acme\n\n## Read-only\n",
+  "packages/acme-sdk/CONTRACT.md": "# Provider contract\n\n## Errors\n",
   "README.md": "# Studio\n",
 };
-const TRACKED = [...Object.keys(DOCUMENTS), "src/lib/db/factory.ts", "packages/provider-acme/src/index.ts"];
+const TRACKED = [...Object.keys(DOCUMENTS), "src/lib/db/factory.ts", "packages/acme/src/index.ts"];
 const context: CitationContext = citationContext(TRACKED, (path) => DOCUMENTS[path] ?? "");
 const found = (text: string, path = "src/lib/db/factory.ts") =>
   documentCitationFindings(path, text, context).map((finding) => `${finding.rule} ${finding.text}`);
@@ -48,7 +48,7 @@ describe("citationScope and readsText", () => {
       "vscode-extension/package-lock.json",
       "public/x.js",
       "tests/fixtures/acme/capture.json",
-      "packages/provider-acme/tests/fixtures/legacy-register-row.json",
+      "packages/acme/tests/fixtures/legacy-register-row.json",
       "src/x/grammar.g4",
       "src/x/api.proto",
     ])
@@ -60,8 +60,8 @@ describe("citationScope and readsText", () => {
       "src/lib/a.ts",
       "docs/MCP.md",
       "charts/x/values.yaml",
-      "packages/provider-sdk/src/manifest/manifest.schema.json",
-      "packages/provider-acme/tests/fixtures/docker/seed.sh",
+      "packages/acme-sdk/src/manifest/manifest.schema.json",
+      "packages/acme/tests/fixtures/docker/seed.sh",
     ])
       expect(citationScope(path)).toBe(true);
   });
@@ -79,9 +79,7 @@ describe("resolveDocument", () => {
   });
 
   test("inside a workspace package a path may resolve against the package", () => {
-    expect(resolveDocument("packages/provider-acme/src/index.ts", "docs/acme.md", context)).toBe(
-      "packages/provider-acme/docs/acme.md",
-    );
+    expect(resolveDocument("packages/acme/src/index.ts", "docs/acme.md", context)).toBe("packages/acme/docs/acme.md");
     expect(resolveDocument("src/a.ts", "docs/acme.md", context)).toBeNull();
   });
 
@@ -149,7 +147,7 @@ describe("documentCitationFindings", () => {
     ["a package document from its package", 'docs/acme.md, "Read-only"'],
     ["a URL", "https://github.com/libredb/libredb-studio/blob/main/docs/gone.md"],
     ["an upstream path", "grpc's doc/statuscodes.md table"],
-    ["a placeholder", "packages/provider-<name>/docs/<type-id>.md"],
+    ["a placeholder", "packages/<name>/docs/<type-id>.md"],
     ["a glob", "docs/**/*.md"],
     ["a template substitution", "`${dir}/docs/gone.md`"],
     ["a path pinned at a commit", "docs/gone/x.md@6db7f11c0 as link target"],
@@ -158,6 +156,6 @@ describe("documentCitationFindings", () => {
     ["a hyphenated word", "re-run the E-mail test and the C-style loop on a CI-1 runner"],
     ["a version or a file name", "v1.C-2 and x/C-3 and C-4.md"],
   ])("leaves alone %s", (_name, text) => {
-    expect(found(text, "packages/provider-acme/src/index.ts")).toEqual([]);
+    expect(found(text, "packages/acme/src/index.ts")).toEqual([]);
   });
 });

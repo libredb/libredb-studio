@@ -221,7 +221,7 @@ export default defineConfig({
     },
     {
       // firestore-provider.spec.ts browses a Firestore through a stub that replays the emulator captures of
-      // packages/provider-firestore/tests/fixtures/firestore/. FIRESTORE_EMULATOR_HOST is read from the server environment only and sends every
+      // e2e/fixtures/firestore/1.22.0/, copied from the Firestore package's. FIRESTORE_EMULATOR_HOST is read from the server environment only and sends every
       // Firestore connection on that server to it, so this spec has a server of its own and no other spec shares it.
       name: "chromium-firestore",
       use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${firestorePort}` },
@@ -313,7 +313,7 @@ export default defineConfig({
       //
       // STORAGE_SQLITE_PATH is its own concern: getDataDir() (src/lib/data-dir.ts) derives the
       // sample-seed directory from it regardless of STORAGE_PROVIDER, and the embedded LibreDB
-      // sample takes an exclusive single-writer file lock (packages/provider-libredb/src/handles.ts)
+      // sample takes an exclusive single-writer file lock (libredb-studio-plugins/providers/libredb/src/handles.ts)
       // that a second process cannot also hold - pointing this server at a separate data dir avoids
       // fighting the primary server for that file (and for the SQLite sample file alongside it).
       //

@@ -25,15 +25,6 @@ The focused-test guard refuses a committed `.only(` in any tracked test file.
 Bun honours `.only` and then reports the file as passing with only the focused test counted, so the run's own report cannot show the tests it skipped.
 The guard reads the source before the run instead, and reports a file and a line rather than a rule id.
 
-### Provider source coupling lint
-
-ESLint refuses, in `packages/provider-*/src/` (the provider kit excepted), a read of `process.env`, a call of `process.cwd()`, any value reference to `globalThis` or `global`, any use of `console`, the global `fetch`, and an HTTP module's global agent.
-A provider takes every value from the connection and the context the host passes, keeps its state in its own instance, and reports through its result, its errors or that context.
-It dials HTTP through the SDK's request (`@libredb/provider-sdk/net`), whose lookup is the host's egress service and whose agent belongs to the session.
-There is no exception list, and `noInlineConfig` makes an `eslint-disable` comment inert in that block, since a per-line exception is an exception list too.
-It is a coupling check, not a security control: an alias of `process`, a computed `require` and a driver under `node_modules` pass it.
-[`tests/unit/provider-source-coupling-lint.test.ts`](../tests/unit/provider-source-coupling-lint.test.ts) plants each violation and asserts the rule reports it.
-
 ## Type checking
 
 `bun run typecheck` runs `tsc --noEmit` in strict mode over the whole tree, the workspace packages included.
@@ -89,24 +80,6 @@ The split is round-robin over the sorted file list: deterministic, balanced by c
 Each shard ships its raw per-file reports and one merge reads all of them, because the merge is not associative: a merge of per-shard merges could elect a different authority than one merge of every report.
 The merge refuses to start unless the shards' records account for every selected file exactly once.
 
-## Patched dependencies
-
-A dependency Studio needs fixed before its upstream release is patched in place.
-`patchedDependencies` in `package.json` names one patch per exact `name@version`, the patch lives in `patches/`, and `bun install` applies it.
-
-| Package | Patch | What it fixes |
-|---|---|---|
-| `cassandra-driver@4.10.0` | `patches/cassandra-driver@4.10.0.patch` | A frame the driver cannot read fails the connection instead of leaving the error unheard, and a reconnection closes the connections no pool owns. |
-| `ioredis@5.11.1` | `patches/ioredis@5.11.1.patch` | A reply the parser cannot hold, and a socket error the socket survives, take the fatal-error path, so the commands in flight fail instead of never settling. |
-| `oracledb@26.0.0` | `patches/oracledb@26.0.0.patch` | A refused proxy connection closes its socket, and data arriving after a graceful disconnect is read from the stream it came from. |
-
-When the installed version stops matching a key, as after a version bump, Bun 1.4.4 only warns, installs the package unpatched, drops the entry from `bun.lock` and exits 0, `--frozen-lockfile` included.
-So [`tests/unit/patched-dependencies.test.ts`](../tests/unit/patched-dependencies.test.ts) fails instead: each entry's package must be installed at the key's version with every hunk of its patch applied, every file in `patches/` must belong to an entry, `bun.lock` must record the entries, and this table must have a row for every entry and no other.
-A provider package that ships a patched driver keeps a byte copy of the root's patch under its own `patches/`, and the same test refuses a copy that drifts.
-To make a patch, run `bun patch <name>`, edit the package in `node_modules/<name>`, run the test that holds the fix, then run `bun patch --commit node_modules/<name>`, which writes the patch file, the `patchedDependencies` entry and the `bun.lock` record; then add the row to this table.
-Never edit a file under `node_modules` any other way: Bun links installed files from its global cache, so an edit in place changes the cache entry every later install on the machine links.
-Each Dockerfile copies `patches/` in before its dependency install, since Bun refuses an install whose patch file is missing.
-
 ## Workspace packages (`packages/`)
 
 The root `package.json` declares `"workspaces": ["packages/*"]`, and [`packages/README.md`](../packages/README.md) holds the package rules: layout, imports, Docker, the library and the gates.
@@ -116,18 +89,13 @@ The linker is not recorded in `bun.lock`, so the file travels with every install
 Without a package's `package.json`, a frozen install skips the package and still exits 0, so every Dockerfile takes every package's manifest before its install, and [`tests/unit/docker-workspace-install.test.ts`](../tests/unit/docker-workspace-install.test.ts) holds that.
 [`tests/unit/package-gates.test.ts`](../tests/unit/package-gates.test.ts) plants a violation in a throwaway package for the install, Biome, ESLint and knip, and fails when one of them stops seeing it.
 
-### The SDK tarball
+### The provider SDK
 
-`bun run sdk:pack -- --out <dir>` ([`scripts/sdk-pack.ts`](../scripts/sdk-pack.ts)) builds `@libredb/provider-sdk` into a tarball of ES modules with declarations, which a provider developer outside the repository installs with npm and builds against under Node.js or Bun.
-In the repository, the SDK's `types` and every `exports` entry point at its TypeScript source, and every consumer in the repository (Next.js, the library build, the extension's bundles, the type check and Bun's tests) reads that source.
-The packed `package.json` points at `dist/` instead, written at pack time by one rule, so the repository's manifest never changes.
-Conditional exports or a custom condition would make some of those consumers read `dist/`: Studio would then build against a build output that fails when absent and passes silently when stale.
-The build and the staged package live in a temporary directory outside the repository, so nothing is written under `packages/provider-sdk/`.
-[`packages/provider-sdk/tests/pack.test.ts`](../packages/provider-sdk/tests/pack.test.ts) packs the tarball, installs it offline with npm, and imports every entry under Node.js and Bun, with types.
+Studio installs `@libredb/provider-sdk` at an exact version; the library imports it at run time and declares it as a dependency.
 
 ### The provider pack step (`providers:pack`)
 
-`bun run providers:pack` ([`scripts/providers-pack.ts`](../scripts/providers-pack.ts)) packs provider packages of the repository into the artifacts a providers directory holds, each placed as `<out>/<name>/<version>/`.
+`bun run providers:pack` ([`scripts/providers-pack.ts`](../scripts/providers-pack.ts)) packs the provider package directories it is given into the artifacts a providers directory holds, each placed as `<out>/<name>/<version>/`.
 For each package it runs the package's own `build` script with a minimal environment and an empty home directory, then judges what the build wrote with the lock command's own walk and admission's own checks: the import closure, no TypeScript file, a native addon only where the manifest declares it, and no runtime load the lock cannot record.
 It writes no lock; the lock command locks what it placed.
 Studio holds no bundler configuration of any package and names no engine here: what a build needs stays in that package's `build` script.

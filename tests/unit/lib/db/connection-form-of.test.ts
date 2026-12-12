@@ -393,8 +393,8 @@ describe("a field an engine declares for itself", () => {
     });
   });
 
-  // The probe of `engines[].connection.declaredFields[].dialog.control.offerNone` in the isolation ratchet's
-  // STAMPED_MEMBERS: at its none, false, the dialog holds a choice before the user picks one.
+  // The probe of `engines[].connection.declaredFields[].dialog.control.offerNone` in the stamped members of the contract ratchet
+  // (libredb/libredb-studio-plugins#21 item 2): at its none, false, the dialog holds a choice before the user picks one.
   test("a select that offers no None choice starts at a value the user did not pick, and one that offers it starts empty", () => {
     const select = (offerNone: boolean) => ({
       slot: "body" as const,

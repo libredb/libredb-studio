@@ -99,7 +99,7 @@ CREATE TABLE order_archive (
 CREATE SEQUENCE invoice_number_seq START WITH 1 INCREMENT BY 1;
 
 -- MariaDB's OTHER TABLE_TYPE, and it is in the fixture for the same reason the sequence is:
--- `packages/provider-mysql/tests/live/mysql-object-vocabulary.ts` asks the server `SELECT DISTINCT TABLE_TYPE`, which
+-- `libredb-studio-plugins/providers/mysql/tests/live/mysql-object-vocabulary.ts` asks the server `SELECT DISTINCT TABLE_TYPE`, which
 -- reports only the spellings the server's DATA exhibits, so a fixture missing a case makes the
 -- guard blind to it. Measured on 12.3.2, this table is TABLE_TYPE = 'SYSTEM VERSIONED', and the
 -- provider maps it to `table` rather than to a kind of its own: it is a table you still SELECT

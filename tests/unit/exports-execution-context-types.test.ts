@@ -34,7 +34,7 @@ import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
  * planted in a scratch providers directory and admitted through Studio's boot admission
  * (tests/helpers/package-session-fixture.ts): it opens a local file and reads the posture, its open records
  * `ctx.policy.allowExternalFileAccess` on the handle, and its execute answers that value as a row. What DuckDB does with
- * a denied posture is held by packages/provider-duckdb/tests/integration/file-access.test.ts.
+ * a denied posture is held by libredb-studio-plugins/providers/duckdb/tests/integration/file-access.test.ts.
  */
 
 /** The planted engine's id: no engine Studio ships. */

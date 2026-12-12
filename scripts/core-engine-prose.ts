@@ -20,9 +20,7 @@
  *
  * Definitions:
  * - Files: the isolation ratchet's file list (`git ls-files -z --cached --others --exclude-standard`, kept when the
- *   path exists), less every file under the ratchet's `FROZEN_COPIES`, `packages/provider-` (the provider SDK and the
- *   provider packages the plugins repository publishes, kept here until #3455 deletes them), and every file with a NUL
- *   among its first 8,000 characters. The SDK's and the packages' prose is the plugins repository's to guard.
+ *   path exists), less every file with a NUL among its first 8,000 characters.
  * - Bundled manifests: the manifest of every package the bundled set lists, as the ratchet reads them
  *   (`bundledManifests`, scripts/bundled-set.mjs). A manifest that is not JSON, whose `engines` is not an array or
  *   whose engine has no string `id` is refused by name, thrown.
@@ -68,7 +66,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { type BundledManifest, FROZEN_COPIES, type Io, realIo, type Tree } from "./isolation-ratchet";
+import { type BundledManifest, type Io, realIo, type Tree } from "./isolation-ratchet";
 
 export type { Io };
 
@@ -356,7 +354,6 @@ export function measure(tree: Tree, lists: ProseLists): Measurement {
     "excluded.wordLines": 0,
   };
   for (const file of tree.files) {
-    if (file.startsWith(FROZEN_COPIES)) continue;
     if (pattern === null) continue;
     const text = tree.read(file);
     if (text.slice(0, BINARY_PROBE).includes("\0")) continue;

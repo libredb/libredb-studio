@@ -1,15 +1,14 @@
 /**
  * ClickHouse's export and migration answers at its move into its provider package: Studio's real writers
  * (`buildResultExport`, `migrationDdlOf`, `generateMigrationSQL`) read through the engine the browser holds from a
- * catalog composed over the package's committed manifest, `packages/provider-clickhouse/libredb-provider.json`, admitted
+ * catalog composed over the package's committed manifest, `libredb-studio-plugins/providers/clickhouse/libredb-provider.json`, admitted
  * as boot admits a bundled package, its grants its own manifest's, against what the same writers answered through the
  * legacy bundled entry at a2b360bb6, the commit before the legacy provider was deleted
  * (`tests/fixtures/package-parity/clickhouse-legacy-writers.json`, whose `//` member says how each half was captured).
  *
  * A package test cannot hold this: a provider package's tests import no Studio module (tests/unit/package-imports.test.ts),
- * and the writers are Studio's. Every answer that differs is one of `ANSWER_CHANGES`, each naming its row of the parity
- * ledger (tests/unit/isolation-parity-ledger.json), and every listed change is met, so neither an unrecorded difference
- * nor a stale entry passes. The file goes with the package when ClickHouse leaves the repository.
+ * and the writers are Studio's. Every answer that differs is one of `ANSWER_CHANGES`, and every listed change is met, so
+ * neither an unrecorded difference nor a stale entry passes. The file goes with the package when ClickHouse leaves the repository.
  */
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -57,7 +56,7 @@ interface LegacyWriters {
 
 const LEGACY = JSON.parse(readFileSync(LEGACY_FILE, "utf8")) as LegacyWriters;
 
-/** One answer the move changed: the legacy text, the text now, and the parity ledger row recording it. */
+/** One answer the move changed: the legacy text, the text now, and the id it was recorded under at the move. */
 interface AnswerChange {
   readonly row: string;
   readonly legacy: string;
@@ -245,18 +244,11 @@ describe("ClickHouse's writers over its package's manifest", () => {
     expect(unrecorded(csvPairs())).toEqual([]);
   });
 
-  test("every recorded answer change is met by an input above, and names a row of the parity ledger", () => {
+  test("every recorded answer change is met by an input above", () => {
     const pairs = [...exportPairs(), ...cellPairs(), ...columnPairs(), ...csvPairs()];
     const unmet = ANSWER_CHANGES.filter(
       (change) => !pairs.some(([legacy, now]) => legacy === change.legacy && now === change.now),
     );
     expect(unmet).toEqual([]);
-    const ledger = JSON.parse(
-      readFileSync(path.join(ROOT, "tests", "unit", "isolation-parity-ledger.json"), "utf8"),
-    ) as {
-      answerChanges: { id: string }[];
-    };
-    const ids = new Set(ledger.answerChanges.map(({ id }) => id));
-    expect([...new Set(ANSWER_CHANGES.map(({ row }) => row))].filter((row) => !ids.has(row))).toEqual([]);
   });
 });

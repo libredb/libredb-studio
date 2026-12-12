@@ -2,7 +2,7 @@
  * Druid's generated statements at its move into its provider package: Studio's query generators
  * (`generateTableQuery`, `generateSelectQuery`, `quoteIdentifier`, `quoteObjectPath`) read through the engine the
  * browser holds from a catalog composed over the package's committed manifest,
- * `packages/provider-druid/libredb-provider.json`, admitted as boot admits a bundled package, its grants its own
+ * `libredb-studio-plugins/providers/druid/libredb-provider.json`, admitted as boot admits a bundled package, its grants its own
  * manifest's, under the capabilities provider-meta answers for its record. The titles are the legacy "Druid (8888)
  * generation" block of tests/unit/lib/query-generators.test.ts at 0ebdf19d0, the parent of the move, byte for byte:
  * there the bundled entry's generator quote quoted every name, and here the manifest's `sqlStatements` states it as

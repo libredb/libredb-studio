@@ -4231,7 +4231,7 @@ describe("the grounding seam — the server's own read, outside agent mode", () 
 
 describe("readCatalog — the extension-ownership fallback retry", () => {
   // PostgreSQL's retry moved into its provider package (#3177) with its cases: its functions are held by the package's
-  // overlay tests (packages/provider-postgres/tests/unit/overlay.test.ts), and a package's retry, its single attempt
+  // overlay tests (libredb-studio-plugins/providers/postgres/tests/unit/overlay.test.ts), and a package's retry, its single attempt
   // and its rewrite meeting the fence by tests/unit/lib/agent/package-sql-overlay.test.ts; a statement no engine
   // retries is held below.
   test("a database error that does not name those catalogs is not retried", async () => {

@@ -34,10 +34,10 @@ describe("typedLiteral: when nothing is typed", () => {
 });
 
 /**
- * DuckDB's export row as the browser composes it from its provider package's catalog entry (packages/provider-duckdb):
+ * DuckDB's export row as the browser composes it from its provider package's catalog entry (@libredb/provider-duckdb):
  * its package names a typed literal of its own beside its composite literal forms, which only Studio's server calls,
  * so the browser's row refuses every cell rather than writing one, and the SQL forms of a DuckDB export are written by
- * Studio's server (tests/api/db/sql-writing.test.ts holds that path, packages/provider-duckdb/tests/unit holds the
+ * Studio's server (tests/api/db/sql-writing.test.ts holds that path, libredb-studio-plugins/providers/duckdb/tests/unit holds the
  * package's writer).
  */
 describe("typedLiteral: duckdb", () => {

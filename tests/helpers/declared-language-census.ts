@@ -1,7 +1,7 @@
 /**
  * The census of a statement language some engine declares as data: the declared request form, read by the one
  * engine-neutral admission, the SDK's (`admitDeclaredRequest` in
- * packages/provider-sdk/src/manifest/declared-request-form.ts), and the provider's own reader, which reads every
+ * libredb-studio-plugins/sdk/src/manifest/declared-request-form.ts), and the provider's own reader, which reads every
  * request before it sends anything, must answer every request of a corpus alike, admitted or refused with the same code
  * and the same sentence. The form is the agent's admission and the reader is the provider's, so a form that drifted
  * from its reader would tell the model one thing and the engine another; the census names every such request instead.

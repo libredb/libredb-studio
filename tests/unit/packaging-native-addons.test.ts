@@ -4,14 +4,12 @@
  * stated target's declared files and the load probe (scripts/lib/probe-native-addons.mjs) loads them, both reading the
  * packages' own manifests. So a new provider package with a native addon needs no edit of a packaging file.
  *
- * Every word the guard refuses is read from the manifests of the repository's provider packages that declare
+ * Every word the guard refuses is read from the manifests of the bundled provider packages that declare
  * `runtime.native`: the package's name and directory, each declared native package, and the basename and the directory
  * of every declared `file`, the basename of every library, and each `runtime.env` name the manifest declares as a path
- * (the server resolves such a value against the launch directory, so the launcher names none). The callers are asserted as text, since a real payload,
- * AppImage or Windows zip build is out of reach in a unit test; the behaviour of the step and the probe is their own
- * tests', and
- * tests/integration/packaging-native-addons.test.ts packs, keeps, requires and loads the real packages on the running
- * platform.
+ * (the server resolves such a value against the launch directory, so the launcher names none). The callers are asserted
+ * as text, since a real payload, AppImage or Windows zip build is out of reach in a unit test; the behaviour of the
+ * step and the probe is their own tests'.
  *
  * The release builds the payload on darwin, the arm64 runners and Windows only at a tag, so the dispatch-only
  * payload-rehearsal.yml runs the release's own build and smoke steps there without a tag and publishes nothing; its
@@ -19,10 +17,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { bundledList } from "../../scripts/bundled-set.mjs";
-import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
+import { bundledList, bundledPackages } from "../../scripts/bundled-set.mjs";
 
 const ROOT = join(import.meta.dir, "..", "..");
 
@@ -42,8 +39,13 @@ interface NativePackage {
   readonly pathVariables: readonly string[];
 }
 
-/** Every provider package of the repository whose manifest declares `runtime.native`, in directory order. */
-const NATIVE_PACKAGES: readonly NativePackage[] = providerPackageDirectories(ROOT).flatMap((directory) => {
+/**
+ * Every bundled provider package whose manifest declares `runtime.native`, in the list's order, read from the bundled
+ * install (`bundledPackages`, scripts/bundled-set.mjs); its directory is relative to the repository. A published package
+ * declares its native packages as `optionalDependencies`, which are read with its `dependencies`.
+ */
+const NATIVE_PACKAGES: readonly NativePackage[] = bundledPackages(ROOT).flatMap(({ directory: absolute }) => {
+  const directory = relative(ROOT, absolute).split(sep).join("/");
   const manifest = JSON.parse(readRepoFile(`${directory}/libredb-provider.json`)) as {
     readonly runtime?: {
       readonly native?: NativePackage["native"];
@@ -54,10 +56,17 @@ const NATIVE_PACKAGES: readonly NativePackage[] = providerPackageDirectories(ROO
   const pkg = JSON.parse(readRepoFile(`${directory}/package.json`)) as {
     readonly name: string;
     readonly dependencies?: Record<string, string>;
+    readonly optionalDependencies?: Record<string, string>;
   };
   const pathVariables = (manifest.runtime.env ?? []).filter((entry) => entry.path === true).map((entry) => entry.name);
   return [
-    { name: pkg.name, directory, dependencies: pkg.dependencies ?? {}, native: manifest.runtime.native, pathVariables },
+    {
+      name: pkg.name,
+      directory,
+      dependencies: { ...pkg.dependencies, ...pkg.optionalDependencies },
+      native: manifest.runtime.native,
+      pathVariables,
+    },
   ];
 });
 

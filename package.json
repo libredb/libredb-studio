@@ -123,20 +123,16 @@
     "node": ">=24.0.0"
   },
   "packageManager": "bun@1.4.4",
-  "//trustedDependencies": "Explicit allowlist of the ONLY dependencies permitted to execute code at install time. Without this field bun applies its own default allowlist, which synthesizes a `node-gyp rebuild` for any package shipping a binding.gyp - including better-sqlite3 13, whose `gypfile: false` says not to (it is N-API and ships prebuilts, so npm honours it and bun does not). These three are exactly the packages that ran scripts before the field existed; cpu-features (optional, ssh2) and unrs-resolver stay blocked as they already were.",
+  "//trustedDependencies": "Explicit allowlist of the ONLY dependencies permitted to execute code at install time. Without this field bun applies its own default allowlist, which synthesizes a `node-gyp rebuild` for any package shipping a binding.gyp - including better-sqlite3 13, whose `gypfile: false` says not to (it is N-API and ships prebuilts, so npm honours it and bun does not). esbuild and ssh2 are the packages that ran scripts before the field existed; cpu-features (optional, ssh2) and unrs-resolver stay blocked as they already were.",
   "trustedDependencies": [
     "esbuild",
-    "oracledb",
     "ssh2"
   ],
-  "//overrides": "Transitive dependencies held above what their parent's range would otherwise resolve to. lodash: recharts asks for ^4.17.21 and CVE-2026-4800 (arbitrary code execution via untrusted input in template imports) is fixed in 4.18.0. The fix is inside the parent's range, so this only forces resolution forward - remove the entry once recharts raises its own floor. Nothing in this repository imports lodash directly. adm-zip: cassandra-driver 4.10.0 asks for ~0.6.0 and CVE-2026-77301 (denial of service through uncontrolled memory allocation) is fixed in 0.6.1. The fix is inside the parent's range, so like lodash this only forces resolution forward - remove the entry once cassandra-driver raises its own floor to 0.6.1. CVE-2026-76845 (arbitrary file overwrite through a symlink) is advised against >= 0.5.9, <= 0.6.0 with no patched version named, so 0.6.1 is outside it too. Neither path is reachable from this product: adm-zip has exactly one consumer in the driver, lib/datastax/cloud/index.js, whose init() returns immediately unless a `cloud` option is set, and that option is only for Astra DB secure-connect bundles, which no connection here sets. The pin is taken anyway rather than argued away, and 0.6.1 was verified against the live server: the cloud module loads, an adm-zip write and read round-trips, and a connect plus query answers on Apache Cassandra 5.0.9. source-map-js: postcss and @tailwindcss/node ask for ^1.2.1 and GHSA-68fv-2mgg-jv7q (an event-loop denial of service through indexed source-map section offsets) is fixed in 1.2.2. The fix is inside both parents' ranges, so this only forces resolution forward - remove the entry once both raise their floor; both run in the CSS build, not in the served app. @azure/msal-node: tedious 20.3.0, the mssql driver, reaches it through @azure/identity 4.13.2, whose ^5.1.5 range carries GHSA-xcx6-jx8p-x3h5 (CVE-2026-109461: the authorization code flow may disclose parameters to an attacker-controlled endpoint, fixed in 7.1.0) with no fix inside it; @azure/identity 4.14.0, the latest release, asks for ^6.0.0, which carries it too. This entry hands it 7.1.2. msal-node 6.0.0 removes the loopbackClient option and the ILoopbackClient interface and defaults responseMode to form_post, and 7.0.0's one breaking change removes responseMode from acquireTokenInteractive; @azure/identity passes neither. tedious uses @azure/identity only to build the credentials behind its azure-active-directory-* authentication types (UsernamePasswordCredential, ClientSecretCredential, ManagedIdentityCredential, DefaultAzureCredential): on 7.1.2 all four construct, and a token request against an unreachable authority or managed identity endpoint fails with identity's own CredentialUnavailableError or AggregateAuthenticationError, as on 5.6.0; the mssql provider tests pass and a live read on SQL Server 2022 answers. The provider connects with SQL authentication and sets no azure-active-directory-* type, so the path is not reachable from this product; the pin is taken anyway. Remove the entry once an @azure/identity release asks for msal-node 7.1 or later. dompurify: monaco-editor 0.57.0 pins it to exactly 3.4.15 and 0.58.0, the latest release, to exactly 3.4.17. 3.4.15 carries GHSA-mrv2-3pqr-j5jr (an IN_PLACE hook that removes a parent or sibling leaves the detached subtree's event handlers armed) and GHSA-c6gr-qvv4-5v3f (an SVG animation href guard skipped under an application/xhtml+xml PARSER_MEDIA_TYPE), fixed in 3.4.17, and GHSA-6688-9rhm-gjv2 and GHSA-p98j-92pf-mc4p (both IN_PLACE), fixed in 3.4.16; 3.4.17 carries CVE-2026-140391 and CVE-2026-144292 (SAFE_FOR_TEMPLATES output whose template fragments a reparse joins back into an expression a template engine evaluates), fixed in 3.4.18 and 3.5.0. The fixes are outside both exact pins, so this entry hands it ^3.5.0. It changes no code the browser runs: Monaco never imports the npm package, because its min/vs bundle, which scripts/copy-monaco.mjs serves from public/monaco/vs, and its esm tree each inline their own DOMPurify 3.4.15, and nothing in src, the Next build output or the build:lib dist imports dompurify. That inlined copy stays at 3.4.15 until the Monaco this repository installs takes a newer one; Monaco calls it to sanitize rendered markdown (hovers, completion details, buttons) with RETURN_DOM_FRAGMENT or RETURN_TRUSTED_TYPE, never with IN_PLACE, SAFE_FOR_TEMPLATES or an XHTML parser type, and the markdown this app hands Monaco is completion text built from schema names, which Monaco shows as plain text, and one fixed decoration hover. The entry clears the lock advisory and the copy any other consumer of the npm package would load. Remove it once a monaco-editor release pins dompurify 3.5.0 or later.",
+  "//overrides": "Transitive dependencies held above what their parent's range would otherwise resolve to. lodash: recharts asks for ^4.17.21 and CVE-2026-4800 (arbitrary code execution via untrusted input in template imports) is fixed in 4.18.0. The fix is inside the parent's range, so this only forces resolution forward - remove the entry once recharts raises its own floor. Nothing in this repository imports lodash directly. source-map-js: postcss and @tailwindcss/node ask for ^1.2.1 and GHSA-68fv-2mgg-jv7q (an event-loop denial of service through indexed source-map section offsets) is fixed in 1.2.2. The fix is inside both parents' ranges, so this only forces resolution forward - remove the entry once both raise their floor; both run in the CSS build, not in the served app. dompurify: monaco-editor 0.57.0 pins it to exactly 3.4.15 and 0.58.0, the latest release, to exactly 3.4.17. 3.4.15 carries GHSA-mrv2-3pqr-j5jr (an IN_PLACE hook that removes a parent or sibling leaves the detached subtree's event handlers armed) and GHSA-c6gr-qvv4-5v3f (an SVG animation href guard skipped under an application/xhtml+xml PARSER_MEDIA_TYPE), fixed in 3.4.17, and GHSA-6688-9rhm-gjv2 and GHSA-p98j-92pf-mc4p (both IN_PLACE), fixed in 3.4.16; 3.4.17 carries CVE-2026-140391 and CVE-2026-144292 (SAFE_FOR_TEMPLATES output whose template fragments a reparse joins back into an expression a template engine evaluates), fixed in 3.4.18 and 3.5.0. The fixes are outside both exact pins, so this entry hands it ^3.5.0. It changes no code the browser runs: Monaco never imports the npm package, because its min/vs bundle, which scripts/copy-monaco.mjs serves from public/monaco/vs, and its esm tree each inline their own DOMPurify 3.4.15, and nothing in src, the Next build output or the build:lib dist imports dompurify. That inlined copy stays at 3.4.15 until the Monaco this repository installs takes a newer one; Monaco calls it to sanitize rendered markdown (hovers, completion details, buttons) with RETURN_DOM_FRAGMENT or RETURN_TRUSTED_TYPE, never with IN_PLACE, SAFE_FOR_TEMPLATES or an XHTML parser type, and the markdown this app hands Monaco is completion text built from schema names, which Monaco shows as plain text, and one fixed decoration hover. The entry clears the lock advisory and the copy any other consumer of the npm package would load. Remove it once a monaco-editor release pins dompurify 3.5.0 or later.",
   "overrides": {
-    "@azure/msal-node": "^7.1.2",
-    "adm-zip": "^0.6.1",
     "dompurify": "^3.5.0",
     "lodash": "^4.18.1",
-    "source-map-js": "^1.2.2",
-    "tedious": "^20.0.5"
+    "source-map-js": "^1.2.2"
   },
   "scripts": {
     "dev": "node scripts/copy-monaco.mjs && node scripts/next-with-seed-assets.mjs dev",
@@ -146,7 +142,6 @@
     "lib:closure": "node scripts/check-lib-closure.mjs",
     "lib:load": "node scripts/check-lib-load.mjs",
     "lib:lock": "bun scripts/check-lib-lock.ts",
-    "sdk:pack": "bun scripts/sdk-pack.ts",
     "prepublishOnly": "bun run build:lib && bun run attw",
     "start": "node scripts/next-with-seed-assets.mjs start",
     "format": "biome format .",
@@ -181,9 +176,9 @@
     "readme:check": "node scripts/readme-check.mjs",
     "providers:docs": "bun scripts/providers-doc.ts --write",
     "providers:docs:check": "bun scripts/providers-doc.ts --check",
+    "bundled:install": "cd distribution/bundled && bun install --frozen-lockfile --ignore-scripts --linker=hoisted",
     "bundled:review": "bun scripts/bundled-review.ts --write",
     "shortcuts:sync": "bun scripts/sync-shortcuts.mjs",
-    "manifest:types": "bun scripts/generate-manifest-types.ts --write",
     "editor:languages": "bun scripts/generate-monaco-languages.ts --write",
     "isolation:baseline": "bun scripts/isolation-ratchet.ts --write",
     "prose:baseline": "bun scripts/core-engine-prose.ts --write",
@@ -193,10 +188,11 @@
     "security:check": "node scripts/security-check.mjs",
     "test:e2e:base-path": "playwright test --config=playwright.base-path.config.ts"
   },
-  "//dependencies": "A dependency pinned to an exact version is the version the code that uses it was measured against, so a bump is a change to that code, measured again, never a routine bump. ajv is the library's own dependency because @libredb/provider-sdk depends on it and the library build bundles the SDK, whose manifest validator src/lib/provider-host/admission-record.ts calls (packages/README.md, \"Library\"; bun run lib:load checks it). No module outside packages/ imports it, so knip.json ignores it. cytoscape and cytoscape-fcose are pinned exactly for the Graph tab, which was built and measured against 3.34.3 and 2.2.0 and re-verified against Cytoscape 3.35.0 on 2026-12-11 (3.34.5 and 3.35.0 add gradient overlays and underlays, keep a colour's alpha in canvas fills, text backgrounds and borders, derive the wheel zoom step from the wheel deltas and fix a pinch-zoom crash; the Graph tab was checked in a browser on a live graph result: drawing, selection, wheel zoom and PNG export, with no console error; its LICENSE is unchanged): fcose has had no release since 2023-01 and declares cytoscape ^3.2.0 as a peer, so a Cytoscape bump is checked against fcose by hand, and src/components/results-graph/cytoscape-host.ts is the only module that loads either, through a dynamic import. fcose brings cose-base 2.2.0 and layout-base 2.0.1; all four are MIT (LICENSE files read 2026-10-03), and cytoscape has no runtime dependency of its own.",
+  "//dependencies": "A dependency pinned to an exact version is the version the code that uses it was measured against, so a bump is a change to that code, measured again, never a routine bump. cytoscape and cytoscape-fcose are pinned exactly for the Graph tab, which was built and measured against 3.34.3 and 2.2.0 and re-verified against Cytoscape 3.35.0 on 2026-12-11 (3.34.5 and 3.35.0 add gradient overlays and underlays, keep a colour's alpha in canvas fills, text backgrounds and borders, derive the wheel zoom step from the wheel deltas and fix a pinch-zoom crash; the Graph tab was checked in a browser on a live graph result: drawing, selection, wheel zoom and PNG export, with no console error; its LICENSE is unchanged): fcose has had no release since 2023-01 and declares cytoscape ^3.2.0 as a peer, so a Cytoscape bump is checked against fcose by hand, and src/components/results-graph/cytoscape-host.ts is the only module that loads either, through a dynamic import. fcose brings cose-base 2.2.0 and layout-base 2.0.1; all four are MIT (LICENSE files read 2026-10-03), and cytoscape has no runtime dependency of its own.",
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
     "@grpc/grpc-js": "1.14.7",
+    "@libredb/provider-sdk": "0.1.1",
     "@monaco-editor/react": "^4.7.0",
     "@radix-ui/react-accordion": "^1.2.20",
     "@radix-ui/react-alert-dialog": "^1.1.23",
@@ -230,7 +226,6 @@
     "@tanstack/react-virtual": "^3.14.10",
     "@xyflow/react": "^13.0.3",
     "@zumer/snapdom": "2.15.0",
-    "ajv": "^8.17.1",
     "better-sqlite3": "^13.0.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -273,7 +268,6 @@
     "@eslint/compat": "^2.1.1",
     "@libredb/grant-register": "workspace:*",
     "@libredb/provider-loader": "file:./src/lib/provider-loader",
-    "@libredb/provider-sdk": "workspace:*",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/server": "2.4.0",
     "@peculiar/x509": "^2.1.0",
@@ -306,10 +300,5 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.70.0",
     "workflow": "4.8.1"
-  },
-  "patchedDependencies": {
-    "cassandra-driver@4.10.0": "patches/cassandra-driver@4.10.0.patch",
-    "ioredis@5.11.1": "patches/ioredis@5.11.1.patch",
-    "oracledb@26.0.0": "patches/oracledb@26.0.0.patch"
   }
 }

@@ -127,7 +127,7 @@ export interface ObjectSurfaceExpectation {
    * exception and the reason this exists: it publishes five schemas and the server orders
    * them by name, so `containers[0]` is `INFORMATION_SCHEMA` and the contract ran against
    * four system tables while the datasources sat in `druid`. The flat reading is scoped to
-   * `TABLE_SCHEMA = 'druid'` (`packages/provider-druid/src/introspect.ts`), so the two readings shared no name
+   * `TABLE_SCHEMA = 'druid'` (`libredb-studio-plugins/providers/druid/src/introspect.ts`), so the two readings shared no name
    * and the join was reported vacuous on a provider whose join is correct.
    *
    * It is not a way out of a red. Every PREFIX of the container named must be one
@@ -182,7 +182,7 @@ export interface ObjectSurfaceExpectation {
    * views disabled" reads like a fact and is FALSE here, because the compose service rewrites
    * both into `cassandra.yaml` precisely so the fixture measures an engine and not a
    * configuration, and the committed expectation counts `materialized_view` at 1 and
-   * `function` at 4 (packages/provider-cassandra's `tests/integration/cassandra-provider.test.ts`).
+   * `function` at 4 (@libredb/provider-cassandra's `tests/integration/cassandra-provider.test.ts`).
    * Check the fixture, then write the sentence.
    *
    * "not applicable", "n/a", "none" and "TODO" are verdicts rather than facts, and all four
@@ -724,7 +724,7 @@ async function assertNoColumnRead(
  * mirrored in the libSQL fixture) and for the expression column of
  * `CREATE VIEW ... AS SELECT id, total * 2 AS doubled`; Cassandra answers it too, mapping a UDT
  * field whose position has no entry in `field_types` to `type: types[index] ?? ""`
- * (packages/provider-cassandra's `src/objects.ts`). The renderer agrees: `TreeRow` gates the type slot on
+ * (@libredb/provider-cassandra's `src/objects.ts`). The renderer agrees: `TreeRow` gates the type slot on
  * `row.column.type !== ""` and draws an empty type as an honest blank. This arm refused all of
  * it until the #789 review, and reached no fixture only because each kind is probed at ONE
  * object: point `sampleObject` at `notes` and a CORRECT provider goes red, told to stop

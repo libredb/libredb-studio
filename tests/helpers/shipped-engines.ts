@@ -10,8 +10,7 @@
  * engine's `grants` composed by the SDK (`composeEngineGrant`): every member stated, as the grant register reads the
  * row.
  *
- * It is the in-repo list, not the published one: tests/helpers/published-engines.ts reads the packages
- * distribution/bundled/package.json lists, and tests/unit/shipped-engines.test.ts holds the two equal.
+ * tests/unit/shipped-engines.test.ts holds it equal to an independent read of the installed manifests.
  *
  * Nothing is skipped or read twice: an id stated twice, a provider package with no readable manifest or no engines
  * array, an engine with no string id and an engine with no grants are each thrown by name, as is a list the bundled set
@@ -30,7 +29,10 @@ export interface ShippedEngine {
   readonly id: string;
   readonly declaration: EngineDeclaration;
   readonly grants: ComposedGrantClaims;
-  /** The package's directory, relative to the root read and in POSIX form, such as `packages/provider-<name>`. */
+  /**
+   * The package's directory, relative to the root read and in POSIX form: its copy in the bundled install, such as
+   * `distribution/bundled/node_modules/@libredb/provider-<name>`.
+   */
   readonly packageDirectory: string;
 }
 

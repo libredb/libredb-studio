@@ -26,7 +26,7 @@ import {
   TARGET_VOCABULARY,
   targetName,
 } from "../../../scripts/lib/probe-native-addons.mjs";
-import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
+import { bundledPackages } from "../../../scripts/bundled-set.mjs";
 
 const REPOSITORY_ROOT = fs.realpathSync.native(path.resolve(import.meta.dir, "..", "..", ".."));
 const PROBE = path.join(REPOSITORY_ROOT, "scripts", "lib", "probe-native-addons.mjs");
@@ -296,10 +296,10 @@ describe("the load probe", () => {
       library: definitions.nativeTarget?.properties.libraries?.items.pattern,
     });
 
-    const declared = providerPackageDirectories(REPOSITORY_ROOT).flatMap((directory) => {
-      const manifest = JSON.parse(
-        fs.readFileSync(path.join(REPOSITORY_ROOT, ...directory.split("/"), MANIFEST_FILE_NAME), "utf8"),
-      ) as { runtime?: { native?: { targets: PlantedTarget[] }[] } };
+    const declared = bundledPackages(REPOSITORY_ROOT).flatMap(({ manifestFile }) => {
+      const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as {
+        runtime?: { native?: { targets: PlantedTarget[] }[] };
+      };
       return (manifest.runtime?.native ?? []).flatMap((nativePackage) => nativePackage.targets);
     });
     expect(declared.length).toBeGreaterThan(0);

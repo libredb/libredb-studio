@@ -2,7 +2,7 @@
  * The managed connections listing over two declared samples, as the boot hook hands them: the planted sample offered
  * to administrators only and a second one offered to every role (tests/helpers/planted-declared-sample.ts), each with
  * its asset in an artifact directory of its own. LibreDB's own sample is held end to end by
- * packages/provider-libredb/tests/integration/sample-opens.test.ts.
+ * libredb-studio-plugins/providers/libredb/tests/integration/sample-opens.test.ts.
  */
 import { describe, test, expect, afterEach, beforeEach, spyOn } from "bun:test";
 import * as fs from "fs";

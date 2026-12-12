@@ -34,7 +34,7 @@ The VS Code backend's entry, [`vscode-extension/src/backend/main.ts`](../vscode-
 ## Engines: the provider packages
 
 Studio holds no engine's code and branches on no engine id.
-Every engine is served by a provider package under [`packages/`](../packages/) ([packages/README.md](../packages/README.md)), written against the provider SDK ([`packages/provider-sdk/`](../packages/provider-sdk/)).
+Every engine is served by a provider package published from [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), written against `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/sdk)).
 A package's manifest, `libredb-provider.json`, states the engine as data: its connection form, its query language, its editor language, its object model, its SQL grammar and its claims.
 Studio's side, from the providers directories through the lock and admission to the session a call runs on, is [PROVIDER_HOST.md](PROVIDER_HOST.md).
 

@@ -60,26 +60,26 @@ const LITERALS: ReadonlyArray<
 > = [[undefined, literalStandard, unquoteStandard]];
 
 // literalDoubleAndBackslash and unquoteDoubleAndBackslash have no bundled engine since MySQL's move to its provider
-// package, which states them as data; the provider SDK's own tests (packages/provider-sdk/tests/sql) hold their answers.
+// package, which states them as data; the provider SDK's own tests (libredb-studio-plugins/sdk/tests/sql) hold their answers.
 
 // literalBackslash, unquoteBackslash and binaryTextBackslash have no bundled engine since Couchbase's and BigQuery's
-// moves to their provider packages, which state them as data; the provider SDK's own tests (packages/provider-sdk/tests/sql)
+// moves to their provider packages, which state them as data; the provider SDK's own tests (libredb-studio-plugins/sdk/tests/sql)
 // hold their answers.
 
 // identifierBacktickBackslash has no bundled engine since BigQuery's move to its provider package, which states it as
-// data; the provider SDK's own tests (packages/provider-sdk/tests/sql) hold its answers.
+// data; the provider SDK's own tests (libredb-studio-plugins/sdk/tests/sql) hold its answers.
 // Double quoting is the no-connection writer's, as the standard form above (#3182).
 const IDENTIFIERS: ReadonlyArray<readonly [string | undefined, (name: string) => string]> = [
   [undefined, identifierDoubleQuoted],
 ];
 
 // identifierBacktickDoubled has no bundled engine since MySQL's move to its provider package, which states it as data;
-// the provider SDK's own tests (packages/provider-sdk/tests/sql) hold its answers.
+// the provider SDK's own tests (libredb-studio-plugins/sdk/tests/sql) hold its answers.
 
 // placeholderColon has no bundled engine since Oracle's move to its provider package, which states it as data; the
-// provider SDK's own tests (packages/provider-sdk/tests/sql) hold its answers.
+// provider SDK's own tests (libredb-studio-plugins/sdk/tests/sql) hold its answers.
 // placeholderDollar has no bundled engine since PostgreSQL's move to its provider package (#3177), and placeholderQuestion
-// none since DuckDB's, each stating it as data; the provider SDK's own tests (packages/provider-sdk/tests/sql) hold their
+// none since DuckDB's, each stating it as data; the provider SDK's own tests (libredb-studio-plugins/sdk/tests/sql) hold their
 // answers, and no legacy engine is left to bind a positional placeholder (backlog PP398).
 
 describe("SQL writing shared building blocks", () => {

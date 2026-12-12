@@ -18,7 +18,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * so each word it expects is a literal copied from the package, its source named beside it.
  */
 
-/** The engine's name and the dialog's words for its fields: packages/provider-spark/libredb-provider.json. */
+/** The engine's name and the dialog's words for its fields: libredb-studio-plugins/providers/spark/libredb-provider.json. */
 const SPARK_DIALOG = Object.freeze({
   label: "Apache Spark",
   hostHint:
@@ -27,14 +27,14 @@ const SPARK_DIALOG = Object.freeze({
   namespacePlaceholder: "catalog default",
 });
 
-/** The field refusals: `SPARK_FIELD_SENTENCES` in packages/provider-spark/src/connection-options.ts. */
+/** The field refusals: `SPARK_FIELD_SENTENCES` in libredb-studio-plugins/providers/spark/src/connection-options.ts. */
 const SPARK_FIELD_SENTENCES = Object.freeze({
   catalogFormat: "Catalog takes one catalog name without dots, as spark.sql.catalog.<name> names it. Nothing was sent.",
   namespaceFormat:
     "Namespace takes a Spark SQL namespace: parts joined by dots, each a letter or _ followed by letters, digits or _, or written in backticks with a backtick doubled; at most 8 parts. Nothing was sent.",
 });
 
-/** The failures: `SPARK_ERROR_SENTENCES` in packages/provider-spark/src/errors.ts. */
+/** The failures: `SPARK_ERROR_SENTENCES` in libredb-studio-plugins/providers/spark/src/errors.ts. */
 const SPARK_ERROR_SENTENCES = Object.freeze({
   notConnected: (host: string, port: number) =>
     `No Spark Connect server answered at ${host}:${port}. Start it with sbin/start-connect-server.sh, or check Host and Port (15002 by default).`,

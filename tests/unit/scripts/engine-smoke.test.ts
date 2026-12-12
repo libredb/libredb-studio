@@ -21,7 +21,7 @@ import {
   missingPosixShell,
   posixShell,
 } from "../../helpers/posix-tools";
-import { BUNDLED_LIST, BUNDLED_VARIANTS, bundledPackages } from "../../../scripts/bundled-set.mjs";
+import { BUNDLED_LIST, BUNDLED_VARIANTS, bundledList } from "../../../scripts/bundled-set.mjs";
 
 const ROOT = join(import.meta.dir, "../../..");
 const SCRIPT = join(ROOT, "scripts/lib/read-idle-memory.sh");
@@ -344,28 +344,44 @@ describe("the engine smoke", () => {
       });
     };
 
-    test("is the bundled set's count of the repository's bundled packages", () => {
+    test("is the count of the bundled list's entries in the repository", () => {
       const result = listCount(ROOT);
-      expect([result.exitCode, result.stdout.toString()]).toEqual([0, String(bundledPackages(ROOT).length)]);
+      const listed = bundledList(ROOT);
+      expect(listed.ok).toBe(true);
+      expect([result.exitCode, result.stdout.toString()]).toEqual([
+        0,
+        String(listed.ok ? listed.packages.length : Number.NaN),
+      ]);
     });
 
-    test("fails on the bundled set's refusal of a list, never counting the list's entries as written", () => {
+    /** A root holding the list module and a list stating `dependencies`, with no bundled install. */
+    const plantedList = (dependencies: Record<string, string>): string => {
       const root = mkdtempSync(join(tmpdir(), "engine-smoke-list-"));
+      mkdirSync(join(root, "scripts"));
+      writeFileSync(join(root, "scripts", "bundled-set.mjs"), readFileSync(join(ROOT, "scripts", "bundled-set.mjs")));
+      mkdirSync(join(root, "distribution", "bundled"), { recursive: true });
+      writeFileSync(join(root, BUNDLED_LIST), JSON.stringify({ private: true, dependencies }));
+      writeFileSync(join(root, BUNDLED_VARIANTS), JSON.stringify({ variants: {} }));
+      return root;
+    };
+
+    test("counts the list's entries without the bundled install, which the job does not run", () => {
+      const root = plantedList({ "@libredb/provider-absent": "1.0.0", "@libredb/provider-other": "2.0.0" });
       try {
-        mkdirSync(join(root, "scripts"));
-        for (const file of ["bundled-set.mjs", "workspace-packages.mjs"]) {
-          writeFileSync(join(root, "scripts", file), readFileSync(join(ROOT, "scripts", file)));
-        }
-        mkdirSync(join(root, "distribution", "bundled"), { recursive: true });
-        writeFileSync(
-          join(root, BUNDLED_LIST),
-          JSON.stringify({ private: true, dependencies: { "@libredb/provider-absent": "1.0.0" } }),
-        );
-        writeFileSync(join(root, BUNDLED_VARIANTS), JSON.stringify({ variants: {} }));
+        const result = listCount(root);
+        expect([result.exitCode, result.stdout.toString()]).toEqual([0, "2"]);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test("fails on the list's refusal, never counting the list's entries as written", () => {
+      const root = plantedList({ "@libredb/provider-ranged": "^1.0.0" });
+      try {
         const result = listCount(root);
         expect(result.exitCode).not.toBe(0);
         expect(result.stderr.toString()).toContain(
-          'the entry "@libredb/provider-absent" is no provider package of the repository\'s workspace',
+          'the entry "@libredb/provider-ranged" states the version "^1.0.0", which is not an exact version',
         );
       } finally {
         rmSync(root, { recursive: true, force: true });

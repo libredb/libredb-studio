@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 #
-# `bun install --frozen-lockfile` with a retry, for every CI job.
+# `bun install --frozen-lockfile` with a retry, for every CI job, followed in
+# the same attempt by the bundled provider set's install
+# (`bun run bundled:install`, distribution/bundled/), which Studio's tests,
+# guards and builds read the bundled packages from. An attempt fails when
+# either install fails, and the next attempt runs both again.
 #
 # bun has no retry of its own, so a single failed package download fails the
 # whole step: "error: Fail extracting tarball for <package>". On 2026-07-29 that
@@ -19,7 +23,7 @@ backoff=${CI_INSTALL_BACKOFF_SECONDS:-10}
 
 attempt=1
 while [ "$attempt" -le "$attempts" ]; do
-  if bun install --frozen-lockfile; then
+  if bun install --frozen-lockfile && bun run bundled:install; then
     exit 0
   fi
   if [ "$attempt" -lt "$attempts" ]; then

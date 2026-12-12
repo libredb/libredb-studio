@@ -32,8 +32,8 @@ describe("scope", () => {
     for (const path of [
       "src/lib/a.ts",
       "scripts/a.mjs",
-      "packages/provider-x/src/a.ts",
-      "packages/provider-x/tests/unit/a.test.ts",
+      "packages/other-x/src/a.ts",
+      "packages/other-x/tests/unit/a.test.ts",
       "packages/grant-register/src/a.ts",
       "vscode-extension/src/a.ts",
       "tests/fixtures/a.json",

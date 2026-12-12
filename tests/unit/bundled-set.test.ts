@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { BUNDLED_LIST, BUNDLED_VARIANTS, bundledList, bundledPackage, bundledSet } from "../../scripts/bundled-set.mjs";
 import { shippedStatementLanguages } from "../helpers/declared-language-census";
-import { plantedBundledList } from "../helpers/planted-bundled-list";
+import { installedDirectory, plantedBundledList, plantedInstalledPackage } from "../helpers/planted-bundled-list";
 import { publishedExternalEngines } from "../helpers/published-engines";
 import { shippedEngineIds } from "../helpers/shipped-engines";
 
@@ -34,16 +34,13 @@ function root(files: Readonly<Record<string, string>>): string {
   return planted;
 }
 
-/** The package.json and manifest of a provider package `packages/<directory>/` declaring `engines`. */
+/** The package.json and manifest of the provider package `name` at `version` in the bundled install, declaring `engines`. */
 function plantedPackage(
-  directory: string,
-  packageJson: Record<string, unknown>,
+  name: string,
+  version: string,
   engines: readonly Record<string, unknown>[] = [],
 ): Record<string, string> {
-  return {
-    [`packages/${directory}/package.json`]: `${JSON.stringify(packageJson)}\n`,
-    [`packages/${directory}/libredb-provider.json`]: `${JSON.stringify({ engines })}\n`,
-  };
+  return plantedInstalledPackage(name, { engines }, version);
 }
 
 /** A planted engine `id`, external, with the grants the census helpers require, stating `language` where given. */
@@ -58,11 +55,15 @@ function plantedEngine(id: string, language?: string): Record<string, unknown> {
 }
 
 describe("the bundled set", () => {
-  test("the set answers each listed package's listed name and version, its key and its workspace files, in the list's order", () => {
+  test("the set answers each listed package's listed name and version, its key and its installed files, in the list's order", () => {
     const planted = root({
-      ...plantedPackage("provider-zeta", { name: "@libredb/provider-zeta", version: "0.1.0" }),
-      ...plantedPackage("provider-alpha", { name: "@libredb/provider-alpha", version: "0.1.0" }),
-      ...plantedPackage("provider-unlisted", { name: "@libredb/provider-unlisted", version: "0.1.0" }),
+      ...plantedPackage("@libredb/provider-zeta", "2.1.0"),
+      ...plantedInstalledPackage(
+        "@libredb/provider-alpha",
+        { engines: [], runtime: { entry: "lib/main.mjs" } },
+        "1.0.0-rc.1+build.7",
+      ),
+      ...plantedPackage("@libredb/provider-unlisted", "0.1.0"),
       ...plantedBundledList(
         [
           { name: "@libredb/provider-zeta", version: "2.1.0" },
@@ -71,15 +72,15 @@ describe("the bundled set", () => {
         { slim: ["@libredb/provider-alpha"] },
       ),
     });
-    const zeta = path.join(planted, "packages", "provider-zeta");
-    const alpha = path.join(planted, "packages", "provider-alpha");
+    const zeta = path.join(planted, ...installedDirectory("@libredb/provider-zeta").split("/"));
+    const alpha = path.join(planted, ...installedDirectory("@libredb/provider-alpha").split("/"));
     const expectedZeta = {
       name: "@libredb/provider-zeta",
       version: "2.1.0",
       key: "provider-zeta",
       directory: zeta,
       manifestFile: path.join(zeta, "libredb-provider.json"),
-      entryFile: path.join(zeta, "src", "index.ts"),
+      entryFile: path.join(zeta, "dist", "index.mjs"),
     };
     const expectedAlpha = {
       name: "@libredb/provider-alpha",
@@ -87,7 +88,7 @@ describe("the bundled set", () => {
       key: "provider-alpha",
       directory: alpha,
       manifestFile: path.join(alpha, "libredb-provider.json"),
-      entryFile: path.join(alpha, "src", "index.ts"),
+      entryFile: path.join(alpha, "lib", "main.mjs"),
     };
     expect(bundledList(planted)).toEqual({
       ok: true,
@@ -97,7 +98,7 @@ describe("the bundled set", () => {
       ],
       variants: new Map([["slim", ["@libredb/provider-alpha"]]]),
     });
-    // The version is the list's, whatever the workspace package's package.json states.
+    // Each entry file is the one its installed manifest's runtime.entry states.
     expect(bundledSet(planted)).toEqual({
       ok: true,
       packages: [expectedZeta, expectedAlpha],
@@ -226,8 +227,8 @@ describe("the bundled set", () => {
       ],
       [variantsText({ slim: { withoutNative: [7] } }), "the entry variants.slim.withoutNative[0] is not a string"],
       [
-        variantsText({ slim: { withoutNative: ["packages/provider-planted"] } }),
-        'the entry "packages/provider-planted" of the variant "slim" is not a package the list names',
+        variantsText({ slim: { withoutNative: ["node_modules/@libredb/provider-planted"] } }),
+        'the entry "node_modules/@libredb/provider-planted" of the variant "slim" is not a package the list names',
       ],
       [
         variantsText({ slim: { withoutNative: ["@libredb/provider-unlisted"] } }),
@@ -258,52 +259,81 @@ describe("the bundled set", () => {
     });
   });
 
-  test("the set refuses a listed package no workspace package bears, and a workspace package.json it cannot read, by name", () => {
-    const planted = {
-      ...plantedPackage("provider-planted", { name: "@libredb/provider-planted", version: "1.0.0" }),
-      "packages/provider-sdk/package.json": `${JSON.stringify({ name: "@libredb/provider-sdk", version: "1.0.0" })}\n`,
-    };
+  test("the set refuses a listed package the bundled install does not hold, naming the command that installs it", () => {
     const absent = root({
-      ...planted,
+      ...plantedPackage("@libredb/provider-planted", "1.0.0"),
       ...plantedBundledList(["@libredb/provider-planted", "@libredb/provider-absent"]),
     });
+    const packageFile = path.join(absent, ...installedDirectory("@libredb/provider-absent").split("/"), "package.json");
     expect(bundledSet(absent)).toEqual({
       ok: false,
-      refusal: `${PREFIX}: ${path.join(absent, ...BUNDLED_LIST.split("/"))}: the entry "@libredb/provider-absent" is no provider package of the repository's workspace`,
+      refusal: `${PREFIX}: ${packageFile}: the installed package.json is missing, so the bundled install does not hold the listed package "@libredb/provider-absent"; run bun run bundled:install`,
     });
+  });
 
+  test("the set refuses an installed package.json that does not state the listed name and version, by name", () => {
+    const name = "@libredb/provider-planted";
     for (const text of [
-      "{",
-      JSON.stringify(["@libredb/provider-broken"]),
-      JSON.stringify({ name: 7, version: "1.0.0" }),
+      JSON.stringify(["@libredb/provider-planted"]),
+      JSON.stringify({ name: "@libredb/provider-other", version: "1.0.0" }),
+      JSON.stringify({ name, version: "1.0.1" }),
+      JSON.stringify({ name }),
     ]) {
       const refused = root({
-        ...planted,
-        "packages/provider-broken/package.json": text,
-        ...plantedBundledList(["@libredb/provider-planted"]),
+        ...plantedPackage(name, "1.0.0"),
+        [`${installedDirectory(name)}/package.json`]: text,
+        ...plantedBundledList([name]),
       });
-      const packageFile = path.join(refused, "packages", "provider-broken", "package.json");
+      const packageFile = path.join(refused, ...installedDirectory(name).split("/"), "package.json");
       expect([text, bundledSet(refused)]).toEqual([
         text,
         {
           ok: false,
-          refusal: `${PREFIX}: ${packageFile}: the package.json is not a JSON object stating a string "name"`,
+          refusal: `${PREFIX}: ${packageFile}: the installed package.json does not state the listed name "${name}" and version "1.0.0"; run bun run bundled:install`,
         },
+      ]);
+    }
+    const unreadable = root({
+      ...plantedPackage(name, "1.0.0"),
+      [`${installedDirectory(name)}/package.json`]: "{",
+      ...plantedBundledList([name]),
+    });
+    expect(bundledSet(unreadable)).toEqual({
+      ok: false,
+      refusal: `${PREFIX}: ${path.join(unreadable, ...installedDirectory(name).split("/"), "package.json")}: the installed package.json is not UTF-8 JSON without a byte order mark, so the bundled install does not hold the listed package "${name}"; run bun run bundled:install`,
+    });
+  });
+
+  test("the set refuses an installed manifest that is missing or states no string runtime.entry, by name", () => {
+    const name = "@libredb/provider-planted";
+    const manifestFile = (planted: string): string =>
+      path.join(planted, ...installedDirectory(name).split("/"), "libredb-provider.json");
+    const cases: [string | null, string][] = [
+      [null, "the manifest is missing"],
+      ["{", "the manifest is not UTF-8 JSON without a byte order mark"],
+      ["[]\n", 'the manifest does not state a string "runtime.entry"'],
+      ['{ "engines": [] }\n', 'the manifest does not state a string "runtime.entry"'],
+      ['{ "runtime": "dist/index.mjs" }\n', 'the manifest does not state a string "runtime.entry"'],
+      ['{ "runtime": { "entry": 7 } }\n', 'the manifest does not state a string "runtime.entry"'],
+    ];
+    for (const [text, why] of cases) {
+      const files = { ...plantedPackage(name, "1.0.0"), ...plantedBundledList([name]) };
+      if (text === null) delete files[`${installedDirectory(name)}/libredb-provider.json`];
+      else files[`${installedDirectory(name)}/libredb-provider.json`] = text;
+      const refused = root(files);
+      expect([text, bundledSet(refused)]).toEqual([
+        text,
+        { ok: false, refusal: `${PREFIX}: ${manifestFile(refused)}: ${why}` },
       ]);
     }
   });
 
   test("the census helpers answer a planted set's engines, in the list's order, never an unlisted package's", () => {
     const planted = root({
-      ...plantedPackage("provider-zeta", { name: "@libredb/provider-zeta", version: "1.0.0" }, [
-        plantedEngine("acmezeta", "zetaread"),
-      ]),
-      ...plantedPackage("provider-alpha", { name: "@libredb/provider-alpha", version: "1.0.0" }, [
-        plantedEngine("acmealpha", "alpharead"),
-      ]),
+      ...plantedPackage("@libredb/provider-zeta", "1.0.0", [plantedEngine("acmezeta", "zetaread")]),
+      ...plantedPackage("@libredb/provider-alpha", "1.0.0", [plantedEngine("acmealpha", "alpharead")]),
       // An unlisted package whose manifest no reader of the set may open.
-      "packages/provider-unlisted/package.json": `${JSON.stringify({ name: "@libredb/provider-unlisted", version: "1.0.0" })}\n`,
-      "packages/provider-unlisted/libredb-provider.json": "{ not json",
+      ...plantedInstalledPackage("@libredb/provider-unlisted", "{ not json"),
       ...plantedBundledList(["@libredb/provider-zeta", "@libredb/provider-alpha"]),
     });
     expect(shippedEngineIds(planted)).toEqual(["acmezeta", "acmealpha"]);
@@ -311,8 +341,8 @@ describe("the bundled set", () => {
     expect(
       shippedStatementLanguages(planted).map(({ engine, directory, data }) => [engine, directory, data.name]),
     ).toEqual([
-      ["acmezeta", "packages/provider-zeta", "zetaread"],
-      ["acmealpha", "packages/provider-alpha", "alpharead"],
+      ["acmezeta", installedDirectory("@libredb/provider-zeta"), "zetaread"],
+      ["acmealpha", installedDirectory("@libredb/provider-alpha"), "alpharead"],
     ]);
   });
 });

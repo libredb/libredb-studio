@@ -218,7 +218,7 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
   const procedural = plantedSqlEngine({
     edit: (planted) => withProceduralScript(planted.sqlText.grammar as Record<string, unknown>),
   }).engine;
-  /** DuckDB's entry as its provider package's catalog composes it (packages/provider-duckdb). */
+  /** DuckDB's entry as its provider package's catalog composes it (@libredb/provider-duckdb). */
   const duckdb = committedPackageEngine("provider-duckdb", "duckdb").engine;
   // PostgreSQL's entry where LibreDB's legacy entry, which read its text as SQL, stood until its move (#3182).
   const NESTED: readonly [string, string | ClientEngine, number, (copies: number) => string][] = [
@@ -589,7 +589,7 @@ describe("a grammar's executing keywords", () => {
 });
 
 describe("Firebird's confirm forms", () => {
-  /** Firebird's entry as its provider package's catalog composes it (packages/provider-firebird). */
+  /** Firebird's entry as its provider package's catalog composes it (@libredb/provider-firebird). */
   const firebird = committedPackageEngine("provider-firebird", "firebird").engine;
 
   test("each statement that replaces, runs code or moves a generator asks, and a read and an INSERT do not", () => {
@@ -616,7 +616,7 @@ describe("Firebird's confirm forms", () => {
 });
 
 describe("PostgreSQL's table rewrites", () => {
-  /** PostgreSQL's entry as its provider package's catalog composes it (packages/provider-postgres). */
+  /** PostgreSQL's entry as its provider package's catalog composes it (@libredb/provider-postgres). */
   const postgres = committedPackageEngine("provider-postgres", "postgres").engine;
 
   // REPACK, CLUSTER and VACUUM FULL write a new copy of the table and hold an ACCESS EXCLUSIVE lock on it meanwhile, so
@@ -661,7 +661,7 @@ describe("PostgreSQL's table rewrites", () => {
 // manifest states a body form or none. They pin that independence; the cutting itself is the package's script-blocks
 // test and the run target's.
 describe("PostgreSQL's routines: the gate's answer does not depend on how a body is cut", () => {
-  /** PostgreSQL's entry as its provider package's catalog composes it (packages/provider-postgres). */
+  /** PostgreSQL's entry as its provider package's catalog composes it (@libredb/provider-postgres). */
   const postgres = committedPackageEngine("provider-postgres", "postgres").engine;
 
   // Creating a routine whose body deletes deletes nothing, and a write after the routine asks.

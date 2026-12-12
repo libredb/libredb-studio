@@ -48,7 +48,7 @@ function connectionOf(): DatabaseConnection {
 }
 
 /**
- * `notes` carries an EMPTY type on purpose: packages/provider-cassandra's `src/objects.ts` maps a
+ * `notes` carries an EMPTY type on purpose: @libredb/provider-cassandra's `src/objects.ts` maps a
  * UDT field whose position has no entry in `field_types` to `type: types[index] ?? ""`, and an
  * empty span with an empty tooltip in the right-hand slot reads as a rendering bug.
  */

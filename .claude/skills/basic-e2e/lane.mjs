@@ -203,7 +203,7 @@ function writeSeedFile(dbFile) {
     if (s.authSource) lines.push(`    authSource: "${s.authSource}"`);
   }
   // Admin only: a SQLite seed shared with any other role is refused, agent runs included
-  // (packages/provider-sqlite/docs/sqlite.md), and the lane signs in as the admin anyway.
+  // (https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/providers/sqlite/docs/sqlite.md), and the lane signs in as the admin anyway.
   lines.push('    roles: ["admin"]', "    managed: true", "");
   const path = join(WORK, "seed-connections.yaml");
   writeFileSync(path, lines.join("\n"));

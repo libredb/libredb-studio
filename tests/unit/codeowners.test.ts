@@ -1,7 +1,7 @@
 /**
  * The owner's review of every claim-bearing path: a first-party package states its grants in its own manifest, so
- * `.github/CODEOWNERS` requests the repository owner's review of every provider package's manifest, the grant
- * register's sources, the four modules that read a grant and compute its claim digests (the grant reader, Studio's two
+ * `.github/CODEOWNERS` requests the repository owner's review of the bundled list, its lockfile and its review file,
+ * since a change there is what changes a bundled package's manifest, the grant register's sources, the four modules that read a grant and compute its claim digests (the grant reader, Studio's two
  * digest modules and the SDK's digest module they re-export), the three modules that decide where a grant comes from
  * (the manifest's grant reader, the providers lock's format and boot), the census that holds every bundled package's
  * grants to its own manifest, this test, and the CODEOWNERS file itself, so a change that drops a rule or weakens a
@@ -15,16 +15,14 @@
  * a line with no owner leaves its paths unowned. Any other pattern (`!`, `[`, `]`, `?`, `\`, `**`, or one not starting
  * with `/`) and any owner not written `@<name>` are refused by line, so the matcher cannot be silently wrong.
  *
- * The claim-bearing paths are computed, never listed: the manifest of every provider package of the repository
- * (`providerPackageDirectories` in scripts/workspace-packages.mjs), every file under packages/grant-register/src/,
- * those modules, the census, this test, the file itself, and the manifest path of a provider package that does not exist yet, so the next
- * engine's move needs no CODEOWNERS edit. Paths are repository-relative with `/`, on every platform.
+ * The claim-bearing paths are the bundled list, its lockfile and its review file (`BUNDLED_LIST`, `BUNDLED_LOCKFILE`
+ * and `BUNDLED_REVIEW` of the bundled set's modules), every file under packages/grant-register/src/, those modules,
+ * the census, this test and the file itself. Paths are repository-relative with `/`, on every platform.
  */
 import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
-import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
-import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
+import { BUNDLED_LIST, BUNDLED_LOCKFILE } from "../../scripts/bundled-set.mjs";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 const CODEOWNERS_FILE = ".github/CODEOWNERS";
@@ -33,18 +31,10 @@ const CODEOWNERS_FILE = ".github/CODEOWNERS";
 const OWNER = "@cevheri";
 
 /**
- * The modules that read a grant and compute its claim digests, the table of absent readings, which says what a
- * member a digest-pinned segment leaves out reads as, so it is part of what a reviewed digest means, and the SDK's
- * composer, which writes a manifest's grant before the grant register reads it.
+ * The modules that read a grant and compute its claim digests. The SDK's digests, its table of absent readings and its
+ * composer are the published package's, pinned by the root package.json and reviewed in the plugins repository.
  */
-const CLAIM_MODULES = [
-  "src/lib/db/claim-grants.ts",
-  "src/lib/db/grammar-digest.ts",
-  "src/lib/db/language-digest.ts",
-  "packages/provider-sdk/src/manifest/digests.ts",
-  "packages/provider-sdk/src/manifest/absent-readings.ts",
-  "packages/provider-sdk/src/manifest/compose.ts",
-];
+const CLAIM_MODULES = ["src/lib/db/claim-grants.ts", "src/lib/db/grammar-digest.ts", "src/lib/db/language-digest.ts"];
 
 /**
  * The modules that decide where an admitted package's grant comes from: its manifest or its lock entry, for a package
@@ -60,8 +50,11 @@ const GRANT_SOURCE_MODULES = [
 /** The tests that hold the claim-bearing rules: the census of every bundled package's grants, and this test. */
 const CLAIM_TESTS = ["tests/unit/db/register-package-row-census.test.ts", "tests/unit/codeowners.test.ts"];
 
-/** A provider package's manifest path that no package has yet. */
-const FUTURE_MANIFEST = `packages/provider-acmeowners/${MANIFEST_FILE_NAME}`;
+/** The review file of the bundled set, which `bun run bundled:review` writes. */
+const BUNDLED_REVIEW = "distribution/bundled-review.json";
+
+/** The bundled set's claim-bearing files: the list, its lockfile and its review. */
+const BUNDLED_FILES = [BUNDLED_LIST, BUNDLED_LOCKFILE, BUNDLED_REVIEW];
 
 /** One rule of the file: its line number, the expression of its pattern and its owners. */
 interface Rule {
@@ -115,17 +108,13 @@ function filesUnder(relative: string): string[] {
 
 /** The claim-bearing paths of the repository; see the module's docblock. */
 function claimBearingPaths(): string[] {
-  const manifests = (providerPackageDirectories(REPOSITORY_ROOT) as string[])
-    .map((directory) => `${directory}/${MANIFEST_FILE_NAME}`)
-    .filter((file) => fs.existsSync(path.join(REPOSITORY_ROOT, ...file.split("/"))));
   return [
-    ...manifests,
+    ...BUNDLED_FILES,
     ...filesUnder("packages/grant-register/src"),
     ...CLAIM_MODULES,
     ...GRANT_SOURCE_MODULES,
     ...CLAIM_TESTS,
     CODEOWNERS_FILE,
-    FUTURE_MANIFEST,
   ];
 }
 
@@ -136,39 +125,33 @@ function unowned(text: string): string[] {
 }
 
 const COMMITTED = fs.readFileSync(path.join(REPOSITORY_ROOT, CODEOWNERS_FILE), "utf8");
-const MANIFEST_RULE = `/packages/provider-*/${MANIFEST_FILE_NAME} ${OWNER}`;
+const LIST_RULE = `/${BUNDLED_LIST} ${OWNER}`;
 
 describe(".github/CODEOWNERS", () => {
   test("every claim-bearing path has an owner under the last matching rule", () => {
     const paths = claimBearingPaths();
-    // Kafka's manifest is among them, and every computed path but the future provider's exists.
-    expect(paths).toContain(`packages/provider-kafka/${MANIFEST_FILE_NAME}`);
+    // The bundled list is among them, and every computed path exists.
+    expect(paths).toContain(BUNDLED_LIST);
     expect(paths).toContain("packages/grant-register/src/register.json");
-    expect(paths.filter((file) => !fs.existsSync(path.join(REPOSITORY_ROOT, ...file.split("/"))))).toEqual([
-      FUTURE_MANIFEST,
-    ]);
+    expect(paths.filter((file) => !fs.existsSync(path.join(REPOSITORY_ROOT, ...file.split("/"))))).toEqual([]);
     expect(unowned(COMMITTED)).toEqual([]);
     // A control: a path outside the claim-bearing set has no owner.
     expect(ownersOf(rulesOf(COMMITTED), "src/lib/db/compatibility.ts")).toEqual([]);
   });
 
   test("a removed, narrowed or shadowed rule leaves a claim-bearing path unowned, and a pattern outside the read subset is refused by its line", () => {
-    expect(COMMITTED).toContain(`${MANIFEST_RULE}\n`);
-    const kafka = `packages/provider-kafka/${MANIFEST_FILE_NAME}`;
-    const owned = (file: string) => file === kafka || file === FUTURE_MANIFEST;
+    expect(COMMITTED).toContain(`${LIST_RULE}\n`);
 
-    const removed = COMMITTED.replace(`${MANIFEST_RULE}\n`, "");
-    expect(unowned(removed).filter(owned)).toEqual([kafka, FUTURE_MANIFEST]);
-    const shadowed = `${COMMITTED}/packages/\n`;
-    expect(unowned(shadowed)).toContain(kafka);
-    expect(unowned(shadowed)).toContain(FUTURE_MANIFEST);
-    // Narrowed to Kafka's manifest alone, the rule leaves every other provider package's manifest unowned.
-    const narrowed = COMMITTED.replace(MANIFEST_RULE, `/${kafka} ${OWNER}`);
-    const otherManifests = claimBearingPaths().filter(
-      (file) => file.startsWith("packages/provider-") && file.endsWith(`/${MANIFEST_FILE_NAME}`) && file !== kafka,
+    const removed = COMMITTED.replace(`${LIST_RULE}\n`, "");
+    expect(unowned(removed)).toEqual([BUNDLED_LIST]);
+    const shadowed = `${COMMITTED}/distribution/\n`;
+    expect(unowned(shadowed)).toEqual(BUNDLED_FILES);
+    // Narrowed to the list's directory, a rule leaves the review file beside it unowned.
+    const narrowed = COMMITTED.replace(`/${BUNDLED_REVIEW} ${OWNER}\n`, "").replace(
+      LIST_RULE,
+      `/distribution/bundled/ ${OWNER}`,
     );
-    expect(otherManifests).toContain(FUTURE_MANIFEST);
-    expect(unowned(narrowed)).toEqual(otherManifests);
+    expect(unowned(narrowed)).toEqual([BUNDLED_REVIEW]);
 
     const lines = COMMITTED.split("\n").length;
     for (const pattern of ["!/x", "/[ab]", "/packages/**/x", "packages/", "/a?b", "/a\\b"]) {

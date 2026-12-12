@@ -1,12 +1,7 @@
 # Workspace packages
 
 This directory holds Studio's bun workspace packages, declared by the root `package.json` as `"workspaces": ["packages/*"]`.
-The SDK and the provider packages are staged here to move to a repository of their own; the grant register stays with Studio.
-
-`packages/provider-sdk/`, `@libredb/provider-sdk`, is what a provider package is written against.
-Its [guide](provider-sdk/README.md) is the order of work for a provider author, its [contract](provider-sdk/CONTRACT.md) states the rules, and the guide's "Entry points" table lists every entry it publishes.
-
-`packages/provider-<name>/` are the provider packages, one per directory ("Provider packages" below).
+The provider SDK and the provider packages live in libredb/libredb-studio-plugins; Studio installs the SDK as a dependency and the bundled packages from `distribution/bundled/`.
 
 `packages/grant-register/`, `@libredb/grant-register`, holds the schema and reader of the rows that grant an engine's claims.
 A bundled package's grant is its own manifest's `grants` member, and an operator's package's grant is its providers lock entry's.
@@ -16,23 +11,10 @@ The committed register, `src/register.json`, holds no row.
 
 A workspace package is a directory `packages/<name>/` holding a `package.json`.
 Its source is under `packages/<name>/src/` and its tests are under `packages/<name>/tests/`, with `packages/<name>/tests/live/` left to be run by hand, as the root's `tests/live/` is.
-A provider package also holds the build modules its `build` script runs, outside `src/` and `tests/` ("Provider packages" below), and the package import rule reads them as code.
 Nothing else under `packages/` is code.
 A file such as this README is not a package, and a directory without a `package.json` is refused by name by every gate that lists packages, so a stray directory never holds tests that silently do not run.
 
 `scripts/workspace-packages.mjs` states this rule once, and the gates below read it from there.
-
-## Provider packages
-
-Every engine Studio serves is served by a provider package, `packages/provider-<name>/`.
-A package serves the type-ids its manifest, `libredb-provider.json`, declares as `engines[].id`; `<name>` is one of them, and each type-id is declared by exactly one package.
-Its code is under `src/`, shared by every type-id it serves, and each type-id has its integration test as `tests/integration/<type-id>-provider.test.ts`.
-A package may hold documents of its own under `docs/`; Studio requires none.
-`tests/unit/db/provider-triad.test.ts` holds these rules for every type-id a package declares, and `tests/helpers/provider-layout.ts` is how a test finds a provider's files.
-A package's `package.json` has a `build` script, `node <file>` for a JavaScript module the package holds outside `src/` and `tests/`, that takes `--outdir <absolute directory>` and writes the manifest's `runtime.entry` and every other file the artifact needs there, among them the file an engine's `sample` member names as its `asset`, with its attribution beside it.
-A provider package of this repository builds its artifact with esbuild's `minify` and `keepNames`, so the one artifact every channel ships stays small and keeps its classes' and functions' names, and `tests/unit/provider-package-builds.test.ts` refuses a build that states either other than `true`.
-Studio reads a declared sample only from a package its distribution bundles (`docs/SEED_CONNECTIONS.md`, "A sample a provider package declares").
-`bun run providers:pack` runs that script and places the artifact in a providers directory (`docs/TOOLCHAIN.md`, "The provider pack step (`providers:pack`)").
 
 ## Install
 
@@ -72,21 +54,13 @@ The declaration build resolves a package through TypeScript `paths` that map eac
 Every `exports` entry is therefore one path string; a conditional-exports object is refused by name, because no single source file stands for it.
 A package is never a root `dependencies`, `peerDependencies` or `optionalDependencies` entry, since a consumer's install would look for it on the registry; the root may list it under `devDependencies`.
 Every `dependencies` and `peerDependencies` name of a package is also a root `dependencies` or `peerDependencies` name, because the bundled package's drivers are the library's own.
-A provider package is the exception to that rule: nothing under `src/` imports one, so the library bundles no provider package's source, and a provider package ships as its own packed artifact with its driver inside.
 The library's build imports each carried artifact's entry by its path in `dist/providers/`, from the module its stage step wrote (`docs/TOOLCHAIN.md`, "The library build (`build:lib`)").
 `bun run lib:load` enforces all of this on the packed package (`docs/TOOLCHAIN.md`, "The packed library loads (`lib:load`)").
 
-## The SDK tarball
-
-`bun run sdk:pack -- --out <dir>` builds `@libredb/provider-sdk` into a tarball of ES modules with declarations that a provider developer outside the repository installs with npm, with the SDK's guide and contract at its root.
-The repository's `packages/provider-sdk/package.json` keeps its entry points on the source; the packed `package.json` points them at `dist/`, written at pack time.
-The build runs in a temporary directory and writes nothing into the repository.
-`docs/TOOLCHAIN.md`, "The SDK tarball", records why and what the pack test checks.
-
 ## Planes
 
-Tests resolve source: a package's `exports`, `main`, `module` and `types` point under its `src/`, and no test under `tests/` or `packages/<name>/tests/` imports a `dist/` path, `@libredb/studio` by name or a package's `dist/` subpath.
-`bun run lib:load`, `bun run lib:lock` and the lock module's build test (`tests/unit/scripts/build-lock-module.test.ts`), which builds the module it runs, the SDK's pack test (`packages/provider-sdk/tests/pack.test.ts`), which builds the tarball it reads, and the out-of-tree acceptance (`scripts/out-of-tree-acceptance.ts`), which packs the tarball it installs, are the only paths through a built artifact.
+Tests resolve Studio's and the grant register's source, and read the SDK and the bundled packages as installed: a package's `exports`, `main`, `module` and `types` point under its `src/`, and no test under `tests/` or `packages/<name>/tests/` imports a `dist/` path, `@libredb/studio` by name or a package's `dist/` subpath.
+`bun run lib:load`, `bun run lib:lock` and the lock module's build test (`tests/unit/scripts/build-lock-module.test.ts`), which builds the module it runs and the out-of-tree acceptance (`scripts/out-of-tree-acceptance.ts`), which packs the tarball it installs, are the only paths through a built artifact.
 `tests/unit/source-plane.test.ts` holds both rules.
 
 ## Gates
@@ -99,12 +73,11 @@ Every gate that finds its files by a `src/` or `tests/` path also reads a packag
 - SonarCloud (`sonar-project.properties`) reads a package's `src/` as source and its `tests/` as tests.
 - Biome (`biome.json` `files.includes`) formats `packages/**`.
 - oxlint and ESLint lint the whole tree, and the type-aware ESLint block also covers `packages/*/src/**/*.ts`.
-- ESLint refuses `process.env`, `process.cwd()`, `globalThis`, `global` and `console` in `packages/provider-*/src/` (the kit excepted), with no inline disable (`docs/TOOLCHAIN.md`, "Provider source coupling lint").
 - knip analyses each package as a workspace, through the root `package.json` `workspaces`.
 - The root `tsc` checks every `.ts` file under the root, packages included.
 - The packed library check (`bun run lib:load`) fails on a dist or a packed manifest that names a package, and on a package dependency the root does not declare.
 - The package import rule (`tests/unit/package-imports.test.ts`) reads every module of every package and its `build` script, and every core file that names `packages/`, as "Imports" says.
-- The VS Code extension's bundle checks (`vscode-extension/scripts/bundle-checks.mjs`) refuse package code in the host bundle, and in the webview bundle every package file but the SDK's SQL grammar, row helper, vector and tagged JSON entries.
+- The VS Code extension's bundle checks (`vscode-extension/scripts/bundle-checks.mjs`) refuse package code in the host and webview bundles, the SDK in the host bundle, and in the webview bundle any SDK entry but the SQL, row helper and vector entries.
 
 `tests/unit/package-gates.test.ts` plants a violation in a throwaway package for the install, Biome, ESLint and knip, and fails when one of them stops seeing it.
 `docs/TOOLCHAIN.md`, "Workspace packages (`packages/`)", records the measurements behind these choices.

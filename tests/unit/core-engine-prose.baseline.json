@@ -3,8 +3,8 @@
   "counters": {
     "source.lines": 0,
     "source.files": 0,
-    "config.lines": 260,
-    "config.files": 48
+    "config.lines": 241,
+    "config.files": 46
   },
   "files": {
     "source": [],
@@ -40,7 +40,6 @@
       "operator/config/rbac/namespace_role.yaml",
       "operator/config/rbac/role.yaml",
       "operator/watches.yaml",
-      "package.json",
       "packaging/flatpak/libredb-studio.sh",
       "packaging/flatpak/org.libredb.Studio.desktop",
       "packaging/flatpak/org.libredb.Studio.yml.tmpl",
@@ -55,7 +54,6 @@
       "portainer-template.json",
       "render.yaml",
       "research/database-agent-failures/paper.tex",
-      "sonar-project.properties",
       "vscode-extension/package.json"
     ]
   }

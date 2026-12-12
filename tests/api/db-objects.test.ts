@@ -1127,9 +1127,9 @@ describe("POST /api/db/objects/describe", () => {
     // `hasColumns` declaration and never on the answer, so a caller that asks anyway must get an
     // answer it can render as "none" instead of the engine's-fault path. Two providers reach this
     // shape without touching the wire at all - oracle returns it for any kind whose role is not
-    // `relation` (`OracleSession.describeObject` in `packages/provider-oracle/src/session.ts`) and
+    // `relation` (`OracleSession.describeObject` in `libredb-studio-plugins/providers/oracle/src/session.ts`) and
     // mysql for any kind its own `hasColumns` predicate rejects (`MysqlSession.describeObject`
-    // in packages/provider-mysql/src/session.ts).
+    // in libredb-studio-plugins/providers/mysql/src/session.ts).
     const describeObject = mock(async () => emptyDetail(["app", "order_total(integer)"]));
     const functionKind: ObjectKindSpec = {
       id: "function",
@@ -1159,9 +1159,9 @@ describe("POST /api/db/objects/describe", () => {
   // An object dropped between the listing and the expand has TWO answers in the shipped fleet, and
   // the pair below is pinned so a later reader cannot assume either one is THE behaviour.
   // PostgreSQL checks for a zero-row catalog answer and raises `No detail row for ...`
-  // (its session's describe, packages/provider-postgres/src/session.ts); oracle, mysql and couchbase have no such check
+  // (its session's describe, libredb-studio-plugins/providers/postgres/src/session.ts); oracle, mysql and couchbase have no such check
   // and answer three empty arrays, couchbase because a rejected INFER is deliberately not an error
-  // (`inferColumns` in `packages/provider-couchbase/src/introspect.ts`). Both cases are driven
+  // (`inferColumns` in `libredb-studio-plugins/providers/couchbase/src/introspect.ts`). Both cases are driven
   // through DOUBLES over one missing path and are never asserted as a count of engines.
   const DROPPED_PATH = ["app", "orders_dropped"];
 

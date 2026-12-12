@@ -2,7 +2,7 @@
  * Where a dialect's own confirmation forms (`SqlGrammar.confirmForms`, `confirmFormsWhen`, `confirmExemptForms` and
  * `confirmCodeForms`) are found in a statement's code, for the confirmation gate (`isDangerousQuery`).
  *
- * The reader lives in the provider SDK (packages/provider-sdk/src/sql/confirm-forms.ts) and is exported from
+ * The reader lives in the provider SDK (libredb-studio-plugins/sdk/src/sql/confirm-forms.ts) and is exported from
  * `@libredb/provider-sdk/sql`, so the gate and a provider package's plan statement function read one grammar's forms
  * with one implementation and cannot drift apart. `formOperates`, `formInCode` and `FormTree` are the SDK's, re-exported.
  *

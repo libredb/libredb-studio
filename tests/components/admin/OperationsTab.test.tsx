@@ -2982,7 +2982,7 @@ describe("OperationsTab", () => {
     },
   );
 
-  // The probe of `engines[].facets.maintenanceSpecs[].title` in the isolation ratchet's STAMPED_MEMBERS: at its none,
+  // The probe of `engines[].facets.maintenanceSpecs[].title` in the stamped members of the contract ratchet (libredb/libredb-studio-plugins#21 item 2): at its none,
   // null, Studio draws its own card and the engine's own warning text is dropped.
   test("a whole-database operation with no title is drawn on Studio's own card, and its stated description is not drawn", async () => {
     const description = `Runs analyze over the whole database (${crypto.randomUUID()}).`;

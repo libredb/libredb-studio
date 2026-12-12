@@ -242,7 +242,7 @@ describe("class and frames of a declared field", () => {
     expect(await connectionFingerprint(connection, fields)).toBe(createHash("sha256").update(framed).digest("hex"));
   });
 
-  // The probe of `engines[].connection.declaredFields[].fingerprint` in the isolation ratchet's STAMPED_MEMBERS: at its
+  // The probe of `engines[].connection.declaredFields[].fingerprint` in the stamped members of the contract ratchet (libredb/libredb-studio-plugins#21 item 2): at its
   // none, false, a field is not framed, so an edit plan sealed for one server would verify on another.
   test("a declared field marked as fingerprint frames the fingerprint, so two servers differing only in it digest differently, and an unmarked one does not", async () => {
     const fields = roles().fingerprintFields;
@@ -293,7 +293,7 @@ describe("class and frames of a declared field", () => {
     expect(connectionIdentity(connection, fields)).toBe(expected);
   });
 
-  // The probe of `engines[].connection.declaredFields[].agentIdentity` in the isolation ratchet's STAMPED_MEMBERS: at its
+  // The probe of `engines[].connection.declaredFields[].agentIdentity` in the stamped members of the contract ratchet (libredb/libredb-studio-plugins#21 item 2): at its
   // none, false, a field is not framed, so two connections differing only in it share one agent identity.
   test("a declared field marked as agent identity moves the agent's connection identity, so two connections differing only in it are told apart, and an unmarked one does not", () => {
     const fields = roles().agentIdentityFields;

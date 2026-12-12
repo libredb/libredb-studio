@@ -152,7 +152,7 @@ Never drive a lane with the shared Playwright MCP browser or the Chrome DevTools
 The agent can only run on a **seed** connection.
 `resolveAgentRunConnectionId` (`src/hooks/use-connection-payload.ts`) answers `browser-only` for any connection without a `seedId`, whatever `STORAGE_PROVIDER` is, and the rail then disables Start with "cannot be rebuilt on the server".
 So steps 1 to 3 use the connection typed into the dialog, and steps 4 and 5 use the lane's seed connection to the same database, signed in as `libredb_agent`.
-That principal is least-privilege on purpose: each engine's agent profile refuses a superuser, owner or `db_owner` login with `PROFILE_PRIVILEGES_TOO_BROAD` (the recipe is the engine's provider package document, `packages/provider-<name>/docs/<type-id>.md`, where the package has one).
+That principal is least-privilege on purpose: each engine's agent profile refuses a superuser, owner or `db_owner` login with `PROFILE_PRIVILEGES_TOO_BROAD` (the recipe is the engine's provider package document, `providers/<name>/docs/<type-id>.md` in libredb/libredb-studio-plugins, where the package has one).
 The seed is `roles: ["admin"]`, because a SQLite seed shared with any other role is refused outright, agent runs included.
 
 The seeded data is the same on every engine (`CUSTOMERS` and `ORDERS` in `providers.mjs`): ten customers, Istanbul has four of them and no city ties it, and the five shipped orders total 4321.

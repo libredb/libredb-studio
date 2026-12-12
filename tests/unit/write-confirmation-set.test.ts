@@ -44,7 +44,7 @@ import {
 } from "../../scripts/bundled-review";
 import { bundledPackage, bundledPackages } from "../../scripts/bundled-set.mjs";
 import { servingBundledCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
-import { plantedBundledList } from "../helpers/planted-bundled-list";
+import { plantedBundledList, plantedInstalledPackage } from "../helpers/planted-bundled-list";
 import { plantedRoot, removePlantedRoot } from "../helpers/planted-package";
 import { nonEmptySubjects } from "../helpers/served-subjects";
 import { valueImportClosure } from "../helpers/value-import-closure";
@@ -338,8 +338,7 @@ describe("the bundled review", () => {
         workspaces: true,
         linkNodeModules: false,
         files: {
-          "packages/provider-acmereview/package.json": `${JSON.stringify({ name, version: "1.0.0", private: true })}\n`,
-          [`packages/provider-acmereview/${MANIFEST_FILE_NAME}`]: manifest,
+          ...plantedInstalledPackage(name, manifest, "1.0.0", { private: true }),
           ...plantedBundledList([name]),
         },
       }),

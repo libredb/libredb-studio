@@ -302,7 +302,7 @@ describe("acquire", () => {
 
   // An MCP acquisition of a LibreDB seed, a single-writer file, borrowing the editor's handle or shared between
   // callers, was the legacy provider's acquisition; LibreDB is served by its provider package since #3182, whose package
-  // shares one handle per file itself (packages/provider-libredb/tests/integration/single-writer.test.ts), and the legacy
+  // shares one handle per file itself (libredb-studio-plugins/providers/libredb/tests/integration/single-writer.test.ts), and the legacy
   // acquisition goes with the legacy machinery (backlog PP398).
 
   // A user's acquisition never lent an admin's full-reach handle on the same file was DuckDB's case in the legacy

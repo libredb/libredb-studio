@@ -35,7 +35,7 @@ const POSTGRES_CREATE_TABLE = POSTGRES_CAPABILITIES.createTable as CreateTableSp
  */
 
 /**
- * DuckDB as its provider package serves it (packages/provider-duckdb): the browser's entry of its engine, which quotes
+ * DuckDB as its provider package serves it (@libredb/provider-duckdb): the browser's entry of its engine, which quotes
  * its names, and the capabilities provider-meta answers, whose `createTable` is the grammar its manifest states.
  */
 const DUCKDB = committedPackageEngine("provider-duckdb", "duckdb");
@@ -1078,7 +1078,7 @@ describe("CreateTableModal", () => {
 
   test("the generated statements for a typed name with an apostrophe and non-ASCII letters are the ones DuckDB runs (#1435)", () => {
     const { sql } = typeNames("duckdb", "Ürün's Tablo", "başlık");
-    // DuckDB runs these statements: packages/provider-duckdb/tests/integration/create-table-names.test.ts sends this very
+    // DuckDB runs these statements: libredb-studio-plugins/providers/duckdb/tests/integration/create-table-names.test.ts sends this very
     // text, so the text the form writes is pinned here and run there.
     expect(sql.split(";\n")).toEqual([
       `CREATE SEQUENCE IF NOT EXISTS "Ürün's Tablo_başlık_seq"`,

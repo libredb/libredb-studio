@@ -1,6 +1,7 @@
 /**
  * Unit tests for scripts/ci-install.sh - the retrying `bun install` every CI
- * job goes through.
+ * job goes through, followed in the same attempt by the bundled provider set's
+ * install (`bun run bundled:install`).
  *
  * `bun install` has no retry of its own, and "error: Fail extracting tarball
  * for <package>" killed three runs on 2026-07-29, one of them the 0.9.61 npm
@@ -33,9 +34,10 @@ afterEach(() => {
 
 /**
  * A fake `bun` that records every invocation and fails the first
- * `failuresBeforeSuccess` of them. `never` makes it fail every time.
+ * `failuresBeforeSuccess` of the invocations whose arguments contain `failing`
+ * (every invocation when it is empty). `never` makes those fail every time.
  */
-function stubBun(failuresBeforeSuccess: number | "never") {
+function stubBun(failuresBeforeSuccess: number | "never", failing = "") {
   const root = mkdtempSync(join(tmpdir(), "ci-install-"));
   roots.push(root);
   const bin = join(root, "bin");
@@ -46,7 +48,8 @@ function stubBun(failuresBeforeSuccess: number | "never") {
     join(bin, "bun"),
     `#!/usr/bin/env bash
 echo "$@" >> ${JSON.stringify(log)}
-calls=$(wc -l < ${JSON.stringify(log)})
+case "$*" in *${JSON.stringify(failing)}*) ;; *) exit 0 ;; esac
+calls=$(grep -cF -- ${JSON.stringify(failing)} ${JSON.stringify(log)})
 if [ "${fail}" = "always" ]; then exit 1; fi
 if [ "$calls" -le "${fail}" ]; then echo "error: Fail extracting tarball for next" >&2; exit 1; fi
 exit 0
@@ -84,6 +87,10 @@ function run(bin: string, env: Record<string, string> = {}) {
   });
 }
 
+function calls(log: string): string[] {
+  return readFileSync(log, "utf8").trimEnd().split("\n").filter(Boolean);
+}
+
 function callCount(log: string): number {
   try {
     return readFileSync(log, "utf8").trimEnd().split("\n").filter(Boolean).length;
@@ -93,19 +100,18 @@ function callCount(log: string): number {
 }
 
 describeIf(CANNOT_RUN, "scripts/ci-install.sh", () => {
-  test("installs once when the first attempt succeeds", () => {
+  test("installs the root and then the bundled provider set once when the first attempt succeeds", () => {
     const { bin, log } = stubBun(0);
     const result = run(bin);
     expect(result.exitCode).toBe(0);
-    expect(callCount(log)).toBe(1);
-    expect(readFileSync(log, "utf8")).toContain("install --frozen-lockfile");
+    expect(calls(log)).toEqual(["install --frozen-lockfile", "run bundled:install"]);
   });
 
   test("retries and succeeds after a transient failure", () => {
     const { bin, log } = stubBun(1);
     const result = run(bin);
     expect(result.exitCode).toBe(0);
-    expect(callCount(log)).toBe(2);
+    expect(calls(log)).toEqual(["install --frozen-lockfile", "install --frozen-lockfile", "run bundled:install"]);
     // The retry is visible in the job log; a silent retry would hide a
     // registry that is degrading rather than broken.
     expect(result.stdout.toString()).toContain("::warning::");
@@ -116,6 +122,27 @@ describeIf(CANNOT_RUN, "scripts/ci-install.sh", () => {
     const result = run(bin, { CI_INSTALL_ATTEMPTS: "3" });
     expect(result.exitCode).toBe(1);
     expect(callCount(log)).toBe(3);
+    expect(result.stdout.toString()).toContain("::error::");
+  });
+
+  test("retries the whole attempt when the bundled install fails, and reports it", () => {
+    const { bin, log } = stubBun(1, "bundled:install");
+    const result = run(bin);
+    expect(result.exitCode).toBe(0);
+    expect(calls(log)).toEqual([
+      "install --frozen-lockfile",
+      "run bundled:install",
+      "install --frozen-lockfile",
+      "run bundled:install",
+    ]);
+    expect(result.stdout.toString()).toContain("::warning::");
+  });
+
+  test("fails the step when the bundled install fails every attempt", () => {
+    const { bin, log } = stubBun("never", "bundled:install");
+    const result = run(bin, { CI_INSTALL_ATTEMPTS: "2" });
+    expect(result.exitCode).toBe(1);
+    expect(calls(log).filter((call) => call === "run bundled:install")).toHaveLength(2);
     expect(result.stdout.toString()).toContain("::error::");
   });
 
