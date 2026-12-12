@@ -270,8 +270,9 @@ const HUES: ReadonlyArray<{ hue: string; light: string; lightAlt: string }> = [
 
 /**
  * The seventeen hues where two engines share a hue and are held apart only by step, so
- * the `-alt` is a distinct IDENTITY and has to join the separation set. Pinned by
- * `tests/unit/lib/db-ui-config.test.ts`, which asserts every engine colour differs.
+ * the `-alt` is a distinct IDENTITY and has to join the separation set. No test holds two
+ * engines' colours apart: an engine's colour is its manifest's `presentation.color`
+ * (src/lib/engine-presentation.ts), and two bundled engines may state the same one.
  * `fuchsia` joined with Neo4j: of the hues with no identity `-alt` yet, only
  * violet's step stands further from its nearest identity in both palettes, and
  * violet is LibreDB's own; the closest pair of the set stays where it was.

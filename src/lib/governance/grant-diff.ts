@@ -15,8 +15,9 @@
  * A grant that only appeared, or a connection whose change opens nothing differently, such as a new name, lists
  * nothing, so a reload never closes a session it has no reason to close. `changedGrants` reads the two snapshots only.
  *
- * A removal that succeeds rolls back the open transactions of its pair, so for each pair whose removal succeeded
- * `endRevokedTransactions` looks up their ownership records and records each one's terminal `rolled-back` query event
+ * A removal that succeeds closes the sessions of its pair, with no rollback step of Studio's own, so no transaction of
+ * the pair is left to commit; for each pair whose removal succeeded `endRevokedTransactions` looks up their ownership
+ * records and records each one's terminal `rolled-back` query event
  * (docs/GOVERNANCE.md#query-events). A pair whose removal failed is not passed to it: its transaction may still be
  * open.
  */

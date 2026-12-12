@@ -74,11 +74,12 @@ const HANDOVER_STATEMENT_TIMEOUT_MS = 2_147_483_647;
  *   returned 200 rows or fewer on the agent's own path, so the headroom to 500 is
  *   real rather than nominal.
  * - **Time: no limit, spelled as the ceiling above.**
- * - **Bytes: 64 MiB.** The editor route imposes no byte cap at all, so a cap that
- *   bound anything a user would otherwise have seen would make the replay refuse
- *   where the editor succeeds — a bound the checkbox never mentioned. This one is far
- *   above what 500 rows of a rendered result weigh and still finite, so a single
- *   pathological value cannot be serialized into a JSON response unbounded.
+ * - **Bytes: 64 MiB.** The editor answers a page of at most the host's page bound,
+ *   32 MiB (`PAGE_MAX_BYTES` of the provider SDK), and cuts a larger page short. A cap
+ *   at or below that bound would make the replay refuse where the editor answers, a
+ *   bound the checkbox never mentioned. This one is twice that bound, far above what
+ *   500 rows of a rendered result weigh, and still finite, so a single pathological
+ *   value cannot be serialized into a JSON response unbounded.
  */
 export const AGENT_HANDOVER_BUDGET: ReadOnlyStatementBudget = Object.freeze({
   statementTimeoutMs: HANDOVER_STATEMENT_TIMEOUT_MS,
