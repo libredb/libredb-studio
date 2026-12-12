@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
+import { createWorld } from "@workflow/world-local";
 import { AgentRunService } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
@@ -121,7 +121,7 @@ describe("GATE — a step the ledger already settled is never executed twice", (
   const harness = () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-policy-gate-"));
     dataDirs.push(dataDir);
-    const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+    const store = new AgentRunStore({ world: createWorld({ dataDir, recoverActiveRuns: false }) });
     const tracker = new ExecutionBudgetTracker();
     const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 8 });
     return { store, service: new AgentRunService({ store, resources: { tracker, artifacts } }) };

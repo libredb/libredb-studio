@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
+import { createWorld } from "@workflow/world-local";
 import { verifyRunGoal } from "@/lib/agent/goal-verifier";
 import { AgentRunStore, ledgerStreamName } from "@/lib/agent/run-store";
 import { selectAgentTools } from "@/lib/agent/tools";
@@ -48,13 +48,13 @@ const dataDirs: string[] = [];
 async function foldFixture(file = FIXTURE): Promise<Awaited<ReturnType<AgentRunStore["read"]>>> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-ledger-compat-"));
   dataDirs.push(dataDir);
-  const world = createLocalWorld({ dataDir, recoverActiveRuns: false });
+  const world = createWorld({ dataDir, recoverActiveRuns: false });
   const lines = fs
     .readFileSync(file, "utf8")
     .split("\n")
     .filter((line) => line.trim().length > 0);
   const runId = String((JSON.parse(lines[0] ?? "{}") as { runId?: unknown }).runId);
-  for (const line of lines) await world.writeToStream(ledgerStreamName(runId), runId, `${line}\n`);
+  for (const line of lines) await world.streams.write(runId, ledgerStreamName(runId), `${line}\n`);
   return new AgentRunStore({ world }).read(runId);
 }
 
@@ -194,7 +194,7 @@ describe("a run of a declared language resumed in a fresh process", () => {
     await withCatalog(agentPackageLanguageCatalog({ honours: ["readOnly"] }), async () => {
       const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-ledger-compat-"));
       dataDirs.push(dataDir);
-      const world = createLocalWorld({ dataDir, recoverActiveRuns: false });
+      const world = createWorld({ dataDir, recoverActiveRuns: false });
       const opened = await new AgentRunStore({ world }).openRun({
         mode: "agent",
         workflowType: "investigation",

@@ -28,7 +28,7 @@ import {
   composeStatementLanguageData,
   type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
-import { createLocalWorld } from "@workflow/world-local";
+import { createWorld } from "@workflow/world-local";
 import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
@@ -283,7 +283,7 @@ async function drive(turns: readonly ScriptedTurn[]) {
   const record = servedEngineRecord(ENGINE);
   const connection = connectionOf(ENGINE);
   const { capabilities, labels } = agentEngineDeclarations(record);
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+  const store = new AgentRunStore({ world: createWorld({ dataDir, recoverActiveRuns: false }) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const service = new AgentRunService({ store, resources: { tracker, artifacts } });

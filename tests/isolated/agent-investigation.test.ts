@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { RegisterGrants } from "@libredb/grant-register";
-import { createLocalWorld } from "@workflow/world-local";
+import { createWorld } from "@workflow/world-local";
 import { streamText, tool } from "ai";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
 import { unreadStopAsksFor } from "@/lib/agent/models";
@@ -318,7 +318,7 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
       return open();
     };
 
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+  const store = new AgentRunStore({ world: createWorld({ dataDir, recoverActiveRuns: false }) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 32 });
   // The deadline's clock reads its start, and every later reading is that start

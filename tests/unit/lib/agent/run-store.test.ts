@@ -2,11 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createLocalWorld, type LocalWorld } from "@workflow/world-local";
+import { createWorld, type LocalWorld } from "@workflow/world-local";
 import { type AgentDeclaredLanguageId, type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { AGENT_ENABLED_ENV, AGENT_WORLD_TARGET_ENV, AgentConfigError } from "@/lib/agent/config";
 import type { AgentLedgerEntry, AgentLedgerWorld } from "@/lib/agent/run-store";
 import {
+  AGENT_RUN_INDEX_STREAM,
   AgentRunStore,
   AgentRunStoreError,
   AgentRunUnavailableError,
@@ -51,7 +52,7 @@ function freshDataDir(): string {
 }
 
 function worldAt(dataDir: string): LocalWorld {
-  return createLocalWorld({ dataDir, recoverActiveRuns: false });
+  return createWorld({ dataDir, recoverActiveRuns: false });
 }
 
 /** A store plus the data directory behind it, so a test can open a second one on the same files. */
@@ -529,32 +530,25 @@ describe("AgentRunStore — durability", () => {
     expect(ledgerStreamName(shorter.runId)).not.toBe(ledgerStreamName(longer.runId));
   });
 
-  test("a dash in a run id would make one run read another's ledger, which is why the charset refuses it", async () => {
-    // The test above passes with or without the guard, because two dashless ids
-    // cannot collide. This one pins the REASON the guard exists: the backend
-    // selects a stream's chunk files by the prefix `<streamName>-`, so the ledger
-    // of a run called `arun_x-y` lands in files that run `arun_x`'s own read
-    // matches. Demonstrated here by writing to exactly the stream that run id
-    // would have used, and then showing the charset makes it unreachable.
+  test("a stream whose name extends a run's ledger name is not that run's, and the charset still refuses a dash", async () => {
+    // The 4.x local backend selected a stream's chunk files by the prefix `<streamName>-`, so the ledger of a run
+    // called `arun_x-y` landed in files run `arun_x`'s own read matched. The 5.x backend matches a stream name
+    // exactly; this writes to exactly the stream that run id would have used and shows it stays apart. The charset
+    // keeps refusing the dash, because the ids already written have this shape.
     const dataDir = freshDataDir();
     const world = worldAt(dataDir);
     const store = new AgentRunStore({ world });
     const { runId } = await store.openRun({ ...OPEN_INPUT, runId: "arun_x" });
-    const siblingStream = `${ledgerStreamName(runId)}-y`;
 
-    await world.writeToStream(
-      siblingStream,
+    await world.streams.write(
       "arun_x",
+      `${ledgerStreamName(runId)}-y`,
       `${JSON.stringify({ kind: "event", event: event("run-started", 9, { mode: "agent" }) })}\n`,
     );
 
-    // Run `arun_x` never emitted an event, yet its own ledger now reports one and
-    // reads as running: that is the sibling's entry, bleeding across.
-    const contaminated = await store.read(runId);
-    expect(contaminated?.record.events).toHaveLength(1);
-    expect(contaminated?.record.status).toBe("running");
-
-    // Which is exactly why no such run id can exist in the first place.
+    const view = await store.read(runId);
+    expect(view?.record.events).toEqual([]);
+    expect(view?.record.status).toBe("queued");
     expect((await captureStoreError(() => store.openRun({ ...OPEN_INPUT, runId: "arun_x-y" }))).reasonCode).toBe(
       "INVALID_RUN_ID",
     );
@@ -606,9 +600,9 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
     const dataDir = freshDataDir();
     const world = worldAt(dataDir);
     const runId = "arun_headerless";
-    await world.writeToStream(
-      ledgerStreamName(runId),
+    await world.streams.write(
       runId,
+      ledgerStreamName(runId),
       `${JSON.stringify({ kind: "event", event: event("run-started", 1, { mode: "agent" }) })}\n`,
     );
 
@@ -625,7 +619,7 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
     const store = new AgentRunStore({ world });
     const { runId } = await store.openRun(OPEN_INPUT);
 
-    await world.writeToStream(ledgerStreamName(runId), runId, "{not json}\n");
+    await world.streams.write(runId, ledgerStreamName(runId), "{not json}\n");
 
     expect((await captureStoreError(() => store.read(runId))).reasonCode).toBe("MALFORMED_LEDGER");
   });
@@ -645,7 +639,7 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
       connectionId: "conn_1",
       objective: "second",
     };
-    await world.writeToStream(ledgerStreamName(runId), runId, `${JSON.stringify(header)}\n`);
+    await world.streams.write(runId, ledgerStreamName(runId), `${JSON.stringify(header)}\n`);
 
     expect((await captureStoreError(() => store.read(runId))).reasonCode).toBe("MALFORMED_LEDGER");
   });
@@ -665,7 +659,7 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
       objective: "elsewhere",
     };
 
-    await world.writeToStream(ledgerStreamName(runId), runId, `${JSON.stringify(foreign)}\n`);
+    await world.streams.write(runId, ledgerStreamName(runId), `${JSON.stringify(foreign)}\n`);
 
     const error = await captureStoreError(() => store.read(runId));
     expect(error.reasonCode).toBe("MALFORMED_LEDGER");
@@ -678,7 +672,7 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
     const store = new AgentRunStore({ world });
     const { runId } = await store.openRun(OPEN_INPUT);
 
-    await world.writeToStream(ledgerStreamName(runId), runId, `${JSON.stringify({ kind: "who-knows" })}\n`);
+    await world.streams.write(runId, ledgerStreamName(runId), `${JSON.stringify({ kind: "who-knows" })}\n`);
 
     expect((await captureStoreError(() => store.read(runId))).reasonCode).toBe("MALFORMED_LEDGER");
   });
@@ -704,9 +698,9 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
       ];
       for (const line of lines) {
         // oxlint-disable-next-line no-await-in-loop -- a ledger is ordered: each line lands after the one before it.
-        await world.writeToStream(
-          ledgerStreamName(runId),
+        await world.streams.write(
           runId,
+          ledgerStreamName(runId),
           `${JSON.stringify({ kind: "event", event: line })}\n`,
         );
       }
@@ -757,9 +751,9 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
           statementLanguage: "acmeflat" as AgentDeclaredLanguageId,
         });
         // oxlint-disable-next-line no-await-in-loop -- one case at a time, each on its own ledger.
-        await world.writeToStream(
-          ledgerStreamName(runId),
+        await world.streams.write(
           runId,
+          ledgerStreamName(runId),
           `${JSON.stringify({ kind: "event", event: line })}\n`,
         );
         // oxlint-disable-next-line no-await-in-loop -- one case at a time, each on its own ledger.
@@ -854,9 +848,9 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
     const world = worldAt(dataDir);
     const store = new AgentRunStore({ world });
     const { runId } = await store.openRun({ ...OPEN_INPUT, statementLanguage: "cobol" as never });
-    await world.writeToStream(
-      ledgerStreamName(runId),
+    await world.streams.write(
       runId,
+      ledgerStreamName(runId),
       `${JSON.stringify({ kind: "event", event: event("cobol-evidence" as never, 2) })}\n`,
     );
 
@@ -893,7 +887,7 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
       objective: "Why?",
       [field]: value,
     };
-    await world.writeToStream(ledgerStreamName(runId), runId, `${JSON.stringify(header)}\n`);
+    await world.streams.write(runId, ledgerStreamName(runId), `${JSON.stringify(header)}\n`);
 
     const error = await captureStoreError(() => new AgentRunStore({ world }).read(runId));
 
@@ -978,7 +972,7 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
       objective: "Why?",
       engine: 5,
     };
-    await world.writeToStream(ledgerStreamName(runId), runId, `${JSON.stringify(header)}\n`);
+    await world.streams.write(runId, ledgerStreamName(runId), `${JSON.stringify(header)}\n`);
 
     const error = await captureStoreError(() => new AgentRunStore({ world }).read(runId));
 
@@ -1020,8 +1014,8 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
     const { runId } = await store.openRun(OPEN_INPUT);
     const line = JSON.stringify({ kind: "event", event: event("run-started", 7, { mode: "agent" }) });
 
-    await world.writeToStream(ledgerStreamName(runId), runId, line.slice(0, 12));
-    await world.writeToStream(ledgerStreamName(runId), runId, `${line.slice(12)}\n`);
+    await world.streams.write(runId, ledgerStreamName(runId), line.slice(0, 12));
+    await world.streams.write(runId, ledgerStreamName(runId), `${line.slice(12)}\n`);
 
     expect((await store.read(runId))?.record.status).toBe("running");
   });
@@ -1087,17 +1081,19 @@ describe("AgentRunStore — streaming a run", () => {
 
 describe("AgentRunStore — the world seam", () => {
   test("needs nothing from the backend beyond the four stream methods it declares", async () => {
-    // The seam is structural on purpose: the store depends on the four Streamer
+    // The seam is structural on purpose: the store depends on the four `streams`
     // methods every sanctioned world implements, not on a concrete world class.
     const calls: string[] = [];
     const world: AgentLedgerWorld = {
-      writeToStream: async (name, runId, chunk) => {
-        calls.push(`write:${name}:${runId}:${String(chunk).trim().slice(0, 12)}`);
-      },
-      getStreamChunks: async () => ({ data: [], cursor: null, hasMore: false, done: false }),
-      readFromStream: async () => new ReadableStream<Uint8Array>({ start: (controller) => controller.close() }),
-      closeStream: async (name) => {
-        calls.push(`close:${name}`);
+      streams: {
+        write: async (runId, name, chunk) => {
+          calls.push(`write:${name}:${runId}:${String(chunk).trim().slice(0, 12)}`);
+        },
+        getChunks: async () => ({ data: [], cursor: null, hasMore: false }),
+        get: async () => new ReadableStream<Uint8Array>({ start: (controller) => controller.close() }),
+        close: async (_runId, name) => {
+          calls.push(`close:${name}`);
+        },
       },
     };
     const store = new AgentRunStore({ world });
@@ -1105,7 +1101,13 @@ describe("AgentRunStore — the world seam", () => {
     const record = await store.openRun({ ...OPEN_INPUT, runId: "arun_seam" });
     await store.close(record.runId);
 
-    expect(calls).toEqual([`write:agent-ledger-arun_seam:arun_seam:{"kind":"run`, "close:agent-ledger-arun_seam"]);
+    // The run index first, holding the run id alone, then the header: a crash between the two leaves an id with no
+    // ledger, which a read answers as null, never a ledger no index names.
+    expect(calls).toEqual([
+      "write:agent-runs:arun_seam:arun_seam",
+      `write:agent-ledger-arun_seam:arun_seam:{"kind":"run`,
+      "close:agent-ledger-arun_seam",
+    ]);
   });
 });
 
@@ -1182,7 +1184,7 @@ describe("resolveAgentLedgerWorld", () => {
       expect((await store.read(record.runId))?.record.objective).toBe(OPEN_INPUT.objective);
       // The ledger really landed in the configured backend's data directory,
       // rather than in whatever default the SDK would have picked.
-      expect(fs.existsSync(path.join(dataDir, "streams"))).toBe(true);
+      expect(fs.existsSync(path.join(dataDir, "world.db"))).toBe(true);
     });
   });
 
@@ -1190,6 +1192,44 @@ describe("resolveAgentLedgerWorld", () => {
     await withWorldEnv({ ...MODEL_ENV, [AGENT_WORLD_TARGET_ENV]: "@evil/world" }, async () => {
       await expect(resolveAgentLedgerWorld()).rejects.toBeInstanceOf(AgentConfigError);
     });
+  });
+});
+
+describe("AgentRunStore: the run index", () => {
+  function indexedStore(): { store: AgentRunStore; world: LocalWorld } {
+    const world = worldAt(freshDataDir());
+    return { store: new AgentRunStore({ world }), world };
+  }
+
+  test("lists every opened run once, in the order they were opened", async () => {
+    const { store, world } = indexedStore();
+    const first = await store.openRun({ ...OPEN_INPUT, runId: "arun_one" });
+    const second = await store.openRun({ ...OPEN_INPUT, runId: "arun_two" });
+    // A crash between the index line and the header, then the same id opened again, writes the id twice.
+    await world.streams.write("arun_one", AGENT_RUN_INDEX_STREAM, "arun_one\n");
+
+    expect(await store.listRunIds()).toEqual([first.runId, second.runId]);
+  });
+
+  test("an open refused as RUN_ALREADY_OPEN writes no second index line", async () => {
+    const { store, world } = indexedStore();
+    await store.openRun({ ...OPEN_INPUT, runId: "arun_once" });
+    expect((await captureStoreError(() => store.openRun({ ...OPEN_INPUT, runId: "arun_once" }))).reasonCode).toBe(
+      "RUN_ALREADY_OPEN",
+    );
+
+    const page = await world.streams.getChunks("", AGENT_RUN_INDEX_STREAM, { limit: 1000 });
+    expect(page.data.map((chunk) => new TextDecoder().decode(chunk.data))).toEqual(["arun_once\n"]);
+  });
+
+  test("refuses an index line that is not a run id, naming the index", async () => {
+    const { store, world } = indexedStore();
+    await store.openRun({ ...OPEN_INPUT, runId: "arun_fine" });
+    await world.streams.write("arun_fine", AGENT_RUN_INDEX_STREAM, "not a run id\n");
+
+    const error = await captureStoreError(() => store.listRunIds());
+    expect(error.reasonCode).toBe("MALFORMED_LEDGER");
+    expect(error.message).toContain(AGENT_RUN_INDEX_STREAM);
   });
 });
 
@@ -1203,6 +1243,18 @@ describe("AgentRunStore — a closed run refuses further appends", () => {
       store.appendEvent(run.runId, event("tool-invoked", 2, { stepId: "s1", tool: "run_read_query" })),
     );
     expect(error.reasonCode).toBe("RUN_ALREADY_CLOSED");
+  });
+
+  test("the backend itself accepts a write to a closed stream and drops it, which is why the store refuses one", async () => {
+    const world = worldAt(freshDataDir());
+    const store = new AgentRunStore({ world });
+    const run = await store.openRun(OPEN_INPUT);
+    await store.close(run.runId);
+
+    const late = `${JSON.stringify({ kind: "event", event: event("run-started", 2, { mode: "agent" }) })}\n`;
+    await world.streams.write(run.runId, ledgerStreamName(run.runId), late);
+
+    expect((await store.read(run.runId))?.record.events).toEqual([]);
   });
 
   test("the run is still readable after close; only appends are refused", async () => {

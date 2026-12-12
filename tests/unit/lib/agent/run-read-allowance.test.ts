@@ -10,7 +10,7 @@ import {
   rowsSource,
 } from "@libredb/provider-sdk/calls";
 import { providerError } from "@libredb/provider-sdk/errors";
-import { createLocalWorld } from "@workflow/world-local";
+import { createWorld } from "@workflow/world-local";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
 import {
   connectionIdentity,
@@ -142,7 +142,7 @@ function billingExecute(
  * sessions are a run's on the served PostgreSQL package and whose capabilities and labels are read from its record.
  */
 async function boot(dataDir: string, execute: Execute) {
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+  const store = new AgentRunStore({ world: createWorld({ dataDir, recoverActiveRuns: false }) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const service = new AgentRunService({ store, resources: { tracker, artifacts } });

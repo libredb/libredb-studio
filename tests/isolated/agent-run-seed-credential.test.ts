@@ -15,7 +15,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, tes
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
+import { createWorld } from "@workflow/world-local";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
 import { createMockRequest } from "../helpers/mock-next";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
@@ -32,7 +32,7 @@ import { resetPlaintextWarnings } from "@/lib/seed/credential-resolver";
 import { servingCommittedPackageOver, stoppedOpenImpl } from "../helpers/committed-package-catalog";
 
 const dir = mkdtempSync(join(tmpdir(), "agent-run-seed-credential-"));
-const world = createLocalWorld({ dataDir: join(dir, "ledger"), recoverActiveRuns: false });
+const world = createWorld({ dataDir: join(dir, "ledger"), recoverActiveRuns: false });
 
 /** The sessions a package engine's run opens, its statement session under agent-read-only and the rest under operations. */
 const SESSIONS = [

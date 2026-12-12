@@ -18,7 +18,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect } from "bun:test";
-import { createLocalWorld } from "@workflow/world-local";
+import { createWorld } from "@workflow/world-local";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import type { AgentEngineCapabilities, AgentEngineLabels } from "@/lib/agent/engine-view";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
@@ -173,7 +173,7 @@ function packageSessions(connection: EngineConnection, engine: EngineRecord): Ag
  */
 export async function driveArc(fixture: Fixture): Promise<Arc> {
   const store = new AgentRunStore({
-    world: createLocalWorld({ dataDir: freshTempDir("agent-e2e-ledger-"), recoverActiveRuns: false }),
+    world: createWorld({ dataDir: freshTempDir("agent-e2e-ledger-"), recoverActiveRuns: false }),
   });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 32 });

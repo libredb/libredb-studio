@@ -19,7 +19,7 @@ import os from "node:os";
 import path from "node:path";
 import type { ConfirmationReading, TreeRequest } from "@libredb/provider-sdk/calls";
 import type { AgentRequestTextForm, ObjectModel, StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { createLocalWorld } from "@workflow/world-local";
+import { createWorld } from "@workflow/world-local";
 import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { PLAN_NO_STATEMENT_MARKER } from "@/lib/agent/plan-draft";
@@ -288,7 +288,7 @@ function connectionOf(engine: string): EngineConnection {
 async function planRun(connection: EngineConnection, closing: string): Promise<readonly AgentRunEvent[]> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-plan-draft-request-check-"));
   dataDirs.push(dataDir);
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+  const store = new AgentRunStore({ world: createWorld({ dataDir, recoverActiveRuns: false }) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const service = new AgentRunService({ store, resources: { tracker, artifacts } });

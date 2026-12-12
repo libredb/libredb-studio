@@ -43,7 +43,7 @@ import {
   type ProviderModule,
 } from "@libredb/provider-sdk/calls";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { createLocalWorld } from "@workflow/world-local";
+import { createWorld } from "@workflow/world-local";
 import { notReviewedSentence } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { agentLanguageMcpFacets, MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
@@ -96,7 +96,7 @@ mock.module("@/lib/auth", () => ({
   readSession: mock(async () => ({ kind: "authenticated", session: SESSION })),
 }));
 const ledger = fs.mkdtempSync(path.join(os.tmpdir(), "fixture-language-served-"));
-const world = createLocalWorld({ dataDir: ledger, recoverActiveRuns: false });
+const world = createWorld({ dataDir: ledger, recoverActiveRuns: false });
 /** The model the drive builds, set by the agent case; null outside a drive. */
 let model: Promise<AgentModel> | null = null;
 const realRunStore = { ...(await import("@/lib/agent/run-store")) };

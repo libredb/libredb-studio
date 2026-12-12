@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { createLocalWorld } from "@workflow/world-local";
+import { createWorld } from "@workflow/world-local";
 import { foldLedgerEntries } from "@/components/agent/timeline";
 import type { AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import type { AgentGoalVerifierId } from "@/lib/agent/goal-verifier";
@@ -51,7 +51,7 @@ afterAll(() => {
 function freshStore(): AgentRunStore {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-reading-codes-"));
   dataDirs.push(dataDir);
-  return new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+  return new AgentRunStore({ world: createWorld({ dataDir, recoverActiveRuns: false }) });
 }
 
 /**

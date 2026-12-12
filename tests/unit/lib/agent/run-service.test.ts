@@ -2,7 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
+import { createWorld } from "@workflow/world-local";
 import { AgentRunService, AgentRunServiceError } from "@/lib/agent/run-service";
 import type { AgentRunStepSettlement } from "@/lib/agent/run-service";
 import { AgentRunStore, AgentRunStoreError } from "@/lib/agent/run-store";
@@ -46,7 +46,7 @@ interface Harness {
 function harness(clock?: () => number): Harness {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-run-service-"));
   dataDirs.push(dataDir);
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }), clock });
+  const store = new AgentRunStore({ world: createWorld({ dataDir, recoverActiveRuns: false }), clock });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 20 });
   return {
@@ -55,7 +55,7 @@ function harness(clock?: () => number): Harness {
     dataDir,
     tracker,
     artifacts,
-    reader: () => new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }), clock }),
+    reader: () => new AgentRunStore({ world: createWorld({ dataDir, recoverActiveRuns: false }), clock }),
   };
 }
 

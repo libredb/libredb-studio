@@ -41,7 +41,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
+import { createWorld } from "@workflow/world-local";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { type AgentGoalVerdict, verifyRunGoal } from "@/lib/agent/goal-verifier";
@@ -602,7 +602,7 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
   const statements: string[] = [];
 
   const boot = () => {
-    const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+    const store = new AgentRunStore({ world: createWorld({ dataDir, recoverActiveRuns: false }) });
     const tracker = new ExecutionBudgetTracker();
     const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 64 });
     return { store, service: new AgentRunService({ store, resources: { tracker, artifacts } }), tracker, artifacts };

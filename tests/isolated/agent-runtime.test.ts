@@ -14,7 +14,7 @@ import { describe, test, expect, mock, beforeAll, beforeEach, afterEach, afterAl
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
+import { createWorld } from "@workflow/world-local";
 import { PROVIDER_PROFILE_DENY_CODES, type ProviderProfileDenyCode } from "@libredb/provider-sdk/errors";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
@@ -57,7 +57,7 @@ function freshDataDir(): string {
 
 // One world for the whole file: `driveAgentRun` opens its own service each call, and
 // the run it reads has to be the one the previous call wrote.
-const world = createLocalWorld({ dataDir: freshDataDir(), recoverActiveRuns: false });
+const world = createWorld({ dataDir: freshDataDir(), recoverActiveRuns: false });
 
 // Only the fields the composition root reads; the run loop is mocked away here. A provider package engine that grants
 // agent execution in SQL, the language a run opened with no other records: no legacy engine is left since LibreDB moved

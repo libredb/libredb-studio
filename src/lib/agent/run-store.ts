@@ -16,7 +16,7 @@
  *    durability it rests on.
  *
  * **The substrate is the durable backend T1 selects**, reached through the four
- * stream methods every sanctioned world implements (`AgentLedgerWorld`). Nothing
+ * `world.streams` methods every sanctioned world implements (`AgentLedgerWorld`). Nothing
  * here knows which world it has: the zero-config local backend and the opt-in
  * multi-replica one satisfy the same seam, so the ledger inherits whichever durability the operator configured
  * instead of introducing a second storage mechanism next to it.
@@ -45,14 +45,12 @@
  *    the write. A refusal there is a refusal to persist: nothing is written.
  *    Per T2, a non-`AgentStateError` throw from the guard (a genuine stack
  *    exhaustion) is a legitimate refusal channel and is deliberately not caught.
- *  - **A run id may not contain `-`.** That looks like fussiness and is not: the
- *    backend selects a stream's chunk files by the prefix `<streamName>-`, so with
- *    dashes allowed, run `a`'s ledger would also read run `a-b`'s entries — one
- *    run silently reading another's history. Verified against the installed
- *    backend, and pinned by a test. With `-` excluded from the charset, no run's
- *    stream name can be a prefix of another's chunk file, because a match would
- *    require the other id to contain the delimiter. The parser re-checks the
- *    header's own run id as a second line of defence.
+ *  - **A run id may not contain `-`.** The 4.x local backend selected a stream's
+ *    chunk files by the prefix `<streamName>-`, so with dashes allowed, run `a`'s
+ *    ledger would also have read run `a-b`'s entries. The 5.x backends match a
+ *    stream name exactly, and the charset stays: run ids already written keep
+ *    their shape, and an id is one token in every stream name built from it. The
+ *    parser re-checks the header's own run id as a second line of defence.
  *  - **A ledger is read in the vocabulary its header names.** `read` checks the
  *    header's statement language, workflow and goal verifier before any other
  *    line is parsed; a header naming one this build does not hold, or holds as
@@ -63,8 +61,6 @@
  */
 
 import { randomUUID } from "node:crypto";
-import path from "node:path";
-import { logger } from "@/lib/logger";
 import { getAgentRuntimeConfig } from "./config";
 import { AGENT_RUN_ID_PATTERN } from "./run-id";
 import {
@@ -99,6 +95,14 @@ import {
 
 /** Stream-name prefix, so one world may carry ledgers next to other streams. */
 export const AGENT_LEDGER_STREAM_PREFIX = "agent-ledger-";
+
+/**
+ * The stream that names every run this world holds: one line per opened run, the run id and nothing else, written by
+ * `openRun` before the run's header. The resume sweep reads it to find runs, because a world's stream API lists the
+ * streams of one run only. A crash between the index line and the header leaves an id with no ledger, which `read`
+ * answers as `null`; the other order would leave a ledger nothing lists, which no sweep would ever resume.
+ */
+export const AGENT_RUN_INDEX_STREAM = "agent-runs";
 
 /**
  * Which event kinds a ledger line may carry: the core's own, and every kind a language pack declares. A provider
@@ -322,20 +326,22 @@ interface AgentStreamChunkPage {
 }
 
 /**
- * The backend seam: the four stream methods of the durable world, and nothing
- * else. Structural on purpose — the store depends on the capability, not on a
- * world class, so both sanctioned backends satisfy it and a test can substitute
- * one without a mocking framework.
+ * The backend seam: the four `world.streams` methods of the durable world, and
+ * nothing else. Structural on purpose: the store depends on the capability, not
+ * on a world class, so both sanctioned backends satisfy it and a test can
+ * substitute one without a mocking framework.
  */
 export interface AgentLedgerWorld {
-  writeToStream(name: string, runId: string, chunk: string | Uint8Array): Promise<void>;
-  getStreamChunks(
-    name: string,
-    runId: string,
-    options?: { readonly limit?: number; readonly cursor?: string },
-  ): Promise<AgentStreamChunkPage>;
-  readFromStream(name: string, startIndex?: number): Promise<ReadableStream<Uint8Array>>;
-  closeStream(name: string, runId: string): Promise<void>;
+  readonly streams: {
+    write(runId: string, name: string, chunk: string | Uint8Array): Promise<void>;
+    getChunks(
+      runId: string,
+      name: string,
+      options?: { readonly limit?: number; readonly cursor?: string },
+    ): Promise<AgentStreamChunkPage>;
+    get(runId: string, name: string, startIndex?: number): Promise<ReadableStream<Uint8Array>>;
+    close(runId: string, name: string): Promise<void>;
+  };
 }
 
 export interface AgentRunOpenInput {
@@ -573,69 +579,11 @@ function foldLedger(runId: string, entries: readonly AgentLedgerEntry[]): AgentR
 const closedStreams = new Set<string>();
 
 /**
- * How many chunks one whole-stream read asks for per page.
- *
- * The world's default page is 100, and `world-local` re-lists the chunk
- * directory and re-skips every earlier file on EACH call — so a default-page
- * read of N chunks is quadratic in the number of pages, not in the bytes. One
- * large page keeps a 10 000-entry history index to a handful of round trips
- * instead of a hundred re-walks.
+ * How many chunks one whole-stream read asks for per page: the most the world
+ * interface documents for `getChunks` (its default is 100), so a 10 000-entry
+ * history index is a handful of round trips rather than a hundred.
  */
 const STREAM_CHUNK_PAGE_SIZE = 1000;
-
-/**
- * world-local 4.2.4 does not retry write()'s fs.access existence probe (#900).
- * Its stream registration happens first, and this probe runs BEFORE publishing
- * the chunk, so retrying this specific failure cannot duplicate a ledger entry.
- * Never retry a write/rename failure: the chunk might already have committed.
- * Match the current stream's chunk path as well as the syscall; a permission
- * failure elsewhere in the backend does not establish that the append is safe.
- */
-function isWindowsChunkProbeError(error: unknown, name: string): error is NodeJS.ErrnoException & { path: string } {
-  if (process.platform !== "win32" || !(error instanceof Error)) return false;
-  const fault: NodeJS.ErrnoException = error;
-  if (
-    !["EPERM", "EBUSY", "EACCES"].includes(fault.code ?? "") ||
-    fault.syscall !== "access" ||
-    typeof fault.path !== "string"
-  ) {
-    return false;
-  }
-  const file = fault.path;
-  const directory = path.win32.dirname(file);
-  return (
-    path.win32.basename(directory) === "chunks" &&
-    path.win32.basename(path.win32.dirname(directory)) === "streams" &&
-    path.win32.basename(file).startsWith(`${name}-chnk_`) &&
-    file.endsWith(".bin")
-  );
-}
-
-async function withWindowsChunkProbeRetry(name: string, write: () => Promise<void>): Promise<void> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- each attempt must settle before deciding whether to retry.
-      await write();
-      return;
-    } catch (error) {
-      if (!isWindowsChunkProbeError(error, name)) throw error;
-      if (attempt === 5) {
-        throw new AgentRunStoreError(
-          "LEDGER_WRITE_FAILED",
-          `agent stream "${name}" could not be saved: ${error.code} checking "${error.path}" after 6 attempts; the Windows file lock or permission denial persisted`,
-          { cause: error },
-        );
-      }
-      logger.warn(`agent stream "${name}": retrying ${error.code} existence probe for "${error.path}"`, {
-        attempt: attempt + 1,
-      });
-      // Match the upstream helper's five bounded retries and exponential backoff.
-      const delayMs = 10 * 2 ** attempt + Math.random() * 10;
-      // oxlint-disable-next-line no-await-in-loop -- backoff must finish before the next attempt.
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
-    }
-  }
-}
 
 /**
  * The outcome of asking the ledger for the right to drive a run. The refusal
@@ -653,7 +601,6 @@ export type AgentDriveClaimResult =
 export class AgentRunStore {
   private readonly world: AgentLedgerWorld;
   private readonly clock: () => number;
-  private readonly streamWrites = new Map<string, Promise<void>>();
   /** Serializes claim checks against their appends, per store instance. */
   private claimQueue: Promise<unknown> = Promise.resolve();
 
@@ -710,6 +657,7 @@ export class AgentRunStore {
     if ((await this.read(runId)) !== null) {
       throw new AgentRunStoreError("RUN_ALREADY_OPEN", `agent run "${runId}" already has a ledger`);
     }
+    await this.world.streams.write(runId, AGENT_RUN_INDEX_STREAM, `${runId}\n`);
     await this.append(runId, entry);
     return foldLedger(runId, [entry]).record;
   }
@@ -800,7 +748,7 @@ export class AgentRunStore {
    */
   async stream(runId: string, options?: { readonly startIndex?: number }): Promise<ReadableStream<AgentLedgerEntry>> {
     const id = assertRunId(runId);
-    const source = await this.world.readFromStream(ledgerStreamName(id), options?.startIndex ?? 0);
+    const source = await this.world.streams.get(id, ledgerStreamName(id), options?.startIndex ?? 0);
     const reader = source.getReader();
     const decoder = new TextDecoder();
     let buffered = "";
@@ -840,8 +788,7 @@ export class AgentRunStore {
   async close(runId: string): Promise<void> {
     const id = assertRunId(runId);
     closedStreams.add(id);
-    const name = ledgerStreamName(id);
-    await this.writeStream(name, () => this.world.closeStream(name, id));
+    await this.world.streams.close(id, ledgerStreamName(id));
   }
 
   /**
@@ -855,8 +802,7 @@ export class AgentRunStore {
   async recordHistoryFinish(entry: Omit<AgentHistoryEntry, "kind">): Promise<void> {
     assertPersistableState(entry, "agent.history");
     const line = `${JSON.stringify({ kind: "history-finished", ...entry })}\n`;
-    const name = historyStreamName(entry.sessionId);
-    await this.writeStream(name, () => this.world.writeToStream(name, entry.runId, line));
+    await this.world.streams.write(entry.runId, historyStreamName(entry.sessionId), line);
   }
 
   /**
@@ -869,11 +815,32 @@ export class AgentRunStore {
     sessionId: string,
     options?: { readonly limit?: number; readonly cursor?: AgentHistoryCursor },
   ): Promise<AgentHistoryPage> {
-    const lines = await this.readStreamLines(historyStreamName(sessionId));
+    // A history stream holds many runs' entries; neither world reads the run id on a read, so none is named.
+    const lines = await this.readStreamLines("", historyStreamName(sessionId));
     const entries = lines
       .map((line) => parseHistoryEntry(line))
       .filter((entry): entry is AgentHistoryEntry => entry !== null);
     return paginateHistory(foldHistoryEntries(entries), options ?? {});
+  }
+
+  /**
+   * Every run id the run index names, once each, in the order the runs were opened. An id may name a run with no
+   * ledger (see `AGENT_RUN_INDEX_STREAM`); a line that is not a run id is refused by the index's name.
+   */
+  async listRunIds(): Promise<readonly string[]> {
+    // The index holds many runs' lines; neither world reads the run id on a read, so none is named.
+    const lines = await this.readStreamLines("", AGENT_RUN_INDEX_STREAM);
+    const ids = new Set<string>();
+    for (const [index, line] of lines.entries()) {
+      if (!AGENT_RUN_ID_PATTERN.test(line)) {
+        throw new AgentRunStoreError(
+          "MALFORMED_LEDGER",
+          `the agent run index "${AGENT_RUN_INDEX_STREAM}" holds a line that is not a run id at line ${index + 1}`,
+        );
+      }
+      ids.add(line);
+    }
+    return [...ids];
   }
 
   private async append(runId: string, entry: AgentLedgerEntry): Promise<void> {
@@ -887,26 +854,7 @@ export class AgentRunStore {
     // One newline-terminated entry per write. Framing is on newlines rather than
     // on chunk boundaries because a backend is free to coalesce or split chunks;
     // JSON escapes any newline inside the payload, so the framing is unambiguous.
-    const name = ledgerStreamName(runId);
-    const line = `${JSON.stringify(entry)}\n`;
-    await this.writeStream(name, () => this.world.writeToStream(name, runId, line));
-  }
-
-  private async writeStream(name: string, write: () => Promise<void>): Promise<void> {
-    if (process.platform !== "win32") return write();
-    // A retry creates a new chunk ULID. Keep later writes (including EOF) behind
-    // it, so backoff cannot reorder a ledger. Different streams stay independent.
-    const previous = this.streamWrites.get(name) ?? Promise.resolve();
-    const operation = () => withWindowsChunkProbeRetry(name, write);
-    // Each caller receives its own failure; a failed entry must not poison the
-    // queue for later operations after its caller has handled that failure.
-    const pending = previous.then(operation, operation);
-    this.streamWrites.set(name, pending);
-    try {
-      await pending;
-    } finally {
-      if (this.streamWrites.get(name) === pending) this.streamWrites.delete(name);
-    }
+    await this.world.streams.write(runId, ledgerStreamName(runId), `${JSON.stringify(entry)}\n`);
   }
 
   /**
@@ -915,7 +863,7 @@ export class AgentRunStore {
    * than by the first line of it this build cannot parse.
    */
   private async readEntries(runId: string): Promise<readonly AgentLedgerEntry[]> {
-    const [first, ...rest] = await this.readStreamLines(ledgerStreamName(runId));
+    const [first, ...rest] = await this.readStreamLines(runId, ledgerStreamName(runId));
     if (first === undefined) return [];
     const head = parseEntry(runId, first);
     if (head.kind === "run-opened") assertReadableHeader(runId, head);
@@ -929,13 +877,13 @@ export class AgentRunStore {
    * chunk boundary, so per-chunk decoding would corrupt an objective written in
    * any non-ASCII script.
    */
-  private async readStreamLines(name: string): Promise<readonly string[]> {
+  private async readStreamLines(runId: string, name: string): Promise<readonly string[]> {
     const chunks: Uint8Array[] = [];
     let cursor: string | undefined;
     do {
-      const page = await this.world.getStreamChunks(
+      const page = await this.world.streams.getChunks(
+        runId,
         name,
-        "",
         cursor === undefined ? { limit: STREAM_CHUNK_PAGE_SIZE } : { limit: STREAM_CHUNK_PAGE_SIZE, cursor },
       );
       for (const chunk of page.data) chunks.push(chunk.data);

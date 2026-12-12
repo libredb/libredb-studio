@@ -22,7 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { readAgentCardValues } from "@libredb/provider-sdk/calls";
 import type { AgentRecommendationCard, StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { createLocalWorld } from "@workflow/world-local";
+import { createWorld } from "@workflow/world-local";
 import { declaredCardFills, fillAgentText } from "@/lib/agent/languages/declared-words";
 import { servedClientPacks } from "@/lib/agent/languages/server";
 import { AgentRunStore } from "@/lib/agent/run-store";
@@ -257,7 +257,7 @@ describe("a package engine's declared recommendation card", () => {
     );
     // Read back by a second store over the same files, as a later request reads it.
     const dataDir = dataDirs.at(-1) as string;
-    const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+    const store = new AgentRunStore({ world: createWorld({ dataDir, recoverActiveRuns: false }) });
     const view = await store.read(run.record.runId);
     expect(JSON.stringify(recommendations(view?.record.events ?? []))).toBe(JSON.stringify([recorded]));
 

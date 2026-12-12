@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createLocalWorld, type LocalWorld } from "@workflow/world-local";
+import { createWorld, type LocalWorld } from "@workflow/world-local";
 import { type AgentHistoryEntry, decodeHistoryCursor } from "@/lib/agent/history";
 import { AgentRunStore } from "@/lib/agent/run-store";
 import { AgentStateError } from "@/lib/agent/state-guard";
@@ -38,7 +38,7 @@ function freshDataDir(): string {
 }
 
 function storeAt(dataDir = freshDataDir()): { store: AgentRunStore; dataDir: string } {
-  const world: LocalWorld = createLocalWorld({ dataDir, recoverActiveRuns: false });
+  const world: LocalWorld = createWorld({ dataDir, recoverActiveRuns: false });
   return { store: new AgentRunStore({ world }), dataDir };
 }
 
@@ -150,7 +150,7 @@ describe("AgentRunStore — the history index", () => {
     const first = storeAt();
     await first.store.recordHistoryFinish(finish());
 
-    const second = new AgentRunStore({ world: createLocalWorld({ dataDir: first.dataDir, recoverActiveRuns: false }) });
+    const second = new AgentRunStore({ world: createWorld({ dataDir: first.dataDir, recoverActiveRuns: false }) });
     const page = await second.listConversations("ada");
 
     expect(page.conversations).toHaveLength(1);
@@ -235,7 +235,7 @@ describe("AgentRunStore — the history index", () => {
     // A restarted process reads the same files: the run is still the authority,
     // and the index has no entry for it. There is no rebuild, by design.
     const second = new AgentRunStore({
-      world: createLocalWorld({ dataDir: first.dataDir, recoverActiveRuns: false }),
+      world: createWorld({ dataDir: first.dataDir, recoverActiveRuns: false }),
     });
     expect((await second.read(record.runId))?.record.status).toBe("succeeded");
     expect((await second.listConversations("ada")).conversations).toEqual([]);

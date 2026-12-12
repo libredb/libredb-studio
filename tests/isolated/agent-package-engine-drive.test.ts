@@ -34,7 +34,7 @@ import {
 } from "@libredb/provider-sdk/calls";
 import { PROVIDER_PROFILE_DENY_CODES, type ProviderProfileDenyCode, providerError } from "@libredb/provider-sdk/errors";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
-import { createLocalWorld } from "@workflow/world-local";
+import { createWorld } from "@workflow/world-local";
 import {
   languageNoLongerGrantedSentence,
   noStatementSessionSentence,
@@ -102,7 +102,7 @@ function servedExecutingNames(): string[] {
 }
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-package-engine-drive-"));
-const world = createLocalWorld({ dataDir, recoverActiveRuns: false });
+const world = createWorld({ dataDir, recoverActiveRuns: false });
 
 /** The connection the run's drive resolves to, set by a case; null outside a drive. */
 let connection: EngineConnection | null = null;
