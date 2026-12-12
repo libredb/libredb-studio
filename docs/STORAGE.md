@@ -542,7 +542,7 @@ Handed such a connection while closed, it draws nothing and does not fail.
 The published `QuerySafetyDialog` and `TestDataGenerator` take the connection's type as a plain `databaseType` string.
 Handed one that names no provider in that version of the package, an empty string, `null`, or a value that is not text, they draw the same **Connection unavailable** notice in place of the safety analysis or the generated statement: the safety dialog sends nothing to be analysed and keeps Execute disabled, and the test data dialog offers neither Copy nor Execute.
 Without a `databaseType` the safety dialog reads the statement as it does with no connection open, and so does the test data dialog when it is handed no `capabilities` either.
-The published `QueryEditor` and `ResultsGrid` type `databaseType` as one of the package's type ids, and handed any other value they throw an error named `UnknownProviderError`, with the same sentence, while they render, before they read anything with it, so the host's error boundary receives it.
+The published `QueryEditor` takes `databaseType` as text, and handed a value the library's engine catalog does not serve it throws an error named `UnknownProviderError`, with the same sentence, or `ProviderUnavailableError` for an engine only refused packages name, while it renders, before it reads anything with it, so the host's error boundary receives it.
 An SQL engine's identifier quoting and the forms the test data dialog and editor completion write follow the connection's type, never the port its declaration names, so a declaration alone cannot say how to write for its engine.
 So `TestDataGenerator` and `QueryEditor` handed a connection's `capabilities` without its `databaseType` refuse it the same way, the dialog with the notice and the editor with `UnknownProviderError`, with a sentence that says the call needs the connection's type.
 With neither, the editor reads as it does with no connection open.
@@ -1014,7 +1014,7 @@ curl -b cookies.txt http://localhost:3000/api/storage
 
 1. Check storage mode: `curl http://localhost:3000/api/storage/config`
 2. Make sure the response shows `"serverMode": true`
-3. Check browser console for sync errors (look for `[StorageSync]` prefixed logs)
+3. Check the browser console for sync warnings (their messages start with `StorageSync`)
 
 ### Store Outage: 503 "ACCOUNT_STORE_UNAVAILABLE"
 
@@ -1276,7 +1276,7 @@ This part describes the internals of the storage abstraction layer: design goals
 | **Single image, all modes** | Runtime config via env var, not build-time `NEXT_PUBLIC_*` |
 | **Per-user isolation** | Server storage scoped by JWT `username`, no cross-user leaks |
 | **Graceful degradation** | If server is unreachable, `localStorage` continues to work |
-| **Extensible** | Adding a new backend (e.g., MySQL, DynamoDB) requires one file implementing `ServerStorageProvider` |
+| **Extensible** | Adding a new backend (e.g., MySQL, DynamoDB) requires one provider file and its registration in `provider-type.ts` and `factory.ts` |
 
 ---
 
@@ -1808,7 +1808,8 @@ In local mode none of this runs: the browser copy is the only copy, it stays on 
 
 - If `/api/storage/config` fails → stays in localStorage-only mode, unless the browser copy carries `libredb_workspace_owner` or `libredb_server_migrated`: then the pages that read the copy show a message instead of it, because the copy may belong to a different account
 - If push fails → logs a warning in the browser console, sets `syncError`, does **not** block the UI.
-  No component renders `syncError`, so the user sees nothing: the change stays in this browser's `localStorage`, and the hook pushes it again after 1 second, doubling up to 30 seconds, while the page is open, a refused write (`400`) included.
+  The editor shows it above its main area as "Changes could not be saved.", and the change stays in this browser's `localStorage`.
+  A 5xx, 401, 408 or 429 is pushed again after 1 second, doubling up to 30 seconds, while the page is open; any other refusal, a `400` included, is not sent again until that collection changes.
   The operator reads the server log: a refused connections write logs `Connection write refused` with the list index and the field, and any other failure logs as its error does.
 - Components always read from `localStorage`, no loading states for storage
 
@@ -1878,7 +1879,7 @@ Every row in `user_storage` is scoped by `user_id`:
 ### Authentication
 
 - `/api/storage/config` is **public**: returns only `{ provider, serverMode }`, no sensitive data
-- All other `/api/storage/*` routes require a valid JWT session via `getSession()`
+- All other `/api/storage/*` routes require a valid JWT session through `guardRoute()`
 - Unauthorized requests receive `401 Unauthorized`
 
 ### OIDC Users
@@ -1997,47 +1998,22 @@ To add a new storage backend (e.g., MySQL, DynamoDB):
 
 ### Step 1: Implement the Interface
 
-Create `src/lib/storage/providers/your-provider.ts`:
-
-```typescript
-import type { SealableStorageProvider, StorageData, StorageCollection } from '../types';
-
-export class YourStorageProvider implements SealableStorageProvider {
-  async initialize(): Promise<void> { /* create table */ }
-  async getAllData(userId: string): Promise<Partial<StorageData>> { /* ... */ }
-  async getCollection<K extends StorageCollection>(
-    userId: string, collection: K
-  ): Promise<StorageData[K] | null> { /* ... */ }
-  async setCollection<K extends StorageCollection>(
-    userId: string, collection: K, data: StorageData[K]
-  ): Promise<void> { /* upsert */ }
-  async mergeData(
-    userId: string, data: Partial<StorageData>
-  ): Promise<void> { /* batch upsert in transaction */ }
-  async mergeOverStoredConnections(
-    userId: string, data: Omit<Partial<StorageData>, 'connections'>,
-    connections: (stored: string | null) => DatabaseConnection[]
-  ): Promise<void> { /* read the connections row under the write lock, then batch upsert, in one transaction */ }
-  async isHealthy(): Promise<boolean> { /* SELECT 1 */ }
-  async close(): Promise<void> { /* cleanup */ }
-}
-```
+Create `src/lib/storage/providers/your-provider.ts` with a class that implements every method of `SealableStorageProvider` listed in [Provider Interface](#71-provider-interface), the account, passkey and re-seal methods included.
+`src/lib/storage/providers/sqlite.ts` is the model.
 
 ### Step 2: Register in Factory
 
-Update `src/lib/storage/factory.ts`:
+Add the type to `StorageProviderType` and to `getStorageProviderType()` in `src/lib/storage/provider-type.ts`, then add its `case` to `getStorageProvider()` in `src/lib/storage/factory.ts`:
 
 ```typescript
-// Add to StorageProviderType
-type StorageProviderType = 'local' | 'sqlite' | 'postgres' | 'your-provider';
-
-// Add dynamic import in getStorageProvider()
-case 'your-provider': {
-  const { YourStorageProvider } = await import('./providers/your-provider');
-  instance = new YourStorageProvider(process.env.STORAGE_YOUR_URL!);
+case "your-provider": {
+  const { YourStorageProvider } = await import("./providers/your-provider");
+  _provider = withCredentialEncryption(new YourStorageProvider());
   break;
 }
 ```
+
+The provider reads its own environment variable, and `withCredentialEncryption` is where stored credentials are sealed, so every registration goes through it.
 
 ### Step 3: Add Tests
 
