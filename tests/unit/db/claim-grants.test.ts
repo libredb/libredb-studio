@@ -68,6 +68,7 @@ import { shippedEngineIds } from "../../helpers/shipped-engines";
 import { publishedPackagesAdmitted } from "../../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { PLANTED_MASKING_EXEMPTION } from "../../helpers/package-engine-capabilities";
+import { sdkSchemaFile } from "../../helpers/sdk-files";
 
 /** An id no shipped engine uses, for a request no register row covers. */
 const UNRECORDED = "acmefoo";
@@ -635,12 +636,9 @@ describe("Studio's grant of each policy and MCP claim", () => {
 
 /** The schema's `declaredFieldName` pattern, the form of a host path field a declaration may name. */
 function schemaDeclaredFieldNameForm(): string {
-  const schema = JSON.parse(
-    readFileSync(
-      path.resolve(import.meta.dir, "../../../packages/provider-sdk/src/manifest/manifest.schema.json"),
-      "utf8",
-    ),
-  ) as { $defs: { declaredFieldName: { pattern: string } } };
+  const schema = JSON.parse(readFileSync(sdkSchemaFile(), "utf8")) as {
+    $defs: { declaredFieldName: { pattern: string } };
+  };
   return schema.$defs.declaredFieldName.pattern;
 }
 
@@ -1137,12 +1135,9 @@ describe("Studio's grant of each connection claim", () => {
 
 /** The schema's form and enum the agent mode claims are read in. */
 function schemaAgentModeVocabularies(): { readonly statementLanguageForm: string; readonly agentReadings: string[] } {
-  const schema = JSON.parse(
-    readFileSync(
-      path.resolve(import.meta.dir, "../../../packages/provider-sdk/src/manifest/manifest.schema.json"),
-      "utf8",
-    ),
-  ) as { $defs: { statementLanguage: { pattern: string }; agentReading: { enum: string[] } } };
+  const schema = JSON.parse(readFileSync(sdkSchemaFile(), "utf8")) as {
+    $defs: { statementLanguage: { pattern: string }; agentReading: { enum: string[] } };
+  };
   return {
     statementLanguageForm: schema.$defs.statementLanguage.pattern,
     agentReadings: schema.$defs.agentReading.enum,

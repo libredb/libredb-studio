@@ -10,17 +10,14 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import path from "node:path";
 import type { GovernedConnection } from "@/lib/governance/visible";
 import { CONNECTION_FIELDS } from "@/lib/storage/secret-fields";
 import type { DatabaseConnection } from "@/lib/types";
+import { sdkSchemaFile } from "../../helpers/sdk-files";
 
-const SCHEMA = JSON.parse(
-  readFileSync(
-    path.resolve(import.meta.dir, "../../../packages/provider-sdk/src/manifest/manifest.schema.json"),
-    "utf8",
-  ),
-) as { readonly $defs: Readonly<Record<string, { readonly enum?: readonly string[] }>> };
+const SCHEMA = JSON.parse(readFileSync(sdkSchemaFile(), "utf8")) as {
+  readonly $defs: Readonly<Record<string, { readonly enum?: readonly string[] }>>;
+};
 
 const enumOf = (name: string): readonly string[] => SCHEMA.$defs[name]?.enum ?? [];
 

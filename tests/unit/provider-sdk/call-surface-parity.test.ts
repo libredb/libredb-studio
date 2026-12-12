@@ -19,7 +19,6 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
   type ActiveSessionDetails as SdkActiveSessionDetails,
   type ActiveSession as SdkActiveSession,
@@ -203,11 +202,11 @@ import type { getAppVersion } from "@/lib/app-version";
 import { LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
 import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { shippedEngines } from "../../helpers/shipped-engines";
+import { sdkSchemaFile } from "../../helpers/sdk-files";
 
-const ROOT = path.resolve(import.meta.dir, "../../..");
-const SCHEMA = JSON.parse(
-  readFileSync(path.join(ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json"), "utf8"),
-) as { $defs: { fieldName: { enum: string[] }; tlsMode?: { enum: string[] } } };
+const SCHEMA = JSON.parse(readFileSync(sdkSchemaFile(), "utf8")) as {
+  $defs: { fieldName: { enum: string[] }; tlsMode?: { enum: string[] } };
+};
 
 /** An input or answer member that stays with the host, and why. */
 interface HostOnly {

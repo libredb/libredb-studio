@@ -14,6 +14,7 @@ import {
 } from "@/lib/engine-presentation";
 import { plantedPresentation } from "../../helpers/package-catalog";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import { sdkSchemaFile } from "../../helpers/sdk-files";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 
@@ -77,9 +78,9 @@ describe("enginePresentation", () => {
   });
 
   test("the presentation colours are the theme's identity tokens, and each is drawn by a class Studio writes out whole", () => {
-    const schema = JSON.parse(
-      readFileSync(join(ROOT, "packages", "provider-sdk", "src", "manifest", "manifest.schema.json"), "utf8"),
-    ) as { $defs: { identityColor: { enum: string[] } } };
+    const schema = JSON.parse(readFileSync(sdkSchemaFile(), "utf8")) as {
+      $defs: { identityColor: { enum: string[] } };
+    };
     const theme = readFileSync(join(ROOT, "src", "styles", "theme.css"), "utf8");
     // The identity tokens: every `--color-hue-*` the theme declares, less the tint and solid steps, which no engine wears.
     const identity = [...new Set([...theme.matchAll(/--color-(hue-[a-z-]+):/g)].map((match) => match[1] as string))]

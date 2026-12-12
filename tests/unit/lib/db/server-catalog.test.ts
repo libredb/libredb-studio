@@ -120,10 +120,11 @@ import {
   statementCompletion,
   statementTokenizer,
 } from "../../../helpers/planted-completions";
+import { sdkFixtureFile } from "../../../helpers/sdk-files";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 /** The SDK's tokenizer fixture: a command language's tokenizer stated as data. */
-const TOKENIZER_FIXTURE_FILE = path.join(ROOT, "packages/provider-sdk/tests/fixtures/tokenizer/command-words.json");
+const TOKENIZER_FIXTURE_FILE = sdkFixtureFile("tokenizer/command-words.json");
 
 /** Every member of an engine record, legacy or package. */
 const RECORD_KEYS = [

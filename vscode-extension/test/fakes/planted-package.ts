@@ -1,8 +1,9 @@
 // Provider packages planted on disk for the backend's admission, as a channel's bundled providers directory holds them
 // (docs/DISTRIBUTION.md, "Bundled providers directory"): each artifact written as `<name>/<version>/` with its
 // package.json, its manifest and an entry that imports nothing, beside the lock Studio's own serializer writes, its
-// digest computed by Studio's own walk. The manifest is the SDK's minimal manifest, read by path and never copied, with
-// its engine id, display name, commit keyword and object model changed, offering the object tree and nothing else beyond
+// digest computed by Studio's own walk. The manifest is the installed SDK's minimal manifest, read through
+// test/fakes/sdk-files.ts and never copied, with its engine id, display name, commit keyword and object model changed,
+// offering the object tree and nothing else beyond
 // the execute call, `console.cancel` too where the package says so, and its Test Connection check,
 // `testConnection.check`, where it says so; where it states the statement sessions its execute serves, its execute
 // honours `readOnly` and states them. The entry of a package that is not hooked answers by itself, with no hook a test
@@ -39,9 +40,9 @@ import { join } from "node:path";
 import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { artifactDigest, MANIFEST_FILE_NAME, walkArtifact } from "@/lib/provider-host/provider-artifact";
 import { LOCK_FILE_NAME, type LockEntry, serializeProvidersLock } from "@/lib/provider-host/providers-lock-format";
+import { sdkFixtureFile } from "./sdk-files";
 
-const REPOSITORY_ROOT = join(__dirname, "..", "..", "..");
-const MINIMAL_MANIFEST_FILE = join(REPOSITORY_ROOT, "packages/provider-sdk/tests/fixtures/minimal-manifest.json");
+const MINIMAL_MANIFEST_FILE = sdkFixtureFile("minimal-manifest.json");
 
 /** The entry every planted package declares. */
 const ENTRY = "dist/index.mjs";

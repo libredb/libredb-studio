@@ -26,6 +26,7 @@ import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalo
 import { acmereadData } from "../../../helpers/declared-agent-language";
 import { withCatalog } from "../../../helpers/package-catalog";
 import { readAcmeConsole } from "../../../helpers/planted-console-reader";
+import { sdkTestingModule } from "../../../helpers/sdk-files";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const ENGINE = "acmeconsoleagent";
@@ -159,7 +160,7 @@ describe("a package's console request reader", () => {
       writeFileSync(
         entry,
         [
-          `import { checkRequestReader } from ${JSON.stringify(path.join(ROOT, "packages/provider-sdk/src/testing/request-reader-check.ts"))};`,
+          `import { checkRequestReader } from ${JSON.stringify(sdkTestingModule())};`,
           `import { readAcmeConsole } from ${JSON.stringify(path.join(ROOT, "tests/helpers/planted-console-reader.ts"))};`,
           `const report = checkRequestReader(readAcmeConsole, ${JSON.stringify(options)});`,
           'process.stdout.write(JSON.stringify(report) + "\\n");',

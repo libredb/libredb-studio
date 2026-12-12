@@ -3,10 +3,11 @@
  * a provider package's workspace path on a line that is not a comment, except the files of a closed list, each under
  * its class with the class's reason. A Markdown file is prose and names a path in no code, so it is not read.
  *
- * A reader of a bundled package reads it through the bundled set (scripts/bundled-set.mjs), so no class holds one. One
- * class is debt: the files that read the SDK by its workspace path, which move to the installed SDK. The other classes
- * stay until the packages leave the repository. An entry whose file no longer names such a path on a code line fails, so the list only shrinks as the
- * readers move; a new reader fails until it reads the bundled set or is classified here.
+ * A reader of a bundled package reads it through the bundled set (scripts/bundled-set.mjs), and a reader of a file of
+ * the provider SDK reads it through tests/helpers/sdk-files.ts, which resolves the installed SDK, so no class holds
+ * either and no class is debt. The other classes stay until the packages leave the repository. An entry whose file no
+ * longer names such a path on a code line fails, so the list only shrinks; a new reader fails until it reads the
+ * bundled set or the installed SDK, or is classified here.
  *
  * The census helpers under tests/helpers read the bundled set, never the workspace's provider package listing; the
  * one helper that still lists the workspace guards the packages' own layout.
@@ -26,38 +27,6 @@ const WORKSPACE_PATH = ["packages", "/provider-"].join("");
  * class, each class with what its readers are and what becomes of them.
  */
 const READERS: Readonly<Record<string, { readonly reason: string; readonly files: readonly string[] }>> = {
-  B: {
-    reason:
-      "reads a file of the provider SDK by its workspace path: debt, moves to a helper that resolves the installed SDK",
-    files: [
-      "tests/components/QueryEditor.test.tsx",
-      "tests/helpers/package-catalog.ts",
-      "tests/integration/storage/sqlite-credential-encryption-node-harness.ts",
-      "tests/unit/db/claim-grants.test.ts",
-      "tests/unit/db/connection-record-members.test.ts",
-      "tests/unit/db/limiter-clause-anchoring-bounds.test.ts",
-      "tests/unit/db/manifest-grant-form.test.ts",
-      "tests/unit/db/manifest-vocabularies.test.ts",
-      "tests/unit/db/sql-segments-compose.test.ts",
-      "tests/unit/editor/editor-language-registry.test.ts",
-      "tests/unit/lib/agent/declared-language-pack.test.ts",
-      "tests/unit/lib/agent/package-console-request.test.ts",
-      "tests/unit/lib/agent/package-request-reader.test.ts",
-      "tests/unit/lib/db/connection-compose.test.ts",
-      "tests/unit/lib/db/server-catalog.test.ts",
-      "tests/unit/lib/engine-presentation.test.ts",
-      "tests/unit/lib/provider-host/admission.test.ts",
-      "tests/unit/lib/provider-host/core/contract-session.test.ts",
-      "tests/unit/lib/provider-host/providers-lock.test.ts",
-      "tests/unit/lib/provider-host/sql-writing-names.test.ts",
-      "tests/unit/mcp/statement-arms.test.ts",
-      "tests/unit/provider-sdk/call-surface-parity.test.ts",
-      "tests/unit/sql/read-query-forms.test.ts",
-      "vscode-extension/test/fakes/package-catalog.ts",
-      "vscode-extension/test/fakes/planted-package.ts",
-      "vscode-extension/test/unit/connections/profile.test.ts",
-    ],
-  },
   C: {
     reason:
       "tests or guards a package's own code, fixtures or layout, or the SDK's source: moves to the plugins repository, or splits into a Studio half that reads the installed set",

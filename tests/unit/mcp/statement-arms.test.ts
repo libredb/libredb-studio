@@ -54,9 +54,10 @@ import { plantedEngineId } from "../../helpers/generator-engine";
 import { acmereadData, acmereadReadingData } from "../../helpers/declared-agent-language";
 import { AGENT_LANGUAGE_COPY } from "../../helpers/bundled-agent-registry";
 import { shippedEngines } from "../../helpers/shipped-engines";
+import { sdkSchemaFile } from "../../helpers/sdk-files";
 
-/** The SDK's manifest schema, from this file's directory. */
-const SDK_SCHEMA = "../../../packages/provider-sdk/src/manifest/manifest.schema.json";
+/** The installed SDK's manifest schema. */
+const SDK_SCHEMA = sdkSchemaFile();
 
 /**
  * The bundled set's arms: nothing is installed when this file loads, and every case that reads them runs with nothing
@@ -749,7 +750,7 @@ describe("a provider package's own language", () => {
     });
     // The SDK bounds a declared least above the shared least and at most the default a call that names no timeout
     // takes, so that call is never below it.
-    const least = JSON.parse(readFileSync(join(import.meta.dir, SDK_SCHEMA), "utf8")).$defs.agentMcpLeastTimeout;
+    const least = JSON.parse(readFileSync(SDK_SCHEMA, "utf8")).$defs.agentMcpLeastTimeout;
     expect(least.properties.ms.minimum).toBe(MCP_TIMEOUT_BOUNDS_MS.min + 1);
     expect(least.properties.ms.maximum).toBe(
       RUN_READ_QUERY_ARM.inputSchema.parse({ connection_id: "c", sql: "x" }).timeout_ms,

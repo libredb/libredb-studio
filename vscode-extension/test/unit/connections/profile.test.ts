@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE } from "@/lib/db/type-id-sentences";
 import { HELD_BACK } from "../../../src/backend/channel";
@@ -28,6 +27,7 @@ import {
 } from "../../fakes/package-catalog";
 import { MONGO, PG, SRV, wireMongo, wirePg } from "../../fakes/profiles";
 import { TEST_PASSWORD } from "../../fakes/credentials";
+import { sdkSchemaFile } from "../../fakes/sdk-files";
 
 const invalid = (raw: unknown) => readProfiles([raw])[0];
 const valid = (entry: unknown) => ({ kind: "valid", entry });
@@ -364,12 +364,9 @@ describe("a connection of an engine that declares fields of its own", () => {
   });
 
   it("checks a declared path by the SDK schema's form of a declared field name", () => {
-    const schema = JSON.parse(
-      readFileSync(
-        join(__dirname, "..", "..", "..", "..", "packages/provider-sdk/src/manifest/manifest.schema.json"),
-        "utf8",
-      ),
-    ) as { $defs: { declaredFieldName: { pattern: string } } };
+    const schema = JSON.parse(readFileSync(sdkSchemaFile(), "utf8")) as {
+      $defs: { declaredFieldName: { pattern: string } };
+    };
     assert.equal(DECLARED_FIELD_NAME.source, schema.$defs.declaredFieldName.pattern);
   });
 });

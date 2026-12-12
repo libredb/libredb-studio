@@ -25,6 +25,7 @@ import registerSchema from "@libredb/grant-register/register.schema.json";
 import { type AbsentReadingMember, absentReading } from "@libredb/provider-sdk/absent-readings";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { admittedFor, admittedManifest, packageRow } from "../../helpers/package-catalog";
+import { sdkSchemaFile } from "../../helpers/sdk-files";
 
 /** The repository root. */
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -77,12 +78,7 @@ const KEPT = [
 const readingOf = (member: string): unknown =>
   absentReading(`engines[].grants.grants.${member}` as AbsentReadingMember);
 
-const MANIFEST_SCHEMA = JSON.parse(
-  readFileSync(
-    path.resolve(import.meta.dir, "../../../packages/provider-sdk/src/manifest/manifest.schema.json"),
-    "utf8",
-  ),
-) as Schema;
+const MANIFEST_SCHEMA = JSON.parse(readFileSync(sdkSchemaFile(), "utf8")) as Schema;
 
 type Schema = { readonly $defs: Readonly<Record<string, unknown>> };
 

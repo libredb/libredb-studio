@@ -7,7 +7,6 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import path from "node:path";
 import type { HostPaging } from "@/lib/db/host-paging";
 import { type EngineId, servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeReadQueryForms, readQueryFormsOf } from "@/lib/sql/read-query-forms";
@@ -16,6 +15,7 @@ import { mcpPackageSqlCatalog } from "../../helpers/agent-package-catalog";
 import { plantedEngineId } from "../../helpers/generator-engine";
 import { type EditableEngine, withCatalog } from "../../helpers/package-catalog";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import { sdkSchemaFile } from "../../helpers/sdk-files";
 
 /** The grants of an engine whose grammar a register row reviewed and whose text Studio reads as SQL. */
 const REVIEWED = Object.freeze({ reviewedGrammar: true, readsSqlText: true });
@@ -35,13 +35,7 @@ const withSessionPaging =
     engine.sqlText.readQueryForms = { statements, sessionPaging: structuredClone(SESSION_PAGING) };
   };
 
-const SCHEMA_FILE = path.resolve(
-  import.meta.dir,
-  "..",
-  "..",
-  "..",
-  "packages/provider-sdk/src/manifest/manifest.schema.json",
-);
+const SCHEMA_FILE = sdkSchemaFile();
 
 /** Every clause value the schema admits for `sqlText.paging`, read from the schema file itself. */
 function schemaClauses(): readonly HostPaging["clause"][] {

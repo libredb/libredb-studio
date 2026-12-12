@@ -8,20 +8,17 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import path from "node:path";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import { SHARED_SQL_WRITING_FUNCTIONS } from "@libredb/provider-sdk/sql";
 import { type SqlWritingNaming, unsharedSqlWritingPointers } from "@/lib/provider-host/sql-writing-names";
+import { sdkFixtureFile } from "../../../helpers/sdk-files";
 
 type SqlWriting = NonNullable<EngineDeclaration["sqlWriting"]>;
 
 /** A copy of an SQL writing segment a case edits, its members loosely typed and writable. */
 type Draft = Record<string, unknown> & { inlineEdit: Record<string, unknown>; export: Record<string, unknown> };
 
-const SQL_WRITING_FACTS = path.resolve(
-  import.meta.dir,
-  "../../../../packages/provider-sdk/tests/fixtures/sql-writing-facts.json",
-);
+const SQL_WRITING_FACTS = sdkFixtureFile("sql-writing-facts.json");
 
 /** An engine stating the SQL writing facts fixture's record, with `change` applied to a fresh copy of it. */
 function engine(change: (writing: Draft) => void = () => {}): SqlWritingNaming {
