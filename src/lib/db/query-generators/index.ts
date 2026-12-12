@@ -20,13 +20,11 @@ import type { DialectGenerators, GeneratorEngine, LanguageGenerators } from "./t
 type EngineQueryLanguage = Exclude<ProviderCapabilities["queryLanguage"], "sql">;
 
 /**
- * The generators of each such language Studio writes text in itself, read after a declared dialect's and
- * before any SQL form. Partial over those languages: a package engine's text comes from its own dialect row (its
- * request functions), never from a row here, so a language only package engines speak has none, and
- * tests/unit/lib/query-generators-isolation.test.ts holds the rows.
- * A declaration of a language with no row here, or whose row writes no text (states no `table` and `select`), that
- * states no dialect is refused by `languageGeneratorRefusal`, never written as SQL.
- * The `json` row is the language's naming alone (`JSON_NAMING`), read for every JSON-language declaration, a dialect's
+ * The naming of each such language that spells names its own way, read before any SQL form. Partial over those
+ * languages, and tests/unit/lib/query-generators-isolation.test.ts holds the rows. No row writes text: a package
+ * engine's text comes from its own dialect row (its request templates or its request functions), so a declaration of a
+ * language other than SQL that states no dialect is refused by `languageGeneratorRefusal`, never written as SQL.
+ * The `json` row is the language's naming (`JSON_NAMING`), read for every JSON-language declaration, a dialect's
  * included: every JSON engine's text is its own dialect row's.
  */
 export const LANGUAGE_GENERATORS: Readonly<Partial<Record<EngineQueryLanguage, LanguageGenerators>>> = Object.freeze({
@@ -146,18 +144,17 @@ export function dialectGeneratorsOf(engine: GeneratorEngine): DialectGenerators 
 }
 
 /**
- * The sentence a declaration is refused with whose query language is not SQL, for which `LANGUAGE_GENERATORS` holds no
- * row, read where its engine's entry states no dialect: Studio holds no text of that language to write, and writing SQL
- * into a tab of another language would hand the user a statement the engine cannot read.
+ * The sentence a declaration is refused with whose query language is not SQL, read where its engine's entry states no
+ * dialect: Studio holds no text of that language to write, and writing SQL into a tab of another language would hand
+ * the user a statement the engine cannot read.
  */
 export const LANGUAGE_GENERATORS_REFUSED_SENTENCE =
   "Studio writes no statement for this engine's objects: its query language is not SQL, and neither its query dialect nor Studio writes text in it.";
 
 /**
  * Why Studio writes no text in the language `capabilities` names, or null: `LANGUAGE_GENERATORS_REFUSED_SENTENCE` for a
- * stated language other than SQL whose row in `LANGUAGE_GENERATORS` writes no text (`languageWriters`: no row, or a
- * naming row alone), and null for SQL, for a language whose row writes text and for a capability set that states no
- * query language, which every caller has always been written SQL for. Asked
+ * stated language other than SQL, since no row of `LANGUAGE_GENERATORS` writes text, and null for SQL and for a
+ * capability set that states no query language, which every caller has always been written SQL for. Asked
  * only after an engine's dialect row, which writes a dialect engine's text whatever its language, so a language only
  * package engines speak is written by its package's dialect row and refused only where a declaration states no dialect.
  * Pure: `generatorRefusalFor` answers it for the row menus, and the tree click and Generate Query raise
@@ -165,31 +162,11 @@ export const LANGUAGE_GENERATORS_REFUSED_SENTENCE =
  */
 export function languageGeneratorRefusal(capabilities: Pick<ProviderCapabilities, "queryLanguage">): string | null {
   if (capabilities.queryLanguage === "sql" || capabilities.queryLanguage === undefined) return null;
-  return languageWriters(capabilities) === undefined ? LANGUAGE_GENERATORS_REFUSED_SENTENCE : null;
-}
-
-/** What a language row writes: its tree click, its Generate Query and, where it writes one, its count. */
-export interface LanguageWriters {
-  readonly table: NonNullable<LanguageGenerators["table"]>;
-  readonly select: NonNullable<LanguageGenerators["select"]>;
-  readonly count: LanguageGenerators["count"];
+  return LANGUAGE_GENERATORS_REFUSED_SENTENCE;
 }
 
 /**
- * The text the row of the language a declaration names writes, or undefined: undefined for SQL, for a language with no
- * row and for a row that states no `table` or no `select`, as the `json` row's naming alone does, so a language row
- * writes its tree click and its Generate Query together or neither.
- */
-export function languageWriters(
-  capabilities: Pick<ProviderCapabilities, "queryLanguage">,
-): LanguageWriters | undefined {
-  const row = languageGenerators(capabilities);
-  if (row?.table === undefined || row.select === undefined) return undefined;
-  return { table: row.table, select: row.select, count: row.count };
-}
-
-/**
- * The generators of the language a declaration names, looked up as an own key; undefined for SQL and for a language
+ * The naming of the language a declaration names, looked up as an own key; undefined for SQL and for a language
  * with no row.
  */
 export function languageGenerators(

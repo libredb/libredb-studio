@@ -1,6 +1,6 @@
 import type { DialectRequests } from "@libredb/provider-sdk/manifest";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
-import type { DialectOffers, ProviderCapabilities } from "@/lib/db/types";
+import type { DialectOffers } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
 
 /**
@@ -32,36 +32,14 @@ export interface DialectGenerators {
     columns: readonly ColumnSchema[],
     scope: GeneratorScope | undefined,
   ) => string;
-  /**
-   * The statement Generate Count Query writes for one object, on a dialect whose row, as the engine's catalog entry
-   * states it, offers it. Absent on every dialect whose row does not; `generateCountQuery` refuses a row that offers a
-   * count and writes none, rather than falling through to the JSON language's count document.
-   */
-  readonly count?: (path: readonly string[]) => string;
 }
 
 /**
- * What one query language an engine writes its own text in says, for a declaration with no dialect: the tree click
- * (`table`) and Generate Query (`select`) from the object's path, stated together or not at all, Generate Count Query
- * (`count`) where the language writes its own count, and, where the language spells names its own way, how it quotes
- * one name (`quote`) and a whole address (`quotePath`). A row stating its naming alone writes no text, so a declaration
- * of its language that states no dialect is refused Generate Query (`languageWriters`). Each form also receives the
- * declaration it writes for. Read before any SQL form.
+ * What one query language that spells names its own way says of its naming: how it quotes one name (`quote`) and a
+ * whole address (`quotePath`). A row writes no text: a declaration of its language that states no dialect is refused
+ * Generate Query (`languageGeneratorRefusal`). Read before any SQL form.
  */
 export interface LanguageGenerators {
-  readonly table?: (
-    path: readonly string[],
-    columns: readonly ColumnSchema[] | undefined,
-    capabilities: ProviderCapabilities,
-  ) => string;
-  readonly select?: (
-    path: readonly string[],
-    columns: readonly ColumnSchema[],
-    capabilities: ProviderCapabilities,
-  ) => string;
-  readonly count?: (path: readonly string[], capabilities: ProviderCapabilities) => string;
-  /** The address a request in the language carries for the object at `path`, where its requests carry one. */
-  readonly address?: (path: readonly string[], capabilities: ProviderCapabilities) => Readonly<Record<string, unknown>>;
   readonly quote?: (name: string) => string;
   readonly quotePath?: (path: readonly string[]) => string;
 }
