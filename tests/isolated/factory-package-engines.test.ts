@@ -718,6 +718,63 @@ describe("the factory's editor cache and a provider package's engine", () => {
     hooks = packageHooks();
   });
 
+  test("a close of the caches waits an open still closing the provider it opened at most the close deadline, logs it as still closing, and names it not closed", async () => {
+    await clearProviderCache();
+    // A first close of the caches runs while the open below answers: the session it tears down never closes.
+    hooks = packageHooks(false);
+    const held = packageConnection();
+    await getOrCreateEditorSession(held, engineOf("acmecached"), ADMIN);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    resetShutdownHooks();
+    jest.useFakeTimers();
+    try {
+      const first = clearProviderCache();
+      // An open that starts while that close runs and whose package answers it: overtaken by the running close, it
+      // closes the provider it opened, and that close never settles either.
+      const answer = Promise.withResolvers<unknown>();
+      hooks = { ...packageHooks(false), open: () => answer.promise };
+      const connection = packageConnection();
+      seen.length = 0;
+      const opening = getOrCreateEditorSession(connection, engineOf("acmecached"), ADMIN).then(
+        () => "admitted",
+        () => "overtaken",
+      );
+      for (let turn = 0; turn < 50 && !seen.includes("open"); turn += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- each turn waits for the one before it.
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      answer.resolve({ handle: { session: randomUUID() } });
+      for (let turn = 0; turn < 50 && !seen.includes("close"); turn += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- each turn waits for the one before it.
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      expect(seen).toEqual(["open", "close"]);
+      // The shutdown's close of the caches overtakes the open while it is still closing what it opened.
+      const closing = closeProviderCaches();
+      jest.advanceTimersByTime(TEARDOWN_CLOSE_MS);
+      expect(await closing).toEqual({ cut: 0, failed: 1 });
+      await first;
+      expect(await opening).toBe("overtaken");
+      expect(warnings(warn)).toContainEqual([
+        `[DB] The open of ${connection.id} was still closing the provider it opened when the caches closed, after ${TEARDOWN_CLOSE_MS} ms; its close is cut at its own deadline.`,
+        { connectionId: connection.id },
+      ]);
+      expect(error).toHaveBeenCalledWith(
+        "Provider cache close failed",
+        expect.objectContaining({ message: `Providers not closed: ${connection.id} (acme-cached 1.0.0)` }),
+        { route: "shutdown" },
+      );
+    } finally {
+      jest.useRealTimers();
+      resetShutdownHooks();
+      warn.mockRestore();
+      error.mockRestore();
+    }
+    expect(getProviderCacheStats().size).toBe(0);
+    hooks = packageHooks();
+  });
+
   test("getProviderCacheStats counts a package engine's session", async () => {
     await clearProviderCache();
     hooks = packageHooks();
