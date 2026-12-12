@@ -497,6 +497,10 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
   // sendsStatements never reaches a package alone: a session opened to be sent statements here is always read-only.
   const readOnly = execution.readOnly === true;
   const decision = egressDecision();
+  // `DB_HTTP_BLOCK_PRIVATE_HOSTS` keeps connection creators off the server's private network; the operator's seed names
+  // its hosts itself, so its open reaches them, as release 1.3.0 dialled a seed's database. The addresses no connection
+  // reaches stay refused by the socket egress whatever the decision says, and the metadata endpoint keeps the process's.
+  const dialDecision: EgressDecision = isOperatorSeed(connection) ? { ...decision, blocksPrivateHosts: false } : decision;
   const farEnd = connection[TUNNEL_FAR_END];
   const values = declaredValues(connection, engine, farEnd);
   const readRoots = handedReadRoots(engine, connection, execution);
@@ -518,8 +522,8 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
     ...(request.serverLevel === true && { serverLevel: true as const }),
     ...(farEnd !== undefined && { tunnelFarEnd: Object.freeze({ host: farEnd.host, port: farEnd.port }) }),
     ...(tls !== undefined && { tls }),
-    egress: decision,
-    socketEgress: packageSocketEgress(decision),
+    egress: dialDecision,
+    socketEgress: packageSocketEgress(dialDecision),
     ...(metadataEgress !== undefined && { metadataEgress }),
     trust: engine.connection.readsTrustMaterial ? trustMaterial() : { certificates: [] },
     policy: {
