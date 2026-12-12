@@ -186,6 +186,7 @@ On Bun, a closed world also kept `world.db` and its `-wal` and `-shm` files open
 The patched driver finalizes them before it closes the database.
 Together they let a test close its worlds and remove its data folder, which Windows refuses while a file in it is open ([`tests/helpers/local-world.ts`](../tests/helpers/local-world.ts)).
 Each Dockerfile copies `patches/` before its install, since a frozen install without the patch file fails.
+Both defects are reported upstream in [vercel/workflow#6092](https://github.com/vercel/workflow/issues/6092).
 The patch is dropped as soon as an upstream release fixes both defects: each upgrade of `@workflow/world-local` is first tried without it.
 
 ## The host page benchmark
