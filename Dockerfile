@@ -59,7 +59,7 @@ RUN set -eux; \
 # (lib/binding.js reads process.platform/arch and detects musl via
 # process.report), so neither the ABI nor the libc of the installing stage
 # constrains the stage that requires it.
-FROM node:26.14.0-trixie-slim AS builder
+FROM node:26.15.0-trixie-slim AS builder
 WORKDIR /usr/src/app
 COPY --from=deps /usr/src/app/node_modules ./node_modules
 COPY . .
@@ -158,7 +158,7 @@ RUN set -eux; \
 
 # Production image - use Node.js slim for lower memory footprint
 # trixie-slim: glibc must match the stage where native modules were built (see builder).
-FROM node:26.14.0-trixie-slim AS runner
+FROM node:26.15.0-trixie-slim AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production

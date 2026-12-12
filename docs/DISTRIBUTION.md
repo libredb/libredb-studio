@@ -25,7 +25,7 @@ Standalone artifacts (tarballs, .deb/.rpm, Homebrew formula, snap) are published
 starting with the first release that includes the release-artifacts workflow - older releases
 have Docker images only.
 
-> **Runtime note:** every channel here runs the production server under Node (`node server.js`), including the Docker image: the default tag's runner stage is the official Node 26 `trixie-slim` image, the `-alpine` tag's is the official Node 26 `alpine3.23` image (each pinned to one Node 26 release by its Dockerfile's `FROM` line) and the `-alpine-slim` tag's is Alpine's own `nodejs` package (see [Image tag model](#image-tag-model)), and in all three `CMD` execs `node server.js`; Bun is only used to install dependencies and pack the bundled providers during the Docker build (see [Bundled providers directory](#bundled-providers-directory)) and for local development (`bun dev`).
+> **Runtime note:** every channel here runs the production server under Node (`node server.js`), including the Docker image: the default tag's runner stage is the official Node 26 `trixie-slim` image, the `-alpine` tag's is the official Node 26 `alpine3.25` image (each pinned to one Node 26 release by its Dockerfile's `FROM` line) and the `-alpine-slim` tag's is Alpine's own `nodejs` package (see [Image tag model](#image-tag-model)), and in all three `CMD` execs `node server.js`; Bun is only used to install dependencies and pack the bundled providers during the Docker build (see [Bundled providers directory](#bundled-providers-directory)) and for local development (`bun dev`).
 
 ## Zero-config first run
 
@@ -511,7 +511,7 @@ for the same reason `latest` and `main` do.
 | Suffix | Dockerfile | Base | Bundled providers | Use |
 |---|---|---|---|---|
 | none | `Dockerfile` | official Node 26 image on `trixie-slim` (glibc) | all, with each package's glibc native files | the default; unchanged, and what every example in this repository pulls |
-| `-alpine` | `Dockerfile.alpine` | official Node 26 image on `alpine3.23` (musl) | all, with each package's musl native files | a much smaller OS attack surface: measured with Trivy 0.73.0 on 2026-09-15, the Debian base carries 3 CRITICAL / 52 HIGH OS findings that belong to the distro (the newest `node:26-trixie-slim` scores identically) against 0 / 2 for `node:26-alpine` |
+| `-alpine` | `Dockerfile.alpine` | official Node 26 image on `alpine3.25` (musl) | all, with each package's musl native files | a much smaller OS attack surface: measured with Trivy 0.73.0 on 2026-09-15, the Debian base carries 3 CRITICAL / 52 HIGH OS findings that belong to the distro (the newest `node:26-trixie-slim` scores identically) against 0 / 2 for `node:26-alpine` |
 | `-alpine-slim` | `Dockerfile.alpine-slim` | `alpine:3.24` with Alpine's own `nodejs` package | all, without the native files of the packages its variant names | smallest; see the trade below |
 
 The two official Node bases are pinned to one exact Node 26 release in each Dockerfile's `FROM` line, which a Dependabot base-image bump moves, so the table names only the major; the Dockerfile is the authority for the exact release.
