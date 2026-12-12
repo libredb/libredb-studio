@@ -16,10 +16,8 @@ const READS_ITS_OWN_DATABASE_TEXT =
 /**
  * The database choice of a provider package's connection, made before its session opens: MCP opens no catalog session
  * (`DATABASE_ARGUMENT_DESCRIPTION`), so its call reads only the database its connection opens, and a call that names
- * one is refused in Studio's words.
- *
- * @throws {McpDatabaseChoiceError} When the call names a database.
+ * one is refused in Studio's words, which this answers; null where the call names none.
  */
-export function packageDatabaseChoice(database: string | undefined): void {
-  if (database !== undefined) throw new McpDatabaseChoiceError(READS_ITS_OWN_DATABASE_TEXT);
+export function packageDatabaseRefusal(database: string | undefined): string | null {
+  return database === undefined ? null : READS_ITS_OWN_DATABASE_TEXT;
 }
