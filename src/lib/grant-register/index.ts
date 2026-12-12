@@ -1,9 +1,9 @@
 /**
- * The grant register: the schema of the rows that grant an engine's claims (`./register.schema.json`), their reader, and the committed register, LibreDB's reviewed legacy rows of the
- * engines Studio still serves through its legacy adapter; a package engine's row travels in its providers lock entry,
- * never here. The reader, its types and the row rules live in `./parse`, which this module re-exports; this module adds
- * only the read of the committed register, `./register.json`, so a module that imports `@/lib/grant-register/parse`
- * instead carries none of its rows.
+ * The grant register: the schema of the rows that grant an engine's claims (`./register.schema.json`), their reader,
+ * and the committed register, LibreDB's reviewed legacy rows of the engines Studio still serves through its legacy
+ * adapter; a package engine's row travels in its providers lock entry, never here. The reader, its types and the row
+ * rules live in `./parse`, which this module re-exports; this module adds only the read of the committed register,
+ * `./register.json`, so a module that imports `@/lib/grant-register/parse` instead carries none of its rows.
  */
 import committed from "./register.json";
 import { type GrantRegister, parseGrantRegister } from "./parse";

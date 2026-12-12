@@ -74,14 +74,15 @@ export const LEGACY_KEY = "@libredb/studio";
 
 /**
  * A curated operational reading agent mode may be offered on an engine: the schema's `agentReadings` item enum, held
- * equal to it by tests/types.test.ts.
+ * equal to it by tests/unit/lib/grant-register/types.test.ts.
  */
 export type RegisterAgentReading = "sessions" | "slow-queries" | "table-stats" | "index-stats" | "storage" | "health";
 
 /**
- * A statement redaction a row may grant: the schema's `redaction` enum, held equal to it by tests/types.test.ts. A
- * `command` redaction names the engine's command reader: for a legacy row Studio's own, and for a package row the
- * function the package's table exports at its SQL text's `redaction.reader`.
+ * A statement redaction a row may grant: the schema's `redaction` enum, held equal to it by
+ * tests/unit/lib/grant-register/types.test.ts. A `command` redaction names the engine's command reader: for a legacy
+ * row Studio's own, and for a package row the function the package's table exports at its SQL text's
+ * `redaction.reader`.
  */
 export type RegisterRedaction =
   | { readonly kind: "none" }
@@ -92,9 +93,9 @@ export type RegisterRedaction =
   | { readonly kind: "command"; readonly reader: "redactionReader" };
 
 /**
- * What a row grants: the schema's `grants`, one member per claim. tests/types.test.ts holds every member and its
- * vocabulary equal to the schema's, so a member added, removed or retyped on one side only fails the typecheck or that
- * test.
+ * What a row grants: the schema's `grants`, one member per claim. tests/unit/lib/grant-register/types.test.ts holds
+ * every member and its vocabulary equal to the schema's, so a member added, removed or retyped on one side only fails
+ * the typecheck or that test.
  */
 export interface RegisterGrants {
   readonly writeReach: "open" | "guarded" | "none";
@@ -134,7 +135,8 @@ export interface RegisterGrants {
 
 /**
  * The class a row grants one connection field its engine declares for itself: the schema's `connectionFieldClass`,
- * held equal to it by tests/types.test.ts. `secret` is never listed, since it is what a field no row names is stored as.
+ * held equal to it by tests/unit/lib/grant-register/types.test.ts. `secret` is never listed, since it is what a field
+ * no row names is stored as.
  */
 export interface RegisterConnectionFieldClass {
   readonly field: string;
