@@ -11,7 +11,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { SqlWritingAnswer, SqlWritingInput } from "@/lib/db/types";
+import { answerOfForm } from "@/lib/db/sql-writing-answer";
+import type { SqlWritingInput } from "@/lib/db/types";
 import {
   buildResultFileWith,
   SQL_EXPORT_ROW_TOO_LARGE_SENTENCE,
@@ -43,9 +44,9 @@ describe("the server-written SQL export", () => {
     const skip = randomUUID();
     const planted = writingEngine(skip);
     const inputs: SqlWritingInput[] = [];
-    const writer = async (input: SqlWritingInput): Promise<SqlWritingAnswer> => {
+    const writer = async <I extends SqlWritingInput>(input: I) => {
       inputs.push(input);
-      return writeEngineSql(planted.record, input);
+      return answerOfForm(input.form as I["form"], writeEngineSql(planted.record, input));
     };
     const rows = Array.from({ length: 60 }, (_, index) => ({
       id: index,
@@ -95,9 +96,9 @@ describe("the server-written SQL export", () => {
       engine: planted.engine,
     };
     let writes = 0;
-    const writer = async (input: SqlWritingInput): Promise<SqlWritingAnswer> => {
+    const writer = async <I extends SqlWritingInput>(input: I) => {
       writes += 1;
-      return writeEngineSql(planted.record, input);
+      return answerOfForm(input.form as I["form"], writeEngineSql(planted.record, input));
     };
     await expect(buildResultFileWith("sql-insert", source, { write: writer, inputBytes: 1_024 })).rejects.toThrow(
       SQL_EXPORT_ROW_TOO_LARGE_SENTENCE,
@@ -112,9 +113,9 @@ describe("the server-written SQL export", () => {
   test("an engine whose SQL its package does not write is exported in the browser, the writer never asked", async () => {
     const planted = plantedSqlEngine();
     let writes = 0;
-    const writer = async (): Promise<SqlWritingAnswer> => {
+    const writer = async <I extends SqlWritingInput>(input: I) => {
       writes += 1;
-      return { text: "" };
+      return answerOfForm(input.form as I["form"], { text: "" });
     };
     const file = await buildResultFileWith(
       "sql-insert",

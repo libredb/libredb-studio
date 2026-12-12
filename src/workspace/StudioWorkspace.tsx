@@ -602,7 +602,10 @@ function StudioWorkspaceView({
       const writer =
         sqlWriter === undefined || connection === null
           ? undefined
-          : { write: (input: SqlWritingInput) => sqlWriter(connection, input), inputBytes: SQL_WRITING_BODY_MAX_BYTES };
+          : {
+              write: <I extends SqlWritingInput>(input: I) => sqlWriter(connection, input),
+              inputBytes: SQL_WRITING_BODY_MAX_BYTES,
+            };
       return buildResultFileWith(format, { ...source, csvDelimiter }, writer).catch((error: unknown) => {
         toast({
           title: "SQL export refused",

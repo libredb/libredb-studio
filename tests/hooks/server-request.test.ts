@@ -8,7 +8,12 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { httpServerRequestWriter, httpServerRowActionWriter, httpServerTestDataWriter } from "@/hooks/server-request";
+import {
+  httpServerRequestWriter,
+  httpServerRowActionWriter,
+  httpServerTestDataWriter,
+  httpSqlWriter,
+} from "@/hooks/server-request";
 import type { ColumnSchema, DatabaseConnection } from "@/lib/types";
 
 const connection: DatabaseConnection = {
@@ -162,6 +167,43 @@ describe("httpServerTestDataWriter", () => {
     answering(400, { error: sentence });
     await expect(httpServerTestDataWriter(connection)(["shop", "users"], [], { rows: 5, unique: [] })).rejects.toThrow(
       sentence,
+    );
+  });
+});
+
+describe("httpSqlWriter", () => {
+  test("answers the arm the input's form asks for, and refuses the other arm with that form's sentence", async () => {
+    const text = `written ${randomUUID()}`;
+    const values = [`ACME(?) ${randomUUID()}`];
+    const binds = [randomUUID()];
+    const exportInput = {
+      form: "export",
+      format: "sql-insert",
+      fields: ["a"],
+      rows: [],
+      firstRow: 0,
+      tabName: "t",
+    } as const;
+    const migration = { form: "migration", diff: { hasChanges: false } } as never as { form: "migration"; diff: never };
+    const boundEdit = { form: "bound-edit", edits: [{ text: "x", declaredType: null }] } as const;
+
+    const seen = answering(200, { text });
+    expect(await httpSqlWriter(connection).write(exportInput)).toEqual({ text });
+    expect(seen.url).toEndWith("/api/db/sql-writing");
+    expect(await httpSqlWriter(connection).write(migration)).toEqual({ text });
+    answering(200, { values, binds });
+    expect(await httpSqlWriter(connection).write(boundEdit)).toEqual({ values, binds });
+
+    // The other arm, which Studio's server never answers for the form, is refused before any caller reads it.
+    await expect(httpSqlWriter(connection).write(exportInput)).rejects.toThrow(
+      "Studio's server answered an export with no text.",
+    );
+    await expect(httpSqlWriter(connection).write(migration)).rejects.toThrow(
+      "Studio's server answered this migration with no text.",
+    );
+    answering(200, { text });
+    await expect(httpSqlWriter(connection).write(boundEdit)).rejects.toThrow(
+      "Studio's server answered values that do not match these edits.",
     );
   });
 });

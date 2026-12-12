@@ -180,9 +180,6 @@ interface DiffScope {
 /** The migration view's line while Studio's server writes the migration of an engine whose package writes it. */
 const SERVER_MIGRATION_PENDING = "-- Studio's server is writing this migration.";
 
-/** The migration view's line where Studio's server answered a migration with no text. */
-const SERVER_MIGRATION_UNREADABLE = "-- Studio's server answered this migration with no text.";
-
 /** The picker's values: a database name can be anything, so it is prefixed and the whole connection is not a prefix of one. */
 const WHOLE_CONNECTION = "whole";
 const DATABASE_PREFIX = "db:";
@@ -923,7 +920,7 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
       .write({ form: "migration", diff })
       .then(
         (answer) => {
-          if (current) setServerMigration({ diff, text: "text" in answer ? answer.text : SERVER_MIGRATION_UNREADABLE });
+          if (current) setServerMigration({ diff, text: answer.text });
         },
         (error: unknown) => {
           const sentence = error instanceof Error ? error.message : String(error);

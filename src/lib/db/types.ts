@@ -3858,9 +3858,15 @@ export type SqlWritingInput =
  * bound edits each edit's SET right-hand side in their order and the values those bind (`{ values, binds }`), the
  * placeholders numbered from one in the order the binds are listed, so the browser binds them first, before its key.
  */
-export type SqlWritingAnswer =
-  | { readonly text: string }
-  | { readonly values: readonly string[]; readonly binds: readonly string[] };
+export type SqlWritingAnswer = SqlWritingAnswerOf<SqlWritingInput["form"]>;
+
+/**
+ * The arm of `SqlWritingAnswer` Studio's server answers the form `F` with: the text for an export or a migration, the
+ * values and binds for the bound edits (`answerOfForm` in src/lib/db/sql-writing-answer.ts reads it).
+ */
+export type SqlWritingAnswerOf<F extends SqlWritingInput["form"]> = F extends "bound-edit"
+  ? { readonly values: readonly string[]; readonly binds: readonly string[] }
+  : { readonly text: string };
 
 export type ObjectPartEdit = { readonly offered: true } | { readonly offered: false; readonly reason: string };
 
