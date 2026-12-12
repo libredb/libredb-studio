@@ -439,7 +439,7 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
     };
     visit(tree);
     // A MAP RATHER THAN A FUNCTION, which the React compiler asks for: a `useMemo` that returns a
-    // closure over a local cannot have its memoization preserved, and CI's ESLint says so.
+    // closure over a local cannot have its memoization preserved, and the lint gate says so.
     return byParent;
   }, [levels, tree, types, shape]);
   const filtering = term.trim() !== "";

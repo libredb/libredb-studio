@@ -55,7 +55,7 @@ Every gate that finds its files by a `src/` or `tests/` path also reads a packag
 
 - the test runner (`tests/runner/discover.ts`) and the focused-test guard (`scripts/only-check.mjs`) read `packages/<name>/tests/`;
 - the coverage merge keeps `packages/<name>/src/` records and `bun run coverage:check` holds each package as an area of its own, failing by name a package no record covers;
-- SonarCloud, Biome, oxlint, ESLint with its type-aware block, knip (each package a workspace) and `tsc` read the packages;
+- SonarCloud, Biome, oxlint with its type-aware run, knip (each package a workspace) and `tsc` read the packages;
 - the VS Code extension's bundle checks refuse package code in the host and webview bundles.
 
-`tests/unit/package-gates.test.ts` plants a violation in a throwaway package for the install, Biome, ESLint and knip, and fails when one of them stops seeing it.
+`tests/unit/package-gates.test.ts` plants a violation in a throwaway package for the install, Biome, oxlint's type-aware run and knip, and fails when one of them stops seeing it.

@@ -32,8 +32,8 @@ bun run bundled:install  # the bundled provider set, before bun run test
 bun dev                  # dev server (Turbopack)
 bun run build            # production build
 bun run format           # Biome formatter check (format:fix to write); CSS/JSON excluded
-bun run lint             # oxlint (fast, syntactic) then ESLint 9
-bun run lint:oxc         # oxlint only
+bun run lint             # oxlint, then its type-aware run (three promise rules), then the focused-test guard
+bun run lint:oxc         # oxlint's first step only
 bun run typecheck        # TypeScript strict
 bun run test             # every test file under tests/ and packages/*/tests/ (except their live/), one bun process per file
 bun run test:unit        # one layer; also test:api, test:integration, test:hooks, test:security, test:evals, test:components
@@ -57,7 +57,7 @@ bun run security:check           # security posture drift guard
 (cd vscode-extension && xvfb-run -a npm run test:e2e && npm run package)        # e2e needs a display on Linux
 ```
 
-> **Toolchain rationale (Biome formatter-only, oxlint in front of ESLint, the narrow type-aware layer, attw) lives in `docs/TOOLCHAIN.md`.** Read it before changing any lint, format or packaging config.
+> **Toolchain rationale (Biome formatter-only, oxlint as the only linter, the narrow type-aware layer, attw) lives in `docs/TOOLCHAIN.md`.** Read it before changing any lint, format or packaging config.
 
 > **Run `build:lib` after changing anything reachable from `src/exports/`** (workspace, providers, components, security, …) — `bun run build` (Next.js) does NOT update the package dist.
 
