@@ -58,10 +58,10 @@ Feature suggestions are welcome! Please provide:
    Hacktoberfest, does not count.
 2. **Fork the repository** and create your branch from `main`.
 3. **Write the failing test first, then the fix.** Every change that adds or alters executable
-   lines lands with its tests in the same PR. The CI gate is line coverage, 99% of the merged report
-   and 90% of `src/` (`scripts/check-coverage.mjs` fails the required
-   `Unit & Integration Tests` job under either floor), so a
-   PR without tests cannot merge no matter how small the change.
+   lines lands with its tests in the same PR. The CI gate is line coverage: every line of `src/`
+   runs, except a short list of lines no test can reach (`scripts/coverage-accepted-lines.json`),
+   and `scripts/check-coverage.mjs` fails the required `Unit & Integration Tests` job on any other,
+   so a PR without tests cannot merge no matter how small the change.
 4. **Run the checks locally when your environment supports them.** They mirror the required CI checks:
 
    ```bash
@@ -85,7 +85,7 @@ Feature suggestions are welcome! Please provide:
    Always `bun run test`, never bare `bun test` over a directory: the runner gives each test file its
    own bun process, and `bun test tests/api` puts them all in one, where one file's `mock.module()`
    becomes every file's. To run a single file, name it: `bun tests/run-tests.ts tests/unit/x.test.ts`.
-   `bun run test:coverage && bun run coverage:check` names the floor that failed and prints its uncovered `file:line` ranges.
+   `bun run test:coverage && bun run coverage:check` prints each line that does not run and is not on the accepted list, as `file:line` ranges.
    `bun tests/run-tests.ts --jobs=N` lowers the concurrency, which by default is one job per available CPU: that follows CPU affinity and a cgroup CPU limit, but no memory limit, and a job peaks at roughly 60 to 340 MiB.
    Use it in a memory-limited container that has no CPU limit, and when a file comes back as killed by SIGKILL from outside the runner, which on Linux is usually the OOM killer.
    A flag meant for `bun test` goes past a `--` the runner can see, which means invoking the runner directly with a selector first: `bun tests/run-tests.ts tests/unit -- --bail`.
@@ -394,7 +394,7 @@ bun run knip             # unused files, exports and dependencies (run npm ci in
 bun run test             # every test file, one bun process each; never bare `bun test`. Without Helm the chart tests are listed as not run, see Prerequisites
 bun run test:unit        # one layer; also test:api, test:integration, test:hooks, test:security, test:evals, test:components
 bun run test:coverage    # coverage report (merged lcov)
-bun run coverage:check   # enforce the line coverage floors on the merged lcov
+bun run coverage:check   # every line of src/ runs, except the accepted list's
 bun run readme:check     # localized README drift guard
 bun run providers:docs:check  # generated provider list and README engine blocks
 bun run chart:check      # Helm chart version sync guard

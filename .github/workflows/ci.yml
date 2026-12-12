@@ -299,10 +299,10 @@ jobs:
       - name: Merge the shards' coverage
         run: bun tests/run-tests.ts --merge-shards=4 --merge-into=coverage/lcov.info
 
-      # Line coverage holds two floors (owner, 2026-12-08, #3184): 99% of the
-      # merged report's lines, and 90% of the lines of src/ as a whole. Under a
-      # floor the step names what failed and prints its uncovered file:line ranges.
-      - name: Enforce the line coverage floor
+      # Every line of src/ runs, except the blocks scripts/coverage-accepted-lines.json
+      # names (owner, 2026-12-13, #3313). The step names each other line that does
+      # not run, and each list entry whose block runs, is gone or is found twice.
+      - name: Enforce line coverage
         run: bun run coverage:check
 
       # Production runs the Node release the Dockerfile's runner stage names, and the byte transport's refusal of a

@@ -1,0 +1,107 @@
+{
+  "accepted": [
+    {
+      "file": "src/lib/agent/languages/declared-card.ts",
+      "lines": [
+        "throw new Error(",
+        "`The recommendation card ${JSON.stringify(card.change)} refused values its own composed input admitted (${read.refusals.map(({ rule, path }) => `${rule} at ${path}`).join(\", \")}): a host defect.`,"
+      ],
+      "reason": "A card call's fields are read again by the SDK's readAgentCardValues after the card's composed input schema admitted them under the same leaf rules, so the second read never refuses.",
+      "until": "libredb/libredb-studio-plugins#53"
+    },
+    {
+      "file": "src/lib/agent/languages/declared-execution.ts",
+      "lines": [
+        "throw new Error(",
+        "`The curated reading ${JSON.stringify(reading.id)} was answered a refusal it does not state: a host defect.`,"
+      ],
+      "reason": "The SDK's answer check (checkAgentReadingAnswer) refuses a refusal code the curated reading does not state before the code reaches this lookup.",
+      "until": "libredb/libredb-studio-plugins#53"
+    },
+    {
+      "file": "src/lib/agent/tools.ts",
+      "lines": [
+        "throw new Error(",
+        "`The tool ${JSON.stringify(name)} has no definition for a ${workflow} run of ${statementFamilyOf(language)}: a host defect.`,"
+      ],
+      "reason": "A declared tool name of a client variant always has a definition in its server pack, since both are built from the same declared data, which the types do not say.",
+      "until": "libredb/libredb-studio#3313"
+    },
+    {
+      "file": "src/lib/db/catalog-scope.ts",
+      "lines": [
+        "throw new Error(",
+        "\"A server-level engine's object model states a catalog level, which admission refuses (server-level-catalog-declared): a host defect.\","
+      ],
+      "reason": "Admission refuses a server-level engine whose object model states a catalog level (server-level-catalog-declared).",
+      "until": "libredb/libredb-studio-plugins#53"
+    },
+    {
+      "file": "src/lib/db/catalog-scope.ts",
+      "lines": [
+        "throw new Error(",
+        "`A session in a database of a ${engine.id} connection was asked for, but its record grants no server level: a host defect.`,"
+      ],
+      "reason": "Every caller reaches this only for a connection whose record grants a server level, which the call does not carry.",
+      "until": "libredb/libredb-studio#3313"
+    },
+    {
+      "file": "src/lib/db/connection-form.ts",
+      "lines": [
+        "throw new Error(`${id} declares the connection field ${name}, which its grants give no storage class.`);"
+      ],
+      "reason": "Every declared field with a dialog has a storage class in its record's grants, which are looked up by name.",
+      "until": "libredb/libredb-studio#3313"
+    },
+    {
+      "file": "src/lib/db/connection-string/index.ts",
+      "lines": [
+        "throw new Error(`${type} states a paste that does not state exactly one reading, a named reader or a URL form.`);"
+      ],
+      "reason": "The manifest validator refuses a paste that states neither or both of a reader and a URL form (paste-reading-not-one).",
+      "until": "libredb/libredb-studio-plugins#53"
+    },
+    {
+      "file": "src/lib/db/console-route-reader.ts",
+      "lines": [
+        "throw error;"
+      ],
+      "reason": "The SDK's console grammar (parseConsole) throws nothing but a RequestRefusal, which its signature cannot state.",
+      "until": "libredb/libredb-studio-plugins#53"
+    },
+    {
+      "file": "src/lib/db/engine-catalog/projection.ts",
+      "lines": [
+        "throw new Error(",
+        "`The fence alias ${JSON.stringify(alias)} of ${id} is the engine id of another admitted declaration.`,"
+      ],
+      "reason": "catalogConflicts refuses a fence alias that is another engine's id before projectClientFacts runs.",
+      "until": "libredb/libredb-studio#3313"
+    },
+    {
+      "file": "src/lib/db/engine-catalog/projection.ts",
+      "lines": [
+        "throw new Error(`The fence alias ${JSON.stringify(alias)} is declared by both ${earlier} and ${id}.`);"
+      ],
+      "reason": "catalogConflicts refuses a fence alias two engines declare before projectClientFacts runs.",
+      "until": "libredb/libredb-studio#3313"
+    },
+    {
+      "file": "src/lib/db/engine-catalog/projection.ts",
+      "lines": [
+        "throw new Error(`The ${subject} ${JSON.stringify(key)} is stated ${difference} by ${earlier.id} and ${id}.`);"
+      ],
+      "reason": "catalogConflicts refuses an editor fact two engines state differently before projectClientFacts runs.",
+      "until": "libredb/libredb-studio#3313"
+    },
+    {
+      "file": "src/lib/db/server-catalog-compose.ts",
+      "lines": [
+        "throw new Error(",
+        "`composeServerCatalog: the engine ${id} is granted a reviewed grammar and holds no statement grammar, a host defect`,"
+      ],
+      "reason": "A record granted a reviewed grammar always holds a statement grammar, since the grant is composed from it apart.",
+      "until": "libredb/libredb-studio#3313"
+    }
+  ]
+}

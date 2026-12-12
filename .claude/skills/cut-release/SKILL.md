@@ -82,7 +82,7 @@ Validate before committing:
 
 ```bash
 bun run format && bun run lint && bun run typecheck && bun run knip && bun run test && bun run build
-bun run test:coverage && bun run coverage:check     # hard gate: 99% of the merged report, 90% of each package and of src/
+bun run test:coverage && bun run coverage:check     # hard gate: every line of src/ runs, except the accepted list's
 bun run chart:check                                 # appVersion == package.json, changes-annotation quoting
 bun run readme:check                                # localized READMEs match README.md
 bun run providers:docs:check                        # provider list and README engine blocks match the manifests

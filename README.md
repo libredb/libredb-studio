@@ -577,7 +577,7 @@ Sample tables: `app.customers`, `app.products`, `app.orders`, `app.order_items`,
 
 ## Testing
 
-Every change lands with its tests in the same pull request, and CI holds line coverage at 99% of the merged report and 90% of `src/` (`bun run coverage:check`).
+Every change lands with its tests in the same pull request, and CI requires every line of `src/` to run, except a short, named list of lines no test can reach (`bun run coverage:check`).
 
 ### Quick Commands
 
@@ -1063,7 +1063,7 @@ We welcome contributions from the community! Whether it's a bug fix, a new featu
 5. Open a Pull Request.
 
 Every change here lands with its tests in the same pull request, under the line coverage gate CI
-holds: 99% of the merged report, and 90% of `src/`. Clearing that bar is worth something, so the people who have are named in
+holds: every line of `src/` runs, except a short, named list. Clearing that bar is worth something, so the people who have are named in
 [`CONTRIBUTORS.md`](CONTRIBUTORS.md) with a link to the change they made. Nothing on that page is
 counted — no merge totals, no line counts — and
 [`CONTRIBUTING.md`](CONTRIBUTING.md#the-contributor-ladder) says why. Start with a
