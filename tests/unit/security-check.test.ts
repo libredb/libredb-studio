@@ -232,6 +232,13 @@ describe("checkPosture", () => {
       expect(withRow(`[\`tls.ts\`](${PINNED})`, `[\`tls.test.ts\`](${PINNED_TEST})`)).toEqual([]);
     });
 
+    test("a pinned SDK file outside sdk/tests/ is no verifier: it is refused in the Verified by cell, as a local file that is no test is", () => {
+      expect(withRow("[`src/proxy.ts`](../src/proxy.ts)", `[\`tls.ts\`](${PINNED})`)).toEqual([
+        `docs/SECURITY.md: control 0.1 links ${PINNED} in its Verified by cell, which is never executed (not a test of the plugins repository's SDK, under sdk/tests/)`,
+        "docs/SECURITY.md: control 0.1 claims 'Implemented' but links nothing that verifies it",
+      ]);
+    });
+
     for (const [what, url] of [
       [
         "a branch name instead of a commit",
