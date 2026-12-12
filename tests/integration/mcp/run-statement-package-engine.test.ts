@@ -37,7 +37,7 @@ import {
   sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
 import { PROVIDER_PROFILE_DENY_CODES, providerError } from "@libredb/provider-sdk/errors";
-import { encodeValue } from "@libredb/provider-sdk/values";
+import { encodeValue, ValueCodecError } from "@libredb/provider-sdk/values";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import type { ReadOnlyStatementTarget } from "@/lib/api/session-target";
 import { getServerAuditBuffer } from "@/lib/audit";
@@ -93,6 +93,7 @@ import { CELL_BIG_DIGITS, CELL_INSTANT_TEXT, TAGGED_COLUMNS, taggedRow } from ".
 import { SPARSE_COLUMNS, sparseDocumentRows } from "../../helpers/package-sparse-rows";
 import { VECTOR_RESULT_COLUMNS, vectorResultRow } from "../../helpers/package-vector-result";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+import { inlinedSdkCopy } from "../../helpers/sdk-copy";
 
 pinMcpTestEnvironment();
 
@@ -257,8 +258,16 @@ function readingPastByCount(data: ReturnType<typeof acmereadData>, way: string):
 /** The row's grants beside the language's: an admin's full file access read with no refusal. */
 const OPEN = { deniedFileAccessRefusal: null } as const;
 const providers = scratchDirectory("studio-mcp-run-package-");
+/** Where a package's own copy of the SDK's values export is inlined (tests/helpers/sdk-copy.ts). */
+const sdkCopy = scratchDirectory("studio-mcp-sdk-copy-");
+/** A provider package's own copy of the SDK's value codec error, which is not Studio's class. */
+let PackageValueCodecError: typeof ValueCodecError;
 
 beforeAll(async () => {
+  ({ ValueCodecError: PackageValueCodecError } = await inlinedSdkCopy<{ ValueCodecError: typeof ValueCodecError }>(
+    "values",
+    sdkCopy,
+  ));
   installHostCore(createHostCore(), "test");
   await admitSessionPackages(
     providers,
@@ -370,6 +379,7 @@ afterAll(async () => {
   forgetServerCatalog();
   forgetHostCore();
   removeScratch(providers);
+  removeScratch(sdkCopy);
 });
 
 /** A context whose visible connections are `listed`, every other member the real context's. */
@@ -886,6 +896,43 @@ describe("a provider package's engine on its own language's MCP statement tool",
           error: { kind: "query", code: "QUERY_ERROR", outcome: "unknown" },
         });
         expect(linesOf(error, "A provider package's execute failed")).toHaveLength(1);
+      }
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("a value codec refusal a package's result source throws is answered as the package's failure, whichever copy of the SDK built it", async () => {
+    // A published package inlines its own copy of the SDK, so its codec's refusal is no instance of Studio's class. The
+    // tool reads the codec's class only for Studio's own refusal: a package's failure reaches it as the record's
+    // statement failure, in the package's words behind the notice, from either copy.
+    expect(PackageValueCodecError).not.toBe(ValueCodecError);
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      for (const Codec of [ValueCodecError, PackageValueCodecError]) {
+        const words = `the cell at /0/1 is no value the codec carries ${randomUUID()}`;
+        hooksFor(WORDS, {
+          execute: () =>
+            Promise.resolve({
+              results: [
+                {
+                  columns: [{ name: "topic" }],
+                  next: () => Promise.reject(new Codec(words, "/0/1")),
+                  close: () => Promise.resolve(),
+                },
+              ],
+              warnings: [],
+              executionTimeMs: 1,
+              pageApplied: false,
+            }),
+        });
+        const answered = await call(WORDS, listedOf(WORDS), '{"read":"topics"}');
+        expect(answered.isError).toBe(true);
+        expect(answered.content.map(({ text }) => text)).toEqual([
+          databaseContentNotice(authorOf(WORDS)),
+          `${MCP_ENGINE_ERROR_PREFIX}${words}`,
+        ]);
+        await clearProviderCache();
       }
     } finally {
       error.mockRestore();

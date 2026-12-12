@@ -13,8 +13,9 @@
  * The call is waited for with `awaitWithin` until the context's signal. An execute's run is the provider's execute,
  * then the first result pumped by the SDK's `pumpPage` within the limits `pumpLimits` sets from the answer, with a
  * turn of the event loop before every pull (`withTurns`) and under the page budget the calls are bound to
- * (`withLargePageSlot`), then every other result closed once. A `CallRefusalError` the pump throws is
- * answered as a record, `called` true. When the run sees the signal aborted after execute answered, it closes every
+ * (`withLargePageSlot`), then every other result closed once. A `CallRefusalError` the pump throws, or the provider's
+ * result source throws from its own copy of the SDK, is read by its record (`callRefusalRecord`) and answered as a
+ * refused record, `called` true. When the run sees the signal aborted after execute answered, it closes every
  * source and pumps nothing. Every path that closes results, a refused answer's, an aborted run's and a page's other
  * results, closes them through `closeResults`: only an element of the list held as an object by its own data
  * descriptor is closed, walked by index up to the first hole, so an element that is an accessor is never read and one
@@ -79,7 +80,6 @@ import {
   awaitWithin,
   type CallContext,
   type CallRefusal,
-  CallRefusalError,
   type CancelAnswer,
   type CancelRequest,
   checkCallStart,
@@ -111,6 +111,7 @@ import {
 } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
 import type { ComposedCalls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
+import { callRefusalRecord } from "./call-refusal-record";
 import { type PageBudget, type PageHold, withLargePageSlot } from "./page-budget";
 import { withTurns } from "./turns";
 
@@ -493,13 +494,9 @@ async function runExecute(
     enterPhase(progress, "other-results", ctx);
     const closeErrors = await closeResults(sources, 1);
     if (closeErrors.length > 0) throw withCloseErrors(error, closeErrors);
-    if (!(error instanceof CallRefusalError)) throw error;
-    return {
-      kind: "refused",
-      called: true,
-      refusals: error.refusals,
-      ...(error.cause === undefined ? {} : { cause: error.cause }),
-    };
+    const refused = callRefusalRecord(error);
+    if (refused === undefined) throw error;
+    return { kind: "refused", called: true, ...refused };
   }
   if (operation !== undefined) {
     const cells = checkMetadataOnlyRows(operation, page.rows);
