@@ -11,7 +11,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * second server (the chromium-snowflake project of playwright.config.ts): each test signs in and opens the dialog,
  * which spends the shared account's query budget. Snowflake is served from its provider package, which core imports
  * nothing of, so every label, placeholder and sentence it expects is written out as the package's manifest states it
- * (packages/provider-snowflake/libredb-provider.json).
+ * (libredb-studio-plugins/providers/snowflake/libredb-provider.json).
  */
 const ENGINE_LABEL = "Snowflake";
 const ACCOUNT_EMPTY = "Enter Account: an account identifier such as myorg-myaccount, or its URL. Nothing was sent.";

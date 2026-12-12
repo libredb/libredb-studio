@@ -29,4 +29,4 @@ describe("canonicalize", () => {
 });
 
 // LibreDB's libredbkv language, the last module language besides SQL, is stated as data by its provider package since
-// its move (#3182): its reader, identity, advice and grounding texts are held by packages/provider-libredb's tests.
+// its move (#3182): its reader, identity, advice and grounding texts are held by @libredb/provider-libredb's tests.

@@ -3,7 +3,7 @@
  * may have reached the database. Held by seeded property tests where a property is over generated values.
  *
  * The generator is mulberry32 with fixed seeds, written here rather than taken from a property-testing library, as in
- * packages/provider-sdk/tests/values/codec.test.ts. Every assertion message names the seed and the case, so a failure
+ * libredb-studio-plugins/sdk/tests/values/codec.test.ts. Every assertion message names the seed and the case, so a failure
  * can be replayed by running that seed alone. Every marker and credential is generated at run time, so no source line
  * holds one.
  */

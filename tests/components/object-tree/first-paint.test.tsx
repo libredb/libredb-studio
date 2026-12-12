@@ -196,7 +196,7 @@ describe("opening a connection", () => {
   /**
    * The same rule on a two-level engine, and the fixture is SQL Server's own shape rather
    * than an invented one (standing ruling 5a). Measured from its provider, now its package's
-   * session (packages/provider-mssql/src/session.ts): `listContainers()` answers every
+   * session (libredb-studio-plugins/providers/mssql/src/session.ts): `listContainers()` answers every
    * database this login can open with `DB_ID()` marking the connected one,
    * `listContainers([db])` answers that database's schemas, and `SCHEMA_NAME()` marks the
    * session's own schema for the connected database ONLY, so `master`'s schemas carry no

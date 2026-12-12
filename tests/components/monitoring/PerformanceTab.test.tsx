@@ -219,7 +219,7 @@ describe("PerformanceTab", () => {
   });
 
   // Trino "holds no buffer pool" and "takes no locks, so there are no deadlocks to
-  // count" (`getPerformanceMetrics` in packages/provider-trino/src/introspect.ts), Cassandra and Druid omit the
+  // count" (`getPerformanceMetrics` in libredb-studio-plugins/providers/trino/src/introspect.ts), Cassandra and Druid omit the
   // same two fields, and SQLite's legacy provider set bufferPoolUsage undefined outright. The
   // panel used to answer those absences with "0 %"/"Poor" and "0"/"None
   // detected"/"Healthy" - a rating and a clean bill of health for measurements nobody

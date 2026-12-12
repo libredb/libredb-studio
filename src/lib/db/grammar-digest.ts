@@ -4,7 +4,7 @@
  * text claims with, its `grammarSha256`, and the grant reader (./claim-grants) grants those claims only where the
  * digest of the grammar an engine declares is that one.
  *
- * The provider SDK computes it (packages/provider-sdk/src/manifest/digests.ts, `@libredb/provider-sdk/digests`), so
+ * The provider SDK computes it (libredb-studio-plugins/sdk/src/manifest/digests.ts, `@libredb/provider-sdk/digests`), so
  * the repository's key command (scripts/providers-key.ts) and a package author's own script answer the digest Studio
  * compares with one function, and this module re-exports it, as ./canonical-json re-exports the canonical text, so the
  * server catalog's composer (./server-catalog-compose), which computes a provider package's grammar digest when it

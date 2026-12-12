@@ -303,7 +303,7 @@ describe("OverviewTab", () => {
     expect(card.className).not.toContain("yellow");
   });
   // Trino publishes no `bufferPoolUsage` because it holds no buffer pool ("it holds no
-  // pages", packages/provider-trino/src/introspect.ts), Cassandra and SQLite omit it too. Rendering that
+  // pages", libredb-studio-plugins/providers/trino/src/introspect.ts), Cassandra and SQLite omit it too. Rendering that
   // absence as "0%" with an empty bar claimed a measurement none of them made.
   test("reports an unmeasured buffer pool as unavailable instead of 0%", () => {
     const base = makeData();

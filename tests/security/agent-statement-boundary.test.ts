@@ -34,7 +34,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
  * the provider triad rule: PostgreSQL's in
  * tests/integration/db/postgres-provider.test.ts, where the pg driver mock is,
  * and SQLite's in its provider package,
- * packages/provider-sqlite/tests/integration/read-only-profile.test.ts (describe
+ * libredb-studio-plugins/providers/sqlite/tests/integration/read-only-profile.test.ts (describe
  * "agent statement boundary, layer (b): SQLite refuses the same statements with the
  * pipeline bypassed"), beside its provider-specific plumbing (ATTACH
  * containment, adapter contract).

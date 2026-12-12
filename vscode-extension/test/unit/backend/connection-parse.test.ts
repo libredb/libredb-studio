@@ -30,7 +30,7 @@ const answerOf = (text: string) => json(createHandlers(FACTORY, RUNTIME).parsePa
 
 describe("connection/parse", () => {
   // PostgreSQL's paste is read by its provider package's reader: the committed manifest's claims choose the engine, and
-  // the reader, a stand-in here since no package code is imported (packages/provider-postgres holds its own cases), is
+  // the reader, a stand-in here since no package code is imported (@libredb/provider-postgres holds its own cases), is
   // handed the claimed text in this process.
   it("hands a committed package engine's claimed paste to its reader, and answers the reading with its type's label", () => {
     const text = `  POSTGRESQL://app:${TEST_PASSWORD}@db.example:6543/shop?sslmode=require `;

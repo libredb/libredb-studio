@@ -12,11 +12,11 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * read-only declaration are all `DatabaseUIConfig` and the engine record's `grants.readOnlyEnforced` - which is why this
  * runs in a browser.
  *
- * ONE of these tests reaches the fixture of `packages/provider-sparkplug/tests/fixtures/docker/compose-service.yml` on
+ * ONE of these tests reaches the fixture of `libredb-studio-plugins/providers/sparkplug/tests/fixtures/docker/compose-service.yml` on
  * 127.0.0.1:1884, and it names its reason and SKIPS where no broker is listening: CI's "E2E
  * Tests" job starts no compose service, so a case that needs one cannot pass in the job it runs
  * in. The live connection itself is measured where a broker is actually started, in
- * the `Sparkplug B live check` step of `.github/workflows/ci.yml`, which is this layer's
+ * the Sparkplug B package's live check in libredb/libredb-studio-plugins, which is this layer's
  * complement rather than its duplicate -
  * holding one claim in two layers means whatever reddens one reddens the other, and that is
  * exactly what happened on #1798.
@@ -124,7 +124,7 @@ test.describe("Sparkplug B in the connection dialog", () => {
    *
    * WHAT IT PINS. The panel is offered because TLS is a real capability of this transport: 8883 is
    * the IANA TLS port for MQTT, and since #1720's TLS wiring the provider reads every one of these
-   * three fields (`packages/provider-sparkplug/tests/integration/sparkplug-provider.test.ts`, the SSL / TLS cases).
+   * three fields (`libredb-studio-plugins/providers/sparkplug/tests/integration/sparkplug-provider.test.ts`, the SSL / TLS cases).
    * Hiding the panel would hide a working capability, so its disappearance should fail here.
    */
   test("the SSL / TLS panel, once opened, draws the three boxes the provider reads", async ({ page }) => {
@@ -206,7 +206,7 @@ test.describe("Sparkplug B in the connection dialog", () => {
     // is a third state beside passed and failed: it says this case MEASURED NOTHING here, which is
     // the honest answer in a job that starts no fixture, and it is not a quiet one - the runner
     // prints the reason. Where the fixture IS up, `docker compose -f
-    // packages/provider-sparkplug/tests/fixtures/docker/compose-service.yml up -d`, the case runs and must pass; that arm is the
+    // libredb-studio-plugins/providers/sparkplug/tests/fixtures/docker/compose-service.yml up -d`, the case runs and must pass; that arm is the
     // canary for this skip.
     const reachable = await brokerIsUp();
     // THE REASON IS PRINTED, not only recorded. MEASURED with the `list` reporter: a skipped case

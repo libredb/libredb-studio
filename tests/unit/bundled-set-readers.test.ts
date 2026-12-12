@@ -32,11 +32,8 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
     files: [
       "scripts/isolation-ratchet.ts",
       "scripts/out-of-tree-acceptance.ts",
-      "tests/unit/core-engine-prose.test.ts",
-      "tests/unit/isolation-ratchet.test.ts",
       "tests/unit/lib/api/retryable-readers.test.ts",
       "tests/unit/lib/db/provider-environment-scan.test.ts",
-      "tests/unit/schema-diff/migration-generator.test.ts",
       "tests/unit/scripts/out-of-tree-acceptance.test.ts",
     ],
   },

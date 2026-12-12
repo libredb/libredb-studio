@@ -931,7 +931,7 @@ describe("buildResultExport - a CREATE TABLE key only where the engine states on
 });
 
 // Oracle's date and timestamp literals (D23: TO_DATE, TO_TIMESTAMP and FROM_TZ) are its provider package's own typed
-// literal, which Studio's server calls (packages/provider-oracle/tests/unit/typed-literals.test.ts holds each form); no
+// literal, which Studio's server calls (libredb-studio-plugins/providers/oracle/tests/unit/typed-literals.test.ts holds each form); no
 // engine Studio bundles states column writers.
 
 describe("buildResultExport: a cell whose literal depends on its declared type (#1386)", () => {
@@ -943,7 +943,7 @@ describe("buildResultExport: a cell whose literal depends on its declared type (
     exportFile("sql-insert", source({ rows: [row], fields: Object.keys(row), dialect, columnTypes })).content;
 
   // PostgreSQL's typed literals (arrays, intervals, geometric types) are its provider package's own writer, which
-  // Studio's server calls (packages/provider-postgres/tests/unit/typed-literals.test.ts holds each form).
+  // Studio's server calls (libredb-studio-plugins/providers/postgres/tests/unit/typed-literals.test.ts holds each form).
 
   test("leaves an array in a jsonb column as the JSON document it is", () => {
     expect(insert("postgres", { a: [1, 2] }, { a: "jsonb" })).toContain(`VALUES ('[1,2]');`);
@@ -975,7 +975,7 @@ describe("buildResultExport: DuckDB literals (#1386)", () => {
 
   // An INTERVAL cell is written `INTERVAL '... months ... days ... microseconds'` by DuckDB's provider package's own
   // typed literal, which Studio's server asks before the composite forms
-  // (packages/provider-duckdb/tests/unit/typed-literals.test.ts).
+  // (libredb-studio-plugins/providers/duckdb/tests/unit/typed-literals.test.ts).
   test("writes a DuckDB MAP, STRUCT and list as DuckDB literals", () => {
     expect(
       insert(

@@ -542,7 +542,7 @@ describe("POST /api/db/test-connection", () => {
 
   // ─── Single-writer files (#498) ───────────────────────────────────────────
   // The single-writer borrow (#498) was the legacy factory's (`findOpenSingleWriterProvider`):
-  // a package keeps its own handles per file (LibreDB's package, packages/provider-libredb/src/handles.ts, held by its
+  // a package keeps its own handles per file (LibreDB's package, libredb-studio-plugins/providers/libredb/src/handles.ts, held by its
   // tests/integration/single-writer.test.ts), and a package session is never lent, so the six borrow cases left with
   // LibreDB's move into its provider package (#3182); the borrow went with the legacy machinery in M18a (#3204).
 });

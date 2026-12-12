@@ -149,9 +149,9 @@ describe("the texts", () => {
 
 /**
  * The statements each served engine takes, among those the fence admits, so a refusal names only what the connection's
- * engine runs (MySQL's row is its provider package's, packages/provider-mysql). Oracle's row, measured on Oracle AI
+ * engine runs (MySQL's row is its provider package's, @libredb/provider-mysql). Oracle's row, measured on Oracle AI
  * Database 26ai Free 23.26.3, left with its move into its provider package, which serves no run_read_query, and
- * DuckDB's row is its provider package's (packages/provider-duckdb). Db2's row and its measurement left with its
+ * DuckDB's row is its provider package's (@libredb/provider-duckdb). Db2's row and its measurement left with its
  * provider package.
  */
 describe("the accepted forms each engine's refusal names", () => {

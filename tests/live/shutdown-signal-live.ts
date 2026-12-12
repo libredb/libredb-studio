@@ -485,7 +485,7 @@ async function startGovernance(): Promise<Governance> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 60 && !ready; attempt += 1) {
     try {
-      // Over TCP, where only the real server listens (see packages/provider-postgres/tests/live/postgres-read-only-live.ts).
+      // Over TCP, where only the real server listens (see libredb-studio-plugins/providers/postgres/tests/live/postgres-read-only-live.ts).
       docker(["exec", PG_CONTAINER, "pg_isready", "-q", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres"]);
       ready = true;
     } catch (error) {

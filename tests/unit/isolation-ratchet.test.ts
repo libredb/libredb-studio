@@ -125,7 +125,10 @@ function messagesAgainstBase(extra: Files, lists: Lists = {}): string[] {
 
 /** A bundled package `id`'s manifest, serving `engines`, at the path a workspace package's manifest has. */
 function manifest(id: string, engines: readonly unknown[]): BundledManifest {
-  return { file: `packages/provider-${id}/libredb-provider.json`, text: `${JSON.stringify({ engines })}\n` };
+  return {
+    file: `node_modules/@libredb/provider-${id}/libredb-provider.json`,
+    text: `${JSON.stringify({ engines })}\n`,
+  };
 }
 
 /** The bundled set of one package serving alpha. */
@@ -205,7 +208,7 @@ describe("naming an engine in hand-written core", () => {
     const ignored = [
       "tests/a.ts",
       "e2e/a.ts",
-      "packages/provider-alpha/src/a.ts",
+      "packages/grant-register/tests/a.ts",
       "docs/a.ts",
       "src/a.md",
       "src/a.json",
@@ -381,12 +384,14 @@ describe("the bundled set", () => {
       [GRANT_REGISTER_FILE]: `${JSON.stringify([packageRow("alpha")])}\n`,
       "packages/grant-register/package.json": "{}\n",
     };
-    const bundled = [{ file: "packages/provider-alpha/libredb-provider.json", text: '{"engines":[{"id":"alpha"}]}\n' }];
+    const bundled = [
+      { file: "node_modules/@libredb/provider-alpha/libredb-provider.json", text: '{"engines":[{"id":"alpha"}]}\n' },
+    ];
     const lists = { inward: [], exceptions: [], pathExceptions: [] };
     const without = measure({ ...tree(studio), bundled }, lists);
     const withSdk = measure(
       {
-        ...tree({ ...studio, "packages/provider-sdk/src/engines.ts": 'export const E = { alpha: "alpha" };\n' }),
+        ...tree({ ...studio, "packages/sdk/src/engines.ts": 'export const E = { alpha: "alpha" };\n' }),
         bundled,
       },
       lists,
@@ -416,7 +421,7 @@ describe("the bundled set", () => {
     ]);
     expect(withSdk.baseline.counters["coreHandwritten.linesNamingAnEngine"]).toBe(1);
     expect(without.unclassified).toEqual([]);
-    expect(withSdk.unclassified).toEqual(["packages/provider-sdk/ is not the grant register, so no counter counts it"]);
+    expect(withSdk.unclassified).toEqual(["packages/sdk/ is not the grant register, so no counter counts it"]);
     expect(withSdk.stale).toEqual([]);
     expect(withSdk.baseline).toEqual(without.baseline);
   });
@@ -444,7 +449,7 @@ describe("engine ids and packages", () => {
   });
 
   test("a bundled manifest the ratchet cannot read, and an engine id two manifests state, are refused by name", () => {
-    const file = "packages/provider-gamma/libredb-provider.json";
+    const file = "node_modules/@libredb/provider-gamma/libredb-provider.json";
     const refusal = (bundled: readonly BundledManifest[]) => () => measureFiles({}, {}, BASE, bundled);
 
     expect(refusal([{ file, text: "{ not json\n" }])).toThrow(`${file} is not JSON: `);
@@ -454,23 +459,21 @@ describe("engine ids and packages", () => {
       `${file}: engine 0 is not an object with a string id`,
     );
     expect(refusal([...ALPHA, manifest("gamma", [{ id: "alpha" }])])).toThrow(
-      `the engine alpha is stated twice, by packages/provider-alpha/libredb-provider.json and by ${file}`,
+      `the engine alpha is stated twice, by node_modules/@libredb/provider-alpha/libredb-provider.json and by ${file}`,
     );
   });
 
   test("a provider package's directory is no engine: an id its manifest states, unbundled, is no engine id, and the directory is refused by name", () => {
     const frozen: Files = {
-      "packages/provider-gamma/libredb-provider.json": '{"engines":[{"id":"gamma"}]}\n',
-      "packages/provider-gamma/src/index.ts": 'export const ID = "gamma";\n',
+      "packages/gamma/libredb-provider.json": '{"engines":[{"id":"gamma"}]}\n',
+      "packages/gamma/src/index.ts": 'export const ID = "gamma";\n',
       "src/lib/s.ts": 'x = "gamma";\n',
     };
     const measured = measureFiles(frozen);
 
     expect(measured.baseline.counters["coreHandwritten.filesNamingAnEngine"]).toBe(1);
     expect(measured.report.engineIds).toBe(2);
-    expect(measured.unclassified).toEqual([
-      "packages/provider-gamma/ is not the grant register, so no counter counts it",
-    ]);
+    expect(measured.unclassified).toEqual(["packages/gamma/ is not the grant register, so no counter counts it"]);
   });
 
   test("a core source file with an engine id as a path segment counts toward coreSource.filesWithEngineInPath, and a file whose name only contains the id inside a word does not", () => {
@@ -489,7 +492,7 @@ describe("engine ids and packages", () => {
       "src/lib/Alpha.ts",
       "src/lib/db/providers/stream/alpha.ts",
       "tests/unit/alpha.test.ts",
-      "packages/provider-alpha/src/x.ts",
+      "packages/grant-register/tests/alpha.ts",
       "src/lib/alpha.md",
     ];
     // The planted package file is measured with alpha bundled, so its path names an engine id.
@@ -785,15 +788,15 @@ describe("the grant register", () => {
       "packages/registry/package.json": "{}\n",
       "packages/kit/package.json": "{}\n",
       "packages/README.md": "# Packages\n",
-      "packages/provider-alpha/libredb-provider.json": '{"engines":[{"id":"alpha"}]}\n',
-      "packages/provider-alpha/src/index.ts": "",
+      "packages/alpha/libredb-provider.json": '{"engines":[{"id":"alpha"}]}\n',
+      "packages/alpha/src/index.ts": "",
       "packages/grant-register/package.json": "{}\n",
       ...EMPTY_REGISTER,
     });
 
     expect(measured.unclassified).toEqual([
+      "packages/alpha/ is not the grant register, so no counter counts it",
       "packages/kit/ is not the grant register, so no counter counts it",
-      "packages/provider-alpha/ is not the grant register, so no counter counts it",
       "packages/registry/ is not the grant register, so no counter counts it",
     ]);
     expect(measured.stale).toEqual([]);

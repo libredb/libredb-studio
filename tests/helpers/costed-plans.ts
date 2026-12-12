@@ -7,7 +7,7 @@
  * test once handed it to the costed format's reader, and `plan` is the neutral plan that reader draws from it (`null`
  * where it draws none). The inputs were written by hand and the plans by Studio's reader before it moved into
  * PostgreSQL's provider package, whose plan test holds its own copy of the file,
- * packages/provider-postgres/tests/fixtures/plan/costed-view-plans.json, to the package's renderer; this copy is the
+ * libredb-studio-plugins/providers/postgres/tests/fixtures/plan/costed-view-plans.json, to the package's renderer; this copy is the
  * view's input only, and nothing rewrites it.
  */
 import { readFileSync } from "node:fs";

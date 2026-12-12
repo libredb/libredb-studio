@@ -88,10 +88,10 @@ Feature suggestions are welcome! Please provide:
    Use it in a memory-limited container that has no CPU limit, and when a file comes back as killed by SIGKILL from outside the runner, which on Linux is usually the OOM killer.
    A flag meant for `bun test` goes past a `--` the runner can see, which means invoking the runner directly with a selector first: `bun tests/run-tests.ts tests/unit -- --bail`.
    `bun run test -- --bail` does not work, because `bun run` removes the first `--` before the script sees it, and bun removes one that sits straight after the script path too.
-5. **Keep the provider triad.** Each engine a provider package declares has its code under
-   `packages/provider-<name>/src/` and its tests in
-   `packages/provider-<name>/tests/integration/<type-id>-provider.test.ts`, and the two change
-   together in the same PR; `tests/unit/db/provider-triad.test.ts` holds it.
+5. **A provider change goes to the plugins repository.** Each provider package, its code and its
+   tests, lives in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins),
+   so a provider change is a pull request there; Studio pins the published set in
+   `distribution/bundled/package.json`.
 6. **Localized READMEs are guarded.** `README_es.md`, `README_hi.md`, `README_ja.md`, `README_pt.md`, `README_ru.md`, `README_ur.md`, and `README_zh.md` must quote
    `README.md`'s install commands verbatim; `bun run readme:check` enforces it. Their engine list is a generated block:
    run `bun run providers:docs` after a manifest or `distribution/bundled-providers.json` changes, and `bun run providers:docs:check` fails until you do.
@@ -194,8 +194,8 @@ maintainers and written down where you can read them and disagree.
   pull request is read as a review rather than a comment. Nothing to apply for and nothing to reach;
   we put you here, and the reason is written beside your name.
 - **Area owner** — you own one area: a database provider, or a subsystem such as the Helm chart or
-  the SQL editor. For a provider that means the triad the repository is built on: the package's code
-  under `packages/provider-<name>/src/` and its tests move together, and a change to your area is
+  the SQL editor. For a provider that means its package in libredb/libredb-studio-plugins, where its
+  code and its tests change together in one pull request, and a change to your area is
   reviewed with you. Offered by
   the maintainers, and offered to people who have already been answering questions about that area.
 - **Maintainer** — carries the project: the releases, the review, and the decisions nobody else can

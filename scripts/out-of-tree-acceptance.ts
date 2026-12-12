@@ -114,9 +114,8 @@
  *
  * The SDK installs offline. `npm install <sdk tarball>` alone would fetch the SDK's dependency, ajv, from a registry;
  * the run instead packs the closure of the SDK's declared `dependencies` from the repository's own install, found as
- * Node finds a package directory from packages/provider-sdk, and installs those tarballs beside the SDK's, with every
- * npm call offline, on its own empty cache and configs and an empty HOME (the route of the SDK's pack test,
- * packages/provider-sdk/tests/pack.test.ts). So the run fails only for reasons inside the repository, installs no
+ * Node finds a package directory from the installed SDK, and installs those tarballs beside the SDK's, with every npm
+ * call offline, on its own empty cache and configs and an empty HOME. So the run fails only for reasons inside the repository, installs no
  * unpinned code, and reproduces without a network. Whether the SDK's declared range resolves from a public registry
  * is a publishing concern this run does not prove.
  *

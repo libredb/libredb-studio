@@ -3257,7 +3257,7 @@ describe("captureContextSnapshot — the kind, composed on the catalog path", ()
 
 // The mapping is the PROVIDER's, pinned to its source (#789 ruling 5a): PostgreSQL's catalog capture `kindWords` and
 // the CASE its own folder counts are taken from both live in its provider package since #3177, so the pin that they map
-// every relkind alike is the package's (packages/provider-postgres/tests/unit/overlay.test.ts, "the catalog capture's
+// every relkind alike is the package's (libredb-studio-plugins/providers/postgres/tests/unit/overlay.test.ts, "the catalog capture's
 // kind words map every relkind as the session's own counts map it"); no engine Studio serves states the pair in core.
 
 describe("an inventory that knows what its objects ARE", () => {

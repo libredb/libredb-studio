@@ -223,7 +223,7 @@ export function scrubObjectDetail(words: ProviderWords, detail: ObjectDetail): O
 
 /**
  * Studio's own sentence on a source text the host core cut at `SOURCE_CHARACTER_LIMIT` (`boundSourceAnswer` in
- * packages/provider-sdk/src/calls/source.ts): no provider's words, so a source document keeps it on every grant.
+ * libredb-studio-plugins/sdk/src/calls/source.ts): no provider's words, so a source document keeps it on every grant.
  */
 const STUDIO_SOURCE_BOUND_REASON = sourceBoundTruncationReason(SOURCE_CHARACTER_LIMIT);
 

@@ -1,7 +1,7 @@
 /**
  * ClickHouse's export and migration answers at its move into its provider package: Studio's real writers
  * (`buildResultExport`, `migrationDdlOf`, `generateMigrationSQL`) read through the engine the browser holds from a
- * catalog composed over the package's committed manifest, `packages/provider-clickhouse/libredb-provider.json`, admitted
+ * catalog composed over the package's committed manifest, `libredb-studio-plugins/providers/clickhouse/libredb-provider.json`, admitted
  * as boot admits a bundled package, its grants its own manifest's, against what the same writers answered through the
  * legacy bundled entry at a2b360bb6, the commit before the legacy provider was deleted
  * (`tests/fixtures/package-parity/clickhouse-legacy-writers.json`, whose `//` member says how each half was captured).

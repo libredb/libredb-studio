@@ -138,8 +138,8 @@ describe("a dialect's request templates", () => {
     expect(Object.isFrozen(row)).toBe(true);
   });
 
-  // The probe of `engines[].editor.dialect.generators.select.objectMember` and `...table.objectMember` in the isolation
-  // ratchet's STAMPED_MEMBERS: at their none, null, Studio writes a request that names no object, which an engine's
+  // The probe of `engines[].editor.dialect.generators.select.objectMember` and `...table.objectMember` in the stamped members of the contract
+  // ratchet (libredb/libredb-studio-plugins#21 item 2): at their none, null, Studio writes a request that names no object, which an engine's
   // own reader need not refuse.
   test("a request template with no object member writes a request that names no object", () => {
     const members = [{ name: "from", value: "latest" }];
@@ -152,8 +152,8 @@ describe("a dialect's request templates", () => {
     });
   });
 
-  // The probe of `engines[].editor.dialect.generators.table.members` and `...select.members` in the isolation ratchet's
-  // STAMPED_MEMBERS: at their none, an empty list, Studio writes a request with no constant, and what such a request
+  // The probe of `engines[].editor.dialect.generators.table.members` and `...select.members` in the stamped members of the contract ratchet
+  // (libredb/libredb-studio-plugins#21 item 2): at their none, an empty list, Studio writes a request with no constant, and what such a request
   // reads is the provider's own reader's answer, which Studio does not see.
   test("a request template with no constant member writes a request with none", () => {
     const bare = writtenRequest({ objectMember: "stream", members: [] }, ["c0", "orders"]);

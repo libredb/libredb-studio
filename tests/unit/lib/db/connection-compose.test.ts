@@ -5,7 +5,7 @@
  * (`composeStringEntry`). Each default is read from the SDK's table of absent readings (`absentReading`), never written
  * here, so the test reads the defaults from the same table.
  *
- * The connection read is the smallest valid manifest's (packages/provider-sdk/src/manifest/smallest-manifest.json): the
+ * The connection read is the smallest valid manifest's (libredb-studio-plugins/sdk/src/manifest/smallest-manifest.json): the
  * members an engine that offers nothing optional must state, so every member a declaration may leave out is left out.
  */
 import { describe, expect, test } from "bun:test";

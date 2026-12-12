@@ -305,7 +305,7 @@ test.describe("Kubernetes against a replayed API server", () => {
     await connectAs(page, "viewer");
     await open(page, "shop", "Config");
     await expect(row(page, "Secrets").getByTestId("tree-row-unavailable")).toHaveText(
-      // The package's 403 sentence (`forbiddenSentence` in packages/provider-kubernetes/src/errors.ts), written as the
+      // The package's 403 sentence (`forbiddenSentence` in libredb-studio-plugins/providers/kubernetes/src/errors.ts), written as the
       // person reads it, since e2e reaches no package by path.
       "This connection's identity may not list secrets in the namespace shop (403 Forbidden).",
       { timeout: 20_000 },

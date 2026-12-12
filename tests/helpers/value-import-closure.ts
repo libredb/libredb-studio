@@ -21,7 +21,7 @@ function repoRelative(file: string): string {
 /**
  * The declaration TypeScript reads for a JavaScript specifier whose file the source tree does not hold: `x.cjs` is
  * answered by `x.d.cts`, as TypeScript's own resolution answers it. A package whose build places a file beside its
- * bundle declares it so (packages/provider-db2/src/db2-node/index.d.cts and packages/provider-duckdb/src/duckdb/api.d.cts,
+ * bundle declares it so (libredb-studio-plugins/providers/db2/src/db2-node/index.d.cts and libredb-studio-plugins/providers/duckdb/src/duckdb/api.d.cts,
  * for the drivers their builds copy); the walk enters the declaration and reads no import from it, since it holds none.
  */
 const DECLARATION_OF: readonly (readonly [string, string])[] = [

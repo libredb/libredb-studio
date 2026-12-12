@@ -1,6 +1,6 @@
 /**
  * Druid's page and explain format at its move into its provider package: what Studio's host reads from the package's
- * committed manifest, `packages/provider-druid/libredb-provider.json`, held to what the legacy `DruidProvider` answered
+ * committed manifest, `libredb-studio-plugins/providers/druid/libredb-provider.json`, held to what the legacy `DruidProvider` answered
  * at 0ebdf19d0, the parent of the move.
  *
  * The legacy provider wrote the page into a statement itself (`prepareQuery`, the SQL base's limiter with one

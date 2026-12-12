@@ -4,7 +4,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * The Firestore provider in a browser, against a stub that replays the emulator captures of
- * packages/provider-firestore/tests/fixtures/firestore/ (e2e/helpers/firestore-stub.ts) on the loopback port this server's FIRESTORE_EMULATOR_HOST names: connect with an
+ * e2e/fixtures/firestore/1.22.0/, copied from the Firestore package's (e2e/helpers/firestore-stub.ts), on the loopback port this server's FIRESTORE_EMULATOR_HOST names: connect with an
  * empty credential and see the emulator warning, preview a collection, expand its sampled fields, walk the Keys
  * panel to a document, open it in the Source tab, and run a count in the console. Every request the server sends
  * must be recorded and carry `Bearer owner`. The stub binds a fixed port, so the tests run in one worker, in order.

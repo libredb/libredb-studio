@@ -75,7 +75,7 @@ GRANT CREATE ON SCHEMA app TO src_probe;
 -- The object the identity header's PARENTHESIS SCAN bites, and the only live producer of
 -- `applied-elsewhere` this repository builds for PostgreSQL (#789 Phase 3, D77).
 --
--- `routineIdentityHeader` in packages/provider-postgres/src/session.ts returns the rendered text up to
+-- `routineIdentityHeader` in libredb-studio-plugins/providers/postgres/src/session.ts returns the rendered text up to
 -- the parenthesis that closes the parameter list, tracking quoting so a `)` inside a string
 -- literal or a quoted identifier is not mistaken for it. Until this object existed, every routine
 -- this repository's docker/postgres-init/ builds had a header whose FIRST `)` was also its LAST,

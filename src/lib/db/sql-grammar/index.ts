@@ -21,7 +21,7 @@ import { NO_CONNECTION_SQL_GRAMMAR } from "./no-connection";
 import type { QuotedQualifierReader, SegmentFormatter, SqlGrammarSpec } from "./types";
 
 /**
- * The grammar `facts` declare, compiled by the SDK's grammar compiler (packages/provider-sdk/src/sql/grammar-facts.ts):
+ * The grammar `facts` declare, compiled by the SDK's grammar compiler (libredb-studio-plugins/sdk/src/sql/grammar-facts.ts):
  * each fact at the reading its absence has left out, the script's empty terminated statements left out, and each
  * trailing limit clause compiled once. It reads no row keyed by an engine, so the server catalog composes an admitted
  * package's engine's grammar with it too (src/lib/db/server-catalog-compose.ts), and a provider package compiles its

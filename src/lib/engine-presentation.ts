@@ -40,7 +40,7 @@ export const PACKAGE_ENGINE_COLOR = "text-fg-secondary";
 
 /**
  * The class that draws each identity colour a package may declare (`identityColor` in
- * packages/provider-sdk/src/manifest/manifest.schema.json), written out whole: Tailwind generates a rule only for a
+ * libredb-studio-plugins/sdk/src/manifest/manifest.schema.json), written out whole: Tailwind generates a rule only for a
  * class name that appears complete in source, so a class built at run time from a declared token, `text-$token`, would
  * draw nothing. tests/unit/lib/engine-presentation.test.ts holds its keys equal to the schema's colours and to the
  * identity tokens src/styles/theme.css declares, and each value written here as `text-` and its key.

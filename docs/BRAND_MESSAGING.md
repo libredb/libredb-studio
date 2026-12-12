@@ -124,7 +124,7 @@ Facts drift. Provider counts, channel counts and competitor editions all change,
 
 | Claim | Evidence | Source | Verified |
 | :--- | :--- | :--- | :--- |
-| Every engine is served by a provider package | One package per engine under `packages/`; the engine list is generated from the packages' manifests by `bun run providers:docs`, so read the span and any count from there | `docs/DATABASE_PROVIDERS.md`, `packages/provider-*/libredb-provider.json` | 2026-12-08 |
+| Every engine is served by a provider package | One package per engine, published from libredb/libredb-studio-plugins; the engine list is generated from the packages' manifests by `bun run providers:docs`, so read the span and any count from there | `docs/DATABASE_PROVIDERS.md`, the bundled packages' `libredb-provider.json` | 2026-12-08 |
 | Published as an embeddable npm package | `"name": "@libredb/studio"`, version 0.16.1 | `package.json` | 2026-09-19 |
 | MIT licensed | "MIT License / Copyright (c) 2025 SEKOYA GRUP BİLİŞİM VE TEKNOLOJİ LİMİTED ŞİRKETİ" | `LICENSE` | 2026-08-07 |
 | 42 distribution channels, 34 live | "42 channels · 34 live · 7 pending · 1 deprecated" | `docs/CHANNELS.md` | 2026-10-01 |

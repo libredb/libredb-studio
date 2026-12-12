@@ -1,5 +1,5 @@
 -- The Firebird provider package's live fixture: the objects and values its live checks read
--- (../../../live/firebird-live-check.ts and ../../../live/firebird-agent-boundary.ts).
+-- (providers/firebird/tests/live/firebird-live-check.ts and firebird-agent-boundary.ts in libredb/libredb-studio-plugins).
 --
 -- The firebirdsql/firebird image runs every *.sql file of /docker-entrypoint-initdb.d once,
 -- right after it created FIREBIRD_DATABASE, through `isql -b -u $FIREBIRD_USER -p

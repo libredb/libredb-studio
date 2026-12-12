@@ -18,7 +18,7 @@
 -- with 1792, but `CREATE TABLE`, `DROP`, `TRUNCATE`, `GRANT` and `SET GLOBAL` all go
 -- THROUGH, because each causes an implicit commit that ends the read-only transaction
 -- first. So the first layer of the agent profile on this engine is the PRINCIPAL:
--- `MysqlSession.assertAgentPrincipalIsUnprivileged` (packages/provider-mysql) reads `SHOW GRANTS`
+-- `MysqlSession.assertAgentPrincipalIsUnprivileged` (@libredb/provider-mysql) reads `SHOW GRANTS`
 -- before the first read and admits `USAGE` and `SELECT` alone, and a principal holding anything else is refused
 -- with `PROFILE_PRIVILEGES_TOO_BROAD` rather than a bounded run.
 --

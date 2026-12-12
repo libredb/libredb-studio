@@ -32,7 +32,7 @@ describe("resolveSqlGrammar", () => {
   test.each<[string, SqlGrammar, "comment" | "code"]>([
     ["postgres", POSTGRES, "code"],
     // DuckDB's five facts, each taken against the engine, moved with its grammar into its provider package
-    // (packages/provider-duckdb/tests/unit/grammar.test.ts).
+    // (libredb-studio-plugins/providers/duckdb/tests/unit/grammar.test.ts).
   ])("%s reads `#` as %s", (_type, grammar, hash) => {
     expect(grammar.hash).toBe(hash);
   });

@@ -11,7 +11,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * is needed. It runs on the second server all the same (the chromium-databend project of playwright.config.ts): each
  * test signs in and opens the dialog, which spends the shared account's query budget, and on the shared server three
  * specs after it met that budget's refusal. Every label and sentence it expects is the package manifest's
- * (packages/provider-databend/libredb-provider.json), written here as the etcd and S3 specs write theirs.
+ * (libredb-studio-plugins/providers/databend/libredb-provider.json), written here as the etcd and S3 specs write theirs.
  */
 /** The package manifest's display name, its default port, the Warehouse label and the Warehouse hint. */
 const LABEL = "Databend";

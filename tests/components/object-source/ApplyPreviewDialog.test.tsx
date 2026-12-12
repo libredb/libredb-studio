@@ -1888,7 +1888,7 @@ describe("ApplyPreviewDialog", () => {
 
   test("a refusal LibreDB made ITSELF does not tell the reader an engine spoke", () => {
     /*
-     * MEASURED, PostgreSQL's session (packages/provider-postgres/src/session.ts): a pooled client
+     * MEASURED, PostgreSQL's session (libredb-studio-plugins/providers/postgres/src/session.ts): a pooled client
      * somebody else left inside a transaction is refused with `refusal: "guard"` and the comment
      * "No engine spoke, so there is no SQLSTATE to carry". That is a day-one PostgreSQL path, filed as D78, and a title reading
      * "The engine refused this change" over it sends the reader to the database to look for an

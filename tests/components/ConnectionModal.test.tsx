@@ -577,7 +577,7 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "With no SSL mode this driver sends the password in cleartext, so the connection is refused unless this is ticked. Choose an SSL mode under SSL / TLS instead wherever the server offers one.",
     },
   },
-  // Mirrored from the real entry (#1089 6.1), which packages/provider-etcd/libredb-provider.json states.
+  // Mirrored from the real entry (#1089 6.1), which libredb-studio-plugins/providers/etcd/libredb-provider.json states.
   etcd: {
     fieldHints: {
       host: "A name or address only. For etcdctl's --endpoints=https://10.0.0.5:2379, type 10.0.0.5 here, 2379 in Port, and choose an SSL mode under SSL / TLS.",
@@ -586,7 +586,7 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "etcd receives the password, then a token on every call, so a password needs an SSL mode other than disable, with or without an SSH tunnel.",
     },
   },
-  // Mirrored from the real entry (Neo4j spec A7), which packages/provider-neo4j/libredb-provider.json states.
+  // Mirrored from the real entry (Neo4j spec A7), which libredb-studio-plugins/providers/neo4j/libredb-provider.json states.
   neo4j: {
     fieldHints: { database: "Leave empty to use the server's home database." },
   },
@@ -690,7 +690,7 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "Sends the username and password in clear text to the management API and the AMQP port, where anyone on the path can read them. Prefer an SSL mode and the TLS ports 15671 and 5671.",
     },
   },
-  // Mirrored from the real entry, which packages/provider-spark/libredb-provider.json states.
+  // Mirrored from the real entry, which libredb-studio-plugins/providers/spark/libredb-provider.json states.
   spark: {
     fieldLabels: { host: "Host", port: "Port", password: "Token", database: "Catalog", schema: "Namespace" },
     fieldPlaceholders: { database: "server default (spark_catalog)", schema: "catalog default" },

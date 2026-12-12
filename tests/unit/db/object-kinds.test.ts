@@ -95,7 +95,7 @@ describe("containerDepth", () => {
    * would write one and has to be cast in here. What the cast reaches is the clamp, and the
    * clamp answers two rather than three: the tree models two levels, and every two-level
    * provider's own path validation refuses a three-segment container independently
-   * (DuckDB's package, `packages/provider-duckdb/tests/integration/duckdb-provider.test.ts`).
+   * (DuckDB's package, `libredb-studio-plugins/providers/duckdb/tests/integration/duckdb-provider.test.ts`).
    */
   test("a third declared level is clamped to two, which is the deepest tree this phase models", () => {
     const threeLevels = {

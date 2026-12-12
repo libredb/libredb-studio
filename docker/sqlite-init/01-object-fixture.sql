@@ -3,7 +3,7 @@
 -- This file IS the fixture: `bun docker/sqlite-init/build-fixture.ts` turns its text into a
 -- database FILE a person can point Studio at. SQLite's provider package, which reads nothing
 -- of Studio's tree, holds the same statements in its object-surface test
--- (`packages/provider-sqlite/tests/integration/objects.test.ts`), copied at its move.
+-- (`libredb-studio-plugins/providers/sqlite/tests/integration/objects.test.ts`), copied at its move.
 --
 -- There is no `docker compose` service for SQLite and there never will be: the engine is a
 -- file, and the build script is what an init directory would be for any other engine.

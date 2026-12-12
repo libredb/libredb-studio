@@ -1,8 +1,8 @@
 /**
  * The fake values the Kubernetes provider package's test cluster plants
- * (packages/provider-kubernetes/tests/fixtures/docker/kubernetes/sample.yaml), and so the package's captures hold, so
+ * (libredb-studio-plugins/providers/kubernetes/tests/fixtures/docker/kubernetes/sample.yaml), and so the package's captures hold, so
  * the end-to-end spec can assert where each one must never appear: a Secret value on no surface at all. The package
- * holds the same table for its kit's test (packages/provider-kubernetes/tests/helpers/sample-markers.ts); e2e reaches
+ * holds the same table for its kit's test (libredb-studio-plugins/providers/kubernetes/tests/helpers/sample-markers.ts); e2e reaches
  * no package by path, so this copy stays beside the spec.
  */
 export const KUBERNETES_SAMPLE_MARKERS = Object.freeze({
