@@ -189,7 +189,7 @@ describe("the confirmation gate's imports", () => {
     );
   }, 30_000); // Twelve walks of the module graph, each a few hundred modules read and scanned.
 
-  test("a planted browser gate module importing @libredb/provider-sdk/manifest is refused", () => {
+  test("a planted browser gate module importing @libredb/provider-sdk/manifest or a language data module is refused", () => {
     const directory = mkdtempSync(path.join(tmpdir(), "confirmation-gate-"));
     try {
       const planted = path.join(directory, "planted-gate.ts");
@@ -205,6 +205,12 @@ describe("the confirmation gate's imports", () => {
       expect(languageDataReach(planted)).toEqual([]);
       writeFileSync(planted, 'export const x = () => import("@libredb/provider-sdk");\n');
       expect(languageDataReach(planted)).toEqual(["@libredb/provider-sdk"]);
+      // A module of a declared language's data, reached by path rather than through an SDK entry.
+      writeFileSync(
+        planted,
+        'import { declaredAgentLanguages } from "@/lib/agent/languages/declared-client";\nexport const x = declaredAgentLanguages;\n',
+      );
+      expect(languageDataReach(planted)).toEqual(["src/lib/agent/languages/declared-client.ts"]);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

@@ -6,11 +6,12 @@
  * repository's, named `@libredb/provider-<name>`), outside `node_modules` (its source, its tests and any build module),
  * imports its own files, Node built-ins, the names its `package.json` declares and `@libredb/provider-sdk`; a module of
  * its tests may also import a `bun:` module such as `bun:test`. A module outside the package's `src/` and `tests/`
- * imports no `child_process`, so a build module starts no program by a specifier the rule reads. A built-in is a name
- * of Node.js's list as Studio commits it (src/lib/provider-host/node-builtins.ts), never what the running runtime
- * serves, so `bun`, `ws` and `undici`, which Bun serves as built-ins, are undeclared names. Nothing in a package
- * imports an `@/` path or climbs out of its directory. The plugins repository's packages are held to the same rule,
- * and to their build, dependency and kit rules, by that repository's own package import guard.
+ * imports no `child_process`, so a build module starts no program by a specifier the rule reads. Such a package has no
+ * `prebuild` or `postbuild` script and no `bunfig.toml`, and neither imports nor declares a provider package but the
+ * SDK. A built-in is a name of Node.js's list as Studio commits it (src/lib/provider-host/node-builtins.ts), never
+ * what the running runtime serves, so `bun`, `ws` and `undici`, which Bun serves as built-ins, are undeclared names.
+ * Nothing in a package imports an `@/` path or climbs out of its directory. The plugins repository's packages are held
+ * to the same rule, and to their build, dependency and kit rules, by that repository's own package import guard.
  *
  * Core (`src/`, `bin/`, `scripts/`, `tests/`, `e2e/` and `vscode-extension/src/`) never reaches into `packages/` by
  * path, so what core sees of a package is what its `exports` publish. Core never imports a provider package by name,
@@ -137,6 +138,70 @@ function packageImportFailures(root: string): string[] {
   return failures.sort();
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const DEPENDENCY_FIELDS = ["dependencies", "peerDependencies", "optionalDependencies", "devDependencies"];
+
+/**
+ * Every way one of Studio's own workspace packages under `root` depends on a provider package, sorted: a name starting
+ * `@libredb/provider-` other than the SDK and its own name, that its `package.json` declares in a dependency field or
+ * that a module of the package imports, every module outside `node_modules` read as {@link packageImportFailures}
+ * reads it. A plugins package's copy is that repository's to judge.
+ */
+function providerDependenceFailures(root: string): string[] {
+  const failures: string[] = [];
+  for (const { directory, manifest } of studioWorkspacePackages(root)) {
+    const foreign = (name: string): boolean =>
+      name.startsWith(PROVIDER_PACKAGE_PREFIX) && name !== SDK && name !== manifest.name;
+    for (const field of DEPENDENCY_FIELDS) {
+      for (const name of Object.keys((manifest[field] as Record<string, unknown> | undefined) ?? {}).filter(foreign)) {
+        failures.push(`${directory}/package.json declares "${name}" in ${field}, another provider package`);
+      }
+    }
+    for (const file of sourceFilesUnder(root, directory)) {
+      for (const specifier of moduleSpecifiers(readFileSync(path.join(root, file), "utf8"))) {
+        if (foreign(packageNameOf(specifier)))
+          failures.push(`${file} imports "${specifier}", another provider package`);
+      }
+    }
+  }
+  return failures.sort();
+}
+
+/**
+ * Every one of Studio's own workspace packages under `root` whose build could run what no import shows, sorted: a
+ * `prebuild` or `postbuild` script, which `bun run build` runs around the build (measured with Bun 1.4.4, 2026-11-27);
+ * a `scripts` that is not an object; and a `bunfig.toml` in the package's directory, which `bun run` reads there and
+ * which can make a script's `node` run Bun. The name is compared in any case, since the file systems of macOS and
+ * Windows find `bunfig.toml` under any case of its letters.
+ */
+function buildHookFailures(root: string): string[] {
+  const failures: string[] = [];
+  for (const { directory, manifest } of studioWorkspacePackages(root)) {
+    for (const name of readdirSync(path.join(root, directory)).filter((n) => n.toLowerCase() === "bunfig.toml")) {
+      failures.push(
+        `${directory} holds ${name}, which bun run build reads in the package's directory: Bun is configured at the repository's root only`,
+      );
+    }
+    const scripts: unknown = manifest.scripts;
+    if (scripts === undefined) continue;
+    if (!isRecord(scripts)) {
+      failures.push(`${directory}/package.json scripts is not an object of named scripts`);
+      continue;
+    }
+    for (const [hook, when] of [
+      ["prebuild", "before"],
+      ["postbuild", "after"],
+    ] as const) {
+      if (hook in scripts) {
+        failures.push(`${directory}/package.json declares scripts.${hook}, which bun run build runs ${when} the build`);
+      }
+    }
+  }
+  return failures.sort();
+}
+
 /**
  * The repository-relative POSIX path a path specifier in core file `file` under `root` lands on, or null for a
  * specifier that is not a path: a relative one is read from the file's directory, an absolute one and a `file:` URL
@@ -198,9 +263,6 @@ function providerPackageImportFailures(root: string): string[] {
   }
   return failures.sort();
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
 
 /**
  * Every core import of a driver a bundled provider package declares, and every stale exception, sorted. A driver is a
@@ -313,6 +375,67 @@ describe("the package import rule", () => {
         `src/lib/a.ts imports "${SDK_TESTING}", the SDK's testing entry, which only tests import`,
         `src/lib/b.ts imports "${SDK_TESTING}", the SDK's testing entry, which only tests import`,
         `vscode-extension/src/d.ts imports "${SDK_TESTING}", the SDK's testing entry, which only tests import`,
+      ]);
+    } finally {
+      removePlantedRoot(root);
+    }
+  });
+
+  test("no Studio workspace package carries a build hook or a bunfig.toml, or imports or declares a provider package", () => {
+    expect(buildHookFailures(REPOSITORY_ROOT)).toEqual([]);
+    expect(providerDependenceFailures(REPOSITORY_ROOT)).toEqual([]);
+  });
+
+  test("a planted Studio package with a build hook, a bunfig.toml or a provider package fails by file and name, a plugins package's copy passed over", () => {
+    const B = "@libredb/provider-b";
+    const root = plantedRoot({
+      copy: [],
+      workspaces: true,
+      linkNodeModules: false,
+      files: {
+        "packages/planted/package.json": JSON.stringify({
+          name: "@libredb/planted",
+          scripts: { prebuild: "node a.mjs", build: "node b.mjs", postbuild: "node c.mjs" },
+          dependencies: { [SDK]: "*", [B]: "*" },
+          devDependencies: { [B]: "*" },
+          optionalDependencies: { [B]: "*" },
+          peerDependencies: { [B]: "*" },
+        }),
+        "packages/planted/BunFig.toml": "",
+        "packages/planted/src/index.ts": [
+          `import { b } from "${B}";`,
+          `export const later = () => import("${B}/later");`,
+          `import { defineProvider } from "${SDK}/calls";`,
+          'import "@libredb/planted/self";',
+          `// import "${B}/in-a-comment";`,
+          "export const value = [b, defineProvider];",
+        ].join("\n"),
+        "packages/planted/tests/a.test.ts": `import "${B}/in-tests";\n`,
+        "packages/scripted/package.json": JSON.stringify({ name: "@libredb/scripted", scripts: "node build.mjs" }),
+        "packages/plugins-c/package.json": JSON.stringify({
+          name: "@libredb/provider-c",
+          scripts: { prebuild: "node a.mjs" },
+          dependencies: { [B]: "*" },
+        }),
+        "packages/plugins-c/bunfig.toml": "",
+        "packages/plugins-c/src/index.ts": `import "${B}";\n`,
+      },
+    });
+    try {
+      expect(buildHookFailures(root)).toEqual([
+        "packages/planted holds BunFig.toml, which bun run build reads in the package's directory: Bun is configured at the repository's root only",
+        "packages/planted/package.json declares scripts.postbuild, which bun run build runs after the build",
+        "packages/planted/package.json declares scripts.prebuild, which bun run build runs before the build",
+        "packages/scripted/package.json scripts is not an object of named scripts",
+      ]);
+      expect(providerDependenceFailures(root)).toEqual([
+        `packages/planted/package.json declares "${B}" in dependencies, another provider package`,
+        `packages/planted/package.json declares "${B}" in devDependencies, another provider package`,
+        `packages/planted/package.json declares "${B}" in optionalDependencies, another provider package`,
+        `packages/planted/package.json declares "${B}" in peerDependencies, another provider package`,
+        `packages/planted/src/index.ts imports "${B}", another provider package`,
+        `packages/planted/src/index.ts imports "${B}/later", another provider package`,
+        `packages/planted/tests/a.test.ts imports "${B}/in-tests", another provider package`,
       ]);
     } finally {
       removePlantedRoot(root);

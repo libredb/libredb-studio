@@ -60,13 +60,12 @@ const ALLOWED: ReadonlySet<string> = new Set([
     them where the SQL ends, which needs a scanner that knows about strings, comments and
     dollar-quoting.
 
-    Admitted on the ONE ground this file accepts: it imported nothing at all, which the test below
-    asserted rather than this comment claiming. It is now core's re-export of the SDK's statement
-    splitter, so its one specifier is `@libredb/provider-sdk/sql`, every file of whose entry the SDK's
-    own guard in the plugins repository holds to value imports of its own directory. That matters more here than "it is pure today",
-    because the lesson recorded above is precisely that direct imports were inspected and the
-    transitive cost is what the policy measures — and a specifier list for THIS file cannot see a
-    dependency the splitter gains later.
+    Admitted on the ONE ground this file accepts: it imported nothing at all, which the test below asserted rather than
+    this comment claiming. It is now core's re-export of the SDK's statement splitter, so its one specifier is
+    `@libredb/provider-sdk/sql`, every file of whose entry the SDK's own guard in the plugins repository holds to value
+    imports of its own directory. That matters more here than "it is pure today", because the lesson recorded above is
+    precisely that direct imports were inspected and the transitive cost is what the policy measures, and a specifier
+    list for THIS file cannot see a dependency the splitter gains later.
   */
   "@/lib/sql/statement-splitter",
   /*

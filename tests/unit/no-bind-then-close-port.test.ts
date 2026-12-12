@@ -12,7 +12,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { type BindThenCloseFinding, bindThenCloseFindings, inBindThenCloseScope } from "../helpers/bind-then-close";
+import {
+  type BindThenCloseFinding,
+  bindThenCloseFindings,
+  bindThenCloseScope,
+  inBindThenCloseScope,
+} from "../helpers/bind-then-close";
+import { plantedRoot, removePlantedRoot } from "../helpers/planted-package";
 import { trackedFiles } from "../helpers/repo-text-scope";
 
 const ROOT = resolve(import.meta.dir, "../..");
@@ -76,6 +82,28 @@ describe("no bind-then-close port", () => {
     expect(findings([register]).map(({ path, owner }) => `${path} ${owner}`)).toEqual([
       "packages/grant-register/tests/unit/a.test.ts closedPort",
     ]);
+  });
+
+  test("Studio's packages are derived from the workspace: every package not named @libredb/provider-*", () => {
+    const root = plantedRoot({
+      copy: [],
+      workspaces: true,
+      linkNodeModules: false,
+      files: {
+        "packages/acme/package.json": JSON.stringify({ name: "@libredb/acme" }),
+        "packages/plugins-x/package.json": JSON.stringify({ name: "@libredb/provider-x" }),
+      },
+    });
+    try {
+      const inScope = bindThenCloseScope(root);
+      expect(inScope("packages/acme/tests/unit/a.test.ts")).toBe(true);
+      expect(inScope("packages/acme/src/a.ts")).toBe(false);
+      expect(inScope("packages/plugins-x/tests/unit/a.test.ts")).toBe(false);
+      expect(inScope("packages/grant-register/tests/unit/a.test.ts")).toBe(false);
+      expect(inScope("tests/unit/a.test.ts")).toBe(true);
+    } finally {
+      removePlantedRoot(root);
+    }
   });
 
   test("every allowance names a site the scan still finds", () => {
