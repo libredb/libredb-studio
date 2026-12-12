@@ -19,7 +19,7 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { hostManifestValidator } from "@/lib/provider-host/admission";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { withManifestGrants } from "@/lib/provider-host/manifest-grants";
-import { bundledPackage, bundledPackages } from "../../../scripts/bundled-set.mjs";
+import { BUNDLED_LIST, bundledPackage, bundledPackages } from "../../../scripts/bundled-set.mjs";
 
 const REPOSITORY_ROOT = join(__dirname, "..", "..", "..");
 const SCHEMA_FILE = join(REPOSITORY_ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
@@ -315,14 +315,28 @@ export function committedPackageCatalogWith(
 }
 
 /**
- * The published catalog: {@link committedPackageCatalog} over every bundled package (`bundledPackages`,
- * scripts/bundled-set.mjs), in the list's order, the packages every channel bundles. Every engine is served by a
- * provider package, so this is the served engine set a case reads in place of a bundled list.
+ * The key of every package the repository at `root` bundles (`bundledPackages`, scripts/bundled-set.mjs), in the
+ * list's order.
  *
- * @throws {Error} With the bundled set's refusal, or naming the package, for a manifest the validator refuses.
+ * @throws {Error} With the bundled set's refusal, or naming the list, where it lists no package, so a case that loops
+ *   over the published catalog never passes over an empty one.
+ */
+export function publishedPackageKeys(root: string): string[] {
+  const keys = bundledPackages(root).map(({ key }) => key);
+  if (keys.length === 0) throw new Error(`${join(root, ...BUNDLED_LIST.split("/"))} lists no package`);
+  return keys;
+}
+
+/**
+ * The published catalog: {@link committedPackageCatalog} over every bundled package ({@link publishedPackageKeys}), in
+ * the list's order, the packages every channel bundles. Every engine is served by a provider package, so this is the
+ * served engine set a case reads in place of a bundled list.
+ *
+ * @throws {Error} With the bundled set's refusal, naming the list, where it lists no package, or naming the package,
+ *   for a manifest the validator refuses.
  */
 export function publishedPackageCatalog(): ServerCatalog {
-  return committedPackageCatalog(...bundledPackages(REPOSITORY_ROOT).map(({ key }) => key));
+  return committedPackageCatalog(...publishedPackageKeys(REPOSITORY_ROOT));
 }
 
 /**
