@@ -19,6 +19,7 @@ import {
   BASELINE_FILE,
   type Baseline,
   type BundledManifest,
+  bundledManifests,
   compareWithBaseline,
   EXCEPTIONS,
   type Exception,
@@ -360,6 +361,17 @@ describe("the bundled set", () => {
   function plantedPackage(id: string): Files {
     return plantedInstalledPackage(`@libredb/provider-${id}`, { engines: [{ id }] });
   }
+
+  test("a bundled manifest is named by its path relative to the root, in its entry and in its refusal", () => {
+    const root = plantedRepository({
+      ...plantedBundledList(["@libredb/provider-broken"]),
+      ...plantedInstalledPackage("@libredb/provider-broken", { engines: [{ id: 1 }] }),
+    });
+    const file = "distribution/bundled/node_modules/@libredb/provider-broken/libredb-provider.json";
+    const bundled = bundledManifests(root);
+    expect(bundled.map((manifest) => manifest.file)).toEqual([file]);
+    expect(() => measureFiles({}, {}, BASE, bundled)).toThrow(`${file}: engine 0 is not an object with a string id`);
+  });
 
   test("a planted installed package the bundled list does not name adds no engine id, and an engine the list names counts in core", () => {
     const root = plantedRepository({
