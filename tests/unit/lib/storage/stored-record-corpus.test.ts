@@ -370,10 +370,10 @@ function installBundledPackages(): void {
     "sparkplug",
     "sqlite",
   ].map((id) => {
-    const json = JSON.parse(readFileSync(bundledPackage(REPOSITORY_ROOT, `provider-${id}`).manifestFile, "utf8"));
-    const verdict = VALIDATOR.validate(json);
+    const { name, manifestFile } = bundledPackage(REPOSITORY_ROOT, `provider-${id}`);
+    const verdict = VALIDATOR.validate(JSON.parse(readFileSync(manifestFile, "utf8")));
     if (!verdict.admitted) throw new Error(`the bundled manifest of ${id} is refused`);
-    return admittedFor(`@libredb/provider-${id}`, verdict.manifest, functionsOf(id));
+    return admittedFor(name, verdict.manifest, functionsOf(id));
   });
   const register = admitted.reduce(
     (granted, pkg) => withManifestGrants(granted, pkg, pkg.manifest),

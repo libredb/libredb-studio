@@ -73,7 +73,7 @@ function installSingleEnginePackages(root: string): void {
     const { manifest } = verdict;
     const functions: ProviderFunctions = Object.fromEntries(manifest.engines.map((engine) => [engine.id, {}]));
     return {
-      name: `@libredb/provider-${type}`,
+      name: bundled.name,
       version: "1.0.0",
       digest: `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}`,
       directory: bundled.directory,
