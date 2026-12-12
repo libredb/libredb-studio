@@ -198,11 +198,12 @@ export async function POST(req: NextRequest) {
     // provider refuses a second statement), and the SQL counter would read a `;` in its comment
     // as a boundary; a provider package's engine whose plan Studio builds is offered one only
     // where Studio reads its text as SQL, so its text is always counted, and one whose plan is
-    // asked by request may read as not SQL, its own parser then holding it to one statement.
+    // asked by request may read as not SQL, its own parser then holding it to one statement, or
+    // state no grammar to count it under, its run gate then asking about every statement.
     // Read only where the engine's record offers a plan: any other engine's explain is refused
     // by name below.
-    if (explain.explain && engine.offers.explain && engine.grants.readsSqlText) {
-      const explainGrammar = planGrammar(engine);
+    const explainGrammar = engine.grants.readsSqlText ? engine.statementGrammar : null;
+    if (explain.explain && engine.offers.explain && explainGrammar !== null) {
       if (
         typeof sql === "string" &&
         (countCodeStatements(sql, explainGrammar) > 1 ||
