@@ -22,7 +22,7 @@
         "src/lib/db/**/*.ts",
         "src/lib/languages/**/*.ts",
         "src/lib/storage/**/*.ts",
-        "packages/*/src/**/*.ts"
+        "src/lib/grant-register/**/*.ts"
       ],
       "rules": {
         "typescript/no-floating-promises": "error",

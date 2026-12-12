@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import { redactUriCredentials } from "@/lib/audit";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import {

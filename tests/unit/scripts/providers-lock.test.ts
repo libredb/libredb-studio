@@ -10,7 +10,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
-import { LEGACY_KEY, registerRefusals } from "@libredb/grant-register/parse";
+import { LEGACY_KEY, registerRefusals } from "@/lib/grant-register/parse";
 import * as lockFormat from "@/lib/provider-host/providers-lock-format";
 import {
   LOCK_BYTE_CAP,

@@ -29,7 +29,7 @@ import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import type { KeyScanAnswer, KeyScanRequest, ProviderImpl } from "@libredb/provider-sdk/calls";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { createHostCore } from "@/lib/provider-host/core/host-core";

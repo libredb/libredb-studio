@@ -29,7 +29,7 @@ import type {
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";

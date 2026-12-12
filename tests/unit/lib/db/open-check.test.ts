@@ -38,7 +38,7 @@ import { composeFormEntry } from "@/lib/db/connection-compose";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import { TUNNEL_FAR_END } from "@/lib/types";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import {
   admittedFor,
   admittedManifest,

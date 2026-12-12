@@ -864,11 +864,11 @@ describe("the out-of-tree fixture", () => {
     }
   });
 
-  test("its engine id and its statement language's name are named in no file under src, bin, scripts, vscode-extension/src or packages", () => {
+  test("its engine id and its statement language's name are named in no file under src, bin, scripts or vscode-extension/src", () => {
     const ids = fixture.engines.map((engine) => engine.id);
     expect(ids.length).toBeGreaterThan(0);
     expect(fixture.language.name).not.toBe("");
-    expect(NAMING_SCAN_ROOTS).toEqual([...STUDIO.coreRoots, "packages"]);
+    expect(NAMING_SCAN_ROOTS).toEqual(STUDIO.coreRoots);
     const files = namingScanFiles(ROOT);
     expect(files.length).toBeGreaterThan(1000);
     expect(filesNaming(files, [...ids, fixture.language.name], readText)).toEqual([]);
@@ -1310,7 +1310,7 @@ describe("the out-of-tree acceptance's checks over captured output", () => {
 
   test("the dependency closure lists each named package and every package it depends on, found as Node finds a package directory, and names a missing one", () => {
     const top = path.join(path.parse(ROOT).root, "repo");
-    const from = path.join(top, "packages", "sdk");
+    const from = path.join(top, "tools", "sdk");
     const manifests: Record<string, Record<string, string>> = {
       [path.join(top, "node_modules", "a")]: { b: "1", c: "1" },
       [path.join(top, "node_modules", "b")]: {},
@@ -1704,7 +1704,7 @@ describe("the out-of-tree acceptance's checks over captured output", () => {
 
   // Plain writes, reads and a directory walk: both sides are built with path.join and no realpath is taken, so the
   // Windows separator and the macOS /var to /private/var link change nothing, and no mode or line ending is read.
-  test("the clean-tree step's scan reports a fixture engine id or language name named in a file under packages/ or scripts/", () => {
+  test("the clean-tree step's scan reports a fixture engine id or language name named in a file under src/ or scripts/", () => {
     const root = mkdtempSync(path.join(tmpdir(), "out-of-tree-naming-"));
     try {
       const write = (parts: readonly string[], text: string): string => {
@@ -1718,10 +1718,11 @@ describe("the out-of-tree acceptance's checks over captured output", () => {
         write(["bin", "a.mjs"], "export {};\n"),
         write(["scripts", "a.ts"], "export {};\n"),
         write(["vscode-extension", "src", "a.ts"], "export {};\n"),
-        write(["packages", "README.md"], "The packages.\n"),
       ];
+      // A file outside the scan roots is not scanned, whatever it names.
+      write(["docs", "a.md"], `${engineId}\n`);
       const planted = write(
-        ["packages", "grant-register", "src", "enums.ts"],
+        ["src", "lib", "grant-register", "enums.ts"],
         `export type Engine = "${engineId.toUpperCase()}";\n`,
       );
       const language = write(["scripts", "b.ts"], `// ${fixture.language.name.toUpperCase()} reads\n`);

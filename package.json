@@ -32,9 +32,6 @@
   },
   "license": "MIT",
   "private": false,
-  "workspaces": [
-    "packages/*"
-  ],
   "publishConfig": {
     "access": "public"
   },
@@ -158,7 +155,7 @@
     "test:components": "bun tests/run-tests.ts tests/components tests/isolated",
     "test:e2e": "bunx playwright test",
     "test:coverage": "bun tests/run-tests.ts --coverage --merge-into=coverage/lcov.info",
-    "coverage:check": "node scripts/check-coverage.mjs --packages-from=. coverage/lcov.info",
+    "coverage:check": "node scripts/check-coverage.mjs coverage/lcov.info",
     "test:coverage-html": "bun run test:coverage && genhtml coverage/lcov.info --output-directory coverage/html && echo '\n Open coverage/html/index.html in your browser'",
     "knip": "knip",
     "bench:host-page": "bun scripts/host-page-benchmark.ts",
@@ -261,7 +258,6 @@
     "@ai-sdk/openai": "4.0.134",
     "@arethetypeswrong/cli": "^0.18.5",
     "@biomejs/biome": "^2.6.10",
-    "@libredb/grant-register": "workspace:*",
     "@libredb/provider-loader": "file:./src/lib/provider-loader",
     "@modelcontextprotocol/client": "2.5.0",
     "@modelcontextprotocol/server": "2.5.0",
@@ -282,6 +278,7 @@
     "@workflow/world-postgres": "5.6.3",
     "acorn": "8.19.2",
     "ai": "7.1.5",
+    "ajv": "^8.17.1",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
     "jsqr": "^1.4.0",

@@ -78,11 +78,6 @@ describe("resolveDocument", () => {
     expect(resolveDocument("src/a.ts", "docs/providers/CONTRACT.md", context)).toBeNull();
   });
 
-  test("inside a workspace package a path may resolve against the package", () => {
-    expect(resolveDocument("packages/acme/src/index.ts", "docs/acme.md", context)).toBe("packages/acme/docs/acme.md");
-    expect(resolveDocument("src/a.ts", "docs/acme.md", context)).toBeNull();
-  });
-
   test("a dotted path resolves beside the citing file or from the root, and names nothing outside the repository", () => {
     expect(resolveDocument("docs/x.md", "../README.md", context)).toBe("README.md");
     expect(resolveDocument(".github/workflows/x.yml", "./README.md", context)).toBe("README.md");
@@ -144,7 +139,6 @@ describe("documentCitationFindings", () => {
     ["a tracked document", "see docs/TOOLCHAIN.md"],
     ["a heading after a comma", 'docs/TOOLCHAIN.md, "Workspace packages"'],
     ["a heading with code in parentheses", 'docs/TOOLCHAIN.md ("The packed library loads (`lib:load`)")'],
-    ["a package document from its package", 'docs/acme.md, "Read-only"'],
     ["a URL", "https://github.com/libredb/libredb-studio/blob/main/docs/gone.md"],
     ["an upstream path", "grpc's doc/statuscodes.md table"],
     ["a placeholder", "packages/<name>/docs/<type-id>.md"],
@@ -156,6 +150,6 @@ describe("documentCitationFindings", () => {
     ["a hyphenated word", "re-run the E-mail test and the C-style loop on a CI-1 runner"],
     ["a version or a file name", "v1.C-2 and x/C-3 and C-4.md"],
   ])("leaves alone %s", (_name, text) => {
-    expect(found(text, "packages/acme/src/index.ts")).toEqual([]);
+    expect(found(text)).toEqual([]);
   });
 });

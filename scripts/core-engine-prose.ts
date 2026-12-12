@@ -41,9 +41,8 @@
  *   `PostgreSQL` names `postgresql`, not its first eight letters. Whether the match sits in a comment, a string or
  *   code is not read.
  * - Tiers: source is `src/`, `bin/`, `scripts/`, `vscode-extension/src/`, `vscode-extension/scripts/`,
- *   `packages/grant-register/` outside its `tests/`, `docker/*.mjs`, `docker/*.sh` and `docker-entrypoint.sh`; tests
- *   is `tests/`, `e2e/`, `vscode-extension/test/`, the grant register's `tests/` and the Playwright configuration files;
- *   configuration is every other file.
+ *   `docker/*.mjs`, `docker/*.sh` and `docker-entrypoint.sh`; tests is `tests/`, `e2e/`, `vscode-extension/test/` and
+ *   the Playwright configuration files; configuration is every other file.
  * - Exclusions, applied in this order: `excludedPaths` removes every line of the files it matches (the first matching
  *   entry is the one applied); `debt` removes every line of the source files it matches and counts them in
  *   `source.debtLines`, each naming the open issue that removes that code; on a line that survives both,
@@ -231,14 +230,11 @@ function wordsOn(line: string, pattern: RegExp): Set<string> {
 }
 
 function tierOf(file: string): ProseTier {
-  if (
-    /^(tests|e2e|vscode-extension\/test|packages\/grant-register\/tests)\//.test(file) ||
-    /^playwright.*\.config\.ts$/.test(file)
-  ) {
+  if (/^(tests|e2e|vscode-extension\/test)\//.test(file) || /^playwright.*\.config\.ts$/.test(file)) {
     return "tests";
   }
   if (
-    /^(src|bin|scripts|vscode-extension\/src|vscode-extension\/scripts|packages\/grant-register)\//.test(file) ||
+    /^(src|bin|scripts|vscode-extension\/src|vscode-extension\/scripts)\//.test(file) ||
     /^docker\/[^/]+\.(mjs|sh)$|^docker-entrypoint\.sh$/.test(file)
   ) {
     return "source";

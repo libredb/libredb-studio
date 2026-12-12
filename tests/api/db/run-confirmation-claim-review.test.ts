@@ -23,8 +23,8 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { parseGrantRegister } from "@libredb/grant-register";
-import type { RegisterPackageRow } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
+import type { RegisterPackageRow } from "@/lib/grant-register";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";

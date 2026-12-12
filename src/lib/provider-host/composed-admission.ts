@@ -33,7 +33,7 @@
  * time. A record's manifest equal to the composed one is a consistency check between two values the library's build
  * wrote.
  */
-import type { GrantRegister } from "@libredb/grant-register";
+import type { GrantRegister } from "@/lib/grant-register";
 import { awaitWithin, deadlineSignal } from "@libredb/provider-sdk/calls";
 import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import { types } from "node:util";

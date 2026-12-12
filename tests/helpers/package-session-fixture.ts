@@ -18,7 +18,7 @@
 import * as fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import { readFunctionSlots } from "@libredb/provider-sdk/calls";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import type { ComposedPackage } from "@/lib/provider-host/composed-admission";

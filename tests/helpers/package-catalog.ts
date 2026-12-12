@@ -11,7 +11,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { RegisterGrants, RegisterPackageRow } from "@libredb/grant-register";
+import type { RegisterGrants, RegisterPackageRow } from "@/lib/grant-register";
 import { ABSENT_READINGS, type AbsentReadingMember } from "@libredb/provider-sdk/absent-readings";
 import type {
   PlanRenderFunction,

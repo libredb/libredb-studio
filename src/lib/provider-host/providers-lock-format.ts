@@ -15,7 +15,7 @@
  * - `grants`, optional: the package's grants, a list of 1 to `LOCK_ENGINE_CAP` grants, each
  *   `{ "engine", "grants", "reasons"? }` for one of the entry's own engine ids, at most one an engine. A grant is read
  *   as the grant register's package row of the entry's own name, version and digest and its engine
- *   (`registerRefusals` of `@libredb/grant-register/parse`, the register's schema and code rules, without the committed
+ *   (`registerRefusals` of `@/lib/grant-register/parse`, the register's schema and code rules, without the committed
  *   register's rows), so it cannot name another package, and the first refusal of that read refuses the lock under the
  *   register's rule at the pointer of the value in the lock. The entry's digest does not cover it: the grant is keyed
  *   by the digest, not part of the artifact.
@@ -40,8 +40,8 @@
  * `serializeProvidersLock` gives, which is the same for the same entries in any order, under the file name
  * `LOCK_FILE_NAME` in the providers directory.
  */
-import { type RegisterGrants, type RegisterReasons, registerRefusals } from "@libredb/grant-register/parse";
-import registerSchema from "@libredb/grant-register/register.schema.json";
+import { type RegisterGrants, type RegisterReasons, registerRefusals } from "@/lib/grant-register/parse";
+import registerSchema from "@/lib/grant-register/register.schema.json";
 import { LOCK_SHAPE_RULES, lockRefusal } from "./lock-refusals";
 import type { LockRefusal, LockShapeRule } from "./provider-refusals";
 

@@ -53,15 +53,14 @@ describe("login hero props", () => {
 
   test("the hero and the wire-compatible line reach neither the grant reader nor the bundled engine lists", () => {
     for (const entry of ["src/components/login/hero-proof.tsx", "src/components/login/wire-compatible-line.tsx"]) {
-      const { modules, packages, unresolved } = valueImportClosure(entry);
-      expect([entry, packages.filter((name) => name.startsWith("@libredb/grant-register"))]).toEqual([entry, []]);
+      const { modules, unresolved } = valueImportClosure(entry);
       expect([entry, unresolved]).toEqual([entry, []]);
       expect(modules).toContain(entry);
       const reached = modules.filter(
         (module) =>
           module === "src/lib/db/claim-grants.ts" ||
           module === "src/lib/db/compatibility.ts" ||
-          module.startsWith("packages/grant-register/"),
+          module.startsWith("src/lib/grant-register/"),
       );
       expect([entry, reached]).toEqual([entry, []]);
     }

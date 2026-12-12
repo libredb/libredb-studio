@@ -41,7 +41,7 @@ Studio's side, from the providers directories through the lock and admission to 
 The engine-neutral database layer is [`src/lib/db/`](../src/lib/db/).
 Its one answer to which engine a connection's `type` names is the server's engine catalog ([`server-catalog.ts`](../src/lib/db/server-catalog.ts)), composed at boot from the admitted manifests.
 Every per-engine fact outside the provider layer is a row of a contract registry read from that record: the connection form and connection string, the execution UI, the query dialects, the editor languages, the SQL grammar ([`sql-grammar/`](../src/lib/db/sql-grammar/)), the SQL Studio writes ([`sql-writing/`](../src/lib/db/sql-writing/)), the migration DDL ([`migration-ddl/`](../src/lib/db/migration-ddl/)) and the request a tree click writes ([`query-generators/`](../src/lib/db/query-generators/)).
-A claim a manifest makes is granted as the more restrictive of the request and Studio's grant register ([`claim-grants.ts`](../src/lib/db/claim-grants.ts), [`packages/grant-register/`](../packages/grant-register/)).
+A claim a manifest makes is granted as the more restrictive of the request and Studio's grant register ([`claim-grants.ts`](../src/lib/db/claim-grants.ts), [`grant-register/`](../src/lib/grant-register/)).
 [`tests/unit/lib/no-engine-branches.test.ts`](../tests/unit/lib/no-engine-branches.test.ts) fails on a branch on an engine id anywhere else.
 
 The browser reads the same catalog as data from `GET /api/engines` ([`src/lib/catalog/`](../src/lib/catalog/)), and never runs a package's code: SQL that a package's own function writes is asked of the server.
@@ -87,6 +87,6 @@ The boundaries the code keeps: the proxy and each route both check the session; 
 ## Where the rest lives
 
 - [TOOLCHAIN.md](TOOLCHAIN.md): the formatter, the linters, the test runner, coverage, packaging and the extension's build.
-- [`tests/`](../tests/): unit, API, integration, hook, component, security and evaluation tests; the grant register, the one workspace package, keeps its own under `packages/grant-register/tests/`.
+- [`tests/`](../tests/): unit, API, integration, hook, component, security and evaluation tests.
 - [`e2e/`](../e2e/): the Playwright tests.
 - [`charts/libredb-studio/`](../charts/libredb-studio/), [`operator/`](../operator/), [`deploy/`](../deploy/), [`packaging/`](../packaging/) and [`desktop/`](../desktop/): the channels ([DISTRIBUTION.md](DISTRIBUTION.md)).

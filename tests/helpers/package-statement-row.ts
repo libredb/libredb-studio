@@ -4,7 +4,7 @@
  * statement tool serves it while its record offers no execution profile, so each refuses it by name before any open,
  * fence or query event. Its package's implementation is empty, so an open of it would fail the case.
  */
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import { type ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { admittedFor, admittedManifest, packageRow, withLoosestClaims } from "./package-catalog";

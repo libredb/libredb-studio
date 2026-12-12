@@ -95,7 +95,7 @@
       "reason": "the real-engine harness: it starts or drives a real engine by name"
     },
     {
-      "paths": "^packages/grant-register/src/register\\.json$|^knip\\.json$",
+      "paths": "^src/lib/grant-register/register\\.json$|^knip\\.json$",
       "reason": "a registry or ledger keyed by engine, or a guard that lists engine words"
     },
     {

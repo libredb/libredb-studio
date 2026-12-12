@@ -19,7 +19,7 @@
  * so a package a test admits beside these has no register row.
  */
 import { randomUUID } from "node:crypto";
-import type { RegisterGrants } from "@libredb/grant-register";
+import type { RegisterGrants } from "@/lib/grant-register";
 import { type ExecuteAnswer, type ExecuteRequest, rowsSource, type TreeRequest } from "@libredb/provider-sdk/calls";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import type { CommittedPackages } from "./committed-package-catalog";

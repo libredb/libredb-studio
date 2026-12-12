@@ -1,15 +1,15 @@
 /**
- * The grant register's schema: closed at every object, every grant member required, and read by the package's reader
+ * The grant register's schema: closed at every object, every grant member required, and read by the register's reader
  * exactly as ajv reads it. ajv runs here only, in the tests: the reader reads the schema without compiling code, so it
- * runs where ajv cannot (src/schema-subset.ts). Every engine id here is synthetic and every digest generated at run
+ * runs where ajv cannot (src/lib/grant-register/schema-subset.ts). Every engine id here is synthetic and every digest generated at run
  * time.
  */
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020";
-import schema from "../src/register.schema.json";
-import { parseGrantRegister } from "../src/index";
-import { schemaRefusals } from "../src/schema-subset";
-import { digest, ENGINE_A, grants, legacyRow, omit, packageRow } from "./helpers/rows";
+import schema from "@/lib/grant-register/register.schema.json";
+import { parseGrantRegister } from "@/lib/grant-register";
+import { schemaRefusals } from "@/lib/grant-register/schema-subset";
+import { digest, ENGINE_A, grants, legacyRow, omit, packageRow } from "./rows";
 
 type Node = Record<string, unknown>;
 

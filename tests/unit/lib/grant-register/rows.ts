@@ -1,5 +1,5 @@
 /**
- * Register rows built in code for the package's tests, under synthetic engine ids, with every digest generated at run
+ * Register rows built in code for the grant register's tests, under synthetic engine ids, with every digest generated at run
  * time.
  */
 import { createHash, randomUUID } from "node:crypto";

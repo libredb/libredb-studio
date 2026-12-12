@@ -29,7 +29,7 @@
  * It imports none of the modules the component tests mock (`@/lib/auth`, `@/lib/storage`, the hooks), so a test that
  * mocks them may import it after its mocks.
  */
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import type { ObjectModel, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";

@@ -19,7 +19,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-const realRegister = { ...(await import("@libredb/grant-register")) };
+const realRegister = { ...(await import("@/lib/grant-register")) };
 
 const gate = await import("@/lib/sql/dangerous-query");
 const { hasUnreadableRun, isDangerousQuery, readingOfType } = await import("../../helpers/browser-gate-by-type");

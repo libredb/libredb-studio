@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import type { RegisterGrants } from "@libredb/grant-register";
+import type { RegisterGrants } from "@/lib/grant-register";
 import {
   AgentComposedSqlError,
   attach,

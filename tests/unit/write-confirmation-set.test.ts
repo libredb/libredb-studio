@@ -335,7 +335,6 @@ describe("the bundled review", () => {
     const planted = fs.realpathSync.native(
       plantedRoot({
         copy: [],
-        workspaces: true,
         linkNodeModules: false,
         files: {
           ...plantedInstalledPackage(name, manifest, "1.0.0", { private: true }),

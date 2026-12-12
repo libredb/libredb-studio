@@ -33,7 +33,7 @@ const REGENERATE = "run bun run prose:baseline and commit the result";
 
 type Files = Record<string, string>;
 
-/** A planted bundled package's manifest, at the path a workspace package's manifest has. */
+/** A planted bundled package's manifest, at the path an installed bundled package's manifest has. */
 function manifest(
   directory: string,
   engines: readonly { id: string; displayName?: string; fenceAliases?: readonly string[] }[],
@@ -184,10 +184,10 @@ describe("the word list is read from the manifests at run time", () => {
 
   test("a binary file is not read, and the grant register is core", () => {
     const measured = measureFiles({
-      "packages/grant-register/src/planted.ts": "// quokka\n",
+      "src/lib/grant-register/planted.ts": "// quokka\n",
       "src/lib/planted.bin": "quokka\0quokka\n",
     });
-    expect(measured.baseline.files.source).toEqual(["packages/grant-register/src/planted.ts"]);
+    expect(measured.baseline.files.source).toEqual(["src/lib/grant-register/planted.ts"]);
     expect(measured.report["tests.lines"]).toBe(0);
   });
 
@@ -244,14 +244,12 @@ describe("tiers", () => {
     ["scripts/planted.ts", "source"],
     ["vscode-extension/src/planted.ts", "source"],
     ["vscode-extension/scripts/planted.mjs", "source"],
-    ["packages/grant-register/src/planted.ts", "source"],
     ["docker/planted.mjs", "source"],
     ["docker/planted.sh", "source"],
     ["docker-entrypoint.sh", "source"],
     ["tests/unit/planted.test.ts", "tests"],
     ["e2e/planted.spec.ts", "tests"],
     ["vscode-extension/test/planted.test.ts", "tests"],
-    ["packages/grant-register/tests/planted.test.ts", "tests"],
     ["playwright.config.ts", "tests"],
     ["playwright.planted.config.ts", "tests"],
     ["docker/quokka/init.sh", "config"],

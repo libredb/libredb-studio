@@ -59,7 +59,7 @@ Feature suggestions are welcome! Please provide:
 2. **Fork the repository** and create your branch from `main`.
 3. **Write the failing test first, then the fix.** Every change that adds or alters executable
    lines lands with its tests in the same PR. The CI gate is line coverage, 99% of the merged report
-   and 90% of each workspace package and of `src/` (`scripts/check-coverage.mjs` fails the required
+   and 90% of `src/` (`scripts/check-coverage.mjs` fails the required
    `Unit & Integration Tests` job under either floor), so a
    PR without tests cannot merge no matter how small the change.
 4. **Run the checks locally when your environment supports them.** They mirror the required CI checks:

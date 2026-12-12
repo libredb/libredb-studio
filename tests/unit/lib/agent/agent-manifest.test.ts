@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import {
   AGENT_REQUIREMENT_ENGINES,
   type AgentAvailabilityTables,

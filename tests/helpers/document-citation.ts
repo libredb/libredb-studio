@@ -4,10 +4,9 @@
  *
  * A document path is repository-relative when its first directory is a top-level directory of the repository, or
  * when it opens with `./` or `../`; such a path names a tracked file as written, against the citing file's own
- * directory when it opens with a dot, or, inside a workspace package (`packages/<name>/`), against that package,
- * since the package is the root its own code and tests name paths from. A path whose first directory is no
- * top-level directory of the repository is an upstream or archive path (an upstream repository's `doc/`, a packed
- * tarball's `package/`, a packed extension's `extension/`) and is not read; a path inside a URL, a glob or a
+ * directory when it opens with a dot. A path whose first directory is no top-level directory of the repository is an
+ * upstream or archive path (an upstream repository's `doc/`, a packed tarball's `package/`, a packed extension's
+ * `extension/`) and is not read; a path inside a URL, a glob or a
  * template substitution is not read either. A path pinned at a commit (`<path>@<sha>`, the form the parity ledger
  * records a retired file in) names the file as it stood at that commit, which `git show` reaches, and is not read
  * either. A relative Markdown link is `tests/unit/doc-links.test.ts`'s.
@@ -131,8 +130,6 @@ export function resolveDocument(path: string, cited: string, context: CitationCo
     const fromRoot = posix.normalize(cited);
     return context.tracked.has(fromRoot) ? fromRoot : null;
   }
-  const pkg = /^packages\/[^/]+\//.exec(path)?.[0];
-  if (pkg !== undefined && context.tracked.has(`${pkg}${cited}`)) return `${pkg}${cited}`;
   if (context.tracked.has(cited)) return cited;
   const first = cited.slice(0, cited.indexOf("/"));
   if (!context.topLevel.has(first)) return undefined;

@@ -11,7 +11,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { RegisterPackageRow } from "@libredb/grant-register";
+import type { RegisterPackageRow } from "@/lib/grant-register";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { servedEngines } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";

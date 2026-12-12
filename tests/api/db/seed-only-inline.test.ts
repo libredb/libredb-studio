@@ -12,7 +12,7 @@ import { join } from "node:path";
 import * as actualFactory from "@/lib/db/factory";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";

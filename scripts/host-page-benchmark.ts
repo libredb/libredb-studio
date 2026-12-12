@@ -6,8 +6,8 @@
  * Run as `bun run bench:host-page [-- --node <path>]`, never by `bun run test`: its timings hold only on an idle
  * reference machine, not on a shared runner. It bundles the case module (scripts/host-page-benchmark/case.ts) with
  * `Bun.build` into a temporary directory under `node_modules/.cache`, so Node resolves the bundle's external packages from
- * the repository's own `node_modules`: Studio's `@/` paths and the workspace packages are bundled from source, and
- * every other package stays external. It then runs one fresh Node child per shape and row count, one at a time, under
+ * the repository's own `node_modules`: Studio's `@/` paths are bundled from source, and every other package stays
+ * external. It then runs one fresh Node child per shape and row count, one at a time, under
  * `--expose-gc --max-old-space-size=3000` with a 300 s timeout, and reads each child's one JSON line.
  *
  * It prints the machine, the runtime, every case and a pass or fail per threshold, and exits 1 when any threshold
@@ -18,7 +18,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { BunPlugin } from "bun";
-import { workspacePackageSourcePaths } from "./workspace-packages.mjs";
 import type { CaseReport, RowCount, Shape } from "./host-page-benchmark/case";
 
 const ROOT = path.resolve(import.meta.dir, "..");
@@ -40,20 +39,14 @@ export const THRESHOLDS = Object.freeze({
   T5: 160,
 });
 
-/** Resolves `@/` to Studio's source and each workspace package's exports to its source file, so both are bundled. */
+/** Resolves `@/` to Studio's source, so it is bundled. */
 function sourcePlugin(): BunPlugin {
-  const packages = workspacePackageSourcePaths(ROOT) as Record<string, string[]>;
   return {
     name: "studio-source",
     setup(context) {
       context.onResolve({ filter: /^@\// }, (args) => ({
         path: Bun.resolveSync(`./${args.path.slice(2)}`, path.join(ROOT, "src")),
       }));
-      context.onResolve({ filter: /^@libredb\/provider-sdk/ }, (args) => {
-        const target = packages[args.path]?.[0];
-        if (target === undefined) throw new Error(`No workspace export for ${args.path}.`);
-        return { path: path.join(ROOT, target) };
-      });
     },
   };
 }

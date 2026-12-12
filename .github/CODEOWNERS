@@ -2,7 +2,7 @@
 /distribution/bundled/package.json @cevheri
 /distribution/bundled/bun.lock @cevheri
 /distribution/bundled-review.json @cevheri
-/packages/grant-register/src/ @cevheri
+/src/lib/grant-register/ @cevheri
 /src/lib/db/claim-grants.ts @cevheri
 /src/lib/db/grammar-digest.ts @cevheri
 /src/lib/db/language-digest.ts @cevheri

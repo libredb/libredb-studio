@@ -10,7 +10,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { RegisterPackageRow } from "@libredb/grant-register";
+import type { RegisterPackageRow } from "@/lib/grant-register";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { type BundledPackage, bundledPackages } from "../../scripts/bundled-set.mjs";

@@ -2,7 +2,6 @@
 /**
  * The isolation ratchet: counters of provider knowledge in Studio's core, of the grant register's legacy rows and of
  * core source files named after an engine, that may only fall (issues #2514, #2580, #2777 and #2778).
- * Every `packages/` directory is classified, so none holds engine knowledge no counter counts.
  * `tests/unit/isolation-ratchet.test.ts` measures the working tree and holds it to the committed baseline
  * `tests/unit/isolation-ratchet.baseline.json`, so a change that adds engine knowledge to core fails, and a change
  * that removes some fails too until it regenerates the baseline, so an improvement can never be undone silently.
@@ -17,7 +16,7 @@
  * With no argument it prints every counter, gate and report-only, one per line, then each report id list as one JSON
  * array token, then the files of each legacy-or-package fork counter as one JSON object token.
  * `--write` (as `bun run isolation:baseline`) writes the baseline, and refuses, writing nothing, when an exception or a
- * path exception is stale, when a `packages/` directory is unclassified, or when any gate counter is worse than the
+ * path exception is stale, or when any gate counter is worse than the
  * committed baseline: the command never raises a gate counter. It writes when no baseline exists yet.
  * A baseline that does not parse is refused by `--write` too, so a change that adds or removes a counter, or changes
  * what one counts, deletes the file and regenerates it, which review sees as a whole-file rewrite; its commit body
@@ -42,16 +41,16 @@
  *   is an exact string, and a display label such as "Kafka" is not the id.
  * - Core source: files under `src/`, `bin/`, `scripts/` and `vscode-extension/src/` ending in `.ts`, `.tsx`, `.js`,
  *   `.jsx`, `.mjs`, `.cjs`, `.mts` or `.cts`, outside `src/lib/db/providers/` (counted as legacy provider files) and
- *   `packages/`, except this script: its exception list quotes the excepted lines, so counting it would keep those ids
- *   named in core for as long as the list exists.
+ *   `src/lib/grant-register/` (counted as grant register files), except this script: its exception list quotes the
+ *   excepted lines, so counting it would keep those ids named in core for as long as the list exists.
  * - Generated: a core source file whose base name holds `.generated.`. It counts toward no hand-written counter, and
  *   toward generated lines unless it is a statement language module.
  * - Statement language modules: every file, of any extension, under `src/lib/languages/`; every file in a
  *   subdirectory of `src/lib/agent/languages/`, its `engines/` included; every `src/lib/db/operations/<name>-admission.ts`
  *   directly in that directory, matched by file name, so an engine-neutral module there must be named otherwise. A
  *   hand-written one stays hand-written core for the engine naming counters.
- * - Grant register files: every file, of any extension, under `packages/grant-register/`
- *   (`GRANT_REGISTER_DIRECTORY`), except those under its `tests/`. No exception applies to them.
+ * - Grant register files: every file, of any extension, under `src/lib/grant-register/` (`GRANT_REGISTER_DIRECTORY`).
+ *   No exception applies to them.
  * - Grant register rows: when the tree holds any grant register file, the rows of `GRANT_REGISTER_FILE`, read as JSON.
  *   A missing file, text that is not JSON, a value that is not an array, a row that is not an object with a string
  *   `engine`, a row whose `reasons` is present and not an object, a row whose `grants` is not an object, or a row whose
@@ -63,9 +62,6 @@
  * - Single-engine statement languages: the string `grants.statementLanguage` values of the register's rows, each kept
  *   when the rows granting it name exactly one distinct `engine`. A line names one by the engine naming rule above,
  *   over these ids.
- * - Unclassified: a directory `packages/<directory>/` holding a file that is not the grant register's, so no counter
- *   would count it. A file directly under `packages/`, such as its README, is no directory and
- *   is passed over.
  * - Lines of a file: the number of newlines, plus one when the text is non-empty and does not end with one.
  * - Exceptions: `EXCEPTIONS`, a closed list of reviewed lines that name an id but carry no engine knowledge, each with
  *   its file, its ids, the exact trimmed text of the line and the reason. The kinds are: a `STORAGE_PROVIDER` value
@@ -245,8 +241,7 @@ export interface Baseline {
 }
 
 /**
- * One measurement of a tree. `stale` names each exception or path exception that is stale, and `unclassified` each
- * `packages/<directory>/` no counter counts. `lineGateFiles` lists, sorted, the files each line gate counted, so the
+ * One measurement of a tree. `stale` names each exception or path exception that is stale. `lineGateFiles` lists, sorted, the files each line gate counted, so the
  * one-gate rule is testable and a count can be traced to its files. `legacyForkFiles` maps, for each fork counter,
  * every file holding its pattern, in sorted order, to the lines counted in it.
  */
@@ -257,7 +252,6 @@ export interface Measurement {
   readonly lineGateFiles: Readonly<Record<LineGate, readonly string[]>>;
   readonly legacyForkFiles: Readonly<Record<LegacyForkCounter, Readonly<Record<string, number>>>>;
   readonly stale: readonly string[];
-  readonly unclassified: readonly string[];
 }
 
 /** A reviewed line that names an engine id and carries no engine knowledge. */
@@ -309,11 +303,11 @@ export function bundledManifests(root: string): BundledManifest[] {
   }));
 }
 
-/** The directory under `packages/` of the grant register, `@libredb/grant-register`, counted on its own. */
-export const GRANT_REGISTER_DIRECTORY = "grant-register";
+/** The directory of the grant register, `@/lib/grant-register`, counted on its own. */
+export const GRANT_REGISTER_DIRECTORY = "src/lib/grant-register/";
 
 /** The grant register's rows, read whenever the tree holds any grant register file. */
-export const GRANT_REGISTER_FILE = "packages/grant-register/src/register.json";
+export const GRANT_REGISTER_FILE = "src/lib/grant-register/register.json";
 
 /**
  * The generated core modules that project no engine data, which no counter reads: the distribution channels
@@ -763,7 +757,6 @@ const TEST_ROOTS = ["tests/", "e2e/", "vscode-extension/test/"];
 const PATH_TEST_ROOTS = ["tests/", "e2e/"];
 const LEGACY_PROVIDERS = "src/lib/db/providers/";
 const DECLARATION = /^src\/lib\/db\/engine-declarations\/([^/]+)\.json$/;
-const PACKAGE_DIRECTORY = /^packages\/([^/]+)\//;
 const AGENT_LANGUAGE_DIR_FILE = /^src\/lib\/agent\/languages\/[^/]+\/./;
 const LANGUAGES = "src/lib/languages/";
 const LANGUAGE_ADMISSION = /^src\/lib\/db\/operations\/[^/]+-admission\.ts$/;
@@ -985,6 +978,7 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
       under(CORE_ROOTS, file) &&
       CODE_FILE.test(file) &&
       !file.startsWith(LEGACY_PROVIDERS) &&
+      !file.startsWith(GRANT_REGISTER_DIRECTORY) &&
       file !== THIS_SCRIPT &&
       !NON_ENGINE_GENERATED.includes(file),
   );
@@ -996,10 +990,7 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
 
   const used = new Set<Exception>();
   const naming = scanNaming(tree, handwritten, pattern, lists.exceptions, used);
-  const registerRoot = `packages/${GRANT_REGISTER_DIRECTORY}/`;
-  const registerFiles = files.filter(
-    (file) => file.startsWith(registerRoot) && !file.startsWith(`${registerRoot}tests/`),
-  );
+  const registerFiles = files.filter((file) => file.startsWith(GRANT_REGISTER_DIRECTORY));
   const registerNaming = scanNaming(tree, registerFiles, pattern, [], new Set());
   const registerRows = registerFiles.length === 0 ? [] : readRegisterRows(tree, files);
   const singleLanguages = singleEngineLanguages(registerRows);
@@ -1010,9 +1001,6 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
     [],
     new Set(),
   );
-  const unclassified = [...new Set(files.map((file) => PACKAGE_DIRECTORY.exec(file)?.[1]))]
-    .filter((directory): directory is string => directory !== undefined && directory !== GRANT_REGISTER_DIRECTORY)
-    .map((directory) => `packages/${directory}/ is not the grant register, so no counter counts it`);
   for (const entry of lists.exceptions) {
     if (!used.has(entry)) {
       stale.push(
@@ -1092,7 +1080,6 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
     lineGateFiles: { "coreGenerated.lines": generated, "statementLanguages.lines": statementLanguageModules },
     legacyForkFiles: forks,
     stale,
-    unclassified,
   };
 }
 
@@ -1279,11 +1266,6 @@ export function main(argv: readonly string[], io: Io): number {
   if (measured.stale.length > 0) {
     for (const line of measured.stale) io.error(line);
     io.error("The baseline is not rewritten: remove or correct each stale entry above.");
-    return 1;
-  }
-  if (measured.unclassified.length > 0) {
-    for (const line of measured.unclassified) io.error(line);
-    io.error("The baseline is not rewritten: classify each packages/ directory above.");
     return 1;
   }
   const committed = io.readBaseline();

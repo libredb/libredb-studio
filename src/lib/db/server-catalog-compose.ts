@@ -92,7 +92,7 @@
  * id is transposed into each engine's own frozen record and the engines are kept in Maps, so no engine-keyed plain
  * object is read by a client's value.
  */
-import type { GrantRegister, RegisterRow } from "@libredb/grant-register";
+import type { GrantRegister, RegisterRow } from "@/lib/grant-register";
 import { declaredExplainFormats } from "@libredb/provider-sdk/calls";
 import {
   absentReading,

@@ -17,7 +17,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { parseGrantRegister, type RegisterGrants, type RegisterRow } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants, type RegisterRow } from "@/lib/grant-register";
 import { composeStatementLanguageData, type StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { type AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
 import { composeDeclaredLanguages } from "@/lib/agent/languages/declared-registry";

@@ -8,7 +8,7 @@
  * read-only metadata session's tree reads answer what the stub's members answer (`walkedEngineSessions`).
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
-import type { RegisterGrants } from "@libredb/grant-register";
+import type { RegisterGrants } from "@/lib/grant-register";
 import type { CallContext, TreeRequest } from "@libredb/provider-sdk/calls";
 import { providerError } from "@libredb/provider-sdk/errors";
 import {

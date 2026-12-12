@@ -19,7 +19,7 @@
  * grammar and the language data and grants the language and text-not-SQL, decides-alone as the case says, every other
  * member at its claim's restrictive value.
  */
-import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import type { ConfirmationReading, ProviderFunction } from "@libredb/provider-sdk/calls";
 import type { GrammarFacts, ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";

@@ -27,16 +27,7 @@ const INSTALLED_DIR = path.join(ROOT, "node_modules", "@libredb", "provider-load
 const REINSTALL = "the installed provider loader differs from src/lib/provider-loader: run bun install";
 const LOADER_DIRECTORY = "src/lib/provider-loader";
 /** The directories whose code could import the loader. */
-const SCANNED_ROOTS = [
-  "src",
-  "bin",
-  "scripts",
-  "tests",
-  "e2e",
-  "vscode-extension/src",
-  "vscode-extension/test",
-  "packages",
-];
+const SCANNED_ROOTS = ["src", "bin", "scripts", "tests", "e2e", "vscode-extension/src", "vscode-extension/test"];
 /** The loader's own tests, which import its source path so that its lines are measured. */
 const OWN_TESTS = "tests/unit/lib/provider-loader/";
 

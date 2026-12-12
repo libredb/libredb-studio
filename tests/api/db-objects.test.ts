@@ -50,7 +50,7 @@ import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/i
 import type { SessionTarget, TreeTarget } from "@/lib/api/session-target";
 import type { ObjectsSession } from "@/lib/provider-host/core/objects";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import type { EditAnswer, EditRequest, ProviderImpl } from "@libredb/provider-sdk/calls";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "../helpers/package-catalog";

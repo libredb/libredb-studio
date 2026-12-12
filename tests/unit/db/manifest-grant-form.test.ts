@@ -1,7 +1,7 @@
 /**
  * One form for a grant: an engine's `grants` member in a provider manifest
  * (libredb-studio-plugins/sdk/src/manifest/manifest.schema.json, `$defs.engineGrant`) holds `grants` and `reasons` in the
- * form the grant register defines for a row (packages/grant-register/src/register.schema.json, `$defs.grants` and
+ * form the grant register defines for a row (src/lib/grant-register/register.schema.json, `$defs.grants` and
  * `$defs.reasons`), but for the sixteen members a grant may leave out where it grants nothing for them (#3253): each is
  * optional in the manifest and refuses its none by its shape, and the SDK's composer (`composeEngineGrant`) writes it
  * at its absent reading before the register reads the row, so a first-party manifest's grant reads as the register row
@@ -20,8 +20,8 @@ import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { parseGrantRegister } from "@libredb/grant-register";
-import registerSchema from "@libredb/grant-register/register.schema.json";
+import { parseGrantRegister } from "@/lib/grant-register";
+import registerSchema from "@/lib/grant-register/register.schema.json";
 import { type AbsentReadingMember, absentReading } from "@libredb/provider-sdk/absent-readings";
 import { manifestEngineGrants, manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { admittedFor, admittedManifest, packageRow } from "../../helpers/package-catalog";

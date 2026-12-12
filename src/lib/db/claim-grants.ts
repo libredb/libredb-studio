@@ -111,7 +111,7 @@
  *
  * Studio's review of each policy, MCP and connection claim, of the agent mode claims `agent.statementLanguage` and
  * `facets.agentReadings`, of the agent overlay's claim and of the SQL text claims for an engine is the engine's row of
- * the grant register, `@libredb/grant-register`: one call, `grantEngineClaims`, grants every claim of
+ * the grant register, `@/lib/grant-register`: one call, `grantEngineClaims`, grants every claim of
  * one engine against its row, or at each claim's restrictive value where no row exists. An engine's SQL text request
  * and language data request are its admitted declaration's, with the digests of its grammar and of its statement
  * language data computed on the server by the server catalog's composer, so no module the browser loads hashes either,
@@ -149,7 +149,7 @@ import {
   type RegisterRedaction,
   type RegisterRow,
   readGrantRegister,
-} from "@libredb/grant-register";
+} from "@/lib/grant-register";
 import { BODY_CONNECTION_FIELDS, type SeedAgentCredential } from "./connection-fields";
 import type {
   AgentClaims,

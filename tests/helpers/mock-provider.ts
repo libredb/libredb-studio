@@ -408,7 +408,7 @@ export function mockProviderImpl(provider: DatabaseProvider): ProviderImpl<Datab
 }
 
 /**
- * The catalog serving the committed package under packages/<directory> with its implementation `impl`, by default the
+ * The catalog serving the bundled package of the key `directory` with its implementation `impl`, by default the
  * double's (`mockProviderImpl`): the package's manifest, register row and record are the committed ones, and its
  * session is the double, opened through the real host core by the factory's package open.
  */
@@ -476,8 +476,8 @@ export function connectionOf(
 }
 
 /**
- * The sessions of `MockProviderSessions` of the engine `type` served by the committed package under
- * packages/<directory>: one catalog, whose implementation opens over the double the latest `entryOf` was handed, so
+ * The sessions of `MockProviderSessions` of the engine `type` served by the bundled package of the key
+ * `directory`: one catalog, whose implementation opens over the double the latest `entryOf` was handed, so
  * every later call of that session reads that double.
  */
 export async function mockProviderSessions(

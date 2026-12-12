@@ -70,7 +70,7 @@ function withPostgresPackage<T>(read: () => T): T {
 }
 
 /**
- * `read` answered while a catalog serving the committed provider package under packages/<directory> is installed,
+ * `read` answered while a catalog serving the bundled provider package of the key `directory` is installed,
  * which is forgotten after: the engine whose fields a case reads is served from that package.
  */
 function withCommittedPackage<T>(directory: string, read: () => T): T {

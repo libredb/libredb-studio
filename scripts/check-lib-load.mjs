@@ -4,17 +4,13 @@
  * `bun run build:lib`.
  *
  * attw resolves types and `lib:closure` reads the built text, and both pass a dist that cannot load: one that names
- * an unpublished workspace package, a package the manifest does not declare, or a file Node cannot import. This check
+ * a package the manifest does not declare, or a file Node cannot import. This check
  * packs the package as it is published and fails by name on each of those (docs/TOOLCHAIN.md, "The packed library
  * loads (`lib:load`)"):
  *
  * 1. It packs the repository with `bun pm pack` (as `attw` does) and extracts the tarball to
  *    `<os.tmpdir()>/lib-load-<random>/node_modules/<name>/`, the place a consumer's install puts it.
- * 2. The packed `package.json` names no workspace package under `dependencies`, `peerDependencies` or
- *    `optionalDependencies`, since a consumer cannot install an unpublished package; and every `dependencies` and
- *    `peerDependencies` name of a workspace package is a root `dependencies` or `peerDependencies` name, since the
- *    library build bundles the package and computes its externals from the root manifest alone.
- * 3. Every bare specifier of every `.js`, `.mjs`, `.cjs`, `.d.ts` and `.d.mts` file of the packed `dist/` is a
+ * 2. Every bare specifier of every `.js`, `.mjs`, `.cjs`, `.d.ts` and `.d.mts` file of the packed `dist/` is a
  *    declared `dependencies` or `peerDependencies` name, a Node builtin (`module.isBuiltin`), or a Bun runtime module
  *    (`bun:`), read with the TypeScript parser so text inside a string is never taken for an import; the bundled
  *    providers directory `dist/providers/` is scanned too. A computed `import()` or `require()` fails in any file,
@@ -22,14 +18,14 @@
  *    specifier must be one of the two forms the build writes, `./<name>.js` naming `<name>.d.ts` from a `.d.ts` or
  *    `./<name>.mjs` naming `<name>.d.mts` from a `.d.mts`, with that declaration file in the dist, because no load
  *    reads a declaration and a dangling one would otherwise pass.
- * 4. Only the declared names are linked into the temporary `node_modules`, each to the repository's install, and a
+ * 3. Only the declared names are linked into the temporary `node_modules`, each to the repository's install, and a
  *    child `node` (scripts/load-lib-closure.mjs) loads every module of the `index` and `providers` closures, ESM by
  *    `import()` and CJS by `require`, dynamic imports included.
- * 5. The composed specifiers: over the dist files outside `dist/providers/`, the literal `./providers/` specifiers of
+ * 4. The composed specifiers: over the dist files outside `dist/providers/`, the literal `./providers/` specifiers of
  *    the `.mjs` files, and of the `.js` files, are exactly `./providers/<name>/<version>/<entry>` of each entry of the
  *    packed lock `dist/providers/providers.lock.json`, `<entry>` its packed manifest's `runtime.entry`: the build
  *    composed each package the lock names into both formats, and nothing else (src/lib/provider-host/composed-admission.ts).
- * 6. For each format, a child `node` (scripts/load-lib-admission.mjs) loads the providers entry, awaits its
+ * 5. For each format, a child `node` (scripts/load-lib-admission.mjs) loads the providers entry, awaits its
  *    `admitBundledProviders()`, the library's admission of the packages its build composed
  *    (src/lib/provider-host/library-admission.ts), then opens each admitted engine: it binds and closes a port on
  *    127.0.0.1, builds the engine's provider with `createDatabaseProvider` and awaits `connect()` on that port, and an
@@ -50,16 +46,16 @@
  *    (src/lib/db/enabled-providers.ts), since either changes what an open answers, and with `STORAGE_SQLITE_PATH`
  *    naming a storage file in a temporary directory of the run's own, removed after it, so an open that writes beneath
  *    Studio's data directory (a state directory an engine states) writes there and never into the caller's.
- * 7. A bundling host: for each format, esbuild bundles the packed `dist/providers.mjs` or `dist/providers.js` the way
+ * 6. A bundling host: for each format, esbuild bundles the packed `dist/providers.mjs` or `dist/providers.js` the way
  *    a host's bundler does (`bundle`, `platform: "node"`, `target: "node24"`, `packages: "external"`, and every native
  *    addon external, since machine code is no module a bundler can inline: a package's loader requires its addon only
  *    when its driver is first used, and in a bundled host, which carries no addon beside it, that require fails and the
  *    package answers its own refusal) into
  *    `<temp>/bundled-host/<esm|cjs>/host.mjs` or `host.cjs`, a directory holding nothing else, whose bare specifiers
- *    resolve through the declared names linked in step 4. The step fails on any esbuild error or warning, when a lock
- *    entry's entry file is not among the bundle's inputs, when the child of step 6 fails over the one file, and when
+ *    resolve through the declared names linked in step 3. The step fails on any esbuild error or warning, when a lock
+ *    entry's entry file is not among the bundle's inputs, when the child of step 5 fails over the one file, and when
  *    the directory holds anything but that file after the run: the library needs no providers directory, lock or
- *    file beside it at run time, and the child's data directory is the run's own, as in step 6.
+ *    file beside it at run time, and the child's data directory is the run's own, as in step 5.
  *
  * The load is isolated so that only what the package declares can resolve:
  *
@@ -81,7 +77,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import ts from "typescript";
-import { workspacePackageManifests } from "./workspace-packages.mjs";
 
 /** The entries whose closures are loaded: the package root and the providers entry, in both formats. */
 const ENTRIES = ["index.mjs", "index.js", "providers.mjs", "providers.js"];
@@ -112,9 +107,6 @@ const COMPOSED_PREFIX = "./providers/";
 
 /** The variables that change what an open answers, which the admission child runs without. */
 const OPEN_SETTINGS = ["DB_HTTP_BLOCK_PRIVATE_HOSTS", "LIBREDB_ENABLED_PROVIDERS"];
-
-/** The manifest fields a consumer's install reads. */
-const PUBLISHED_DEPENDENCY_FIELDS = ["dependencies", "peerDependencies", "optionalDependencies"];
 
 /**
  * Every module specifier in a file, read with the TypeScript parser: import and export declarations, `import x =
@@ -228,43 +220,6 @@ export function undeclaredSpecifiers(distDir, manifest) {
     }
   }
   return { files: files.length, failures };
-}
-
-/**
- * The failures of the two workspace rules, one sentence each: the packed manifest names no workspace package where a
- * consumer's install reads it, and a workspace package's dependencies are the library's own.
- * @param {Record<string, Record<string, string> | undefined>} manifest the packed (or root) package.json
- * @param {{ directory: string, manifest: Record<string, any> }[]} packages from workspacePackageManifests
- * @returns {string[]}
- */
-export function workspaceDependencyFailures(manifest, packages) {
-  const names = new Set(packages.map((entry) => entry.manifest.name));
-  const failures = [];
-  for (const field of PUBLISHED_DEPENDENCY_FIELDS) {
-    for (const name of Object.keys(manifest[field] ?? {})) {
-      if (!names.has(name)) continue;
-      failures.push(
-        `the packed package.json names the workspace package "${name}" under ${field}, which a consumer cannot install: the library build bundles it, so the root may list it under devDependencies only (packages/README.md, "Library").`,
-      );
-    }
-  }
-  const rootNames = new Set([
-    ...Object.keys(manifest.dependencies ?? {}),
-    ...Object.keys(manifest.peerDependencies ?? {}),
-  ]);
-  for (const { directory, manifest: packageManifest } of packages) {
-    const required = [
-      ...Object.keys(packageManifest.dependencies ?? {}),
-      ...Object.keys(packageManifest.peerDependencies ?? {}),
-    ];
-    for (const name of new Set(required)) {
-      if (names.has(name) || rootNames.has(name)) continue;
-      failures.push(
-        `${directory} depends on "${name}", which the root package.json does not declare under dependencies or peerDependencies: the library build bundles the package, so its dependencies must be the library's own (packages/README.md, "Library").`,
-      );
-    }
-  }
-  return failures;
 }
 
 /**
@@ -456,7 +411,7 @@ function openArguments(packages) {
 }
 
 /**
- * The failures of step 5 over `distDir`, one sentence each: a composed specifier that is no lock entry's, and a lock
+ * The failures of step 4 over `distDir`, one sentence each: a composed specifier that is no lock entry's, and a lock
  * entry no `.mjs` file, or no `.js` file, of the dist outside `providers/` imports.
  * @param {string} distDir
  * @returns {string[]}
@@ -665,7 +620,7 @@ function check(root, temp) {
     return missing.map((entry) => `dist/${entry} is not in the packed package, so its closure cannot load.`);
   }
 
-  const failures = workspaceDependencyFailures(manifest, workspacePackageManifests(root));
+  const failures = [];
   const scan = undeclaredSpecifiers(path.join(packageDir, "dist"), manifest);
   failures.push(...scan.failures);
   linkDeclaredDependencies(manifest, path.join(root, "node_modules"), path.join(temp, "node_modules"));

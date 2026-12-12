@@ -1,12 +1,12 @@
 /**
- * The package's TypeScript types are the schema's: `GRANT_SHAPES` states each grant member's vocabulary in the schema's
+ * The grant register's TypeScript types are the schema's: `GRANT_SHAPES` states each grant member's vocabulary in the schema's
  * own terms, the compiler holds it equal to `RegisterGrants` member by member (`tsc` fails on a member added, removed
  * or retyped on one side only), and the test holds it equal to the vocabulary read from `register.schema.json`, so a
  * member added, removed or retyped in the schema alone fails here.
  */
 import { describe, expect, test } from "bun:test";
-import schema from "../src/register.schema.json";
-import type { RegisterAgentReading, RegisterGrants, RegisterRedaction, RegisterRow } from "../src/index";
+import schema from "@/lib/grant-register/register.schema.json";
+import type { RegisterAgentReading, RegisterGrants, RegisterRedaction, RegisterRow } from "@/lib/grant-register";
 
 /** A grant member's vocabulary in the schema's terms: the keywords that decide its TypeScript type. */
 type Shape =

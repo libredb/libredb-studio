@@ -18,7 +18,7 @@
  * Any other keyword, or one of these in another form (a `pattern` that does not compile among them), is refused by
  * name before a value is read (`schema-keyword-unread`, `schema-value-unread`), and so is a `$ref` chain that returns
  * to where it started without reading into the value (`schema-ref-cycle`), which would otherwise never end. A schema
- * edit can therefore never rely on a keyword this reader passes over in silence; the package's tests hold that ajv and
+ * edit can therefore never rely on a keyword this reader passes over in silence; the grant register's tests hold that ajv and
  * this reader agree on every fixture.
  *
  * A refusal names its rule and the JSON Pointer of the value, and never a value of the document read beyond a key's

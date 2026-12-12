@@ -28,7 +28,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
-import { registerRefusals } from "@libredb/grant-register";
+import { registerRefusals } from "@/lib/grant-register";
 import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
@@ -114,9 +114,9 @@ function firstPartyGrantCensus(root: string): Census {
   return { held, problems };
 }
 
-/** A planted root holding `files`, with the repository's workspaces and no node_modules; its real path. */
+/** A planted root holding `files`, with no node_modules; its real path. */
 function root(files: Readonly<Record<string, string>>): string {
-  const planted = fs.realpathSync.native(plantedRoot({ copy: [], workspaces: true, files, linkNodeModules: false }));
+  const planted = fs.realpathSync.native(plantedRoot({ copy: [], files, linkNodeModules: false }));
   roots.push(planted);
   return planted;
 }

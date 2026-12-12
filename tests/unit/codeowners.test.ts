@@ -16,7 +16,7 @@
  * with `/`) and any owner not written `@<name>` are refused by line, so the matcher cannot be silently wrong.
  *
  * The claim-bearing paths are the bundled list, its lockfile and its review file (`BUNDLED_LIST`, `BUNDLED_LOCKFILE`
- * and `BUNDLED_REVIEW` of the bundled set's modules), every file under packages/grant-register/src/, those modules,
+ * and `BUNDLED_REVIEW` of the bundled set's modules), every file under src/lib/grant-register/, those modules,
  * the census, this test and the file itself. Paths are repository-relative with `/`, on every platform.
  */
 import { describe, expect, test } from "bun:test";
@@ -110,7 +110,7 @@ function filesUnder(relative: string): string[] {
 function claimBearingPaths(): string[] {
   return [
     ...BUNDLED_FILES,
-    ...filesUnder("packages/grant-register/src"),
+    ...filesUnder("src/lib/grant-register"),
     ...CLAIM_MODULES,
     ...GRANT_SOURCE_MODULES,
     ...CLAIM_TESTS,
@@ -132,7 +132,7 @@ describe(".github/CODEOWNERS", () => {
     const paths = claimBearingPaths();
     // The bundled list is among them, and every computed path exists.
     expect(paths).toContain(BUNDLED_LIST);
-    expect(paths).toContain("packages/grant-register/src/register.json");
+    expect(paths).toContain("src/lib/grant-register/register.json");
     expect(paths.filter((file) => !fs.existsSync(path.join(REPOSITORY_ROOT, ...file.split("/"))))).toEqual([]);
     expect(unowned(COMMITTED)).toEqual([]);
     // A control: a path outside the claim-bearing set has no owner.

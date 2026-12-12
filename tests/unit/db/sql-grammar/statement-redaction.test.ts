@@ -5,7 +5,7 @@
  * by the name its grant states, so the log reads the grant and never a request.
  *
  * The module sits beside the grammar rows rather than in them, because the browser bundles the grammar module
- * (src/lib/db/sql-grammar/index.ts), and the server catalog's closure holds the grant reader and the register package,
+ * (src/lib/db/sql-grammar/index.ts), and the server catalog's closure holds the grant reader and the grant register,
  * which stay on the server; the last test holds that boundary.
  */
 import { describe, expect, spyOn, test } from "bun:test";

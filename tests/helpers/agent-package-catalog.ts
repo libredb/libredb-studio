@@ -32,7 +32,7 @@
  *
  * No file is written and no package is imported; ids are fixture ids no bundled engine serves.
  */
-import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import type { ServerCatalog } from "@/lib/db/server-catalog";

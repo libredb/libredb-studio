@@ -4,7 +4,7 @@
  *
  * The other operation every reader needs, the order over paths, is the SDK's
  * `comparePaths` (`@libredb/provider-sdk/objects`), and every reader imports it from there: this
- * module is in the VS Code extension's host bundle, which carries no workspace package code
+ * module is in the VS Code extension's host bundle, whose only package is vscode-jsonrpc
  * (vscode-extension/scripts/bundle-checks.mjs, `hostViolations`), so it states no order and
  * re-exports none.
  *

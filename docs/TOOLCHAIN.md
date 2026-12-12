@@ -10,7 +10,7 @@ The required CI checks are in [`.github/workflows/ci.yml`](../.github/workflows/
 Biome is the formatter only: its linter and its assist are off, so it never disagrees with oxlint about a rule.
 It formats JavaScript and TypeScript with two-space indentation, double quotes, semicolons and a line width of 120.
 CSS, JSON, Markdown and YAML are not formatted by it.
-It reads `.gitignore`, and its `files.includes` names the directories it formats, the workspace packages and the VS Code extension among them, and leaves out generated and built files.
+It reads `.gitignore`, and its `files.includes` names the directories it formats, the VS Code extension among them, and leaves out generated and built files.
 
 ## Linting (oxlint)
 
@@ -22,7 +22,7 @@ The React Compiler rules are oxlint's own ports of eslint-plugin-react-hooks' ru
 `react/no-danger` is named because `dangerouslySetInnerHTML` is an XSS sink, and [`tests/unit/package-gates.test.ts`](../tests/unit/package-gates.test.ts) fails when oxlint stops refusing it.
 A disable comment is written `oxlint-disable`, with its reason, and one that suppresses nothing is reported.
 
-The type-aware run ([`.oxlintrc.type-aware.json`](../.oxlintrc.type-aware.json)) holds `no-floating-promises`, `no-misused-promises` and `await-thenable` with the type checker, through `oxlint-tsgolint`, over the API routes, the database layer, the statement languages, the storage layer and every workspace package's source.
+The type-aware run ([`.oxlintrc.type-aware.json`](../.oxlintrc.type-aware.json)) holds `no-floating-promises`, `no-misused-promises` and `await-thenable` with the type checker, through `oxlint-tsgolint`, over the API routes, the database layer, the statement languages, the storage layer and the grant register.
 It is narrow because those are the asynchronous paths where an unhandled promise does harm.
 It is a configuration of its own because type-aware linting in `.oxlintrc.json` would also turn on every other type-aware rule of the categories that file enables, over the whole tree.
 `bun run lint:oxc` runs the first step alone.
@@ -38,15 +38,13 @@ The guard reads the source before the run instead, and reports a file and a line
 
 ## Type checking
 
-`bun run typecheck` runs `tsc --noEmit` in strict mode over the whole tree, the workspace packages included.
+`bun run typecheck` runs `tsc --noEmit` in strict mode over the whole tree.
 The type check and `next build` run with `--max-old-space-size=8192`: the program the type check reads outgrew Node.js's default heap, and then 6 GB, on GitHub's runners.
 [`tests/unit/ci-node-heap.test.ts`](../tests/unit/ci-node-heap.test.ts) holds every workflow step that type-checks the whole tree to that heap.
 
 ## Unused code (knip)
 
 `bun run knip` ([`knip.json`](../knip.json)) fails on an unused file, an unused export and an unused or unlisted dependency.
-Each workspace package is its own knip workspace, and `knip.json` lists the entry files that only a package's own tests or build reach.
-A root file that imports a workspace package by name needs that package in the root `devDependencies` as `"workspace:*"`.
 
 ## Dependencies
 
@@ -73,7 +71,7 @@ Without it, bun applies a default list that rebuilds any package shipping a `bin
 ## Tests
 
 `bun run test` runs [`tests/run-tests.ts`](../tests/run-tests.ts), and every other `test:*` script is that runner with a narrower selection.
-It runs every `*.test.ts` and `*.test.tsx` file under `tests/` and under each workspace package's `tests/`, except a `live/` directory directly under either, whose files drive real engines and are run by hand.
+It runs every `*.test.ts` and `*.test.tsx` file under `tests/`, except a `live/` directory directly under it, whose files drive real engines and are run by hand.
 Each file runs in its own Bun process, several at a time (`--jobs=N`).
 A process per file is the isolation the suite needs: Bun's `mock.module()` is process-wide with no undo, so a file that mocks a module would change it for every file in the same process.
 So one file is run by naming it, `bun tests/run-tests.ts tests/unit/x.test.ts`, never with bare `bun test` over a directory.
@@ -98,14 +96,14 @@ The plan view's goldens are rewritten with `PLAN_GOLDENS=write` ([`tests/helpers
 
 ## Coverage measurement
 
-`bun run test:coverage` is the runner with `--coverage --merge-into=coverage/lcov.info`: each test file writes its own lcov report, and [`scripts/merge-lcov.mjs`](../scripts/merge-lcov.mjs) merges them, keeping only records under `src/` and `packages/<name>/src/`.
+`bun run test:coverage` is the runner with `--coverage --merge-into=coverage/lcov.info`: each test file writes its own lcov report, and [`scripts/merge-lcov.mjs`](../scripts/merge-lcov.mjs) merges them, keeping only records under `src/`.
 Bun's lcov is per function: a process that only loads a module reports the functions it never ran as whole-span blocks, type annotations and other lines that are not executable included.
 So the merge takes the record with the most executed lines as the authority for which lines are coverable, and takes each line's hit count as the highest across all records.
 Two files run without coverage, `COVERAGE_EXEMPT_FILES` in [`tests/runner/discover.ts`](../tests/runner/discover.ts): each imports a whole module chain without exercising it, and could otherwise become that authority for a file no other process loads.
 
-`bun run coverage:check` ([`scripts/check-coverage.mjs`](../scripts/check-coverage.mjs)) holds two floors on the merged report: 99% of the lines of the whole report, and 90% of the lines of each area, an area being `src/` as a whole or one workspace package's `src/`.
+`bun run coverage:check` ([`scripts/check-coverage.mjs`](../scripts/check-coverage.mjs)) holds two floors on the merged report: 99% of the lines of the whole report, and 90% of the lines of `src/`.
+The merge keeps only `src/`, so the report and `src/` hold the same lines and the first floor binds.
 Under either floor it fails and prints the uncovered file and line ranges of what failed.
-A workspace package with a `src/` directory and no record at all fails it by name, since a package no test loads could never show a gap.
 The VS Code extension runs the same script on its own report, where everything is one area and the whole-report floor binds.
 
 In CI the suite runs as four shards, each `bun run test --coverage --shard=I/4`, and one job merges them with `--merge-shards=4`.
@@ -113,15 +111,9 @@ The split is round-robin over the sorted file list: deterministic, balanced by c
 Each shard ships its raw per-file reports and one merge reads all of them, because the merge is not associative: a merge of per-shard merges could elect a different authority than one merge of every report.
 The merge refuses to start unless the shards' records account for every selected file exactly once.
 
-## Workspace packages (`packages/`)
+## Provider packages
 
-The root `package.json` declares `"workspaces": ["packages/*"]`, and its one package is the grant register, `packages/grant-register/`.
-[`packages/README.md`](../packages/README.md) holds the package rules: layout, imports, Docker, the library and the gates.
-[`scripts/workspace-packages.mjs`](../scripts/workspace-packages.mjs) states the layout once, and the runner, the focused-test guard, the coverage merge and gate and the library build read it from there.
-[`bunfig.toml`](../bunfig.toml) sets the hoisted linker: without it, Bun 1.4.4 switches a workspace root to its isolated linker as soon as one package exists, which moves every dependency under `node_modules/.bun`.
-The linker is not recorded in `bun.lock`, so the file travels with every install, the images' included.
-Without a package's `package.json`, a frozen install skips the package and still exits 0, so every Dockerfile takes every package's manifest before its install, and [`tests/unit/docker-workspace-install.test.ts`](../tests/unit/docker-workspace-install.test.ts) holds that.
-[`tests/unit/package-gates.test.ts`](../tests/unit/package-gates.test.ts) plants a violation in a throwaway package for the install, Biome, oxlint's type-aware run and knip, and fails when one of them stops seeing it.
+Studio holds no provider package and no workspace package: the grant register is a module of its source, [`src/lib/grant-register/`](../src/lib/grant-register/).
 
 ### The provider SDK and the bundled set
 
@@ -152,14 +144,13 @@ A build has no deadline, since ending a process tree differs on every platform; 
 
 `bun run build:lib` builds the npm package `@libredb/studio` with tsup ([`tsup.config.ts`](../tsup.config.ts)) as both ES modules and CommonJS, with declarations.
 Around tsup, [`scripts/library-providers.ts`](../scripts/library-providers.ts) stages the bundled provider packages, admits them through the server's own boot admission, and places them in `dist/providers/`; the library's providers entry imports each one by a literal path, so a host that bundles the library carries the packages with it.
-The workspace packages are bundled, code and declarations, because a published package cannot depend on an unpublished one.
 `bun run build` (Next.js) does not update the package's `dist`, so a change reachable from `src/exports/` is followed by `build:lib`.
 `bun run attw` checks type resolution on the packed tarball, and `bun run lib:closure` checks what each entry's closure of chunks holds.
 
 ### The packed library loads (`lib:load`)
 
 `attw` resolves types and `lib:closure` reads the built text, and both pass a `dist` that cannot load.
-`bun run lib:load` ([`scripts/check-lib-load.mjs`](../scripts/check-lib-load.mjs)) packs the package as it is published, extracts it where a consumer's install puts it, and fails by name on each of these: a packed manifest naming a workspace package, a bare specifier in `dist` that is not a declared dependency, a Node.js builtin or a `bun:` module, a computed `import()` or `require()`, and a module of the entry closures that does not load under Node.js.
+`bun run lib:load` ([`scripts/check-lib-load.mjs`](../scripts/check-lib-load.mjs)) packs the package as it is published, extracts it where a consumer's install puts it, and fails by name on each of these: a bare specifier in `dist` that is not a declared dependency, a Node.js builtin or a `bun:` module, a computed `import()` or `require()`, and a module of the entry closures that does not load under Node.js.
 It also loads the providers entry, admits the packages the build composed, and opens each admitted engine against a closed local port, so a composed package that cannot reach its own open fails here.
 
 ### The lock command module (`lib:lock`)
@@ -202,7 +193,7 @@ A failed threshold is the owner's decision, never a silent change of the number.
 `vscode-extension/` is its own npm package beside the Bun root, with its own `package-lock.json`, because `vsce` reads a package's dependencies only through npm or Yarn 1.
 A dependency is added with `npm install --save-exact` inside the directory, and CI installs with `npm ci --ignore-scripts`.
 Its bundles and tests resolve React, the drivers and the provider layer from the root's `node_modules`, so the root's `bun install` runs before `npm ci`.
-`npm run build` ([`vscode-extension/esbuild.mjs`](../vscode-extension/esbuild.mjs)) writes the host bundle, the backend child bundle and the webview bundle, and the bundled providers directory `dist/providers/`, and then checks each bundle's metafile ([`vscode-extension/scripts/bundle-checks.mjs`](../vscode-extension/scripts/bundle-checks.mjs)): the host bundle carries no workspace package code, and the webview bundle carries only the SDK entries it needs.
+`npm run build` ([`vscode-extension/esbuild.mjs`](../vscode-extension/esbuild.mjs)) writes the host bundle, the backend child bundle and the webview bundle, and the bundled providers directory `dist/providers/`, and then checks each bundle's metafile ([`vscode-extension/scripts/bundle-checks.mjs`](../vscode-extension/scripts/bundle-checks.mjs)): neither bundle carries the grant register, the host bundle carries no package but `vscode-jsonrpc`, and the webview bundle carries only the SDK entries it needs.
 The unit leg runs under Mocha with tsx and c8 (`npm run test:unit`), and `npm run coverage:check` holds its report to Studio's coverage script.
 The other legs are the browser leg (the results webview in Chromium), the integration leg against real databases, once on the job's Node.js and once on the pinned VS Code binary's (`LIBREDB_BACKEND_RUNTIME=node` or `vscode`), the e2e leg in VS Code itself, and the packed VSIX's install check.
 The upgrade leg (`npm run test:upgrade`, [`vscode-extension/scripts/upgrade-check.mjs`](../vscode-extension/scripts/upgrade-check.mjs)) installs a VSIX packed from the tree over the published version `vscode-extension/test/upgrade-from.json` names and reads every stored item back.

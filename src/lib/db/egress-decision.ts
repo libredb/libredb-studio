@@ -26,8 +26,8 @@
  * socket egress service every call of the session carries. Every open takes the
  * decision first in the one ordered open check (`./open-check`), and the provider factory (`./factory`) takes it before
  * it caches, dials or builds anything. No other module reads it.
- * `tests/unit/lib/db/provider-environment-scan.test.ts` holds who imports this module, that no provider module reaches
- * it, and that no module under `packages/` imports it.
+ * `tests/unit/lib/db/provider-environment-scan.test.ts` holds who imports this module and that no provider module
+ * reaches it.
  *
  * `forgetEgressDecision` is a test seam.
  */
