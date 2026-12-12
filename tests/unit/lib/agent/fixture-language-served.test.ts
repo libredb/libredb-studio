@@ -32,7 +32,7 @@ import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import {
   type CallContext,
   encodedRowBytes,

@@ -20,7 +20,7 @@ function runMerge(name: string, inputs: string[]): Map<string, Map<number, numbe
 
 /**
  * Runs the merge from workDir, so the SF paths resolve against a directory holding none
- * of them, whatever the repository itself holds under src/ or packages/.
+ * of them, whatever the repository itself holds under src/.
  */
 function mergeWithLog(
   name: string,
@@ -161,24 +161,10 @@ describe("merge-lcov input manifest", () => {
   });
 });
 
-describe("merge-lcov and workspace packages", () => {
-  test("keeps a workspace package's src records", () => {
-    const records = mergeWithLog("package-src", [
-      lcov("packages/planted/src/index.ts", [
-        [1, 2],
-        [3, 0],
-      ]),
-      lcov("src/virtual/kept.ts", [[1, 1]]),
-    ]).records;
-
-    expect([...records.keys()].sort()).toEqual(["packages/planted/src/index.ts", "src/virtual/kept.ts"]);
-    expect(records.get("packages/planted/src/index.ts")!.get(3)).toBe(0);
-  });
-
-  test("drops a workspace package's tests records, and names what it filters", () => {
-    const { records, stdout } = mergeWithLog("package-tests", [
-      lcov("packages/planted/tests/x.test.ts", [[1, 1]]),
-      lcov("packages/planted/package-helper.ts", [[1, 1]]),
+describe("merge-lcov source filter", () => {
+  test("drops every record outside src/ and under src/components/ui/, and names what it filters", () => {
+    const { records, stdout } = mergeWithLog("source-filter", [
+      lcov("packages/planted/src/index.ts", [[1, 1]]),
       lcov("tests/helpers/y.ts", [[1, 1]]),
       lcov("src/components/ui/button.tsx", [[1, 1]]),
       lcov("src/virtual/kept.ts", [[1, 1]]),
@@ -186,7 +172,7 @@ describe("merge-lcov and workspace packages", () => {
 
     expect([...records.keys()]).toEqual(["src/virtual/kept.ts"]);
     expect(stdout).toContain(
-      "Filtered 4 record(s) outside src/ and packages/<name>/src/, under src/components/ui/, or of the generated YAML parser entry",
+      "Filtered 3 record(s) outside src/, under src/components/ui/, or of the generated YAML parser entry",
     );
   });
 
@@ -201,14 +187,14 @@ describe("merge-lcov and workspace packages", () => {
 
     expect([...records.keys()]).toEqual(["src/lib/yaml/parse.ts"]);
     expect(stdout).toContain(
-      "Filtered 1 record(s) outside src/ and packages/<name>/src/, under src/components/ui/, or of the generated YAML parser entry",
+      "Filtered 1 record(s) outside src/, under src/components/ui/, or of the generated YAML parser entry",
     );
   });
 
-  test("a planted package's uncovered line reaches the coverage gate", () => {
-    const { outPath } = mergeWithLog("package-gate", [
+  test("an uncovered line under src/ reaches the coverage gate", () => {
+    const { outPath } = mergeWithLog("source-gate", [
       lcov("src/virtual/covered.ts", [[1, 4]]),
-      lcov("packages/planted/src/index.ts", [
+      lcov("src/virtual/gap.ts", [
         [1, 1],
         [3, 0],
       ]),
@@ -216,6 +202,6 @@ describe("merge-lcov and workspace packages", () => {
 
     const gate = Bun.spawnSync(["node", CHECK_COVERAGE, outPath], { cwd: workDir });
     expect(gate.exitCode).toBe(1);
-    expect(gate.stderr.toString()).toContain("packages/planted/src/index.ts: 1 line(s) [3]");
+    expect(gate.stderr.toString()).toContain("src/virtual/gap.ts: 1 line(s) [3]");
   });
 });

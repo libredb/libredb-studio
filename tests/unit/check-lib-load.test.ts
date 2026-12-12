@@ -1,6 +1,6 @@
 /**
- * The packed library check (`bun run lib:load`, scripts/check-lib-load.mjs) and the library build's handling of
- * workspace packages (docs/TOOLCHAIN.md, "The packed library loads (`lib:load`)").
+ * The packed library check (`bun run lib:load`, scripts/check-lib-load.mjs) (docs/TOOLCHAIN.md, "The packed library
+ * loads (`lib:load`)").
  *
  * Every case that spawns a process passes an explicit timeout, and the case that plants a module looping forever
  * runs that module only in the child `node`, which the check bounds by its heap and its timeout.
@@ -20,7 +20,6 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { transformSync } from "esbuild";
-import ts from "typescript";
 import { parse } from "yaml";
 import {
   admissionFailures,
@@ -32,15 +31,8 @@ import {
   loadFailures,
   moduleSpecifiers,
   packageNameOf,
-  packPackage,
   undeclaredSpecifiers,
-  workspaceDependencyFailures,
 } from "../../scripts/check-lib-load.mjs";
-import {
-  workspacePackageManifests,
-  workspacePackageNames,
-  workspacePackageSourcePaths,
-} from "../../scripts/workspace-packages.mjs";
 import { missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
@@ -266,66 +258,6 @@ describe("undeclaredSpecifiers", () => {
       files: 1,
       failures: [expect.stringContaining('dist/deep/chunk.js imports "undeclared-deep"')],
     });
-  });
-});
-
-describe("workspaceDependencyFailures", () => {
-  const planted = { directory: "packages/planted", manifest: { name: "@libredb/planted" } };
-
-  for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {
-    test(`fails a packed manifest that names a workspace package under ${field}`, () => {
-      expect(workspaceDependencyFailures({ [field]: { "@libredb/planted": "0.0.0" } }, [planted])).toEqual([
-        expect.stringContaining(`the workspace package "@libredb/planted" under ${field}`),
-      ]);
-    });
-  }
-
-  test("passes a workspace package under devDependencies", () => {
-    expect(workspaceDependencyFailures({ devDependencies: { "@libredb/planted": "0.0.0" } }, [planted])).toEqual([]);
-  });
-
-  test("fails a workspace package dependency the root does not declare, naming the package and the dependency", () => {
-    const driver = {
-      directory: "packages/planted",
-      manifest: { name: "@libredb/planted", dependencies: { "planted-driver": "1.0.0" } },
-    };
-
-    expect(workspaceDependencyFailures({ dependencies: {} }, [driver])).toEqual([
-      expect.stringMatching(/^packages\/planted depends on "planted-driver"/),
-    ]);
-  });
-
-  test("passes a workspace package dependency the root declares as a dependency or a peer", () => {
-    const driver = {
-      directory: "packages/planted",
-      manifest: {
-        name: "@libredb/planted",
-        dependencies: { "planted-driver": "1.0.0" },
-        peerDependencies: { react: "19.0.0" },
-      },
-    };
-
-    expect(
-      workspaceDependencyFailures({ dependencies: { "planted-driver": "1.0.0" }, peerDependencies: { react: "*" } }, [
-        driver,
-      ]),
-    ).toEqual([]);
-  });
-
-  test("passes a workspace package that depends on another workspace package", () => {
-    const sdk = { directory: "packages/sdk", manifest: { name: "@libredb/sdk" } };
-    const user = {
-      directory: "packages/user",
-      manifest: { name: "@libredb/user", dependencies: { "@libredb/sdk": "workspace:*" } },
-    };
-
-    expect(workspaceDependencyFailures({ dependencies: {} }, [sdk, user])).toEqual([]);
-  });
-
-  test("the repository has no failure today", () => {
-    const manifest = JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"));
-
-    expect(workspaceDependencyFailures(manifest, workspacePackageManifests(REPOSITORY_ROOT))).toEqual([]);
   });
 });
 
@@ -948,32 +880,6 @@ describe("the packed library's admission and opens", () => {
   });
 });
 
-describe("packing a planted workspace root", () => {
-  testIf(missingUnixTool("tar"), "names a workspace dependency the packed manifest writes as a plain version", () => {
-    const root = write(scratch("lib-load-pack-root-"), {
-      "package.json": JSON.stringify({
-        name: "planted-library",
-        version: "1.0.0",
-        workspaces: ["packages/*"],
-        files: ["dist"],
-        dependencies: { "@libredb/planted": "workspace:*" },
-      }),
-      "dist/index.mjs": "export {};\n",
-      "packages/planted/package.json": JSON.stringify({ name: "@libredb/planted", version: "0.0.0" }),
-    });
-    const temp = scratch("lib-load-pack-temp-");
-
-    const packed = packPackage(root, temp, resolveUnixTool("tar") as string);
-
-    expect(packed.packageDir).toBe(path.join(temp, "node_modules", "planted-library"));
-    expect(packed.manifest.dependencies).toEqual({ "@libredb/planted": "0.0.0" });
-    expect(existsSync(path.join(packed.packageDir, "dist", "index.mjs"))).toBe(true);
-    expect(workspaceDependencyFailures(packed.manifest, workspacePackageManifests(root))).toEqual([
-      expect.stringContaining('the workspace package "@libredb/planted" under dependencies'),
-    ]);
-  });
-});
-
 describe("the repository's lib:load wiring", () => {
   test("package.json runs the check as lib:load", () => {
     const manifest = JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"));
@@ -1023,23 +929,10 @@ describe("the repository's lib:load wiring", () => {
     },
   );
 
-  test("tsup.config.ts bundles every workspace package, code and types", async () => {
-    const config = (await import("../../tsup.config")).default as {
-      noExternal?: (string | RegExp)[];
-      dts?: unknown;
-    };
-    const names = workspacePackageNames(REPOSITORY_ROOT);
+  test("tsup.config.ts bundles every .css import and nothing else by name", async () => {
+    const config = (await import("../../tsup.config")).default as { noExternal?: (string | RegExp)[] };
 
-    expect(config.noExternal?.filter((entry) => typeof entry === "string")).toEqual(names);
-    expect(config.noExternal?.filter((entry) => entry instanceof RegExp).map((entry) => entry.source)).toEqual([
-      "\\.css$",
-    ]);
-    const rootTsconfig = ts.readConfigFile(path.join(REPOSITORY_ROOT, "tsconfig.json"), ts.sys.readFile);
-    expect(config.dts).toEqual({
-      compilerOptions: {
-        paths: { ...rootTsconfig.config.compilerOptions.paths, ...workspacePackageSourcePaths(REPOSITORY_ROOT) },
-      },
-    });
+    expect(config.noExternal?.map((entry) => (entry instanceof RegExp ? entry.source : entry))).toEqual(["\\.css$"]);
   });
 });
 

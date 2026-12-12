@@ -88,12 +88,12 @@ function serverExternalPackages(): string[] {
   return [...listed.matchAll(/"([^"]+)"/g)].map((match) => match[1] as string);
 }
 
-/** The packages this repository builds itself: the root's `file:` and `workspace:` dependencies, by name. */
+/** The packages this repository builds itself: the root's `file:` dependencies, by name. */
 function localPackageNames(): string[] {
   const manifest = JSON.parse(readRepoFile("package.json")) as Record<string, Record<string, string> | undefined>;
   return ["dependencies", "devDependencies", "optionalDependencies"]
     .flatMap((field) => Object.entries(manifest[field] ?? {}))
-    .filter(([, specifier]) => specifier.startsWith("file:") || specifier.startsWith("workspace:"))
+    .filter(([, specifier]) => specifier.startsWith("file:"))
     .map(([name]) => name);
 }
 
@@ -499,7 +499,7 @@ describe("published image variants", () => {
     // Next's output file tracing copies into `.next/standalone`, which the
     // runner unpacks onto /app, the project files whose path matches a file
     // read of the server, so without this step every image carries `src/`,
-    // `packages/`, `bin/` and the other entries the prune names. Shipping application source in a
+    // `bin/` and the other entries the prune names. Shipping application source in a
     // production image is a security property before it is a size one, and the
     // deny-list already exists for the release tarballs (issue #124) - the
     // images invoke it rather than reimplementing it, so one list serves both
@@ -570,7 +570,7 @@ describe("published image variants", () => {
   test.each(VARIANTS)(
     "%s packs and locks the listed provider packages in a stage built on its deps stage, outside the source tree",
     (variant) => {
-      // The bundled step runs under Bun on the workspace install (scripts/bundled-providers.ts), which only the deps
+      // The bundled step runs under Bun on the dependency install (scripts/bundled-providers.ts), which only the deps
       // stage has, and writes into an existing empty directory outside the repository (docs/DISTRIBUTION.md, "Bundled
       // providers directory").
       const stages = dockerStages(readRepoFile(variant));

@@ -23,7 +23,7 @@
  * engine, driver or language of Studio's.
  */
 import { randomUUID } from "node:crypto";
-import { parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterRow } from "@/lib/grant-register";
 import type { GrammarFacts, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";

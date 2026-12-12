@@ -31,7 +31,6 @@ describe("the published engine set", () => {
   ): string {
     const root = plantedRoot({
       copy: [],
-      workspaces: false,
       linkNodeModules: false,
       files: {
         ...plantedBundledList(["@libredb/provider-planted"]),

@@ -6,7 +6,7 @@
 # read of the server: a call whose path has a constant part, such as
 # path.join(dir, "package.json"), a join with a provider manifest's file name
 # or with "version.txt", or a path.resolve in a module of src/lib, matches
-# each such file in the checkout. That brings in src/, packages/, bin/,
+# each such file in the checkout. That brings in src/, bin/,
 # deploy/, tests/ and vscode-extension/, and from there every payload-derived
 # artifact (release tarballs, .deb/.rpm, snap, npx cache) would carry them.
 # The build prints no warning for these calls, so they cannot be marked one by
@@ -83,9 +83,6 @@ PRUNE_LIST=(
   e2e
   loop
   packaging
-  # The workspace packages' sources and tests (packages/README.md), which
-  # tracing would otherwise copy in like src/.
-  packages
   # The agent-failure study (paper sources, Python scripts). No compiled
   # code reads it; shipped, it made namcap demand python for the AUR (#971).
   research

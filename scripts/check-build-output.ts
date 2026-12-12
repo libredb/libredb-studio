@@ -53,11 +53,11 @@
  *   server chunk as plain JSON text (both measured in Next.js 16.4.6, neither documented), and most reasons hold an
  *   apostrophe. A `grants` member with no such run of `SENTENCE_RUN_MIN_BYTES` is refused naming its engine: its row
  *   could reach a client chunk unseen. A manifest stating no grant (an operator's package) adds none. The committed
- *   grant register, packages/grant-register/src/register.json, adds none either: it must stay empty, since a row of an
+ *   grant register, src/lib/grant-register/register.json, adds none either: it must stay empty, since a row of an
  *   engine Studio does not serve is refused (src/lib/db/claim-grants.ts reads it), and today's grants are the
  *   manifests' own;
- * - the `$id` of the grant register schema and of the provider manifest schema, imported through their packages'
- *   exports: both are admission schemas, which only the server and the lock command read;
+ * - the `$id` of the grant register schema and of the provider manifest schema, the one imported from Studio's source
+ *   and the other through its package's exports: both are admission schemas, which only the server and the lock command read;
  * - the sentences of the members of an engine's `statementLanguageData.agent` that only a server facet reads, the
  *   closed list `SERVER_ONLY_AGENT_MEMBERS` naming the reader of each. Its other members (`text.copy`,
  *   `text.investigation`, `text.posture`, `text.dataAnalysis`, `readings`, `card`) and the language's `confirmation`
@@ -116,7 +116,7 @@ import {
   realpathSync,
 } from "node:fs";
 import path from "node:path";
-import grantRegisterSchema from "@libredb/grant-register/register.schema.json";
+import grantRegisterSchema from "@/lib/grant-register/register.schema.json";
 import manifestSchema from "@libredb/provider-sdk/manifest.schema.json";
 import ts from "typescript";
 import { MANIFEST_FILE_NAME } from "../src/lib/provider-host/provider-artifact";

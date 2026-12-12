@@ -7,7 +7,7 @@
  * src/lib/provider-host/package-functions.ts). It holds no table keyed by engine.
  *
  * It sits beside the grammar rows rather than in them because the browser bundles ./index.ts, while the server
- * catalog's closure holds the grant reader and the register package, which stay on the server; so only the query
+ * catalog's closure holds the grant reader and the grant register, which stay on the server; so only the query
  * event log's redactor, src/lib/query-events/redact.ts, loads this module
  * (tests/unit/db/sql-grammar/statement-redaction.test.ts), and the grammar rows hold no redaction.
  */

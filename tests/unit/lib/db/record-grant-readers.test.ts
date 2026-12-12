@@ -13,7 +13,7 @@
 import { describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterRow } from "@/lib/grant-register";
 import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { ProviderUnavailableError } from "@/lib/db/errors";
 import { providerCacheKey, providerOwner } from "@/lib/db/provider-cache-key";

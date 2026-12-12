@@ -9,7 +9,7 @@
  * holds no package of is thrown by name.
  */
 import { readFileSync } from "node:fs";
-import type { GrantRegister } from "@libredb/grant-register";
+import type { GrantRegister } from "@/lib/grant-register";
 import path from "node:path";
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";

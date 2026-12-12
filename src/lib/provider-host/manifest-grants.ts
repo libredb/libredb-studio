@@ -19,7 +19,7 @@
  * composed grant with no package key, the bundled review (scripts/bundled-review.ts), reads `manifestEngineGrants`,
  * which `manifestGrantRows` keys, so this one module composes a manifest's grants.
  */
-import type { GrantRegister, RegisterPackage, RegisterPackageRow } from "@libredb/grant-register";
+import type { GrantRegister, RegisterPackage, RegisterPackageRow } from "@/lib/grant-register";
 import { type ComposedEngineGrant, composeEngineGrant } from "@libredb/provider-sdk/compose";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 

@@ -5,9 +5,9 @@
  *
  * A reader of a bundled package reads it through the bundled set (scripts/bundled-set.mjs), and a reader of a file of
  * the provider SDK reads it through tests/helpers/sdk-files.ts, which resolves the installed SDK, so no class holds
- * either and no class is debt. The other classes stay until the packages leave the repository. An entry whose file no
- * longer names such a path on a code line fails, so the list only shrinks; a new reader fails until it reads the
- * bundled set or the installed SDK, or is classified here.
+ * either and no class is debt; the classes left plant a refused pattern or use the word for something else. An entry
+ * whose file no longer names such a path on a code line fails, so the list only shrinks; a new reader fails until it
+ * reads the bundled set or the installed SDK, or is classified here.
  *
  * The census helpers under tests/helpers read the bundled set, never the workspace's provider package listing.
  */
@@ -26,50 +26,15 @@ const WORKSPACE_PATH = ["packages", "/provider-"].join("");
  * class, each class with what its readers are and what becomes of them.
  */
 const READERS: Readonly<Record<string, { readonly reason: string; readonly files: readonly string[] }>> = {
-  C: {
-    reason:
-      "tests or guards a package's own code, fixtures or layout, or the SDK's source: moves to the plugins repository, or splits into a Studio half that reads the installed set",
-    files: [
-      "scripts/isolation-ratchet.ts",
-      "scripts/out-of-tree-acceptance.ts",
-      "tests/unit/lib/api/retryable-readers.test.ts",
-      "tests/unit/lib/db/provider-environment-scan.test.ts",
-      "tests/unit/scripts/out-of-tree-acceptance.test.ts",
-    ],
-  },
-  D: {
-    reason:
-      "plants a fake provider package in a temporary tree for a Studio guard or script: stays as it is while its guard stays",
-    files: ["tests/unit/package-imports.test.ts", "tests/unit/workspace-packages.test.ts"],
-  },
-  E: {
-    reason: "names the workspace layout in general, which still holds for packages/grant-register: stays",
-    files: [
-      "scripts/only-check.mjs",
-      "scripts/security-check.mjs",
-      "scripts/workspace-packages.mjs",
-      "tests/helpers/source-plane.ts",
-      "tests/unit/check-coverage.test.ts",
-      "tests/unit/docker-workspace-install.test.ts",
-      "tests/unit/lib/provider-host/package-open-failures.test.ts",
-      "tests/unit/lib/provider-loader/packaging.test.ts",
-      "tests/unit/package-gates.test.ts",
-      "tests/unit/packaging-payload-prune.test.ts",
-    ],
-  },
   F: {
-    reason:
-      "a config, a generated file, a ledger or the bundled list itself: changes or goes when the packages leave the repository",
-    files: [
-      "tests/unit/codeowners.test.ts",
-      "tests/unit/sonar-project-properties.test.ts",
-      "vscode-extension/scripts/bundle-checks.mjs",
-    ],
+    reason: "plants a CODEOWNERS pattern the matcher refuses",
+    files: ["tests/unit/codeowners.test.ts"],
   },
   H: {
     reason: "the word names something else: the list's own key, or the showcase's group of package channels",
     files: [
       "scripts/generate-channel-showcase.mjs",
+      "scripts/isolation-ratchet.ts",
       "src/lib/distribution/channels.generated.ts",
       "src/lib/distribution/deploy-groups.ts",
       "tests/unit/generate-channel-showcase.test.ts",
@@ -165,7 +130,7 @@ const LIST_ENTRY_READERS: Readonly<Record<string, string>> = {
     "installs the committed list from the registry and holds every listed package placed at its listed version",
   "tests/unit/scripts/bundled-providers.test.ts": "tests the bundled step's reading of planted lists",
   "tests/unit/scripts/engine-smoke.test.ts": "tests the engine smoke's count of the list's entries",
-  "tests/unit/workspace-packages.test.ts":
+  "tests/unit/bundled-set.test.ts":
     "holds the root lockfile free of every listed package by its name, which needs no install of the list",
 };
 

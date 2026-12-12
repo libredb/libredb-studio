@@ -19,7 +19,7 @@ import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance
 import { analyzeQuery, analyzeUnderGrammar } from "@/lib/db/utils/query-limiter";
 import { buildQueryEvent, contractConnectionId, queryEventPolicy, queryEventStart } from "@/lib/query-events/build";
 import { maskCredentials, redactStatement } from "@/lib/query-events/redact";
-import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import { KEPT_STATEMENT_MAX_BYTES, type ProviderFunctions } from "@libredb/provider-sdk/calls";
 import { UnknownProviderError } from "@/lib/db/errors";
 import {

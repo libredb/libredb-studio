@@ -39,8 +39,8 @@
  * (`./egress-decision` does the same for the same reason).
  *
  * Sign-in's token trust (`@/lib/openshift-auth/http`) reads the variable on its own, on every token call, by design;
- * it is not a provider. `tests/unit/lib/db/provider-environment-scan.test.ts` holds who reads the variable, who
- * imports this module, and that no module under `packages/` imports it.
+ * it is not a provider. `tests/unit/lib/db/provider-environment-scan.test.ts` holds who reads the variable and who
+ * imports this module.
  *
  * `forgetTrustMaterial` is a test seam.
  */

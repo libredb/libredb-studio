@@ -6,8 +6,7 @@
  * provider import, no engine name, the client packages among its tests, no logger, no generated client, no
  * descriptor, and no TLS panel mapping in a gRPC provider's directory) are the plugins repository's seam guard's.
  * This file holds Studio's side: nothing of Studio's loads grpc-js or the entry, and no copy of the transport returns.
- * It reads the repository through git's own lists (tracked, and untracked but not ignored), skips the copies of the
- * plugins repository's packages in the workspace (a workspace package named `@libredb/provider-<name>`), parses each
+ * It reads the repository through git's own lists (tracked, and untracked but not ignored), parses each
  * source file with the TypeScript compiler, resolves module names with the repository's tsconfig, and fails the build
  * when an ordinary edit crosses one of these lines:
  *
@@ -31,7 +30,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import ts from "typescript";
-import { workspacePackageManifests } from "../../../../scripts/workspace-packages.mjs";
 import { GRPC_SEAM_HOLDINGS, type GrpcSeamHolding, heldByARow } from "../../../helpers/grpc-seam-holdings";
 import { platformTimeoutMs } from "../../../helpers/platform-timeout";
 
@@ -40,8 +38,6 @@ const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const SDK_ENTRY = "@libredb/provider-sdk/grpc";
 const REGISTRY = "tests/helpers/grpc-seam-holdings.ts";
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
-/** The npm scope prefix of the SDK and the provider packages, the plugins repository's packages. */
-const PLUGINS_PREFIX = "@libredb/provider-";
 
 const GRPC_JS = "@grpc/grpc-js";
 const PROTO_LOADER = "@grpc/proto-loader";
@@ -195,20 +191,9 @@ const importsPackage =
 /** One rule of the guard: its findings over the repository at `root`, each starting with the rule's name. */
 type Rule = (root: string, env?: NodeJS.ProcessEnv) => string[];
 
-/**
- * The directories of the workspace packages under `root` that are the plugins repository's copies, each with a
- * trailing `/`: a package named `@libredb/provider-<name>`, the SDK's included.
- */
-function pluginsCopies(root: string): string[] {
-  return workspacePackageManifests(root)
-    .filter(({ manifest }) => typeof manifest.name === "string" && manifest.name.startsWith(PLUGINS_PREFIX))
-    .map(({ directory }) => `${directory}/`);
-}
-
-/** The source files of Studio's own in the repository at `root`: every listed one outside a plugins package's copy. */
-function studioFiles(root: string, env?: NodeJS.ProcessEnv): RepositoryFile[] {
-  const copies = pluginsCopies(root);
-  return repositoryOf(root, env).files.filter(({ path }) => !copies.some((copy) => path.startsWith(copy)));
+/** The source files of Studio's own in the repository at `root`: every listed one. */
+function studioFiles(root: string, env?: NodeJS.ProcessEnv): readonly RepositoryFile[] {
+  return repositoryOf(root, env).files;
 }
 
 /** G1: no file under src/ loads @grpc/grpc-js, type-only included, or imports the SDK's grpc entry by its name. */
@@ -287,7 +272,7 @@ const GENERATOR_MODULE = /(?:^|\/)generate-[\w-]*descriptor\.mjs$/;
 /**
  * G14, the repository-wide default: a gRPC client package, its loader and a provider's definition are loaded only by
  * the files a row of the registry holds (`heldByARow`), so a file of Studio's anywhere else that starts to load one,
- * under src/, scripts/, tests/ or one of Studio's own workspace packages, is a new seam its row must name first. A
+ * under src/, scripts/ or tests/, is a new seam its row must name first. A
  * descriptor and a generator are read by the module name as written and as it resolves.
  */
 const g14HeldByARow: Rule = (root, env) =>
@@ -526,26 +511,6 @@ describe("planted violations: each rule fails by name", () => {
       // A file a row holds is that row's guard's to read: the same import there passes G14.
       const heldFile = "tests/helpers/grpc-stray.ts";
       expect(planted({ [heldFile]: `import { Client } from "${GRPC_JS}";\n` }, g14HeldByARow)).toEqual([]);
-    },
-    platformTimeoutMs(40_000),
-  );
-
-  test(
-    "G14 reads Studio's own workspace packages and passes over a copy of the plugins repository's packages",
-    () => {
-      const rule = "nothing outside a holding row loads gRPC";
-      const load = `import { Client } from "${GRPC_JS}";\n`;
-      expect(
-        planted(
-          {
-            "packages/tooling/package.json": JSON.stringify({ name: "@libredb/tooling" }),
-            "packages/tooling/src/index.ts": load,
-            "packages/acme/package.json": JSON.stringify({ name: "@libredb/provider-acme" }),
-            "packages/acme/src/index.ts": load,
-          },
-          g14HeldByARow,
-        ),
-      ).toEqual([`${rule}: packages/tooling/src/index.ts imports ${GRPC_JS}`]);
     },
     platformTimeoutMs(40_000),
   );

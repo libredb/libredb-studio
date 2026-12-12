@@ -33,7 +33,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CallContext, ProviderImpl, TreeAnswer, TreeRequest } from "@libredb/provider-sdk/calls";
 import { providerError } from "@libredb/provider-sdk/errors";
-import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import { getServerAuditBuffer } from "@/lib/audit";
 import type { Container, DatabaseProvider } from "@/lib/db/types";
 import { logger } from "@/lib/logger";

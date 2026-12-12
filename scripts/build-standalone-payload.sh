@@ -157,7 +157,7 @@ mkdir -p "$PAYLOAD_DIR"
 
 cp -R .next/standalone/. "$PAYLOAD_DIR/"
 # Output file tracing copies into .next/standalone the project files whose
-# path matches a file read of the server (src/, packages/, bin/ and the other
+# path matches a file read of the server (src/, bin/ and the other
 # entries scripts/lib/prune-standalone-payload.sh names, issue #124): the
 # prune removes those it lists, and the root check before packing stops the
 # build on anything else.

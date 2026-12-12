@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { GrantRegister } from "@libredb/grant-register";
+import type { GrantRegister } from "@/lib/grant-register";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import type { AdmittedForCatalog, RefusedForCatalog } from "@/lib/db/server-catalog-compose";
 import type { DatabaseConnection } from "@/lib/types";

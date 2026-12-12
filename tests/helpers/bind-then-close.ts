@@ -29,9 +29,7 @@
  * fixed port cannot stand in there, because the session must first reach a listener). Both forms are reviewed by
  * hand.
  */
-import { resolve } from "node:path";
 import ts from "typescript";
-import { workspacePackageManifests } from "../../scripts/workspace-packages.mjs";
 import { matchesAny } from "./repo-text-scope";
 
 export interface BindThenCloseFinding {
@@ -56,24 +54,16 @@ const SCRIPT_KINDS: Readonly<Record<string, ts.ScriptKind>> = {
   ".jsx": ts.ScriptKind.JSX,
 };
 
-/** The npm scope prefix of the plugins repository's packages, whose tests that repository's own guard reads. */
-const PLUGINS_PREFIX = "@libredb/provider-";
-
 /**
- * The files the guard reads under `root`: code under the test directories of the repository, of Studio's own workspace
- * packages (every workspace package not named `@libredb/provider-<name>`) and of its extension. The SDK's and the
+ * The files the guard reads: code under the test directories of the repository and of its extension. The SDK's and the
  * provider packages' tests are the plugins repository's, whose own guard reads them.
  */
-export function bindThenCloseScope(root: string): (path: string) => boolean {
-  const studioPackages = workspacePackageManifests(root)
-    .filter(({ manifest }) => typeof manifest.name !== "string" || !manifest.name.startsWith(PLUGINS_PREFIX))
-    .map(({ directory }) => `${directory}/tests/**`);
-  const directories = matchesAny(["tests/**", "e2e/**", ...studioPackages, "vscode-extension/test/**"]);
-  return (path: string): boolean => directories(path) && scriptKind(path) !== null;
-}
+const SCOPE_DIRECTORIES = matchesAny(["tests/**", "e2e/**", "vscode-extension/test/**"]);
 
-/** The files the guard reads in this repository, `bindThenCloseScope` of its root. */
-export const inBindThenCloseScope = bindThenCloseScope(resolve(import.meta.dir, "..", ".."));
+/** Whether the guard reads `path`, a repository-relative path. */
+export function inBindThenCloseScope(path: string): boolean {
+  return SCOPE_DIRECTORIES(path) && scriptKind(path) !== null;
+}
 
 function scriptKind(path: string): ts.ScriptKind | null {
   const match = /\.[a-z]+$/.exec(path);

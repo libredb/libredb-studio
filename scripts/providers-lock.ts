@@ -32,7 +32,7 @@
  * command records and judges that rule; Studio's admission judges the record (src/lib/provider-host/admission.ts and
  * src/lib/provider-host/provider-closure.ts) and does not repeat the rule, since the lock's digest pins every file the
  * command judged. The command runs the same under Node.js and Bun: it imports acorn, Node.js built-ins and the grant
- * register's reader and schema (`@libredb/grant-register/parse`), itself and through the lock's format, and `main` is
+ * register's reader and schema (`@/lib/grant-register/parse`), itself and through the lock's format, and `main` is
  * exported for a caller that runs it under Node.js.
  *
  * The digest and the identity are computed by the artifact functions Studio's own lock read uses
@@ -72,7 +72,7 @@
  * package rows, the register's own format, each keyed by a package's name, version and digest and an engine, and each
  * row becomes a grant of its package's entry. The file is read up to one byte past the lock's byte cap, as strict
  * UTF-8 JSON; a legacy row is refused by its index, and every other row is read by the register's own reader
- * (`registerRefusals` and `parseGrantRegister` of `@libredb/grant-register/parse`), its refusals named by rule and
+ * (`registerRefusals` and `parseGrantRegister` of `@/lib/grant-register/parse`), its refusals named by rule and
  * pointer. A row whose package the directory does not hold, at another version or digest than the directory's, or for
  * an engine its entry does not serve, is refused by its index, package, version and engine, and which of them differs.
  * Each of these is a refusal like the directory's, printed after them, so nothing is written. The command never reads
@@ -94,7 +94,7 @@
  */
 import * as fs from "node:fs";
 import path from "node:path";
-import { parseGrantRegister, type RegisterPackageRow, registerRefusals } from "@libredb/grant-register/parse";
+import { parseGrantRegister, type RegisterPackageRow, registerRefusals } from "@/lib/grant-register/parse";
 import { type AnyNode, type Comment, parse } from "acorn";
 import {
   type ArtifactFile,

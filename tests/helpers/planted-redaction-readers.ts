@@ -13,7 +13,7 @@
  * otherwise, one register row keyed by that package's name, version and digest that reviews the grammar the manifest
  * declares and grants the command redaction it names, every other member at its claim's restrictive value.
  */
-import { type RegisterGrants, parseGrantRegister } from "@libredb/grant-register";
+import { type RegisterGrants, parseGrantRegister } from "@/lib/grant-register";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { grammarSha256 } from "@/lib/db/grammar-digest";

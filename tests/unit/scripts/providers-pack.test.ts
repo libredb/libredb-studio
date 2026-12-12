@@ -56,7 +56,7 @@ function fresh(label: string): string {
 
 /** A planted root holding `files`, its node_modules a link to the repository's install; its real path. */
 function root(files: Readonly<Record<string, string>>): string {
-  const planted = fs.realpathSync.native(plantedRoot({ copy: [], workspaces: true, files, linkNodeModules: true }));
+  const planted = fs.realpathSync.native(plantedRoot({ copy: [], files, linkNodeModules: true }));
   roots.push(planted);
   return planted;
 }

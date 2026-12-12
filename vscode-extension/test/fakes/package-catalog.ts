@@ -7,7 +7,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { RegisterConnectionFieldClass, RegisterGrants } from "@libredb/grant-register";
+import type { RegisterConnectionFieldClass, RegisterGrants } from "@/lib/grant-register";
 import type { ProviderFunction, ProviderImpl } from "@libredb/provider-sdk/calls";
 import {
   STUDIO_GRANT_REGISTER,

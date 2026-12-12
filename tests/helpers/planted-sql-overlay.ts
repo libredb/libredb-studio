@@ -14,7 +14,7 @@
  * of Studio's is written here.
  */
 import { randomUUID } from "node:crypto";
-import { parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterRow } from "@/lib/grant-register";
 import {
   type AgentCaptureBuilder,
   type AgentCatalogComposer,

@@ -13,7 +13,7 @@
 import { randomUUID } from "node:crypto";
 import type { OpenContext, TreeRequest } from "@libredb/provider-sdk/calls";
 import type { ObjectModel, ServerLevel } from "@libredb/provider-sdk/manifest";
-import type { RegisterGrants } from "@libredb/grant-register";
+import type { RegisterGrants } from "@/lib/grant-register";
 import { type EditableEngine, withDeclaredFields } from "./package-catalog";
 import { type SessionPackage, setHooks } from "./package-session-fixture";
 

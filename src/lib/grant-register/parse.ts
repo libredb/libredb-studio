@@ -1,7 +1,7 @@
 /**
  * The grant register's reader, without the committed register: the
- * package's root (`./index`) re-exports it and adds the read of `./register.json`, and a module that reads grants from
- * elsewhere, a providers lock's entries among them, imports this one as `@libredb/grant-register/parse` and carries no
+ * register's root (`./index`) re-exports it and adds the read of `./register.json`, and a module that reads grants from
+ * elsewhere, a providers lock's entries among them, imports this one as `@/lib/grant-register/parse` and carries no
  * row of the committed register.
  *
  * A row is keyed by the engine and exactly one of:
@@ -41,7 +41,7 @@
  * - `duplicate-key`: two rows with one key, two legacy rows of one engine, or two package rows of one name, version,
  *   digest and engine;
  * - `legacy-engine-not-served`: a legacy row of an engine the legacy adapter does not serve. The served set is the
- *   caller's, since this package imports nothing of Studio's;
+ *   caller's, since this module imports nothing else of Studio's;
  * - `package-language-unreviewed`: a package row granting a statement language other than SQL, `readsSqlText: false`
  *   or `decidesAlone: true` with a null `languageSha256`, so a package engine that states no statement language data
  *   is never granted any of the three. A legacy row is not subject to it: a legacy engine's language is Studio's own

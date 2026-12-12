@@ -265,7 +265,7 @@ export function fakePackageBeside(): Promise<CommittedPackages> {
 }
 
 /**
- * `fakePackageCatalog`'s catalog with the committed packages under packages/<directory> served beside the stand-in,
+ * `fakePackageCatalog`'s catalog with the bundled package of each key named served beside the stand-in,
  * each with its function table: a file whose cases read the stand-in and another packaged engine, such as a control
  * engine, in one catalog.
  */

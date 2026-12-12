@@ -11,7 +11,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { type GrantRegister, parseGrantRegister, type RegisterGrants, type RegisterRow } from "@libredb/grant-register";
+import { type GrantRegister, parseGrantRegister, type RegisterGrants, type RegisterRow } from "@/lib/grant-register";
 import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import {
   type EngineGrants,

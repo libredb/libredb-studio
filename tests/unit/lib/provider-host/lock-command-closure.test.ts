@@ -2,9 +2,9 @@
  * The value-import closures of the lock command (scripts/providers-lock.ts) and the key command
  * (scripts/providers-key.ts). The lock command ships to operators, so it reaches none of Studio's engine knowledge: no
  * module of the engine catalog or the engine declarations, no compatibility table, no type-id module, no logger, and no
- * package but acorn, Node.js built-ins and the grant register's reader and schema (`@libredb/grant-register/parse` and
- * its `register.schema.json`), which read a lock entry's grants, so not the SDK's manifest validator, nor the grant
- * register's root, which carries the committed register's rows. The key command is a repository
+ * package but acorn and Node.js built-ins, so not the SDK's manifest validator. Of the grant register it reaches the
+ * reader and schema (`src/lib/grant-register/parse.ts` and its `register.schema.json`), which read a lock entry's
+ * grants, and not the register's root, which carries the committed register's rows. The key command is a repository
  * command that validates a manifest with the SDK, so the SDK is its own; it reaches no engine catalog, type-id or logger
  * module either.
  *
@@ -21,6 +21,8 @@ const FORBIDDEN_MODULES: readonly string[] = [
   "src/lib/db/compatibility.ts",
   "src/lib/db/type-id.ts",
   "src/lib/logger.ts",
+  "src/lib/grant-register/index.ts",
+  "src/lib/grant-register/register.json",
 ];
 
 /** The forbidden modules `closure` reaches. */
@@ -33,11 +35,7 @@ function forbiddenModules(closure: ValueImportClosure): string[] {
 }
 
 /** The packages the lock command may import besides `node:` built-ins. */
-const LOCK_COMMAND_PACKAGES: readonly string[] = [
-  "acorn",
-  "@libredb/grant-register/parse",
-  "@libredb/grant-register/register.schema.json",
-];
+const LOCK_COMMAND_PACKAGES: readonly string[] = ["acorn"];
 
 /** The packages of `closure` the lock command may not import: anything but `LOCK_COMMAND_PACKAGES` and a built-in. */
 function forbiddenPackages(closure: ValueImportClosure): string[] {
@@ -50,14 +48,9 @@ describe("the lock commands' closures", () => {
     expect(closure.unresolved).toEqual([]);
     expect(forbiddenModules(closure)).toEqual([]);
     expect(forbiddenPackages(closure)).toEqual([]);
-    expect(closure.packages).toEqual([
-      "@libredb/grant-register/parse",
-      "@libredb/grant-register/register.schema.json",
-      "acorn",
-      "node:crypto",
-      "node:fs",
-      "node:path",
-    ]);
+    expect(closure.packages).toEqual(["acorn", "node:crypto", "node:fs", "node:path"]);
+    expect(closure.modules).toContain("src/lib/grant-register/parse.ts");
+    expect(closure.modules).toContain("src/lib/grant-register/register.schema.json");
 
     // Controls: the served client catalog imports the type-id module, Studio's held names
     // import the engine catalog's projection, and the providers directory module imports the logger.
@@ -67,6 +60,10 @@ describe("the lock commands' closures", () => {
     expect(heldNames.some((module) => module.startsWith("src/lib/db/engine-catalog/"))).toBe(true);
     expect(forbiddenModules(valueImportClosure("src/lib/provider-host/providers-dir.ts"))).toContain(
       "src/lib/logger.ts",
+    );
+    // Control: the grant reader reads the committed register through its root.
+    expect(forbiddenModules(valueImportClosure("src/lib/db/claim-grants.ts"))).toEqual(
+      expect.arrayContaining(["src/lib/grant-register/index.ts", "src/lib/grant-register/register.json"]),
     );
   });
 

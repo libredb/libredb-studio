@@ -12,13 +12,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import {
-  type BindThenCloseFinding,
-  bindThenCloseFindings,
-  bindThenCloseScope,
-  inBindThenCloseScope,
-} from "../helpers/bind-then-close";
-import { plantedRoot, removePlantedRoot } from "../helpers/planted-package";
+import { type BindThenCloseFinding, bindThenCloseFindings, inBindThenCloseScope } from "../helpers/bind-then-close";
 import { trackedFiles } from "../helpers/repo-text-scope";
 
 const ROOT = resolve(import.meta.dir, "../..");
@@ -65,46 +59,6 @@ describe("no bind-then-close port", () => {
       .map((finding) => `${finding.path}:${finding.line} ${finding.form} of ${finding.receiver} in ${finding.owner}`);
     expect(found, "dial REFUSED_LOOPBACK_PORT from @libredb/provider-sdk/testing instead").toEqual([]);
   }, 120_000);
-
-  test("a planted bind-then-close under another workspace package's tests is out of scope, under the grant register's it is found", () => {
-    const text = `
-      async function closedPort(): Promise<number> {
-        const probe = createServer();
-        await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-        const free = (probe.address() as AddressInfo).port;
-        await new Promise<void>((resolve) => probe.close(() => resolve()));
-        return free;
-      }`;
-    const elsewhere = { path: "packages/acme/tests/unit/a.test.ts", text };
-    expect(bindThenCloseFindings(elsewhere).map(({ owner }) => owner)).toEqual(["closedPort"]);
-    expect(findings([elsewhere])).toEqual([]);
-    const register = { path: "packages/grant-register/tests/unit/a.test.ts", text };
-    expect(findings([register]).map(({ path, owner }) => `${path} ${owner}`)).toEqual([
-      "packages/grant-register/tests/unit/a.test.ts closedPort",
-    ]);
-  });
-
-  test("Studio's packages are derived from the workspace: every package not named @libredb/provider-*", () => {
-    const root = plantedRoot({
-      copy: [],
-      workspaces: true,
-      linkNodeModules: false,
-      files: {
-        "packages/acme/package.json": JSON.stringify({ name: "@libredb/acme" }),
-        "packages/plugins-x/package.json": JSON.stringify({ name: "@libredb/provider-x" }),
-      },
-    });
-    try {
-      const inScope = bindThenCloseScope(root);
-      expect(inScope("packages/acme/tests/unit/a.test.ts")).toBe(true);
-      expect(inScope("packages/acme/src/a.ts")).toBe(false);
-      expect(inScope("packages/plugins-x/tests/unit/a.test.ts")).toBe(false);
-      expect(inScope("packages/grant-register/tests/unit/a.test.ts")).toBe(false);
-      expect(inScope("tests/unit/a.test.ts")).toBe(true);
-    } finally {
-      removePlantedRoot(root);
-    }
-  });
 
   test("every allowance names a site the scan still finds", () => {
     const all = findings();

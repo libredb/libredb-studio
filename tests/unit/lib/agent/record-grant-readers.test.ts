@@ -11,7 +11,7 @@
  * then forgotten in `finally`, so no case leaves a catalog behind for the next.
  */
 import { describe, expect, test } from "bun:test";
-import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import { grantedAgentLanguage } from "@/lib/agent/granted-language";
 import { agentLanguagePack } from "@/lib/agent/languages";
 import { runServerPack } from "@/lib/agent/languages/server";

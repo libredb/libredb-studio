@@ -614,7 +614,7 @@ describe("the source bounds", () => {
     expect(SOURCE_PART_LIMIT).toBe(8);
   });
 
-  // object-kinds.ts is in the VS Code extension's host bundle, which never carries workspace package code
+  // object-kinds.ts is in the VS Code extension's host bundle, whose only package is vscode-jsonrpc
   // (vscode-extension/scripts/bundle-checks.mjs), so the bounds are read from the SDK and never through it.
   test("object-kinds states no source bound, reason or bound helper, so every reader imports the SDK's", () => {
     const stated = ["SOURCE_CHARACTER_LIMIT", "SOURCE_PART_LIMIT", "sourceBoundTruncationReason", "applySourceBound"];

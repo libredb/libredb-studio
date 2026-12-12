@@ -79,7 +79,7 @@
  */
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { GrantRegister, RegisterPackageRow } from "@libredb/grant-register";
+import type { GrantRegister, RegisterPackageRow } from "@/lib/grant-register";
 import type { ManifestValidator } from "@libredb/provider-sdk/manifest";
 import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";

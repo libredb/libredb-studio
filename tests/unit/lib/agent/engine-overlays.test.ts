@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import { agentLanguagePack } from "@/lib/agent/languages/index";
 import type { AgentEngineServerDialect } from "@/lib/agent/languages/pack";
 import { runServerPack } from "@/lib/agent/languages/server";

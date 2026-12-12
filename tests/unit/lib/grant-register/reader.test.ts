@@ -6,10 +6,10 @@
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import committed from "../src/register.json";
-import { LEGACY_KEY, parseGrantRegister, type RegisterPackage, readGrantRegister } from "../src/index";
-import { schemaRefusals } from "../src/schema-subset";
-import { digest, ENGINE_A, ENGINE_B, grants, hexDigest, legacyRow, omit, packageRow } from "./helpers/rows";
+import committed from "@/lib/grant-register/register.json";
+import { LEGACY_KEY, parseGrantRegister, type RegisterPackage, readGrantRegister } from "@/lib/grant-register";
+import { schemaRefusals } from "@/lib/grant-register/schema-subset";
+import { digest, ENGINE_A, ENGINE_B, grants, hexDigest, legacyRow, omit, packageRow } from "./rows";
 
 const SERVED = [ENGINE_A, ENGINE_B];
 

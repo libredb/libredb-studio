@@ -46,7 +46,7 @@ describe("core's shared helpers are the SDK's", () => {
       const same = (resultFields as Record<string, unknown>)[name] === (sdkRows as Record<string, unknown>)[name];
       expect({ name, same }).toEqual({ name, same: true });
     }
-    // object-path.ts is in the VS Code extension's host bundle, which never carries workspace package code
+    // object-path.ts is in the VS Code extension's host bundle, whose only package is vscode-jsonrpc
     // (vscode-extension/scripts/bundle-checks.mjs, `hostViolations`), so every reader imports the SDK's order.
     expect("comparePaths" in objectPath).toBe(false);
   });

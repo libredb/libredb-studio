@@ -106,7 +106,7 @@
  *     PROVIDER_UNAVAILABLE for the save and the statement. It runs after every step that needs the admitted package.
  * 11. Assert `git status --porcelain` is empty and that neither an engine id of the fixture nor its statement
  *     language's name appears, in any letter case, in a file under src, bin, scripts or vscode-extension/src (the
- *     isolation ratchet's core roots) or packages.
+ *     isolation ratchet's core roots).
  * 12. Run the build output check (scripts/check-build-output.ts) over the standalone and <tmp>/provider, the
  *     package the pack step packed: no file under the standalone's .next or node_modules equals a file of the
  *     package's source or of a driver it declares, or holds its name, and no client chunk under its .next/static holds
@@ -1360,7 +1360,7 @@ export function buildScanFiles(standalone: string): string[] {
  * The roots the clean-tree step scans for the fixture's engine ids and its statement language's name, relative to the
  * repository root.
  */
-export const NAMING_SCAN_ROOTS: readonly string[] = Object.freeze([...STUDIO.coreRoots, "packages"]);
+export const NAMING_SCAN_ROOTS: readonly string[] = STUDIO.coreRoots;
 
 /** Every regular file under each of `NAMING_SCAN_ROOTS` in `repositoryRoot`, as `regularFiles` lists them. */
 export function namingScanFiles(repositoryRoot: string): string[] {

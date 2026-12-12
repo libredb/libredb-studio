@@ -47,7 +47,7 @@
 # tracing copies into `.next/standalone` the project files whose path matches a
 # file read of the server, and this variant was the first to run
 # `scripts/lib/prune-standalone-payload.sh` over it. All three files run it now,
-# so `src/`, `packages/` and the other entries it names are out of every image
+# so `src/` and the other entries it names are out of every image
 # rather than out of the smallest one - it was
 # never a size trade, it is issue #124 closing for the container channel.
 #
@@ -71,39 +71,22 @@
 # Channel E2E job now runs it against this image.
 # ==============================================================================
 
-# Every workspace package's package.json, and nothing else of the package, for
-# the deps stage's install: this stage copies packages/ and keeps the
-# package.json of each directory right under it, the root package.json's
-# workspaces glob, in a tree of its own, since a wildcard COPY flattens
-# directories; so no line here names a package. The install layer stays cached
-# while those files are the same bytes, since a COPY --from is keyed by the
-# checksum of the files it copies. Its base is the deps stage's, so one image
-# bump moves both.
-FROM oven/bun:1.4.5-alpine AS workspace-manifests
-WORKDIR /usr/src/workspace
-COPY packages ./packages
-RUN mkdir manifests && for manifest in packages/*/package.json; do mkdir -p "manifests/$(dirname "$manifest")" && cp "$manifest" "manifests/$manifest"; done
-
 FROM oven/bun:1.4.5-alpine AS deps
 WORKDIR /usr/src/app
 RUN apk add --no-cache python3 make g++
-# bunfig.toml carries the hoisted linker, and every workspace package's package.json comes from the
-# workspace-manifests stage before the install; without either the install still exits 0, in another
-# layout or without the package (packages/README.md, "Docker").
 # The provider loader is a file: dependency, copied whole: without its directory the frozen install fails, and with only
 # its package.json the install exits 0 with no code (docs/TOOLCHAIN.md, "The provider loader").
 COPY src/lib/provider-loader/ ./src/lib/provider-loader/
 # The patches package.json's patchedDependencies names: without them the frozen install fails
 # (docs/TOOLCHAIN.md, "The local world patch").
 COPY patches/ ./patches/
-COPY package.json bun.lock bunfig.toml ./
-COPY --from=workspace-manifests /usr/src/workspace/manifests/packages ./packages
+COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 
 # Studio's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers
 # directory"): the bundled step installs and locks the packages
 # distribution/bundled/package.json lists. It runs under Bun on the deps
-# stage's workspace install, which only this stage has, so it gets a stage of
+# stage's dependency install, which only this stage has, so it gets a stage of
 # its own built on deps, and the builder below stays Node only. It writes into
 # an existing empty directory outside the source tree, as the step requires
 # (scripts/bundled-providers.ts); the runner copies that directory to
@@ -185,7 +168,6 @@ RUN set -eux; \
     test -f "node_modules/better-sqlite3/prebuilds/linuxmusl-${ARCH}.node"; \
     test -f .next/standalone/server.js; \
     test ! -e .next/standalone/src; \
-    test ! -e .next/standalone/packages; \
     test ! -e .next/standalone/Dockerfile.alpine-slim; \
     test -f public/monaco/vs/nls/lang/tr.js; \
     test "$(find public/monaco/vs -maxdepth 1 -name '*.worker-*.js' | wc -l)" \

@@ -145,10 +145,8 @@ describe("the knip ignore list stays bounded", () => {
    * would also owe `src/lib/llm/factory.ts` a chat provider (backlog B2).
    * `@workflow/world-postgres` is expected to stay, because the runtime
    * resolves it by module specifier from `WORKFLOW_TARGET_WORLD` and no static
-   * import of it will ever exist. `ajv` is outside the agent runtime: no module
-   * outside packages/ imports it, and it is declared because the library build
-   * bundles the SDK, which does: src/lib/provider-host/admission-record.ts calls
-   * its manifest validator. It left the list while `scripts/isolation-ratchet.ts` imported it
+   * import of it will ever exist. `ajv` is outside the agent runtime: the grant
+   * register's schema test is the one module that imports it. It left the list while `scripts/isolation-ratchet.ts` imported it
    * (#2946) and came back when the ratchet's contract half left Studio (#3449).
    * Naming the survivors rather than the whole
    * ratified set is what stops a wired-in package from quietly returning to the

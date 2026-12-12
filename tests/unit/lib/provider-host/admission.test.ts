@@ -5,8 +5,8 @@
  * manifest it declared and pass the SDK's check, and only then is Studio's own record of it answered, which
  * `registerAdmission` registers through the loader's `registerAdmitted` once boot's set rules keep it.
  *
- * Every fixture is written by the test into a scratch directory under the system's temporary directory, never under
- * packages/. Each case uses package names and engine ids of its own, because the loader's registry has no reset; this
+ * Every fixture is written by the test into a scratch directory under the system's temporary directory, never in the
+ * repository. Each case uses package names and engine ids of its own, because the loader's registry has no reset; this
  * file runs in its own process (tests/run-tests.ts). A refused case whose package must not run proves it with a
  * sentinel: the entry, or a module it plants, writes a file synchronously at its top level, and the file must not
  * exist. No planted module can hang (each only writes a file), and the deadline case is settled by the loader's own

@@ -24,7 +24,6 @@ const BOOT_PREFLIGHT = "src/lib/config/egress-preflight.ts";
 // context, with the socket egress service built from it.
 const OPEN_CHECK = "src/lib/db/open-check.ts";
 const PACKAGE_OPEN_CONTEXT = "src/lib/provider-host/open-context.ts";
-const PACKAGES = "packages/";
 
 function readsTheSetting(source: string, fileName = "probe.ts", variable = VARIABLE): boolean {
   // The script kind follows the extension: parsed as TSX, a generic arrow or an angle-bracket assertion in a .ts file
@@ -51,15 +50,10 @@ function trackedSources(...roots: string[]): string[] {
 
 /**
  * The provider modules the reach tests below scan: every tracked module under `src/lib/db/providers/`, none since that
- * directory's last files went in M18a (#3204); the packages' modules are held by the `packages/` tests beside them.
+ * directory's last files went in M18a (#3204).
  */
 function providerModules(): string[] {
   return trackedSources(PROVIDERS).filter((name) => /\.tsx?$/.test(name));
-}
-
-/** The tracked TypeScript modules under `packages/` that value-import `module`. */
-function packageImportersOf(module: string): string[] {
-  return trackedSources(PACKAGES).filter((name) => valueImportsOf(name).includes(module));
 }
 
 function importersOfTheReader(): string[] {
@@ -121,11 +115,6 @@ describe("a setting core owns has one reader, and no provider imports it (FND-2 
 
   test("no module under src/lib/db/providers/ imports src/lib/db/egress-decision.ts", () => {
     expect(importersOfTheReader().filter((name) => name.startsWith(PROVIDERS))).toEqual([]);
-  });
-
-  test("no module under packages/ imports src/lib/db/egress-decision.ts", () => {
-    expect(trackedSources(PACKAGES)).not.toEqual([]);
-    expect(packageImportersOf(READER)).toEqual([]);
   });
 
   test("the modules that import src/lib/db/egress-decision.ts are the boot preflight, the provider factory, the open check and the package open context", () => {
@@ -204,11 +193,6 @@ describe("the operator's CA bundle is read by core alone, and no provider reache
 
   test("no module under src/lib/db/providers/ imports src/lib/db/trust-material.ts", () => {
     expect(importersOfTheTrustReader().filter((name) => name.startsWith(PROVIDERS))).toEqual([]);
-  });
-
-  test("no module under packages/ imports src/lib/db/trust-material.ts", () => {
-    expect(trackedSources(PACKAGES)).not.toEqual([]);
-    expect(packageImportersOf(TRUST_READER)).toEqual([]);
   });
 
   test("the modules that import src/lib/db/trust-material.ts are the CA bundle preflight and the package open context", () => {

@@ -12,7 +12,7 @@
  * - `planNote`: a free text box, identity, not granted, so Studio stores it, and the dialog masks it, as secret, and
  *   the provider cache key frames it as secret although its declaration states the key does not.
  */
-import type { RegisterGrants } from "@libredb/grant-register";
+import type { RegisterGrants } from "@/lib/grant-register";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { type EditableEngine, withDeclaredFields } from "./package-catalog";
 import { plantedClientCatalog, publishedPlantedClientCatalog } from "./planted-client-catalog";

@@ -1,7 +1,7 @@
 /**
  * Unit test for the standalone payload prune step (issue #124): Next.js
  * output file tracing copies into .next/standalone the project files whose
- * path matches a file read of the server (src/, packages/, bin/, tests/ and
+ * path matches a file read of the server (src/, bin/, tests/ and
  * more), and from there into every payload-derived artifact (release
  * tarballs, .deb/.rpm, snap, npx cache); the root check of
  * tests/unit/packaging-payload-root.test.ts stops anything the prune misses.
@@ -84,8 +84,6 @@ const EXTRA_DIRS = [
   "logs",
   "loop",
   "packaging",
-  // The workspace packages' sources and tests (packages/README.md), which tracing would otherwise copy in like src/.
-  "packages",
   // The agent-failure study: paper sources and Python scripts. Tracing it in made
   // namcap demand a python dependency for the AUR package (#971).
   "research",

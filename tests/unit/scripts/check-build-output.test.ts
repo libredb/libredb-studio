@@ -22,7 +22,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import grantRegisterSchema from "@libredb/grant-register/register.schema.json";
+import grantRegisterSchema from "@/lib/grant-register/register.schema.json";
 import manifestSchema from "@libredb/provider-sdk/manifest.schema.json";
 import { parse as parseYaml } from "yaml";
 import * as check from "../../../scripts/check-build-output";
@@ -143,7 +143,7 @@ function repository(
   const dependencies: Record<string, string> = { "alpha-driver": "1.0.0" };
   if (options.beta === true) dependencies["beta-driver"] = "1.0.0";
   return planted("repository", {
-    "package.json": `${JSON.stringify({ name: "planted-studio", private: true, workspaces: ["packages/*"] })}\n`,
+    "package.json": `${JSON.stringify({ name: "planted-studio", private: true })}\n`,
     ...plantedBundledList([PACKAGE_NAME]),
     [`${PACKAGE_DIRECTORY}/package.json`]: `${JSON.stringify({ name: PACKAGE_NAME, version: "1.0.0", dependencies })}\n`,
     [`${PACKAGE_DIRECTORY}/libredb-provider.json`]: manifestText(options.engines ?? []),

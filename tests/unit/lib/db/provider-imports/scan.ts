@@ -10,7 +10,7 @@
  * - The provider directory is `src/lib/db/providers/`, compared as a whole path segment, so
  *   `src/lib/db/providers-x/` and `src/lib/db/provider-files.ts` lie outside it.
  * - A core file is a source file under `src/`, `bin/`, `scripts/` or `vscode-extension/src/` outside the provider
- *   directory. Tests, e2e and workspace packages are not core.
+ *   directory. Tests and e2e are not core.
  *
  * Specifiers come from `ts.preProcessFile(text, true, true)`, the TypeScript compiler's public API for the imports of
  * a file: static imports, `import type` and inline `type` imports, `export ... from` and `export * from`, side-effect

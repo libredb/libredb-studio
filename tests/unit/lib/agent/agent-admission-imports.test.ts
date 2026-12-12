@@ -106,7 +106,6 @@ describe("the agent admission's imports", () => {
   test("a language a planted provider package states is among the languages held", () => {
     const planted = plantedRoot({
       copy: [],
-      workspaces: true,
       linkNodeModules: false,
       files: {
         ...plantedBundledList(["@libredb/provider-alpha"]),

@@ -10,14 +10,12 @@ const found = (text: string, path = "tests/unit/planted.test.ts"): string[] =>
   bindThenCloseFindings({ path, text }).map((finding) => `${finding.owner} | ${finding.receiver} | ${finding.form}`);
 
 describe("scope", () => {
-  test("reads code under the test directories of the repository, the grant register and its extension", () => {
+  test("reads code under the test directories of the repository and its extension", () => {
     for (const path of [
       "tests/unit/a.test.ts",
       "tests/helpers/a.ts",
       "tests/live/a.mjs",
       "e2e/a.spec.ts",
-      "packages/grant-register/tests/helpers/a.ts",
-      "packages/grant-register/tests/unit/a.test.tsx",
       "vscode-extension/test/unit/a.test.ts",
       "tests/a.cjs",
       "tests/a.mts",
@@ -28,13 +26,11 @@ describe("scope", () => {
       expect(inBindThenCloseScope(path)).toBe(true);
   });
 
-  test("leaves out source, scripts, a package's source, another package's tests and every file that is not code", () => {
+  test("leaves out source, scripts, any other directory's tests and every file that is not code", () => {
     for (const path of [
       "src/lib/a.ts",
       "scripts/a.mjs",
-      "packages/other-x/src/a.ts",
-      "packages/other-x/tests/unit/a.test.ts",
-      "packages/grant-register/src/a.ts",
+      "docs/tests/a.test.ts",
       "vscode-extension/src/a.ts",
       "tests/fixtures/a.json",
       "tests/a.md",

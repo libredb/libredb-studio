@@ -31,18 +31,17 @@ const DISCOVERED_TESTS = new Set([
   "tests/unit/a.test.tsx",
   "tests/isolated/factory-singleton.test.ts",
   "tests/evals/agent-loop.test.ts",
-  "packages/acme/tests/unit/options.test.ts",
+  "tests/unit/db/acme/options.test.ts",
 ]);
 const PLAYWRIGHT_CONFIG = `export default defineConfig({ testDir: "./e2e", projects: [] });`;
 
 /**
  * A planted engine layout, the shape `readEngineLayout` reads from the repository: engine ids (one with a hyphen, as an
- * id may have), the package that holds a provider manifest, a legacy provider directory whose name is not an id, and a
+ * id may have), a legacy provider directory whose name is not an id, and a
  * statement language the grant register grants to one engine alone.
  */
 const LAYOUT = {
   engineIds: new Set(["acme", "acme-cloud"]),
-  providerPackages: new Set(["acme"]),
   legacyDirectories: new Set(["acmefam"]),
   singleEngineLanguages: new Set(["acmeql"]),
 };
@@ -162,24 +161,6 @@ describe("isExecuted", () => {
 
   test("an eval test counts too, which the old hardcoded directory list missed", () => {
     expect(isExecuted("tests/evals/agent-loop.test.ts", context).executed).toBe(true);
-  });
-
-  test("a provider package's test the runner collects is run, and one it does not collect is not", () => {
-    // The Verified by column requires a test, and the runner runs every packages/*/tests file (tests/run-tests.ts).
-    const verifying = { ...context, requireTest: true };
-    expect(isExecuted("packages/acme/tests/unit/options.test.ts", verifying)).toEqual({
-      executed: true,
-      reason: "tests/run-tests.ts",
-    });
-    expect(isExecuted("packages/acme/tests/unit/never-written.test.ts", verifying)).toEqual({
-      executed: false,
-      reason: "not collected by tests/run-tests.ts",
-    });
-    // A package's source file is not a test.
-    expect(isExecuted("packages/acme/src/options.ts", verifying)).toEqual({
-      executed: false,
-      reason: "not a test",
-    });
   });
 
   test("an e2e spec is run when playwright's testDir is the e2e directory", () => {
@@ -443,22 +424,6 @@ describe("engineOwner", () => {
     expect(engineOwner("src/lib/db/providers/sql/acmefam/client.ts", LAYOUT)).toBe("a legacy provider's file");
   });
 
-  test("a file of a package that holds a provider manifest is an engine's, its tests and docs included", () => {
-    for (const file of [
-      "packages/acme/src/open.ts",
-      "packages/acme/tests/unit/x.test.ts",
-      "packages/acme/docs/acme.md",
-    ]) {
-      expect(engineOwner(file, LAYOUT)).toBe("a provider package's file");
-    }
-  });
-
-  test("the SDK's and the grant register's files are not an engine's, since neither holds a provider manifest", () => {
-    expect(engineOwner("packages/sdk/src/net/tls.ts", LAYOUT)).toBeNull();
-    expect(engineOwner("packages/sdk/tests/net/tls.test.ts", LAYOUT)).toBeNull();
-    expect(engineOwner("packages/grant-register/src/register.json", LAYOUT)).toBeNull();
-  });
-
   test("an engine declaration and an agent overlay, file or directory, are an engine's", () => {
     expect(engineOwner("src/lib/db/engine-declarations/acme.json", LAYOUT)).toBe("an engine declaration");
     expect(engineOwner("src/lib/agent/languages/sql/engines/acme.ts", LAYOUT)).toBe("an engine's agent overlay");
@@ -496,13 +461,11 @@ describe("engineOwner", () => {
   test("an engine's directory linked without a trailing slash is an engine's, under every directory rule", () => {
     expect(engineOwner("src/lib/db/providers", LAYOUT)).toBe("a legacy provider's file");
     expect(engineOwner("src/lib/db/providers/sql/acmefam", LAYOUT)).toBe("a legacy provider's file");
-    expect(engineOwner("packages/acme", LAYOUT)).toBe("a provider package's file");
     expect(engineOwner("src/lib/db/engine-declarations", LAYOUT)).toBe("an engine declaration");
     const language = "a module of a statement language one engine alone speaks";
     expect(engineOwner("src/lib/languages/acmeql", LAYOUT)).toBe(language);
     expect(engineOwner("src/lib/agent/languages/acmeql", LAYOUT)).toBe(language);
     expect(engineOwner("tests/unit/db/acme", LAYOUT)).toBe("a test in an engine's test tree");
-    expect(engineOwner("packages/sdk", LAYOUT)).toBeNull();
     expect(engineOwner("src/lib/languages/sql", LAYOUT)).toBeNull();
     expect(engineOwner("tests/unit/db/acme-fully-qualified-host.test.ts", LAYOUT)).toBeNull();
   });
@@ -545,24 +508,21 @@ describe("readEngineLayout", () => {
     { engine: "delta", grants: { statementLanguage: null } },
   ]);
 
-  test("reads engine ids from the declarations and the provider manifests, and the packages that hold a manifest", () => {
+  test("reads engine ids from the declarations", () => {
     const root = plant({
       "src/lib/db/engine-declarations/acme.json": "{}",
-      "packages/beta/libredb-provider.json": JSON.stringify({ engines: [{ id: "beta" }] }),
-      "packages/sdk/package.json": "{}",
+      "src/lib/db/engine-declarations/beta.json": "{}",
+      "src/lib/db/engine-declarations/notes.md": "",
     });
 
-    const layout = readEngineLayout(root);
-
-    expect([...layout.engineIds].sort()).toEqual(["acme", "beta"]);
-    expect([...layout.providerPackages]).toEqual(["beta"]);
+    expect([...readEngineLayout(root).engineIds].sort()).toEqual(["acme", "beta"]);
   });
 
   test("reads the legacy provider directory names and the languages the register grants to one engine alone", () => {
     const root = plant({
       "src/lib/db/providers/sql/acmefam/client.ts": "",
       "src/lib/db/providers/sql/shared.ts": "",
-      "packages/grant-register/src/register.json": REGISTER,
+      "src/lib/grant-register/register.json": REGISTER,
     });
 
     const layout = readEngineLayout(root);
@@ -574,32 +534,9 @@ describe("readEngineLayout", () => {
   test("a root with none of these reads empty sets", () => {
     const layout = readEngineLayout(plant({ "README.md": "" }));
 
-    expect(
-      [layout.engineIds, layout.providerPackages, layout.legacyDirectories, layout.singleEngineLanguages].map(
-        (s) => s.size,
-      ),
-    ).toEqual([0, 0, 0, 0]);
-  });
-
-  test("refuses a manifest that is not JSON, naming the file", () => {
-    const root = plant({ "packages/beta/libredb-provider.json": "{ engines: " });
-
-    expect(() => readEngineLayout(root)).toThrow("packages/beta/libredb-provider.json");
-  });
-
-  test("refuses a manifest whose engines is not an array of objects with a string id, naming the file", () => {
-    for (const manifest of [
-      {},
-      { engines: {} },
-      { engines: [{}] },
-      { engines: [{ id: 7 }] },
-      { engines: ["beta"] },
-      [],
-    ]) {
-      const root = plant({ "packages/beta/libredb-provider.json": JSON.stringify(manifest) });
-
-      expect(() => readEngineLayout(root)).toThrow("packages/beta/libredb-provider.json");
-    }
+    expect([layout.engineIds, layout.legacyDirectories, layout.singleEngineLanguages].map((s) => s.size)).toEqual([
+      0, 0, 0,
+    ]);
   });
 
   test("refuses a register that is not an array of rows with a string engine and a grants object, naming the file", () => {
@@ -610,12 +547,12 @@ describe("readEngineLayout", () => {
       [{ engine: "acme", grants: null }],
       [{ engine: "acme", grants: { statementLanguage: 3 } }],
     ]) {
-      const root = plant({ "packages/grant-register/src/register.json": JSON.stringify(register) });
+      const root = plant({ "src/lib/grant-register/register.json": JSON.stringify(register) });
 
-      expect(() => readEngineLayout(root)).toThrow("packages/grant-register/src/register.json");
+      expect(() => readEngineLayout(root)).toThrow("src/lib/grant-register/register.json");
     }
-    expect(() => readEngineLayout(plant({ "packages/grant-register/src/register.json": "[" }))).toThrow(
-      "packages/grant-register/src/register.json",
+    expect(() => readEngineLayout(plant({ "src/lib/grant-register/register.json": "[" }))).toThrow(
+      "src/lib/grant-register/register.json",
     );
   });
 });
@@ -640,11 +577,11 @@ describe("the ENGINE check", () => {
     rows[0] = row(
       "0.1",
       "Implemented",
-      "[`t`](../tests/security/c-0.1.test.ts), [`options`](../packages/acme/tests/unit/options.test.ts)",
+      "[`t`](../tests/security/c-0.1.test.ts), [`options`](../tests/unit/db/acme/options.test.ts)",
     );
 
     expect(run({ posture: page(rows) })).toEqual([
-      "docs/SECURITY.md: control 0.1 links packages/acme/tests/unit/options.test.ts, which is an engine's (a provider package's file): a row links only Studio's own files and tests",
+      "docs/SECURITY.md: control 0.1 links tests/unit/db/acme/options.test.ts, which is an engine's (a test in an engine's test tree): a row links only Studio's own files and tests",
     ]);
   });
 
@@ -679,24 +616,24 @@ describe("the ENGINE check", () => {
 
   test("sabotage: a link in a row's Control or Status cell to an engine's file is refused, naming the control", () => {
     const rows = cleanRows();
-    rows[0] = `| 0.1 | Bounded as [acme does](../packages/acme/src/index.ts) | Implemented | [\`src/proxy.ts\`](../src/proxy.ts) | [\`t\`](../tests/security/c-0.1.test.ts) |`;
-    rows[1] = `| 0.2 | Something | Implemented, see [acme](../packages/acme#bounds) | [\`src/proxy.ts\`](../src/proxy.ts) | [\`t\`](../tests/security/c-0.2.test.ts) |`;
+    rows[0] = `| 0.1 | Bounded as [acme does](../src/lib/db/engine-declarations/acme.json) | Implemented | [\`src/proxy.ts\`](../src/proxy.ts) | [\`t\`](../tests/security/c-0.1.test.ts) |`;
+    rows[1] = `| 0.2 | Something | Implemented, see [acme](../src/lib/db/engine-declarations#bounds) | [\`src/proxy.ts\`](../src/proxy.ts) | [\`t\`](../tests/security/c-0.2.test.ts) |`;
 
     expect(run({ posture: page(rows) })).toEqual([
-      "docs/SECURITY.md: control 0.1 links packages/acme/src/index.ts, which is an engine's (a provider package's file): a row links only Studio's own files and tests",
-      "docs/SECURITY.md: control 0.2 has status 'Implemented, see [acme](../packages/acme#bounds)', which is not one of Implemented, Partial, Not implemented",
-      "docs/SECURITY.md: control 0.2 links packages/acme, which is an engine's (a provider package's file): a row links only Studio's own files and tests",
+      "docs/SECURITY.md: control 0.1 links src/lib/db/engine-declarations/acme.json, which is an engine's (an engine declaration): a row links only Studio's own files and tests",
+      "docs/SECURITY.md: control 0.2 has status 'Implemented, see [acme](../src/lib/db/engine-declarations#bounds)', which is not one of Implemented, Partial, Not implemented",
+      "docs/SECURITY.md: control 0.2 links src/lib/db/engine-declarations, which is an engine's (an engine declaration): a row links only Studio's own files and tests",
     ]);
   });
 
   test("sabotage: a row or prose link to an engine's directory with no trailing slash is refused", () => {
     const rows = cleanRows();
-    rows[3] = row("0.4", "Implemented", "[`t`](../tests/security/c-0.4.test.ts)", "[`pkg`](../packages/acme)");
+    rows[3] = row("0.4", "Implemented", "[`t`](../tests/security/c-0.4.test.ts)", "[`decl`](../src/lib/db/engine-declarations)");
     const posture = [page(rows), "See [the providers](../src/lib/db/providers).", ""].join("\n");
     const line = posture.split("\n").findIndex((l) => l.startsWith("See ")) + 1;
 
     expect(run({ posture })).toEqual([
-      "docs/SECURITY.md: control 0.4 links packages/acme, which is an engine's (a provider package's file): a row links only Studio's own files and tests",
+      "docs/SECURITY.md: control 0.4 links src/lib/db/engine-declarations, which is an engine's (an engine declaration): a row links only Studio's own files and tests",
       `docs/SECURITY.md: line ${line} links src/lib/db/providers, which is an engine's (a legacy provider's file): the page links only Studio's own files and tests`,
     ]);
   });
@@ -707,13 +644,13 @@ describe("the ENGINE check", () => {
       "## Notes",
       "",
       "See [the guide](./GOVERNANCE.md#key-rotation), [the policy](https://example.com/p) and [this](#controls).",
-      "And [acme's doc](../packages/acme/docs/acme.md#bounds) and [the overlay](../src/lib/agent/languages/sql/engines/acme.ts).",
+      "And [acme's tests](../tests/unit/db/acme/x.test.ts#bounds) and [the overlay](../src/lib/agent/languages/sql/engines/acme.ts).",
       "",
     ].join("\n");
     const line = posture.split("\n").findIndex((l) => l.startsWith("And ")) + 1;
 
     expect(run({ posture })).toEqual([
-      `docs/SECURITY.md: line ${line} links packages/acme/docs/acme.md, which is an engine's (a provider package's file): the page links only Studio's own files and tests`,
+      `docs/SECURITY.md: line ${line} links tests/unit/db/acme/x.test.ts, which is an engine's (a test in an engine's test tree): the page links only Studio's own files and tests`,
       `docs/SECURITY.md: line ${line} links src/lib/agent/languages/sql/engines/acme.ts, which is an engine's (an engine's agent overlay): the page links only Studio's own files and tests`,
     ]);
   });

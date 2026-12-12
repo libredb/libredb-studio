@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, it, expect, spyOn } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import {
   type ProviderFunction,
   READ_ROOT_MAX_CHARACTERS,

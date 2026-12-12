@@ -13,7 +13,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import type { ProviderFunction, RequestReading } from "@libredb/provider-sdk/calls";
 import type {
   AgentRequestObjectForm,

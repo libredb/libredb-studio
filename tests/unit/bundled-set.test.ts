@@ -7,7 +7,7 @@
  * the repository's own packages could not match the planted one.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BUNDLED_LIST, BUNDLED_VARIANTS, bundledList, bundledPackage, bundledSet } from "../../scripts/bundled-set.mjs";
@@ -344,5 +344,18 @@ describe("the bundled set", () => {
       ["acmezeta", installedDirectory("@libredb/provider-zeta"), "zetaread"],
       ["acmealpha", installedDirectory("@libredb/provider-alpha"), "alpharead"],
     ]);
+  });
+});
+
+describe("the root install", () => {
+  test("the root lockfile names no bundled install directory and locks no bundled provider package", () => {
+    const repositoryRoot = path.resolve(import.meta.dir, "../..");
+    // The SDK the root lockfile does lock is the root's own dependency.
+    const rootLock = readFileSync(path.join(repositoryRoot, "bun.lock"), "utf8");
+    const list = bundledList(repositoryRoot);
+    if (!list.ok) throw new Error(list.refusal);
+    expect(list.packages.length).toBeGreaterThan(0);
+    expect(rootLock.includes('"distribution/bundled"')).toBe(false);
+    expect(list.packages.filter(({ name }) => rootLock.includes(`"${name}@`))).toEqual([]);
   });
 });

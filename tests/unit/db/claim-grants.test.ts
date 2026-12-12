@@ -16,7 +16,7 @@ import {
   type RegisterPackageRow,
   type RegisterRow,
   registerRefusals,
-} from "@libredb/grant-register";
+} from "@/lib/grant-register";
 import { type AbsentReadingMember, absentReading } from "@libredb/provider-sdk/absent-readings";
 import { engineDigests } from "@libredb/provider-sdk/digests";
 import type { StatementRedaction } from "@libredb/provider-sdk/manifest";
@@ -2287,7 +2287,7 @@ describe("the grant reader's inputs", () => {
    * import fails until it is listed here with its role.
    */
   const GRANT_READER_INPUTS: Readonly<Record<string, string>> = {
-    "readGrantRegister from @libredb/grant-register": "the register: its reader",
+    "readGrantRegister from @/lib/grant-register": "the register: its reader",
     "BODY_CONNECTION_FIELDS from ./connection-fields":
       "the field names a row's superseding fields are narrowed to, keyed by no engine",
   };
@@ -2322,7 +2322,7 @@ describe("the grant reader's inputs", () => {
     ]);
     // Vacuity: the real module's parse holds the register's reader.
     expect(valueInputs(GRANT_READER, readerText()).map(({ input }) => input)).toContain(
-      "readGrantRegister from @libredb/grant-register",
+      "readGrantRegister from @/lib/grant-register",
     );
   });
 });

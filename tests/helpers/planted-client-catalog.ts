@@ -8,7 +8,7 @@
  * Kept apart from ./engine-catalog, which every reader test imports, so those tests load no admission or composer.
  */
 import { randomUUID } from "node:crypto";
-import type { RegisterGrants, RegisterPackageRow } from "@libredb/grant-register";
+import type { RegisterGrants, RegisterPackageRow } from "@/lib/grant-register";
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";

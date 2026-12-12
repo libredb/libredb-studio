@@ -13,8 +13,7 @@
  *   the reason it may. The record only shrinks: an entry whose file is gone, or binds fewer names than recorded, fails
  *   by name, and the entry is narrowed or deleted in the change that removes the import.
  *
- * Outside the census, by design: scripts/ (build tools that parse the repository's own files), tests, and packages/
- * (a provider package's parser is its own).
+ * Outside the census, by design: scripts/ (build tools that parse the repository's own files) and tests.
  */
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";

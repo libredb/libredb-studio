@@ -124,7 +124,7 @@ function messagesAgainstBase(extra: Files, lists: Lists = {}): string[] {
   );
 }
 
-/** A bundled package `id`'s manifest, serving `engines`, at the path a workspace package's manifest has. */
+/** A bundled package `id`'s manifest, serving `engines`, at the path an installed bundled package's manifest has. */
 function manifest(id: string, engines: readonly unknown[]): BundledManifest {
   return {
     file: `node_modules/@libredb/provider-${id}/libredb-provider.json`,
@@ -209,7 +209,6 @@ describe("naming an engine in hand-written core", () => {
     const ignored = [
       "tests/a.ts",
       "e2e/a.ts",
-      "packages/grant-register/tests/a.ts",
       "docs/a.ts",
       "src/a.md",
       "src/a.json",
@@ -390,11 +389,10 @@ describe("the bundled set", () => {
     expect(log).toContain("gate coreHandwritten.filesNamingAnEngine 1");
   });
 
-  test("a tree whose packages/ holds the grant register measures every Studio counter, and a provider package's directory there moves none and is refused by name", () => {
+  test("a tree holding the grant register measures every Studio counter, and a directory outside the counted roots moves none", () => {
     const studio: Files = {
       "src/lib/core.ts": 'export const DEFAULT = "alpha";\n',
       [GRANT_REGISTER_FILE]: `${JSON.stringify([packageRow("alpha")])}\n`,
-      "packages/grant-register/package.json": "{}\n",
     };
     const bundled = [
       { file: "node_modules/@libredb/provider-alpha/libredb-provider.json", text: '{"engines":[{"id":"alpha"}]}\n' },
@@ -432,8 +430,6 @@ describe("the bundled set", () => {
       "legacyForks.providerForm",
     ]);
     expect(withSdk.baseline.counters["coreHandwritten.linesNamingAnEngine"]).toBe(1);
-    expect(without.unclassified).toEqual([]);
-    expect(withSdk.unclassified).toEqual(["packages/sdk/ is not the grant register, so no counter counts it"]);
     expect(withSdk.stale).toEqual([]);
     expect(withSdk.baseline).toEqual(without.baseline);
   });
@@ -475,7 +471,7 @@ describe("engine ids and packages", () => {
     );
   });
 
-  test("a provider package's directory is no engine: an id its manifest states, unbundled, is no engine id, and the directory is refused by name", () => {
+  test("a provider package's directory is no engine: an id its manifest states, unbundled, is no engine id", () => {
     const frozen: Files = {
       "packages/gamma/libredb-provider.json": '{"engines":[{"id":"gamma"}]}\n',
       "packages/gamma/src/index.ts": 'export const ID = "gamma";\n',
@@ -485,7 +481,6 @@ describe("engine ids and packages", () => {
 
     expect(measured.baseline.counters["coreHandwritten.filesNamingAnEngine"]).toBe(1);
     expect(measured.report.engineIds).toBe(2);
-    expect(measured.unclassified).toEqual(["packages/gamma/ is not the grant register, so no counter counts it"]);
   });
 
   test("a core source file with an engine id as a path segment counts toward coreSource.filesWithEngineInPath, and a file whose name only contains the id inside a word does not", () => {
@@ -504,7 +499,6 @@ describe("engine ids and packages", () => {
       "src/lib/Alpha.ts",
       "src/lib/db/providers/stream/alpha.ts",
       "tests/unit/alpha.test.ts",
-      "packages/grant-register/tests/alpha.ts",
       "src/lib/alpha.md",
     ];
     // The planted package file is measured with alpha bundled, so its path names an engine id.
@@ -645,7 +639,7 @@ describe("the grant register", () => {
     const three = register([legacyRow("alpha"), legacyRow("postgres"), legacyRow("mqtt")]);
     const one = register([legacyRow("alpha")]);
 
-    expect(GRANT_REGISTER_FILE).toBe("packages/grant-register/src/register.json");
+    expect(GRANT_REGISTER_FILE).toBe("src/lib/grant-register/register.json");
     expect(GATE_COUNTERS).toContain(LEGACY_ROWS);
     expect(before[LEGACY_ROWS]).toBe(0);
     expect(gate(two)[LEGACY_ROWS]).toBe(2);
@@ -664,8 +658,8 @@ describe("the grant register", () => {
   test("the register's lines, bytes and review notes are printed as report counters and never compared", () => {
     const small = measureFiles({
       ...EMPTY_REGISTER,
-      "packages/grant-register/src/index.ts": "// é\n",
-      "packages/grant-register/tests/x.test.ts": "a\nb\nc\n",
+      "src/lib/grant-register/index.ts": "// é\n",
+      "tests/unit/lib/grant-register/x.test.ts": "a\nb\nc\n",
     });
     const rows = [
       { ...legacyRow("alpha"), reasons: { writeReach: "a", sshTunnel: "b" } },
@@ -710,18 +704,13 @@ describe("the grant register", () => {
     expect(Object.keys(after.baseline.ids)).not.toContain(REGISTER_IDS);
   });
 
-  test("a file under the register's tests/ does not count, and a JSON file of the register counts like a source file", () => {
+  test("a test of the register does not count, and a JSON file of the register counts like a source file", () => {
     const lines = (files: Files) => measureFiles(files).report[REGISTER_LINES];
 
-    expect(GRANT_REGISTER_DIRECTORY).toBe("grant-register");
-    expect(lines({ "packages/grant-register/tests/x.test.ts": 'x = "alpha";\n' })).toBe(0);
-    expect(lines({ ...EMPTY_REGISTER, "packages/grant-register/src/tests/x.ts": 'x = "alpha";\n' })).toBe(1);
-    expect(
-      lines({ ...EMPTY_REGISTER, "packages/grant-register/src/register.schema.json": '"enum": ["alpha"]\n' }),
-    ).toBe(1);
-    expect(
-      lines({ ...EMPTY_REGISTER, "packages/grant-register/package.json": '{ "description": "the `alpha` engine" }\n' }),
-    ).toBe(1);
+    expect(GRANT_REGISTER_DIRECTORY).toBe("src/lib/grant-register/");
+    expect(lines({ "tests/unit/lib/grant-register/x.test.ts": 'x = "alpha";\n' })).toBe(0);
+    expect(lines({ ...EMPTY_REGISTER, "src/lib/grant-register/tests/x.ts": 'x = "alpha";\n' })).toBe(1);
+    expect(lines({ ...EMPTY_REGISTER, "src/lib/grant-register/register.schema.json": '"enum": ["alpha"]\n' })).toBe(1);
   });
 
   test("a grant register file without register.json, or a register.json that is not an array of rows, is refused by name", () => {
@@ -735,7 +724,7 @@ describe("the grant register", () => {
     };
     const at = (text: string) => refusal({ [GRANT_REGISTER_FILE]: text });
 
-    expect(refusal({ "packages/grant-register/package.json": "{}\n" })).toBe(
+    expect(refusal({ "src/lib/grant-register/index.ts": "\n" })).toBe(
       `${GRANT_REGISTER_FILE} is missing, and the grant register holds other files, so its rows cannot be counted`,
     );
     expect(at("{")).toStartWith(`${GRANT_REGISTER_FILE} is not JSON: `);
@@ -792,27 +781,6 @@ describe("the grant register", () => {
       unreadable(1, "postgres"),
     );
     expect(rowRefusal([{ ...legacyRow("alpha"), grants: {} }])).toBe(unreadable(0, "alpha"));
-  });
-
-  test("a packages/ directory that is not the register is refused by name", () => {
-    const measured = measureFiles({
-      "packages/registry/src/index.ts": 'x = "alpha";\n',
-      "packages/registry/package.json": "{}\n",
-      "packages/kit/package.json": "{}\n",
-      "packages/README.md": "# Packages\n",
-      "packages/alpha/libredb-provider.json": '{"engines":[{"id":"alpha"}]}\n',
-      "packages/alpha/src/index.ts": "",
-      "packages/grant-register/package.json": "{}\n",
-      ...EMPTY_REGISTER,
-    });
-
-    expect(measured.unclassified).toEqual([
-      "packages/alpha/ is not the grant register, so no counter counts it",
-      "packages/kit/ is not the grant register, so no counter counts it",
-      "packages/registry/ is not the grant register, so no counter counts it",
-    ]);
-    expect(measured.stale).toEqual([]);
-    expect(measureFiles({}).unclassified).toEqual([]);
   });
 });
 
@@ -945,7 +913,7 @@ describe("statement languages", () => {
       "src/lib/db/engine-catalog/rows.generated.ts",
       "src/lib/db/providers/stream/alpha.ts",
       "tests/unit/x.test.ts",
-      "packages/grant-register/tests/x.test.ts",
+      "tests/unit/lib/grant-register/x.test.ts",
     ]) {
       const measured = measureFiles({ ...rows, [file]: 'x = "alpharead";\n' });
       expect({ file, lines: measured.baseline.counters[SINGLE_LANGUAGE] }).toEqual({ file, lines: 0 });
@@ -1522,18 +1490,6 @@ describe("the command line", () => {
     for (const line of out.error) expect(line).not.toContain("isolation:baseline");
   });
 
-  test("--write refuses an unclassified packages/ directory and writes nothing", () => {
-    const files = { ...withExceptionLines(), "packages/registry/package.json": "{}\n" };
-    const { io, out } = fakeIo(files, null);
-
-    expect(main(["--write"], io)).toBe(1);
-    expect(out.written).toEqual([]);
-    expect(out.error).toEqual([
-      "packages/registry/ is not the grant register, so no counter counts it",
-      "The baseline is not rewritten: classify each packages/ directory above.",
-    ]);
-  });
-
   test("--write refuses a stale exception and writes nothing", () => {
     const { io, out } = fakeIo(PLAIN, null);
 
@@ -1649,7 +1605,6 @@ describe("the working tree", () => {
     );
 
     expect(measured.stale).toEqual([]);
-    expect(measured.unclassified).toEqual([]);
     expect(compareWithBaseline(committed, measured.baseline)).toEqual([]);
     expect(committedText === renderBaseline(measured.baseline) ? "exact" : `not exact: ${REGENERATE}`).toBe("exact");
   }, 10_000);

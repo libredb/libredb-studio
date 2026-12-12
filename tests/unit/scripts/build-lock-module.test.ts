@@ -82,11 +82,11 @@ describe("the lock command's module", () => {
   });
 
   test("the lock module bundles the grant row schema and reader and never the committed register", () => {
-    const register = built.inputs.filter((input) => input.startsWith("packages/grant-register/"));
-    expect(register).toContain("packages/grant-register/src/parse.ts");
-    expect(register).toContain("packages/grant-register/src/register.schema.json");
-    expect(register).not.toContain("packages/grant-register/src/register.json");
-    expect(register).not.toContain("packages/grant-register/src/index.ts");
+    const register = built.inputs.filter((input) => input.startsWith("src/lib/grant-register/"));
+    expect(register).toContain("src/lib/grant-register/parse.ts");
+    expect(register).toContain("src/lib/grant-register/register.schema.json");
+    expect(register).not.toContain("src/lib/grant-register/register.json");
+    expect(register).not.toContain("src/lib/grant-register/index.ts");
   });
 
   test("the built lock module begins with acorn's license text as the installed package states it", () => {

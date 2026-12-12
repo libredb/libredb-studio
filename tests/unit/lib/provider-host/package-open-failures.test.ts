@@ -15,8 +15,8 @@ import { isProviderPackageOpenFailure } from "@/lib/provider-host/package-open-f
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
-/** The code a package, a script, the CLI or the extension can reach the writer from. */
-const SCANNED_ROOTS = ["src", "packages", "scripts", "bin", "vscode-extension/src"];
+/** The code Studio, a script, the CLI or the extension can reach the writer from. */
+const SCANNED_ROOTS = ["src", "scripts", "bin", "vscode-extension/src"];
 
 /** The source files the scan reads. */
 const SOURCE_FILE = /\.(?:ts|tsx|mts|cts|mjs|cjs|js)$/;

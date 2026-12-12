@@ -156,9 +156,9 @@ describe("hostViolations", () => {
     });
   }
 
-  it("refuses workspace package code in the host", () => {
-    assert.deepEqual(hostViolations(hostInput("../packages/planted/src/index.ts"), wd), [
-      "packages/planted/src/index.ts: the host never bundles workspace package code",
+  it("refuses the grant register in the host", () => {
+    assert.deepEqual(hostViolations(hostInput("../src/lib/grant-register/index.ts"), wd), [
+      "src/lib/grant-register/index.ts: the host never bundles the grant register",
     ]);
     // The SDK's object paths entry included: src/lib/db/object-path.ts, which the host's tree reads, states no order
     // and re-exports none, so every reader of the order imports the SDK's and the host carries none of it.
@@ -382,8 +382,7 @@ describe("webviewViolations", () => {
     assert.deepEqual(WEBVIEW_SINGLE_COPY, ["react", "react-dom", "get-nonce"]);
   });
 
-  // A provider package's code, and with it its driver, is refused by the workspace package rule, so the list names a
-  // driver only where Studio's own code imports it: pg, the storage layer's driver.
+  // The list names a driver only where Studio's own code imports it: pg, the storage layer's driver.
   it("the webview's forbidden packages name no driver a provider package depends on, but one Studio depends on itself", () => {
     const repository = join(__dirname, "..", "..", "..", "..");
     const readJson = (path: string) => JSON.parse(readFileSync(join(repository, path), "utf8"));
@@ -442,9 +441,9 @@ describe("webviewViolations", () => {
     ]);
   });
 
-  it("refuses workspace package code", () => {
-    assert.deepEqual(webviewViolations(webview(["../packages/planted/src/x.ts"]), wd), [
-      "packages/planted/src/x.ts: the webview never bundles workspace package code",
+  it("refuses the grant register", () => {
+    assert.deepEqual(webviewViolations(webview(["../src/lib/grant-register/register.json"]), wd), [
+      "src/lib/grant-register/register.json: the webview never bundles the grant register",
     ]);
   });
 
