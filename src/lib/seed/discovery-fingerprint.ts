@@ -25,6 +25,7 @@
  */
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { EngineDiscovery } from "@libredb/provider-sdk/manifest";
+import { admitted } from "@/lib/db/admitted";
 import { composeFormEntry } from "@/lib/db/connection-compose";
 import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import { readPackageDiscoveredConnection } from "@/lib/provider-host/package-functions";
@@ -157,7 +158,8 @@ function unserved(engine: string): MappingResult {
  * function builds the connection's fields from the env keys it declares, and the entry, with the forced members, the
  * discovered host and the engine's default port, is parsed by the serving package's seed schema.
  *
- * @throws {TypeError} A host defect: the serving engine states discovery but no default port, which admission refuses.
+ * @throws {Error} A host defect: the serving engine states discovery but no default port, which admission refuses
+ * (`discovery-without-default-port`).
  */
 export function mapToSeedConnection(service: DiscoveredService, match: EngineMatch): MappingResult {
   if (!HOST_PATTERN.test(service.host)) {
@@ -166,10 +168,11 @@ export function mapToSeedConnection(service: DiscoveredService, match: EngineMat
   // The catalog may have changed since detection, and the two are exported to be called apart.
   const record = servedEngines().get(match.engine);
   if (record === undefined || discoveryOf(record) === undefined) return unserved(match.engine);
-  const port = composeFormEntry(record.client.connection.form).defaults.port;
-  if (port === null) {
-    throw new TypeError(`mapToSeedConnection: the ${record.id} engine states discovery but no default port`);
-  }
+  const port = admitted(
+    composeFormEntry(record.client.connection.form).defaults.port,
+    "discovery-without-default-port",
+    `The ${record.id} engine's discovery`,
+  );
 
   const answer = readPackageDiscoveredConnection(record, {
     variant: match.label,

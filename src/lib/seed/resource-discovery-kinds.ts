@@ -26,6 +26,7 @@
  */
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { ResourceField, ResourceKind, ResourceRefusal } from "@libredb/provider-sdk/manifest";
+import { admitted } from "@/lib/db/admitted";
 import { composeFormEntry } from "@/lib/db/connection-compose";
 import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import { readPackageResourceConnection } from "@/lib/provider-host/package-functions";
@@ -105,13 +106,11 @@ const SERVICES_LABEL = "svc";
 
 /** The served field of `fields` named `id`, read by `member` of kind `slug`. */
 function fieldNamed(fields: readonly ServedResourceField[], id: string, engine: string, slug: string, member: string) {
-  const field = fields.find((candidate) => candidate.id === id);
-  if (field === undefined) {
-    throw new TypeError(
-      `servedResourceKinds: the ${engine} engine's kind ${slug} names no field ${id} in ${member}, which admission refuses`,
-    );
-  }
-  return field;
+  return admitted(
+    fields.find((candidate) => candidate.id === id),
+    "resource-field-reference-unknown",
+    `The ${engine} engine's kind ${slug}'s reference to the field ${id} in ${member}`,
+  );
 }
 
 /** The fields of `fields` composed at their absent readings. */
@@ -130,8 +129,8 @@ function composeFields(fields: readonly ResourceField[], member: "fields" | "use
 /**
  * The kind `kind` the engine `engine` declares, every member the manifest may leave out at its absent reading.
  *
- * @throws {TypeError} A host defect admission refuses: a field reference names no field, or the engine states no
- * default port.
+ * @throws {Error} A host defect admission refuses: a field reference names no field (`resource-field-reference-unknown`),
+ * or the engine states no default port (`resource-discovery-without-default-port`).
  */
 function composeKind(
   engine: string,
@@ -139,9 +138,11 @@ function composeKind(
   refusals: readonly ResourceRefusal[],
   defaultPort: number | null,
 ): ServedResourceKind {
-  if (defaultPort === null) {
-    throw new TypeError(`servedResourceKinds: the ${engine} engine states a resource discovery but no default port`);
-  }
+  const port = admitted(
+    defaultPort,
+    "resource-discovery-without-default-port",
+    `The ${engine} engine's resource discovery`,
+  );
   const named = (fields: readonly ServedResourceField[], id: string, member: string) =>
     fieldNamed(fields, id, engine, kind.slug, member);
   const fields = composeFields(kind.fields ?? absentReading("engines[].resourceDiscovery.kinds[].fields"), "fields");
@@ -209,7 +210,7 @@ function composeKind(
       ...(kind.reservedNames ?? absentReading("engines[].resourceDiscovery.kinds[].reservedNames")),
     ]),
     refusals,
-    defaultPort,
+    defaultPort: port,
   });
 }
 
