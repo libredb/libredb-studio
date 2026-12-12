@@ -148,8 +148,8 @@ interface ProblemContext {
   readonly reading: ResourceReading;
   readonly secret: string;
   readonly key: string | undefined;
-  /** The listed resource of the row's namespace whose spec reserves the Secret's name, by its kind's slug. */
-  readonly reservedBy: { readonly kind: string; readonly name: string } | undefined;
+  /** The listed resource of the row's namespace whose spec reserves the Secret's name, with its served kind's record. */
+  readonly reservedBy: { readonly kind: ServedResourceKind; readonly name: string } | undefined;
 }
 
 /** The user a per-user problem names: the row's user, or the resource for a row per resource. */
@@ -184,10 +184,8 @@ function unsupportedName(context: ProblemContext): string {
 }
 
 /**
- * The reason Studio gives for each problem the exporter records; each names a Secret, a Service, a key or a user.
- *
- * @throws {TypeError} A host defect: the resource that reserves the Secret's name is of a kind no one serves, which
- * the export's parser refuses.
+ * The reason Studio gives for each problem the exporter records; each names a Secret, a Service, a key or a user. A
+ * reserving resource's kind is the served record the export's parser resolved its slug to.
  */
 const SECRET_PROBLEMS: Readonly<Record<KubernetesSecretProblem, (context: ProblemContext) => string>> = {
   not_found: ({ secret }) => `the credential Secret ${secret} does not exist`,
@@ -199,10 +197,7 @@ const SECRET_PROBLEMS: Readonly<Record<KubernetesSecretProblem, (context: Proble
     if (reservedBy === undefined) {
       return `the credential Secret ${secret} has a name reserved for an operator's key material or internal credentials, so the exporter did not request it`;
     }
-    const by = servedResourceKinds().kinds.get(reservedBy.kind);
-    if (by === undefined) {
-      throw new TypeError(`mapKubernetesDatabase: no served kind ${reservedBy.kind} reserves a Secret name`);
-    }
+    const by = reservedBy.kind;
     return `the credential Secret ${secret} is reserved by the ${by.kind} ${resource.metadata.namespace}/${reservedBy.name} (${by.label}), whose spec names it for key material or another credential, so the exporter did not request it`;
   },
   wrong_type: ({ kind, secret }) =>

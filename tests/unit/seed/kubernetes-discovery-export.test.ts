@@ -765,12 +765,18 @@ describe("parseKubernetesDiscoveryExport", () => {
     ).toBe("the file does not match the export schema at databases.0.secret.key (invalid_value)");
   });
 
-  it("carries the resource that reserves a name only with reserved_name, as a kind and an object name", () => {
+  it("carries the resource that reserves a name only with reserved_name, as its served kind's record and an object name", () => {
     const secret = (value: Record<string, unknown>) => document({ databases: [database({ secret: value })] });
+    const served = servedResourceKinds().kinds;
     for (const kind of ["cnpg", "edbpg", "pgo", "mongo"] as const) {
       const value = { name: "orders-app", problem: "reserved_name" as const, reservedBy: { kind, name: "keeper" } };
       const parsed = parse(secret(value));
-      expect(parsed.ok && parsed.value.databases[0].secret).toEqual(value);
+      const answered = parsed.ok ? parsed.value.databases[0].secret : null;
+      expect(answered === null ? null : Object.keys(answered)).toEqual(["name", "problem", "reservedBy"]);
+      expect(answered?.problem).toBe("reserved_name");
+      expect(answered?.reservedBy?.name).toBe("keeper");
+      // The served kind's own record, by identity, so the reason reads it with no second lookup.
+      expect(answered?.reservedBy?.kind).toBe(served.get(kind));
     }
     const reservedBy = { kind: "cnpg", name: "keeper" };
     expect(refusal(secret({ name: "orders-app", problem: "not_found", reservedBy }))).toBe(
