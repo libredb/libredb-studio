@@ -31,18 +31,10 @@ const CODEOWNERS_FILE = ".github/CODEOWNERS";
 const OWNER = "@cevheri";
 
 /**
- * The modules that read a grant and compute its claim digests, the table of absent readings, which says what a
- * member a digest-pinned segment leaves out reads as, so it is part of what a reviewed digest means, and the SDK's
- * composer, which writes a manifest's grant before the grant register reads it.
+ * The modules that read a grant and compute its claim digests. The SDK's digests, its table of absent readings and its
+ * composer are the published package's, pinned by the root package.json and reviewed in the plugins repository.
  */
-const CLAIM_MODULES = [
-  "src/lib/db/claim-grants.ts",
-  "src/lib/db/grammar-digest.ts",
-  "src/lib/db/language-digest.ts",
-  "packages/provider-sdk/src/manifest/digests.ts",
-  "packages/provider-sdk/src/manifest/absent-readings.ts",
-  "packages/provider-sdk/src/manifest/compose.ts",
-];
+const CLAIM_MODULES = ["src/lib/db/claim-grants.ts", "src/lib/db/grammar-digest.ts", "src/lib/db/language-digest.ts"];
 
 /**
  * The modules that decide where an admitted package's grant comes from: its manifest or its lock entry, for a package

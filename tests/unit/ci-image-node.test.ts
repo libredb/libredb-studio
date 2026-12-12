@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
 
-// The `Unit & Integration Tests` job runs the runtime-sensitive cases (the byte transport, the SDK's request, the shutdown
+// The `Unit & Integration Tests` job runs the runtime-sensitive cases (the byte transport, the shutdown
 // drain's channel, the built-in names a provider package may import, the lock command's scanner) once more on the Node release the image ships. That release used to be a literal in
 // ci.yml, which said it was the Dockerfile's runner stage: it stayed at 26.10.0 from #1696 on while Dependabot moved
 // the image through 26.11.1, 26.12.0, 26.12.1 and 26.13.0, because Dependabot reads the Dockerfiles and not a
@@ -35,7 +35,6 @@ const SHARD_STEPS = JOBS["test-shard"].steps;
 const READ = STEPS.find((step) => step.id === "image-node");
 const RUNTIME_FILES = [
   "tests/unit/db/http/node-transport-runtimes.test.ts",
-  "packages/provider-sdk/tests/net/request-runtimes.test.ts",
   "tests/unit/lib/shutdown-drain-runtimes.test.ts",
   "tests/unit/lib/provider-host/node-builtins-runtimes.test.ts",
   "tests/unit/scripts/providers-lock.test.ts",

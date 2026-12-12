@@ -89,14 +89,9 @@ The linker is not recorded in `bun.lock`, so the file travels with every install
 Without a package's `package.json`, a frozen install skips the package and still exits 0, so every Dockerfile takes every package's manifest before its install, and [`tests/unit/docker-workspace-install.test.ts`](../tests/unit/docker-workspace-install.test.ts) holds that.
 [`tests/unit/package-gates.test.ts`](../tests/unit/package-gates.test.ts) plants a violation in a throwaway package for the install, Biome, ESLint and knip, and fails when one of them stops seeing it.
 
-### The SDK tarball
+### The provider SDK
 
-`bun run sdk:pack -- --out <dir>` ([`scripts/sdk-pack.ts`](../scripts/sdk-pack.ts)) builds `@libredb/provider-sdk` into a tarball of ES modules with declarations, which a provider developer outside the repository installs with npm and builds against under Node.js or Bun.
-In the repository, the SDK's `types` and every `exports` entry point at its TypeScript source, and every consumer in the repository (Next.js, the library build, the extension's bundles, the type check and Bun's tests) reads that source.
-The packed `package.json` points at `dist/` instead, written at pack time by one rule, so the repository's manifest never changes.
-Conditional exports or a custom condition would make some of those consumers read `dist/`: Studio would then build against a build output that fails when absent and passes silently when stale.
-The build and the staged package live in a temporary directory outside the repository, so nothing is written under `packages/provider-sdk/`.
-[`packages/provider-sdk/tests/pack.test.ts`](../packages/provider-sdk/tests/pack.test.ts) packs the tarball, installs it offline with npm, and imports every entry under Node.js and Bun, with types.
+Studio installs `@libredb/provider-sdk` at an exact version; the library imports it at run time and declares it as a dependency.
 
 ### The provider pack step (`providers:pack`)
 

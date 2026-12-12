@@ -1,7 +1,7 @@
 # Provider host
 
 Studio serves every database engine through a provider package.
-The provider SDK, [`packages/provider-sdk/`](../packages/provider-sdk/), states what a package is and what it must do; this page is Studio's side: where Studio reads packages from, what it checks before it runs one, and what a package's code is handed once it runs.
+The provider SDK, `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/sdk)), states what a package is and what it must do; this page is Studio's side: where Studio reads packages from, what it checks before it runs one, and what a package's code is handed once it runs.
 The code is [`src/lib/provider-host/`](../src/lib/provider-host/) and the loader [`src/lib/provider-loader/`](../src/lib/provider-loader/).
 
 ## Where packages come from

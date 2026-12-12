@@ -25,9 +25,10 @@
  *    it in the payload (`placeClientTree`), or take an existing payload with `--standalone <dir>`; assert its server.js
  *    and .next and print its BUILD_ID and the commit it was built from: the checkout's HEAD, or the one the payload
  *    recorded.
- * 2. Pack the SDK with `bun run sdk:pack -- --out <tmp>/sdk`; assert the one absolute .tgz path it printed.
+ * 2. Pack the SDK the root install placed, the published package Studio pins, with `npm pack
+ *    node_modules/@libredb/provider-sdk --json --pack-destination <tmp>/sdk --offline`; assert the one .tgz it wrote.
  * 3. Copy the fixture to <tmp>/provider and install the SDK tarball there with npm; assert that the installed SDK is
- *    the packed one (a directory of its own whose calls entry points under dist/, at the repository SDK's version).
+ *    the packed one (a directory of its own whose calls entry points under dist/, at the root's installed SDK's version).
  *    Run the fixture's own build once for evidence, `bun run --shell=bun build -- --outdir <tmp>/evidence --metafile
  *    <tmp>/bundle-meta.json`, and assert from the metafile that the build read the entry's source acceptance.json
  *    names, that every input lies inside the package's directory, that the SDK came from its packed dist/, and that
@@ -198,7 +199,7 @@ import { endpointRequestProblems, STAND_IN_MODEL, startModelEndpoint } from "./o
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const FIXTURE_DIRECTORY = path.join(REPO_ROOT, "tests", "fixtures", "out-of-tree-provider");
-const SDK_DIRECTORY = path.join(REPO_ROOT, "packages", "provider-sdk");
+const SDK_DIRECTORY = path.join(REPO_ROOT, "node_modules", "@libredb", "provider-sdk");
 
 const USAGE = "Usage: heavy bun scripts/out-of-tree-acceptance.ts [--standalone <dir>]";
 
@@ -901,16 +902,12 @@ export function readFixture(directory: string, read: (file: string) => string): 
 // ---------------------------------------------------------------------------------------------------------------------
 // Checks over captured output.
 
-/** The tarball `sdk:pack` printed: its one line, an absolute .tgz path directly inside `outDirectory`. */
-export function sdkTarball(stdout: string, outDirectory: string): string {
-  const lines = stdout.split("\n").filter((line) => line.trim() !== "");
-  if (lines.length !== 1) throw new Error(`sdk:pack printed ${lines.length} lines on standard output, not one line`);
-  const tarball = (lines[0] as string).trim();
-  if (!path.isAbsolute(tarball)) throw new Error(`sdk:pack printed ${tarball}, not an absolute path`);
-  if (!tarball.endsWith(".tgz")) throw new Error(`sdk:pack printed ${tarball}, not a .tgz file`);
-  if (path.dirname(tarball) !== path.resolve(outDirectory)) {
-    throw new Error(`sdk:pack printed ${tarball}, not a file inside ${outDirectory}`);
-  }
+/** The tarball npm pack answered for the installed SDK: its one entry, a .tgz file directly inside `outDirectory`. */
+export function sdkTarball(npmJson: string, outDirectory: string): string {
+  const tarballs = packedTarballs(npmJson, outDirectory);
+  if (tarballs.length !== 1) throw new Error(`npm pack answered ${tarballs.length} tarballs, not one`);
+  const tarball = tarballs[0] as string;
+  if (!tarball.endsWith(".tgz")) throw new Error(`npm pack answered ${tarball}, not a .tgz file`);
   return tarball;
 }
 
@@ -1007,7 +1004,7 @@ export function installedSdkProblems(installed: InstalledSdk): string[] {
   }
   if (manifest.version !== installed.expectedVersion) {
     problems.push(
-      `the installed SDK is version ${JSON.stringify(manifest.version)}, not the repository SDK's ${installed.expectedVersion}`,
+      `the installed SDK is version ${JSON.stringify(manifest.version)}, not the root's installed SDK's ${installed.expectedVersion}`,
     );
   }
   const calls = isRecord(manifest.exports) ? manifest.exports["./calls"] : undefined;
@@ -2531,16 +2528,36 @@ async function buildStandalone(ctx: Context): Promise<string> {
   return `${standalone}, build ${buildId}, ${commit}`;
 }
 
+/**
+ * Step 2's pack: npm packs the SDK the root install placed, the published package Studio pins, into `out`, offline and
+ * running no script.
+ */
+export function sdkPackSpec(input: {
+  readonly npm: string;
+  readonly out: string;
+  readonly npmDirectory: string;
+  readonly callerPath: string;
+  readonly home: string;
+}): ChildSpec {
+  return childSpec(
+    "npm pack of the installed SDK",
+    [input.npm, "pack", SDK_DIRECTORY, "--json", "--pack-destination", input.out, ...npmFlags(input.npmDirectory)],
+    input.out,
+    { PATH: input.callerPath, HOME: input.home },
+    CHILD_TIMEOUTS_MS.sdkPack,
+  );
+}
+
 async function packSdk(ctx: Context): Promise<string> {
   const out = path.join(ctx.temp, "sdk");
   mkdirSync(out);
-  const spec = childSpec(
-    "bun run sdk:pack",
-    [process.execPath, "run", "sdk:pack", "--", "--out", out],
-    REPO_ROOT,
-    { PATH: ctx.callerPath, HOME: emptyHome(ctx) },
-    CHILD_TIMEOUTS_MS.sdkPack,
-  );
+  const spec = sdkPackSpec({
+    npm: npmCommand(ctx),
+    out,
+    npmDirectory: path.join(ctx.temp, "npm"),
+    callerPath: ctx.callerPath,
+    home: emptyHome(ctx),
+  });
   const tarball = sdkTarball((await runOk(spec)).stdout, out);
   if (!statSync(tarball).isFile()) throw new Error(`${tarball} is not a file`);
   ctx.tarball = tarball;

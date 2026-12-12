@@ -1,7 +1,7 @@
 /**
  * The provider SDK's files a Studio test reads as its input: the manifest schema, the smallest manifest, a fixture, the
- * testing module and the package's own package.json, each resolved from the installed package `@libredb/provider-sdk` as Node's resolution finds it
- * from `root` (the repository's root unless a caller passes another), never by a repository path. A root that installs no
+ * testing module and the package's own package.json, each resolved from the installed package `@libredb/provider-sdk`
+ * as Node's resolution finds it from `root` (the repository's root unless a caller passes another), never by a repository path. A root that installs no
  * SDK is refused by the resolution's own error.
  *
  * The extension's Node tests read the same files through vscode-extension/test/fakes/sdk-files.ts, which resolves the
@@ -54,13 +54,11 @@ export function sdkSmallestManifestFile(root: string = repositoryRoot()): string
 }
 
 /**
- * The SDK's fixture `name`, a path under its `tests/fixtures/` such as `tokenizer/command-words.json`, read from that
- * directory beside the installed package's root, since the SDK Studio installs today exports no fixture. When Studio
- * installs the published SDK, which exports its fixtures, this one function changes to resolve the export
- * `./fixtures/<name>`, and nothing else in this module changes.
+ * The SDK's fixture `name`, such as `tokenizer/command-words.json`, its export `./fixtures/<name>`. A fixture the
+ * installed package does not export is refused by the resolution's own error.
  */
 export function sdkFixtureFile(name: string, root: string = repositoryRoot()): string {
-  return path.join(sdkRoot(root), "tests", "fixtures", name);
+  return resolveExport(root, `fixtures/${name}`);
 }
 
 /**

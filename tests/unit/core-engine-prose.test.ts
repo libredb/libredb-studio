@@ -179,11 +179,8 @@ describe("the word list is read from the manifests at run time", () => {
     expect(measured.baseline.counters["source.lines"]).toBe(0);
   });
 
-  test("a frozen copy's files and a binary file are not read, and the grant register is core", () => {
+  test("a binary file is not read, and the grant register is core", () => {
     const measured = measureFiles({
-      "packages/provider-quokka/src/index.ts": "// quokka\n",
-      "packages/provider-sdk/src/planted.ts": "// quokka\n",
-      "packages/provider-sdk/tests/planted.test.ts": "// quokka\n",
       "packages/grant-register/src/planted.ts": "// quokka\n",
       "src/lib/planted.bin": "quokka\0quokka\n",
     });

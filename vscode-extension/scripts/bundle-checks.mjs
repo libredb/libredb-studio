@@ -76,45 +76,65 @@ export const WEBVIEW_SINGLE_COPY = ["react", "react-dom", "get-nonce"];
 
 const ENGINE_CATALOG_DIR = "src/lib/db/engine-catalog/";
 const PROVIDERS_DIR = "src/lib/db/providers/";
-/** The root's workspace packages (packages/README.md): provider code staged out of src/lib/db, held to the same rules. */
+/** The root's workspace packages (packages/README.md): code no bundle carries. */
 const PACKAGES_DIR = "packages/";
+/** The provider SDK, which the root installs from the registry and the webview reaches through its entries alone. */
+const SDK_PACKAGE = "@libredb/provider-sdk";
 /**
- * The SDK's SQL entry, `@libredb/provider-sdk/sql`: the contract's own grammar type and compatibility default, which
- * Studio's SQL readers import (src/lib/sql/spans.ts and words.ts), so the webview reaches it through them. Through the
- * same entry the webview also carries its sql-writing.ts, the module of the shared SQL writing functions the entry
- * re-exports. One of the package entries the webview carries.
+ * The SDK entries the webview may import, by specifier: the SQL entry, whose grammar type and compatibility default
+ * Studio's SQL readers import (src/lib/sql/spans.ts and words.ts); the row helpers entry, whose column naming
+ * src/lib/db/utils/result-fields.ts re-exports for the grid; and the vector entry, whose sparse cell reader the grid's
+ * vector renderer imports through src/lib/db/vector/sparse.ts. Each is one of Studio's browser entries
+ * (tests/helpers/sdk-browser-entries.ts); what each reaches inside the package is the SDK's own guard to hold. The host
+ * carries none of the SDK, which its package rule refuses.
  */
-const SDK_SQL_DIR = "packages/provider-sdk/src/sql/";
+export const WEBVIEW_SDK_ENTRIES = [`${SDK_PACKAGE}/rows`, `${SDK_PACKAGE}/sql`, `${SDK_PACKAGE}/vector`];
+
+/** Whether `specifier` names the SDK: its root entry or a subpath of it. */
+function isSdkSpecifier(specifier) {
+  return specifier === SDK_PACKAGE || specifier.startsWith(`${SDK_PACKAGE}/`);
+}
+
 /**
- * The SDK's row helpers entry, `@libredb/provider-sdk/rows`: the column naming the grid reads (`UNNAMED_FIELD` and
- * `numberedRepeatBase`), which Studio's src/lib/db/utils/result-fields.ts re-exports, so the webview reaches it through
- * the grid. A package entry the webview carries; it imports nothing outside its own directory. The host carries
- * none of the SDK's entries: src/lib/db/object-path.ts, which the host's tree reads, re-exports nothing of the SDK.
+ * The webview's SDK rules: an import of the SDK from outside the package names one of WEBVIEW_SDK_ENTRIES, and every
+ * SDK module the webview carries is reached through the imports of such an entry, so a chunk an entry the webview may
+ * not import brought in is refused even when it imports nothing else.
  */
-const SDK_ROWS_DIR = "packages/provider-sdk/src/rows/";
-/**
- * The SDK's vector entry, `@libredb/provider-sdk/vector`: the vector family's pure layer, whose sparse cell reader the
- * grid's vector renderer imports through Studio's src/lib/db/vector/sparse.ts. A package entry the webview carries; it
- * imports nothing outside its own directory but the tagged JSON values below and the calls' types.
- */
-const SDK_VECTOR_DIR = "packages/provider-sdk/src/vector/";
-/**
- * The SDK's tagged JSON values, `@libredb/provider-sdk/console`, which Studio's src/lib/db/console/tagged-json.ts
- * re-exports, so the webview reaches them through the vector entry's readers. The entry file and the one module it
- * re-exports, by name, never the console directory: a module the entry gains later enters the webview only by an edit
- * of this list. Neither file imports anything outside the two.
- */
-const SDK_TAGGED_JSON_FILES = [
-  "packages/provider-sdk/src/console/index.ts",
-  "packages/provider-sdk/src/console/tagged-json.ts",
-];
+function webviewSdkViolations(metafile, workingDir) {
+  const violations = [];
+  const reached = new Set();
+  const pending = [];
+  for (const [input, { imports }] of Object.entries(metafile.inputs)) {
+    if (inputPackage(input) === SDK_PACKAGE) continue;
+    for (const imported of imports) {
+      const specifier = imported.original ?? imported.path;
+      if (!isSdkSpecifier(specifier)) continue;
+      if (WEBVIEW_SDK_ENTRIES.includes(specifier)) pending.push(imported.path);
+      else {
+        violations.push(
+          `${repoPath(input, workingDir)}: imports ${specifier}, an SDK entry the webview may not import`,
+        );
+      }
+    }
+  }
+  while (pending.length > 0) {
+    const input = pending.pop();
+    if (reached.has(input) || metafile.inputs[input] === undefined) continue;
+    reached.add(input);
+    for (const imported of metafile.inputs[input].imports) pending.push(imported.path);
+  }
+  for (const input of Object.keys(metafile.inputs)) {
+    if (inputPackage(input) === SDK_PACKAGE && !reached.has(input)) {
+      violations.push(`${repoPath(input, workingDir)}: an SDK module no entry the webview may import reaches`);
+    }
+  }
+  return violations;
+}
 
 /**
  * The webview's input rules (part 4 criterion 3). The grid reads every engine fact from its grid context, so the
- * webview bundles no engine catalog module, no provider file and no workspace package code but the SDK's SQL grammar,
- * row helper, vector and tagged JSON entries. A driver reaches a bundle only through a provider package's code, which the
- * workspace package rule refuses; pg is named in WEBVIEW_FORBIDDEN_PACKAGES as well because Studio's own storage layer
- * imports it outside the provider packages.
+ * webview bundles no engine catalog module, no provider file and no workspace package code, and of the SDK only what
+ * WEBVIEW_SDK_ENTRIES reach. pg is named in WEBVIEW_FORBIDDEN_PACKAGES because Studio's own storage layer imports it.
  */
 export function webviewViolations(metafile, workingDir) {
   const violations = externalImports(metafile).map((path) => `${path}: the webview leaves nothing external`);
@@ -127,20 +147,13 @@ export function webviewViolations(metafile, workingDir) {
     else if (path.startsWith(ENGINE_CATALOG_DIR))
       violations.push(`${path}: the webview never bundles the engine catalog`);
     else if (path.startsWith(PROVIDERS_DIR)) violations.push(`${path}: the webview never bundles a provider`);
-    else if (
-      path.startsWith(PACKAGES_DIR) &&
-      !path.startsWith(SDK_SQL_DIR) &&
-      !path.startsWith(SDK_ROWS_DIR) &&
-      !path.startsWith(SDK_VECTOR_DIR) &&
-      !SDK_TAGGED_JSON_FILES.includes(path)
-    ) {
-      violations.push(
-        `${path}: the webview never bundles workspace package code but the SDK's SQL, row helper, vector and tagged JSON entries`,
-      );
+    else if (path.startsWith(PACKAGES_DIR)) {
+      violations.push(`${path}: the webview never bundles workspace package code`);
     } else if (path.startsWith("vscode-extension/src/host/") || path.startsWith("vscode-extension/src/backend/")) {
       violations.push(`${path}: the webview never bundles host or backend code`);
     }
   }
+  violations.push(...webviewSdkViolations(metafile, workingDir));
   for (const [name, found] of directories) {
     if (found.size !== 1) violations.push(`${name}: ${name} is bundled from ${found.size} directories`);
   }

@@ -213,6 +213,49 @@ describe("checkPosture", () => {
     expect(run()).toEqual([]);
   });
 
+  describe("a link to the plugins repository's SDK", () => {
+    const COMMIT = "3b19c8c1d3eddca958fbb396153101f1a6a1d76c";
+    const PINNED = `https://github.com/libredb/libredb-studio-plugins/blob/${COMMIT}/sdk/src/net/tls.ts`;
+    const PINNED_TEST = `https://github.com/libredb/libredb-studio-plugins/blob/${COMMIT}/sdk/tests/net/tls.test.ts`;
+
+    /** The clean page with control 0.1's cells replaced. */
+    function withRow(enforced: string, verified: string) {
+      const rows = cleanRows();
+      rows[0] = row("0.1", "Implemented", verified, enforced);
+      return run({
+        posture: page(rows),
+        securityTestFiles: CLEAN_SECURITY_TESTS.filter((f) => f !== "tests/security/c-0.1.test.ts"),
+      });
+    }
+
+    test("pinned to a commit and under sdk/, it is evidence in either cell, and verifies a control alone", () => {
+      expect(withRow(`[\`tls.ts\`](${PINNED})`, `[\`tls.test.ts\`](${PINNED_TEST})`)).toEqual([]);
+    });
+
+    for (const [what, url] of [
+      [
+        "a branch name instead of a commit",
+        "https://github.com/libredb/libredb-studio-plugins/blob/main/sdk/src/net/tls.ts",
+      ],
+      ["another repository", `https://github.com/libredb/libredb-studio/blob/${COMMIT}/sdk/src/net/tls.ts`],
+      [
+        "another top directory",
+        `https://github.com/libredb/libredb-studio-plugins/blob/${COMMIT}/providers/redis/src/index.ts`,
+      ],
+      ["another host", "https://example.com/sdk/src/net/tls.ts"],
+    ]) {
+      test(`${what} is refused by name, in either cell`, () => {
+        const refusal = (cell: string) =>
+          `docs/SECURITY.md: control 0.1 links ${url} in its ${cell} cell, an absolute URL that is not a file of the plugins repository's SDK pinned to a commit (https://github.com/libredb/libredb-studio-plugins/blob/<40 hex>/sdk/<path>)`;
+        expect(withRow(`[\`x\`](${url})`, `[\`t\`](${PINNED_TEST})`)).toEqual([refusal("Enforced in")]);
+        expect(withRow("[`src/proxy.ts`](../src/proxy.ts)", `[\`x\`](${url})`)).toEqual([
+          refusal("Verified by"),
+          "docs/SECURITY.md: control 0.1 claims 'Implemented' but links nothing that verifies it",
+        ]);
+      });
+    }
+  });
+
   test("names a linked file that does not exist", () => {
     const violations = run({ exists: (p: string) => p !== "tests/security/c-1.3.test.ts" });
 

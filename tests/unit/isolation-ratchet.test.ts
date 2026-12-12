@@ -22,7 +22,6 @@ import {
   compareWithBaseline,
   EXCEPTIONS,
   type Exception,
-  FROZEN_COPIES,
   GATE_COUNTERS,
   GRANT_REGISTER_DIRECTORY,
   GRANT_REGISTER_FILE,
@@ -49,12 +48,11 @@ const REGENERATE = "run bun run isolation:baseline and commit the result";
 
 type Files = Record<string, string>;
 
-/** Two declared engines, one hand-written core file naming one of them, and a frozen copy of the SDK. */
+/** Two declared engines and one hand-written core file naming one of them. */
 const BASE: Files = {
   "src/lib/db/engine-declarations/alpha.json": "{}\n",
   "src/lib/db/engine-declarations/postgres.json": "{}\n",
   "src/lib/core.ts": 'export const DEFAULT = "postgres";\n',
-  "packages/provider-sdk/src/index.ts": "export {};\n",
 };
 
 interface Lists {
@@ -337,7 +335,7 @@ describe("directory and list counters", () => {
   });
 });
 
-describe("the bundled set and the frozen copies", () => {
+describe("the bundled set", () => {
   const roots: string[] = [];
   afterAll(() => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
@@ -377,13 +375,11 @@ describe("the bundled set and the frozen copies", () => {
     expect(log).toContain("gate coreHandwritten.filesNamingAnEngine 1");
   });
 
-  test("a tree whose packages/ holds the grant register and the frozen copies measures every Studio counter, and an SDK file naming an engine moves none", () => {
+  test("a tree whose packages/ holds the grant register measures every Studio counter, and a provider package's directory there moves none and is refused by name", () => {
     const studio: Files = {
       "src/lib/core.ts": 'export const DEFAULT = "alpha";\n',
       [GRANT_REGISTER_FILE]: `${JSON.stringify([packageRow("alpha")])}\n`,
       "packages/grant-register/package.json": "{}\n",
-      "packages/provider-alpha/libredb-provider.json": `${JSON.stringify({ engines: [{ id: "alpha" }] })}\n`,
-      "packages/provider-alpha/src/index.ts": 'export const ID = "alpha";\n',
     };
     const bundled = [{ file: "packages/provider-alpha/libredb-provider.json", text: '{"engines":[{"id":"alpha"}]}\n' }];
     const lists = { inward: [], exceptions: [], pathExceptions: [] };
@@ -419,9 +415,10 @@ describe("the bundled set and the frozen copies", () => {
       "legacyForks.providerForm",
     ]);
     expect(withSdk.baseline.counters["coreHandwritten.linesNamingAnEngine"]).toBe(1);
-    expect(withSdk.unclassified).toEqual([]);
+    expect(without.unclassified).toEqual([]);
+    expect(withSdk.unclassified).toEqual(["packages/provider-sdk/ is not the grant register, so no counter counts it"]);
     expect(withSdk.stale).toEqual([]);
-    expect(withSdk).toEqual(without);
+    expect(withSdk.baseline).toEqual(without.baseline);
   });
 });
 
@@ -461,7 +458,7 @@ describe("engine ids and packages", () => {
     );
   });
 
-  test("a frozen copy is no engine: an id a frozen copy's manifest states, unbundled, is no engine id", () => {
+  test("a provider package's directory is no engine: an id its manifest states, unbundled, is no engine id, and the directory is refused by name", () => {
     const frozen: Files = {
       "packages/provider-gamma/libredb-provider.json": '{"engines":[{"id":"gamma"}]}\n',
       "packages/provider-gamma/src/index.ts": 'export const ID = "gamma";\n',
@@ -469,10 +466,11 @@ describe("engine ids and packages", () => {
     };
     const measured = measureFiles(frozen);
 
-    expect(FROZEN_COPIES).toBe("packages/provider-");
     expect(measured.baseline.counters["coreHandwritten.filesNamingAnEngine"]).toBe(1);
     expect(measured.report.engineIds).toBe(2);
-    expect(measured.unclassified).toEqual([]);
+    expect(measured.unclassified).toEqual([
+      "packages/provider-gamma/ is not the grant register, so no counter counts it",
+    ]);
   });
 
   test("a core source file with an engine id as a path segment counts toward coreSource.filesWithEngineInPath, and a file whose name only contains the id inside a word does not", () => {
@@ -781,7 +779,7 @@ describe("the grant register", () => {
     expect(rowRefusal([{ ...legacyRow("alpha"), grants: {} }])).toBe(unreadable(0, "alpha"));
   });
 
-  test("a packages/ directory that is neither a frozen copy nor the register is refused by name", () => {
+  test("a packages/ directory that is not the register is refused by name", () => {
     const measured = measureFiles({
       "packages/registry/src/index.ts": 'x = "alpha";\n',
       "packages/registry/package.json": "{}\n",
@@ -794,8 +792,9 @@ describe("the grant register", () => {
     });
 
     expect(measured.unclassified).toEqual([
-      "packages/kit/ is neither a frozen copy (packages/provider-<name>) nor the grant register, so no counter counts it",
-      "packages/registry/ is neither a frozen copy (packages/provider-<name>) nor the grant register, so no counter counts it",
+      "packages/kit/ is not the grant register, so no counter counts it",
+      "packages/provider-alpha/ is not the grant register, so no counter counts it",
+      "packages/registry/ is not the grant register, so no counter counts it",
     ]);
     expect(measured.stale).toEqual([]);
     expect(measureFiles({}).unclassified).toEqual([]);
@@ -931,7 +930,7 @@ describe("statement languages", () => {
       "src/lib/db/engine-catalog/rows.generated.ts",
       "src/lib/db/providers/stream/alpha.ts",
       "tests/unit/x.test.ts",
-      "packages/provider-sdk/src/x.ts",
+      "packages/grant-register/tests/x.test.ts",
     ]) {
       const measured = measureFiles({ ...rows, [file]: 'x = "alpharead";\n' });
       expect({ file, lines: measured.baseline.counters[SINGLE_LANGUAGE] }).toEqual({ file, lines: 0 });
@@ -1469,10 +1468,10 @@ describe("the command line", () => {
     };
     return { io, out };
   }
-  const SDK_ONLY: Files = { "packages/provider-sdk/src/index.ts": "" };
+  const PLAIN: Files = { "src/lib/plain.ts": "" };
   /** Every real exception's line planted in its file, and every real path exception's file. */
   function withExceptionLines(): Files {
-    const files: Files = { ...SDK_ONLY };
+    const files: Files = { ...PLAIN };
     for (const entry of EXCEPTIONS) files[entry.file] = `${files[entry.file] ?? ""}${entry.line}\n`;
     for (const entry of PATH_EXCEPTIONS) files[entry.file] = files[entry.file] ?? "";
     return files;
@@ -1515,13 +1514,13 @@ describe("the command line", () => {
     expect(main(["--write"], io)).toBe(1);
     expect(out.written).toEqual([]);
     expect(out.error).toEqual([
-      "packages/registry/ is neither a frozen copy (packages/provider-<name>) nor the grant register, so no counter counts it",
+      "packages/registry/ is not the grant register, so no counter counts it",
       "The baseline is not rewritten: classify each packages/ directory above.",
     ]);
   });
 
   test("--write refuses a stale exception and writes nothing", () => {
-    const { io, out } = fakeIo(SDK_ONLY, null);
+    const { io, out } = fakeIo(PLAIN, null);
 
     expect(main(["--write"], io)).toBe(1);
     expect(out.written).toEqual([]);

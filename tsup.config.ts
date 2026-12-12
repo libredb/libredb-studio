@@ -7,7 +7,8 @@ import { workspacePackageNames, workspacePackageSourcePaths } from "./scripts/wo
 /**
  * Every bun workspace package under packages/, by manifest name. `@libredb/studio` on npm cannot depend on an
  * unpublished package, so until a package is published on its own the library build bundles it: its code through
- * `noExternal` and its declarations through `DECLARATION_PATHS`.
+ * `noExternal` and its declarations through `DECLARATION_PATHS`. That is the grant register alone: the provider SDK is
+ * published, so the root depends on `@libredb/provider-sdk` at an exact version and the library imports it at run time.
  * The packages' own dependencies stay external because they are the root's dependencies too, and
  * scripts/check-lib-load.mjs fails by name on a dist or a packed manifest that names a workspace package.
  */

@@ -9,6 +9,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { bundledList } from "../../scripts/bundled-set.mjs";
 import {
   isPackageSourcePath,
   isPackageTestPath,
@@ -86,12 +87,14 @@ describe("the bundled install", () => {
     expect(
       workspacePackageDirectories(repositoryRoot).filter((directory) => directory.startsWith("distribution/")),
     ).toEqual([]);
-    // The root lockfile names no member there and locks no bundled provider package.
+    // The root lockfile names no member there and locks no bundled provider package; the SDK it does lock is the
+    // root's own dependency.
     const rootLock = readFileSync(path.join(repositoryRoot, "bun.lock"), "utf8");
-    expect([rootLock.includes(`"${bundled}"`), /"@libredb\/provider-[a-z0-9-]+@\d/.test(rootLock)]).toEqual([
-      false,
-      false,
-    ]);
+    const list = bundledList(repositoryRoot);
+    if (!list.ok) throw new Error(list.refusal);
+    expect(list.packages.length).toBeGreaterThan(0);
+    expect(rootLock.includes(`"${bundled}"`)).toBe(false);
+    expect(list.packages.filter(({ name }) => rootLock.includes(`"${name}@`))).toEqual([]);
   });
 });
 

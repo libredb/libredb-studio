@@ -6,9 +6,6 @@
 /src/lib/db/claim-grants.ts @cevheri
 /src/lib/db/grammar-digest.ts @cevheri
 /src/lib/db/language-digest.ts @cevheri
-/packages/provider-sdk/src/manifest/digests.ts @cevheri
-/packages/provider-sdk/src/manifest/absent-readings.ts @cevheri
-/packages/provider-sdk/src/manifest/compose.ts @cevheri
 /src/lib/provider-host/manifest-grants.ts @cevheri
 /src/lib/provider-host/providers-lock-format.ts @cevheri
 /src/lib/provider-host/boot.ts @cevheri

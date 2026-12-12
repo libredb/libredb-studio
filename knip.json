@@ -43,8 +43,7 @@
   "ignoreDependencies": [
     "tailwindcss",
     "@workflow/world-postgres",
-    "@ai-sdk/anthropic",
-    "ajv"
+    "@ai-sdk/anthropic"
   ],
   "ignoreBinaries": [
     "genhtml",
@@ -56,11 +55,6 @@
   "ignoreExportsUsedInFile": {
     "interface": true,
     "type": true
-  },
-  "ignoreIssues": {
-    "packages/provider-sdk/package.json": [
-      "optionalPeerDependencies"
-    ]
   },
   "tags": [
     "-lintignore"

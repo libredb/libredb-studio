@@ -30,11 +30,8 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
     reason:
       "tests or guards a package's own code, fixtures or layout, or the SDK's source: moves to the plugins repository, or splits into a Studio half that reads the installed set",
     files: [
-      "scripts/generate-manifest-types.ts",
       "scripts/isolation-ratchet.ts",
       "scripts/out-of-tree-acceptance.ts",
-      "scripts/sdk-pack.ts",
-      "tests/unit/ci-image-node.test.ts",
       "tests/unit/core-engine-prose.test.ts",
       "tests/unit/isolation-ratchet.test.ts",
       "tests/unit/lib/api/retryable-readers.test.ts",
@@ -67,14 +64,9 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
     reason:
       "a config, a generated file, a ledger or the bundled list itself: changes or goes when the packages leave the repository",
     files: [
-      ".github/CODEOWNERS",
-      ".github/workflows/ci.yml",
-      "bun.lock",
-      "knip.json",
       "tests/unit/codeowners.test.ts",
       "tests/unit/sonar-project-properties.test.ts",
       "vscode-extension/scripts/bundle-checks.mjs",
-      "vscode-extension/test/unit/scripts/bundle-checks.test.ts",
     ],
   },
   H: {
@@ -176,6 +168,8 @@ const LIST_ENTRY_READERS: Readonly<Record<string, string>> = {
     "installs the committed list from the registry and holds every listed package placed at its listed version",
   "tests/unit/scripts/bundled-providers.test.ts": "tests the bundled step's reading of planted lists",
   "tests/unit/scripts/engine-smoke.test.ts": "tests the engine smoke's count of the list's entries",
+  "tests/unit/workspace-packages.test.ts":
+    "holds the root lockfile free of every listed package by its name, which needs no install of the list",
 };
 
 /** Every tracked file outside `packages/` whose code reads the bundled list and takes its entries. */

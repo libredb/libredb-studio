@@ -13,10 +13,14 @@ const PLANTED: Readonly<Record<string, string>> = {
   "package.json": `${JSON.stringify({
     name: "@libredb/provider-sdk",
     version: "0.0.1",
-    exports: { "./manifest.schema.json": "./schema/planted.schema.json" },
+    exports: {
+      "./manifest.schema.json": "./schema/planted.schema.json",
+      "./fixtures/minimal-manifest.json": "./dist/fixtures/planted-minimal.json",
+    },
   })}\n`,
   "schema/planted.schema.json": '{"planted":"schema"}\n',
-  "tests/fixtures/minimal-manifest.json": '{"planted":"minimal"}\n',
+  "dist/fixtures/planted-minimal.json": '{"planted":"minimal"}\n',
+  "tests/fixtures/minimal-manifest.json": '{"planted":"an unexported copy"}\n',
 };
 
 describe("the SDK's files the extension's tests read", () => {
@@ -40,13 +44,13 @@ describe("the SDK's files the extension's tests read", () => {
     return root;
   }
 
-  it("reads the schema from the installed package's export and a fixture beside its root", () => {
+  it("reads the schema and a fixture from the installed package's exports", () => {
     const root = plantedRoot();
     assert.deepEqual(readdirSync(root).sort(), ["node_modules", "package.json"]);
     assert.equal(readFileSync(sdkSchemaFile(root), "utf8"), PLANTED["schema/planted.schema.json"]);
     assert.equal(
       readFileSync(sdkFixtureFile("minimal-manifest.json", root), "utf8"),
-      PLANTED["tests/fixtures/minimal-manifest.json"],
+      PLANTED["dist/fixtures/planted-minimal.json"],
     );
   });
 
@@ -56,14 +60,8 @@ describe("the SDK's files the extension's tests read", () => {
     assert.throws(() => sdkFixtureFile("minimal-manifest.json", root));
   });
 
-  it("refuses a fixture when the package the SDK's name resolves to names another package", () => {
-    const root = plantedRoot();
-    const manifest = join(root, "node_modules", "@libredb", "provider-sdk", "package.json");
-    writeFileSync(manifest, readFileSync(manifest, "utf8").replace('"@libredb/provider-sdk"', '"@acme/elsewhere"'));
-    assert.throws(
-      () => sdkFixtureFile("minimal-manifest.json", root),
-      /planted\.schema\.json lies in the package @acme\/elsewhere, not @libredb\/provider-sdk$/,
-    );
+  it("refuses a fixture the installed package does not export", () => {
+    assert.throws(() => sdkFixtureFile("sql-writing-facts.json", plantedRoot()));
   });
 
   it("resolves the repository's installed SDK by default", () => {

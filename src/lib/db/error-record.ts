@@ -25,7 +25,7 @@
  * (`packageFailureAnswer` in src/lib/api/package-errors.ts) calls it.
  *
  * The record's fields, their vocabularies and patterns are the provider contract's (`@libredb/provider-sdk/errors`,
- * packages/provider-sdk/CONTRACT.md, "9. Errors"); this module is core's reading of Studio's error classes into a
+ * the contract's section "9. Errors", https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/sdk/CONTRACT.md); this module is core's reading of Studio's error classes into a
  * record, with Studio's own code vocabulary.
  *
  * Free of Node-only globals and of server-only imports, so every bundle that carries `./errors` can carry it.

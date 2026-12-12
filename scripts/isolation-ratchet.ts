@@ -34,9 +34,6 @@
  *   or whose engine has no string `id`, and an id two manifests state are refused by name, thrown.
  * - Bundled engine ids: every `engines[].id` of every bundled manifest, the one source of the engines a package
  *   serves, so one package may serve several and a package's name is no engine id of its own.
- * - Frozen copies: every file under `packages/provider-` (`FROZEN_COPIES`), the provider SDK and the provider packages
- *   the plugins repository publishes, kept in this repository until #3455 deletes them. No counter reads them, and the
- *   bundled set, not a directory, says which engines Studio ships.
  * - Engine ids: the base name of every `.json` file under `src/lib/db/engine-declarations/`, plus every bundled engine
  *   id.
  * - A line names an engine when it holds an id as a whole quoted literal (`"id"`, `'id'` or a backtick pair, the same
@@ -66,8 +63,8 @@
  * - Single-engine statement languages: the string `grants.statementLanguage` values of the register's rows, each kept
  *   when the rows granting it name exactly one distinct `engine`. A line names one by the engine naming rule above,
  *   over these ids.
- * - Unclassified: a directory `packages/<directory>/` holding a file that is neither a frozen copy nor the grant
- *   register, so no counter would count it. A file directly under `packages/`, such as its README, is no directory and
+ * - Unclassified: a directory `packages/<directory>/` holding a file that is not the grant register's, so no counter
+ *   would count it. A file directly under `packages/`, such as its README, is no directory and
  *   is passed over.
  * - Lines of a file: the number of newlines, plus one when the text is non-empty and does not end with one.
  * - Exceptions: `EXCEPTIONS`, a closed list of reviewed lines that name an id but carry no engine knowledge, each with
@@ -317,13 +314,6 @@ export const GRANT_REGISTER_DIRECTORY = "grant-register";
 
 /** The grant register's rows, read whenever the tree holds any grant register file. */
 export const GRANT_REGISTER_FILE = "packages/grant-register/src/register.json";
-
-/**
- * The prefix of the plugins repository's frozen copies in this repository: the provider SDK and the provider packages
- * under `packages/provider-`, which libredb-studio-plugins publishes and Studio installs from the registry. Nobody
- * changes them here, so no counter reads them; #3455 deletes them, and this constant with them.
- */
-export const FROZEN_COPIES = "packages/provider-";
 
 /**
  * The generated core modules that project no engine data, which no counter reads: the distribution channels
@@ -1021,16 +1011,8 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
     new Set(),
   );
   const unclassified = [...new Set(files.map((file) => PACKAGE_DIRECTORY.exec(file)?.[1]))]
-    .filter(
-      (directory): directory is string =>
-        directory !== undefined &&
-        !`packages/${directory}/`.startsWith(FROZEN_COPIES) &&
-        directory !== GRANT_REGISTER_DIRECTORY,
-    )
-    .map(
-      (directory) =>
-        `packages/${directory}/ is neither a frozen copy (${FROZEN_COPIES}<name>) nor the grant register, so no counter counts it`,
-    );
+    .filter((directory): directory is string => directory !== undefined && directory !== GRANT_REGISTER_DIRECTORY)
+    .map((directory) => `packages/${directory}/ is not the grant register, so no counter counts it`);
   for (const entry of lists.exceptions) {
     if (!used.has(entry)) {
       stale.push(
