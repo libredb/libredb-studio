@@ -206,4 +206,28 @@ describe("httpSqlWriter", () => {
       "Studio's server answered values that do not match these edits.",
     );
   });
+
+  test("rejects with the route's sentence where it refused, the status where it answered none, and a body of neither form", async () => {
+    const exportInput = {
+      form: "export",
+      format: "sql-insert",
+      fields: ["a"],
+      rows: [],
+      firstRow: 0,
+      tabName: "t",
+    } as const;
+    const sentence = `refused ${randomUUID()}`;
+    answering(422, { error: sentence });
+    await expect(httpSqlWriter(connection).write(exportInput)).rejects.toThrow(sentence);
+
+    answering(503, {});
+    await expect(httpSqlWriter(connection).write(exportInput)).rejects.toThrow(
+      "The SQL writing request failed with HTTP 503",
+    );
+
+    answering(200, { values: [randomUUID()], binds: [7] });
+    await expect(httpSqlWriter(connection).write(exportInput)).rejects.toThrow(
+      "The SQL writing request answered neither a text nor values and binds.",
+    );
+  });
 });
