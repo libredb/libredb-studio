@@ -500,7 +500,9 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
   // `DB_HTTP_BLOCK_PRIVATE_HOSTS` keeps connection creators off the server's private network; the operator's seed names
   // its hosts itself, so its open reaches them, as release 1.3.0 dialled a seed's database. The addresses no connection
   // reaches stay refused by the socket egress whatever the decision says, and the metadata endpoint keeps the process's.
-  const dialDecision: EgressDecision = isOperatorSeed(connection) ? { ...decision, blocksPrivateHosts: false } : decision;
+  const dialDecision: EgressDecision = isOperatorSeed(connection)
+    ? { ...decision, blocksPrivateHosts: false }
+    : decision;
   const farEnd = connection[TUNNEL_FAR_END];
   const values = declaredValues(connection, engine, farEnd);
   const readRoots = handedReadRoots(engine, connection, execution);
