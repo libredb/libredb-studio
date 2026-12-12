@@ -40,10 +40,8 @@ function unstroked(shape: { readonly stroke?: string }): typeof NO_STROKE | unde
 }
 
 /**
- * The element of one shape, from the members its form names only.
- *
- * @throws {Error} For a shape whose key is none of the five the form names: the manifest validator refuses it at
- *   admission, so one reaching here is a host defect.
+ * The element of one shape, from the members its form names only. `IconShape` is a closed union of the five forms, so
+ * after four keys are ruled out the shape is a polyline.
  */
 function shapeElement(shape: IconShape, key: number): React.ReactElement {
   if ("circle" in shape) {
@@ -64,13 +62,8 @@ function shapeElement(shape: IconShape, key: number): React.ReactElement {
     const { d, fill } = shape.path;
     return <path key={key} d={d} fill={fill} stroke={unstroked(shape.path)} />;
   }
-  if ("polyline" in shape) {
-    const { points, fill } = shape.polyline;
-    return <polyline key={key} points={points} fill={fill} stroke={unstroked(shape.polyline)} />;
-  }
-  throw new Error(
-    "DeclaredIcon was handed a shape of no form the manifest schema defines, which admission refuses: a host defect",
-  );
+  const { points, fill } = shape.polyline;
+  return <polyline key={key} points={points} fill={fill} stroke={unstroked(shape.polyline)} />;
 }
 
 /**

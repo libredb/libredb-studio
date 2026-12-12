@@ -39,8 +39,8 @@
  */
 import type { AnsweredFunctionSlot } from "@libredb/provider-sdk/calls";
 
-/** The slots Studio binds, in the order of the SDK's slots; each is typed as one whose answer form the SDK states. */
-export const BOUND_FUNCTION_SLOTS: readonly AnsweredFunctionSlot[] = Object.freeze([
+/** The slots Studio binds, in the order of the SDK's slots; each is checked to be one whose answer form the SDK states. */
+export const BOUND_FUNCTION_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogRead/compose/columns",
   "/agent/overlay/dialect/catalogRead/compose/relations",
   "/agent/overlay/dialect/catalogRead/compose/indexes",
@@ -83,4 +83,7 @@ export const BOUND_FUNCTION_SLOTS: readonly AnsweredFunctionSlot[] = Object.free
   "/editor/plan/render",
   "/agent/overlay/dialect/planReading/summarise",
   "/editor/dialect/requestFunctions/insert",
-]);
+] as const satisfies readonly AnsweredFunctionSlot[]);
+
+/** A slot Studio binds a function at (`BOUND_FUNCTION_SLOTS`). */
+export type BoundFunctionSlot = (typeof BOUND_FUNCTION_SLOTS)[number];

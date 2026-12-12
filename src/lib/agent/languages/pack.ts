@@ -480,6 +480,11 @@ export interface AgentPlanReading {
   summarise(rows: readonly Record<string, unknown>[]): AgentPlanSummary;
 }
 
+/** A profile composition as the server dialect holds it: the declared one, and its engine's identifier writer. */
+export interface AgentServerProfileComposition extends AgentProfileComposition {
+  readonly quoteIdentifier: (name: string) => string;
+}
+
 /**
  * The members of a SQL engine's server facet that are bound to its dialect: each one a verified composition, or
  * `"unsupported"`, which the core refuses in its own words; the plan reading is a reading or `"unverified"`. Every SQL engine's dialect says one or the other for every
@@ -490,8 +495,11 @@ export interface SqlServerDialect {
   readonly catalogRead: AgentCatalogRead | Unsupported;
   /** The estimating plan request (`composeEstimatingExplain` in `composed-sql.ts`). */
   readonly planEstimate: AgentPlanEstimate | Unsupported;
-  /** The `profile_table` composition (`composeTableProfile` in `table-profile.ts`). */
-  readonly profileComposition: AgentProfileComposition | Unsupported;
+  /**
+   * The `profile_table` composition (`composeTableProfile` in `table-profile.ts`), with the identifier writer of the
+   * engine's SQL writing it quotes the table and its columns with.
+   */
+  readonly profileComposition: AgentServerProfileComposition | Unsupported;
   /** The statistics reading (`composeStatisticsAvailabilityProbe` in `composed-sql.ts`, `schema-stats.ts`). */
   readonly statistics: AgentStatisticsReading | Unsupported;
   /** The grounding capture's composed catalog read (`readInventory` in `context-snapshot.ts`). */

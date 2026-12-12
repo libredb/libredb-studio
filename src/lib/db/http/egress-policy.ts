@@ -255,8 +255,16 @@ export function socketEgress(
   rules: { readonly refusesLinkLocal: boolean },
   egress: EgressDecision,
 ): LookupFunction | undefined {
+  if (rules.refusesLinkLocal) return linkLocalRefusingSocketEgress(host, egress);
+  return guardedNodeOptions(host, egress).lookup;
+}
+
+/**
+ * `socketEgress` with `refusesLinkLocal` on, which always answers a lookup: both checks with a blocking decision, the
+ * link-local one alone with an allowing decision.
+ */
+export function linkLocalRefusingSocketEgress(host: string, egress: EgressDecision): LookupFunction {
   const { lookup: guardLookup } = guardedNodeOptions(host, egress);
-  if (!rules.refusesLinkLocal) return guardLookup;
   assertNotLinkLocalLiteral(host);
   return guardLookup === undefined ? linkLocalRefusingLookup : guardedLinkLocalRefusingLookup;
 }

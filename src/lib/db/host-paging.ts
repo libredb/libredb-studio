@@ -106,32 +106,20 @@ export function prepareHostPage(
   if (endsUnpaged(paging, statement) || countCodeStatements(statement, paging.grammar) > 1) return asWritten;
   const query =
     paging.clause === "offset-limit" && written.wasLimited && offset > 0
-      ? transposedBound(statement, written.sql, effectiveLimit, offset)
+      ? transposedBound(written.sql, written.boundAt, effectiveLimit, offset)
       : written.sql;
   return { query, wasLimited: written.wasLimited, limit: effectiveLimit, offset };
 }
 
 /**
- * `written`, the statement the limiter bounded `statement` into with `LIMIT limit OFFSET offset`, with that bound
- * rewritten as `OFFSET offset LIMIT limit` in the place the limiter chose (before a trailing comment, a terminator and
- * the grammar's trailing limit clauses). The occurrence rewritten is chosen by reconstruction, not by position: the one
- * whose removal, with the single space the limiter wrote before it, yields the statement back, since an identical pair
- * may stand inside a trailing comment (which `lastIndexOf` would find) or a subquery (which `indexOf` would find).
- *
- * @throws {Error} Where no occurrence reconstructs the statement, a host defect: the limiter wrote its bound otherwise
- *   than as one inserted clause.
+ * `written`, the statement the limiter bounded with `LIMIT limit OFFSET offset` at `boundAt`, the place it chose (before
+ * a trailing comment, a terminator and the grammar's trailing limit clauses), with that bound rewritten as
+ * `OFFSET offset LIMIT limit` in the same place. The limiter answers where it inserted the clause, so an identical pair
+ * inside a trailing comment or a subquery is never mistaken for it.
  */
-function transposedBound(statement: string, written: string, limit: number, offset: number): string {
+function transposedBound(written: string, boundAt: number, limit: number, offset: number): string {
   const emitted = `LIMIT ${limit} OFFSET ${offset}`;
-  const source = statement.trim();
-  let appended = -1;
-  for (let at = written.indexOf(emitted); at !== -1; at = written.indexOf(emitted, at + 1)) {
-    if (written.slice(0, at - 1) + written.slice(at + emitted.length) === source) appended = at;
-  }
-  if (appended === -1) {
-    throw new Error(`The host's page writer found no bound "${emitted}" it inserted into the statement to transpose.`);
-  }
-  return `${written.slice(0, appended)}OFFSET ${offset} LIMIT ${limit}${written.slice(appended + emitted.length)}`;
+  return `${written.slice(0, boundAt)}OFFSET ${offset} LIMIT ${limit}${written.slice(boundAt + emitted.length)}`;
 }
 
 /**

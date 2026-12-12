@@ -734,9 +734,9 @@ export function declaredPlanOffer(plan: ComposedEditorPlan): PlanOffer {
  * Each fence alias of `ordered` mapped to the engine id that declares it, in `ordered`'s order and then each
  * declaration's own order of its aliases.
  *
- * @throws {Error} When an alias is another declaration's engine id, naming the alias and its engine; when one
- * declaration states one alias twice, naming the alias and its engine; and when two declarations state one alias,
- * naming the alias and both engines in ascending id order.
+ * @throws {Error} When an alias is another declaration's engine id, naming the alias and its engine; and when two
+ * declarations state one alias, naming the alias and both engines in ascending id order. One declaration cannot state
+ * an alias twice: the manifest schema's `uniqueItems` refuses it at admission.
  */
 function fenceAliasesOf(ordered: readonly AuthoredDeclaration[]): Readonly<Record<string, string>> {
   const ids = new Set(ordered.map(({ id }) => id));
@@ -749,9 +749,6 @@ function fenceAliasesOf(ordered: readonly AuthoredDeclaration[]): Readonly<Recor
         );
       }
       const earlier = engines.get(alias);
-      if (earlier === id) {
-        throw new Error(`The fence alias ${JSON.stringify(alias)} of ${id} is stated twice by its declaration.`);
-      }
       if (earlier !== undefined) {
         throw new Error(`The fence alias ${JSON.stringify(alias)} is declared by both ${earlier} and ${id}.`);
       }

@@ -200,6 +200,8 @@ import type {
   AgentUnlistedParent,
   AgentUnlistedParentsNotNamed,
   AgentUnreadPart,
+  AgentUnreadPartAddress,
+  AgentUnreadPartRead,
 } from "./types";
 import { composeCatalogRead, composeEstimatingExplain, composeStatisticsAvailabilityProbe } from "./composed-sql";
 import {
@@ -3088,7 +3090,7 @@ async function walkObjectInventory(
   // The deepest level's words, because the scope keeps or skips containers at that level, and an unread part of a
   // container is named by them.
   const level = capabilities.containerLevels?.[containerDepth(capabilities) - 1];
-  const at = (container: readonly string[]): Pick<AgentUnreadPart, "container" | "containerLabel"> =>
+  const at = (container: readonly string[]): AgentUnreadPartAddress =>
     level === undefined ? {} : { container: container.join("."), containerLabel: level.label };
   /**
    * Whether some read answered what the inventory holds: a listing, or a count the walk takes as the answer without
@@ -3420,7 +3422,11 @@ function unreadPartRule(
 }
 
 /** Records in `unread` the read `where` names as one the walk could not make, or throws `error` on (`PartFailure`). */
-function recordUnreadPart(unread: UnreadParts, error: unknown, where: Omit<AgentUnreadPart, "reason">): void {
+function recordUnreadPart(
+  unread: UnreadParts,
+  error: unknown,
+  where: Omit<AgentUnreadPartRead, "reason"> & AgentUnreadPartAddress,
+): void {
   const failed = unread.part(error);
   unread.first ??= failed;
   if (unread.named.length < UNREAD_PARTS_NAMED_MAX) unread.named.push({ ...where, reason: failed.reason });

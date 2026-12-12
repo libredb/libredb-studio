@@ -70,25 +70,26 @@ function canonicalText(spec: ConsoleDialectSpec, request: ConsoleRequest): strin
  */
 export function consoleRouteReader(monacoId: string, data: ConsoleData): ConsoleRouteReader {
   const { spec, routes } = declaredConsoleLanguage(monacoId, data);
-  const read: OperationReader = (text) => {
+  /** The request `text` is, or the grammar's refusal of it; any other throw passes. */
+  const parsed = (text: string): ConsoleRequest | RequestRefusal => {
     try {
-      const request = parseConsole(spec, routes, text);
-      if (!Object.values(request.params).every((value) => plainSegment(value))) return undefined;
-      if (parseConsole(spec, routes, canonicalText(spec, request)).route !== request.route) return undefined;
-      return [request.route.class];
+      return parseConsole(spec, routes, text);
     } catch (error) {
-      if (error instanceof RequestRefusal) return undefined;
+      if (error instanceof RequestRefusal) return error;
       throw error;
     }
   };
+  const read: OperationReader = (text) => {
+    const request = parsed(text);
+    if (request instanceof RequestRefusal) return undefined;
+    if (!Object.values(request.params).every((value) => plainSegment(value))) return undefined;
+    const canonical = parsed(canonicalText(spec, request));
+    if (canonical instanceof RequestRefusal || canonical.route !== request.route) return undefined;
+    return [request.route.class];
+  };
   const refuse = (text: string): string | undefined => {
-    try {
-      parseConsole(spec, routes, text);
-      return undefined;
-    } catch (error) {
-      if (error instanceof RequestRefusal) return error.message;
-      throw error;
-    }
+    const request = parsed(text);
+    return request instanceof RequestRefusal ? request.message : undefined;
   };
   return Object.freeze({ read, refuse });
 }
