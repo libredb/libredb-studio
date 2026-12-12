@@ -1,14 +1,13 @@
 /**
- * The library's providers steps (scripts/library-providers.ts): the stage step packs, locks, admits and composes the
- * packages `distribution/bundled-providers.json` lists into the staging directory `.lib-build/` before the library's
- * tsup build, with the module listing each package it admitted as a literal import of its staged entry, and the place
- * step copies the staged providers directory alone into `dist/` after it.
+ * The library's providers steps (scripts/library-providers.ts): the stage step installs, places, locks, admits and
+ * composes the packages `distribution/bundled/package.json` lists into the staging directory `.lib-build/` before the
+ * library's tsup build, with the module listing each package it admitted as a literal import of its staged entry, and
+ * the place step copies the staged providers directory alone into `dist/` after it.
  *
- * Every planted package lives in a planted root under the system's temporary directory, never under the repository's
- * packages/: the isolation ratchet reads any `packages/provider-<name>/` directory there as an engine package serving
- * the engines its manifest declares. A planted package's build is a fixed script the test writes, run by Node.js on
- * PATH, and its manifest and entry are the session fixture's (tests/helpers/package-session-fixture.ts), so the stage
- * step admits it through Studio's own boot admission. Each package has its own name and engine id, since the loader's
+ * Every planted root lives under the system's temporary directory and holds the list's files alone; the bundled step's
+ * install writes a planted installed set (tests/helpers/planted-install.ts), whose manifests and entries are the
+ * session fixture's (tests/helpers/package-session-fixture.ts), so the stage step admits it through Studio's own boot
+ * admission. Each package has its own name and engine id, since the loader's
  * registry keeps every package a process admitted. Paths are compared by real path, since macOS reaches the temporary
  * directory through `/var`, a link to `/private/var`. No file mode is asserted, so every step is reached alike on
  * Linux, macOS and Windows.
@@ -22,8 +21,15 @@ import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { readProvidersLock } from "@/lib/provider-host/providers-lock";
 import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
 import { manifestGrants, packageRow } from "../../helpers/package-catalog";
-import { type SessionPackage, sessionPackageFiles } from "../../helpers/package-session-fixture";
-import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
+import type { SessionPackage } from "../../helpers/package-session-fixture";
+import { plantedBundledList } from "../../helpers/planted-bundled-list";
+import {
+  installedTree,
+  type PlantedNative,
+  type PlantedProvider,
+  plantedInstall,
+  writeTree,
+} from "../../helpers/planted-install";
 import {
   lockEntryOf,
   removeScratch,
@@ -31,10 +37,12 @@ import {
   writeArtifact,
   writeLock,
 } from "../../helpers/provider-artifacts";
-import { BUNDLED_LIST } from "../../../scripts/bundled-providers";
+import { installFlags } from "../../../scripts/bundled-providers";
+import { BUNDLED_LIST } from "../../../scripts/bundled-set.mjs";
 import { moduleSpecifiers } from "../../../scripts/check-lib-load.mjs";
 import {
   BUNDLED_PACKAGES_MODULE,
+  LIBRARY_INSTALL_TARGETS,
   PACKAGE_ENGINES_MODULE,
   placeLibraryProviders,
   STAGING_DIRECTORY,
@@ -42,12 +50,10 @@ import {
 } from "../../../scripts/library-providers";
 
 const scratch = scratchDirectory("libredb-library-providers-test-");
-const roots: string[] = [];
 let counter = 0;
 
 afterAll(() => {
   removeScratch(scratch);
-  for (const root of roots) removePlantedRoot(root);
 });
 
 /** A new empty directory under the scratch root, outside every planted root. */
@@ -58,51 +64,26 @@ function fresh(label: string): string {
   return directory;
 }
 
-/** A planted root holding `files`, its node_modules a link to the repository's install when `link`; its real path. */
-function root(files: Readonly<Record<string, string>>, link = true): string {
-  const planted = fs.realpathSync.native(plantedRoot({ copy: [], workspaces: true, files, linkNodeModules: link }));
-  roots.push(planted);
+/** A planted root holding `files`; its real path. */
+function root(files: Readonly<Record<string, string>>): string {
+  const planted = fs.realpathSync.native(fresh("root"));
+  writeTree(planted, files);
   return planted;
 }
 
-/** The list text naming `packages`. */
-function list(packages: readonly string[]): string {
-  return `${JSON.stringify({ packages }, null, 2)}\n`;
+/** The planted root listing `packages`, with `files` beside the list. */
+function listed(packages: readonly PlantedProvider[], files: Readonly<Record<string, string>> = {}): string {
+  return root({ ...plantedBundledList(packages.map(({ name }) => name)), ...files });
 }
 
-/**
- * The files of the provider package `packages/<directory>/` named `name`, holding `manifest` as its
- * libredb-provider.json, whose `node build.mjs` writes `entry` as `dist/index.mjs` into `--outdir`.
- */
-function plantedPackage(directory: string, name: string, manifest: string, entry: string): Record<string, string> {
-  const build = [
-    'import { mkdirSync, writeFileSync } from "node:fs";',
-    'import path from "node:path";',
-    'const outdir = process.argv[process.argv.indexOf("--outdir") + 1];',
-    'mkdirSync(path.join(outdir, "dist"), { recursive: true });',
-    `writeFileSync(path.join(outdir, "dist", "index.mjs"), ${JSON.stringify(entry)});`,
-    "",
-  ].join("\n");
+/** The options the stage step takes for the planted root `repositoryRoot`, its install writing `tree`. */
+function options(repositoryRoot: string, tree: Readonly<Record<string, string>>, calls: (readonly string[])[] = []) {
   return {
-    [`packages/${directory}/package.json`]: `${JSON.stringify(
-      { name, version: "1.0.0", private: true, type: "module", scripts: { build: "node build.mjs" } },
-      null,
-      2,
-    )}\n`,
-    [`packages/${directory}/${MANIFEST_FILE_NAME}`]: manifest,
-    [`packages/${directory}/build.mjs`]: build,
+    repositoryRoot,
+    temporaryRoot: fresh("temporary"),
+    environment: process.env,
+    install: plantedInstall(tree, calls),
   };
-}
-
-/** A planted session package's files as the stage step packs them. */
-function sessionPackage(directory: string, pkg: SessionPackage): Record<string, string> {
-  const files = sessionPackageFiles(pkg);
-  return plantedPackage(directory, pkg.name, files[MANIFEST_FILE_NAME] ?? "", files["dist/index.mjs"] ?? "");
-}
-
-/** The options the stage step takes for the planted root `repositoryRoot`. */
-function options(repositoryRoot: string) {
-  return { repositoryRoot, temporaryRoot: fresh("temporary"), environment: process.env };
 }
 
 /** The console's lines while `run` runs, every stream together, and what `run` answered. */
@@ -148,18 +129,14 @@ async function stagedEngines(repositoryRoot: string): Promise<readonly StagedEng
 describe("the library's stage step", () => {
   test("the stage step packs, locks, admits and composes the listed packages into the staging directory", async () => {
     const pkg: SessionPackage = {
-      name: "@acme/provider-staged",
+      name: "@libredb/provider-staged",
       engine: "acmestaged",
       edit: (engine) => {
         (engine as Record<string, unknown>).displayName = "Acme Staged";
       },
     };
-    const planted = root({
-      ...sessionPackage("provider-staged", pkg),
-      [BUNDLED_LIST]: list(["packages/provider-staged"]),
-      [`${STAGING_DIRECTORY}/stale.txt`]: "left by an earlier run\n",
-    });
-    const { answer, lines } = await captured(() => stageLibraryProviders(options(planted)));
+    const planted = listed([pkg], { [`${STAGING_DIRECTORY}/stale.txt`]: "left by an earlier run\n" });
+    const { answer, lines } = await captured(() => stageLibraryProviders(options(planted, installedTree(pkg))));
     expect({ refusals: answer.refusals, lines: answer.refusals.length > 0 ? lines : [] }).toEqual({
       refusals: [],
       lines: [],
@@ -170,7 +147,7 @@ describe("the library's stage step", () => {
     const lock = readProvidersLock(path.join(staging, "providers"), []);
     if (!lock.read) throw new Error(lock.refusal.sentence);
     expect(lock.packages.map((entry) => [entry.name, entry.version, entry.verified, entry.engines])).toEqual([
-      ["@acme/provider-staged", "1.0.0", true, ["acmestaged"]],
+      ["@libredb/provider-staged", "1.0.0", true, ["acmestaged"]],
     ]);
     const engines = await stagedEngines(planted);
     expect(engines.map(({ id }) => id)).toEqual(["acmestaged"]);
@@ -181,8 +158,8 @@ describe("the library's stage step", () => {
     expect(text.startsWith("// Written by `bun scripts/library-providers.ts stage`")).toBe(true);
 
     // An empty list stages an empty lock and no engine.
-    const empty = root({ [BUNDLED_LIST]: list([]) });
-    const emptyAnswer = await captured(() => stageLibraryProviders(options(empty)));
+    const empty = listed([]);
+    const emptyAnswer = await captured(() => stageLibraryProviders(options(empty, {})));
     expect(emptyAnswer.answer.refusals).toEqual([]);
     const emptyLock = readProvidersLock(path.join(empty, STAGING_DIRECTORY, "providers"), []);
     expect(emptyLock.read && emptyLock.packages).toEqual([]);
@@ -190,12 +167,9 @@ describe("the library's stage step", () => {
   }, 120_000);
 
   test("the stage step writes each admitted package's name, version, digest, engines and manifest and a literal import of its staged entry", async () => {
-    const pkg: SessionPackage = { name: "@acme/provider-composed", engine: "acmecomposed" };
-    const planted = root({
-      ...sessionPackage("provider-composed", pkg),
-      [BUNDLED_LIST]: list(["packages/provider-composed"]),
-    });
-    const { answer, lines } = await captured(() => stageLibraryProviders(options(planted)));
+    const pkg: SessionPackage = { name: "@libredb/provider-composed", engine: "acmecomposed" };
+    const planted = listed([pkg]);
+    const { answer, lines } = await captured(() => stageLibraryProviders(options(planted, installedTree(pkg))));
     expect({ refusals: answer.refusals, lines: answer.refusals.length > 0 ? lines : [] }).toEqual({
       refusals: [],
       lines: [],
@@ -203,7 +177,7 @@ describe("the library's stage step", () => {
     const providers = path.join(planted, STAGING_DIRECTORY, "providers");
     const lock = readProvidersLock(providers, []);
     if (!lock.read) throw new Error(lock.refusal.sentence);
-    const staged = path.join(providers, "@acme", "provider-composed", "1.0.0");
+    const staged = path.join(providers, "@libredb", "provider-composed", "1.0.0");
     const manifest = JSON.parse(fs.readFileSync(path.join(staged, MANIFEST_FILE_NAME), "utf8"));
     const packages = await stagedPackages(planted);
     expect(
@@ -231,26 +205,22 @@ describe("the library's stage step", () => {
     );
 
     // An empty list writes an empty list.
-    const empty = root({ [BUNDLED_LIST]: list([]) });
-    expect((await captured(() => stageLibraryProviders(options(empty)))).answer.refusals).toEqual([]);
+    const empty = listed([]);
+    expect((await captured(() => stageLibraryProviders(options(empty, {})))).answer.refusals).toEqual([]);
     expect(await stagedPackages(empty)).toEqual([]);
   }, 120_000);
 
   test("every import the composed module holds is a staged providers path of an admitted package", async () => {
-    const scoped: SessionPackage = { name: "@acme/provider-imported", engine: "acmeimported" };
-    const unscoped: SessionPackage = { name: "acme-provider-imported", engine: "acmeimportedplain" };
-    const planted = root({
-      ...sessionPackage("provider-imported", scoped),
-      ...sessionPackage("provider-imported-plain", unscoped),
-      [BUNDLED_LIST]: list(["packages/provider-imported", "packages/provider-imported-plain"]),
-    });
-    const { answer } = await captured(() => stageLibraryProviders(options(planted)));
+    const first: SessionPackage = { name: "@libredb/provider-imported", engine: "acmeimported" };
+    const second: SessionPackage = { name: "@libredb/provider-imported-plain", engine: "acmeimportedplain" };
+    const planted = listed([first, second]);
+    const { answer } = await captured(() => stageLibraryProviders(options(planted, installedTree(first, second))));
     expect(answer.refusals).toEqual([]);
     const text = fs.readFileSync(path.join(planted, STAGING_DIRECTORY, BUNDLED_PACKAGES_MODULE), "utf8");
     expect(moduleSpecifiers(text, BUNDLED_PACKAGES_MODULE)).toEqual({
       specifiers: [
-        "./providers/@acme/provider-imported/1.0.0/dist/index.mjs",
-        "./providers/acme-provider-imported/1.0.0/dist/index.mjs",
+        "./providers/@libredb/provider-imported/1.0.0/dist/index.mjs",
+        "./providers/@libredb/provider-imported-plain/1.0.0/dist/index.mjs",
       ],
       computed: 0,
     });
@@ -258,51 +228,104 @@ describe("the library's stage step", () => {
 
   test("the staged engines carry the grants of each bundled package's manifest", async () => {
     const pkg: SessionPackage = {
-      name: "@acme/provider-stagedgrant",
+      name: "@libredb/provider-stagedgrant",
       engine: "acmestagedgrant",
       edit: (engine) => {
-        const key = { name: "@acme/provider-stagedgrant", version: "1.0.0", digest: "" };
+        const key = { name: "@libredb/provider-stagedgrant", version: "1.0.0", digest: "" };
         const { grants } = packageRow(key, "acmestagedgrant", { agentExecution: true });
         (engine as Record<string, unknown>).grants = { grants: manifestGrants(grants) };
       },
     };
     // The planted root holds no grants file: the grant is the manifest's, keyed by nothing committed.
-    const planted = root({
-      ...sessionPackage("provider-stagedgrant", pkg),
-      [BUNDLED_LIST]: list(["packages/provider-stagedgrant"]),
-    });
+    const planted = listed([pkg]);
 
-    const { answer } = await captured(() => stageLibraryProviders(options(planted)));
+    const { answer } = await captured(() => stageLibraryProviders(options(planted, installedTree(pkg))));
     expect(answer.refusals).toEqual([]);
     const engines = await stagedEngines(planted);
     expect(engines.map(({ id, grants }) => [id, grants.agentExecution])).toEqual([[pkg.engine, true]]);
   }, 120_000);
 
   test("a listed package admission refuses stops the stage step by name and stages nothing", async () => {
-    const manifest = `${JSON.stringify({ engines: [{ id: "acmerefused" }], runtime: { entry: "dist/index.mjs" } }, null, 2)}\n`;
-    const planted = root({
-      ...plantedPackage("provider-refused", "@acme/provider-refused", manifest, "export default {};\n"),
-      [BUNDLED_LIST]: list(["packages/provider-refused"]),
-    });
-    const { answer } = await captured(() => stageLibraryProviders(options(planted)));
-    expect(answer.refusals).toHaveLength(1);
-    expect(answer.refusals[0]).toContain("@acme/provider-refused 1.0.0");
-    expect(answer.refusals[0]).toContain("PROVIDER_SCHEMA_INVALID");
+    const pkg: PlantedProvider = {
+      name: "@libredb/provider-refused",
+      engine: "acmerefused",
+      extra: { "dist/types.d.ts": "export {};\n" },
+    };
+    const planted = listed([pkg]);
+    const { answer } = await captured(() => stageLibraryProviders(options(planted, installedTree(pkg))));
+    expect(answer.refusals).toEqual([
+      "bundled-providers: the listed package @libredb/provider-refused 1.0.0 is refused by the server's admission with PROVIDER_MODULE_FORMAT, as logged above",
+    ]);
     expect(fs.existsSync(path.join(planted, STAGING_DIRECTORY))).toBe(false);
 
     // A list the bundled step refuses stops the step the same way.
-    const unlisted = root({ [BUNDLED_LIST]: list(["packages/provider-absent"]) }, false);
-    const unlistedAnswer = await captured(() => stageLibraryProviders(options(unlisted)));
+    const unlisted = root({ ...plantedBundledList(["@libredb/provider-absent"]) });
+    const unlistedAnswer = await captured(() => stageLibraryProviders(options(unlisted, {})));
     expect(unlistedAnswer.answer.refusals).toEqual([
-      `bundled-providers: ${path.join(unlisted, ...BUNDLED_LIST.split("/"))}: the entry "packages/provider-absent" is not a provider package of the repository`,
+      "bundled-providers: @libredb/provider-absent 1.0.0: the install holds no package of that name",
     ]);
     expect(fs.existsSync(path.join(unlisted, STAGING_DIRECTORY))).toBe(false);
+    expect(BUNDLED_LIST).toBe("distribution/bundled/package.json");
+  }, 120_000);
+
+  test("the library's install fetches the Linux x64 glibc and musl native packages, and the stage keeps every addon it installed", async () => {
+    // The targets a library built on a Linux x64 host shipped while the step packed the workspace: DuckDB's glibc and
+    // musl bindings, each its own native package, measured on main 13f98e4b7 (2026-12-12).
+    expect(LIBRARY_INSTALL_TARGETS).toEqual(["linux-x64-glibc", "linux-x64-musl"]);
+    const bindings: PlantedNative[] = ["glibc", "musl"].map((libc) => ({
+      package: `@acme/bindings-linux-x64-${libc}`,
+      version: "1.0.0",
+      targets: [
+        {
+          os: "linux",
+          cpu: "x64",
+          libc,
+          file: `dist/acme/linux-x64-${libc}/acme.node`,
+          libraries: [`dist/acme/linux-x64-${libc}/libacme.so`],
+        },
+      ],
+    }));
+    const everyPlatform: PlantedNative = {
+      package: "acme-every-platform",
+      version: "1.0.0",
+      targets: [
+        { os: "darwin", cpu: "arm64", file: "dist/every/acme.darwin-arm64.node" },
+        { os: "win32", cpu: "x64", file: "dist/every/acme.win32-x64.node" },
+      ],
+    };
+    const pkg: PlantedProvider = {
+      name: "@libredb/provider-bound",
+      engine: "acmebound",
+      natives: [...bindings, everyPlatform],
+    };
+    const planted = listed([pkg]);
+    const calls: (readonly string[])[] = [];
+    const { answer } = await captured(() => stageLibraryProviders(options(planted, installedTree(pkg), calls)));
+    expect(answer.refusals).toEqual([]);
+    expect(calls).toEqual([installFlags(LIBRARY_INSTALL_TARGETS)]);
+    expect(calls[0]).toEqual(["--os=linux", "--cpu=x64", "--libc=*"]);
+    const lock = readProvidersLock(path.join(planted, STAGING_DIRECTORY, "providers"), []);
+    if (!lock.read) throw new Error(lock.refusal.sentence);
+    const [bound] = lock.packages;
+    if (bound === undefined || !bound.verified) throw new Error("the bound package is not verified");
+    expect(
+      bound.files
+        .map((file) => file.path)
+        .filter((file) => file.startsWith("dist/acme/") || file.startsWith("dist/every/")),
+    ).toEqual([
+      "dist/acme/linux-x64-glibc/acme.node",
+      "dist/acme/linux-x64-glibc/libacme.so",
+      "dist/acme/linux-x64-musl/acme.node",
+      "dist/acme/linux-x64-musl/libacme.so",
+      "dist/every/acme.darwin-arm64.node",
+      "dist/every/acme.win32-x64.node",
+    ]);
   }, 120_000);
 });
 
 describe("the library's place step", () => {
   test("the place step copies the staged providers directory and nothing else, and refuses a missing stage by name", () => {
-    const planted = root({ "dist/index.mjs": "export {};\n" }, false);
+    const planted = root({ "dist/index.mjs": "export {};\n" });
     const dist = path.join(planted, "dist");
 
     // Nothing staged: refused by name, nothing placed.
@@ -330,7 +353,7 @@ describe("the library's place step", () => {
     expect(fs.readdirSync(path.join(dist, "providers")).sort()).toEqual(["@acme", LOCK_FILE_NAME]);
 
     // A placed lock that does not verify is refused by its package.
-    const broken = root({ "dist/index.mjs": "export {};\n" }, false);
+    const broken = root({ "dist/index.mjs": "export {};\n" });
     const brokenStaged = path.join(broken, STAGING_DIRECTORY, "providers");
     writeArtifact(brokenStaged, fixture);
     writeLock(brokenStaged, [lockEntryOf(brokenStaged, fixture)]);
