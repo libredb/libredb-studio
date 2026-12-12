@@ -43,7 +43,7 @@ Three controls elsewhere in the shell open it **carrying the statement in your e
 | --- | --- | --- |
 | "Ask the agent about this query" | Command palette (`CommandPalette` in `src/components/CommandPalette.tsx`) | Fills the objective with the editor's statement, and names the *Investigate* workflow for it |
 | "Ask about this query" | Mobile header (`StudioMobileHeader` in `src/components/studio/StudioMobileHeader.tsx`) | The same, and opens the sheet |
-| "Agent" | Mobile nav (`Studio` in `src/components/Studio.tsx`) | Opens the rail and asks nothing |
+| "Agent" | Mobile nav (`MobileNav` in `src/components/MobileNav.tsx`) | Opens the rail and asks nothing |
 
 **The two that name a workflow name it under Advanced, and open that panel to show you.** The
 workflow axis is **Automatic** by default (below), so a shortcut that quietly set it would be
@@ -157,7 +157,7 @@ you to work it out from an answer that does not resolve. The same line appears, 
 when a conversation could not be reached at all.
 
 Both axes are **fixed when the run opens** and are read from the run's own record for the rest of
-its life (`ROUTE` in `src/app/api/agent/runs/route.ts`), so nothing can widen a Plan run into an Agent
+its life (`src/app/api/agent/runs/route.ts`), so nothing can widen a Plan run into an Agent
 one afterwards. The record also carries **how** the workflow was decided and how that reading went,
 which is what lets the rail say the same true sentence about a run after a reload as it said when
 it opened it.
@@ -349,7 +349,7 @@ Two things this workflow will not do, and it says so rather than implying otherw
 - **A recommendation is never applied.** Every recommendation entry carries *"Not applied: nothing
   here runs this statement."* (`NOT_APPLIED_CAVEAT` in `timeline.ts`), and the only thing offered
   is an **Apply to editor** button, which puts the text in your editor and runs nothing
-  (`HydrationControls` in `AgentRail.tsx`).
+  (`HydrationControls` in `rail-parts.tsx`).
 
 **Answered when** the Investigate bar is met **and** the change it proposes rests on a plan it read:
 a before/after comparison for a rewrite, or — for an index, whose "after" plan would need the index
@@ -455,9 +455,9 @@ run has ended there is no run to describe, so the line answers what pressing **S
 
 The ⓘ at the end of the row opens the whole claim behind whichever of those is showing, and that text
 is readable to a screen reader whether or not the popover is open. On *Cannot execute on `<engine>`*
-an amber card appears above **Start** with the same facts and a **Switch to Plan** button — **and
-Start is not disabled**, because the refusal belongs to the provider factory and the **Operate**
-workflow sends no statement at all, so it runs on those engines exactly as it does anywhere else.
+an amber card appears above **Start** with the same facts and a **Switch to Plan** button, **and
+Start is not disabled**, because the start route refuses only a workflow that sends a statement and the **Operate**
+workflow sends none, so it runs on those engines exactly as it does anywhere else.
 Any other workflow started there anyway is refused when it is started, before a run is opened, so no model turn is spent.
 The strip tells you first; it does not stand in the way.
 
@@ -498,10 +498,10 @@ The rail's timeline is a fold over the run's ledger, one line per recorded event
 (`foldLedgerEntries`, `timeline.ts`). Before anything has happened it says *"No activity
 yet. A run's steps appear here as they are recorded."*
 
-**The three entries that only say a run began are folded** — `Run opened`, `Run started` and
-`Schema captured` collapse into one dim *Run setup* line that expands to all three, rendered in full,
-your quoted objective included. On a Plan run that is three of five lines, and the two that matter
-were starting below the fold. That summary line counts entries, and a counter is not progress, so it
+**The entries that only say a run began are folded**: `Run opened`, `Run started`, `Driven by` and
+`Schema captured` or `Schema not captured` collapse into one dim *Run setup* line that expands to all of them,
+rendered in full, your quoted objective included. On a Plan run the lines that matter were starting below
+the fold. That summary line counts entries, and a counter is not progress, so it
 is excluded from what a screen reader is told as the run goes: the entries below it are announced as
 they arrive, exactly as before.
 A capture the server could read only in part is not folded: `Schema captured in part` stays in the timeline, because it states what the run was not given.
@@ -610,21 +610,20 @@ than accepting it and quietly doing nothing.)
 
 **It is offered only where the workflow's variant on your engine can auto-execute.**
 On any other engine no consent step is raised, and the API refuses `autoExecute: true` on such a connection.
-Where it is offered, condition 2 below needs a plan reading Studio has verified for that engine; on an engine without one, every answer of a ticked run is put in your editor unrun, with the reason beside it.
+Where it is offered, condition 2 below needs the verified plan reading the engine's provider package declares; on an engine without one, every answer of a ticked run is put in your editor unrun, with the reason beside it.
 
 **You are asked for it after Start, not before it** (`AgentRail` in `AgentRail.tsx`). Pressing Start on
 an Analyze run in Agent mode — whether you named the workflow or the server read it — raises a
 consent step in place of opening the run:
 
 > *"This run will open as Analyze on **&lt;your connection&gt;**, which answers with a result."*
-> — then the checkbox *"Also run the final answer in my editor"*, the terms, and **Open** and
+> Then the checkbox *"Also run the final answer in my editor"*, the terms, and **Start run** and
 > **Cancel**.
 
 The terms under the checkbox are the words above: what the run keeps for its own read (200 rows, 10
 seconds), what the editor keeps (the 500-row limit), what is given up (the time limit), and what
-happens instead when the run declines to run it for you. On an engine whose reads cannot be interrupted, one more
-line appears, because there the missing time limit means a long read blocks other writers and this application until
-it finishes.
+happens instead when the run declines to run it for you. Where the engine's provider package states how a long read
+ends on it, one more line appears with that sentence.
 
 Three things about that step, and each of them is why it is there rather than above Start:
 
@@ -649,7 +648,7 @@ inherit it, and it is run at the default limit whatever the tab was last set to.
 
 1. This run executed that exact statement itself. A final statement wider than anything the run ran
    is never run for you — and one it only *explained* was never executed.
-2. The engine's plan for it reads as cheap by the plan reading Studio verified for that engine: under a costed
+2. The engine's plan for it reads as cheap by the verified plan reading the engine's provider package declares: under a costed
    reading an indexed access path and an estimated cost of at most 50 000, and under an uncosted reading every step
    an indexed search. Anything unknown or unreadable counts as risky.
 3. The run measured its own execution of it at 2 000 ms or less.
@@ -705,7 +704,7 @@ whole vocabulary (`SHORTFALL_SENTENCES`, `timeline.ts`):
 | `no-plan-evidence` | "The index was recommended without citing a plan this run read, so nothing the engine said backs it." |
 | `no-plan-cited` | "No index was recommended and the report cites no plan this run read: a query optimization rests on how the engine reaches its documents." |
 | `no-table-profile` | "No table was profiled, so the state of the data was never established." |
-| `no-reading` | "The report rests only on this database's list of tables, and on no reading of what the engine is doing, so nothing it says was measured on this server." |
+| `no-reading` | "The report rests only on the schema inventory this run read, and on no reading of what the engine is doing, so nothing it says was measured on this server." |
 | `no-answer` | "The run reported what it found but never produced an answer to show, so there is nothing to put in front of you." |
 | `answer-uncited` | "The run presented one result as the answer and its report rests on other evidence entirely, so the claims and the picture are not about the same thing." |
 | `cancelled` | "The run was stopped before it could finish." |
@@ -787,8 +786,8 @@ costs far more database time than a catalog read.
 **If you self-host behind a reverse proxy, Analyze needs a longer read timeout than the default.** A
 15-minute drive holds one streaming response open for its whole life, and nginx's default
 `proxy_read_timeout` is 60 seconds — so a long Analyze run has its stream cut and the rail loses it,
-even though the run itself survives on the server. `docs/AGENT.md` ("Deployment") gives the setting
-for nginx, ingress-nginx and the common PaaS routers.
+even though the run itself survives on the server. `docs/AGENT.md` ("Deployment") names the path that
+needs the longer timeout.
 
 Before any run is open there is no header to read, and what the meter says then depends on whether
 the workflow is decided yet. Name one under **Advanced** and it states that workflow's own ceilings.
@@ -963,7 +962,7 @@ Stated plainly, because a surface that hides its edges is the one that surprises
   product enforces.
 - **Agent mode runs only on an engine whose record grants agent execution.** The read-only profile has to be
   implemented by the engine's provider package, and each package draws the boundary its own way.
-  Acquiring the `agent-read-only` or `agent-handover` profile for any other engine raises `PROFILE_ENGINE_NOT_REVIEWED` (`src/lib/db/factory.ts`) before anything is built, whatever its provider implements.
+  Opening a read-only statement session on any other engine raises `PROFILE_ENGINE_NOT_REVIEWED` (`assertStatementsReviewed` in `src/lib/db/statement-review.ts`) before anything is opened, whatever its provider implements.
   The runtime reports that refusal as `engine-unsupported` (`src/lib/agent/runtime.ts`), and the rail says so in as many words (`src/components/agent/timeline.ts`).
   **Plan** mode still opens on every connection: the model is toolless there, so no profile has to be acquired for it,
   and where no catalog capture is composed its grounding asks the provider to describe the schema, so a Plan run is

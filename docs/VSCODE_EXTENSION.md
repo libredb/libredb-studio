@@ -20,7 +20,7 @@ flowchart LR
     PX["src/proxy.ts<br/>JWT and RBAC"]
     API["API routes<br/>src/app/api"]
     F["Provider factory<br/>src/lib/db/factory.ts"]
-    P["Providers<br/>src/lib/db/providers"]
+    P["Provider host and packages<br/>src/lib/provider-host"]
   end
   DB[("Database")]
   FE -->|"HTTP"| PX --> API --> F --> P --> DB
@@ -41,7 +41,7 @@ flowchart LR
   end
   subgraph CH["Backend child process"]
     B["dist/backend.js<br/>src/backend"]
-    F2["Provider factory and providers<br/>src/lib/db"]
+    F2["Provider factory, provider host and packages<br/>src/lib/db, src/lib/provider-host, dist/providers"]
   end
   DB2[("Database")]
   UI <--> H
@@ -59,7 +59,7 @@ Before 0.6.0 the data directory was `data` in the extension's own folder, which 
 Before each fork, `prepareDataDirectory` in `src/host/data-directory.ts` copies, once and never by moving, the `data` folder of the highest earlier version whose installed folder is still beside the running one into a data directory that holds nothing yet, and records in `data-adoption.json` that it ran.
 It does so holding `data-adoption.lock`, created exclusively, so two windows starting at once adopt once: the second waits up to 5 s and then reads the marker, and a lock left by a process that no longer runs is refused by name for the person to delete.
 A copy that fails is a failed start that names both folders, and the next start tries again.
-No database driver ever loads inside the extension host: the drivers live only in the child.
+No database driver ever loads inside the extension host: a driver is part of a provider package, and only the child loads one.
 
 Paths below are relative to `vscode-extension/` unless they start with `src/lib`, `src/components` or `src/app`, which are the root's Studio code.
 The extension's `tsconfig.json` maps `@/*` to `../src/*`, which is how it imports Studio modules.
@@ -72,8 +72,8 @@ A bundle that crosses its boundary fails the build.
 | Bundle | Entry | Runs in | What it holds | Boundary check |
 |--------|-------|---------|---------------|----------------|
 | `dist/extension.js` | `src/host/extension.ts` | VS Code's extension host (Node, CJS) | The host side: commands, tree, editors, connection store, supervisor, JSON-RPC client, Results view provider | `hostViolations`: `vscode` and Node builtins are the only externals, `vscode-jsonrpc` is the only package, and no provider, input under `src/lib/db/engine-catalog`, provider factory, component, `src/lib/sql`, `src/lib/editor`, query generator, `src/lib/db-ui-config.ts`, storage encryption, `connection-secrets.ts` or `auth-env.ts` |
-| `dist/backend.js` | `src/backend/main.ts` | The forked child (Node, CJS) | The JSON-RPC handlers, Studio's provider factory and providers, and the bundled drivers | `childViolations`: no `vscode`, `next`, React, Monaco, component, governance start or query-events sink; externals only from `CHILD_EXTERNALS` and `OPTIONAL_REQUIRES`; the build gives the CJS child an `import.meta.url` of its own file (`CHILD_IMPORT_META`), and fails on any `import.meta` left empty |
-| `dist/webview/results.js` | `src/webview/main.tsx` | The Results webview (browser, IIFE) | React, Studio's `ResultsGridView` and the small UI pieces it uses, the view's store and reducer | `webviewViolations` and `webviewOutputViolations`: nothing external, never `next`, Monaco, `sonner` or a driver, one copy each of `react`, `react-dom` and `get-nonce`, no host or backend code, no input under `src/lib/db/engine-catalog` or `src/lib/db/providers`, no grant register module, none of the SDK but its SQL grammar, row helper, vector and tagged JSON entries, one IIFE script with no `eval` or `new Function` |
+| `dist/backend.js` | `src/backend/main.ts` | The forked child (Node, CJS) | The JSON-RPC handlers, Studio's provider factory and provider host; no provider package and no driver, which the child loads from `dist/providers/` | `childViolations`: no `vscode`, `next`, React, Monaco, component, native addon, governance start or query-events sink; externals only from `CHILD_EXTERNALS`; the build gives the CJS child an `import.meta.url` of its own file (`CHILD_IMPORT_META`), and fails on any `import.meta` left empty |
+| `dist/webview/results.js` | `src/webview/main.tsx` | The Results webview (browser, IIFE) | React, Studio's `ResultsGridView` and the small UI pieces it uses, the view's store and reducer | `webviewViolations` and `webviewOutputViolations`: nothing external, never `next`, Monaco, `sonner` or a driver, one copy each of `react`, `react-dom` and `get-nonce`, no host or backend code, no input under `src/lib/db/engine-catalog` or `src/lib/db/providers`, no grant register module, none of the SDK but its SQL, row helper and vector entries (`WEBVIEW_SDK_ENTRIES`), one IIFE script with no `eval` or `new Function` |
 
 The same build also writes `dist/webview/results.css` with the Tailwind CLI from `src/webview/results.css` (checked by `stylesheetViolations`), renders the tree's engine logos into `media/engines/` through `scripts/engine-icons.tsx`, from the icon each bundled package's manifest presentation declares, writes the Marketplace icon, copies the root `LICENSE`, and writes `THIRD_PARTY_NOTICES.txt` from the three metafiles.
 It also writes the extension's bundled providers directory, `dist/providers/`, with Studio's own bundled step (`writeBundledProviders` in `scripts/bundled-providers.mjs` runs `bun scripts/bundled-providers.ts`): the packages `distribution/bundled/package.json` lists and their lock, as a server payload ships them ([DISTRIBUTION.md](DISTRIBUTION.md), "Bundled providers directory"), so the build needs Bun on `PATH`.
@@ -307,7 +307,7 @@ Two codes trigger recovery in `BackendClient`:
 
 - `CONNECTION_NOT_OPEN` (the child's `ConnectionRegistry` holds no record for the id) makes the client open the connection again and retry once.
 - `AUTH_ERROR` or `CONNECTION_ERROR` from `connection/open` makes `ProfileConnectionSource.reask` show the error in a modal with an **Enter Credentials** button, ask every secret field again in masked input boxes, and retry the open once.
-  `CONNECTION_ERROR` is included because the four v0 providers wrap a refused login in a `ConnectionError`; D387 in the backlog tracks narrowing it to `AUTH_ERROR`.
+  `CONNECTION_ERROR` is included because some providers answer a refused login as a connection error, which the host cannot tell from an unreachable server (`CREDENTIALS_OFFER_CODES` in `src/host/backend-client.ts`).
 
 ## 6. Adding a connection and browsing it
 
@@ -450,7 +450,7 @@ Select Rows asks the child for `objects/selectStatement`, which writes the state
 - **No query events or governance.** The child bundle refuses `src/lib/governance/start.ts` and `src/lib/query-events/sink.ts`, and `query/run` runs no admission gate.
 - **Masking starts off.** The view's saved state starts with `maskingEnabled: false` (`INITIAL_VIEW_STATE`); the person can switch it on and reveal values, since `EXTENSION_MASKING_CONFIG` gives the `user` role both rights.
 - **Some engines are held back.** `channelEnabledEngines` in `src/backend/channel.ts` enables every external engine the child serves except the ones `HELD_BACK` lists with a reason; the catalogue, the tree's availability and the factory all follow it.
-  The ones held back need a native module the VSIX does not ship, or a fix before they run under VS Code's binary.
+  The ones held back load a native addon, and the VSIX ships none.
 - **No certificates or SSH tunnels.** Add Connection offers an SSL mode but no CA, client certificate or SSH tunnel field.
 - **One target per run.** Run sends what the run target rule picks, and results show the first result set, with `resultSetCount` reporting how many there were.
 

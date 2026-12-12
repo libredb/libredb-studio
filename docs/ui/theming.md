@@ -84,7 +84,8 @@ near-white text on a white page.
 - **Identity** — the colour is a fixed label for a thing. Which engine, which bottom panel,
   added versus removed, primary key versus foreign key, number versus boolean. `hue-<name>`, and
   `hue-<name>-alt` where two identities share a hue: there are more engines than there are hues,
-  and `db-ui-config`'s own test asserts every engine colour differs.
+  and an engine's colour is the identity token its provider package's manifest declares
+  (`presentation.color`), which two engines may share.
 
 Folding an identity into a state role repaints every engine in four colours. Folding a state
 into an identity hue means the next person to change what "error" looks like has to find every

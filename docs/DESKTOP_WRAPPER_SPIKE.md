@@ -131,8 +131,9 @@ resources - no second build pipeline for the server.
 
 Per-OS native-module notes:
 
-- **better-sqlite3** is the only native module in the payload; the build script verifies the
-  binding loads under the packaging Node. Since v13 the package is N-API and self-contained - the
+- **better-sqlite3** is Studio's own native module in the payload, beside the native addons the
+  bundled provider packages declare; the build script verifies the binding loads under the
+  packaging Node. Since v13 the package is N-API and self-contained - the
   former `bindings` / `file-uri-to-path` runtime deps are gone, and one prebuilt binary per
   platform is valid across Node majors, so the ABI-rebuild concern this note was written around no
   longer applies. Prebuilds exist for linux (glibc and musl), darwin and win32 on x64 and arm64.

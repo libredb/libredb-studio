@@ -54,8 +54,10 @@ Agent mode requires an engine whose record grants agent execution and whose prov
 The `operations` workflow is the exception: it composes no statement, so it opens in both modes on every engine whose record grants at least one curated reading.
 The rail's posture strip says which mode applies on the connection in front of the user.
 
-Agent mode also needs a model that calls tools.
-Before a run opens, the model is asked once whether it can (`src/lib/agent/capability-gate.ts`), and a model that answers in prose is refused with that reason.
+Agent mode also needs a model that can ask for a tool.
+Before a run opens, the model is asked once to call one (`src/lib/agent/capability-gate.ts`).
+A model that streams but answers in prose still runs: its tools are described to it in prose, and its reply is read back for one action.
+A model the probe shows cannot be driven that way either is refused with that reason.
 Plan mode is never probed, so such a model still serves Plan mode.
 
 A run reads a seed connection only.
@@ -222,7 +224,7 @@ Studio once had an NL2SQL panel and an AI Autopilot panel; the agent replaced bo
 What a user lost:
 
 - An embedded user has no AI at all, because the agent is standalone-only (`tests/unit/agent-package-boundary.test.ts`).
-- A model that cannot call tools drove both panels; Agent mode refuses it (`src/lib/agent/capability-gate.ts`), and Plan mode is what it still serves.
+- A model that cannot call tools drove both panels; Agent mode asks such a model for its tools in prose and refuses one it cannot drive that way (`src/lib/agent/capability-gate.ts`), and Plan mode still serves it.
 - One click ran the model's statement, writes and DDL included; a run reads only, and the editor runs a statement only under the auto-execute conditions above.
 - The Autopilot report carried a score and maintenance advice; a run's report is claims, each citing a result the run produced or the context it captured, and the server checks the citation, not the claim's text.
 

@@ -117,12 +117,12 @@ It prints one banner that names every variable to fix and never prints a secret,
 - `ADMIN_PASSWORD`, `USER_PASSWORD` or `LAUNCH_TOKEN_SECRET` is set.
 - `ALLOW_CUSTOM_CONNECTIONS` is set to anything but empty or a value that switches custom connections off: `false`, `0`, `off` or `no`.
 - A sample's switch, any variable of the form `<ENGINE>_EMBEDDED_SAMPLE` such as `LIBREDB_EMBEDDED_SAMPLE` or `SQLITE_EMBEDDED_SAMPLE`, is set to anything but empty or `false`; the check runs before any provider package is admitted, so it reads every variable of that form, a sample's of a provider package included.
-- `SEED_CONFIG_PATH`, `SEED_DISCOVERY_PATH` or `SEED_KUBERNETES_DISCOVERY_PATH` is set.
+- `SEED_CONFIG_PATH`, `SEED_DISCOVERY_PATH`, `SEED_KUBERNETES_DISCOVERY_PATH` or `OIDC_ROLE_PREFIX` is set.
 - A served provider package's metadata endpoint opt-in, the variable its manifest names at `runtime.metadataEndpoint.optInEnv`, is `true`, because the server's own identity would stand in for the credential a grant selects.
 - `LIBREDB_MCP_ENABLED` or `LIBREDB_AGENT_ENABLED` is set to anything but empty or a value that switches it off: `false`, `off` or `0`.
 - `GOVERNANCE_POSTGRES_URL`, `GOVERNANCE_INSTANCE_ID`, `GOVERNANCE_PRIVATE_KEYS_FILE` or `STORAGE_POSTGRES_SCHEMA` is missing.
 - The keyring file does not load, for one of the reasons [keyring](#keyring) lists.
-- A variable of the table above has an invalid value, `GOVERNANCE_SOURCE` included, or `GOVERNANCE_ALLOWED_ENGINES` names an engine no admitted provider package serves, which the banner names in the sentence Studio refuses such a connection type with, such as `No provider for the connection type "postgress" is installed in this LibreDB Studio.`
+- A variable of the table above has an invalid value, `GOVERNANCE_SOURCE` included, or `GOVERNANCE_ALLOWED_ENGINES` names an engine no installed provider package names, which the banner names in the sentence Studio refuses such a connection type with, such as `No provider for the connection type "postgress" is installed in this LibreDB Studio.`
 
 ### What governance mode switches off
 
@@ -318,7 +318,7 @@ COMMIT;
 - The new snapshot replaces the old one at once.
   Opened credentials are cached by the SHA-256 of their envelope together with the additional authenticated data they opened under, and never logged.
 - On every reload Studio compares the effective grants with the previous snapshot and closes exactly the database sessions of the subject and connection pairs that lost access, a grant that expired since the previous reload included, or whose level or read or write envelope changed.
-  It rolls back an open transaction there first, as [Per-user providers](#per-user-providers) describes.
+  It closes them with no rollback step, as [Per-user providers](#per-user-providers) describes.
 - A load uses at most 4 pooled connections, a 5 second connect timeout, a 10 second statement timeout and a 20 second deadline for the whole load.
 
 ## Change notification
@@ -665,7 +665,7 @@ Studio records one query event per executed unit:
 | `transaction` | One per statement in an interactive transaction (`transaction_outcome` `open`), plus one when it ends: `committed`, `rolled-back`, `timed-out` or `unknown`. All rows of one transaction share `transaction_id`. |
 | `object-edit` | One per applied object edit, with `correlation_id` set to the edit plan's id and the statement the plan sends: its statements one per line, or its command line. The status is `success` when the edit applied, and `error` for any other outcome, with the engine's code when it refused the edit, and no code when that code holds a credential of the connection; an apply refused with `AUDIT_UNAVAILABLE` records one `refused` event instead. |
 | `maintenance` | One per administrator maintenance action, with status `error` when the action threw, the engine reported it did not run or Studio stopped waiting for it at its deadline, and `cancelled` when its request left before or while it ran. The statement is NULL, because the engine's provider builds it and Studio's route never sees its text; an action refused with `AUDIT_UNAVAILABLE` records one `refused` event instead. |
-| `profile` | One per data profile run (`POST /api/db/profile`), which reads aggregates of user data. Its statement is the profiled object's path as the route quotes it into its reads, such as `"public"."orders"`, or for MongoDB the JSON address of the collection, such as `{"database":"shop","collection":"items"}`; its `statement_type` is `SELECT` on every engine, and `row_count` is NULL. A profile whose request left while a read ran records `cancelled` with `QUERY_CANCELLED`, and one whose read passed its deadline, its statement timeout plus 10 s, records `error` with `TIMEOUT_ERROR`. |
+| `profile` | One per data profile run (`POST /api/db/profile`), which reads aggregates of user data. Its statement is the profiled object's path as the route quotes it into its reads, such as `"public"."orders"`, or, where the engine's package writes the read, the request it writes; its `statement_type` is `SELECT` on every engine, and `row_count` is NULL. A profile whose request left while a read ran records `cancelled` with `QUERY_CANCELLED`, and one whose read passed its deadline, its statement timeout plus 10 s, records `error` with `TIMEOUT_ERROR`. |
 | `key-scan` | One per page of a key scan (`POST /api/db/keys/scan`), which reads key names. Its statement is the page request, `SCAN <cursor> [MATCH <pattern>] COUNT <count>` on every engine that walks a key space, its `statement_type` is `OTHER`, and `row_count` is the number of keys the page returned. |
 
 A later version adds `agent`, `agent-handover` and `mcp` once the agent and MCP run under governance, and a control plane shows any source it does not know as it is.
@@ -744,15 +744,16 @@ Capture follows `queryLog.statementCapture`, which is `none` while the control p
 - The statement is the text the user submitted, never one Studio built around it, such as an `EXPLAIN` or an added row limit.
 - A statement is cut at `queryLog.maxStatementBytes` UTF-8 bytes on a character boundary, and `statement_truncated` is true when it was.
   The fingerprint is taken before the cut, so every run of one long statement shape shares it.
-- `redacted` reads a statement the way its engine reads it: SQL under the engine's own rules for literals and comments, a MongoDB command with its keys, operation, collection and database kept, and a Redis command with only its name kept.
-  A password written as a bare word after `IDENTIFIED BY` is replaced as well, and the statement of an engine Studio has no reader for is stored as a single `?`.
-- `full` keeps every other secret written into a statement, such as a Redis `AUTH` argument, and an error text that quotes a statement in the driver's own words can carry one, so choose it only where the statements themselves must be kept.
+- `redacted` reads a statement the way its engine's record grants: SQL under the engine's own rules for literals and comments, a command through the reader its provider package names, and a single `?` where the record grants no reader.
+  A password written as a bare word after `IDENTIFIED BY` is replaced as well.
+  An engine whose grammar no register row reviewed keeps no statement and no error text in any mode.
+- `full` keeps every other secret written into a statement, and an error text that quotes a statement in the driver's own words can carry one, so choose it only where the statements themselves must be kept.
 - On the `editor`, `multi-query`, `transaction`, `key-scan` and `profile` events, an error whose text holds a credential of the connection, in any form Studio derives from it, is stored as Studio's sentence naming the error's class, and its `error_code` is the error's API code rather than its SQLSTATE.
 - A refused request whose connection did not resolve, such as one for a connection the caller holds no grant on, stores no statement and no error text in any mode, because the engine that would read them is unknown.
-- In every mode `statement_type` is `SELECT`, `INSERT`, `UPDATE` or `DELETE` from the keyword that operates the statement, also behind a `WITH`, `DDL` for `CREATE`, `ALTER`, `DROP` and `TRUNCATE`, and `OTHER` for any other statement, for a unit without text and for every engine whose statements are not SQL.
+- In every mode `statement_type` is `SELECT`, `INSERT`, `UPDATE` or `DELETE` from the keyword that operates the statement, also behind a `WITH`, `DDL` for `CREATE`, `ALTER`, `DROP` and `TRUNCATE`, and `OTHER` for any other statement, for a unit without text and for every engine whose record does not grant that it reads SQL text.
   A `SELECT` behind a `WITH` whose CTE body writes takes the type of that write, so `WITH d AS (DELETE … RETURNING *) SELECT * FROM d` is `DELETE`, and a `MERGE` or `UPSERT` body is `OTHER`.
   A `profile` row is `SELECT` and a `key-scan` row `OTHER` on every engine, because their statement names what was read rather than being a statement the user wrote.
-- The statement of a `profile` or `key-scan` row is captured like any statement of its engine, so under `redacted` a quoted SQL name is kept while a Redis page request keeps only `SCAN` and one `?` per argument, and no cursor or pattern value reaches the row.
+- The statement of a `profile` or `key-scan` row is captured like any statement of its engine, under that engine's granted redaction, so under `redacted` a quoted SQL name is kept.
 - A request the admission gate refuses records one `refused` row with its route's source, the connection's engine and access level, and `error_code` `AUDIT_UNAVAILABLE`.
 - `explain` is `plan` for a plan request that only estimates and `analyze` for one that runs the statement.
 - `error_code` is the SQLSTATE, the driver's code or the API code of a refusal, cut to 64 characters, in every mode.

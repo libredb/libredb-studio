@@ -29,8 +29,11 @@ charts/libredb-studio/
     ├── service.yaml           # ClusterIP / NodePort / LoadBalancer
     ├── ingress.yaml           # Optional Ingress (nginx/traefik)
     ├── route.yaml             # Optional Gateway API HTTPRoute (default off)
+    ├── openshift-route.yaml   # Optional OpenShift Route (openshiftRoute, default off)
     ├── configmap.yaml         # Non-sensitive env vars (PORT, storage, LLM, OIDC)
     ├── seed-configmap.yaml    # Optional seed-connections config (rendered when enabled)
+    ├── agent-tuning-configmap.yaml # Inline agent model-tuning document (agent.modelTuning.document)
+    ├── trusted-ca-configmap.yaml # OpenShift trusted CA bundle ConfigMap, filled by the cluster
     ├── secret.yaml            # Sensitive env vars (JWT, passwords, API keys)
     ├── serviceaccount.yaml    # SA with IRSA/Workload Identity annotations
     ├── hpa.yaml               # HorizontalPodAutoscaler (CPU + memory)
@@ -43,6 +46,7 @@ charts/libredb-studio/
     ├── kubernetes-discovery.yaml # Discovery exporter, its RBAC and the export Secret (default off)
     ├── consolelink.yaml       # OpenShift console link (openshift.consoleLink, default off)
     ├── console-plugin.yaml    # OpenShift console plugin server and ConsolePlugin (openshift.consolePlugin, default off)
+    ├── tests/test-connection.yaml # helm test pod
     └── NOTES.txt              # Post-install usage instructions
 ```
 
@@ -143,15 +147,15 @@ if postgresql.enabled AND storageProvider == "local":
 When `postgresql.enabled=true`:
 
 ```
-┌──────────────────────┐      ┌───────────────────────┐
-│  LibreDB Studio Pod  │      │  PostgreSQL Pod        │
-│                      │      │  (Bitnami subchart)    │
-│  STORAGE_POSTGRES_URL├─────►│  :5432                 │
-│  = postgresql://     │      │                        │
-│    libredb:$PASS@    │      │  Secret:               │
-│    <release>-pg:5432 │      │  <release>-postgresql   │
-│    /libredb_storage  │      │                        │
-└──────────────────────┘      └───────────────────────┘
+┌─────────────────────────────┐      ┌───────────────────────┐
+│  LibreDB Studio Pod         │      │  PostgreSQL Pod       │
+│                             │      │  (Bitnami subchart)   │
+│  STORAGE_POSTGRES_URL       ├─────►│  :5432                │
+│  = postgresql://            │      │                       │
+│    libredb:$PASS@           │      │  Secret:              │
+│    <release>-postgresql:5432│      │  <release>-postgresql │
+│    /libredb_storage         │      │                       │
+└─────────────────────────────┘      └───────────────────────┘
 ```
 
 Subchart secret name follows Bitnami convention: `<release-name>-postgresql` (not `<release>-<chart>-postgresql`).
@@ -197,7 +201,7 @@ Most non-sensitive configuration flows through a ConfigMap (the seed-connection 
 | `STORAGE_PROVIDER` | Auto-wired (see above) | Always |
 | `STORAGE_SQLITE_PATH` | `config.storageSqlitePath` | When sqlite |
 | `PASSKEY_ORIGIN` | `config.passkeyOrigin` | When non-empty (chart default: `""`, omitted) |
-| `SEED_CONFIG_PATH` / `SEED_CACHE_TTL_MS` | `seedConnections.*` - set **directly on the Deployment** (not via the ConfigMap) | When `seedConnections.enabled` |
+| `SEED_CONFIG_PATH` / `SEED_CACHE_TTL_MS` | `seedConnections.*` - set **directly on the Deployment** (not via the ConfigMap) | `SEED_CONFIG_PATH` when `seedConnections.enabled`; `SEED_CACHE_TTL_MS` then or with Kubernetes discovery on, and never in openshift sign-in mode |
 | `LLM_PROVIDER/MODEL/API_URL` | `config.llm*` | When set |
 | `OIDC_*` | `config.oidc*` | When `authProvider=oidc`; `OIDC_USER_ROLES`, `OIDC_PROMPT`, `OIDC_AUTO_REDIRECT` and `OIDC_LOGOUT_HINT` only when set |
 | `AUTH_SESSION_TTL_SECONDS` | `config.sessionTtlSeconds` | When set |
@@ -280,7 +284,7 @@ An installer therefore writes two Secret keys beyond the usual ones, `governance
 **Instance id.** `GOVERNANCE_INSTANCE_ID` is `governance.instanceId`, or the chart's fullname when it is empty, so a rollout or a recreated pod updates the same heartbeat row.
 With more than one replica each pod reports its own name through the downward API, because one shared id would merge the heartbeats of different pods, and a set `governance.instanceId` then fails the render.
 
-**Render guards.** A values set the boot preflight would refuse fails the render instead, naming the value: `authProvider` other than `oidc`, an empty `config.oidcRoleClaim`, `config.oidcUserRoles` or `config.storagePostgresSchema`, a governance URL or keyring with neither an inline value nor `secrets.existingSecret`, `seedConnections.enabled`, `mcp.enabled`, `agent.enabled=true` or `config.allowCustomConnections=true`, a set `secrets.adminPassword` or `secrets.userPassword`, or an `extraEnv` entry whose name starts with `GOVERNANCE_`.
+**Render guards.** A values set the boot preflight would refuse fails the render instead, naming the value: `authProvider` other than `oidc`, an empty `config.oidcRoleClaim`, `config.oidcUserRoles` or `config.storagePostgresSchema`, a governance URL or keyring with neither an inline value nor `secrets.existingSecret`, `seedConnections.enabled`, `mcp.enabled`, `agent.enabled=true`, a set `config.oidcRolePrefix` or `config.allowCustomConnections=true`, a set `secrets.adminPassword` or `secrets.userPassword`, or an `extraEnv` entry whose name starts with `GOVERNANCE_`.
 Under governance the chart also takes no `ADMIN_PASSWORD`, `USER_EMAIL` or `USER_PASSWORD` from `secrets.existingSecret`.
 
 **Replicas.** Studio keeps interactive transactions, rate limits and per-user providers in process memory, so `replicaCount` above 1 or `autoscaling.enabled` renders only with `stickySessions.enabled=true`.
@@ -321,7 +325,7 @@ With the review on the chart writes no `ADMIN_PASSWORD`, `USER_EMAIL` or `USER_P
 - The client secret is a projected token of that account with the audience `libredb-studio-oauth-client`, which the API server does not accept, beside the cluster's CA from `kube-root-ca.crt`, which also signs the OAuth route's certificate.
   Both are mounted read-only at `/var/run/secrets/libredb/openshift`; the pod's own token mount stays off.
 - The admin target of the self review is Studio's Deployment for a Helm install and the `LibreDBStudio` resource, named after the release, under the operator; no ServiceAccount review variable, ClusterRole or `system:auth-delegator` binding renders, because every review runs with the signed-in user's own token.
-- The chart writes no session lifetime, review cache or `SEED_CACHE_TTL_MS` unless a value asks, so the app's defaults for the mode (28800 s, 15 s and a 10 s list refresh in the browser) stand and the chart never restates them.
+- The chart writes no session lifetime or review cache unless a value asks, and never `SEED_CACHE_TTL_MS` in this mode, so the app's defaults for the mode (28800 s, 15 s and a 10 s list refresh in the browser) stand and the chart never restates them.
 - With discovery on, `ALLOW_CUSTOM_CONNECTIONS` defaults to `false` and the NetworkPolicy renders unless `networkPolicy.enabled` is `false`, confining the database ports to the discovered namespaces, plus the release namespace while the bundled PostgreSQL holds the storage; 5353 and 6443 render whenever the mode is on, not only when the OpenShift API is detected.
   Only the six database ports carry a destination: DNS, 443 and 6443 stay open to every address, and a policy matches after the Service rewrite, so a principal who may write EndpointSlices in a discovered namespace could still send Studio elsewhere on those ports.
   The policy also confines ingress to TCP `service.targetPort` plus `networkPolicy.additionalIngress`, as it does in every mode.
@@ -605,7 +609,7 @@ helm install libredb libredb/libredb-studio \
   --set openshift.consoleLink.enabled=true
 ```
 
-The render refuses openshift mode while the effective `image.tag` is 1.1.0 or earlier, which the default `appVersion`, 1.2.0, is not; the chart README's "OpenShift sign-in" section lists what the mode renders and refuses, and section 13 above explains why.
+The render refuses openshift mode while the effective `image.tag` is 1.1.0 or earlier, which the default, the chart's `appVersion`, is not; the chart README's "OpenShift sign-in" section lists what the mode renders and refuses, and section 13 above explains why.
 
 ### External Secrets (Vault / ESO)
 ```bash

@@ -1,6 +1,6 @@
 # Login Page
 
-The login page uses a responsive split-panel layout that adapts between OIDC (SSO) and local (email/password) authentication modes.
+The login page uses a responsive split-panel layout that adapts between the OIDC (SSO), OpenShift and local (email/password) authentication modes.
 
 ---
 
@@ -18,7 +18,7 @@ src/lib/passkey/
 
 **`page.tsx`** is a server component with `export const dynamic = 'force-dynamic'` to ensure the auth provider env var is read at runtime (critical for Docker deployments where the env var is not available during build).
 
-**`login-form.tsx`** receives `authProvider` as a prop and renders the appropriate form based on whether the value is `"oidc"` or `"local"` (default).
+**`login-form.tsx`** receives `authProvider` as a prop and renders the appropriate form based on whether the value is `"oidc"`, `"openshift"` or `"local"` (default).
 It also receives `passkey`, the server's passkey offer: `{ origin }` when passkeys are ready (local auth, `STORAGE_PROVIDER=sqlite` or `postgres`, a valid `PASSKEY_ORIGIN`), else `null`.
 The page reads it per request, like the auth provider, so nothing about passkeys is decided at build time.
 
@@ -216,7 +216,7 @@ The login page follows the app's premium dark aesthetic:
 
 | Variable | Default | Effect on Login |
 |----------|---------|-----------------|
-| `NEXT_PUBLIC_AUTH_PROVIDER` | `local` | `"oidc"` → SSO button, `"local"` → email/password form |
+| `NEXT_PUBLIC_AUTH_PROVIDER` | `local` | `"oidc"` → SSO button, `"openshift"` → a button that redirects to `/api/auth/openshift/login` ([OPENSHIFT.md](../OPENSHIFT.md)), `"local"` → email/password form |
 | `NEXT_PUBLIC_APP_VERSION` | From `package.json` | Set by `next.config.ts` at build time (not user-configurable); displayed in footer as `v{version}` |
 | `PASSKEY_ORIGIN` | unset | With local auth and a server store, a valid origin shows "Use a passkey" on a page at exactly that origin; unset or invalid shows none |
 | `STORAGE_PROVIDER` | `local` | Passkeys need `sqlite` or `postgres`; with `local` the page shows no passkey button |
@@ -228,10 +228,10 @@ The login page follows the app's premium dark aesthetic:
 
 ### Changing branding text
 
-Edit the `features` array and hero text in `login-form.tsx`. Every count and every
-product name in those cards is **derived**, not written: the engine count is
+Edit the hero text in `login-form.tsx` and the claims in `src/components/login/hero-proof.tsx`.
+Every count in those claims is **derived**, not written: the engine count is
 counted from the served records, the channel count is `LIVE_CHANNELS.length`, and the
-agent card's sentence counts the served engines whose grants hold agent execution. Issue #425 exists
+agent claim's sentence counts the served engines whose grants hold agent execution. Issue #425 exists
 because the previous copy typed those answers by hand and stopped tracking the product
 three providers and two dozen channels later, so re-introducing a literal here is the one
 edit this page asks you not to make. Change the wording around the values freely.

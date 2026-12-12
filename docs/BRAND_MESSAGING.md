@@ -4,7 +4,7 @@ The messaging architecture marketing teams work from: what LibreDB claims, who i
 
 ## Positioning statement
 
-> For engineering teams whose databases live in the cloud, LibreDB Studio is the database editor that deploys next to the data instead of onto your laptop: one browser tab for PostgreSQL, MySQL, Oracle, Db2 LUW, SQL Server, MongoDB, Redis, SQLite, libSQL, DuckDB, Couchbase, Firestore, ClickHouse, Druid, Elasticsearch, OpenSearch, Trino, Databend, BigQuery, Snowflake, Apache Spark, Cassandra, Prometheus, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Apache Kafka, MQTT, RabbitMQ, OPC UA, etcd, Neo4j, Milvus, Qdrant, Weaviate, Oxia, S3-compatible object storage and Kubernetes, with SSO and audit built in, under MIT with nothing held back.
+> For engineering teams whose databases live in the cloud, LibreDB Studio is the database editor that deploys next to the data instead of onto your laptop: one browser tab across SQL, NoSQL, analytics and search engines, with SSO and audit built in, under MIT with nothing held back.
 
 One sentence, one reference point. Everything else in this brief either supports it or is cut.
 
@@ -85,7 +85,7 @@ This is the sharpest of the three. It is the one claim no competitor can current
 - **Audience:** teams running more than one kind of database, and the engineers who join them.
 - **Pain:** four databases, four clients, four sets of credentials, and a connection-string hunt for anyone new.
 - **Promise:** every engine Studio ships in one interface, with the same exploration everywhere, and ER diagrams, schema diff and monitoring wherever the engine has something to show. (Not "across all of them": a search cluster declares no foreign keys, so its ER diagram has no edges, and the limits rule below forbids the sentence that hides that.)
-- **Proof:** one provider package per engine, listed with what each one does in the generated `docs/DATABASE_PROVIDERS.md`.
+- **Proof:** every engine is served by a provider package, listed with what each one does in the generated `docs/DATABASE_PROVIDERS.md`.
 - **Difference:** CloudBeaver Community bundles 18 driver modules and every one of them is SQL. MongoDB and Redis are not among them.
 
 The claim here is the span, never the count. See the honesty limits.
@@ -124,7 +124,7 @@ Facts drift. Provider counts, channel counts and competitor editions all change,
 
 | Claim | Evidence | Source | Verified |
 | :--- | :--- | :--- | :--- |
-| Every engine is served by a provider package | One package per engine, published from libredb/libredb-studio-plugins; the engine list is generated from the packages' manifests by `bun run providers:docs`, so read the span and any count from there | `docs/DATABASE_PROVIDERS.md`, the bundled packages' `libredb-provider.json` | 2026-12-08 |
+| Every engine is served by a provider package | Each engine belongs to one package, published from libredb/libredb-studio-plugins; the engine list is generated from the packages' manifests by `bun run providers:docs`, so read the span and any count from there | `docs/DATABASE_PROVIDERS.md`, the bundled packages' `libredb-provider.json` | 2026-12-08 |
 | Published as an embeddable npm package | `"name": "@libredb/studio"`, version 0.16.1 | `package.json` | 2026-09-19 |
 | MIT licensed | "MIT License / Copyright (c) 2025 SEKOYA GRUP BİLİŞİM VE TEKNOLOJİ LİMİTED ŞİRKETİ" | `LICENSE` | 2026-08-07 |
 | 42 distribution channels, 34 live | "42 channels · 34 live · 7 pending · 1 deprecated" | `docs/CHANNELS.md` | 2026-10-01 |
