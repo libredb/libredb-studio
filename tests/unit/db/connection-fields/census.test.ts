@@ -166,10 +166,6 @@ const ALLOWED: Readonly<Record<string, { readonly names: readonly string[]; read
     names: ["apiKeyId", "apiKeySecret", "authSource", "instanceName", "serviceName"],
     reason: `the vectors of the published governance contract v1: ${GOVERNANCE}`,
   },
-  "scripts/isolation-ratchet.ts": {
-    names: ["serviceName"],
-    reason: "the pending entry of #3225, Oracle's server level, which that issue settles",
-  },
   "src/hooks/use-connection-form.ts": { names: ["authMethod"], reason: SSH_TUNNEL },
   "src/hooks/use-connection-payload.ts": { names: ["authMethod"], reason: SSH_TUNNEL },
   "src/lib/db/provider-cache-key.ts": { names: ["authMethod"], reason: SSH_TUNNEL },

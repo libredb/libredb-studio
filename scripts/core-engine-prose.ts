@@ -15,20 +15,23 @@
  * below is stale or when a gate counter or file list is worse than the committed baseline: the command never raises a
  * gate counter. It writes when no baseline exists yet. A fall needs no new baseline to pass; writing one locks it in.
  *
- * The measurement is a pure function over a file list and a reader. It reads files and starts nothing.
+ * The measurement is a pure function over a file list, a reader and the bundled manifests. It reads files and starts
+ * nothing.
  *
  * Definitions:
  * - Files: the isolation ratchet's file list (`git ls-files -z --cached --others --exclude-standard`, kept when the
- *   path exists), less every file under an engine package and every file with a NUL among its first 8,000 characters.
- * - Engine packages: every `packages/provider-<name>/` directory except those the ratchet's `NON_ENGINE_PACKAGES`
- *   lists. An engine package with no manifest `libredb-provider.json`, a manifest that is not JSON, whose `engines` is
- *   not an array or whose engine has no string `id` is refused by name, thrown.
+ *   path exists), less every file under the ratchet's `FROZEN_COPIES`, `packages/provider-` (the provider SDK and the
+ *   provider packages the plugins repository publishes, kept here until #3455 deletes them), and every file with a NUL
+ *   among its first 8,000 characters. The SDK's and the packages' prose is the plugins repository's to guard.
+ * - Bundled manifests: the manifest of every package the bundled set lists, as the ratchet reads them
+ *   (`bundledManifests`, scripts/bundled-set.mjs). A manifest that is not JSON, whose `engines` is not an array or
+ *   whose engine has no string `id` is refused by name, thrown.
  * - Lists: the closed lists named below live in `scripts/core-engine-prose.lists.json` (`PROSE_LISTS_FILE`, read by
  *   `parseProseLists`), every entry with its reason. They name engine ids and engine words by their nature, so they
  *   are data, as the other registries keyed by engine are, and the isolation ratchet, which counts quoted engine ids in
  *   core code, does not read them. A test passes its own lists.
- * - Words: read from every engine package's manifest at run time, so a new package's words count from its first
- *   commit: `engines[].id`, `engines[].displayName`, `engines[].editor.fenceAliases` and `compatibility[].product`,
+ * - Words: read from every bundled manifest at run time, so a newly bundled package's words count from the commit that
+ *   lists it: `engines[].id`, `engines[].displayName`, `engines[].editor.fenceAliases` and `compatibility[].product`,
  *   then `extraSpellings`, spellings no manifest states, each with the engine it names; less `productWords`, the
  *   product's own name; one word per spelling in lower case. A counted word, and a word an entry names, is normalized:
  *   lower case with white space, `_` and `-` removed, so `Wombat Server` and `wombat-server` are one word.
@@ -40,9 +43,9 @@
  *   `PostgreSQL` names `postgresql`, not its first eight letters. Whether the match sits in a comment, a string or
  *   code is not read.
  * - Tiers: source is `src/`, `bin/`, `scripts/`, `vscode-extension/src/`, `vscode-extension/scripts/`,
- *   `packages/provider-sdk/` and `packages/grant-register/` outside their `tests/`, `docker/*.mjs`, `docker/*.sh` and
- *   `docker-entrypoint.sh`; tests is `tests/`, `e2e/`, `vscode-extension/test/`, the two packages' `tests/` and the
- *   Playwright configuration files; configuration is every other file.
+ *   `packages/grant-register/` outside its `tests/`, `docker/*.mjs`, `docker/*.sh` and `docker-entrypoint.sh`; tests
+ *   is `tests/`, `e2e/`, `vscode-extension/test/`, the grant register's `tests/` and the Playwright configuration files;
+ *   configuration is every other file.
  * - Exclusions, applied in this order: `excludedPaths` removes every line of the files it matches (the first matching
  *   entry is the one applied); `debt` removes every line of the source files it matches and counts them in
  *   `source.debtLines`, each naming the open issue that removes that code; on a line that survives both,
@@ -65,7 +68,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { type Io, NON_ENGINE_PACKAGES, type NonEnginePackage, realIo, type Tree } from "./isolation-ratchet";
+import { type BundledManifest, FROZEN_COPIES, type Io, realIo, type Tree } from "./isolation-ratchet";
 
 export type { Io };
 
@@ -143,7 +146,6 @@ export interface Debt {
 
 /** The lists a measurement takes besides the tree. */
 export interface ProseLists {
-  readonly nonEnginePackages: readonly NonEnginePackage[];
   readonly productWords: readonly string[];
   readonly extraSpellings: readonly ExtraSpelling[];
   readonly excludedPaths: readonly ExcludedPath[];
@@ -185,8 +187,6 @@ export interface Finding {
   readonly message: string;
 }
 
-const ENGINE_PACKAGE = /^packages\/(provider-[^/]+)\//;
-const MANIFEST = "libredb-provider.json";
 const ISSUE = /^#[1-9]\d*$/;
 const BINARY_PROBE = 8000;
 
@@ -234,15 +234,13 @@ function wordsOn(line: string, pattern: RegExp): Set<string> {
 
 function tierOf(file: string): ProseTier {
   if (
-    /^(tests|e2e|vscode-extension\/test|packages\/provider-sdk\/tests|packages\/grant-register\/tests)\//.test(file) ||
+    /^(tests|e2e|vscode-extension\/test|packages\/grant-register\/tests)\//.test(file) ||
     /^playwright.*\.config\.ts$/.test(file)
   ) {
     return "tests";
   }
   if (
-    /^(src|bin|scripts|vscode-extension\/src|vscode-extension\/scripts|packages\/provider-sdk|packages\/grant-register)\//.test(
-      file,
-    ) ||
+    /^(src|bin|scripts|vscode-extension\/src|vscode-extension\/scripts|packages\/grant-register)\//.test(file) ||
     /^docker\/[^/]+\.(mjs|sh)$|^docker-entrypoint\.sh$/.test(file)
   ) {
     return "source";
@@ -254,23 +252,16 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** The words every engine package's manifest states, and the ids it serves; a manifest it cannot read is refused. */
-function readManifests(tree: Tree, nonEngine: ReadonlySet<string>): { words: string[]; ids: Set<string> } {
-  const directories = new Set<string>();
-  for (const file of tree.files) {
-    const directory = ENGINE_PACKAGE.exec(file)?.[1];
-    if (directory !== undefined && !nonEngine.has(directory)) directories.add(directory);
-  }
+/** The words every bundled manifest states, and the ids it serves; a manifest it cannot read is refused. */
+function readManifests(bundled: readonly BundledManifest[]): { words: string[]; ids: Set<string> } {
   const names: string[] = [];
   const products: string[] = [];
   const ids: string[] = [];
   const aliases: string[] = [];
-  for (const directory of [...directories].sort()) {
-    const file = `packages/${directory}/${MANIFEST}`;
-    if (!tree.files.includes(file)) throw new Error(`packages/${directory} is an engine package with no ${MANIFEST}`);
+  for (const { file, text } of bundled) {
     let value: unknown;
     try {
-      value = JSON.parse(tree.read(file));
+      value = JSON.parse(text);
     } catch (error) {
       throw new Error(`${file} is not JSON: ${(error as Error).message}`, { cause: error });
     }
@@ -336,8 +327,7 @@ function present(entry: readonly string[], found: ReadonlySet<string>): string[]
 
 /** Measures `tree` under `lists`. */
 export function measure(tree: Tree, lists: ProseLists): Measurement {
-  const nonEngine = new Set(lists.nonEnginePackages.map((entry) => entry.directory));
-  const manifests = readManifests(tree, nonEngine);
+  const manifests = readManifests(tree.bundled);
   const stale: string[] = [];
   const manifestWords = new Set(manifests.words.map((word) => word.toLowerCase()));
   for (const entry of lists.extraSpellings) {
@@ -366,8 +356,7 @@ export function measure(tree: Tree, lists: ProseLists): Measurement {
     "excluded.wordLines": 0,
   };
   for (const file of tree.files) {
-    const directory = ENGINE_PACKAGE.exec(file)?.[1];
-    if (directory !== undefined && !nonEngine.has(directory)) continue;
+    if (file.startsWith(FROZEN_COPIES)) continue;
     if (pattern === null) continue;
     const text = tree.read(file);
     if (text.slice(0, BINARY_PROBE).includes("\0")) continue;
@@ -423,7 +412,6 @@ export function measure(tree: Tree, lists: ProseLists): Measurement {
     reasonless(key, reason);
     if (!used.has(entry)) stale.push(`${key} (${reason}): ${what}; remove or correct the entry`);
   };
-  for (const entry of lists.nonEnginePackages) reasonless(`nonEnginePackages ${entry.directory}`, entry.reason);
   for (const entry of lists.excludedPaths) {
     unused(entry, `excludedPaths ${entry.paths.source}`, entry.reason, "it removes no line naming an engine");
   }
@@ -555,7 +543,7 @@ export function main(argv: readonly string[], io: Io, lists: ProseLists): number
     io.error(USAGE);
     return 2;
   }
-  const measured = measure({ files: io.list(), read: io.read }, lists);
+  const measured = measure({ files: io.list(), read: io.read, bundled: io.bundled() }, lists);
   if (listing) {
     const prefixes = argv.slice(1);
     for (const hit of measured.hits) {
@@ -607,7 +595,7 @@ const LIST_MEMBERS: Readonly<Record<string, readonly string[]>> = {
  * Reads the lists file's text: `productWords`, a list of strings, and one list per form of `LIST_MEMBERS`, each entry
  * an object with exactly that form's members, every member a string but `words`, a list of strings; `paths` is the
  * source of a regular expression over a file path. A missing or unknown list, an entry with a missing, unknown or
- * malformed member and a `paths` that does not compile are refused by name. `NON_ENGINE_PACKAGES` is the ratchet's.
+ * malformed member and a `paths` that does not compile are refused by name.
  */
 export function parseProseLists(text: string): ProseLists {
   const refuse = (problem: string): never => {
@@ -648,7 +636,6 @@ export function parseProseLists(text: string): ProseLists {
   };
   const productWords = strings(value.productWords, "productWords");
   return {
-    nonEnginePackages: NON_ENGINE_PACKAGES,
     productWords,
     extraSpellings: entries("extraSpellings") as unknown as ExtraSpelling[],
     excludedPaths: entries("excludedPaths") as unknown as ExcludedPath[],
