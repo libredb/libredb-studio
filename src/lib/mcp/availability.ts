@@ -18,9 +18,9 @@ import type { McpCaller } from "./context";
  * type id refusal's own sentence for a type that names no provider this Studio has (FND-1), and the sentence naming the
  * refusal codes for an engine only refused provider packages name. A served record is read by its grants,
  * never by a type-id branch:
- * - its `exposable` grant first: an engine no MCP client is offered answers `MCP_ENGINE_NOT_OFFERED_TEXT`, the open's
- *   twin of the seed loader's refusal of `mcp: true` on such an engine (`refuseMcpWhereNotOffered` in
- *   src/lib/seed/types.ts), so a provider package's engine that no register row offers to MCP is refused before any
+ * - its `exposable` grant first: an engine no MCP client is offered answers `MCP_ENGINE_NOT_OFFERED_TEXT`; the seed
+ *   loader keeps such an engine's `mcp: true` as written (`packageSeedSchema` in src/lib/seed/types.ts), so this is
+ *   where it is decided, and a provider package's engine that no register row offers to MCP is refused before any
  *   word its package wrote can reach a client;
  * - then its `deniedFileAccessRefusal` grant, so only an engine that refuses a denied handle asks for a posture.
  * Neither sentence names an engine, as `list_connections` serves every engine.

@@ -100,8 +100,8 @@ async function resolvedSecrets(connection: ManagedConnection): Promise<ManagedCo
 
 /**
  * Refuses a connection of an engine MCP reads only under an agent credential of the seed's own when it carries
- * neither `agentUser` nor `agentPassword`, so it is never read under its own login: the seed schema refuses such a
- * seed at load, and this is the open's own check, for a connection built in memory or loaded past the schema. One
+ * neither `agentUser` nor `agentPassword`, so it is never read under its own login: the seed schema keeps a seed's MCP
+ * opt-in as written, so this check at the open is where such a connection is refused. One
  * that sets either field is the factory's to hold to the engine's form. Read from the connection's engine record, its
  * `agentCredentialRequired` grant (`grantsOf`, injectable for the tests), never a type-id branch; the sentence names no
  * engine. A type the server's engine catalog serves no record of is refused through it (`servedEngineRecord`) before
@@ -131,8 +131,8 @@ export function assertAgentCredentialWhereRequired(
 
 /**
  * Refuses a connection of an engine MCP reads only beneath read roots its seed declares when it declares none, so it is
- * never read across the whole server: the seed schema refuses such a seed at load, and this is the open's own check,
- * for a connection built in memory or loaded past the schema. Read from the connection's engine record, its
+ * never read across the whole server: the seed schema keeps a seed's MCP opt-in as written, so this check at the open
+ * is where such a connection is refused. Read from the connection's engine record, its
  * `readRootsRequired` grant (`grantsOf`, injectable for the tests), never a type-id branch. A type the server's engine
  * catalog serves no record of is refused through it, as `assertAgentCredentialWhereRequired` refuses it, before any
  * grant is read. A provider package's open is handed the roots the connection declares (`handedReadRoots` in

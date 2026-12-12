@@ -30,8 +30,6 @@ import { filterByRoles, withoutListedSecrets } from "@/lib/seed/connection-filte
 import type { ManagedConnection } from "@/lib/seed/types";
 import {
   refuseInvalidAgentCredential,
-  refuseMcpWithoutAgentCredential,
-  refuseMcpWithoutReadRoots,
   LiteralSeedConfigSchema,
   SeedCatalogBootUnfinishedError,
   SeedCompositionOrderError,
@@ -459,10 +457,10 @@ describe("SeedDefaultsSchema and the MCP opt-in", () => {
   });
 });
 
-// The MCP opt-in refusal of a bundled engine's seed (`refuseMcpWhereNotOffered` over `SeedConnectionSchema`) left with
-// LibreDB's move into its provider package (#3182): the distribution bundles no engine, and a package engine's seed
-// keeps its opt-in for MCP to decide (`mcpConnectionUnavailable`, held by tests/unit/mcp/availability.test.ts). The
-// bundled schema goes with the legacy machinery (backlog PP398).
+// The MCP opt-in refusal of a bundled engine's seed left with LibreDB's move into its provider package (#3182), and
+// its refinement with the bundled schema's, which ran for no entry: the distribution bundles no engine, and a package
+// engine's seed keeps its opt-in for MCP to decide (`mcpConnectionUnavailable`, held by
+// tests/unit/mcp/availability.test.ts).
 
 // The consent to a cleartext password, `warehouse` and `region` were members of the bundled schema with no type gate,
 // which a legacy engine's seed carried; that schema parses no engine since LibreDB's move into its provider package
@@ -723,8 +721,8 @@ describe("SeedConfigSchema: a select field's value and its engine's declared cho
 
 /**
  * Read roots on a seed, as core frames them for every engine: a seed of an engine whose grant reads none is refused,
- * the same entry loads where the installed record states the grant, mcp: true is refused without roots where the grant
- * reads them, and defaults never carry them. Each case is held on the embedded store's row and a crafted grant of it,
+ * the same entry loads where the installed record states the grant, and defaults never carry them. An MCP opt-in
+ * without roots is kept for MCP to decide when it opens the connection (tests/unit/mcp and tests/integration/mcp). Each case is held on the embedded store's row and a crafted grant of it,
  * with a root generated at run time, so no engine's root grammar is implied: PostgreSQL, which held them, is a provider
  * package's engine (#3177), whose seeds the seed file's schema reads.
  */
@@ -768,24 +766,6 @@ describe("SeedConnectionSchema and SeedDefaultsSchema: read roots", () => {
     } finally {
       forgetServerCatalog();
     }
-  });
-
-  it("refuses mcp: true without read roots where the engine's grant reads them, at the mcp field, and loads it with them", () => {
-    const type = PACKAGE_STAND_IN.type;
-    // The refusal at the mcp field of a bundled engine's seed (`SeedConnectionSchema`) left with LibreDB's move into its
-    // provider package (#3182): a package engine's seed keeps its opt-in for MCP to decide, and the bundled schema goes
-    // with the legacy machinery (backlog PP398).
-    // The refusal reads the grant it is handed, not the served record's: handed none, it adds no issue, and handed the
-    // claim, it adds one.
-    const issuesUnder = (required: boolean): unknown[] => {
-      const issues: unknown[] = [];
-      refuseMcpWithoutReadRoots(() => ({ readRootsRequired: required }))({ id: "pg", type, mcp: true }, {
-        addIssue: (issue: unknown) => issues.push(issue),
-      } as never);
-      return issues;
-    };
-    expect(issuesUnder(false)).toEqual([]);
-    expect(issuesUnder(true)).toHaveLength(1);
   });
 
   it("refuses the field in defaults", () => {
@@ -1452,37 +1432,9 @@ describe("refuseInvalidAgentCredential: a dedicated agent user", () => {
   });
 });
 
-describe("refuseMcpWithoutAgentCredential", () => {
-  const required: Readonly<Record<string, boolean>> = { postgres: true };
-  const schema = z
-    .object({
-      id: z.string(),
-      type: z.enum(["postgres", "mysql"]),
-      mcp: z.boolean().optional(),
-      agentUser: z.string().optional(),
-      agentPassword: z.string().optional(),
-    })
-    .superRefine(refuseMcpWithoutAgentCredential((engine) => ({ agentCredentialRequired: required[engine] })));
-  const issues = (fields: Record<string, unknown>) =>
-    (schema.safeParse({ id: "store", ...fields }).error?.issues ?? []).map((issue) => [
-      issue.path.join("."),
-      issue.message,
-    ]);
-
-  it("refuses mcp: true without an agent credential on an engine the registry names, at mcp", () => {
-    const refusal =
-      'Seed connection "store" sets mcp: true on postgres without a read credential of its own (agentUser and agentPassword): MCP reads this engine only under that credential, whose grants are what bound what it reads. Set agentUser and agentPassword to a read credential, or remove mcp from this connection.';
-    expect(issues({ type: "postgres", mcp: true })).toEqual([["mcp", refusal]]);
-    expect(issues({ type: "postgres", mcp: true, agentUser: "", agentPassword: "" })).toEqual([["mcp", refusal]]);
-  });
-
-  it("admits one with an agent credential, one without mcp, and every engine the registry does not name", () => {
-    expect(issues({ type: "postgres", mcp: true, agentUser: "agent", agentPassword: "${P}" })).toEqual([]);
-    expect(issues({ type: "postgres", mcp: true, agentPassword: "${P}" })).toEqual([]);
-    expect(issues({ type: "postgres" })).toEqual([]);
-    expect(issues({ type: "mysql", mcp: true })).toEqual([]);
-  });
-
+// No seed schema refuses an MCP opt-in without an agent credential: the refusal was the bundled schema's, which parses
+// no engine, and MCP refuses such a connection when it opens it (tests/integration/mcp/agent-credential-required.test.ts).
+describe("SeedConfigSchema: an MCP opt-in without an agent credential", () => {
   it("the shipped seed schema admits an MCP opt-in without an agent credential on an engine its registry does not require one of", () => {
     // PostgreSQL is a provider package's engine (#3177): its seed is read by the seed file's schema against the catalog
     // serving its package.
