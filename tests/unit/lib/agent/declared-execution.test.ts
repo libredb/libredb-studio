@@ -35,7 +35,8 @@ import { verifyRunGoal } from "@/lib/agent/goal-verifier";
 import { runInvestigation } from "@/lib/agent/investigation";
 import { declaredAgentLanguages } from "@/lib/agent/languages/declared-client";
 import { declaredReadingTool } from "@/lib/agent/languages/declared-execution";
-import { composeDeclaredReadings } from "@/lib/agent/languages/declared-readings";
+import { composeDeclaredReadings, declaredShortfallNotice } from "@/lib/agent/languages/declared-readings";
+import { fillAgentText } from "@/lib/agent/languages/declared-words";
 import { composeDeclaredGoalRules } from "@/lib/agent/languages/declared-verifiers";
 import { servedAvailabilityTables, servedClientPacks } from "@/lib/agent/languages/server";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
@@ -602,6 +603,14 @@ describe("a package engine's declared curated reading", () => {
     expect(offeredIn(turns[12]).sort()).toEqual(["compose_report", "sample_widgets"]);
     expect(offeredIn(turns[13]).sort()).toEqual(["compose_report", "sample_widgets"]);
     expect(offeredIn(turns[14])).toEqual(["compose_report"]);
+  });
+
+  test("a held report is told the reading's own notice for a shortfall the reading states, and none for one it does not", () => {
+    const none = READING.goal.shortfalls.none;
+    if (none === undefined) throw new Error("the planted reading states no notice for a run that took no reading");
+    expect(declaredShortfallNotice(LANGUAGE, none.id)).toBe(fillAgentText(none.notice, {}));
+    // No reading of the language states this shortfall, so the drive falls to Studio's own notice for it.
+    expect(declaredShortfallNotice(LANGUAGE, "no-plan-comparison")).toBeUndefined();
   });
 
   test("two inputs differing in case are two reads", async () => {
