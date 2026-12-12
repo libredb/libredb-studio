@@ -28,7 +28,7 @@ import {
   installServerCatalog,
   servedEngineRecord,
 } from "@/lib/db/server-catalog";
-import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
@@ -48,6 +48,7 @@ import {
   packageRow,
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
+import type { GrantChange } from "../../../helpers/grant-change";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { namingRedactionReader, PLANTED_REDACTION_READER } from "../../../helpers/planted-redaction-readers";
 import { counting } from "../../../helpers/planted-request-readers";
@@ -192,7 +193,7 @@ interface EnginesCase {
    */
   readonly row?: Partial<RegisterGrants>;
   /** Each record's grants, changed by the edit named for its engine after the composition. */
-  readonly grants?: Readonly<Record<string, Partial<EngineGrants>>>;
+  readonly grants?: Readonly<Record<string, GrantChange>>;
   /** Each record's statement grammar, replaced by the value named for its engine after the composition. */
   readonly statementGrammar?: Readonly<Record<string, EngineRecord["statementGrammar"]>>;
   /** The package's function table, none where it is absent. */
@@ -533,7 +534,7 @@ describe("buildQueryEvent", () => {
   test("what an event keeps of its text is read from its engine's record's grants, a packaged engine's id included", () => {
     // A crafted catalog whose postgres record's grammar no register row reviewed: the builder reads the record's
     // grants, never whether the id is one Studio ships.
-    installEngines({ grants: { postgres: { reviewedGrammar: false } } });
+    installEngines({ grants: { postgres: { reviewedGrammar: false, reviewedStatementGrammar: null } } });
     const statement = "DELETE FROM orders WHERE id = 7 AND note = 'PASSWORD hunter'";
     const errorMessage = "permission denied for postgres://alice:hunter@db/orders";
     const oracle = { ...ORDERS, id: "seed:shop", engine: "libredb" } as const;

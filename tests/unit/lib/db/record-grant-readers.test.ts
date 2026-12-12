@@ -14,7 +14,7 @@ import { describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseGrantRegister, type RegisterRow } from "@/lib/grant-register";
-import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { ProviderUnavailableError } from "@/lib/db/errors";
 import { providerCacheKey, providerOwner } from "@/lib/db/provider-cache-key";
 import { namesInMemoryDatabase } from "@/lib/db/provider-files";
@@ -35,6 +35,7 @@ import {
   withEngineRecord,
   LOOSEST_SERVER_LEVEL,
 } from "../../../helpers/package-catalog";
+import type { GrantChange } from "../../../helpers/grant-change";
 
 /** A connection of `type`, with `fields` beside its identity. */
 function connectionOf(type: string, fields: Partial<DatabaseConnection> = {}): DatabaseConnection {
@@ -42,7 +43,7 @@ function connectionOf(type: string, fields: Partial<DatabaseConnection> = {}): D
 }
 
 /** Studio's own catalog with the grants of each engine `changes` names replaced by its record's grants and the change. */
-function craftedCatalog(changes: Readonly<Record<string, Partial<EngineGrants>>>): ServerCatalog {
+function craftedCatalog(changes: Readonly<Record<string, GrantChange>>): ServerCatalog {
   let catalog = composeServerCatalog([], [], STUDIO_GRANT_REGISTER);
   for (const [id, change] of Object.entries(changes)) {
     catalog = withEngineRecord(catalog, id, (engine) => ({

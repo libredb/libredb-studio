@@ -101,6 +101,7 @@ const FORBIDDEN_KEYS = [
   "readsTrustMaterial",
   "connectBudgetMs",
   "requestsStatementLanguage",
+  "reviewedStatementGrammar",
 ];
 
 beforeEach(() => {

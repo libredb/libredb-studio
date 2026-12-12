@@ -33,15 +33,6 @@
       ],
       "reason": "The SDK's console grammar (parseConsole) throws nothing but a RequestRefusal, which its signature cannot state.",
       "until": "libredb/libredb-studio-plugins#53"
-    },
-    {
-      "file": "src/lib/db/server-catalog-compose.ts",
-      "lines": [
-        "throw new Error(",
-        "`composeServerCatalog: the engine ${id} is granted a reviewed grammar and holds no statement grammar, a host defect`,"
-      ],
-      "reason": "A record granted a reviewed grammar always holds a statement grammar, since the grant is composed from it apart.",
-      "until": "libredb/libredb-studio#3313"
     }
   ]
 }

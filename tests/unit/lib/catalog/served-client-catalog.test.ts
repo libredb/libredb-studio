@@ -28,7 +28,7 @@ import {
   servedClientCatalog,
 } from "@/lib/catalog/served-client-catalog";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { type ReviewedGrammarGrant, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import {
   beginServerCatalogBoot,
@@ -81,6 +81,18 @@ afterEach(() => {
   forgetServerCatalog();
 });
 
+/**
+ * The reviewed grammar grant of `engine` flipped: none where its row reviewed its grammar, and its own statement grammar
+ * granted as reviewed where none did.
+ *
+ * @throws {Error} Naming the engine, for an engine whose grammar no row reviewed that states no grammar to grant.
+ */
+function flippedReview(engine: EngineRecord): ReviewedGrammarGrant {
+  if (engine.grants.reviewedGrammar) return { reviewedGrammar: false, reviewedStatementGrammar: null };
+  if (engine.statementGrammar === null) throw new Error(`${engine.id} states no grammar to grant as reviewed`);
+  return { reviewedGrammar: true, reviewedStatementGrammar: engine.statementGrammar };
+}
+
 describe("served client catalog", () => {
   test("the client catalog of a crafted catalog takes each record's client facts by reference and its grants member by member", () => {
     // The published packages, beside a refused one; the crafted record is the first published engine's.
@@ -102,7 +114,7 @@ describe("served client catalog", () => {
         agentExecution: !engine.grants.agentExecution,
         decidesAlone: !engine.grants.decidesAlone,
         readsSqlText: !engine.grants.readsSqlText,
-        reviewedGrammar: !engine.grants.reviewedGrammar,
+        ...flippedReview(engine),
         confirmExemptForms: Object.freeze([Object.freeze(["ACMECRAFTED", "FORM"])]),
       }),
     }));

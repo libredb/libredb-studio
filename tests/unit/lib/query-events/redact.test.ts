@@ -28,6 +28,7 @@ import {
   packageRow,
   withEngineRecord,
 } from "../../../helpers/package-catalog";
+import type { GrantChange } from "../../../helpers/grant-change";
 import { servingCommittedPackages, withCatalogInPlaceOf } from "../../../helpers/committed-package-catalog";
 import { commandRedactionRecord, echoing, type PlantedRedactionRow } from "../../../helpers/planted-redaction-readers";
 import { counting } from "../../../helpers/planted-request-readers";
@@ -84,7 +85,7 @@ beforeAll(() => installServerCatalog(servingPostgres()));
 afterAll(forgetServerCatalog);
 
 /** {@link servingPostgres} with PostgreSQL's grants changed by `changes`, and its grammar replaced where one is given. */
-function craftedPostgres(changes: Partial<EngineRecord["grants"]>, grammar?: EngineRecord["statementGrammar"]) {
+function craftedPostgres(changes: GrantChange, grammar?: EngineRecord["statementGrammar"]) {
   return withEngineRecord(servingPostgres(), "postgres", (engine) => ({
     ...engine,
     grants: Object.freeze({ ...engine.grants, ...changes }),
@@ -324,7 +325,7 @@ describe("redactStatement", () => {
     const text = `SELECT '${literal}'`;
     const refusal =
       'The engine "postgres" holds no register row\'s review of its grammar, so the query event log keeps none of its text, and a caller handed its text to the redactor: a host defect.';
-    await inPlaceOfFileCatalog(craftedPostgres({ reviewedGrammar: false }), () => {
+    await inPlaceOfFileCatalog(craftedPostgres({ reviewedGrammar: false, reviewedStatementGrammar: null }), () => {
       expect(() => redactStatement(text, "postgres")).toThrow(refusal);
       expect(() => maskCredentials(text, "postgres")).toThrow(refusal);
       // The control: an engine whose grammar its row reviewed is read, not refused; LibreDB's grant keeps none of its
@@ -349,10 +350,13 @@ describe("redactStatement", () => {
       // The control: an engine whose record holds its grammar is read, LibreDB's as one mark.
       expect(redactStatement(text, "libredb").statement).toBe("?");
     });
-    await inPlaceOfFileCatalog(craftedPostgres({ reviewedGrammar: false }, null), () => {
-      expect(() => redactStatement(text, "postgres")).toThrow(unreviewed);
-      expect(() => maskCredentials(text, "postgres")).toThrow(unreviewed);
-    });
+    await inPlaceOfFileCatalog(
+      craftedPostgres({ reviewedGrammar: false, reviewedStatementGrammar: null }, null),
+      () => {
+        expect(() => redactStatement(text, "postgres")).toThrow(unreviewed);
+        expect(() => maskCredentials(text, "postgres")).toThrow(unreviewed);
+      },
+    );
   });
 
   // A SQL redaction granted with no name quote keeps no quoted run, so a quoted name is masked as a literal is, and the
