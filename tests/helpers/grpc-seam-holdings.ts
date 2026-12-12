@@ -1,49 +1,24 @@
 /**
  * Which files each gRPC seam guard holds, in one place.
  *
- * The transport guard's G14 (tests/unit/db/grpc/seam-guard.test.ts) is the repository-wide default: no file that no
- * row here holds, read through `heldByARow`, imports @grpc/grpc-js, @grpc/proto-loader, a provider's descriptor or
- * its generator. Every gRPC seam guard reads its own row's `held` from here, so the files a guard holds and the files
- * G14 reads are two halves of one list by construction. A new gRPC provider adds its row here and edits no other
- * provider's guard.
+ * The seam guard's G14 (tests/unit/db/grpc/seam-guard.test.ts) is Studio's repository-wide default: no file of Studio's
+ * that no row here holds, read through `heldByARow`, imports @grpc/grpc-js, @grpc/proto-loader, a provider's
+ * descriptor or its generator. A row's files are the guard's own to read, so the files a guard holds and the files G14
+ * reads are two halves of one list by construction.
  *
- * The transport row holds the transport's code, packages/provider-sdk/src/grpc/ (the SDK's gRPC entry), and its tests
- * and helpers.
+ * The SDK's gRPC entry and the gRPC provider packages are the plugins repository's, whose own seam guard holds them;
+ * Studio keeps one row, the seam guard's own tests and helpers.
  */
 
 /** One gRPC seam guard's share of the repository. */
 export interface GrpcSeamHolding {
-  /** Files this row's own guard holds, which the transport guard's repository-wide default (G14) skips. */
+  /** Files this row's own guard holds, which the seam guard's repository-wide default (G14) skips. */
   readonly held: readonly RegExp[];
-  /** The provider directory the "no third copy" TLS check reads (G10); absent for the transport row. */
-  readonly providerDirectory?: string;
 }
 
 export const GRPC_SEAM_HOLDINGS: Readonly<Record<string, GrpcSeamHolding>> = {
-  transport: {
-    held: [
-      /^packages\/provider-sdk\/src\/grpc\//,
-      /^packages\/provider-sdk\/tests\/grpc\//,
-      /^packages\/provider-sdk\/tests\/helpers\/grpc-/,
-      /^tests\/unit\/db\/grpc\//,
-      /^tests\/helpers\/grpc-/,
-    ],
-  },
-  etcd: {
-    held: [/^packages\/provider-etcd\//],
-    providerDirectory: "packages/provider-etcd/src",
-  },
-  milvus: {
-    held: [/^packages\/provider-milvus\//],
-    providerDirectory: "packages/provider-milvus/src",
-  },
-  oxia: {
-    held: [/^packages\/provider-oxia\//],
-    providerDirectory: "packages/provider-oxia/src",
-  },
-  spark: {
-    held: [/^packages\/provider-spark\//],
-    providerDirectory: "packages/provider-spark/src",
+  guards: {
+    held: [/^tests\/unit\/db\/grpc\//, /^tests\/helpers\/grpc-/],
   },
 };
 

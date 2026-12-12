@@ -1,26 +1,21 @@
 /**
- * The shared gRPC transport's seam guard, on the shape of the etcd guard Studio's legacy etcd provider had.
+ * Studio's half of the gRPC seam guard, on the shape of the etcd guard Studio's legacy etcd provider had.
  *
- * The transport is the SDK's gRPC entry, packages/provider-sdk/src/grpc/, the one place a gRPC channel is opened, and
- * nothing under src/ loads grpc-js or imports the entry: a provider package that dials gRPC bundles the entry itself.
- * This file keeps it that way, so a planted file stands in for a provider's where a case needs one. It reads the
- * repository through git's own lists (tracked, and untracked but not ignored), parses each source file with the
- * TypeScript compiler, resolves module names with the repository's tsconfig, and fails the build when an ordinary edit
- * crosses one of these lines:
+ * The gRPC transport is the SDK's gRPC entry (`@libredb/provider-sdk/grpc`), the one place a gRPC channel is opened,
+ * and a provider package that dials gRPC bundles the entry itself: the transport's own rules (no proto-loader, no
+ * provider import, no engine name, the client packages among its tests, no logger, no generated client, no
+ * descriptor, and no TLS panel mapping in a gRPC provider's directory) are the plugins repository's seam guard's.
+ * This file holds Studio's side: nothing of Studio's loads grpc-js or the entry, and no copy of the transport returns.
+ * It reads the repository through git's own lists (tracked, and untracked but not ignored), skips the copies of the
+ * plugins repository's packages in the workspace (a workspace package named `@libredb/provider-<name>`), parses each
+ * source file with the TypeScript compiler, resolves module names with the repository's tsconfig, and fails the build
+ * when an ordinary edit crosses one of these lines:
  *
- * - G1: under the SDK's source, exactly the transport's channel.ts, credentials.ts and resolver.ts load @grpc/grpc-js,
- *   and no file under src/ loads @grpc/grpc-js or imports the SDK's grpc entry;
- * - G2: no file of the transport loads @grpc/proto-loader, type-only included;
- * - G3: no file of the transport imports a provider;
- * - G4: no file of the transport names an engine, comments included;
- * - G6: among the transport's tests and helpers, the importers of each client package are held exactly;
- * - G7: no file of the transport reaches a logger or the console;
- * - G8 to G10: no copy of the transport returns under src/: no import of @grpc/grpc-js, no channel code and no TLS
- *   panel mapping, read from the same file list, so an untracked file counts;
+ * - G1: no file under src/ loads @grpc/grpc-js, type-only included, or imports the SDK's grpc entry;
+ * - G8 and G9: no copy of the transport returns under src/: no import of @grpc/grpc-js and no channel code, read from
+ *   the same file list, so an untracked file counts;
  * - G11: the registry itself is sound;
- * - G12: the transport builds no generated client and sends no call shape that has no consumer;
- * - G13: no file the transport row holds reaches a provider's descriptor or its generator;
- * - G14: the repository-wide default: no file that no row of the registry holds loads @grpc/grpc-js or
+ * - G14: the repository-wide default: no file of Studio's that no row of the registry holds loads @grpc/grpc-js or
  *   @grpc/proto-loader, type-only included, or imports a provider's descriptor or its generator.
  *
  * Each rule is a pure function of a repository root, proven both ways: the real tree passes, and a violation planted
@@ -34,34 +29,19 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, posix } from "node:path";
+import { dirname, join } from "node:path";
 import ts from "typescript";
+import { workspacePackageManifests } from "../../../../scripts/workspace-packages.mjs";
 import { GRPC_SEAM_HOLDINGS, type GrpcSeamHolding, heldByARow } from "../../../helpers/grpc-seam-holdings";
 import { platformTimeoutMs } from "../../../helpers/platform-timeout";
-import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
-const SDK_SOURCE = "packages/provider-sdk/src";
-const TRANSPORT = `${SDK_SOURCE}/grpc`;
-const CHANNEL = `${TRANSPORT}/channel.ts`;
-const CREDENTIALS = `${TRANSPORT}/credentials.ts`;
-const RESOLVER = `${TRANSPORT}/resolver.ts`;
-const INDEX = `${TRANSPORT}/index.ts`;
-const TLS = `${TRANSPORT}/tls.ts`;
 /** The specifier of the SDK's grpc entry, which no file under src/ imports. */
 const SDK_ENTRY = "@libredb/provider-sdk/grpc";
-const PROVIDERS = "src/lib/db/providers";
-const TRANSPORT_TESTS = "packages/provider-sdk/tests/grpc";
-const CHANNEL_TEST = `${TRANSPORT_TESTS}/channel.test.ts`;
-const CREDENTIALS_TEST = `${TRANSPORT_TESTS}/credentials.test.ts`;
-const TLS_TEST = `${TRANSPORT_TESTS}/tls.test.ts`;
-const SERVER_STREAM_TEST = `${TRANSPORT_TESTS}/server-stream.test.ts`;
-const TRANSPORT_HELPERS = "packages/provider-sdk/tests/helpers/grpc-";
-const SERVER_STREAM_CASES = `${TRANSPORT_HELPERS}server-stream-cases.ts`;
-const LOOKUP_CASES = `${TRANSPORT_HELPERS}lookup-cases.ts`;
-const RESOLVER_TEST = `${TRANSPORT_TESTS}/resolver.test.ts`;
 const REGISTRY = "tests/helpers/grpc-seam-holdings.ts";
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
+/** The npm scope prefix of the SDK and the provider packages, the plugins repository's packages. */
+const PLUGINS_PREFIX = "@libredb/provider-";
 
 const GRPC_JS = "@grpc/grpc-js";
 const PROTO_LOADER = "@grpc/proto-loader";
@@ -153,22 +133,6 @@ function loadsPackage(name: string, specifier: string, containing: string, root:
   return resolvedFile(specifier, containing, root)?.includes(`/node_modules/${name}/`) === true;
 }
 
-/**
- * Whether a module name written in the file at `path` reaches the directory `directory` of the repository: the file
- * it resolves to is inside it, or, when it resolves to nothing, the name itself spells a path inside it.
- */
-function reaches(directory: string, specifier: string, path: string, root: string): boolean {
-  if (!specifier.startsWith(".") && !specifier.startsWith("@/")) return false;
-  const resolved = resolvedFile(specifier, join(root, path), root);
-  if (resolved !== undefined) {
-    return existsSync(join(root, directory)) && resolved.startsWith(`${canonical(join(root, directory))}/`);
-  }
-  const spelled = specifier.startsWith("@/")
-    ? `src/${specifier.slice(2)}`
-    : posix.normalize(posix.join(posix.dirname(path), specifier));
-  return spelled.startsWith(`${directory}/`);
-}
-
 // -- module references ----------------------------------------------------------------------------------------------
 
 /** The name a node writes, when it is a plain string: a string literal or a template with no substitution. */
@@ -226,182 +190,42 @@ const importsPackage =
   ({ path, sf }: RepositoryFile): boolean =>
     moduleNames(sf).some(({ specifier }) => loadsPackage(name, specifier, join(root, path), root));
 
-const lineOf = (sf: ts.SourceFile, node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
-
-/** A name or a string a file writes, with its 1-based line. Comments are trivia, so prose is free. */
-interface Spelling {
-  readonly node: ts.Node;
-  readonly text: string;
-  readonly isString: boolean;
-  readonly line: number;
-}
-
-function spellings(sf: ts.SourceFile): Spelling[] {
-  const found: Spelling[] = [];
-  const visit = (node: ts.Node) => {
-    const isString =
-      ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateLiteralToken(node);
-    if (isString || ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) {
-      found.push({ node, text: (node as ts.Identifier | ts.StringLiteral).text, isString, line: lineOf(sf, node) });
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
-  return found;
-}
-
 // -- the rules ------------------------------------------------------------------------------------------------------
 
 /** One rule of the guard: its findings over the repository at `root`, each starting with the rule's name. */
 type Rule = (root: string, env?: NodeJS.ProcessEnv) => string[];
 
-const inTransport = (path: string) => path.startsWith(`${TRANSPORT}/`);
-/** The files of the transport. */
-const transportFiles = (root: string, env?: NodeJS.ProcessEnv) =>
-  repositoryOf(root, env).files.filter((file) => inTransport(file.path));
-
-/** The findings of a list held exactly: every file that holds and is not named, then every named file that does not. */
-function exactly(
-  rule: string,
-  what: string,
-  named: readonly string[],
-  holding: readonly string[],
-  listed: readonly string[],
-  stray: (path: string) => string,
-): string[] {
-  return [
-    ...holding.filter((path) => !named.includes(path)).map((path) => `${rule}: ${path} ${stray(path)}`),
-    ...named
-      .filter((path) => !holding.includes(path))
-      .map((path) =>
-        listed.includes(path)
-          ? `${rule}: ${path} is named, and no longer imports ${what}`
-          : `${rule}: ${path} is named, and is not in the repository`,
-      ),
-  ];
+/**
+ * The directories of the workspace packages under `root` that are the plugins repository's copies, each with a
+ * trailing `/`: a package named `@libredb/provider-<name>`, the SDK's included.
+ */
+function pluginsCopies(root: string): string[] {
+  return workspacePackageManifests(root)
+    .filter(({ manifest }) => typeof manifest.name === "string" && manifest.name.startsWith(PLUGINS_PREFIX))
+    .map(({ directory }) => `${directory}/`);
 }
 
-/**
- * G1: under src/ and the SDK's source, exactly the transport's channel.ts, credentials.ts and resolver.ts load
- * @grpc/grpc-js; no file under src/ imports the SDK's grpc entry, by its name or by a path into it.
- */
-const GRPC_JS_SOURCES: readonly string[] = [CHANNEL, CREDENTIALS, RESOLVER];
-const g1GrpcJsImporters: Rule = (root, env) => {
-  const { files, paths } = repositoryOf(root, env);
-  const holding = files
-    .filter(
-      (file) =>
-        (file.path.startsWith("src/") || file.path.startsWith(`${SDK_SOURCE}/`)) && importsPackage(GRPC_JS, root)(file),
-    )
-    .map((file) => file.path);
-  const entryImporters = files
-    .filter(
-      ({ path, sf }) =>
-        path.startsWith("src/") &&
-        moduleNames(sf).some(
-          ({ specifier }) =>
-            specifier === SDK_ENTRY ||
-            specifier.startsWith(`${SDK_ENTRY}/`) ||
-            reaches(TRANSPORT, specifier, path, root),
-        ),
-    )
-    .map((file) => file.path);
-  return [
-    ...exactly("grpc-js importers under src", GRPC_JS, GRPC_JS_SOURCES, holding, paths, (path) =>
-      inTransport(path)
-        ? `imports ${GRPC_JS}, and only channel.ts, credentials.ts and resolver.ts may`
-        : `imports ${GRPC_JS} outside ${TRANSPORT}/`,
-    ),
-    ...exactly(
-      "grpc entry importers under src",
-      SDK_ENTRY,
-      [],
-      entryImporters,
-      paths,
-      () => `imports ${SDK_ENTRY}, and no file under src/ may`,
-    ),
-  ];
-};
+/** The source files of Studio's own in the repository at `root`: every listed one outside a plugins package's copy. */
+function studioFiles(root: string, env?: NodeJS.ProcessEnv): RepositoryFile[] {
+  const copies = pluginsCopies(root);
+  return repositoryOf(root, env).files.filter(({ path }) => !copies.some((copy) => path.startsWith(copy)));
+}
 
-/** G2: no file of the transport loads @grpc/proto-loader, type-only included. */
-const g2NoProtoLoader: Rule = (root, env) =>
-  transportFiles(root, env)
-    .filter(importsPackage(PROTO_LOADER, root))
-    .map((file) => `no proto-loader in the transport: ${file.path} imports ${PROTO_LOADER}`);
-
-/** G3: no module a file of the transport names is a provider's. */
-const g3NoProviderImport: Rule = (root, env) =>
-  transportFiles(root, env).flatMap(({ path, sf }) =>
-    moduleNames(sf)
-      .filter(({ specifier }) => reaches(PROVIDERS, specifier, path, root))
-      .map(({ specifier }) => `no provider import: ${path} imports ${specifier}, which is under ${PROVIDERS}/`),
-  );
-
-/**
- * The external engines the published catalog serves, a provider package's included: the legacy list
- * (`EXTERNAL_DATABASE_TYPES`) holds none since PostgreSQL's and DuckDB's moves into their packages (#3177).
- */
-const EXTERNAL_ENGINE_IDS: readonly string[] = publishedClientCatalog()
-  .engines.filter(({ client }) => client.location === "external")
-  .map(({ id }) => id);
-
-/**
- * G4: the whole text of each file of the transport, comments included, names no engine. A word right after `@` is a
- * package scope, as in `@libredb/provider-sdk/grpc`, the entry's own specifier, and not an engine's name.
- */
-const ENGINE_NAME = new RegExp(`(?<!@)\\b(?:${[...EXTERNAL_ENGINE_IDS, "libredb"].join("|")})\\b`, "gi");
-const g4NoEngineName: Rule = (root, env) =>
-  transportFiles(root, env).flatMap(({ path, text }) =>
-    text
-      .split("\n")
-      .flatMap((line, index) =>
-        [...line.matchAll(ENGINE_NAME)].map(
-          (match) => `no engine name: ${path}:${index + 1} names ${match[0].toLowerCase()}`,
-        ),
-      ),
-  );
-
-/** G6: among the transport's tests and helpers, who loads each client package, held exactly. */
-const TEST_IMPORTERS: readonly (readonly [string, readonly string[]])[] = [
-  [GRPC_JS, [CHANNEL_TEST, CREDENTIALS_TEST, SERVER_STREAM_TEST, SERVER_STREAM_CASES, RESOLVER_TEST, LOOKUP_CASES]],
-  [PROTO_LOADER, [CHANNEL_TEST]],
-];
-const g6TestImporters: Rule = (root, env) => {
-  const { files, paths } = repositoryOf(root, env);
-  const tests = files.filter(
-    ({ path }) => path.startsWith(`${TRANSPORT_TESTS}/`) || path.startsWith(TRANSPORT_HELPERS),
-  );
-  return TEST_IMPORTERS.flatMap(([name, named]) =>
-    exactly(
-      `${name} importers among the transport's tests`,
-      name,
-      named,
-      tests.filter(importsPackage(name, root)).map((file) => file.path),
-      paths,
-      () => `imports ${name}, and the rule does not name it`,
-    ),
-  );
-};
-
-/** G7: no file of the transport imports a logger or names a member of the console. */
-const g7NoLogger: Rule = (root, env) =>
-  transportFiles(root, env).flatMap(({ path, sf }) => {
-    const findings = moduleNames(sf)
-      .filter(({ specifier }) => /logger/i.test(specifier))
-      .map(({ specifier }) => `no logger: ${path} imports ${specifier}`);
-    const visit = (node: ts.Node) => {
+/** G1: no file under src/ loads @grpc/grpc-js, type-only included, or imports the SDK's grpc entry by its name. */
+const g1NoGrpcUnderSrc: Rule = (root, env) =>
+  repositoryOf(root, env)
+    .files.filter(({ path }) => path.startsWith("src/"))
+    .flatMap((file) => {
+      const findings = importsPackage(GRPC_JS, root)(file)
+        ? [`grpc under src: ${file.path} imports ${GRPC_JS}, and no file under src/ may`]
+        : [];
       if (
-        (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
-        ts.isIdentifier(node.expression) &&
-        node.expression.text === "console"
+        moduleNames(file.sf).some(({ specifier }) => specifier === SDK_ENTRY || specifier.startsWith(`${SDK_ENTRY}/`))
       ) {
-        findings.push(`no logger: ${path}:${lineOf(sf, node)} names a member of the console`);
+        findings.push(`grpc under src: ${file.path} imports ${SDK_ENTRY}, and no file under src/ may`);
       }
-      ts.forEachChild(node, visit);
-    };
-    visit(sf);
-    return findings;
-  });
+      return findings;
+    });
 
 /** The lines of every listed file among `paths` that match `pattern`, as findings of `rule`. */
 function textFindings(rule: string, root: string, paths: readonly string[], pattern: RegExp): string[] {
@@ -415,7 +239,7 @@ function textFindings(rule: string, root: string, paths: readonly string[], patt
   );
 }
 
-/** Every listed file under src/: the transport itself lives in the SDK. */
+/** Every listed file under src/. */
 const underSrc = (root: string, env?: NodeJS.ProcessEnv) =>
   repositoryOf(root, env).paths.filter((path) => path.startsWith("src/"));
 
@@ -432,18 +256,6 @@ const CHANNEL_CODE =
   /class ClosingCredentials|function (closingConnector|pickNotice|cancelOnAbort|channelCredentials|verifyOptions|unaryCall|openStream)\b|['"]grpc(-node)?\.[a-z_]+['"]|\[`grpc(-node)?\.[a-z_]+`\]|make(Unary|ServerStream|BidiStream)Request|createFromMetadataGenerator|createSsl\(|createInsecure\(/;
 const g9NoChannelCode: Rule = (root, env) =>
   textFindings("no third copy, check 2", root, underSrc(root, env), CHANNEL_CODE);
-
-/** G10, check 3: no provider directory of the registry holds a TLS panel mapping of its own. */
-const TLS_MAPPING = /PEM_CERTIFICATE_BLOCK|BEGIN TRUSTED CERTIFICATE|ENCRYPTED_PEM_KEY|checkServerIdentity|TLS_MODES/;
-const g10NoTlsMapping: Rule = (root, env) => {
-  const directories = Object.values(GRPC_SEAM_HOLDINGS).flatMap((holding) =>
-    holding.providerDirectory === undefined ? [] : [holding.providerDirectory],
-  );
-  const paths = repositoryOf(root, env).paths.filter((path) =>
-    directories.some((directory) => path.startsWith(`${directory}/`)),
-  );
-  return textFindings("no third copy, check 3", root, paths, TLS_MAPPING);
-};
 
 /** G11: the registry is sound, over the files of the repository at `root`. */
 function g11Registry(root: string, env?: NodeJS.ProcessEnv, holdings: Holdings = GRPC_SEAM_HOLDINGS): string[] {
@@ -468,58 +280,19 @@ function g11Registry(root: string, env?: NodeJS.ProcessEnv, holdings: Holdings =
   return findings;
 }
 
-/**
- * G12: the names of grpc-js the transport never writes. The first three build a generated client, which would hold
- * every RPC of a service, not the ones an adapter allows; the last one is a call shape no provider sends.
- */
-const REFUSED_NAMES: ReadonlySet<string> = new Set([
-  "makeClientConstructor",
-  "makeGenericClientConstructor",
-  "loadPackageDefinition",
-  "makeClientStreamRequest",
-]);
-const g12RefusedNames: Rule = (root, env) =>
-  transportFiles(root, env).flatMap(({ path, sf }) =>
-    spellings(sf)
-      .filter(({ text }) => REFUSED_NAMES.has(text))
-      .map(({ text, line }) => `refused names: ${path}:${line} names ${text}`),
-  );
-
-/** G13: no file the transport row holds imports a provider's descriptor or its generator, or names a descriptor's file. */
+/** A provider's descriptor module and its generator, by the module name as written and as it resolves. */
 const DESCRIPTOR_MODULE = /(?:^|\/)proto\/descriptor(?:\.ts)?$/;
-const DESCRIPTOR_FILE = /(?:^|[/\\])descriptor\.ts$/;
 const GENERATOR_MODULE = /(?:^|\/)generate-[\w-]*descriptor\.mjs$/;
-const g13NoDescriptor: Rule = (root, env) =>
-  repositoryOf(root, env)
-    .files.filter(({ path }) => GRPC_SEAM_HOLDINGS.transport.held.some((pattern) => pattern.test(path)))
-    .flatMap(({ path, sf }) => {
-      const names = moduleNames(sf);
-      const nodes = new Set(names.map(({ node }) => node));
-      const descriptors = names
-        .filter(
-          ({ specifier }) =>
-            DESCRIPTOR_MODULE.test(specifier) ||
-            DESCRIPTOR_MODULE.test(resolvedFile(specifier, join(root, path), root) ?? ""),
-        )
-        .map(({ specifier }) => `no descriptor in the transport: ${path} imports a descriptor, ${specifier}`);
-      const generators = names
-        .filter(({ specifier }) => GENERATOR_MODULE.test(specifier))
-        .map(({ specifier }) => `no descriptor in the transport: ${path} imports a descriptor generator, ${specifier}`);
-      const readers = spellings(sf)
-        .filter(({ node, text, isString }) => isString && !nodes.has(node) && DESCRIPTOR_FILE.test(text))
-        .map(({ line }) => `no descriptor in the transport: ${path}:${line} names the file of a descriptor`);
-      return descriptors.concat(generators, readers);
-    });
 
 /**
  * G14, the repository-wide default: a gRPC client package, its loader and a provider's definition are loaded only by
- * the files a row of the registry holds (`heldByARow`), so a file anywhere else that starts to load one, under src/,
- * scripts/, tests/ or a package, is a new seam its row must name first. A descriptor and a generator are read by the
- * module name as written and as it resolves, as G13 reads them.
+ * the files a row of the registry holds (`heldByARow`), so a file of Studio's anywhere else that starts to load one,
+ * under src/, scripts/, tests/ or one of Studio's own workspace packages, is a new seam its row must name first. A
+ * descriptor and a generator are read by the module name as written and as it resolves.
  */
 const g14HeldByARow: Rule = (root, env) =>
-  repositoryOf(root, env)
-    .files.filter(({ path }) => !heldByARow(path))
+  studioFiles(root, env)
+    .filter(({ path }) => !heldByARow(path))
     .flatMap((file) => {
       const { path, sf } = file;
       const rule = "nothing outside a holding row loads gRPC";
@@ -541,17 +314,9 @@ const g14HeldByARow: Rule = (root, env) =>
     });
 
 const RULES: readonly (readonly [string, Rule])[] = [
-  ["G1 grpc-js importers under src", g1GrpcJsImporters],
-  ["G2 no proto-loader in the transport", g2NoProtoLoader],
-  ["G3 no provider import", g3NoProviderImport],
-  ["G4 no engine name", g4NoEngineName],
-  ["G6 the client packages among the transport's tests", g6TestImporters],
-  ["G7 no logger", g7NoLogger],
+  ["G1 no grpc under src", g1NoGrpcUnderSrc],
   ["G8 no third copy, check 1", g8NoGrpcJsName],
   ["G9 no third copy, check 2", g9NoChannelCode],
-  ["G10 no third copy, check 3", g10NoTlsMapping],
-  ["G12 refused names", g12RefusedNames],
-  ["G13 no descriptor in the transport", g13NoDescriptor],
   ["G14 nothing outside a holding row loads gRPC", g14HeldByARow],
 ];
 
@@ -572,25 +337,9 @@ describe("the real tree holds every rule", () => {
   });
 
   test("the rules read files, so none passes over nothing", () => {
-    const { files } = repositoryOf(ROOT);
-    expect(files.filter((file) => inTransport(file.path)).map((file) => file.path)).toEqual([
-      CHANNEL,
-      CREDENTIALS,
-      INDEX,
-      RESOLVER,
-      TLS,
-    ]);
-    for (const path of [
-      CHANNEL_TEST,
-      CREDENTIALS_TEST,
-      TLS_TEST,
-      SERVER_STREAM_TEST,
-      SERVER_STREAM_CASES,
-      RESOLVER_TEST,
-      LOOKUP_CASES,
-      REGISTRY,
-    ]) {
-      expect(files.some((file) => file.path === path)).toBe(true);
+    const files = studioFiles(ROOT).map(({ path }) => path);
+    for (const path of [REGISTRY, "src/lib/db/http/node-transport.ts", "tests/unit/db/grpc/sdk-binding.test.ts"]) {
+      expect([path, files.includes(path)]).toEqual([path, true]);
     }
   });
 });
@@ -637,38 +386,14 @@ function inPlantedRepository<T>(
   }
 }
 
-/** A provider's file under src/, planted where a case needs one: no legacy gRPC engine is left under src/. */
-const PROVIDER_DIRECTORY = "src/lib/db/providers/planted";
-const FIRST_IMPORTER = `${PROVIDER_DIRECTORY}/connection-options.ts`;
-/** The first provider directory the real registry names, which G10 reads and a row holds for G14. */
-const REGISTERED_DIRECTORY = Object.values(GRPC_SEAM_HOLDINGS).flatMap((holding) =>
-  holding.providerDirectory === undefined ? [] : [holding.providerDirectory],
-)[0] as string;
-
-/**
- * A repository that holds every rule, as each planted one starts: the transport and its tests.
- */
+/** A repository that holds every rule, as each planted one starts: the registry and a seam test. */
 const HOLDING: Readonly<Record<string, string>> = {
-  [CHANNEL]: `import { Client } from "${GRPC_JS}";\nimport type { GrpcTlsOptions } from "./tls";\nexport const open = (tls: GrpcTlsOptions) => new Client(String(tls), null as never);\n`,
-  [CREDENTIALS]: `import { credentials } from "${GRPC_JS}";\nexport const insecure = () => credentials;\n`,
-  [RESOLVER]: `import { experimental } from "${GRPC_JS}";\nexport const register = () => experimental;\n`,
-  [TLS]: "/** The transport's TLS options. */\nexport interface GrpcTlsOptions {}\n",
-  [INDEX]: 'export { open } from "./channel";\n',
-  [CHANNEL_TEST]: `import { Server } from "${GRPC_JS}";\nimport { fromJSON } from "${PROTO_LOADER}";\n`,
-  [CREDENTIALS_TEST]: `import { credentials } from "${GRPC_JS}";\n`,
-  [TLS_TEST]: `import type { GrpcTlsOptions } from "${SDK_ENTRY}";\n`,
-  [SERVER_STREAM_TEST]: `import type { ServiceError } from "${GRPC_JS}";\n`,
-  [SERVER_STREAM_CASES]: `import { Server } from "${GRPC_JS}";\n`,
-  [RESOLVER_TEST]: `import { experimental } from "${GRPC_JS}";\n`,
-  [LOOKUP_CASES]: `import { Server } from "${GRPC_JS}";\n`,
   [REGISTRY]: "export const GRPC_SEAM_HOLDINGS = {};\n",
+  "tests/unit/db/grpc/planted.test.ts": `import { Server } from "${GRPC_JS}";\n`,
 };
 
 const planted = (files: Readonly<Record<string, string>>, rule: Rule) =>
   inPlantedRepository({ ...HOLDING, ...files }, (root, env) => rule(root, env));
-
-/** The holding repository with one file gone. */
-const holdingWithout = (gone: string) => Object.fromEntries(Object.entries(HOLDING).filter(([path]) => path !== gone));
 
 // Every test here builds one planted repository or more, each a git init, a write of the holding files and a
 // parse of them: 4s to 14s per test under a 15% CPU quota with coverage, past bun's 5s default, so each carries
@@ -683,160 +408,28 @@ describe("planted violations: each rule fails by name", () => {
   );
 
   test(
-    "G1: an adapter importing @grpc/grpc-js, a third transport file, and a named file that stops",
+    "G1: a src file loading @grpc/grpc-js, by value, by require and by type, and one importing the SDK's grpc entry",
     () => {
-      expect(planted({ [FIRST_IMPORTER]: `import { Client } from "${GRPC_JS}";\n` }, g1GrpcJsImporters)).toEqual([
-        `grpc-js importers under src: ${FIRST_IMPORTER} imports @grpc/grpc-js outside ${TRANSPORT}/`,
+      const adapter = "src/lib/db/planted/connection-options.ts";
+      expect(planted({ [adapter]: `import { Client } from "${GRPC_JS}";\n` }, g1NoGrpcUnderSrc)).toEqual([
+        `grpc under src: ${adapter} imports ${GRPC_JS}, and no file under src/ may`,
       ]);
+      const route = "src/app/api/stray/route.ts";
       expect(
-        planted(
-          { "src/app/api/stray/route.ts": `const grpc = require("${GRPC_JS}/build/src/index.js");\n` },
-          g1GrpcJsImporters,
-        ),
-      ).toEqual([
-        `grpc-js importers under src: src/app/api/stray/route.ts imports @grpc/grpc-js outside ${TRANSPORT}/`,
+        planted({ [route]: `const grpc = require("${GRPC_JS}/build/src/index.js");\n` }, g1NoGrpcUnderSrc),
+      ).toEqual([`grpc under src: ${route} imports ${GRPC_JS}, and no file under src/ may`]);
+      expect(planted({ [adapter]: `import type { VerifyOptions } from "${GRPC_JS}";\n` }, g1NoGrpcUnderSrc)).toEqual([
+        `grpc under src: ${adapter} imports ${GRPC_JS}, and no file under src/ may`,
       ]);
-      expect(planted({ [TLS]: `import type { VerifyOptions } from "${GRPC_JS}";\n` }, g1GrpcJsImporters)).toEqual([
-        `grpc-js importers under src: ${TLS} imports @grpc/grpc-js, and only channel.ts, credentials.ts and resolver.ts may`,
+      expect(planted({ [adapter]: `import { open } from "${SDK_ENTRY}";\n` }, g1NoGrpcUnderSrc)).toEqual([
+        `grpc under src: ${adapter} imports ${SDK_ENTRY}, and no file under src/ may`,
       ]);
-      expect(planted({ [CREDENTIALS]: "export {};\n" }, g1GrpcJsImporters)).toEqual([
-        `grpc-js importers under src: ${CREDENTIALS} is named, and no longer imports @grpc/grpc-js`,
-      ]);
-      expect(inPlantedRepository(holdingWithout(CHANNEL), (root, env) => g1GrpcJsImporters(root, env))).toEqual([
-        `grpc-js importers under src: ${CHANNEL} is named, and is not in the repository`,
-      ]);
-    },
-    platformTimeoutMs(40_000),
-  );
-
-  test(
-    "G1: a src file importing the SDK's grpc entry, by name or by path",
-    () => {
-      expect(planted({ [FIRST_IMPORTER]: `import { open } from "${SDK_ENTRY}";\n` }, g1GrpcJsImporters)).toEqual([
-        `grpc entry importers under src: ${FIRST_IMPORTER} imports ${SDK_ENTRY}, and no file under src/ may`,
-      ]);
-      const relative = posix.relative(dirname(FIRST_IMPORTER), INDEX).slice(0, -".ts".length);
-      expect(planted({ [FIRST_IMPORTER]: `import { open } from "${relative}";\n` }, g1GrpcJsImporters)).toEqual([
-        `grpc entry importers under src: ${FIRST_IMPORTER} imports ${SDK_ENTRY}, and no file under src/ may`,
-      ]);
-    },
-    platformTimeoutMs(40_000),
-  );
-
-  test(
-    "G2: a type-only import of @grpc/proto-loader in channel.ts",
-    () => {
-      const text = `${HOLDING[CHANNEL]}import type { MethodDefinition } from "${PROTO_LOADER}";\n`;
-      expect(planted({ [CHANNEL]: text }, g2NoProtoLoader)).toEqual([
-        `no proto-loader in the transport: ${CHANNEL} imports @grpc/proto-loader`,
-      ]);
-    },
-    platformTimeoutMs(40_000),
-  );
-
-  test(
-    "G3: a provider imported by its alias, by a relative path, and by a path that resolves to nothing",
-    () => {
-      const client = `${PROVIDER_DIRECTORY}/client.ts`;
-      const alias = `@/${client.slice("src/".length, -".ts".length)}`;
-      const relative = posix.relative(TRANSPORT, client).slice(0, -".ts".length);
-      const provider = { [client]: "export interface ProviderError {}\n" };
-      expect(
-        planted({ ...provider, [TLS]: `import type { ProviderError } from "${alias}";\n` }, g3NoProviderImport),
-      ).toEqual([`no provider import: ${TLS} imports ${alias}, which is under src/lib/db/providers/`]);
-      expect(
-        planted({ ...provider, [TLS]: `import type { ProviderError } from "${relative}";\n` }, g3NoProviderImport),
-      ).toEqual([`no provider import: ${TLS} imports ${relative}, which is under src/lib/db/providers/`]);
-      const gone = posix.relative(TRANSPORT, `${PROVIDERS}/gone/client`);
-      expect(planted({ [TLS]: `export type Gone = import("${gone}").Gone;\n` }, g3NoProviderImport)).toEqual([
-        `no provider import: ${TLS} imports ${gone}, which is under src/lib/db/providers/`,
-      ]);
-      expect(planted({ [TLS]: 'import { validateHost } from "../net/endpoint";\n' }, g3NoProviderImport)).toEqual([]);
-    },
-    platformTimeoutMs(40_000),
-  );
-
-  test(
-    "G4: a comment naming an engine fails, in any case; a word that only holds one passes",
-    () => {
-      // The example is read from the external engines the published catalog serves, so a move out of core changes no row
-      // here.
-      const example = EXTERNAL_ENGINE_IDS.find((name) => /^[a-z]+$/.test(name));
-      if (example === undefined)
-        throw new Error("G4's planted comment needs an external engine id of letters, and none is left");
-      const capitalised = `${example[0]?.toUpperCase()}${example.slice(1)}`;
-      expect(planted({ [TLS]: `// as ${capitalised}'s server does\nexport {};\n` }, g4NoEngineName)).toEqual([
-        `no engine name: ${TLS}:1 names ${example}`,
-      ]);
-      expect(
-        planted({ [TLS]: `export {};\n/** The ${example.toUpperCase()} and libredb rule. */\n` }, g4NoEngineName),
-      ).toEqual([`no engine name: ${TLS}:2 names ${example}`, `no engine name: ${TLS}:2 names libredb`]);
-      expect(
-        planted({ [TLS]: "// the transport of every provider\nexport const kafkaesque = 1;\n" }, g4NoEngineName),
-      ).toEqual([]);
-      expect(
-        planted({ [TLS]: `// the scope of ${SDK_ENTRY}, not the ${example} store\nexport {};\n` }, g4NoEngineName),
-      ).toEqual([`no engine name: ${TLS}:1 names ${example}`]);
-    },
-    platformTimeoutMs(40_000),
-  );
-
-  test(
-    "the engine names G4 refuses are the shipped engines",
-    () => {
-      expect(EXTERNAL_ENGINE_IDS.length).toBeGreaterThan(1);
-      for (const name of [...EXTERNAL_ENGINE_IDS, "libredb"]) {
-        expect(planted({ [TLS]: `// ${name}\n` }, g4NoEngineName)).toEqual([`no engine name: ${TLS}:1 names ${name}`]);
-      }
-    },
-    platformTimeoutMs(40_000),
-  );
-
-  test(
-    "G6: a third test importing a client package, a helper, and a named test that stops",
-    () => {
-      expect(planted({ [TLS_TEST]: `import { credentials } from "${GRPC_JS}";\n` }, g6TestImporters)).toEqual([
-        `@grpc/grpc-js importers among the transport's tests: ${TLS_TEST} imports @grpc/grpc-js, and the rule does not name it`,
-      ]);
-      const helper = `${TRANSPORT_HELPERS}server.ts`;
-      expect(planted({ [helper]: `import { fromJSON } from "${PROTO_LOADER}";\n` }, g6TestImporters)).toEqual([
-        `@grpc/proto-loader importers among the transport's tests: ${helper} imports @grpc/proto-loader, and the rule does not name it`,
-      ]);
-      expect(planted({ [CREDENTIALS_TEST]: `import { fromJSON } from "${PROTO_LOADER}";\n` }, g6TestImporters)).toEqual(
-        [
-          `@grpc/grpc-js importers among the transport's tests: ${CREDENTIALS_TEST} is named, and no longer imports @grpc/grpc-js`,
-          `@grpc/proto-loader importers among the transport's tests: ${CREDENTIALS_TEST} imports @grpc/proto-loader, and the rule does not name it`,
-        ],
-      );
-      expect(planted({ [CHANNEL_TEST]: `import { Server } from "${GRPC_JS}";\n` }, g6TestImporters)).toEqual([
-        `@grpc/proto-loader importers among the transport's tests: ${CHANNEL_TEST} is named, and no longer imports @grpc/proto-loader`,
-      ]);
-      expect(planted({ [SERVER_STREAM_TEST]: "export {};\n" }, g6TestImporters)).toEqual([
-        `@grpc/grpc-js importers among the transport's tests: ${SERVER_STREAM_TEST} is named, and no longer imports @grpc/grpc-js`,
-      ]);
-      expect(planted({ [SERVER_STREAM_CASES]: "export {};\n" }, g6TestImporters)).toEqual([
-        `@grpc/grpc-js importers among the transport's tests: ${SERVER_STREAM_CASES} is named, and no longer imports @grpc/grpc-js`,
-      ]);
-    },
-    platformTimeoutMs(40_000),
-  );
-
-  test(
-    "G7: a logger import and a console member",
-    () => {
-      expect(planted({ [TLS]: 'import { logger } from "@/lib/logger";\n' }, g7NoLogger)).toEqual([
-        `no logger: ${TLS} imports @/lib/logger`,
-      ]);
-      expect(planted({ [CHANNEL]: `${HOLDING[CHANNEL]}console.debug("opened");\n` }, g7NoLogger)).toEqual([
-        `no logger: ${CHANNEL}:4 names a member of the console`,
-      ]);
-      expect(planted({ [TLS]: "/** Nothing is written to the console. */\nexport {};\n" }, g7NoLogger)).toEqual([]);
+      expect(planted({ "scripts/stray.ts": `import { open } from "${SDK_ENTRY}";\n` }, g1NoGrpcUnderSrc)).toEqual([]);
     },
     platformTimeoutMs(40_000),
   );
 
   const COPY = "src/lib/db/providers/keyvalue/third/grpc-client.ts";
-
   test(
     "G8: an untracked copy naming the package, in a comment too",
     () => {
@@ -887,117 +480,25 @@ describe("planted violations: each rule fails by name", () => {
   );
 
   test(
-    "G10: a TLS mode table in a provider directory of the registry, and nowhere else",
-    () => {
-      const table = "const TLS_MODES = { disable: false };\nexport {};\n";
-      const copy = `${REGISTERED_DIRECTORY}/tls-copy.ts`;
-      expect(planted({ [copy]: table }, g10NoTlsMapping)).toEqual([
-        `no third copy, check 3: ${copy}:1 holds TLS_MODES`,
-      ]);
-      expect(
-        planted({ [copy]: "// identity is checked by checkServerIdentity\nexport {};\n" }, g10NoTlsMapping),
-      ).toEqual([`no third copy, check 3: ${copy}:1 holds checkServerIdentity`]);
-      expect(planted({ "src/lib/db/providers/document/other/tls.ts": table }, g10NoTlsMapping)).toEqual([]);
-    },
-    platformTimeoutMs(40_000),
-  );
-
-  test(
-    "G10 reads every provider directory the registry names",
-    () => {
-      const directories = Object.values(GRPC_SEAM_HOLDINGS).flatMap((holding) =>
-        holding.providerDirectory === undefined ? [] : [holding.providerDirectory],
-      );
-      expect(directories.length).toBeGreaterThan(1);
-      for (const directory of directories) {
-        expect(planted({ [`${directory}/pem.ts`]: "const ENCRYPTED_PEM_KEY = /x/;\n" }, g10NoTlsMapping)).toEqual([
-          `no third copy, check 3: ${directory}/pem.ts:1 holds ENCRYPTED_PEM_KEY`,
-        ]);
-      }
-    },
-    platformTimeoutMs(40_000),
-  );
-
-  test(
     "G11: an unanchored pattern, a pattern over nothing, a file held twice",
     () => {
-      const sound: Holdings = {
-        transport: { held: [/^packages\/provider-sdk\/src\/grpc\//] },
-        first: { held: [], providerDirectory: PROVIDER_DIRECTORY },
-      };
+      const sound: Holdings = { guards: { held: [/^tests\/unit\/db\/grpc\//] } };
       const check = (holdings: Holdings) =>
         inPlantedRepository(HOLDING, (root, env) => g11Registry(root, env, holdings));
       expect(check(sound)).toEqual([]);
-      expect(check({ ...sound, transport: { held: [/packages\/provider-sdk\/src\/grpc\//] } })).toEqual([
-        "the registry: transport holds /packages\\/provider-sdk\\/src\\/grpc\\//, which is not anchored with ^",
+      expect(check({ guards: { held: [/tests\/unit\/db\/grpc\//] } })).toEqual([
+        "the registry: guards holds /tests\\/unit\\/db\\/grpc\\//, which is not anchored with ^",
       ]);
       expect(check({ ...sound, second: { held: [/^tests\/live\/second-/] } })).toEqual([
         "the registry: second holds /^tests\\/live\\/second-/, which matches no file",
       ]);
-      expect(check({ ...sound, second: { held: [/^packages\/provider-sdk\/src\/grpc\/credentials\.ts$/] } })).toEqual([
-        `the registry: ${CREDENTIALS} is held by transport and second`,
+      expect(check({ ...sound, second: { held: [/^tests\/unit\/db\/grpc\/planted\.test\.ts$/] } })).toEqual([
+        "the registry: tests/unit/db/grpc/planted.test.ts is held by guards and second",
       ]);
     },
     platformTimeoutMs(40_000),
   );
 
-  test.each([...REFUSED_NAMES])("G12: %s named in the transport", (name) => {
-    expect(planted({ [TLS]: `export const call = (client: any) => client.${name}();\n` }, g12RefusedNames)).toEqual([
-      `refused names: ${TLS}:1 names ${name}`,
-    ]);
-  });
-
-  test(
-    "G12: a server-streaming request is a call shape the transport sends",
-    () => {
-      expect(
-        planted(
-          {
-            [CHANNEL]: `${HOLDING[CHANNEL]}export const stream = (client: any) => client.makeServerStreamRequest();\n`,
-          },
-          g12RefusedNames,
-        ),
-      ).toEqual([]);
-    },
-    platformTimeoutMs(40_000),
-  );
-
-  test(
-    "G12: a refused name as a string fails, and in a comment it does not",
-    () => {
-      expect(planted({ [TLS]: 'export const name = "loadPackageDefinition";\n' }, g12RefusedNames)).toEqual([
-        `refused names: ${TLS}:1 names loadPackageDefinition`,
-      ]);
-      expect(planted({ [TLS]: "// never makeClientConstructor\nexport {};\n" }, g12RefusedNames)).toEqual([]);
-    },
-    platformTimeoutMs(40_000),
-  );
-
-  test(
-    "G13: a descriptor import, a generator import and a descriptor's file name, in every file the row holds",
-    () => {
-      const rule = "no descriptor in the transport";
-      const descriptor = `@/${PROVIDER_DIRECTORY.slice("src/".length)}/proto/descriptor`;
-      expect(planted({ [CHANNEL_TEST]: `${HOLDING[CHANNEL_TEST]}import "${descriptor}";\n` }, g13NoDescriptor)).toEqual(
-        [`${rule}: ${CHANNEL_TEST} imports a descriptor, ${descriptor}`],
-      );
-      const fileName = ["descriptor", "ts"].join(".");
-      const sibling = `./proto/${fileName}`;
-      expect(planted({ [TLS]: `export type Stub = typeof import("${sibling}");\n` }, g13NoDescriptor)).toEqual([
-        `${rule}: ${TLS} imports a descriptor, ${sibling}`,
-      ]);
-      const generator = "../../scripts/generate-third-descriptor.mjs";
-      const helper = `${TRANSPORT_HELPERS}server.ts`;
-      expect(planted({ [helper]: `import { load } from "${generator}";\n` }, g13NoDescriptor)).toEqual([
-        `${rule}: ${helper} imports a descriptor generator, ${generator}`,
-      ]);
-      expect(
-        planted({ [TLS_TEST]: `export {};\nconst file = join(dir, "proto", "${fileName}");\n` }, g13NoDescriptor),
-      ).toEqual([`${rule}: ${TLS_TEST}:2 names the file of a descriptor`]);
-      expect(planted({ [FIRST_IMPORTER]: 'import "./proto/descriptor";\n' }, g13NoDescriptor)).toEqual([]);
-    },
-    platformTimeoutMs(40_000),
-  );
   test(
     "G14: nothing outside a holding row imports @grpc/grpc-js or @grpc/proto-loader, a provider's descriptor or its generator",
     () => {
@@ -1023,8 +524,28 @@ describe("planted violations: each rule fails by name", () => {
         `${rule}: ${stray} imports a descriptor generator, ${generator}`,
       ]);
       // A file a row holds is that row's guard's to read: the same import there passes G14.
-      const heldFile = `${REGISTERED_DIRECTORY}/stray.ts`;
+      const heldFile = "tests/helpers/grpc-stray.ts";
       expect(planted({ [heldFile]: `import { Client } from "${GRPC_JS}";\n` }, g14HeldByARow)).toEqual([]);
+    },
+    platformTimeoutMs(40_000),
+  );
+
+  test(
+    "G14 reads Studio's own workspace packages and passes over a copy of the plugins repository's packages",
+    () => {
+      const rule = "nothing outside a holding row loads gRPC";
+      const load = `import { Client } from "${GRPC_JS}";\n`;
+      expect(
+        planted(
+          {
+            "packages/tooling/package.json": JSON.stringify({ name: "@libredb/tooling" }),
+            "packages/tooling/src/index.ts": load,
+            "packages/acme/package.json": JSON.stringify({ name: "@libredb/provider-acme" }),
+            "packages/acme/src/index.ts": load,
+          },
+          g14HeldByARow,
+        ),
+      ).toEqual([`${rule}: packages/tooling/src/index.ts imports ${GRPC_JS}`]);
     },
     platformTimeoutMs(40_000),
   );
