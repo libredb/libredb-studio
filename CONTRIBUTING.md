@@ -90,12 +90,8 @@ Feature suggestions are welcome! Please provide:
    Use it in a memory-limited container that has no CPU limit, and when a file comes back as killed by SIGKILL from outside the runner, which on Linux is usually the OOM killer.
    A flag meant for `bun test` goes past a `--` the runner can see, which means invoking the runner directly with a selector first: `bun tests/run-tests.ts tests/unit -- --bail`.
    `bun run test -- --bail` does not work, because `bun run` removes the first `--` before the script sees it, and bun removes one that sits straight after the script path too.
-5. **A provider change goes to the plugins repository.** The provider SDK and each provider package, its code and its
-   tests, live in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins),
-   so a provider change is a pull request there.
-   It reaches Studio when it is released there: a Studio pull request then bumps the exact pin, the SDK in
-   `package.json` or the package in `distribution/bundled/package.json`, rewrites that pin's lockfile and the bundled
-   review, as [docs/TOOLCHAIN.md, "The provider SDK and the bundled set"](docs/TOOLCHAIN.md#the-provider-sdk-and-the-bundled-set) lists.
+5. **A provider change goes to the plugins repository.** The provider SDK and each provider package, its code and its tests, live in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), so a provider change is a pull request there.
+   It reaches Studio when it is released there: a Studio pull request then bumps the exact pin, the SDK in `package.json` or the package in `distribution/bundled/package.json`, rewrites that pin's lockfile, runs `bun run bundled:install`, `bun run bundled:review` and `bun run providers:docs`, and commits what they rewrite, as [docs/TOOLCHAIN.md, "The provider SDK and the bundled set"](docs/TOOLCHAIN.md#the-provider-sdk-and-the-bundled-set) lists.
 6. **Localized READMEs are guarded.** `README_es.md`, `README_hi.md`, `README_ja.md`, `README_pt.md`, `README_ru.md`, `README_ur.md`, and `README_zh.md` must quote
    `README.md`'s install commands verbatim; `bun run readme:check` enforces it. Their engine list is a generated block:
    run `bun run providers:docs` after the bundled list, `distribution/bundled/package.json`, changes, and `bun run providers:docs:check` fails until you do.
