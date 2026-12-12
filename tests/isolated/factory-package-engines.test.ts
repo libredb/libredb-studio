@@ -676,6 +676,48 @@ describe("the factory's editor cache and a provider package's engine", () => {
     expect(getProviderCacheStats().size).toBe(0);
   });
 
+  test("a close of the caches waits an open still connecting at most the close deadline, logs it as still connecting, and names it not closed", async () => {
+    await clearProviderCache();
+    const connection = packageConnection();
+    seen.length = 0;
+    hooks = { ...packageHooks(), open: () => new Promise(() => undefined) };
+    // Overtaken by the close, the open fails; this case reads the close, not the open's answer.
+    void getOrCreateEditorSession(connection, engineOf("acmecached"), ADMIN).catch(() => undefined);
+    // The package's open was called, so the open is in flight and connecting when the caches close.
+    for (let turn = 0; turn < 50 && !seen.includes("open"); turn += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each turn waits for the one before it.
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect(seen).toEqual(["open"]);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    resetShutdownHooks();
+    jest.useFakeTimers();
+    try {
+      const closing = closeProviderCaches();
+      jest.advanceTimersByTime(TEARDOWN_CLOSE_MS);
+      expect(await closing).toEqual({ cut: 0, failed: 1 });
+      expect(warnings(warn)).toEqual([
+        [
+          `[DB] The open of ${connection.id} was still connecting when the caches closed, after ${TEARDOWN_CLOSE_MS} ms; it closes itself if its connect answers.`,
+          { connectionId: connection.id },
+        ],
+      ]);
+      expect(error).toHaveBeenCalledWith(
+        "Provider cache close failed",
+        expect.objectContaining({ message: `Providers not closed: ${connection.id} (acme-cached 1.0.0)` }),
+        { route: "shutdown" },
+      );
+    } finally {
+      jest.useRealTimers();
+      resetShutdownHooks();
+      warn.mockRestore();
+      error.mockRestore();
+    }
+    expect(getProviderCacheStats().size).toBe(0);
+    hooks = packageHooks();
+  });
+
   test("getProviderCacheStats counts a package engine's session", async () => {
     await clearProviderCache();
     hooks = packageHooks();

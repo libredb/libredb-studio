@@ -312,7 +312,10 @@ describe("a package session's forward whose close fails", () => {
 
     expect(clients[0]?.ended).toBe(true);
     expect(logged).toEqual([
-      [`Error closing SSH tunnel for ${connectionId}`, { connectionId, error: expect.stringContaining("AggregateError") }],
+      [
+        `Error closing SSH tunnel for ${connectionId}`,
+        { connectionId, error: expect.stringContaining("AggregateError") },
+      ],
     ]);
   });
 
@@ -321,16 +324,19 @@ describe("a package session's forward whose close fails", () => {
     const answer = randomUUID();
     const thrown = new Error(randomUUID());
     const results: unknown[] = [];
+    /** `work` in a one-shot scope whose forward fails to close, its answer or its error pushed to `results`. */
+    const scoped = async (work: () => Promise<unknown>) => {
+      clients.length = 0;
+      endFailure = new Error(randomUUID());
+      const answered = withOneShotTunnel(record(), work).catch((error: unknown) => error);
+      await new Promise((resolve) => setImmediate(resolve));
+      bastionAnswers();
+      results.push(await answered);
+    };
 
     const logged = await warned(async () => {
-      for (const work of [() => Promise.resolve(answer), () => Promise.reject(thrown)]) {
-        clients.length = 0;
-        endFailure = new Error(randomUUID());
-        const scoped = withOneShotTunnel(record(), work).catch((error: unknown) => error);
-        await new Promise((resolve) => setImmediate(resolve));
-        bastionAnswers();
-        results.push(await scoped);
-      }
+      await scoped(() => Promise.resolve(answer));
+      await scoped(() => Promise.reject(thrown));
     });
 
     expect(results).toEqual([answer, thrown]);
