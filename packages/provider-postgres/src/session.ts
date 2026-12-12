@@ -3930,17 +3930,21 @@ export class PostgresSession {
    * BEGIN is rolled back by its own timer (`armTxTimeout`).
    */
   public async expireTransaction(): Promise<void> {
-    if (this.txActive && this.txClient) {
+    const held = this.txClient;
+    if (this.txActive && held) {
+      // The timer is cleared before the await, so it never rolls back and destroys the same client a second time.
+      this.clearTxTimeout();
       try {
-        await this.txClient.query("ROLLBACK");
+        await held.query("ROLLBACK");
       } catch {
         /* the release below is what matters: a client that could not roll back is not handed out holding it */
       } finally {
         // Destroyed, not returned: see `releaseHeldClient()`.
-        this.txClient.release(true);
-        this.txClient = null;
-        this.txActive = false;
-        this.clearTxTimeout();
+        held.release(true);
+        if (this.txClient === held) {
+          this.txClient = null;
+          this.txActive = false;
+        }
       }
     }
   }

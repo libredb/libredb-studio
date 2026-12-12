@@ -2195,6 +2195,40 @@ describe("PostgresProvider", () => {
       }
     });
 
+    test("the record's close that is rolling back when the five minutes pass ends the transaction once, without an error", async () => {
+      provider = newSession(makePgConfig());
+      await provider.connect();
+      jest.useFakeTimers();
+      const originalMock = mockQueryFn;
+      const pendingRollbacks: Array<() => void> = [];
+      const release = spyOn(mockClient, "release");
+      try {
+        await provider.beginTransaction();
+        mockQueryFn = async (sql: string) => {
+          if (/^\s*ROLLBACK/i.test(sql)) {
+            return new Promise((resolve) => pendingRollbacks.push(() => resolve({ rows: [], rowCount: 0 })));
+          }
+          return defaultMockQuery(sql);
+        };
+        jest.advanceTimersByTime(5 * 60 * 1000 - 10);
+        const closing = provider.expireTransaction();
+        jest.advanceTimersByTime(10);
+        for (const resolve of pendingRollbacks.splice(0)) resolve();
+        await Promise.resolve();
+        for (const resolve of pendingRollbacks.splice(0)) resolve();
+
+        await closing;
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(provider.isInTransaction()).toBe(false);
+        expect(release.mock.calls.map((call): unknown[] => [...call])).toEqual([[true]]);
+      } finally {
+        release.mockRestore();
+        mockQueryFn = originalMock;
+        jest.useRealTimers();
+      }
+    });
+
     test("expireTransaction is no-op when no active transaction", async () => {
       provider = newSession(makePgConfig());
       await provider.connect();
