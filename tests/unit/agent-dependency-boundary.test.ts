@@ -148,7 +148,7 @@ describe("the knip ignore list stays bounded", () => {
    * import of it will ever exist. `ajv` is outside the agent runtime: no module
    * outside packages/ imports it, and it is declared because the library build
    * bundles the SDK, which does: src/lib/provider-host/admission-record.ts calls
-   * its manifest validator (package.json's `//dependencies` note). It left the list while `scripts/isolation-ratchet.ts` imported it
+   * its manifest validator. It left the list while `scripts/isolation-ratchet.ts` imported it
    * (#2946) and came back when the ratchet's contract half left Studio (#3449).
    * Naming the survivors rather than the whole
    * ratified set is what stops a wired-in package from quietly returning to the

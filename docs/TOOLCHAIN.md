@@ -48,6 +48,28 @@ The type check and `next build` run with `--max-old-space-size=8192`: the progra
 Each workspace package is its own knip workspace, and `knip.json` lists the entry files that only a package's own tests or build reach.
 A root file that imports a workspace package by name needs that package in the root `devDependencies` as `"workspace:*"`.
 
+## Dependencies
+
+A dependency pinned to an exact version moves only in a change of its own, checked again against the code that uses it.
+These need a check by hand before a bump:
+
+- `cytoscape` and `cytoscape-fcose` draw the Graph tab, and `src/components/results-graph/cytoscape-host.ts` is the only module that loads them.
+  A bump is checked in a browser on a live graph result: drawing, selection, wheel zoom and PNG export, with no console error.
+  fcose takes `cytoscape` as a peer and has had no release since 2023, so a Cytoscape bump is checked against it too.
+- `@zumer/snapdom` captures the schema diagram and chart image exports (`src/components/schema-diagram/export.ts` and `src/components/DataCharts.tsx`).
+  A bump is checked by exporting twice in a row, after the content changes and after a theme switch.
+
+The agent's `ai`, `@ai-sdk/*` and `workflow` pins are held by `tests/unit/agent-dependency-boundary.test.ts`.
+
+`trustedDependencies` lists the only packages allowed to run install scripts, `esbuild` and `ssh2`.
+Without it, bun applies a default list that rebuilds any package shipping a `binding.gyp`, `better-sqlite3` included, although `better-sqlite3` ships prebuilt binaries and its `gypfile: false` asks for no build.
+
+`overrides` raises two transitive packages above what their parents allow, each for a published advisory:
+
+- `source-map-js` (GHSA-68fv-2mgg-jv7q), which `@tailwindcss/node` and Next.js's own `postcss` copy still allow below 1.2.2, both in the CSS build only: drop it once both require 1.2.2 or later.
+- `dompurify` (CVE-2026-140391 and CVE-2026-144292), which `monaco-editor` pins to 3.4.17: drop it once a `monaco-editor` release pins 3.5.0 or later.
+  Monaco's served bundle inlines its own copy, so the entry fixes the lock and any other consumer of the npm package, not that copy.
+
 ## Tests
 
 `bun run test` runs [`tests/run-tests.ts`](../tests/run-tests.ts), and every other `test:*` script is that runner with a narrower selection.
