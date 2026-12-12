@@ -72,20 +72,24 @@ import {
   statementTargetWithinCall,
   timeoutText,
 } from "./read-query-limits";
+import type { AgentStatementArgument } from "@/lib/agent/agent-manifest";
 import {
   listedStatementArms,
   mcpStatementSurface,
   mcpStatementToolFor,
   servingStatementArms,
+  type McpStatementArgs,
   type McpStatementArm,
+  type McpStatementArmsByArgument,
+  type McpStatementInput,
 } from "./statement-arms";
 
 /**
  * The one core every MCP statement tool runs (#246): one read-only statement, on an engine that
  * can bound it itself, in the arm's language.
  *
- * The order is run_read_query's: the host core, signal, resolve, availability, the served-engine gate, canonicalize,
- * fence, the decision record, the open's `textScrub`, the target within the call: the provider package's read-only
+ * The order is run_read_query's: the host core, signal, resolve, availability, the served-engine gate, the statement
+ * the arm's input schema parsed as a string under its argument, fence, the decision record, the open's `textScrub`, the target within the call: the provider package's read-only
  * statement session (`statementTargetWithinCall`), which takes no database and refuses one named before it opens
  * (`packageDatabaseRefusal`); then the page, the
  * statement through the host core's read-only execute with that page (`runReadOnlyPage`) under the provider budgets,
@@ -138,16 +142,6 @@ import {
  * its `notes`, in the order the result holds them, which on a package's engine are its own words through core's scrub
  * only where its row grants them, and otherwise Studio's one sentence naming their count.
  */
-
-/** What the core reads from a call's parsed arguments; the statement itself is under the arm's own key. */
-export interface McpStatementInput {
-  readonly connection_id: string;
-  readonly database?: string;
-  readonly max_rows: number;
-  readonly offset?: number;
-  readonly timeout_ms: number;
-  readonly [argument: string]: unknown;
-}
 
 const StatementOutputSchema = z.object({
   connection_id: z.string(),
@@ -542,9 +536,9 @@ function notServedText(arm: McpStatementArm, type: string): string {
   );
 }
 
-export async function runStatement(
-  arm: McpStatementArm,
-  args: McpStatementInput,
+export async function runStatement<A extends AgentStatementArgument>(
+  arm: McpStatementArmsByArgument[A],
+  args: McpStatementArgs<A>,
   tool: McpToolCall,
 ): Promise<ToolResult> {
   // First: a call made before the host core is installed throws by name, with no record written and nothing opened, so
@@ -575,10 +569,8 @@ export async function runStatement(
   if (!arm.types.some((id) => id === connection.type)) {
     return refuse(resolved, "mcp_execution_failed", notServedText(arm, connection.type));
   }
-  const statement = arm.canonicalize(args[arm.argument]);
-  if (statement === null) {
-    return refuse(resolved, "mcp_statement_refused", `The ${arm.argument} carries no statement, and nothing was sent.`);
-  }
+  // The arm's input schema parsed the statement under the arm's own argument as a string, before this call.
+  const statement = args[arm.argument];
   const fenced = arm.fence(statement, connection.type);
   if (fenced !== null) return refuse(resolved, "mcp_statement_refused", fenced);
   const unrecorded = recordOrRefuse(() => recordMcpDecision(resolved));
@@ -616,16 +608,25 @@ export function registerStatementTools(
   arms: Parameters<typeof servingStatementArms>[0] = mcpStatementSurface().arms,
 ): void {
   for (const arm of reach === undefined ? servingStatementArms(arms) : listedStatementArms(reach, arms)) {
-    server.registerTool(
-      arm.tool,
-      {
-        title: arm.title,
-        description: arm.description,
-        inputSchema: arm.inputSchema,
-        outputSchema: StatementOutputSchema,
-        annotations: MCP_READ_ONLY_ANNOTATIONS,
-      },
-      (args, ctx) => runStatement(arm, args as McpStatementInput, { context, signal: ctx.mcpReq.signal }),
-    );
+    registerStatementTool(server, context, arm);
   }
+}
+
+/** `arm`'s tool, its handler handed the arguments its own input schema parsed, the statement among them a string. */
+function registerStatementTool<A extends AgentStatementArgument>(
+  server: McpServer,
+  context: McpConnectionContext,
+  arm: McpStatementArmsByArgument[A],
+): void {
+  server.registerTool(
+    arm.tool,
+    {
+      title: arm.title,
+      description: arm.description,
+      inputSchema: arm.inputSchema,
+      outputSchema: StatementOutputSchema,
+      annotations: MCP_READ_ONLY_ANNOTATIONS,
+    },
+    (args, ctx) => runStatement(arm, args, { context, signal: ctx.mcpReq.signal }),
+  );
 }

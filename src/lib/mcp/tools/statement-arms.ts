@@ -57,9 +57,8 @@ import { mcpStatementEngines } from "./served-engines";
  * (`agentLanguageMcpFacets`), read inside the same composition, so they are the served records' languages too.
  *
  * An arm whose facet pages with offset keeps `checkReadOnlyStatement` as its fence and the shared refusal texts, so a
- * SQL client sees no change. Every other arm reads its argument with the agent's own `canonicalize` and fences it with
- * the agent's own `admit`, both from `languageServer(language)`, so an MCP client is refused the commands an agent run
- * is refused with the same sentence; it takes no offset, and its row refusals carry the language's own `rowCapAdvice`.
+ * SQL client sees no change. Every other arm fences its statement with the agent's own `admit`, from
+ * `languageServer(language)`, so an MCP client is refused the commands an agent run is refused with the same sentence; it takes no offset, and its row refusals carry the language's own `rowCapAdvice`.
  * The fence is defence in depth in every arm: the boundary is the agent read-only acquisition and the provider's
  * `queryReadOnly`, or a provider package's read-only statement session (`run-statement.ts`).
  */
@@ -70,13 +69,35 @@ export type McpStatementTool = AgentLanguageMcpTool;
 /** The texts a refusal past one of the provider's budgets answers with, by refusal. */
 export type TooLargeTexts = Partial<Record<Exclude<ReadOnlyRefusalKind, "time">, string>>;
 
-export interface McpStatementArm {
+/** What the core reads from a call's parsed arguments besides the statement, which is under the arm's own key. */
+export interface McpStatementInput {
+  readonly connection_id: string;
+  readonly database?: string;
+  readonly max_rows: number;
+  readonly offset?: number;
+  readonly timeout_ms: number;
+}
+
+/** A call's parsed arguments on an arm whose statement arrives under `A`: the statement is a string there. */
+export type McpStatementArgs<A extends AgentStatementArgument> = McpStatementInput & { readonly [K in A]: string };
+
+/** The arm whose statement arrives under `A`, its input schema parsing that member as a string. */
+export interface McpStatementArmOf<A extends AgentStatementArgument> extends McpStatementArmCommon {
+  /** The input key the statement arrives in: the agent's own argument for the language. */
+  readonly argument: A;
+  readonly inputSchema: z.ZodObject & z.ZodType<McpStatementArgs<A>>;
+}
+
+/** Each argument's arm, so a reader generic in the argument reads the arm and its arguments as one argument's. */
+export type McpStatementArmsByArgument = { readonly [A in AgentStatementArgument]: McpStatementArmOf<A> };
+
+/** One statement language's MCP arm, whichever argument its statement arrives under. */
+export type McpStatementArm = McpStatementArmsByArgument[AgentStatementArgument];
+
+interface McpStatementArmCommon {
   readonly language: AgentStatementLanguageId;
   readonly tool: McpStatementTool;
   readonly title: string;
-  /** The input key the statement arrives in: the agent's own argument for the language. */
-  readonly argument: AgentStatementArgument;
-  readonly inputSchema: z.ZodObject;
   /**
    * Offset paging, one row past max_rows from the offset, applied by the read-only statement session through the
    * provider's own paging, or none: every row, the statement sent as written.
@@ -108,8 +129,6 @@ export interface McpStatementArm {
    */
   readonly withholdsDatabase: boolean;
   readonly description: string;
-  /** The argument as the one statement text every later step reads, or null when it carries no statement. */
-  canonicalize(raw: unknown): string | null;
   /** The defence-in-depth fence's refusal of `statement` on `type`, in this server's words, or null when admitted. */
   fence(statement: string, type: string): string | null;
   /** The budget refusals in this language's and `type`'s words; a refusal left out answers with the shared SQL text. */
@@ -144,26 +163,86 @@ function leastTimeoutMs(tool: string, least: { readonly ms: number; readonly why
 }
 const engineNames = (engines: readonly EngineRecord[]) => namedList(engines.map((engine) => engine.displayName));
 
-/**
- * An arm's input: the connection, a `database` where the facet takes one, the statement under the language's own
- * argument, the row cap, an `offset` where the arm pages, and the timeout, from the facet's least where it declares
- * one, in the order tools/list shows them.
- */
-function statementInputSchema(facet: AgentLanguageMcpFacet, argument: AgentStatementArgument): z.ZodObject {
-  const shape = {
-    connection_id: CONNECTION_ID,
-    ...(facet.takesDatabase ? { database: DATABASE } : {}),
-    [argument]: facet.statementInput,
-    max_rows: MAX_ROWS,
-    ...(facet.paging === "offset" ? { offset: OFFSET } : {}),
-    timeout_ms: facet.leastTimeout === undefined ? TIMEOUT_MS : leastTimeoutMs(facet.tool, facet.leastTimeout),
+/** The input members a facet does not take: `database` unless it takes one, `offset` unless it pages. */
+function untakenMembers(facet: AgentLanguageMcpFacet): { readonly database?: true; readonly offset?: true } {
+  return {
+    ...(facet.takesDatabase ? {} : { database: true }),
+    ...(facet.paging === "offset" ? {} : { offset: true }),
   };
-  return facet.strictInput ? z.strictObject(shape) : z.object(shape);
+}
+
+/** The timeout member of `facet`'s input: the facet's least where it declares one, else the shared bounds. */
+function timeoutMember(facet: AgentLanguageMcpFacet) {
+  return facet.leastTimeout === undefined ? TIMEOUT_MS : leastTimeoutMs(facet.tool, facet.leastTimeout);
+}
+
+/** `object`, refusing an input key it does not name where the facet says so, and dropping one otherwise. */
+function keyPolicy<Shape extends z.ZodRawShape>(facet: AgentLanguageMcpFacet, object: z.ZodObject<Shape>) {
+  return facet.strictInput ? object.strict() : object;
+}
+
+/**
+ * Each argument's arm over the parts every arm shares. An arm's input is the connection, a `database` where the facet
+ * takes one, the statement under the language's own argument, parsed by the facet as a string, the row cap, an
+ * `offset` where the arm pages, and the timeout, from the facet's least where it declares one, in the order tools/list
+ * shows them. Keyed by argument, so the arm's argument and the member its schema parses as the statement are one key.
+ */
+const ARM_BY_ARGUMENT: {
+  readonly [A in AgentStatementArgument]: (
+    argument: A,
+    facet: AgentLanguageMcpFacet,
+    common: McpStatementArmCommon,
+  ) => McpStatementArmsByArgument[A];
+} = {
+  sql: (argument, facet, common) =>
+    Object.freeze({
+      ...common,
+      argument,
+      inputSchema: keyPolicy(
+        facet,
+        z
+          .object({
+            connection_id: CONNECTION_ID,
+            database: DATABASE,
+            sql: facet.statementInput,
+            max_rows: MAX_ROWS,
+            offset: OFFSET,
+            timeout_ms: timeoutMember(facet),
+          })
+          .omit(untakenMembers(facet)),
+      ),
+    }),
+  statement: (argument, facet, common) =>
+    Object.freeze({
+      ...common,
+      argument,
+      inputSchema: keyPolicy(
+        facet,
+        z
+          .object({
+            connection_id: CONNECTION_ID,
+            database: DATABASE,
+            statement: facet.statementInput,
+            max_rows: MAX_ROWS,
+            offset: OFFSET,
+            timeout_ms: timeoutMember(facet),
+          })
+          .omit(untakenMembers(facet)),
+      ),
+    }),
+};
+
+/** The arm whose statement arrives under `argument`. */
+function armOf<A extends AgentStatementArgument>(
+  argument: A,
+  facet: AgentLanguageMcpFacet,
+  common: McpStatementArmCommon,
+): McpStatementArmsByArgument[A] {
+  return ARM_BY_ARGUMENT[argument](argument, facet, common);
 }
 
 /** How an arm under MCP's own read-only statement fence reads, fences and answers: the shared texts. */
 const READ_ONLY_STATEMENT_READER = {
-  canonicalize: (raw: unknown) => (typeof raw === "string" ? raw : null),
   fence(statement: string, type: string) {
     const violation = checkReadOnlyStatement(statement);
     return violation === null ? null : fenceRefusalText(violation, type);
@@ -171,17 +250,16 @@ const READ_ONLY_STATEMENT_READER = {
   tooLarge: (_statement: string, type: string) => tooLargeTextsOf(type),
   rowOverCap: ROW_OVER_CAP_TEXT,
   moreRows: (_statement: string, type: string) => moreRowsThanPageableHint(type),
-} satisfies Pick<McpStatementArm, "canonicalize" | "fence" | "tooLarge" | "rowOverCap" | "moreRows">;
+} satisfies Pick<McpStatementArmCommon, "fence" | "tooLarge" | "rowOverCap" | "moreRows">;
 
 /** How an arm fenced by its language's own admission reads, fences and answers: the agent's reader, in its words. */
 function languageAdmissionReader(
   language: AgentStatementLanguageId,
   own: AgentLanguageMcpWords,
-): Pick<McpStatementArm, "canonicalize" | "fence" | "tooLarge" | "rowOverCap" | "moreRows"> {
+): Pick<McpStatementArmCommon, "fence" | "tooLarge" | "rowOverCap" | "moreRows"> {
   const server = languageServer(language);
   const { noun } = serverLanguageClientPack(language).copy;
   return {
-    canonicalize: server.canonicalize,
     fence(statement: string) {
       const refusal = server.admit?.(statement) ?? null;
       return refusal === null
@@ -216,13 +294,10 @@ function statementArm(
   const records = mcpStatementEngines(language, served);
   const types = records.map((engine) => engine.id);
   const engines = engineNames(records);
-  const argument = serverLanguageClientPack(language).copy.argument;
-  return Object.freeze({
+  return armOf(serverLanguageClientPack(language).copy.argument, facet, {
     language,
     tool: facet.tool,
     title: facet.title,
-    argument,
-    inputSchema: statementInputSchema(facet, argument),
     paging: facet.paging,
     types,
     engines,
@@ -292,7 +367,9 @@ function composeStatementSurface(served: ReadonlyMap<string, EngineRecord>): Mcp
     declared,
     tools: Object.freeze(declared.map((arm) => arm.tool)),
     inputSchemas: Object.freeze(
-      Object.fromEntries(declared.map((arm) => [arm.tool, arm.inputSchema])) as Record<McpStatementTool, z.ZodObject>,
+      Object.fromEntries(
+        declared.map((arm): readonly [McpStatementTool, z.ZodObject] => [arm.tool, arm.inputSchema]),
+      ) as Record<McpStatementTool, z.ZodObject>,
     ),
   });
 }

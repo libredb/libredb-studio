@@ -51,8 +51,8 @@ export interface AgentLanguageMcpWords {
 interface AgentLanguageMcpFacetBase {
   readonly tool: string;
   readonly title: string;
-  /** The input field the statement arrives in, under the language's own argument name. */
-  readonly statementInput: z.ZodType;
+  /** The input field the statement arrives in, under the language's own argument name: a non-empty string. */
+  readonly statementInput: z.ZodType<string>;
   /** True where the tool takes a `database` key: an engine of this language names a catalog per call. */
   readonly takesDatabase: boolean;
   /** True where an input key the tool does not name is refused, rather than dropped. */

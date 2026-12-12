@@ -6,7 +6,6 @@ import * as statementGuard from "@/lib/db/operations/statement-guard";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { McpConnectionContext, type MCP_CONNECTIONS_UNREADABLE } from "@/lib/mcp/context";
 import { assertReadOnlyStatement, checkReadOnlyStatement } from "@/lib/mcp/guards/execution-fence";
-import { type McpStatementInput, runStatement } from "@/lib/mcp/tools/run-statement";
 import { type McpStatementArm, mcpStatementArm, type McpStatementTool } from "@/lib/mcp/tools/statement-arms";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -18,6 +17,7 @@ import { acmereadData } from "../../helpers/declared-agent-language";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
 import { STATEMENT_ROW_ENGINE, statementRowCatalog } from "../../helpers/package-statement-row";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+import { runArmStatement } from "../../helpers/run-arm-statement";
 
 /** The package engine of the served case: its own declared language, its row reviewing no grammar. */
 const FENCE_ENGINE = "acmefencelang";
@@ -105,9 +105,8 @@ describe("a provider package's engine whose row reviews no grammar", () => {
         exposable: true,
       });
       const served = mcpStatementArm("run_read_query");
-      const canonicalize = mock((input: unknown) => served.canonicalize(input));
       const fence = mock((statement: string, type: string) => served.fence(statement, type));
-      const arm = { ...served, canonicalize, fence } as McpStatementArm;
+      const arm = { ...served, fence } as McpStatementArm;
       const connection = {
         id: "seed:acme",
         name: "Acme",
@@ -122,11 +121,14 @@ describe("a provider package's engine whose row reviews no grammar", () => {
         caller: { username: "alice", role: "admin" },
         resolve: async () => connection,
       } as unknown as McpConnectionContext;
-      const args = arm.inputSchema.parse({ connection_id: "seed:acme", sql: `SELECT '${randomUUID()}'` });
-      const result = await runStatement(arm, args as McpStatementInput, {
-        context,
-        signal: new AbortController().signal,
-      });
+      const result = await runArmStatement(
+        arm,
+        { connection_id: "seed:acme", sql: `SELECT '${randomUUID()}'` },
+        {
+          context,
+          signal: new AbortController().signal,
+        },
+      );
       // Refused by the served-engine gate, by name, since run_read_query serves a package's engine only where Studio
       // writes its pages, which it does only under a grammar a register row reviewed: what keeps the fence and the
       // query event unreached.
@@ -139,7 +141,6 @@ describe("a provider package's engine whose row reviews no grammar", () => {
           ),
         },
       ]);
-      expect(canonicalize).not.toHaveBeenCalled();
       expect(fence).not.toHaveBeenCalled();
       expect(events).not.toHaveBeenCalled();
     } finally {
@@ -201,11 +202,14 @@ describe("a provider package's engine whose row reviews no grammar", () => {
         createdAt: new Date(),
       } as unknown as ManagedConnection;
       const context = new PlantedContext([connection]);
-      const args = arm.inputSchema.parse({ connection_id: connection.id, [arm.argument]: '{"read":"topics"}' });
-      const result = await runStatement(arm, args as McpStatementInput, {
-        context,
-        signal: new AbortController().signal,
-      });
+      const result = await runArmStatement(
+        arm,
+        { connection_id: connection.id, [arm.argument]: '{"read":"topics"}' },
+        {
+          context,
+          signal: new AbortController().signal,
+        },
+      );
       expect(result.isError).toBeUndefined();
       expect(result.structuredContent).toMatchObject({ rows: [{ topic: "orders" }] });
       expect(executes).toHaveLength(1);
