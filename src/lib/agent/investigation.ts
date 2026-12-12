@@ -141,6 +141,7 @@ import type { AgentSettledStepEvent } from "./run-store";
 import {
   type AgentToolContext,
   type AgentToolDefinition,
+  type AgentCoreToolName,
   type AgentToolName,
   type AgentTableProfileOutcome,
   type AgentToolOutcome,
@@ -263,7 +264,7 @@ export type AgentInvestigationResult =
  * so a new database tool stops this file compiling until it names its handler. Adding a
  * tool means deciding, here, which side it is on.
  */
-type DatabaseToolName = Exclude<AgentToolName, LedgerOnlyToolName>;
+type DatabaseToolName = Exclude<AgentCoreToolName, LedgerOnlyToolName>;
 
 /**
  * Tools that do NOT go through `invokeDatabaseTool`.

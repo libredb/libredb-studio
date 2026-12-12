@@ -10,7 +10,7 @@ import {
   profileTableTool,
 } from "../../tools";
 import { catalogSelectorSchema, profileSelectorSchema } from "../../tool-contracts";
-import type { AgentLanguagePack } from "../pack";
+import type { AgentModuleLanguagePack } from "../pack";
 import { SQL_CLIENT_PACK } from "./client";
 import { planStatementSchema } from "./definitions";
 import { SQL_SERVER_PACK } from "./server";
@@ -37,4 +37,4 @@ export const SQL_PACK = Object.freeze({
       }),
     }),
   }),
-} satisfies AgentLanguagePack);
+} satisfies AgentModuleLanguagePack);

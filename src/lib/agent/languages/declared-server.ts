@@ -12,9 +12,10 @@
  * and the identity is never logged, shown or sent; it overrides `run_read_query`, one definition for the
  * investigation, where the text states the data analysis group the `data-analysis` workflow, and the workflow of each
  * curated reading it offers (`offeredDeclaredReadings`), described by the investigation's declared tool description,
- * whose input is a strict object of a non-empty `statement` and an optional `rationale`; the one tool it defines is
- * each offered reading's own, in that reading's workflow alone, named and described as declared (the description
- * filled with no value), its input composed from the reading's fields and the language's admission, which reads a
+ * whose input is a strict object of a non-empty `statement` and an optional `rationale`; the tools each workflow
+ * offers are its client variant's, by the same rules (`declared-client.ts`), in its `workflowTools`; the one tool it
+ * defines is each offered reading's own, carried there in that reading's workflow alone, named and described as
+ * declared (the description filled with no value), its input composed from the reading's fields and the language's admission, which reads a
  * request field (`declaredReadingInput` in src/lib/db/operations/declared-reading.ts), and its operation `<language>.<reading id>.read`, the reading's generic
  * descriptor (`present_answer` is Studio's own definition); where the language states a recommendation card, the
  * workflow of the reading the card names also overrides `recommend_change` with the card's definition, which carries
@@ -39,12 +40,20 @@ import type { DeclaredAdmission } from "@/lib/db/operations/declared-language-re
 import { declaredReadingInput } from "@/lib/db/operations/declared-reading";
 import type { AgentInventoryNoun } from "../inventory-noun";
 import type { AgentDeclaredReadingOperation, AgentDeclaredToolName, AgentToolDefinition } from "../tools";
-import { filledAnalysisText, filledText, offeredDeclaredReadings } from "./declared-client";
+import {
+  DECLARED_ANALYSIS_TOOLS,
+  DECLARED_INVESTIGATION_TOOLS,
+  declaredReadingTools,
+  filledAnalysisText,
+  filledText,
+  offeredDeclaredReadings,
+} from "./declared-client";
 import { fillAgentText } from "./declared-words";
 import type { DeclaredCardComposition } from "./declared-card";
 import type { DeclaredInventoryCheck } from "./declared-inventory-check";
-import type { AgentDeclaredReadOperation, AgentLanguageServerPack } from "./pack";
+import type { AgentDeclaredReadOperation, AgentLanguageServerPack, AgentOfferedReading } from "./pack";
 import { canonicalText, DATA_ANALYSIS_REPORT_RULE, OPERATIONS_TOOL_RULE } from "./shared";
+import { OPERATIONS_VARIANT } from "../workflow-tool-sets";
 
 /** The investigation's statement: one request, and why the model wrote it, accepted and not recorded. */
 const DECLARED_STATEMENT_INPUT = z.strictObject({
@@ -97,22 +106,25 @@ export function composeDeclaredServerPack(
   });
   const readOverride = Object.freeze({ run_read_query: runReadQuery });
   const readings = offeredDeclaredReadings(agent);
-  const readingOverrides = readings.map((reading) => {
-    const tool: AgentToolDefinition = Object.freeze({
-      name: reading.tool.name as AgentDeclaredToolName,
-      description: fillAgentText(reading.tool.description, {}),
-      inputSchema: declaredReadingInput(reading, admission),
-      operationId: `${name}.${reading.id}.read` as AgentDeclaredReadingOperation,
+  const readingOffers = readings.map((reading) => {
+    const offered: AgentOfferedReading = Object.freeze({
+      reading,
+      definition: Object.freeze({
+        name: reading.tool.name as AgentDeclaredToolName,
+        description: fillAgentText(reading.tool.description, {}),
+        inputSchema: declaredReadingInput(reading, admission),
+        operationId: `${name}.${reading.id}.read` as AgentDeclaredReadingOperation,
+      }),
     });
     const carded = card !== undefined && reading.id === agent.card?.reading;
-    return [
-      reading.workflow.type,
-      Object.freeze({
+    return {
+      workflow: reading.workflow.type,
+      overrides: Object.freeze({
         run_read_query: runReadQuery,
-        [tool.name]: tool,
         ...(carded ? { recommend_change: card.definition } : {}),
       }),
-    ] as const;
+      tools: declaredReadingTools(offered, carded),
+    };
   });
   return Object.freeze({
     adapter: Object.freeze({
@@ -136,7 +148,13 @@ export function composeDeclaredServerPack(
     toolOverrides: Object.freeze({
       investigation: readOverride,
       ...(analysis === undefined ? {} : { "data-analysis": readOverride }),
-      ...Object.fromEntries(readingOverrides),
+      ...Object.fromEntries(readingOffers.map(({ workflow, overrides }) => [workflow, overrides])),
+    }),
+    workflowTools: Object.freeze({
+      investigation: DECLARED_INVESTIGATION_TOOLS,
+      operations: OPERATIONS_VARIANT.tools,
+      ...(analysis === undefined ? {} : { "data-analysis": DECLARED_ANALYSIS_TOOLS }),
+      ...Object.fromEntries(readingOffers.map(({ workflow, tools }) => [workflow, tools])),
     }),
     baseDefinitions: Object.freeze({}),
     answerNotADataRead,

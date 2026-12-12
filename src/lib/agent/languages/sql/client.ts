@@ -4,7 +4,7 @@
  */
 import type { AgentVariantRequirement, AgentWorkflowVariant } from "../../agent-manifest";
 import { AGENT_HANDOVER_BUDGET } from "../../execution-policy";
-import type { AgentToolName } from "../../tools";
+import type { AgentCoreToolName, AgentToolName } from "../../tools";
 import type { AgentRunWorkflowType } from "../../types";
 import { OPERATIONS_VARIANT, READ_CLASS_TOOLS } from "../../workflow-tool-sets";
 import type { AgentLanguageClientPack, AgentPostureCopy, StatementBudgets } from "../pack";
@@ -62,7 +62,7 @@ export const SQL_CLIENT_PACK = Object.freeze({
      * tool, because for that run there is not.
      */
     "query-optimization": Object.freeze({
-      tools: Object.freeze<AgentToolName[]>([...READ_CLASS_TOOLS, "compare_plans", "recommend_change"]),
+      tools: Object.freeze<AgentCoreToolName[]>([...READ_CLASS_TOOLS, "compare_plans", "recommend_change"]),
       narrowedExtras: Object.freeze<AgentToolName[]>(["compare_plans", "recommend_change"]),
       classifierDescription: "a specific statement that is too slow, and how the engine reaches its rows",
       objective:
@@ -74,7 +74,7 @@ export const SQL_CLIENT_PACK = Object.freeze({
     }),
     /** The assessment template's own tool, on top of the read-class four. */
     "database-assessment": Object.freeze({
-      tools: Object.freeze<AgentToolName[]>([...READ_CLASS_TOOLS, "profile_table"]),
+      tools: Object.freeze<AgentCoreToolName[]>([...READ_CLASS_TOOLS, "profile_table"]),
       narrowedExtras: Object.freeze<AgentToolName[]>(["profile_table"]),
       classifierDescription: "the state of the data itself: where it is incomplete, inconsistent or surprising",
       objective:
@@ -99,7 +99,7 @@ export const SQL_CLIENT_PACK = Object.freeze({
      * makes pointing it at a table of personal data acceptable at all.
      */
     "data-analysis": Object.freeze({
-      tools: Object.freeze<AgentToolName[]>([...READ_CLASS_TOOLS, "profile_table", "present_answer"]),
+      tools: Object.freeze<AgentCoreToolName[]>([...READ_CLASS_TOOLS, "profile_table", "present_answer"]),
       narrowedExtras: Object.freeze<AgentToolName[]>(["present_answer"]),
       classifierDescription: "a question about the data whose answer is a result the user wants to see",
       objective:

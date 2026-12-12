@@ -25,7 +25,7 @@ import type { DeclaredAgentLanguage } from "./declared-client";
 export { type DeclaredReadingTool, declaredReadingTool } from "./declared-execution";
 import { composeDeclaredLanguages } from "./declared-registry";
 import type { AgentLanguageExecutionPack, AgentLanguagePack, LanguageToolArms } from "./pack";
-import { languageServerPack, serverLanguageClientPack } from "./server";
+import { languageServerPack, MODULE_SERVER_PACKS, serverLanguageClientPack } from "./server";
 import { SQL_PACK } from "./sql/index";
 
 /** Each module language's execution facet: SQL's. */
@@ -33,9 +33,12 @@ const MODULE_EXECUTIONS = Object.freeze({
   sql: SQL_PACK.execution,
 } satisfies Record<AgentModuleLanguageId, AgentLanguageExecutionPack>);
 
-/** Each module language's whole pack: SQL's, each facet the very object its tier's accessor returns. */
+/**
+ * Each module language's whole pack: SQL's, each facet the very object its tier's accessor returns, its server facet
+ * the registry's (`MODULE_SERVER_PACKS`), which adds the workflow lists its module leaves to its client variants.
+ */
 const MODULE_PACKS: Readonly<Record<AgentModuleLanguageId, AgentLanguagePack>> = Object.freeze({
-  sql: SQL_PACK,
+  sql: Object.freeze({ ...SQL_PACK, server: MODULE_SERVER_PACKS.sql }),
 });
 
 /** The packs of one installed catalog, and their tool arms by language. */

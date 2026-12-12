@@ -59,7 +59,7 @@ import type {
 } from "@/lib/catalog/client-catalog";
 import type { AgentDeclaredLanguageId, AgentVariantRequirement, AgentWorkflowVariant } from "../agent-manifest";
 import type { AgentDeclaredVerifierId } from "../goal-verifier";
-import type { AgentDeclaredToolName, AgentToolName } from "../tools";
+import type { AgentCoreToolName, AgentDeclaredToolName, AgentToolName } from "../tools";
 import { OPERATIONS_VARIANT } from "../workflow-tool-sets";
 import { fillAgentText } from "./declared-words";
 import type { AgentLanguageClientPack, AgentPostureCopy, StatementBudgets } from "./pack";
@@ -149,10 +149,37 @@ function declaredPlanPosture(plan: ComposedAgentTextPosture["plan"]): AgentPostu
   });
 }
 
+/**
+ * The tools a declared language's `investigation` offers, in their order: its client variant's `tools` and its server
+ * facet's list (`declared-server.ts`), the same array.
+ */
+export const DECLARED_INVESTIGATION_TOOLS: readonly AgentCoreToolName[] = Object.freeze<AgentCoreToolName[]>([
+  "run_read_query",
+  "compose_report",
+]);
+
+/** The tools a declared language's `data-analysis` offers, in their order, read as `DECLARED_INVESTIGATION_TOOLS` is. */
+export const DECLARED_ANALYSIS_TOOLS: readonly AgentCoreToolName[] = Object.freeze<AgentCoreToolName[]>([
+  "run_read_query",
+  "present_answer",
+  "compose_report",
+]);
+
+/**
+ * The tools the workflow of a curated reading a declared language offers, in their order, frozen: `run_read_query`,
+ * the reading's own `tool`, `recommend_change` where `carded`, the reading the language's recommendation card names,
+ * and `compose_report`. One rule for both facets: the client variant hands the tool's name, the server facet its
+ * definition.
+ */
+export function declaredReadingTools<Tool>(tool: Tool, carded: boolean): readonly (AgentCoreToolName | Tool)[] {
+  const card: AgentCoreToolName[] = carded ? ["recommend_change"] : [];
+  return Object.freeze<(AgentCoreToolName | Tool)[]>(["run_read_query", tool, ...card, "compose_report"]);
+}
+
 /** The `data-analysis` variant of a declared language whose text states the data analysis group `group`, frozen. */
 function declaredAnalysisVariant(group: AgentTextDataAnalysis): AgentWorkflowVariant {
   return Object.freeze({
-    tools: Object.freeze<AgentToolName[]>(["run_read_query", "present_answer", "compose_report"]),
+    tools: DECLARED_ANALYSIS_TOOLS,
     narrowedExtras: Object.freeze<AgentToolName[]>(["present_answer"]),
     classifierDescription: filledAnalysisText(group, "classifierDescription", {}),
     objective: filledAnalysisText(group, "objective", {}),
@@ -186,7 +213,7 @@ function declaredReadingVariant(reading: ComposedAgentCuratedReading, carded: bo
   const { workflow } = reading;
   const card: AgentToolName[] = carded ? ["recommend_change"] : [];
   return Object.freeze({
-    tools: Object.freeze<AgentToolName[]>(["run_read_query", tool, ...card, "compose_report"]),
+    tools: declaredReadingTools(tool, carded),
     narrowedExtras: Object.freeze<AgentToolName[]>([tool, ...card]),
     classifierDescription: fillAgentText(workflow.classifierDescription, {}),
     objective: fillAgentText(workflow.objective, {}),
@@ -285,7 +312,7 @@ export function composeDeclaredClientPack(
     }),
     variants: Object.freeze({
       investigation: Object.freeze({
-        tools: Object.freeze<AgentToolName[]>(["run_read_query", "compose_report"]),
+        tools: DECLARED_INVESTIGATION_TOOLS,
         narrowedExtras: Object.freeze<AgentToolName[]>([]),
         classifierDescription: filledText(text, "investigation", "classifierDescription", {}),
         objective: filledText(text, "investigation", "objective", {}),

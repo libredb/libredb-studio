@@ -19,15 +19,6 @@
       "until": "libredb/libredb-studio-plugins#53"
     },
     {
-      "file": "src/lib/agent/tools.ts",
-      "lines": [
-        "throw new Error(",
-        "`The tool ${JSON.stringify(name)} has no definition for a ${workflow} run of ${statementFamilyOf(language)}: a host defect.`,"
-      ],
-      "reason": "A declared tool name of a client variant always has a definition in its server pack, since both are built from the same declared data, which the types do not say.",
-      "until": "libredb/libredb-studio#3313"
-    },
-    {
       "file": "src/lib/db/catalog-scope.ts",
       "lines": [
         "throw new Error(",

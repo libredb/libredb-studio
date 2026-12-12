@@ -1135,6 +1135,7 @@ describe("planted violations yield exactly their findings", () => {
       "AGENT_PLAN_ESTIMATE_OPERATION",
       "AGENT_WORKFLOW_VARIANTS",
       "MODULE_CLIENT_PACKS",
+      "MODULE_SERVER_PACKS",
     ]);
     expect([...LANGUAGE_TABLE_ACCESSORS].sort()).toEqual([
       "agentLanguageMcpFacets",

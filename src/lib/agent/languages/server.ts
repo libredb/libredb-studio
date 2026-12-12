@@ -55,13 +55,14 @@ import {
 import { mergeDisjointMembers } from "../disjoint-merge";
 import { AGENT_ANSWER_CONTRACT, UNAVAILABLE_TEXT } from "../tool-contracts";
 import type { AgentRunWorkflowType } from "../types";
-import { type AgentClientPacks, grantedAgentStatementLanguage, statementFamilyOf } from "./client";
+import { type AgentClientPacks, grantedAgentStatementLanguage, MODULE_CLIENT_PACKS, statementFamilyOf } from "./client";
 import type { DeclaredAgentLanguage } from "./declared-client";
 import { clientPacksOf, composeDeclaredLanguages } from "./declared-registry";
 import { composeDeclaredCard } from "./declared-card";
 import { composeDeclaredInventoryCheck } from "./declared-inventory-check";
 import { composeDeclaredServerPack } from "./declared-server";
 import type { AgentLanguageClientPack, AgentLanguageServerAdapter, AgentLanguageServerPack } from "./pack";
+import type { AgentCoreToolName } from "../tools";
 import { SQL_STATEMENT_DEFINITIONS } from "./sql/definitions";
 import { SQL_RECOMMEND_CHANGE } from "./sql/recommendation";
 import { SQL_SERVER_PACK } from "./sql/server";
@@ -75,8 +76,18 @@ export { declaredPriorProgress, declaredShortfallNotice, readFlatDeclaredEvidenc
  */
 export const CURATED_CALL_LANGUAGE = "sql" as const satisfies AgentStatementLanguageId;
 
-const MODULE_SERVER_PACKS = Object.freeze({
-  sql: SQL_SERVER_PACK,
+/**
+ * The tools each workflow of a module language offers, as its server facet lists them: its client variants' own arrays,
+ * frozen, in their order, since every tool a module language offers is Studio's own, resolved by its name.
+ */
+function moduleWorkflowTools(
+  variants: Readonly<Record<string, { readonly tools: readonly AgentCoreToolName[] }>>,
+): AgentLanguageServerPack["workflowTools"] {
+  return Object.freeze(Object.fromEntries(Object.entries(variants).map(([workflow, { tools }]) => [workflow, tools])));
+}
+
+export const MODULE_SERVER_PACKS = Object.freeze({
+  sql: Object.freeze({ ...SQL_SERVER_PACK, workflowTools: moduleWorkflowTools(MODULE_CLIENT_PACKS.sql.variants) }),
 } satisfies Record<AgentModuleLanguageId, AgentLanguageServerPack>);
 
 /**
