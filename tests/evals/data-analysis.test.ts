@@ -59,9 +59,9 @@ beforeEach(() => {
   consoleSpy = spyOn(console, "log").mockImplementation(() => {});
 });
 
-afterEach(() => {
+afterEach(async () => {
   consoleSpy.mockRestore();
-  for (const run of runs.splice(0)) run.dispose();
+  await Promise.all(runs.splice(0).map((run) => run.dispose()));
 });
 
 /** One scripted result, in the shape the harness answers a model statement with. */

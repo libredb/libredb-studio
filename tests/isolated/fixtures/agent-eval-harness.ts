@@ -38,10 +38,6 @@
  * `@/lib/agent/provider-registry`.
  */
 
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { type AgentGoalVerdict, verifyRunGoal } from "@/lib/agent/goal-verifier";
@@ -94,6 +90,7 @@ import {
   EVAL_PACKAGE_STATISTICS_PROBE,
   installEvalPackageHooks,
 } from "./agent-eval-package";
+import { ledgerFolder, localWorldAt, releaseLedgerFolder } from "../../helpers/local-world";
 
 // ─── the two reference engines ──────────────────────────────────────────────
 
@@ -587,7 +584,8 @@ export interface EvalRun {
   events(): Promise<readonly AgentRunEvent[]>;
   /** The whole folded record, so a follow-up can be derived from it the way the route does. */
   record(): Promise<AgentRunRecord>;
-  dispose(): void;
+  /** Closes the run's worlds and removes its data directory, throwing if a file there is still open. */
+  dispose(): Promise<void>;
 }
 
 export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun> {
@@ -595,14 +593,14 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
   const mode = options.mode ?? "agent";
   const actor = options.actor ?? DEFAULT_ACTOR;
   const objective = options.objective ?? "Which department has the most employees?";
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-eval-"));
+  const dataDir = ledgerFolder("agent-eval-");
 
   const answer =
     options.answer ?? (async () => result([{ department: "engineering", headcount: 41 }], ["department", "headcount"]));
   const statements: string[] = [];
 
   const boot = () => {
-    const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+    const store = new AgentRunStore({ world: localWorldAt(dataDir) });
     const tracker = new ExecutionBudgetTracker();
     const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 64 });
     return { store, service: new AgentRunService({ store, resources: { tracker, artifacts } }), tracker, artifacts };
@@ -793,7 +791,7 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
       return view.record;
     },
     dispose() {
-      fs.rmSync(dataDir, { recursive: true, force: true });
+      return releaseLedgerFolder(dataDir);
     },
   };
 }

@@ -1,10 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { createLocalWorld } from "@workflow/world-local";
 import { foldLedgerEntries } from "@/components/agent/timeline";
 import type { AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import type { AgentGoalVerifierId } from "@/lib/agent/goal-verifier";
@@ -23,6 +19,7 @@ import type { QueryResult } from "@/lib/types";
 import { acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
 import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { withCatalog } from "../../../helpers/package-catalog";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 /**
  * What a provider package's curated reading writes into a run's ledger, read back: the evidence event under Studio's
@@ -42,16 +39,13 @@ const ACTOR: AgentRunActor = { sessionId: "sess_codes", role: "admin" };
 const SAMPLED = "widgets-sampled" as AgentDeclaredEvidenceKind;
 const OFFLINE = "sampler-offline" as AgentDeclaredEvidenceKind;
 
-const dataDirs: string[] = [];
-
-afterAll(() => {
-  for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
+afterAll(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 function freshStore(): AgentRunStore {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-reading-codes-"));
-  dataDirs.push(dataDir);
-  return new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+  const dataDir = ledgerFolder("agent-reading-codes-");
+  return new AgentRunStore({ world: localWorldAt(dataDir) });
 }
 
 /**

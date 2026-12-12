@@ -18,6 +18,9 @@
  * A `file:` dependency of the root is different: a frozen install whose directory is absent fails by name, and one
  * whose directory holds only its `package.json` installs a package without code and still exits 0. So the stage copies
  * each such directory whole, read here from the root `package.json` rather than from a hand list.
+ *
+ * A patched dependency is different again: a frozen install whose patch file is absent fails with `patch file not
+ * found`, so the stage copies the directory of every patch the root's `patchedDependencies` names.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -201,6 +204,18 @@ describe("the image installs workspace packages as a checkout does", () => {
     const withLine = text.replace(INSTALL, `COPY src/lib/planted/ ./src/lib/planted/\n${INSTALL}`);
     expect(missingDirectoryCopies(withLine, directories)).toEqual([]);
     expect(missingDirectoryCopies(`${text}\nCOPY src/lib/planted/ ./src/lib/planted/`, directories)).toHaveLength(1);
+  });
+
+  test.each(DOCKERFILES)("%s copies every patch directory before its dependency install", (file) => {
+    const manifest = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as {
+      patchedDependencies?: Record<string, string>;
+    };
+    const directories = [
+      ...new Set(Object.values(manifest.patchedDependencies ?? {}).map((patch) => path.posix.dirname(patch))),
+    ];
+    expect(directories).toEqual(["patches"]);
+
+    expect(missingDirectoryCopies(readFileSync(path.join(ROOT, file), "utf8"), directories)).toEqual([]);
   });
 
   test.each(DOCKERFILES)("%s asserts that its standalone output holds no packages directory", (file) => {

@@ -14,12 +14,8 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import type { ConfirmationReading, TreeRequest } from "@libredb/provider-sdk/calls";
 import type { AgentRequestTextForm, ObjectModel, StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { createLocalWorld } from "@workflow/world-local";
 import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { PLAN_NO_STATEMENT_MARKER } from "@/lib/agent/plan-draft";
@@ -61,6 +57,7 @@ import {
 import { readAcmeText } from "../helpers/planted-request-readers";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import { answersProse, modelOver, scriptedModel } from "./fixtures/agent-scripted-model";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
 
 /** One container level and one relation kind, in words no engine of Studio's uses. */
 const TREE_MODEL: ObjectModel = {
@@ -142,7 +139,6 @@ const EDITOR_PACKAGE = { name: "acme-draft-editor", engine: EDITOR, offered: ["o
 const AGENT_PACKAGE = { name: "acme-draft-agent", engine: AGENT, offered: ["objects.tree"], edit: editAgent };
 
 const providers = scratchDirectory("studio-agent-plan-draft-request-check-");
-const dataDirs: string[] = [];
 
 beforeAll(async () => {
   installHostCore(createHostCore(), "test");
@@ -196,7 +192,7 @@ afterAll(async () => {
   forgetServerCatalog();
   forgetHostCore();
   removeScratch(providers);
-  for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 /** The answer a tree hook gives each action: two collections in one folder. */
@@ -286,9 +282,8 @@ function connectionOf(engine: string): EngineConnection {
 
 /** A plan-mode investigation of `connection` driven to its end, closing with `closing`: its events. */
 async function planRun(connection: EngineConnection, closing: string): Promise<readonly AgentRunEvent[]> {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-plan-draft-request-check-"));
-  dataDirs.push(dataDir);
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+  const dataDir = ledgerFolder("agent-plan-draft-request-check-");
+  const store = new AgentRunStore({ world: localWorldAt(dataDir) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const service = new AgentRunService({ store, resources: { tracker, artifacts } });

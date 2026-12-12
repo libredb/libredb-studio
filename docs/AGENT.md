@@ -142,7 +142,7 @@ The routes and the rail read the ledger, not process memory, so a run started by
 
 `WORKFLOW_TARGET_WORLD` picks the backend, and only two values are accepted:
 
-- `local` (the default): run state on disk under `WORKFLOW_LOCAL_DATA_DIR`, behind file locks, so one instance only.
+- `local` (the default): run state in one SQLite file, `world.db`, under `WORKFLOW_LOCAL_DATA_DIR`, so one instance only.
 - `@workflow/world-postgres`: run state in a PostgreSQL database of its own, which `WORKFLOW_POSTGRES_URL` names.
   Unset, that backend connects to its own development default rather than refusing, so set it.
   The backend is not in the container image or the npx package, so it runs only from an image that adds it.
@@ -151,7 +151,14 @@ The routes and the rail read the ledger, not process memory, so a run started by
 The container image sets it to `/app/data/workflow`, `docker-compose.yml` restates it, and the npx launcher uses `~/.libredb-studio/workflow-data`.
 The run history lists each user's 50 newest finished conversations; older ones leave the listing, not the ledger.
 
+Runs stored by the `local` backend of workflow 4 are not read after the upgrade to workflow 5.
+When the 5.x backend creates `world.db` in a directory that still holds them, it logs once that runs recorded by an earlier version are no longer read and that their files can be deleted.
+Those files are the `streams/` directory under `WORKFLOW_LOCAL_DATA_DIR`, which can be removed.
+A `@workflow/world-postgres` deployment runs that package's `bootstrap` command against its database (`npx --package=@workflow/world-postgres@5.6.3 bootstrap`, which reads `WORKFLOW_POSTGRES_URL`) before the upgraded Studio starts.
+Downgrading Studio to a release on workflow 4 is not supported.
+
 A run whose process died is resumed by a sweep on the `local` backend.
+The sweep finds runs in the `agent-runs` stream, which holds the id of every run opened and nothing else.
 The sweep looks every `LIBREDB_AGENT_RESUME_SWEEP_INTERVAL_MS` (60 seconds by default) for running runs with no ledger activity for `LIBREDB_AGENT_STALE_RUN_AFTER_MS` (by default longer than the longest run deadline plus its claim grace), and drives each again.
 A drive holds a durable claim, so two drives never run one run.
 Resume is eventual: an orphaned run is picked up only after its claim expires.
@@ -159,6 +166,7 @@ Resume is eventual: an orphaned run is picked up only after its claim expires.
 ## Deployment
 
 The `local` backend is single-instance.
+It keeps SQLite in WAL mode, as Studio's own SQLite storage does, so keep both on a local disk rather than a network filesystem such as NFS.
 Mount a volume on `/app/data` in Docker, or keep `persistence.enabled` in the Helm chart, if run history should outlive the container.
 The chart writes `WORKFLOW_LOCAL_DATA_DIR=/app/data/workflow`, mounts `/app/data` in every render, and refuses to render more than one replica while the agent can run; its README section "Agent Runtime" has the values (`agent.enabled`, `agent.threadContext`, `agent.modelTuning`).
 

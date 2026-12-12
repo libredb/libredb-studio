@@ -18,9 +18,6 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import type { AgentReadingRequest, OpenContext } from "@libredb/provider-sdk/calls";
 import {
   type AgentCuratedReading,
@@ -28,7 +25,6 @@ import {
   composeStatementLanguageData,
   type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
-import { createLocalWorld } from "@workflow/world-local";
 import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
@@ -72,6 +68,7 @@ import {
   type Turn,
 } from "../../../isolated/fixtures/agent-scripted-model";
 import { chatToolCallStream } from "../../../isolated/fixtures/agent-transport";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -158,7 +155,6 @@ const rowOf = (engine: string, data: NonNullable<StatementLanguageData>) => ({
 });
 
 const providers = scratchDirectory("studio-declared-execution-");
-const dataDirs: string[] = [];
 beforeAll(async () => {
   await admitSessionPackages(
     providers,
@@ -177,7 +173,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await clearProviderCache();
   removeScratch(providers);
-  for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 /** What the package was called with in one case. */
@@ -278,12 +274,11 @@ function sampleTool(language: string) {
 /** One drive of a run of the reading's workflow on `ENGINE` with `turns`: its events and the turns the model was sent. */
 async function drive(turns: readonly ScriptedTurn[]) {
   forgetHeldSnapshots();
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "declared-execution-"));
-  dataDirs.push(dataDir);
+  const dataDir = ledgerFolder("declared-execution-");
   const record = servedEngineRecord(ENGINE);
   const connection = connectionOf(ENGINE);
   const { capabilities, labels } = agentEngineDeclarations(record);
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+  const store = new AgentRunStore({ world: localWorldAt(dataDir) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const service = new AgentRunService({ store, resources: { tracker, artifacts } });

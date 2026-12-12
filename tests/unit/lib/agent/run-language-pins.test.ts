@@ -1,8 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
 import type { AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
@@ -24,6 +20,7 @@ import { answersProse, modelOver, scriptedModel } from "../../../isolated/fixtur
 import { REFUSED_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 // PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
 // package's committed manifest.
@@ -39,10 +36,8 @@ afterAll(forgetServerCatalog);
  * mode.
  */
 
-const dataDirs: string[] = [];
-
-afterAll(() => {
-  for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
+afterAll(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 const MODES: readonly AgentRunMode[] = ["planning", "agent"];
@@ -114,9 +109,8 @@ async function firstError(
   language: string,
 ): Promise<{ readonly error: unknown; readonly turns: number }> {
   forgetHeldSnapshots();
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-run-language-pins-"));
-  dataDirs.push(dataDir);
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+  const dataDir = ledgerFolder("agent-run-language-pins-");
+  const store = new AgentRunStore({ world: localWorldAt(dataDir) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const service = new AgentRunService({ store, resources: { tracker, artifacts } });

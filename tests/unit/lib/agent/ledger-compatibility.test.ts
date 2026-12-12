@@ -1,8 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
 import { verifyRunGoal } from "@/lib/agent/goal-verifier";
 import { AgentRunStore, ledgerStreamName } from "@/lib/agent/run-store";
 import { selectAgentTools } from "@/lib/agent/tools";
@@ -11,6 +9,7 @@ import { servedClientPacks } from "@/lib/agent/languages/server";
 import { BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
 import { agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { withCatalog } from "../../../helpers/package-catalog";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 /**
  * The #330 T2 gate: **a ledger written before `workflowType` existed still folds to
@@ -42,19 +41,16 @@ const FIXTURE = path.resolve(import.meta.dir, "../../../fixtures/agent/pre-workf
  */
 const PRE_LANGUAGE = path.resolve(import.meta.dir, "../../../fixtures/agent/pre-statement-language-ledger.ndjson");
 
-const dataDirs: string[] = [];
-
 /** Replays a raw ledger into a real backend and folds it, exactly as a server would. */
 async function foldFixture(file = FIXTURE): Promise<Awaited<ReturnType<AgentRunStore["read"]>>> {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-ledger-compat-"));
-  dataDirs.push(dataDir);
-  const world = createLocalWorld({ dataDir, recoverActiveRuns: false });
+  const dataDir = ledgerFolder("agent-ledger-compat-");
+  const world = localWorldAt(dataDir);
   const lines = fs
     .readFileSync(file, "utf8")
     .split("\n")
     .filter((line) => line.trim().length > 0);
   const runId = String((JSON.parse(lines[0] ?? "{}") as { runId?: unknown }).runId);
-  for (const line of lines) await world.writeToStream(ledgerStreamName(runId), runId, `${line}\n`);
+  for (const line of lines) await world.streams.write(runId, ledgerStreamName(runId), `${line}\n`);
   return new AgentRunStore({ world }).read(runId);
 }
 
@@ -110,8 +106,8 @@ describe("the fixture is the real thing", () => {
   });
 });
 
-process.on("exit", () => {
-  for (const dir of dataDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+afterAll(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 describe("a ledger written before autoExecute existed", () => {
@@ -192,9 +188,8 @@ describe("a run of a declared language resumed in a fresh process", () => {
   test("is offered its language's tools and judged by its verifier from the ledger alone", async () => {
     // The planted package engine's own declared language, served while its catalog is installed.
     await withCatalog(agentPackageLanguageCatalog({ honours: ["readOnly"] }), async () => {
-      const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-ledger-compat-"));
-      dataDirs.push(dataDir);
-      const world = createLocalWorld({ dataDir, recoverActiveRuns: false });
+      const dataDir = ledgerFolder("agent-ledger-compat-");
+      const world = localWorldAt(dataDir);
       const opened = await new AgentRunStore({ world }).openRun({
         mode: "agent",
         workflowType: "investigation",

@@ -1,7 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import {
   type CallContext,
   type ExecuteAnswer,
@@ -10,7 +7,6 @@ import {
   rowsSource,
 } from "@libredb/provider-sdk/calls";
 import { providerError } from "@libredb/provider-sdk/errors";
-import { createLocalWorld } from "@workflow/world-local";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
 import {
   connectionIdentity,
@@ -59,6 +55,7 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { workflowAvailability } from "../../../helpers/bundled-agent-registry";
 import { servingCommittedPackagesWithFunctions } from "../../../helpers/committed-package-catalog";
 import { packageEngineRun } from "../../../helpers/planted-sql-overlay";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -84,10 +81,8 @@ afterAll(forgetServerCatalog);
 /** The author every fence of the run names: the PostgreSQL provider, from its package. */
 const author = () => engineAuthor(POSTGRES);
 
-const dataDirs: string[] = [];
-
-afterAll(() => {
-  for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
+afterAll(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 const connection: DatabaseConnection = { id: "conn_pg", name: "Orders", type: "postgres", createdAt: new Date(0) };
@@ -142,7 +137,7 @@ function billingExecute(
  * sessions are a run's on the served PostgreSQL package and whose capabilities and labels are read from its record.
  */
 async function boot(dataDir: string, execute: Execute) {
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+  const store = new AgentRunStore({ world: localWorldAt(dataDir) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const service = new AgentRunService({ store, resources: { tracker, artifacts } });
@@ -166,8 +161,7 @@ async function boot(dataDir: string, execute: Execute) {
 }
 
 function freshDataDir(): string {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-read-allowance-"));
-  dataDirs.push(dataDir);
+  const dataDir = ledgerFolder("agent-read-allowance-");
   return dataDir;
 }
 

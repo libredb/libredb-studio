@@ -13,7 +13,6 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
 import { rowsSource } from "@libredb/provider-sdk/calls";
 import type { AgentCuratedReading, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { clearProviderCache } from "@/lib/db/factory";
@@ -26,6 +25,7 @@ import { admitSessionPackages, type SessionPackage, setHooks } from "../../../he
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import { answersProse, callsTool, type Turn } from "../../../isolated/fixtures/agent-scripted-model";
 import { chatToolCallStream } from "../../../isolated/fixtures/agent-transport";
+import { releaseLedgerFolders } from "../../../helpers/local-world";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -101,7 +101,6 @@ const rowOf = (engine: string, data: NonNullable<StatementLanguageData>) => ({
 });
 
 const providers = scratchDirectory("studio-declared-notices-");
-const dataDirs: string[] = [];
 beforeAll(async () => {
   await admitSessionPackages(
     providers,
@@ -112,7 +111,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await clearProviderCache();
   removeScratch(providers);
-  for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 /** Hooks of `engine`'s package: each reading answers two rows, each statement one row. */
@@ -156,7 +155,6 @@ describe("what a curated reading's run is told from its declared words", () => {
     answersEverything(HELD_ENGINE);
     const run = await driveDeclaredReading(HELD_ENGINE, {
       workflowType: "database-assessment",
-      dataDirs,
       turns: [
         callsTool("run_read_query", { statement: JSON.stringify({ read: "topics" }) }, "call_read"),
         // A report resting on a read of its own and on no reading: held, and told the `none` shortfall's notice.
@@ -187,7 +185,6 @@ describe("what a curated reading's run is told from its declared words", () => {
     answersEverything(CITED_ENGINE);
     const run = await driveDeclaredReading(CITED_ENGINE, {
       workflowType: "database-assessment",
-      dataDirs,
       turns: [
         callsTool("run_read_query", { statement: JSON.stringify({ read: "topics" }) }, "call_read"),
         callsTool("sample_widgets", { space: "w1" }, "call_sample"),
@@ -210,7 +207,6 @@ describe("what a curated reading's run is told from its declared words", () => {
     answersEverything(HELD_ENGINE);
     const run = await driveDeclaredReading(HELD_ENGINE, {
       workflowType: "database-assessment",
-      dataDirs,
       turns: [
         callsTool("sample_widgets", { space: "w1" }, "call_one"),
         callsTool("sample_widgets", { space: "w2" }, "call_two"),

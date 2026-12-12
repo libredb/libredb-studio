@@ -5,7 +5,7 @@
  * A run is driven exactly once, by the process that opened it; if that process
  * dies mid-run the run stays `running` with nobody to pick it up. This module
  * closes the loop for the local, single-instance backend: at boot and then on a
- * timer it lists the ledger streams, finds the ones that are stale, and drives
+ * timer it lists the runs the store's run index names, finds the ones that are stale, and drives
  * them through the same `driveAgentRun` the start route uses.
  *
  * Single-flight is the drive's own durable claim (backlog B5), not a
@@ -23,16 +23,14 @@
  * so a still-live drive always refuses the sweep's drive at claim time first.
  */
 
-import { readdir, readFile } from "node:fs/promises";
-import path from "node:path";
 import { logger } from "@/lib/logger";
 import {
   agentResumeSweepIntervalMs,
   agentStaleRunAfterMs,
   isAgentRuntimeEnabled,
-  resolveAgentLedgerDirectory,
+  resolveAgentDurableBackend,
 } from "./config";
-import { AGENT_LEDGER_STREAM_PREFIX, AgentRunUnavailableError } from "./run-store";
+import { AgentRunUnavailableError } from "./run-store";
 import type { AgentRunService, AgentRunStatusReport } from "./run-service";
 
 /** The outcome of one sweep pass, for the operator's log line. */
@@ -64,45 +62,16 @@ export function isStaleRun(report: AgentRunStatusReport, nowMs: number, staleAft
 }
 
 /**
- * Lists the run ids this server's local ledger holds.
+ * Lists the run ids the sweep considers: the store's run index on the `local` backend, and none on any other.
  *
- * Read from the world's OWN registry, `streams/runs/<id>.json`, each of which
- * holds `{ "streams": [...] }` — the stream names that run wrote. The agent
- * ledger is the entry carrying `AGENT_LEDGER_STREAM_PREFIX`, and the run id is
- * what follows it. Not from `readdir(streams/)`: that directory holds exactly
- * two entries, `runs` and `chunks`, and never one named per stream, so matching
- * the prefix against it finds nothing whatever the ledger actually holds.
- *
- * Returns `[]` when the registry does not exist yet or cannot be read — a first
- * boot has nothing to sweep, and a permission fault is the ledger's problem to
- * report, not the sweep's. A single unreadable or malformed registry file is
- * skipped for the same reason, rather than failing the whole pass.
+ * The scope is the one the sweep has always had: the drive claim serializes drives within one process only (backlog
+ * B5), so a sweep on the multi-replica backend could drive one run from two replicas. Before the run index, the list
+ * came from the 4.x local world's own files, which a server on the multi-replica backend never had, so it found nothing
+ * there. The backend check states that scope instead of leaving it to a directory's absence.
  */
-export async function listLocalAgentRunIds(directory = resolveAgentLedgerDirectory()): Promise<string[]> {
-  const runsDir = path.join(directory, "streams", "runs");
-  let names: string[];
-  try {
-    names = await readdir(runsDir);
-  } catch {
-    return [];
-  }
-  const ids = new Set<string>();
-  for (const name of names) {
-    if (!name.endsWith(".json")) continue;
-    let streams: unknown;
-    try {
-      streams = JSON.parse(await readFile(path.join(runsDir, name), "utf8"))?.streams;
-    } catch {
-      continue;
-    }
-    if (!Array.isArray(streams)) continue;
-    for (const stream of streams) {
-      if (typeof stream !== "string" || !stream.startsWith(AGENT_LEDGER_STREAM_PREFIX)) continue;
-      const runId = stream.slice(AGENT_LEDGER_STREAM_PREFIX.length);
-      if (runId.length > 0) ids.add(runId);
-    }
-  }
-  return [...ids];
+export async function listLocalAgentRunIds(service: AgentRunService): Promise<string[]> {
+  if (resolveAgentDurableBackend() !== "local") return [];
+  return [...(await service.listRunIds())];
 }
 
 /**
@@ -188,7 +157,7 @@ export async function sweepOnce(options: {
   readonly staleAfterMs?: number;
   readonly listRunIds?: () => Promise<string[]>;
 }): Promise<ResumeSweepOutcome> {
-  const runIds = await (options.listRunIds ?? listLocalAgentRunIds)();
+  const runIds = await (options.listRunIds ?? (() => listLocalAgentRunIds(options.service)))();
   return sweepStaleRuns({
     service: options.service,
     drive: options.drive,

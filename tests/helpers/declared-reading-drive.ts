@@ -9,10 +9,6 @@
  * generated at run time; paths are built with `path.join`, so every platform takes the same steps.
  */
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
 import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
@@ -38,18 +34,21 @@ import {
   scriptedModel,
   type Turn,
 } from "../isolated/fixtures/agent-scripted-model";
+import { ledgerFolder, localWorldAt } from "./local-world";
 
 /** What a drive left: the run's folded record, its events and the requests the model was sent. */
 export interface DeclaredReadingDrive {
   readonly record: AgentRunRecord;
   readonly events: readonly AgentRunEvent[];
   readonly turns: readonly Turn[];
+  /** The run's data directory, for a second store over the same files. */
+  readonly dataDir: string;
 }
 
 /**
  * One agent-mode run of `workflowType` on the served engine `engine`, driven by `turns` and then two turns of prose;
- * `prior` is appended to the ledger before the drive, as a resumed run finds it. Its data directory is pushed onto
- * `dataDirs`, for the caller to remove.
+ * `prior` is appended to the ledger before the drive, as a resumed run finds it. Its data directory and world come from
+ * tests/helpers/local-world.ts, so the caller's `releaseLedgerFolders` closes and removes them.
  *
  * @throws {Error} Where the workflow does not open on the engine, or the run left no ledger.
  */
@@ -59,13 +58,11 @@ export async function driveDeclaredReading(
     readonly workflowType: AgentRunWorkflowType;
     readonly turns: readonly ScriptedTurn[];
     readonly prior?: readonly AgentRunEvent[];
-    readonly dataDirs: string[];
   },
 ): Promise<DeclaredReadingDrive> {
-  const { workflowType, turns, prior = [], dataDirs } = options;
+  const { workflowType, turns, prior = [] } = options;
   forgetHeldSnapshots();
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "declared-reading-drive-"));
-  dataDirs.push(dataDir);
+  const dataDir = ledgerFolder("declared-reading-drive-");
   const record = servedEngineRecord(engine);
   const connection = {
     id: `seed:${randomUUID()}`,
@@ -76,7 +73,7 @@ export async function driveDeclaredReading(
     createdAt: new Date(0),
   } as EngineConnection;
   const { capabilities, labels } = agentEngineDeclarations(record);
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+  const store = new AgentRunStore({ world: localWorldAt(dataDir) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const service = new AgentRunService({ store, resources: { tracker, artifacts } });
@@ -119,7 +116,7 @@ export async function driveDeclaredReading(
   }).catch(() => undefined);
   const view = await store.read(run.runId);
   if (!view) throw new Error(`run ${run.runId} has no ledger`);
-  return { record: view.record, events: view.record.events, turns: script.turns };
+  return { record: view.record, events: view.record.events, turns: script.turns, dataDir };
 }
 
 /** The `user` messages one request carried, each as its text. */

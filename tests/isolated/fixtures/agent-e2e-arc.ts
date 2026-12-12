@@ -14,11 +14,7 @@
  * importing it shares its process with.
  */
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { expect } from "bun:test";
-import { createLocalWorld } from "@workflow/world-local";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import type { AgentEngineCapabilities, AgentEngineLabels } from "@/lib/agent/engine-view";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
@@ -38,6 +34,7 @@ import { createTargetScope } from "@/lib/db/operations/policy";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import type { QueryResult } from "@/lib/types";
 import { chatToolCallStream, type FetchDouble } from "./agent-transport";
+import { ledgerFolder, localWorldAt } from "../../helpers/local-world";
 
 // An admin, because an engine that opens a host file opens it only for a trusted requester (#1523), and an arc on such
 // an engine opens on an inline connection; the other arcs read no file-access posture, so the role changes nothing there.
@@ -106,20 +103,6 @@ const REPORT_CLAIM = "Paid is the dominant order status.";
 
 // ─── one process's view of a run ────────────────────────────────────────────
 
-const tempDirs: string[] = [];
-
-/** A fresh temporary directory, removed by `removeTempDirs`. */
-export function freshTempDir(prefix: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  tempDirs.push(dir);
-  return dir;
-}
-
-/** Removes every directory `freshTempDir` made since the last call; a file calls it after each case. */
-export function removeTempDirs(): void {
-  for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
-}
-
 /** How a fixture's run reaches the database; see the module's docblock. */
 type ArcArm = { readonly kind: "package"; readonly engine: EngineRecord };
 
@@ -167,13 +150,14 @@ function packageSessions(connection: EngineConnection, engine: EngineRecord): Ag
 /**
  * Drives the whole arc once, against whichever engine the fixture opens.
  *
- * The ledger is a real `@workflow/world-local` over a real temporary directory; the
- * budget tracker, artifact store, deadline and repair ledger are this drive's own, as
+ * The ledger is a real `@workflow/world-local` over a real temporary directory from
+ * tests/helpers/local-world.ts, which the caller's `releaseLedgerFolders` closes and
+ * removes; the budget tracker, artifact store, deadline and repair ledger are this drive's own, as
  * they are in production.
  */
 export async function driveArc(fixture: Fixture): Promise<Arc> {
   const store = new AgentRunStore({
-    world: createLocalWorld({ dataDir: freshTempDir("agent-e2e-ledger-"), recoverActiveRuns: false }),
+    world: localWorldAt(ledgerFolder("agent-e2e-ledger-")),
   });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 32 });

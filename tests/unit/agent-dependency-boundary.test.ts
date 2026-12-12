@@ -34,12 +34,15 @@ const manifest: PackageManifest = JSON.parse(
   fs.readFileSync(path.join(ROOT, "package.json"), "utf8"),
 ) as PackageManifest;
 
-/** Exact versions ratified by the owner when the runtime spike closed; `ai` was raised on 2026-10-19 and on 2026-12-12 with the providers below. */
+/**
+ * Exact versions ratified by the owner when the runtime spike closed; `ai` was raised on 2026-10-19 and on 2026-12-12 with
+ * the providers below, and `workflow` with its two worlds moved to 5.x on 2026-12-12, when the owner asked for it.
+ */
 const RATIFIED_RUNTIME: Readonly<Record<string, string>> = {
   ai: "7.1.5",
-  workflow: "4.8.1",
-  "@workflow/world-local": "4.2.4",
-  "@workflow/world-postgres": "4.3.3",
+  workflow: "5.10.1",
+  "@workflow/world-local": "5.6.6",
+  "@workflow/world-postgres": "5.6.3",
 };
 
 /**

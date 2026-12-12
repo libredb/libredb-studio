@@ -1,11 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { rowsSource } from "@libredb/provider-sdk/calls";
 import type { AgentCuratedReading, StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { createLocalWorld } from "@workflow/world-local";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
@@ -44,6 +40,7 @@ import { admittedManifest, declaredLanguageSha256, withStatementLanguageData } f
 import { admitSessionPackages, setHooks } from "../../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import { packageEngineRun } from "../../../helpers/planted-sql-overlay";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -117,10 +114,8 @@ afterAll(async () => {
  * execute answers every statement with one row.
  */
 
-const dataDirs: string[] = [];
-
-afterAll(() => {
-  for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
+afterAll(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 interface Drive {
@@ -143,8 +138,7 @@ async function drive(
 ): Promise<Drive> {
   const { workflowType, turns = [], prior = [] } = options;
   forgetHeldSnapshots();
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-narration-pins-"));
-  dataDirs.push(dataDir);
+  const dataDir = ledgerFolder("agent-narration-pins-");
   const run = packageEngineRun(engine, {
     mode: "agent",
     statementLanguage: "sql",
@@ -158,7 +152,7 @@ async function drive(
   });
   const { connection } = run.context;
   const declared = agentEngineDeclarations(engine);
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+  const store = new AgentRunStore({ world: localWorldAt(dataDir) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const service = new AgentRunService({ store, resources: { tracker, artifacts } });
@@ -323,7 +317,6 @@ describe("the held notice", () => {
     answersReadings();
     const run = await driveDeclaredReading(HELD_ENGINE, {
       workflowType: "database-assessment",
-      dataDirs,
       turns: [callsTool("sample_widgets", { space: "w1" }, "call_sample")],
     });
 
@@ -335,7 +328,6 @@ describe("the held notice", () => {
     answersReadings();
     const run = await driveDeclaredReading(HELD_ENGINE, {
       workflowType: "database-assessment",
-      dataDirs,
       prior: [{ kind: "guidance-issued", atMs: 1, notice: "usage-bar", atTurn: 1, toolCalls: 1 }],
       turns: [callsTool("sample_widgets", { space: "w1" }, "call_sample")],
     });

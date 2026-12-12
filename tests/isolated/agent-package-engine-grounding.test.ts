@@ -22,12 +22,8 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import type { OpenContext, TreeRequest } from "@libredb/provider-sdk/calls";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
-import { createLocalWorld } from "@workflow/world-local";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
@@ -58,6 +54,7 @@ import { statementCompletion, statementTokenizer } from "../helpers/planted-comp
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import { answersProse, modelOver, promptText, scriptedModel } from "./fixtures/agent-scripted-model";
 import { workflowAvailability } from "../helpers/bundled-agent-registry";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
 
 /** One container level and one relation kind, in words no engine of Studio's uses. */
 const TREE_MODEL: ObjectModel = {
@@ -155,7 +152,6 @@ const withSpelling = (engine: EditableEngine) => {
 /** A row that opens the engine for a caller whose file access is denied, the run's actor being no administrator. */
 const ROW = { deniedFileAccessRefusal: null } as const;
 const providers = scratchDirectory("studio-agent-package-grounding-");
-const dataDirs: string[] = [];
 
 beforeAll(async () => {
   installHostCore(createHostCore(), "test");
@@ -201,7 +197,7 @@ afterAll(async () => {
   forgetServerCatalog();
   forgetHostCore();
   removeScratch(providers);
-  for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 /** The answer a tree hook gives each action unless a case gives its own: two collections in one folder. */
@@ -279,9 +275,8 @@ async function openRun(
   workflowType: AgentRunWorkflowType,
   facts: { readonly statementLanguage?: "sql" } = {},
 ) {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-package-grounding-"));
-  dataDirs.push(dataDir);
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+  const dataDir = ledgerFolder("agent-package-grounding-");
+  const store = new AgentRunStore({ world: localWorldAt(dataDir) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const service = new AgentRunService({ store, resources: { tracker, artifacts } });

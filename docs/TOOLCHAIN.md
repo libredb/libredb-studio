@@ -176,6 +176,19 @@ It is a `file:` dependency rather than a workspace package: Turbopack bundles a 
 Bun copies the directory at install time, so an edit to the loader reaches the installed copy only through `bun install`, and [`tests/unit/lib/provider-loader/packaging.test.ts`](../tests/unit/lib/provider-loader/packaging.test.ts) fails until it does.
 Each Dockerfile copies the loader's directory before its install, since without it the install still exits 0, with no loader.
 
+## The local world patch
+
+`@workflow/world-local` 5.6.6 carries a patch, `patches/@workflow%2Fworld-local@5.6.6.patch`, written by `bun patch` and named by `patchedDependencies` in `package.json`.
+It fixes two defects that occur only when the package runs on Bun, which runs the tests; the server and the `npx` launcher run on Node.js, where the patch changes nothing.
+On Bun, `world.close()` threw, because the queue built an `undici` `Agent` and the `undici` Bun serves is an empty class with no `close()`.
+Bun's `fetch` ignores a `dispatcher` (measured on Bun 1.4.5), so on Bun the patched queue builds no `Agent` and `fetch` uses Bun's own client.
+On Bun, a closed world also kept `world.db` and its `-wal` and `-shm` files open until its prepared statements were garbage collected, because `bun:sqlite` closes a database only once every statement on it is finalized.
+The patched driver finalizes them before it closes the database.
+Together they let a test close its worlds and remove its data folder, which Windows refuses while a file in it is open ([`tests/helpers/local-world.ts`](../tests/helpers/local-world.ts)).
+Each Dockerfile copies `patches/` before its install, since a frozen install without the patch file fails.
+Both defects are reported upstream in [vercel/workflow#6092](https://github.com/vercel/workflow/issues/6092).
+The patch is dropped as soon as an upstream release fixes both defects: each upgrade of `@workflow/world-local` is first tried without it.
+
 ## The host page benchmark
 
 `bun run bench:host-page` ([`scripts/host-page-benchmark.ts`](../scripts/host-page-benchmark.ts)) answers generated pages of results through the provider host's in-process path and checks two owner-signed thresholds: T4, the longest event-loop slice while the host's execute runs, at most 50 ms in every case, and T5, the live heap the host adds beside the rows at the largest page, at most 160 MiB.

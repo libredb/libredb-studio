@@ -13,10 +13,6 @@
  */
 
 import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
 import { createMockRequest } from "../../helpers/mock-next";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
@@ -33,12 +29,13 @@ import * as realAuth from "@/lib/auth";
 import * as realFactory from "@/lib/db/factory";
 import { logger } from "@/lib/logger";
 import * as realResolveConnection from "@/lib/seed/resolve-connection";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../helpers/local-world";
 
-const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-unavailable-run-"));
-const world = createLocalWorld({ dataDir, recoverActiveRuns: false });
+const dataDir = ledgerFolder("agent-unavailable-run-");
+const world = localWorldAt(dataDir);
 
-afterAll(() => {
-  fs.rmSync(dataDir, { recursive: true, force: true });
+afterAll(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 const OWNER = "ada";
@@ -155,7 +152,7 @@ async function chunkCount(runId: string): Promise<number> {
   let count = 0;
   let cursor: string | undefined;
   for (;;) {
-    const page = await world.getStreamChunks(realRunStore.ledgerStreamName(runId), "", { cursor });
+    const page = await world.streams.getChunks(runId, realRunStore.ledgerStreamName(runId), { cursor });
     count += page.data.length;
     if (!page.hasMore || page.cursor === null) return count;
     cursor = page.cursor;

@@ -1,12 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createLocalWorld, type LocalWorld } from "@workflow/world-local";
+import type { LocalWorld } from "@workflow/world-local";
 import { type AgentHistoryEntry, decodeHistoryCursor } from "@/lib/agent/history";
 import { AgentRunStore } from "@/lib/agent/run-store";
 import { AgentStateError } from "@/lib/agent/state-guard";
 import { platformTimeoutMs } from "../../../helpers/platform-timeout";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 /**
  * The history index over a REAL `@workflow/world-local`, for the same reason
@@ -15,30 +13,27 @@ import { platformTimeoutMs } from "../../../helpers/platform-timeout";
  * not prove that a second store reads a history entry the first one wrote.
  */
 
-const dataDirs: string[] = [];
-
 /**
  * The time the listing over 10 000 entries is held to, and the kill bound the test and its
  * cleanup get.
  *
- * On linux-x64 the whole file runs in 2.1s, so both are slack by two orders of magnitude and
- * catch only a catastrophic regression. On windows-latest the same file took 141.7s and this
- * test alone 128.6s, over the 120 000ms it used to be given (CI run 35242402285): writing and
- * then deleting 10 000 chunk files is an order of magnitude dearer there. So the measured
- * claim below is raised on Windows only, through `platformTimeoutMs`, and the kill bound is
- * the Windows-sized one for everyone, because a kill bound is a backstop and the claim is
- * what has to stay tight on the leg that runs in 2.1s.
+ * On linux-x64 this test runs in 0.47s and the whole file in 0.76s, so both are slack by
+ * orders of magnitude and catch only a catastrophic regression. The Windows raise through
+ * `platformTimeoutMs` and the Windows-sized kill bound were measured on the earlier ledger
+ * runtime, which wrote one file per entry: there the file took 141.7s on windows-latest and
+ * this test alone 128.6s (CI run 35242402285). The ledger is now rows in one SQLite file, and
+ * no Windows run has measured it since, so both stay until one does; the kill bound is a
+ * backstop, and the claim is what has to stay tight on the leg that runs in 0.47s.
  */
 const LISTING_BUDGET_MS = platformTimeoutMs(120_000);
 
 function freshDataDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-run-history-"));
-  dataDirs.push(dir);
+  const dir = ledgerFolder("agent-run-history-");
   return dir;
 }
 
 function storeAt(dataDir = freshDataDir()): { store: AgentRunStore; dataDir: string } {
-  const world: LocalWorld = createLocalWorld({ dataDir, recoverActiveRuns: false });
+  const world: LocalWorld = localWorldAt(dataDir);
   return { store: new AgentRunStore({ world }), dataDir };
 }
 
@@ -59,15 +54,9 @@ function finish(overrides: Partial<AgentHistoryEntry> = {}): Omit<AgentHistoryEn
   };
 }
 
-afterEach(() => {
-  while (dataDirs.length > 0) {
-    const dir = dataDirs.pop();
-    if (dir) fs.rmSync(dir, { recursive: true, force: true });
-  }
-  // The 10 000-entry test leaves 10 000 chunk files behind, and deleting them
-  // all on a Windows runner exceeds bun's default hook timeout — the hook is the
-  // slow part, not the test, so it gets the same generous bound as the test.
-}, 240_000);
+afterEach(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
+});
 
 describe("AgentRunStore — the history index", () => {
   test("records a finished run and lists it back as one conversation", async () => {
@@ -150,7 +139,7 @@ describe("AgentRunStore — the history index", () => {
     const first = storeAt();
     await first.store.recordHistoryFinish(finish());
 
-    const second = new AgentRunStore({ world: createLocalWorld({ dataDir: first.dataDir, recoverActiveRuns: false }) });
+    const second = new AgentRunStore({ world: localWorldAt(first.dataDir) });
     const page = await second.listConversations("ada");
 
     expect(page.conversations).toHaveLength(1);
@@ -235,7 +224,7 @@ describe("AgentRunStore — the history index", () => {
     // A restarted process reads the same files: the run is still the authority,
     // and the index has no entry for it. There is no rebuild, by design.
     const second = new AgentRunStore({
-      world: createLocalWorld({ dataDir: first.dataDir, recoverActiveRuns: false }),
+      world: localWorldAt(first.dataDir),
     });
     expect((await second.read(record.runId))?.record.status).toBe("succeeded");
     expect((await second.listConversations("ada")).conversations).toEqual([]);
@@ -290,8 +279,8 @@ describe("AgentRunStore — the history index", () => {
     // the retention cap, so the LISTING is bounded (50) even though the READ is
     // not — the listing cost is O(entries), which is the documented limit. The
     // store reads in 1 000-chunk pages (`STREAM_CHUNK_PAGE_SIZE`), so the read is
-    // a handful of directory walks rather than a re-walk per 100-chunk page; the
-    // bound below catches a catastrophic regression, not a fast path.
+    // ten page queries rather than a hundred 100-chunk ones; the bound below
+    // catches a catastrophic regression, not a fast path.
     expect(page.conversations).toHaveLength(50);
     expect(elapsed).toBeLessThan(LISTING_BUDGET_MS);
   }, 240_000);

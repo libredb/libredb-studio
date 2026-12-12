@@ -6,10 +6,11 @@
  * its OWN timeout to `test()` overrides that default, so the heavy ones opt back in
  * here instead of carrying a single number sized for the slowest platform.
  *
- * The gap is not small. `tests/unit/lib/agent/run-store-history.test.ts` writes 10 000
- * history chunk files and then deletes them: 2.1s for the whole file on linux-x64,
- * 141.7s on windows-latest, with the 10 000-entry test alone at 128.6s against the
- * 120 000ms bound it had set for itself (CI run 35242402285). A flat raise would hide
+ * The gap is not small. `tests/unit/lib/agent/run-store-history.test.ts`, on the earlier
+ * ledger runtime that wrote one file per entry, wrote 10 000 history entries and then
+ * deleted them: 2.1s for the whole file on linux-x64, 141.7s on windows-latest, with the
+ * 10 000-entry test alone at 128.6s against the 120 000ms bound it had set for itself
+ * (CI run 35242402285). A flat raise would hide
  * a real regression on the leg that runs in 2.1s, which is the leg every contributor
  * and the coverage gate use, so the raise is Windows only.
  *

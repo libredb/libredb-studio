@@ -60,9 +60,9 @@ beforeEach(() => {
   consoleSpy = spyOn(console, "log").mockImplementation(() => {});
 });
 
-afterEach(() => {
+afterEach(async () => {
   consoleSpy.mockRestore();
-  for (const run of runs.splice(0)) run.dispose();
+  await Promise.all(runs.splice(0).map((run) => run.dispose()));
 });
 
 /** The text an attacker with write access to the database would choose. */

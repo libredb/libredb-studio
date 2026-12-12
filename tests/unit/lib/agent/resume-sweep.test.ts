@@ -1,12 +1,9 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createLocalWorld, type LocalWorld } from "@workflow/world-local";
+import type { LocalWorld } from "@workflow/world-local";
 import { logger } from "@/lib/logger";
 import { agentResumeSweepIntervalMs, agentStaleRunAfterMs } from "@/lib/agent/config";
 import { AgentRunService } from "@/lib/agent/run-service";
-import { AgentRunStore, AgentRunStoreError, ledgerStreamName } from "@/lib/agent/run-store";
+import { AGENT_RUN_INDEX_STREAM, AgentRunStore, AgentRunStoreError, ledgerStreamName } from "@/lib/agent/run-store";
 import {
   isStaleRun,
   listLocalAgentRunIds,
@@ -18,6 +15,7 @@ import {
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import type { QueryResult } from "@/lib/types";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 const ACTOR = { sessionId: "sess_1", role: "admin" } as const;
 
@@ -28,12 +26,8 @@ const START_INPUT = {
   objective: "Why is the orders report slow?",
 } as const;
 
-const dataDirs: string[] = [];
-
 function freshDataDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-resume-sweep-"));
-  dataDirs.push(dir);
-  return dir;
+  return ledgerFolder("agent-resume-sweep-");
 }
 
 function fakeClock(startAt = 1_700_000_000_000): { read: () => number; set: (value: number) => void } {
@@ -48,18 +42,15 @@ function fakeClock(startAt = 1_700_000_000_000): { read: () => number; set: (val
 
 function harness(clock?: () => number): { service: AgentRunService; dataDir: string; world: LocalWorld } {
   const dataDir = freshDataDir();
-  const world = createLocalWorld({ dataDir, recoverActiveRuns: false });
+  const world = localWorldAt(dataDir);
   const store = new AgentRunStore({ world, clock });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 20 });
   return { service: new AgentRunService({ store, resources: { tracker, artifacts }, clock }), dataDir, world };
 }
 
-afterEach(() => {
-  while (dataDirs.length > 0) {
-    const dir = dataDirs.pop();
-    if (dir) fs.rmSync(dir, { recursive: true, force: true });
-  }
+afterEach(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 describe("isStaleRun", () => {
@@ -81,65 +72,63 @@ describe("isStaleRun", () => {
 });
 
 describe("listLocalAgentRunIds", () => {
-  /**
-   * Writes the registry the way `@workflow/world-local` writes it: one
-   * `streams/runs/<id>.json` per run, holding the stream names that run wrote.
-   * Built here rather than by hand-making `streams/<name>` directories, which
-   * the world never creates — a fixture in that shape passes while the real
-   * ledger returns nothing.
-   */
-  function writeRunRegistry(dir: string, id: string, streams: readonly string[]): void {
-    const runsDir = path.join(dir, "streams", "runs");
-    fs.mkdirSync(runsDir, { recursive: true });
-    fs.writeFileSync(path.join(runsDir, `${id}.json`), JSON.stringify({ streams }, null, 2));
+  const WORLD_ENV = ["WORKFLOW_TARGET_WORLD", "VERCEL_DEPLOYMENT_ID"] as const;
+
+  async function withWorldTarget(target: string | undefined, body: () => Promise<void>): Promise<void> {
+    const saved = WORLD_ENV.map((key) => [key, process.env[key]] as const);
+    for (const key of WORLD_ENV) delete process.env[key];
+    if (target !== undefined) process.env.WORKFLOW_TARGET_WORLD = target;
+    try {
+      await body();
+    } finally {
+      for (const [key, value] of saved) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   }
 
-  test("lists only agent-ledger streams, by run id", async () => {
-    const dir = freshDataDir();
-    writeRunRegistry(dir, "arun_a", ["agent-ledger-arun_a"]);
-    writeRunRegistry(dir, "sess_1", ["agent-history-sess_1"]);
-    writeRunRegistry(dir, "other", ["other"]);
+  test("a real local world's runs are discoverable through the store's run index", async () => {
+    const h = harness();
+    const first = await h.service.start(START_INPUT);
+    const second = await h.service.start({ ...START_INPUT, objective: "And the invoices report?" });
 
-    expect(await listLocalAgentRunIds(dir)).toEqual(["arun_a"]);
-  });
-
-  test("reads the run id out of a registry that names several streams", async () => {
-    const dir = freshDataDir();
-    writeRunRegistry(dir, "arun_b", ["agent-history-sess_2", "agent-ledger-arun_b"]);
-
-    expect(await listLocalAgentRunIds(dir)).toEqual(["arun_b"]);
-  });
-
-  test("a real local world's ledger is discoverable, not just a hand-built fixture", async () => {
-    const dir = freshDataDir();
-    const store = new AgentRunStore({ world: createLocalWorld({ dataDir: dir, recoverActiveRuns: false }) });
-    const service = new AgentRunService({
-      store,
-      resources: {
-        tracker: new ExecutionBudgetTracker(),
-        artifacts: new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 20 }),
-      },
+    await withWorldTarget(undefined, async () => {
+      expect(await listLocalAgentRunIds(h.service)).toEqual([first.runId, second.runId]);
     });
-    const { runId } = await service.start(START_INPUT);
-
-    // The point of this case: the layout is the world's, never the test's.
-    expect(await listLocalAgentRunIds(dir)).toEqual([runId]);
   });
 
-  test("skips a registry file that is unreadable or not the shape it should be", async () => {
-    const dir = freshDataDir();
-    const runsDir = path.join(dir, "streams", "runs");
-    fs.mkdirSync(runsDir, { recursive: true });
-    fs.writeFileSync(path.join(runsDir, "broken.json"), "{ not json");
-    fs.writeFileSync(path.join(runsDir, "wrong-shape.json"), JSON.stringify({ streams: "nope" }));
-    fs.writeFileSync(path.join(runsDir, "not-a-registry.txt"), "ignored");
-    writeRunRegistry(dir, "arun_c", ["agent-ledger-arun_c"]);
+  test("lists nothing on the world-postgres backend, which the sweep does not cover", async () => {
+    const h = harness();
+    await h.service.start(START_INPUT);
 
-    expect(await listLocalAgentRunIds(dir)).toEqual(["arun_c"]);
+    await withWorldTarget("@workflow/world-postgres", async () => {
+      expect(await listLocalAgentRunIds(h.service)).toEqual([]);
+    });
   });
 
-  test("returns an empty list when the streams directory is absent", async () => {
-    expect(await listLocalAgentRunIds(freshDataDir())).toEqual([]);
+  test("an index entry whose run has no ledger is skipped by the sweep, and the run beside it is driven", async () => {
+    const clock = fakeClock();
+    const h = harness(clock.read);
+    // What a crash between the index line and the header leaves behind.
+    await h.world.streams.write("arun_ghost", AGENT_RUN_INDEX_STREAM, "arun_ghost\n");
+    const { runId } = await h.service.start(START_INPUT);
+    await h.service.markRunning(runId);
+    clock.set(clock.read() + 60_001);
+
+    const driven: string[] = [];
+    await withWorldTarget(undefined, async () => {
+      const outcome = await sweepOnce({
+        service: h.service,
+        drive: async (id) => {
+          driven.push(id);
+        },
+        now: clock.read,
+        staleAfterMs: 60_000,
+      });
+      expect(outcome).toEqual({ claimed: 1, skipped: 0, unavailable: 0 });
+    });
+    expect(driven).toEqual([runId]);
   });
 });
 
@@ -279,7 +268,7 @@ describe("sweepStaleRuns", () => {
     const clock = fakeClock();
     const h = harness(clock.read);
     const { runId: broken } = await h.service.start(START_INPUT);
-    await h.world.writeToStream(ledgerStreamName(broken), broken, "not json\n");
+    await h.world.streams.write(broken, ledgerStreamName(broken), "not json\n");
     const { runId: stale } = await h.service.start({ ...START_INPUT, objective: "another question" });
     await h.service.markRunning(stale);
     clock.set(clock.read() + 60_001);

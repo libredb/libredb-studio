@@ -1,8 +1,4 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
 import { AgentRunService } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
@@ -16,6 +12,7 @@ import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptor
 import { OperationRegistry } from "@/lib/db/operations/registry";
 import type { RegistrableOperationDescriptor } from "@/lib/db/operations/types";
 import { BUNDLED_CLIENT_PACKS } from "../helpers/bundled-agent-registry";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
 
 /**
  * The four policy gates, stated as gates (#330 T4).
@@ -30,9 +27,8 @@ import { BUNDLED_CLIENT_PACKS } from "../helpers/bundled-agent-registry";
  * If one of these fails, the milestone's security claim has moved — not a scenario.
  */
 
-const dataDirs: string[] = [];
-afterAll(() => {
-  for (const dir of dataDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+afterAll(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 const WORKFLOWS: readonly AgentRunWorkflowType[] = [
@@ -119,9 +115,8 @@ describe("GATE — a step the ledger already settled is never executed twice", (
     invocations is the gate, and nothing else here is.
   */
   const harness = () => {
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-policy-gate-"));
-    dataDirs.push(dataDir);
-    const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+    const dataDir = ledgerFolder("agent-policy-gate-");
+    const store = new AgentRunStore({ world: localWorldAt(dataDir) });
     const tracker = new ExecutionBudgetTracker();
     const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 8 });
     return { store, service: new AgentRunService({ store, resources: { tracker, artifacts } }) };

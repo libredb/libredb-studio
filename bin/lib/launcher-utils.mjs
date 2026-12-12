@@ -422,8 +422,9 @@ export function resolveCacheDir(version, homeDir) {
  * silently look somewhere else for its history.
  *
  * It is not versioned either, unlike `resolveCacheDir`: run history belongs to
- * the user, not to the release they happened to start it with, and
- * `@workflow/world-local` migrates its own data directory across its versions.
+ * the user, not to the release they happened to start it with. A major version
+ * of `@workflow/world-local` may still not read what an earlier one wrote: 5.x
+ * does not read the runs 4.x stored (docs/AGENT.md, "The run ledger").
  *
  * Resolved, not joined, as `resolveDataDir` is: os.homedir() returns a relative
  * HOME as given on POSIX, and the server would resolve a relative ledger

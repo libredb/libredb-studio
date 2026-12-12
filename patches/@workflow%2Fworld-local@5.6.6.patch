@@ -1,0 +1,51 @@
+diff --git a/dist/db/driver.js b/dist/db/driver.js
+index 562f4cb04abfe5a9bdae3af54de38e17f1fc1bc4..31a04cdac52546d096ce88f5c1c5f4f0509f9d16 100644
+--- a/dist/db/driver.js
++++ b/dist/db/driver.js
+@@ -110,18 +110,27 @@ export function openRawDatabase(filePath) {
+         throw error;
+     }
+     const statements = new Map();
++    // bun:sqlite closes a database only once every statement prepared on it
++    // is finalized, and otherwise keeps its files open until those statements
++    // are garbage collected: on Bun each statement is kept and finalized
++    // before the close. node:sqlite finalizes them itself on close.
++    const bunStatements = isBun() ? [] : undefined;
+     return {
+         exec: (sql) => db.exec(sql),
+         prepare(sql) {
+             let statement = statements.get(sql);
+             if (!statement) {
+-                statement = wrapStatement(db.prepare(sql));
++                const raw = db.prepare(sql);
++                bunStatements?.push(raw);
++                statement = wrapStatement(raw);
+                 statements.set(sql, statement);
+             }
+             return statement;
+         },
+         close() {
+             statements.clear();
++            for (const raw of bunStatements?.splice(0) ?? [])
++                raw.finalize();
+             db.close();
+         },
+     };
+diff --git a/dist/queue.js b/dist/queue.js
+index 87b14d0752172fc9b65f82451e28ad6d86200752..2a3a6d194f74dc26553f2d45b7718058d4c600be 100644
+--- a/dist/queue.js
++++ b/dist/queue.js
+@@ -386,7 +386,12 @@ export function createQueue(config, options = {}) {
+             keepAliveMs: agentOptions.keepAliveTimeout,
+         })
+         : undefined;
+-    const httpAgent = nodeHttpAgents ? undefined : new Agent(agentOptions);
++    // Bun's fetch ignores a `dispatcher`, and the `undici` Bun serves is an
++    // empty `Agent` class with no `close()`: on Bun no undici Agent is built,
++    // and fetch delivers through Bun's own client.
++    const httpAgent = nodeHttpAgents || typeof process.versions.bun === 'string'
++        ? undefined
++        : new Agent(agentOptions);
+     const transport = new TypedJsonTransport();
+     const generateId = monotonicFactory();
+     const semaphore = new Sema(WORKFLOW_LOCAL_QUEUE_CONCURRENCY);

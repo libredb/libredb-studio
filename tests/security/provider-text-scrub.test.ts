@@ -105,7 +105,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   for (const spy of spies.splice(0)) spy.mockRestore();
-  for (const run of runs.splice(0)) run.dispose();
+  await Promise.all(runs.splice(0).map((run) => run.dispose()));
   await resetMcpTestState();
 });
 

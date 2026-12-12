@@ -331,6 +331,11 @@ export class AgentRunService {
     this.clock = options.clock ?? Date.now;
   }
 
+  /** Every run id this service's world holds, for the resume sweep; see `AgentRunStore.listRunIds`. */
+  async listRunIds(): Promise<readonly string[]> {
+    return this.store.listRunIds();
+  }
+
   /**
    * Claims the right to drive a run, durably. A second drive — in this process or
    * another — refuses rather than waits, because two drives would both pass

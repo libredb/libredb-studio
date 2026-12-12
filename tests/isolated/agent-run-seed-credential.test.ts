@@ -12,10 +12,8 @@
  * for real. The loop is replaced by one that opens every session a package engine's run can take and stops there.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
 import { createMockRequest } from "../helpers/mock-next";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
@@ -30,9 +28,10 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { resetCache } from "@/lib/seed";
 import { resetPlaintextWarnings } from "@/lib/seed/credential-resolver";
 import { servingCommittedPackageOver, stoppedOpenImpl } from "../helpers/committed-package-catalog";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
 
-const dir = mkdtempSync(join(tmpdir(), "agent-run-seed-credential-"));
-const world = createLocalWorld({ dataDir: join(dir, "ledger"), recoverActiveRuns: false });
+const dir = ledgerFolder("agent-run-seed-credential-");
+const world = localWorldAt(join(dir, "ledger"));
 
 /** The sessions a package engine's run opens, its statement session under agent-read-only and the rest under operations. */
 const SESSIONS = [
@@ -138,8 +137,8 @@ afterEach(() => {
   resetCache();
 });
 
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
+afterAll(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 describe("a run on a seed with an agent credential", () => {
