@@ -89,6 +89,24 @@ describe("workspacePackageDirectories", () => {
   });
 });
 
+describe("the bundled install", () => {
+  test("the bundled install's directory is no workspace member, so the root install neither reads its list nor locks its packages", () => {
+    const bundled = "distribution/bundled";
+    const workspaces = JSON.parse(readFileSync(path.join(repositoryRoot, "package.json"), "utf8"))
+      .workspaces as string[];
+    expect(workspaces.filter((pattern) => new Bun.Glob(pattern).match(bundled))).toEqual([]);
+    expect(
+      workspacePackageDirectories(repositoryRoot).filter((directory) => directory.startsWith("distribution/")),
+    ).toEqual([]);
+    // The root lockfile names no member there and locks no bundled provider package.
+    const rootLock = readFileSync(path.join(repositoryRoot, "bun.lock"), "utf8");
+    expect([rootLock.includes(`"${bundled}"`), /"@libredb\/provider-[a-z0-9-]+@\d/.test(rootLock)]).toEqual([
+      false,
+      false,
+    ]);
+  });
+});
+
 describe("providerPackageDirectories", () => {
   test("lists every workspace package under packages/provider- but the SDK, sorted", () => {
     const scratch = root({
