@@ -1,59 +1,54 @@
 /**
- * A workspace package imports only what it declares, and core reaches a package only by its name
+ * Studio's own workspace packages import only what they declare, and core reaches a package only by its name
  * (packages/README.md, "Imports").
  *
- * Every module a package holds, outside `node_modules` (its source, its tests and the build modules its `build` script
- * runs), imports its own files, Node built-ins, the names its `package.json` declares and `@libredb/provider-sdk`; a
- * module of its tests may also import a `bun:` module such as `bun:test`. A module outside the package's `src/` and
- * `tests/` imports no `child_process`, so a build module starts no program by a specifier the rule reads; this guards
- * the repository's install, and the contract states no sentence for it. A built-in is a name of Node.js's list as
- * Studio commits it (src/lib/provider-host/node-builtins.ts), never what the running runtime serves, so `bun`, `ws` and
- * `undici`, which Bun serves as built-ins, are undeclared names. Nothing in a package imports an `@/` path or climbs
- * out of its directory, so a package never depends on another package's internals or on Studio's, and moving it to a
- * repository of its own changes no import. Core (`src/`, `bin/`, `scripts/`, `tests/`, `e2e/` and
- * `vscode-extension/src/`) never reaches into `packages/` by path, so what core sees of a package is what its `exports`
- * publish. Core never imports a provider package, by name or by path, so a provider's code reaches Studio only through
- * admission; `@libredb/provider-sdk` and `@libredb/provider-loader` are the two `@libredb/provider-` names it imports.
- * No package but the kit depends on another provider package: the SDK alone, and the kit in a package's tests and
- * `devDependencies` only, every module a package holds read as the import rule reads it.
+ * Every module one of Studio's own workspace packages holds (every workspace package but a copy of the plugins
+ * repository's, named `@libredb/provider-<name>`), outside `node_modules` (its source, its tests and any build module),
+ * imports its own files, Node built-ins, the names its `package.json` declares and `@libredb/provider-sdk`; a module of
+ * its tests may also import a `bun:` module such as `bun:test`. A module outside the package's `src/` and `tests/`
+ * imports no `child_process`, so a build module starts no program by a specifier the rule reads. A built-in is a name
+ * of Node.js's list as Studio commits it (src/lib/provider-host/node-builtins.ts), never what the running runtime
+ * serves, so `bun`, `ws` and `undici`, which Bun serves as built-ins, are undeclared names. Nothing in a package
+ * imports an `@/` path or climbs out of its directory. The plugins repository's packages are held to the same rule,
+ * and to their build, dependency and kit rules, by that repository's own package import guard.
  *
- * A package's `build` script is `node <file>` for a JavaScript module it holds outside `src/` and `tests/`, named by a
- * path of letters, digits, `.`, `_`, `-` and `/` with no `..` segment and judged against the package's listing, and
- * the package has no `prebuild` or `postbuild` script, which `bun run build` runs around it, and no `bunfig.toml` in
- * any case of its letters, which can make that `node` run Bun. So the modules a build runs are judged by the rule
- * above like the package's source, by the specifiers the scanner reads: a computed `import()` or a `createRequire`
- * call is not read, and a build module may import the package's own `src/`, where `child_process` is allowed. Nothing
- * more is claimed.
+ * Core (`src/`, `bin/`, `scripts/`, `tests/`, `e2e/` and `vscode-extension/src/`) never reaches into `packages/` by
+ * path, so what core sees of a package is what its `exports` publish. Core never imports a provider package by name,
+ * so a provider's code reaches Studio only through admission: a name starting `@libredb/provider-` is refused but
+ * `@libredb/provider-sdk` and `@libredb/provider-loader`, the two such names core imports.
  *
- * Core imports no driver a provider package declares (the names of its `dependencies`, `optionalDependencies` and
- * `peerDependencies`, the build output check's `DRIVER_FIELDS`), so a driver leaves Studio with its engine. The one
- * exception is an entry of `CORE_IMPORTED_DRIVERS` in scripts/check-build-output.ts naming the driver and its
- * importer, the closed list the build output check reads too; an entry excuses only while the check's own
- * `exceptionProblem` passes it and a provider package declares its driver, and a stale entry fails by name.
+ * Core imports no driver a bundled provider package declares (the names of its `dependencies`,
+ * `optionalDependencies` and `peerDependencies`, the build output check's `DRIVER_FIELDS`, each bundled package read
+ * through scripts/bundled-set.mjs), so a driver leaves Studio with its engine. The one exception is an entry of
+ * `CORE_IMPORTED_DRIVERS` in scripts/check-build-output.ts naming the driver and its importer, the closed list the
+ * build output check reads too; an entry excuses only while the check's own `exceptionProblem` passes it and a
+ * bundled package declares its driver, and a stale entry fails by name.
  *
  * Specifiers are read with the scanner of `tests/unit/lib/db/provider-imports/scan.ts` (the TypeScript compiler's
  * `preProcessFile`), so a path in a comment or a string is never one. Inward, only core files whose text contains
- * `packages/` are parsed: a relative, absolute or `file:` specifier that reaches the directory names it, written with
- * forward slashes.
+ * `packages/` are parsed: a relative, `@/`, absolute or `file:` specifier that reaches the directory names it, written
+ * with forward slashes.
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isNodeBuiltin } from "@/lib/provider-host/node-builtins";
+import { bundledPackages } from "../../scripts/bundled-set.mjs";
 import {
   CORE_IMPORTED_DRIVERS,
   type CoreImportedDriver,
   DRIVER_FIELDS,
   exceptionProblem,
 } from "../../scripts/check-build-output";
-import { providerPackageDirectories, workspacePackageManifests } from "../../scripts/workspace-packages.mjs";
+import { workspacePackageManifests } from "../../scripts/workspace-packages.mjs";
+import { plantedBundledList } from "../helpers/planted-bundled-list";
 import { plantedRoot, REPOSITORY_ROOT, removePlantedRoot } from "../helpers/planted-package";
 import { isSourcePath, moduleSpecifiers } from "./lib/db/provider-imports/scan";
 
 const SDK = "@libredb/provider-sdk";
-/** The provider kit, which a package's tests may import. */
-const KIT = "@libredb/provider-kit";
+/** The npm scope prefix of the SDK and the provider packages, the plugins repository's packages. */
+const PROVIDER_PACKAGE_PREFIX = "@libredb/provider-";
 const CORE_ROOTS = ["src", "bin", "scripts", "tests", "e2e", "vscode-extension/src"];
 /** Studio's runtime source, which never imports the SDK's testing entry. */
 const RUNTIME_ROOTS = ["src", "bin", "vscode-extension/src"];
@@ -110,61 +105,32 @@ function packageSpecifierFailure(
 }
 
 /**
- * Every breach of the package import rule under `root`, sorted. Every module of a package's directory is read, outside
- * `node_modules`: its source, its tests and the build modules its `build` script runs, a module under `tests/` judged
+ * Studio's own workspace packages under `root`, as `{ directory, manifest }`: every workspace package but a copy of the
+ * plugins repository's, a package whose `name` starts with `@libredb/provider-`.
+ */
+function studioWorkspacePackages(root: string): { directory: string; manifest: Record<string, unknown> }[] {
+  return workspacePackageManifests(root).filter(
+    ({ manifest }) => typeof manifest.name !== "string" || !manifest.name.startsWith(PROVIDER_PACKAGE_PREFIX),
+  );
+}
+
+/**
+ * Every breach of the package import rule under `root`, sorted. Every module of each of Studio's own workspace
+ * packages is read, outside `node_modules`: its source, its tests and any build module, a module under `tests/` judged
  * as a test and every other as source.
  */
 function packageImportFailures(root: string): string[] {
   const failures: string[] = [];
-  for (const { directory, manifest } of workspacePackageManifests(root)) {
+  for (const { directory, manifest } of studioWorkspacePackages(root)) {
     const declared = new Set(
-      ["dependencies", "peerDependencies", "devDependencies"].flatMap((field) => Object.keys(manifest[field] ?? {})),
+      ["dependencies", "peerDependencies", "devDependencies"].flatMap((field) =>
+        Object.keys((manifest[field] as Record<string, unknown> | undefined) ?? {}),
+      ),
     );
     for (const file of sourceFilesUnder(root, directory)) {
       for (const specifier of moduleSpecifiers(readFileSync(path.join(root, file), "utf8"))) {
         const failure = packageSpecifierFailure(file, specifier, directory, declared);
         if (failure !== null) failures.push(failure);
-      }
-    }
-  }
-  return failures.sort();
-}
-
-const PROVIDER_PACKAGE_PREFIX = "@libredb/provider-";
-const DEPENDENCY_FIELDS = ["dependencies", "peerDependencies", "optionalDependencies", "devDependencies"];
-
-/**
- * Every way a workspace package under `root` depends on another provider package, sorted:
- * a name starting `@libredb/provider-` that a module of the package imports, or that its `package.json`
- * declares, other than the SDK and its own name. The modules read are those of {@link packageImportFailures}, every
- * module outside `node_modules`, a module under `tests/` as a test and every other, a build module among them, as
- * source. The kit is admitted in a package's tests and in its `devDependencies` only. The kit's own package is outside
- * the rule, and its rule is the kit's.
- */
-function providerDependenceFailures(root: string): string[] {
-  const failures: string[] = [];
-  for (const { directory, manifest } of workspacePackageManifests(root)) {
-    if (manifest.name === KIT) continue;
-    const foreign = (name: string): boolean =>
-      name.startsWith(PROVIDER_PACKAGE_PREFIX) && name !== SDK && name !== manifest.name;
-    for (const field of DEPENDENCY_FIELDS) {
-      for (const name of Object.keys(manifest[field] ?? {}).filter(foreign)) {
-        if (name !== KIT)
-          failures.push(`${directory}/package.json declares "${name}" in ${field}, another provider package`);
-        else if (field !== "devDependencies") {
-          failures.push(
-            `${directory}/package.json declares "${name}" in ${field}, and the kit belongs in devDependencies only`,
-          );
-        }
-      }
-    }
-    for (const file of sourceFilesUnder(root, directory)) {
-      const isTest = file.startsWith(`${directory}/tests/`);
-      for (const specifier of moduleSpecifiers(readFileSync(path.join(root, file), "utf8"))) {
-        const name = packageNameOf(specifier);
-        if (!foreign(name)) continue;
-        if (name !== KIT) failures.push(`${file} imports "${specifier}", another provider package`);
-        else if (!isTest) failures.push(`${file} imports "${specifier}", the kit, which only a package's tests import`);
       }
     }
   }
@@ -187,14 +153,19 @@ function pathTarget(root: string, file: string, specifier: string): string | nul
   return absolute === null ? null : path.relative(root, absolute).split(path.sep).join("/");
 }
 
-/** Every core file under `root` that reaches into `packages/` by path, relative, absolute or a `file:` URL, sorted. */
+/**
+ * Every core file under `root` that reaches into `packages/` by path, relative, `@/` (read as `src/`), absolute or a
+ * `file:` URL, sorted.
+ */
 function inwardPathFailures(root: string): string[] {
   const failures: string[] = [];
   for (const file of CORE_ROOTS.flatMap((directory) => sourceFilesUnder(root, directory))) {
     const text = readFileSync(path.join(root, file), "utf8");
     if (!text.includes("packages/")) continue;
     for (const specifier of moduleSpecifiers(text)) {
-      const target = pathTarget(root, file, specifier);
+      const target = specifier.startsWith("@/")
+        ? path.posix.join("src", specifier.slice(2))
+        : pathTarget(root, file, specifier);
       if (target !== null && (target === "packages" || target.startsWith("packages/"))) {
         failures.push(`${file} imports "${specifier}", reaching a workspace package by path: import it by its name`);
       }
@@ -207,50 +178,21 @@ function inwardPathFailures(root: string): string[] {
 const CORE_PROVIDER_NAMES: ReadonlySet<string> = new Set([SDK, "@libredb/provider-loader"]);
 
 /**
- * Every core file under `root` that imports a provider package, by name or by path, in any form the scanner reads
- * (static, `import type`, `export from`, `import()` and `require()`), sorted. A provider package is a directory of
- * `providerPackageDirectories`; a name is one when it is such a package's `name`, or when it starts with
- * `@libredb/provider-` and is neither the SDK nor the loader, so a provider package's conventional name is refused
- * before the package exists. A path is one when it is relative, `@/` (read as `src/`), absolute or a `file:` URL
- * ({@link pathTarget}) and lands on such a package's directory or under it. Only files whose text holds
- * `@libredb/provider-`, `packages/` or a provider package's name are parsed: a specifier of the refused kinds holds
- * one of them, a path or URL written with forward slashes.
- *
- * @throws {Error} Naming its package.json, for a provider package with no string `name`, since no import of it by
- * name could then be refused.
+ * Every core file under `root` that imports a provider package by name, in any form the scanner reads (static,
+ * `import type`, `export from`, `import()` and `require()`), sorted: a name starting with `@libredb/provider-` that is
+ * neither the SDK nor the loader, so a provider package's name is refused whether or not the package is installed.
+ * A path into a package is the inward rule's. Only files whose text holds `@libredb/provider-` are parsed.
  */
 function providerPackageImportFailures(root: string): string[] {
-  const directories = providerPackageDirectories(root);
-  const names = new Set(
-    workspacePackageManifests(root)
-      .filter(({ directory }) => directories.includes(directory))
-      .map(({ directory, manifest }) => {
-        if (typeof manifest.name !== "string") {
-          throw new Error(
-            `${directory}/package.json has no string name, so core's imports of the provider package by name cannot be refused. Give it a "name".`,
-          );
-        }
-        return manifest.name;
-      }),
-  );
-  const markers = [PROVIDER_PACKAGE_PREFIX, "packages/", ...names];
   const failures: string[] = [];
   for (const file of CORE_ROOTS.flatMap((directory) => sourceFilesUnder(root, directory))) {
     const text = readFileSync(path.join(root, file), "utf8");
-    if (!markers.some((marker) => text.includes(marker))) continue;
+    if (!text.includes(PROVIDER_PACKAGE_PREFIX)) continue;
     for (const specifier of moduleSpecifiers(text)) {
-      let refused: boolean;
-      const target = specifier.startsWith("@/")
-        ? path.posix.join("src", specifier.slice(2))
-        : pathTarget(root, file, specifier);
-      if (target !== null) {
-        refused = directories.some((directory) => target === directory || target.startsWith(`${directory}/`));
-      } else {
-        const name = packageNameOf(specifier);
-        refused = names.has(name) || (name.startsWith(PROVIDER_PACKAGE_PREFIX) && !CORE_PROVIDER_NAMES.has(name));
-      }
-      if (refused) {
-        failures.push(`${file} imports "${specifier}", a provider package: core imports none, by name or by path`);
+      if (specifier.startsWith(".") || specifier.startsWith("/") || specifier.startsWith("@/")) continue;
+      const name = packageNameOf(specifier);
+      if (name.startsWith(PROVIDER_PACKAGE_PREFIX) && !CORE_PROVIDER_NAMES.has(name)) {
+        failures.push(`${file} imports "${specifier}", a provider package: core imports none by name`);
       }
     }
   }
@@ -260,104 +202,26 @@ function providerPackageImportFailures(root: string): string[] {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-/** The one form of a `build` script: `node` and one path, the pack step's own arguments appended after it. */
-const BUILD_FORM = /^node (\S+)$/;
 /**
- * The characters a build path may hold: letters, digits, `.`, `_`, `-` and `/`. The pack step runs the script through
- * Bun's shell, which would read any other, such as `;`, `|`, `&`, `$`, a quote or a bracket, as shell syntax.
- */
-const BUILD_PATH = /^[A-Za-z0-9._/-]+$/;
-/** The extensions of a JavaScript module node runs without a loader. */
-const BUILD_MODULE = /\.(mjs|js|cjs)$/;
-
-/**
- * Why `script`, the `build` script of the package at `directory`, does not run a build module the package holds, or
- * null when it does. The path holds only the characters of {@link BUILD_PATH}, does not start with `/` and has no `..`
- * segment, so the shell reads it as one plain path. The module is judged against the package's listing (`files`, its
- * repository-relative source files), never by opening its path, so a link, a directory or a missing path are alike no
- * file of the package on every platform.
- */
-function buildScriptFailure(directory: string, script: unknown, files: readonly string[]): string | null {
-  const where = `${directory}/package.json scripts.build`;
-  const match = typeof script === "string" ? BUILD_FORM.exec(script) : null;
-  if (match === null) return `${where} is ${JSON.stringify(script)}, not node <file>: run a module the package holds`;
-  const written = match[1] as string;
-  if (!BUILD_PATH.test(written)) {
-    return `${where} runs ${written}, which holds a character other than a letter, a digit, '.', '_', '-' or '/'`;
-  }
-  const file = path.posix.normalize(written);
-  if (file === ".." || file.startsWith("../") || file.startsWith("/")) {
-    return `${where} runs ${file}, a path out of ${directory}`;
-  }
-  if (written.split("/").includes("..")) return `${where} runs ${written}, which holds a '..' segment`;
-  if (file.startsWith("src/") || file.startsWith("tests/")) {
-    return `${where} runs ${file}, which lies in the package's src/ or tests/: run a build module outside them`;
-  }
-  if (!BUILD_MODULE.test(file)) return `${where} runs ${file}, which is not a JavaScript module (.mjs, .js or .cjs)`;
-  return files.includes(`${directory}/${file}`)
-    ? null
-    : `${where} runs ${file}, which is no regular file of ${directory}`;
-}
-
-/**
- * Every workspace package under `root` whose build breaks the build rule, sorted: a `build` script that is not
- * `node <file>` for a JavaScript module the package holds outside `src/` and `tests/`, by a path {@link BUILD_PATH}
- * admits; a `prebuild` or `postbuild` script, which `bun run build` runs around the build (measured with Bun 1.4.4,
- * 2026-11-27); a `scripts` that is not an object; and a `bunfig.toml` in the package's directory, which `bun run`
- * reads there and which can make the script's `node` run Bun, whose globals are tools no import shows. The name is
- * compared in any case, since the file systems of macOS and Windows find `bunfig.toml` under any case of its letters.
- * A package with no `build` script has nothing to judge but those.
- */
-function buildScriptFailures(root: string): string[] {
-  const failures: string[] = [];
-  for (const { directory, manifest } of workspacePackageManifests(root)) {
-    for (const name of readdirSync(path.join(root, directory)).filter((n) => n.toLowerCase() === "bunfig.toml")) {
-      failures.push(
-        `${directory} holds ${name}, which bun run build reads in the package's directory: Bun is configured at the repository's root only`,
-      );
-    }
-    const scripts: unknown = manifest.scripts;
-    if (scripts === undefined) continue;
-    if (!isRecord(scripts)) {
-      failures.push(`${directory}/package.json scripts is not an object of named scripts`);
-      continue;
-    }
-    for (const [hook, when] of [
-      ["prebuild", "before"],
-      ["postbuild", "after"],
-    ] as const) {
-      if (hook in scripts) {
-        failures.push(`${directory}/package.json declares scripts.${hook}, which bun run build runs ${when} the build`);
-      }
-    }
-    if (!("build" in scripts)) continue;
-    const failure = buildScriptFailure(directory, scripts.build, sourceFilesUnder(root, directory));
-    if (failure !== null) failures.push(failure);
-  }
-  return failures.sort();
-}
-
-/**
- * Every core import of a driver a provider package declares, and every stale exception, sorted. A driver is a name a
- * provider package's `package.json` declares in a member of the build output check's `DRIVER_FIELDS`; core is the six
- * roots of {@link CORE_ROOTS}, and only a core file whose text holds a driver's name is parsed. A specifier that is a
- * Node built-in by Studio's committed list (`isNodeBuiltin`, the list admission reads) is never a driver import, since
- * Node.js loads the built-in for it though a package declares an npm package of that name; a subpath such as
- * `events/sub` is no built-in and loads the package, so it is read as one. An import is excused only by an entry of
- * `exceptions` naming that driver and that file, and only while the entry holds: the build output check's own
- * `exceptionProblem` passes it and a provider package declares its driver; every other entry is a failure by its own
- * sentence.
+ * Every core import of a driver a bundled provider package declares, and every stale exception, sorted. A driver is a
+ * name a bundled package's `package.json` (read from the bundled set's `directory`) declares in a member of the build
+ * output check's `DRIVER_FIELDS`; core is the six roots of {@link CORE_ROOTS}, and only a core file whose text holds a
+ * driver's name is parsed. A specifier that is a Node built-in by Studio's committed list (`isNodeBuiltin`, the list
+ * admission reads) is never a driver import, since Node.js loads the built-in for it though a package declares an npm
+ * package of that name; a subpath such as `events/sub` is no built-in and loads the package, so it is read as one. An
+ * import is excused only by an entry of `exceptions` naming that driver and that file, and only while the entry holds:
+ * the build output check's own `exceptionProblem` passes it and a bundled package declares its driver; every other
+ * entry is a failure by its own sentence.
  */
 function providerDriverImportFailures(root: string, exceptions: readonly CoreImportedDriver[]): string[] {
   const declaredBy = new Map<string, string[]>();
-  const directories = providerPackageDirectories(root);
-  for (const { directory, manifest } of workspacePackageManifests(root)) {
-    if (!directories.includes(directory)) continue;
+  for (const { name, directory } of bundledPackages(root)) {
+    const manifest = JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8")) as Record<string, unknown>;
     for (const field of DRIVER_FIELDS) {
       const members: unknown = manifest[field];
       for (const driver of Object.keys(isRecord(members) ? members : {})) {
         const declaring = declaredBy.get(driver) ?? [];
-        if (!declaring.includes(directory)) declaring.push(directory);
+        if (!declaring.includes(name)) declaring.push(name);
         declaredBy.set(driver, declaring);
       }
     }
@@ -411,19 +275,11 @@ function testingEntryFailures(root: string): string[] {
 }
 
 describe("the package import rule", () => {
-  test("the repository's packages import only what they declare", () => {
-    expect(workspacePackageManifests(REPOSITORY_ROOT).length).toBeGreaterThan(0);
+  test("Studio's own workspace packages import only what they declare", () => {
+    expect(studioWorkspacePackages(REPOSITORY_ROOT).map(({ directory }) => directory)).toContain(
+      "packages/grant-register",
+    );
     expect(packageImportFailures(REPOSITORY_ROOT)).toEqual([]);
-  });
-
-  test("the scan reads the SDK's source and tests", () => {
-    const files = [
-      ...sourceFilesUnder(REPOSITORY_ROOT, "packages/provider-sdk/src"),
-      ...sourceFilesUnder(REPOSITORY_ROOT, "packages/provider-sdk/tests"),
-    ];
-
-    expect(files).toContain("packages/provider-sdk/src/manifest/validate.ts");
-    expect(files).toContain("packages/provider-sdk/tests/manifest/validate.test.ts");
   });
 
   test("core reaches no workspace package by path", () => {
@@ -463,20 +319,20 @@ describe("the package import rule", () => {
     }
   });
 
-  test("a planted package and planted core files fail by file and specifier", () => {
+  test("a planted Studio package and planted core files fail by file and specifier, a plugins package's copy passed over", () => {
     const root = plantedRoot({
       copy: [],
       workspaces: true,
       linkNodeModules: false,
       files: {
-        "packages/provider-planted/package.json": JSON.stringify({
-          name: "@libredb/provider-planted",
+        "packages/planted/package.json": JSON.stringify({
+          name: "@libredb/planted",
           dependencies: { ajv: "^8.17.1" },
           devDependencies: { typescript: "^6.0.3" },
         }),
-        "packages/provider-planted/src/index.ts": [
+        "packages/planted/src/index.ts": [
           'import "./local";',
-          'import "../../provider-sdk/src/manifest/validate";',
+          'import "../../other/src/index";',
           'import "@/lib/types";',
           'import "left-pad";',
           'import Ajv from "ajv/dist/2020";',
@@ -491,108 +347,55 @@ describe("the package import rule", () => {
           '// import "@/lib/in-a-comment";',
           "export const value = Ajv;",
         ].join("\n"),
-        "packages/provider-planted/src/local.ts": "export {};\n",
-        "packages/provider-planted/tests/a.test.ts": [
+        "packages/planted/src/local.ts": "export {};\n",
+        "packages/planted/tests/a.test.ts": [
           'import "bun:test";',
           'import "../src/index";',
           'import "typescript";',
           'import "/opt/elsewhere/module.js";',
         ].join("\n"),
-        "src/lib/a.ts": 'import "../../packages/provider-planted/src/index";\nexport const note = "packages/x";\n',
-        "scripts/b.ts": 'import "../packages/provider-planted";\n',
-        "tests/unit/c.test.ts": 'import "@libredb/provider-planted";\nconst where = "packages/provider-planted";\n',
-        "e2e/d.ts": 'export const where = "../packages/provider-planted";\n',
+        "packages/planted/build.mjs": 'import "node:child_process";\n',
+        // A copy of a plugins repository's package: its own guard reads it, Studio's does not.
+        "packages/provider-acme/package.json": JSON.stringify({ name: "@libredb/provider-acme" }),
+        "packages/provider-acme/src/index.ts": 'import "left-pad";\nimport "@/lib/types";\n',
+        "src/lib/a.ts": 'import "../../packages/planted/src/index";\nexport const note = "packages/x";\n',
+        "scripts/b.ts": 'import "../packages/planted";\n',
+        "vscode-extension/src/c.ts": 'import "@/../packages/planted/src";\n',
+        "tests/unit/c.test.ts": 'import "@libredb/planted";\nconst where = "packages/planted";\n',
+        "e2e/d.ts": 'export const where = "../packages/planted";\n',
       },
     });
     try {
       expect(packageImportFailures(root)).toEqual([
-        'packages/provider-planted/src/index.ts imports "../../provider-sdk/src/manifest/validate", a path out of packages/provider-planted',
-        'packages/provider-planted/src/index.ts imports "@/lib/types", a path into Studio\'s own source',
-        'packages/provider-planted/src/index.ts imports "bun", which packages/provider-planted/package.json does not declare',
-        'packages/provider-planted/src/index.ts imports "bun:sqlite", a Bun runtime module, outside the package\'s tests',
-        'packages/provider-planted/src/index.ts imports "left-pad", which packages/provider-planted/package.json does not declare',
-        'packages/provider-planted/src/index.ts imports "node:nosuch", which packages/provider-planted/package.json does not declare',
-        'packages/provider-planted/src/index.ts imports "undici", which packages/provider-planted/package.json does not declare',
-        'packages/provider-planted/src/index.ts imports "ws", which packages/provider-planted/package.json does not declare',
-        'packages/provider-planted/tests/a.test.ts imports "/opt/elsewhere/module.js", a path out of packages/provider-planted',
+        'packages/planted/build.mjs imports "node:child_process", which starts a program, outside the package\'s src/ and tests/: a build module starts no program',
+        'packages/planted/src/index.ts imports "../../other/src/index", a path out of packages/planted',
+        'packages/planted/src/index.ts imports "@/lib/types", a path into Studio\'s own source',
+        'packages/planted/src/index.ts imports "bun", which packages/planted/package.json does not declare',
+        'packages/planted/src/index.ts imports "bun:sqlite", a Bun runtime module, outside the package\'s tests',
+        'packages/planted/src/index.ts imports "left-pad", which packages/planted/package.json does not declare',
+        'packages/planted/src/index.ts imports "node:nosuch", which packages/planted/package.json does not declare',
+        'packages/planted/src/index.ts imports "undici", which packages/planted/package.json does not declare',
+        'packages/planted/src/index.ts imports "ws", which packages/planted/package.json does not declare',
+        'packages/planted/tests/a.test.ts imports "/opt/elsewhere/module.js", a path out of packages/planted',
       ]);
       expect(inwardPathFailures(root)).toEqual([
-        'scripts/b.ts imports "../packages/provider-planted", reaching a workspace package by path: import it by its name',
-        'src/lib/a.ts imports "../../packages/provider-planted/src/index", reaching a workspace package by path: import it by its name',
+        'scripts/b.ts imports "../packages/planted", reaching a workspace package by path: import it by its name',
+        'src/lib/a.ts imports "../../packages/planted/src/index", reaching a workspace package by path: import it by its name',
+        'vscode-extension/src/c.ts imports "@/../packages/planted/src", reaching a workspace package by path: import it by its name',
       ]);
     } finally {
       removePlantedRoot(root);
     }
   });
 
-  test("no workspace package imports or declares another provider package", () => {
-    expect(providerDependenceFailures(REPOSITORY_ROOT)).toEqual([]);
-  });
-
-  test("a planted package that imports or declares another provider package fails by file and name, the kit admitted in its tests only", () => {
-    const B = "@libredb/provider-b";
+  test("a Studio package source import of a name only Bun treats as a built-in fails as undeclared", () => {
     const root = plantedRoot({
       copy: [],
       workspaces: true,
       linkNodeModules: false,
       files: {
-        "packages/provider-a/package.json": JSON.stringify({
-          name: "@libredb/provider-a",
-          dependencies: { [SDK]: "*", [B]: "*", [KIT]: "*" },
-          peerDependencies: { [B]: "*" },
-          optionalDependencies: { [B]: "*" },
-          devDependencies: { [KIT]: "*", [B]: "*" },
-        }),
-        "packages/provider-a/src/index.ts": [
-          `import { b } from "${B}";`,
-          `import type { T } from "${B}/types";`,
-          `export const later = () => import("${B}/later");`,
-          `export const required = () => require("${B}/required");`,
-          `import { check } from "${KIT}";`,
-          `import { defineProvider } from "${SDK}/calls";`,
-          'import "@libredb/provider-a/self";',
-          `// import "${B}/in-a-comment";`,
-          "export const value = [b, check, defineProvider];",
-          "export type U = T;",
-        ].join("\n"),
-        "packages/provider-a/tests/a.test.ts": [
-          `import { check } from "${KIT}/cases";`,
-          `import "${B}/in-tests";`,
-        ].join("\n"),
-        "packages/provider-kit/package.json": JSON.stringify({
-          name: KIT,
-          dependencies: { "@libredb/provider-a": "*" },
-        }),
-        "packages/provider-kit/src/index.ts": 'import "@libredb/provider-a";\n',
-      },
-    });
-    try {
-      expect(providerDependenceFailures(root)).toEqual([
-        `packages/provider-a/package.json declares "${B}" in dependencies, another provider package`,
-        `packages/provider-a/package.json declares "${B}" in devDependencies, another provider package`,
-        `packages/provider-a/package.json declares "${B}" in optionalDependencies, another provider package`,
-        `packages/provider-a/package.json declares "${B}" in peerDependencies, another provider package`,
-        `packages/provider-a/package.json declares "${KIT}" in dependencies, and the kit belongs in devDependencies only`,
-        `packages/provider-a/src/index.ts imports "${B}", another provider package`,
-        `packages/provider-a/src/index.ts imports "${B}/later", another provider package`,
-        `packages/provider-a/src/index.ts imports "${B}/required", another provider package`,
-        `packages/provider-a/src/index.ts imports "${B}/types", another provider package`,
-        `packages/provider-a/src/index.ts imports "${KIT}", the kit, which only a package's tests import`,
-        `packages/provider-a/tests/a.test.ts imports "${B}/in-tests", another provider package`,
-      ]);
-    } finally {
-      removePlantedRoot(root);
-    }
-  });
-
-  test("a package source import of a name only Bun treats as a built-in fails as undeclared", () => {
-    const root = plantedRoot({
-      copy: [],
-      workspaces: true,
-      linkNodeModules: false,
-      files: {
-        "packages/provider-planted/package.json": JSON.stringify({ name: "@libredb/provider-planted" }),
-        "packages/provider-planted/src/index.ts": [
+        "packages/planted/package.json": JSON.stringify({ name: "@libredb/planted" }),
+        "packages/planted/src/index.ts": [
           'import "ws";',
           'import "undici";',
           'import "bun";',
@@ -601,68 +404,63 @@ describe("the package import rule", () => {
           'import "fs";',
           'import "node:test";',
         ].join("\n"),
-        "packages/provider-planted/tests/a.test.ts": ['import "bun:test";', 'import "ws";'].join("\n"),
+        "packages/planted/tests/a.test.ts": ['import "bun:test";', 'import "ws";'].join("\n"),
       },
     });
     try {
       expect(packageImportFailures(root)).toEqual([
-        'packages/provider-planted/src/index.ts imports "bun", which packages/provider-planted/package.json does not declare',
-        'packages/provider-planted/src/index.ts imports "node:nosuch", which packages/provider-planted/package.json does not declare',
-        'packages/provider-planted/src/index.ts imports "undici", which packages/provider-planted/package.json does not declare',
-        'packages/provider-planted/src/index.ts imports "ws", which packages/provider-planted/package.json does not declare',
-        'packages/provider-planted/tests/a.test.ts imports "ws", which packages/provider-planted/package.json does not declare',
+        'packages/planted/src/index.ts imports "bun", which packages/planted/package.json does not declare',
+        'packages/planted/src/index.ts imports "node:nosuch", which packages/planted/package.json does not declare',
+        'packages/planted/src/index.ts imports "undici", which packages/planted/package.json does not declare',
+        'packages/planted/src/index.ts imports "ws", which packages/planted/package.json does not declare',
+        'packages/planted/tests/a.test.ts imports "ws", which packages/planted/package.json does not declare',
       ]);
     } finally {
       removePlantedRoot(root);
     }
   });
 
-  test("core imports no provider package, by name or by path", () => {
+  test("core imports no provider package by name", () => {
     expect(providerPackageImportFailures(REPOSITORY_ROOT)).toEqual([]);
   });
 
-  test("a planted core file importing a provider package fails by file and specifier", () => {
+  test("a planted core file importing a provider package by name fails by file and specifier, installed or not", () => {
     const ALPHA = "@libredb/provider-alpha";
     const root = plantedRoot({
       copy: [],
-      workspaces: true,
+      workspaces: false,
       linkNodeModules: false,
       files: {
-        "packages/provider-alpha/package.json": JSON.stringify({ name: ALPHA }),
-        "packages/provider-alpha/src/index.ts": "export const x = 1;\n",
-        "packages/provider-alpha/src/self.ts": `import { x } from "${ALPHA}";\nexport const y = x;\n`,
-        "packages/provider-sdk/package.json": JSON.stringify({ name: SDK }),
         "src/lib/a.ts": `import { x } from "${ALPHA}";\nexport const a = x;\n`,
         "tests/unit/b.test.ts": `import type { T } from "${ALPHA}/types";\nexport type B = T;\n`,
         "bin/c.ts": `export const c = () => import("${ALPHA}");\n`,
-        "scripts/d.ts": 'import "../packages/provider-alpha/src/index";\n',
         "e2e/e.ts": 'export const e = () => require("@libredb/provider-beta");\n',
-        "vscode-extension/src/f.ts": 'import "@/../packages/provider-alpha/src";\n',
+        "scripts/f.ts": `export * from "${ALPHA}/sub";\n`,
         "src/lib/controls.ts": [
           `import { defineProvider } from "${SDK}/calls";`,
+          `import { manifest } from "${SDK}";`,
           'import { load } from "@libredb/provider-loader";',
           `// import "${ALPHA}";`,
           `export const name = "${ALPHA}";`,
-          'export const where = "../packages/provider-alpha/src";',
-          "export const value = [defineProvider, load];",
+          'import "@libredb/grant-register";',
+          "export const value = [defineProvider, load, manifest];",
         ].join("\n"),
       },
     });
     try {
       expect(providerPackageImportFailures(root)).toEqual([
-        `bin/c.ts imports "${ALPHA}", a provider package: core imports none, by name or by path`,
-        'e2e/e.ts imports "@libredb/provider-beta", a provider package: core imports none, by name or by path',
-        'scripts/d.ts imports "../packages/provider-alpha/src/index", a provider package: core imports none, by name or by path',
-        `src/lib/a.ts imports "${ALPHA}", a provider package: core imports none, by name or by path`,
-        `tests/unit/b.test.ts imports "${ALPHA}/types", a provider package: core imports none, by name or by path`,
-        'vscode-extension/src/f.ts imports "@/../packages/provider-alpha/src", a provider package: core imports none, by name or by path',
+        `bin/c.ts imports "${ALPHA}", a provider package: core imports none by name`,
+        'e2e/e.ts imports "@libredb/provider-beta", a provider package: core imports none by name',
+        `scripts/f.ts imports "${ALPHA}/sub", a provider package: core imports none by name`,
+        `src/lib/a.ts imports "${ALPHA}", a provider package: core imports none by name`,
+        `tests/unit/b.test.ts imports "${ALPHA}/types", a provider package: core imports none by name`,
       ]);
     } finally {
       removePlantedRoot(root);
     }
   });
 
-  test("a planted core file reaching a provider package by an absolute path or a file: URL fails by file and specifier", () => {
+  test("a planted core file reaching a workspace package by an absolute path or a file: URL fails by file and specifier", () => {
     const root = plantedRoot({
       copy: [],
       workspaces: true,
@@ -689,15 +487,10 @@ describe("the package import rule", () => {
         mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
         writeFileSync(path.join(root, file), text);
       }
-      const refused = (file: string, specifier: string): string =>
-        `${file} imports "${specifier}", a provider package: core imports none, by name or by path`;
       const inward = (file: string, specifier: string): string =>
         `${file} imports "${specifier}", reaching a workspace package by path: import it by its name`;
 
-      expect(providerPackageImportFailures(root)).toEqual([
-        refused("bin/b.ts", url("packages/provider-alpha")),
-        refused("src/lib/a.ts", absolute("packages/provider-alpha/src/index")),
-      ]);
+      expect(providerPackageImportFailures(root)).toEqual([]);
       expect(inwardPathFailures(root)).toEqual([
         inward("bin/b.ts", url("packages/provider-alpha")),
         inward("scripts/d.ts", absolute("packages/provider-sdk")),
@@ -709,256 +502,11 @@ describe("the package import rule", () => {
     }
   });
 
-  test("a provider package is refused by its own name when the name lacks the provider prefix", () => {
-    const root = plantedRoot({
-      copy: [],
-      workspaces: true,
-      linkNodeModules: false,
-      files: {
-        "packages/provider-gamma/package.json": JSON.stringify({ name: "gamma-engine" }),
-        "packages/provider-gamma/src/index.ts": "export const x = 1;\n",
-        "packages/tooling/package.json": JSON.stringify({ name: "gamma-tooling" }),
-        "src/lib/a.ts": 'import { x } from "gamma-engine/sub";\nexport const a = x;\n',
-        "src/lib/b.ts": 'import "gamma-tooling";\nimport "gamma-engine-other";\n',
-      },
-    });
-    try {
-      expect(providerPackageImportFailures(root)).toEqual([
-        'src/lib/a.ts imports "gamma-engine/sub", a provider package: core imports none, by name or by path',
-      ]);
-    } finally {
-      removePlantedRoot(root);
-    }
-  });
+  /** The refusal of `file`'s import of `specifier`, a module of `driver` that the packages `names` declare. */
+  const driverImport = (file: string, specifier: string, driver: string, names: string): string =>
+    `${file} imports "${specifier}", ${driver}, a driver ${names} declares: core imports none unless CORE_IMPORTED_DRIVERS in scripts/check-build-output.ts lists its importer`;
 
-  test("a provider package with no name fails by its directory, before any core file is read", () => {
-    const root = plantedRoot({
-      copy: [],
-      workspaces: true,
-      linkNodeModules: false,
-      files: {
-        "packages/provider-nameless/package.json": JSON.stringify({ version: "0.0.0" }),
-        "src/lib/a.ts": 'export const a = "undefined";\n',
-      },
-    });
-    try {
-      expect(() => providerPackageImportFailures(root)).toThrow(
-        "packages/provider-nameless/package.json has no string name",
-      );
-    } finally {
-      removePlantedRoot(root);
-    }
-  });
-
-  test("a provider package's build files import only what the package declares", () => {
-    const root = plantedRoot({
-      copy: [],
-      workspaces: true,
-      linkNodeModules: false,
-      files: {
-        "packages/provider-alpha/package.json": JSON.stringify({
-          name: "@libredb/provider-alpha",
-          scripts: { build: "node build/run.mjs" },
-          devDependencies: { "alpha-bundler": "*" },
-        }),
-        "packages/provider-alpha/build/run.mjs": [
-          'import "alpha-bundler";',
-          'import "beta-bundler";',
-          'import "./helper.mjs";',
-          'import "node:fs";',
-          'import "bun:sqlite";',
-          'import "node:child_process";',
-        ].join("\n"),
-        "packages/provider-alpha/build/helper.mjs": [
-          'import "gamma-tool";',
-          'import "../../outside.mjs";',
-          'export const run = () => require("child_process");',
-        ].join("\n"),
-        "packages/provider-alpha/alpha.config.mjs": 'import "delta-tool";\n',
-        "packages/provider-alpha/src/index.ts": [`import "${SDK}";`, 'import "node:child_process";'].join("\n"),
-        "packages/provider-alpha/tests/a.test.ts": ['import "bun:test";', 'import "child_process";'].join("\n"),
-      },
-    });
-    const undeclared = (file: string, specifier: string): string =>
-      `packages/provider-alpha/${file} imports "${specifier}", which packages/provider-alpha/package.json does not declare`;
-    const startsAProgram = (file: string, specifier: string): string =>
-      `packages/provider-alpha/${file} imports "${specifier}", which starts a program, outside the package's src/ and tests/: a build module starts no program`;
-    try {
-      expect(packageImportFailures(root)).toEqual(
-        [
-          undeclared("alpha.config.mjs", "delta-tool"),
-          undeclared("build/helper.mjs", "gamma-tool"),
-          'packages/provider-alpha/build/helper.mjs imports "../../outside.mjs", a path out of packages/provider-alpha',
-          startsAProgram("build/helper.mjs", "child_process"),
-          undeclared("build/run.mjs", "beta-bundler"),
-          'packages/provider-alpha/build/run.mjs imports "bun:sqlite", a Bun runtime module, outside the package\'s tests',
-          startsAProgram("build/run.mjs", "node:child_process"),
-        ].sort(),
-      );
-    } finally {
-      removePlantedRoot(root);
-    }
-  });
-
-  test("a provider package's build script runs a file the package holds", () => {
-    const pkg = (name: string, scripts: unknown, files: Record<string, string> = {}): Record<string, string> => ({
-      [`packages/${name}/package.json`]: JSON.stringify(scripts === undefined ? { name } : { name, scripts }),
-      ...Object.fromEntries(Object.entries(files).map(([file, text]) => [`packages/${name}/${file}`, text])),
-    });
-    const held = { "build.mjs": "export {};\n" };
-    const root = plantedRoot({
-      copy: [],
-      workspaces: true,
-      linkNodeModules: false,
-      files: {
-        ...pkg("out-relative", { build: "node ../outside.mjs" }),
-        ...pkg("out-absolute", { build: "node /opt/x.mjs" }),
-        ...pkg("out-parent", { build: "node .." }),
-        ...pkg("not-node", { build: "bundler src/index.ts --bundle" }),
-        ...pkg("two-commands", { build: "node build.mjs && node more.mjs" }, held),
-        ...pkg("missing", { build: "node build/missing.mjs" }),
-        // A directory named like a module: its listing's Dirent.isFile() is false on Linux, macOS and Windows alike,
-        // and no path is opened, so Windows' EISDIR never arises.
-        ...pkg("directory", { build: "node tools.mjs" }, { "tools.mjs/inner.mjs": "export {};\n" }),
-        ...pkg("typescript-entry", { build: "node build.ts" }, { "build.ts": "export {};\n" }),
-        ...pkg("in-source", { build: "node src/build.mjs" }, { "src/build.mjs": "export {};\n" }),
-        ...pkg("in-tests", { build: "node tests/build.mjs" }, { "tests/build.mjs": "export {};\n" }),
-        ...pkg("numeric", { build: 7 }),
-        ...pkg("scripts-string", "node build.mjs", held),
-        ...pkg("pre", { prebuild: "echo pre", build: "node build.mjs" }, held),
-        ...pkg("post", { build: "node build.mjs", postbuild: "echo post" }, held),
-        ...pkg("bunfig", { build: "node build.mjs" }, { ...held, "bunfig.toml": "[run]\nbun = true\n" }),
-        ...pkg("nested-ok", { build: "node build/run.mjs" }, { "build/run.mjs": "export {};\n" }),
-        ...pkg("dot-ok", { build: "node ./build.mjs" }, held),
-        ...pkg("cjs-ok", { build: "node build.cjs" }, { "build.cjs": "module.exports = {};\n" }),
-        ...pkg("no-scripts", undefined),
-        ...pkg("no-build", { test: "bun test" }),
-      },
-    });
-    const form = (name: string, script: string): string =>
-      `packages/${name}/package.json scripts.build is ${script}, not node <file>: run a module the package holds`;
-    try {
-      expect(buildScriptFailures(root)).toEqual(
-        [
-          "packages/out-relative/package.json scripts.build runs ../outside.mjs, a path out of packages/out-relative",
-          "packages/out-absolute/package.json scripts.build runs /opt/x.mjs, a path out of packages/out-absolute",
-          "packages/out-parent/package.json scripts.build runs .., a path out of packages/out-parent",
-          form("not-node", '"bundler src/index.ts --bundle"'),
-          form("two-commands", '"node build.mjs && node more.mjs"'),
-          form("numeric", "7"),
-          "packages/missing/package.json scripts.build runs build/missing.mjs, which is no regular file of packages/missing",
-          "packages/directory/package.json scripts.build runs tools.mjs, which is no regular file of packages/directory",
-          "packages/typescript-entry/package.json scripts.build runs build.ts, which is not a JavaScript module (.mjs, .js or .cjs)",
-          "packages/in-source/package.json scripts.build runs src/build.mjs, which lies in the package's src/ or tests/: run a build module outside them",
-          "packages/in-tests/package.json scripts.build runs tests/build.mjs, which lies in the package's src/ or tests/: run a build module outside them",
-          "packages/scripts-string/package.json scripts is not an object of named scripts",
-          "packages/pre/package.json declares scripts.prebuild, which bun run build runs before the build",
-          "packages/post/package.json declares scripts.postbuild, which bun run build runs after the build",
-          "packages/bunfig holds bunfig.toml, which bun run build reads in the package's directory: Bun is configured at the repository's root only",
-        ].sort(),
-      );
-    } finally {
-      removePlantedRoot(root);
-    }
-  });
-
-  test("a provider package's build path holds only letters, digits, '.', '_', '-' and '/', with no '..' segment", () => {
-    const pkg = (name: string, build: string, files: Record<string, string> = {}): Record<string, string> => ({
-      [`packages/${name}/package.json`]: JSON.stringify({ name, scripts: { build } }),
-      ...Object.fromEntries(Object.entries(files).map(([file, text]) => [`packages/${name}/${file}`, text])),
-    });
-    const root = plantedRoot({
-      copy: [],
-      workspaces: true,
-      linkNodeModules: false,
-      files: {
-        // A file named `a;b.mjs` is held, so only the path's characters refuse it: Linux, macOS and Windows all allow
-        // `;` in a file name, while the pack step's shell would run `node a` and then `b.mjs`.
-        ...pkg("semicolon", "node a;b.mjs", { "a;b.mjs": "export {};\n" }),
-        // No file is planted with a quote in its name, which Windows refuses; the path is refused before the listing.
-        ...pkg("quote", 'node "build.mjs"', { "build.mjs": "export {};\n" }),
-        ...pkg("dollar", "node $BUILD.mjs"),
-        ...pkg("inner-parent", "node build/../build.mjs", { "build.mjs": "export {};\n" }),
-        ...pkg("chars-ok", "node build_1/run-2.v3.mjs", { "build_1/run-2.v3.mjs": "export {};\n" }),
-      },
-    });
-    const characters = (name: string, file: string): string =>
-      `packages/${name}/package.json scripts.build runs ${file}, which holds a character other than a letter, a digit, '.', '_', '-' or '/'`;
-    try {
-      expect(buildScriptFailures(root)).toEqual(
-        [
-          characters("semicolon", "a;b.mjs"),
-          characters("quote", '"build.mjs"'),
-          characters("dollar", "$BUILD.mjs"),
-          "packages/inner-parent/package.json scripts.build runs build/../build.mjs, which holds a '..' segment",
-        ].sort(),
-      );
-    } finally {
-      removePlantedRoot(root);
-    }
-  });
-
-  test("a package-root bunfig.toml is refused in any case, since macOS and Windows read file names regardless of case", () => {
-    const root = plantedRoot({
-      copy: [],
-      workspaces: true,
-      linkNodeModules: false,
-      files: {
-        "packages/mixed/package.json": JSON.stringify({ name: "mixed" }),
-        "packages/mixed/Bunfig.toml": "[run]\nbun = true\n",
-        "packages/upper/package.json": JSON.stringify({ name: "upper" }),
-        "packages/upper/BUNFIG.TOML": "[run]\nbun = true\n",
-        "packages/nested/package.json": JSON.stringify({ name: "nested" }),
-        "packages/nested/config/bunfig.toml": "[run]\nbun = true\n",
-      },
-    });
-    try {
-      expect(buildScriptFailures(root)).toEqual([
-        "packages/mixed holds Bunfig.toml, which bun run build reads in the package's directory: Bun is configured at the repository's root only",
-        "packages/upper holds BUNFIG.TOML, which bun run build reads in the package's directory: Bun is configured at the repository's root only",
-      ]);
-    } finally {
-      removePlantedRoot(root);
-    }
-  });
-
-  test("a provider package's build modules import no other provider package, and not the kit", () => {
-    const B = "@libredb/provider-b";
-    const root = plantedRoot({
-      copy: [],
-      workspaces: true,
-      linkNodeModules: false,
-      files: {
-        "packages/provider-a/package.json": JSON.stringify({
-          name: "@libredb/provider-a",
-          scripts: { build: "node build/run.mjs" },
-          devDependencies: { [KIT]: "*" },
-        }),
-        "packages/provider-a/build/run.mjs": `import "${KIT}";\nimport "${SDK}";\n`,
-        "packages/provider-a/a.config.mjs": `export const b = () => import("${B}");\n`,
-        "packages/provider-a/tests/a.test.ts": `import "${KIT}";\n`,
-      },
-    });
-    try {
-      expect(providerDependenceFailures(root)).toEqual([
-        `packages/provider-a/a.config.mjs imports "${B}", another provider package`,
-        `packages/provider-a/build/run.mjs imports "${KIT}", the kit, which only a package's tests import`,
-      ]);
-    } finally {
-      removePlantedRoot(root);
-    }
-  });
-
-  test("the repository's packages' build scripts each run a file the package holds", () => {
-    expect(workspacePackageManifests(REPOSITORY_ROOT).length).toBeGreaterThan(0);
-    expect(buildScriptFailures(REPOSITORY_ROOT)).toEqual([]);
-  });
-
-  /** The refusal of `file`'s import of `specifier`, a module of `driver` that `directories` declare. */
-  const driverImport = (file: string, specifier: string, driver: string, directories: string): string =>
-    `${file} imports "${specifier}", ${driver}, a driver ${directories} declares: core imports none unless CORE_IMPORTED_DRIVERS in scripts/check-build-output.ts lists its importer`;
-
-  test("core imports no driver a provider package declares, but a listed exception by its importer", () => {
+  test("core imports no driver a bundled provider package declares, but a listed exception by its importer", () => {
     const root = plantedRoot({
       copy: [],
       workspaces: true,
@@ -976,6 +524,13 @@ describe("the package import rule", () => {
           dependencies: { "alpha-driver": "*" },
         }),
         "packages/provider-sdk/package.json": JSON.stringify({ name: SDK, dependencies: { ajv: "*" } }),
+        // A provider package the bundled list does not name: its drivers are no bundled package's.
+        "packages/provider-gamma/package.json": JSON.stringify({
+          name: "@libredb/provider-gamma",
+          dependencies: { "gamma-driver": "*" },
+        }),
+        ...plantedBundledList(["@libredb/provider-alpha", "@libredb/provider-beta"]),
+        "src/lib/i.ts": 'import "gamma-driver";\n',
         "src/lib/a.ts": 'import { x } from "alpha-driver/sub";\nexport const a = x;\n',
         "bin/b.ts": 'export const b = () => require("alpha-optional");\n',
         "tests/unit/c.test.ts": 'import type { T } from "alpha-peer";\nexport type C = T;\n',
@@ -987,12 +542,12 @@ describe("the package import rule", () => {
         "src/lib/h.ts": 'import Ajv from "ajv";\nexport const h = Ajv;\n',
       },
     });
-    const both = "packages/provider-alpha, packages/provider-beta";
+    const both = "@libredb/provider-alpha, @libredb/provider-beta";
     const failures = [
-      driverImport("bin/b.ts", "alpha-optional", "alpha-optional", "packages/provider-alpha"),
+      driverImport("bin/b.ts", "alpha-optional", "alpha-optional", "@libredb/provider-alpha"),
       driverImport("e2e/d.ts", "alpha-driver", "alpha-driver", both),
       driverImport("src/lib/a.ts", "alpha-driver/sub", "alpha-driver", both),
-      driverImport("tests/unit/c.test.ts", "alpha-peer", "alpha-peer", "packages/provider-alpha"),
+      driverImport("tests/unit/c.test.ts", "alpha-peer", "alpha-peer", "@libredb/provider-alpha"),
       driverImport("vscode-extension/src/e.ts", "alpha-driver", "alpha-driver", both),
     ];
     try {
@@ -1017,6 +572,7 @@ describe("the package import rule", () => {
           name: "@libredb/provider-alpha",
           dependencies: { "alpha-driver": "*" },
         }),
+        ...plantedBundledList(["@libredb/provider-alpha"]),
         "src/lib/no-longer.ts": "export const x = 1;\n",
         "tests/unit/c.test.ts": 'import "alpha-driver";\n',
         "src/lib/uses-beta.ts": 'import "beta-driver";\n',
@@ -1043,7 +599,7 @@ describe("the package import rule", () => {
           ),
           stale("beta-driver", "src/lib/uses-beta.ts", "no provider package declares beta-driver"),
           // An exception that fails is no exception: the test's import is refused as well.
-          driverImport("tests/unit/c.test.ts", "alpha-driver", "alpha-driver", "packages/provider-alpha"),
+          driverImport("tests/unit/c.test.ts", "alpha-driver", "alpha-driver", "@libredb/provider-alpha"),
         ].sort(),
       );
     } finally {
@@ -1062,6 +618,7 @@ describe("the package import rule", () => {
           dependencies: { events: "*" },
           peerDependencies: { buffer: "*" },
         }),
+        ...plantedBundledList(["@libredb/provider-alpha"]),
         "src/lib/a.ts": 'import { EventEmitter } from "events";\nexport const a = EventEmitter;\n',
         "src/lib/b.ts": 'import { EventEmitter } from "node:events";\nexport const b = EventEmitter;\n',
         "bin/c.ts": 'export const c = () => require("buffer");\n',
@@ -1071,14 +628,14 @@ describe("the package import rule", () => {
     });
     try {
       expect(providerDriverImportFailures(root, [])).toEqual([
-        driverImport("src/lib/d.ts", "events/sub", "events", "packages/provider-alpha"),
+        driverImport("src/lib/d.ts", "events/sub", "events", "@libredb/provider-alpha"),
       ]);
     } finally {
       removePlantedRoot(root);
     }
   });
 
-  test("core imports no driver a provider package declares", () => {
+  test("core imports no driver a bundled provider package declares", () => {
     expect(providerDriverImportFailures(REPOSITORY_ROOT, CORE_IMPORTED_DRIVERS)).toEqual([]);
   });
 });
