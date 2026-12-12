@@ -171,6 +171,7 @@ import type {
   TlsMode,
 } from "@libredb/provider-sdk/manifest";
 import type { HostEndpointScheme } from "@libredb/provider-sdk/net";
+import type { HostReading } from "./connection-field-rules";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import type { EngineGrants } from "@/lib/db/claim-grants";
@@ -231,6 +232,12 @@ export interface EngineConnectionTables {
    * step, the tunnel decision's far end and the tunnel's local rewrite). Null where the declaration states none.
    */
   readonly hostEndpoint: { readonly schemes: readonly HostEndpointScheme[] } | null;
+  /**
+   * That the engine's host holds a name of its own, such as an account identifier or its URL, which names the one host
+   * Studio connects to: the declaration's `connection.hostReading`, each pattern compiled once (`compileHostReading`
+   * in ./connection-field-rules), which the open check's host step reads. Null where the declaration states none.
+   */
+  readonly hostReading: HostReading | null;
   /**
    * When a request on a connection of the engine resumes compute its service bills for: the declaration's
    * `connection.billedCompute`, copied and frozen, which core reads only through `recordResumesBilledCompute`

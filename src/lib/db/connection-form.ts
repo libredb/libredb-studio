@@ -34,6 +34,7 @@ import {
 } from "@/lib/db/connection-fields";
 import { type ComposedFieldRule, type ComposedFormEntry, composeFormEntry } from "@/lib/db/connection-compose";
 import type { CredentialWarning } from "@/lib/db/credential-warnings";
+import { compileHostReading, type HostReading } from "@/lib/db/connection-field-rules";
 import type { ClientDeclaredField, ClientFactsEntry } from "@/lib/db/engine-catalog/projection";
 import type { SSLMode } from "@/lib/types";
 
@@ -164,6 +165,13 @@ export interface ConnectionFormSpec {
    * `http://` and `https://` for an engine reached over HTTP.
    */
   hostAcceptsUri?: readonly HostUriScheme[];
+  /**
+   * That the Host box holds a name of the engine's own, such as an account identifier or its URL, which names the one
+   * host Studio connects to: the entry's `connection.hostReading`, each pattern compiled once (`compileHostReading` in
+   * ./connection-field-rules). The dialog refuses a text it does not read before anything is sent, draws the host it reads under
+   * the box and compares that host, not the text, when a paste names a host. Absent means the box takes a bare host.
+   */
+  hostReading?: HostReading;
   /**
    * The credentials this engine warns about, present only where it declares at least one: the catalog entry's
    * `connection.credentialWarnings` (`connectionFormOf`), which the seed loader's refusal reads from the engine's record.
@@ -373,6 +381,7 @@ function composedForm(
     names,
   );
   const fieldDefaults = perField(id, dialog.absentValues, ({ value }) => value, names);
+  const hostReading = compileHostReading(entry.hostReading);
   const fieldClasses = declared.length === 0 ? undefined : grantedClasses(id, declared, classes);
   const declaredFields =
     fieldClasses === undefined
@@ -406,6 +415,7 @@ function composedForm(
     ...(entry.tls.modes.length === 0 ? { showSslPanel: false as const } : {}),
     tlsModes: entry.tls.modes,
     ...(entry.hostUriSchemes.length === 0 ? {} : { hostAcceptsUri: entry.hostUriSchemes }),
+    ...(hostReading === null ? {} : { hostReading }),
     ...(entry.import === null
       ? {}
       : {

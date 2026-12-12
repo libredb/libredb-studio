@@ -40,7 +40,7 @@
         "@libredb/provider-redis": "0.1.1",
         "@libredb/provider-s3": "0.1.1",
         "@libredb/provider-snmp": "0.1.1",
-        "@libredb/provider-snowflake": "0.1.1",
+        "@libredb/provider-snowflake": "0.2.0",
         "@libredb/provider-spark": "0.1.1",
         "@libredb/provider-sparkplug": "0.1.1",
         "@libredb/provider-sqlite": "0.1.1",
@@ -138,7 +138,7 @@
 
     "@libredb/provider-snmp": ["@libredb/provider-snmp@0.1.1", "", {}, "sha512-iDBVXIgdz0kkSPM7ytvL0MukHm/9d4S5iJLXXvu+YmdeGmhge9ng5Z7NNlKWfLWlv9ijUp7+4NRJzW7NoCbjcQ=="],
 
-    "@libredb/provider-snowflake": ["@libredb/provider-snowflake@0.1.1", "", {}, "sha512-uRqtu+7ktFSakjfEb9rPFX9pOYHX4+8x9RSAExw2s5soPcRV2cPIcbnzudiz4jeVfqo6gC80agJ7WB2c2bPnRw=="],
+    "@libredb/provider-snowflake": ["@libredb/provider-snowflake@0.2.0", "", {}, "sha512-KahkAa/vECU5EgD+QSWGB+VeYBXgTPFWWW4Ye2YNQ4vgv3jnppwZK2bVmS6XSL60RSePfOMf7t+GRcIR79Vtog=="],
 
     "@libredb/provider-spark": ["@libredb/provider-spark@0.1.1", "", {}, "sha512-LmBT4y0CJ41SCwreyrWOX67oygPByLvNxzPZqObFWIvrod8rppT0fulLx0mkOUx0iXzrISojt63ZfLGACoxIgw=="],
 

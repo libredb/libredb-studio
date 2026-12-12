@@ -137,16 +137,21 @@ export function composeConnection(connection: ConnectionSource): ComposedConnect
  * dialog's labels, hints, placeholders and choices, none where the dialog keeps its own word or the engine
  * takes no field that needs one; the dialog's field conditions (`shownWhen`) and absent values, none where the dialog
  * draws every field; the dialog's order, none where it keeps the engine's own; the Host URI schemes, none where the
- * Host box accepts no URI; the import, null where the dialog offers none; the field rules, none where the dialog
+ * Host box accepts no URI; the host reading, null where the host is a bare host name; the import, null where the
+ * dialog offers none; the field rules, none where the dialog
  * checks no field, each with its required sentence, its format and its length range, null where a blank field passes
  * or the field has none; and the defaults, the port and the host each null where the dialog fills in none. A dialog or
  * a defaults record the declaration leaves out whole is composed as one that states none of its members.
  */
 export interface ComposedFormEntry
-  extends Omit<ConnectionFormEntry, "defaults" | "dialog" | "hostUriSchemes" | "import" | "fieldRules"> {
+  extends Omit<
+    ConnectionFormEntry,
+    "defaults" | "dialog" | "hostUriSchemes" | "hostReading" | "import" | "fieldRules"
+  > {
   readonly defaults: ComposedConnectionDefaults;
   readonly dialog: Required<ConnectionDialog>;
   readonly hostUriSchemes: NonNullable<ConnectionFormEntry["hostUriSchemes"]>;
+  readonly hostReading: NonNullable<ConnectionFormEntry["hostReading"]> | null;
   readonly import: NonNullable<ConnectionFormEntry["import"]> | null;
   readonly fieldRules: readonly ComposedFieldRule[];
 }
@@ -186,6 +191,8 @@ export function composeFormEntry(entry: ConnectionFormEntry): ComposedFormEntry 
       absentValues: dialog?.absentValues ?? absentReading("engines[].connection.dialog.absentValues"),
     }),
     hostUriSchemes: entry.hostUriSchemes ?? absentReading("engines[].connection.hostUriSchemes"),
+    // An object member, as the host endpoint is: its absence is its one spelling of none, which no table row restates.
+    hostReading: entry.hostReading ?? null,
     import: entry.import ?? absentReading("engines[].connection.import"),
     fieldRules: Object.freeze(
       (entry.fieldRules ?? absentReading("engines[].connection.fieldRules")).map(

@@ -37,7 +37,7 @@
     "@libredb/provider-redis": "0.1.1",
     "@libredb/provider-s3": "0.1.1",
     "@libredb/provider-snmp": "0.1.1",
-    "@libredb/provider-snowflake": "0.1.1",
+    "@libredb/provider-snowflake": "0.2.0",
     "@libredb/provider-spark": "0.1.1",
     "@libredb/provider-sparkplug": "0.1.1",
     "@libredb/provider-sqlite": "0.1.1",
