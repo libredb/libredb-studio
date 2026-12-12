@@ -8,7 +8,7 @@ import { isPackageFailure, packageFailureAnswer } from "@/lib/api/package-errors
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
 import type { ReadOnlyStatementTarget } from "@/lib/api/session-target";
 import { createErrorResponse } from "@/lib/api/errors";
-import { catalogSessionConnection, runCatalogUnresolvedSentence, servesCatalogSessions } from "@/lib/db/catalog-scope";
+import { catalogServerLevel, catalogSessionConnection, runCatalogUnresolvedSentence } from "@/lib/db/catalog-scope";
 import { connectionTextScrub, type ProviderTextScrub, withScrubbedWarnings } from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
 import { logger } from "@/lib/logger";
@@ -124,13 +124,15 @@ export async function POST(req: Request, context?: HandoverParams) {
     // A run recorded with a database (#1530) replays in that database, on the connection naming it. One whose
     // connection no longer serves catalog sessions has no such session, so its connection no longer resolves: refused
     // by name before anything opens, in the sentence the drive refuses it with.
-    if (record.catalog !== undefined && !servesCatalogSessions(engine, resolved.connection)) {
-      throw new SeedConnectionError(runCatalogUnresolvedSentence(record.catalog, record.connectionId, engine), 409);
+    if (record.catalog === undefined) {
+      connection = resolved.connection;
+    } else {
+      const level = catalogServerLevel(engine, resolved.connection);
+      if (level === null) {
+        throw new SeedConnectionError(runCatalogUnresolvedSentence(record.catalog, record.connectionId, engine), 409);
+      }
+      connection = catalogSessionConnection(level, resolved.connection, record.catalog);
     }
-    connection =
-      record.catalog === undefined
-        ? resolved.connection
-        : catalogSessionConnection(engine, resolved.connection, record.catalog);
   } catch (error) {
     return createErrorResponse(error, { route: ROUTE });
   }

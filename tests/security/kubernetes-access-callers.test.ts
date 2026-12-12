@@ -287,7 +287,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   },
   findCachedCatalogEntries: {
     "src/lib/api/editor-provider.ts":
-      "editorCancelTargets' lookup of the catalog sessions cached under the frame of the editor entry it opened for a connection its caller resolved; it opens nothing",
+      "editorCancelTargets' lookup of the catalog sessions cached under the frame of the editor entry it opened for a connection its caller resolved, and cachedEditorConsoleTarget's lookup of the catalog session an earlier request ran in under that request's frame; it opens nothing",
   },
   editorTarget: {
     "src/app/api/db/multi-query/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,

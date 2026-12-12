@@ -24,12 +24,22 @@ function ownField(connection: EngineConnection, field: string): unknown {
 }
 
 /**
+ * The server level `connection` of `engine` serves catalog sessions at, or null where it serves none: the level the
+ * record grants at the choice of database, where the connection leaves that level's field empty and names no
+ * connection string. A caller that opens or names a catalog's session takes the level from here, or from
+ * `assertCatalogServed`, and hands it on (`catalogSessionConnection`).
+ */
+export function catalogServerLevel(engine: EngineRecord, connection: EngineConnection): ServerLevel | null {
+  const level = engine.grants.serverLevelAtCatalogChoice;
+  return level !== null && !ownField(connection, level.field) && !connection.connectionString ? level : null;
+}
+
+/**
  * Whether `connection` of `engine` serves catalog sessions: the record grants a server level at the choice of
- * database, and the connection leaves its field empty and names no connection string.
+ * database, and the connection leaves its field empty and names no connection string (`catalogServerLevel`).
  */
 export function servesCatalogSessions(engine: EngineRecord, connection: EngineConnection): boolean {
-  const level = engine.grants.serverLevelAtCatalogChoice;
-  return level !== null && !ownField(connection, level.field) && !connection.connectionString;
+  return catalogServerLevel(engine, connection) !== null;
 }
 
 /**
@@ -60,8 +70,8 @@ function serverLevelModel(model: ComposedObjectModel, level: ServerLevel): Compo
  */
 export function connectionObjectModel(engine: EngineRecord, connection: EngineConnection): ComposedObjectModel | null {
   const model = declaredSessionModel(engine);
-  const level = engine.grants.serverLevelAtCatalogChoice;
-  if (level === null || !servesCatalogSessions(engine, connection)) return model;
+  const level = catalogServerLevel(engine, connection);
+  if (level === null) return model;
   return serverLevelModel(
     admitted(
       model,
@@ -73,40 +83,30 @@ export function connectionObjectModel(engine: EngineRecord, connection: EngineCo
 }
 
 /**
- * The connection a session in `catalog` opens with: `connection` with the field of `engine`'s granted server level set
- * to that database, every other field as the connection gives it.
- *
- * @throws {Error} A host defect, when `engine`'s record grants no server level: every caller asserts first that the
- * connection serves catalog sessions (`servesCatalogSessions`, `assertCatalogServed`).
+ * The connection a session in `catalog` opens with: `connection` with the field of the server level `level` set to that
+ * database, every other field as the connection gives it. `level` is the one the connection serves catalog sessions at,
+ * which `catalogServerLevel` or `assertCatalogServed` answered, or which a catalog session's entry carries from its
+ * open (`CachedSession.scope` in src/lib/db/factory.ts).
  */
 export function catalogSessionConnection<C extends EngineConnection>(
-  engine: EngineRecord,
+  level: ServerLevel,
   connection: C,
   catalog: string,
 ): C {
-  const level = engine.grants.serverLevelAtCatalogChoice;
-  if (level === null) {
-    throw new Error(
-      `A session in a database of a ${engine.id} connection was asked for, but its record grants no server level: a host defect.`,
-    );
-  }
   return { ...connection, [level.field]: catalog };
 }
 
 /**
- * Refuses `catalog` on `connection` where the connection does not serve catalog sessions (`servesCatalogSessions`),
- * before anything opens: a `DatabaseConfigError` whose sentence names the engine and the catalog, and which names no
- * provider type, as a package engine's refusals do, marked not-sent; it says the connection names its own database
- * where its engine's record grants the server level. Nothing where no catalog is named.
+ * The server level `connection` of `engine` serves `catalog`'s session at (`catalogServerLevel`), or a refusal of
+ * `catalog` where the connection serves no catalog session, before anything opens: a `DatabaseConfigError` whose
+ * sentence names the engine and the catalog, and which names no provider type, as a package engine's refusals do,
+ * marked not-sent; it says the connection names its own database where its engine's record grants the server level.
  *
- * @throws {DatabaseConfigError} Not-sent, when a catalog is named on a connection that serves no catalog session.
+ * @throws {DatabaseConfigError} Not-sent, when the connection serves no catalog session.
  */
-export function assertCatalogServed(
-  engine: EngineRecord,
-  connection: EngineConnection,
-  catalog: string | undefined,
-): void {
-  if (catalog === undefined || servesCatalogSessions(engine, connection)) return;
+export function assertCatalogServed(engine: EngineRecord, connection: EngineConnection, catalog: string): ServerLevel {
+  const level = catalogServerLevel(engine, connection);
+  if (level !== null) return level;
   const refusal = `This ${engine.id} connection runs every request in its own database and cannot run one in "${catalog}"`;
   const error = new DatabaseConfigError(
     engine.grants.serverLevelAtCatalogChoice !== null ? `${refusal}: it names its own database` : refusal,

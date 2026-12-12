@@ -31,7 +31,13 @@ import { runConfirmationIssuerForProcess } from "@/lib/api/run-confirmation-toke
 import type { testConnection } from "@/lib/api/test-connection";
 import { parsePaste } from "@/lib/connection-string-parser";
 import { readServedPaste } from "@/lib/api/connection-paste";
-import { catalogSessionConnection, connectionObjectModel, servesCatalogSessions } from "@/lib/db/catalog-scope";
+import {
+  assertCatalogServed,
+  catalogServerLevel,
+  catalogSessionConnection,
+  connectionObjectModel,
+  servesCatalogSessions,
+} from "@/lib/db/catalog-scope";
 import { recordCapabilities, sessionRunControls, withSessionRunControls } from "@/lib/db/client-capabilities";
 import { servedPasteRows } from "@/lib/db/connection-string";
 import {
@@ -406,10 +412,12 @@ export function createHandlers(
   const treeTargetOf = async (record: OpenRecord): Promise<TreeTarget> => {
     const engine = engineOf(record);
     const { connection, posture } = record;
-    if (!servesCatalogSessions(engine, connection)) {
+    const level = catalogServerLevel(engine, connection);
+    if (level === null) {
       return entryTreeTarget(await factory.getOrCreateMetadataSession(connection, engine, posture), connection);
     }
     const entries = {
+      level,
       server: await factory.getOrCreateServerSession(connection, engine, posture),
       openCatalog: (catalog: string) => factory.getOrCreateCatalogSession(connection, engine, posture, catalog),
     };
@@ -687,14 +695,15 @@ export function createHandlers(
           // routes the query route's; a catalog on any other connection was refused before the open
           // (`assertEditorFieldsOffered`). A failure of the open is the open's, and any failure of the run the
           // execute's, as the query route answers them.
-          const target = await openWithinBudget(controller.signal, packageConnectBudget(engine), async (wait) =>
-            catalog === undefined
-              ? entryConsoleTarget(await editorEntryOf(record, wait), record.connection)
-              : entryConsoleTarget(
-                  await factory.getOrCreateCatalogSession(record.connection, engine, record.posture, catalog, wait),
-                  catalogSessionConnection(engine, record.connection, catalog),
-                ),
-          ).catch(failedAs(record, "open", RUN_ROUTE));
+          // The catalog's connection names it at the server level the connection serves (`assertCatalogServed`).
+          const target = await openWithinBudget(controller.signal, packageConnectBudget(engine), async (wait) => {
+            if (catalog === undefined) return entryConsoleTarget(await editorEntryOf(record, wait), record.connection);
+            const level = assertCatalogServed(engine, record.connection, catalog);
+            return entryConsoleTarget(
+              await factory.getOrCreateCatalogSession(record.connection, engine, record.posture, catalog, wait),
+              catalogSessionConnection(level, record.connection, catalog),
+            );
+          }).catch(failedAs(record, "open", RUN_ROUTE));
           const { body, resultSetCount } = await runEditorQuery(target, {
             statement,
             options,
@@ -739,8 +748,8 @@ export function createHandlers(
             entryConsoleTarget(editorEntry, record.connection),
             ...factory
               .findCachedCatalogEntries(editorEntry.connectionId, editorEntry.frame)
-              .map(({ catalog, entry }) =>
-                entryConsoleTarget(entry, catalogSessionConnection(engineOf(record), record.connection, catalog)),
+              .map(({ catalog, level, entry }) =>
+                entryConsoleTarget(entry, catalogSessionConnection(level, record.connection, catalog)),
               ),
           ];
           // Through the provider host core's cancel call on each session in turn, bounded by its cleanup deadline and
