@@ -589,7 +589,7 @@ function editorFactClaimants(
 ): AdmittedForCatalog[] {
   const stated = new Map<string, { pkg: AdmittedForCatalog; text: string }[]>();
   for (const { pkg, engine } of claims) {
-    for (const [key, value] of Object.entries(read(projectQueryEditorFacts([engine], HELD_LANGUAGE_IDS)))) {
+    for (const [key, value] of Object.entries(read(projectQueryEditorFacts(engine, HELD_LANGUAGE_IDS)))) {
       stated.set(key, [...(stated.get(key) ?? []), { pkg, text: JSON.stringify(value) }]);
     }
   }

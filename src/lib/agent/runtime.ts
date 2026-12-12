@@ -28,7 +28,7 @@
 
 import { readOnlyMetadataSession, readOnlyStatementSession } from "@/lib/api/editor-provider";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
-import { catalogSessionConnection, runCatalogUnresolvedSentence, servesCatalogSessions } from "@/lib/db/catalog-scope";
+import { catalogServerLevel, catalogSessionConnection, runCatalogUnresolvedSentence } from "@/lib/db/catalog-scope";
 import { type ExecutionArtifact, ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
@@ -226,11 +226,15 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
     // recorded with a database on a connection that no longer serves catalog sessions (its record no longer grants the
     // server level, or the connection now names a database) has no such session, so its connection no longer
     // resolves, recorded as a removed one is.
-    if (catalog !== undefined && !servesCatalogSessions(engine, resolved.connection)) {
-      throw new SeedConnectionError(runCatalogUnresolvedSentence(catalog, connectionId, engine), 409);
+    if (catalog === undefined) {
+      connection = resolved.connection;
+    } else {
+      const level = catalogServerLevel(engine, resolved.connection);
+      if (level === null) {
+        throw new SeedConnectionError(runCatalogUnresolvedSentence(catalog, connectionId, engine), 409);
+      }
+      connection = catalogSessionConnection(level, resolved.connection, catalog);
     }
-    connection =
-      catalog === undefined ? resolved.connection : catalogSessionConnection(engine, resolved.connection, catalog);
   } catch (error) {
     await recordUnlessDrivenElsewhere(service, runId, error);
     throw error;

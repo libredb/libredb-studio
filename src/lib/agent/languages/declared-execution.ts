@@ -9,11 +9,11 @@
  * member of a language's execution facet (`AgentLanguageExecutionPack`): its tool is resolved here from the installed
  * catalog alone.
  *
- * The readings are those the installed catalog's declared languages offer (`offeredDeclaredReadings` in
- * `./declared-client.ts`), each with its stored spellings as the one resolver brands them (`servedDeclaredReadings` in
- * `./declared-readings.ts`), composed once per installed catalog. A tool's definition is the one the run is offered
- * (`agentToolDefinition` for the reading's workflow): its operation and its input, composed from the reading's fields
- * (`declaredReadingInput` in src/lib/db/operations/declared-reading.ts).
+ * The readings are those the installed catalog's declared languages offer, each with its stored spellings as the one
+ * resolver brands them (`servedDeclaredReadings` in `./declared-readings.ts`), composed once per installed catalog. A
+ * tool's definition is the one the run is offered, which its language's server facet carries in the list of the
+ * reading's workflow (`workflowTools`, composed by `./declared-server.ts`): its operation and its input, composed from
+ * the reading's fields (`declaredReadingInput` in src/lib/db/operations/declared-reading.ts).
  *
  * One call, in this order: the model's input is parsed by the composed input (`parseToolInput`), so a value outside it
  * is refused `INVALID_TOOL_INPUT` in Studio's words naming the field, never the value, before anything is opened,
@@ -49,8 +49,8 @@ import {
   type AgentDeclaredReadingOperation,
   type AgentDeclaredToolName,
   type AgentToolContext,
+  type AgentToolDefinition,
   type AgentToolOutcome,
-  agentToolDefinition,
   parseToolInput,
   readOnlyBudgetFor,
   runAuditedAgentCall,
@@ -64,10 +64,10 @@ import type {
   AgentRunEvent,
   AgentToolRefusal,
 } from "../types";
-import { offeredDeclaredReadings } from "./declared-client";
 import { fillAgentText } from "./declared-words";
 import { type DeclaredReading, servedDeclaredReadings } from "./declared-readings";
 import { composeDeclaredLanguages } from "./declared-registry";
+import { languageServerPack } from "./server";
 
 /** A `declared-evidence` event as a tool builds it, before the ledger stamps it. */
 type DeclaredEvidence = Omit<Extract<AgentRunEvent, { kind: "declared-evidence" }>, "atMs">;
@@ -110,11 +110,10 @@ function identityOf(reading: ComposedAgentCuratedReading, values: Readonly<Recor
   );
 }
 
-/** The tool of `declared`, a reading a served declared language offers. */
-function readingTool(declared: DeclaredReading): DeclaredReadingTool {
-  const { reading, language } = declared;
+/** The tool of `declared`, a reading a served declared language offers, under `definition`, the one it is offered. */
+function readingTool(declared: DeclaredReading, definition: AgentToolDefinition): DeclaredReadingTool {
+  const { reading } = declared;
   const name = reading.tool.name as AgentDeclaredToolName;
-  const definition = agentToolDefinition(language, reading.workflow.type, name);
   const operationId = definition.operationId as AgentDeclaredReadingOperation;
   const input = definition.inputSchema as z.ZodType<Readonly<Record<string, string>>>;
   const overCeiling = fillAgentText(reading.text.overCeiling, { ceiling: String(reading.rowCeiling) });
@@ -188,13 +187,18 @@ function servedReadingTools(): ReadonlyMap<string, ReadonlyMap<string, DeclaredR
   const readings = servedDeclaredReadings();
   let tools = TOOLS.get(readings);
   if (tools === undefined) {
-    const offered = new Set(
-      composeDeclaredLanguages(servedLanguageData()).flatMap(({ agent }) => offeredDeclaredReadings(agent)),
-    );
+    // Each offered reading's definition, as its language's server facet carries it in its workflow's list.
+    const offered = new Map<ComposedAgentCuratedReading, AgentToolDefinition>();
+    for (const { id } of composeDeclaredLanguages(servedLanguageData())) {
+      for (const tool of Object.values(languageServerPack(id).workflowTools).flat()) {
+        if (typeof tool === "object") offered.set(tool.reading, tool.definition);
+      }
+    }
     const byLanguage = new Map<string, Map<string, DeclaredReadingTool>>();
     for (const declared of readings) {
-      if (!offered.has(declared.reading)) continue;
-      const tool = readingTool(declared);
+      const definition = offered.get(declared.reading);
+      if (definition === undefined) continue;
+      const tool = readingTool(declared, definition);
       let named = byLanguage.get(declared.language);
       if (named === undefined) {
         named = new Map();

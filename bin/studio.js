@@ -2,9 +2,9 @@
 /**
  * npx launcher for LibreDB Studio (issue #110): `npx @libredb/studio`.
  *
- * The npm package stays a pure library for libredb-platform - the server
- * build is never shipped inside it. Instead this launcher downloads the
- * platform's standalone server tarball from GitHub Releases (built by
+ * The npm package ships the library build and this launcher, never the
+ * server build. Instead this launcher downloads the standalone server
+ * tarball for this platform from GitHub Releases (built by
  * .github/workflows/release-artifacts.yml), verifies it against the
  * SHA256SUMS release asset, caches it under ~/.libredb-studio/<version>/,
  * and spawns `node server.js` from the unpacked payload. The server keeps

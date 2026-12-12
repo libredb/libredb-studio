@@ -11,7 +11,7 @@ import { asSchema } from "ai";
 import { z } from "zod";
 import { type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { closeObjects, modelToolJsonSchema, modelToolSchema } from "@/lib/agent/model-tool-schema";
-import { agentToolDefinition } from "@/lib/agent/tools";
+import { type AgentToolDefinition, selectAgentTools } from "@/lib/agent/tools";
 import type { AgentRunWorkflowType } from "@/lib/agent/types";
 import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
 
@@ -19,13 +19,17 @@ const LANGUAGES = Object.keys(AGENT_LANGUAGE_COPY) as AgentStatementLanguageId[]
 
 /** Every tool any variant of any language offers, once per language and name. */
 function offeredDefinitions() {
-  const seen = new Map<string, ReturnType<typeof agentToolDefinition>>();
+  const seen = new Map<string, AgentToolDefinition>();
   for (const language of LANGUAGES) {
     for (const [workflow, variant] of Object.entries(AGENT_WORKFLOW_VARIANTS[language])) {
       if (variant === undefined) continue;
-      for (const name of variant.tools) {
-        const definition = agentToolDefinition(language, workflow as AgentRunWorkflowType, name);
-        seen.set(`${language}:${name}:${definition.description.length}`, definition);
+      const run = {
+        mode: "agent",
+        workflowType: workflow as AgentRunWorkflowType,
+        statementLanguage: language,
+      } as const;
+      for (const definition of selectAgentTools(run)) {
+        seen.set(`${language}:${definition.name}:${definition.description.length}`, definition);
       }
     }
   }

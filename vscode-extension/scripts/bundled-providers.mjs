@@ -6,7 +6,8 @@
 // one stays held back (src/backend/channel.ts). The host names this directory in LIBREDB_BUNDLED_PROVIDERS_DIR for the
 // backend it forks (src/host/fork-options.ts).
 //
-// The step runs under Bun, since the pack step builds each package with Bun, from the repository's root, with no shell.
+// The step runs under Bun, since it installs the bundled list with Bun's frozen install, from the repository's root,
+// with no shell.
 // It refuses an output directory inside the repository's real path, so it writes into a fresh temporary directory,
 // which is copied into dist/providers once the step succeeded and then removed. dist/providers is removed before the
 // step runs, so a failed step leaves none, and a build never ships a previous build's packages.

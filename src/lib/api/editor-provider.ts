@@ -1,9 +1,10 @@
 import { editorExecutionContext } from "@/lib/api/execution-context";
+import type { ServerLevel } from "@libredb/provider-sdk/manifest";
 import {
   assertCatalogServed,
+  catalogServerLevel,
   catalogSessionConnection,
   requestCatalog,
-  servesCatalogSessions,
 } from "@/lib/db/catalog-scope";
 import {
   type CachedSession,
@@ -56,7 +57,7 @@ import type { OpenWait } from "@/lib/provider-host/core/open-once";
  * `editorCancelTargets` below.
  *
  * A request that names a catalog (`requestCatalog` in src/lib/db/catalog-scope.ts) runs on that catalog's session
- * where the connection serves catalog sessions (`servesCatalogSessions`), a server-level connection, and is refused
+ * where the connection serves catalog sessions (`catalogServerLevel`), a server-level connection, and is refused
  * before any open on every other connection (`assertCatalogServed`); a request that names none runs on the
  * connection's own session (`routedEntry`). A server-level connection's object tree and its source and edit reads are
  * rooted on its server session and routed by the catalog each address names first (`serverTreeTarget`,
@@ -67,8 +68,9 @@ import type { OpenWait } from "@/lib/provider-host/core/open-once";
  * The entry a request of `connection` runs on, with the connection that entry's session was opened for: with no
  * `catalog`, the entry `own` answers, the connection's own session, and the connection; with one, that catalog's
  * session (`getOrCreateCatalogSession` in src/lib/db/factory.ts, which admits the catalog on the server's listing
- * first) and the connection naming it (`catalogSessionConnection`). A catalog on a connection that serves no catalog
- * session is refused before any open (`assertCatalogServed`). `wait` is the request's wait for a catalog's open.
+ * first) and the connection naming it at the server level `assertCatalogServed` answers (`catalogSessionConnection`).
+ * A catalog on a connection that serves no catalog session is refused before any open (`assertCatalogServed`). `wait`
+ * is the request's wait for a catalog's open.
  *
  * @throws {DatabaseConfigError} Not-sent, for a catalog the connection does not serve or the server does not list.
  */
@@ -80,25 +82,28 @@ async function routedEntry(
   own: () => Promise<CachedSession>,
   wait?: OpenWait,
 ): Promise<{ readonly entry: CachedSession; readonly connection: EngineConnection }> {
-  assertCatalogServed(engine, connection, catalog);
   if (catalog === undefined) return { entry: await own(), connection };
+  const level = assertCatalogServed(engine, connection, catalog);
   return {
     entry: await getOrCreateCatalogSession(connection, engine, execution, catalog, wait),
-    connection: catalogSessionConnection(engine, connection, catalog),
+    connection: catalogSessionConnection(level, connection, catalog),
   };
 }
 
 /**
- * The server session of `connection`, a server-level connection of `engine`, and the opening of each of its catalogs'
- * sessions, for its routed tree and source targets (`ServerEntries` in ./session-target).
+ * The server session of `connection`, a server-level connection of `engine` serving catalog sessions at `level`
+ * (`catalogServerLevel`), and the opening of each of its catalogs' sessions, for its routed tree and source targets
+ * (`ServerEntries` in ./session-target).
  */
 async function serverEntries(
   connection: EngineConnection,
   engine: EngineRecord,
+  level: ServerLevel,
   execution: EditorExecutionContext,
   wait?: OpenWait,
 ): Promise<ServerEntries> {
   return {
+    level,
     server: await getOrCreateServerSession(connection, engine, execution, wait),
     openCatalog: (catalog) => getOrCreateCatalogSession(connection, engine, execution, catalog),
   };
@@ -158,8 +163,8 @@ export async function editorCancelTargets(
   const entry = await getOrCreateEditorSession(connection, engine, editorExecutionContext(session, connection), wait);
   return [
     entryConsoleTarget(entry, connection),
-    ...findCachedCatalogEntries(entry.connectionId, entry.frame).map(({ catalog, entry: held }) =>
-      entryConsoleTarget(held, catalogSessionConnection(engine, connection, catalog)),
+    ...findCachedCatalogEntries(entry.connectionId, entry.frame).map(({ catalog, level, entry: held }) =>
+      entryConsoleTarget(held, catalogSessionConnection(level, connection, catalog)),
     ),
   ];
 }
@@ -182,8 +187,9 @@ export async function metadataTreeTarget(
   wait?: OpenWait,
 ): Promise<TreeTarget> {
   const execution = editorExecutionContext(session, connection);
-  if (servesCatalogSessions(engine, connection)) {
-    return serverTreeTarget(await serverEntries(connection, engine, execution, wait), connection, engine);
+  const level = catalogServerLevel(engine, connection);
+  if (level !== null) {
+    return serverTreeTarget(await serverEntries(connection, engine, level, execution, wait), connection, engine);
   }
   const entry = await getOrCreateMetadataSession(connection, engine, execution, wait);
   return entryTreeTarget(entry, connection);
@@ -336,7 +342,7 @@ export function assertEditorFieldsOffered(
   const catalog = requestCatalog(request.body);
   if (request.explain && engine.plan === null) throw fieldNotOffered(engine, "explain");
   if (request.database !== undefined && !offers.database) throw fieldNotOffered(engine, "database");
-  assertCatalogServed(engine, request.connection, catalog);
+  if (catalog !== undefined) assertCatalogServed(engine, request.connection, catalog);
   if (request.unlimited && !offers.unboundedPage) throw fieldNotOffered(engine, "options.unlimited");
   return request.explain ? engine.plan : null;
 }
@@ -446,8 +452,9 @@ export async function editorSourceTarget(
   engine: EngineRecord,
 ): Promise<SourceTarget> {
   const execution = editorExecutionContext(session, connection);
-  if (servesCatalogSessions(engine, connection)) {
-    return serverSourceTarget(await serverEntries(connection, engine, execution), connection, engine);
+  const level = catalogServerLevel(engine, connection);
+  if (level !== null) {
+    return serverSourceTarget(await serverEntries(connection, engine, level, execution), connection, engine);
   }
   const entry = await getOrCreateEditorSession(connection, engine, execution);
   return entrySourceTarget(entry, connection);
@@ -456,8 +463,9 @@ export async function editorSourceTarget(
 /**
  * The console target of the editor's session an earlier request of `connection` ran on, the editor cache's entry whose
  * frame is `frame`, the key that request resolved (`editorCacheKey` in src/lib/db/factory.ts), or the session of
- * `catalog` under that frame where the request named one, or null when the cache no longer holds one there
- * (`findCachedEditorEntry`). It opens nothing. A provider package's entry answers its session's console target (`entryConsoleTarget`), each call counted on the entry. The
+ * `catalog` under that frame where the request named one, with the connection naming that catalog at the server level
+ * its entry was opened at, or null when the cache no longer holds one there (`findCachedEditorEntry`,
+ * `findCachedCatalogEntries`). It opens nothing. A provider package's entry answers its session's console target (`entryConsoleTarget`), each call counted on the entry. The
  * transaction route rolls back on it a governed transaction whose owner's credential changed since its `begin`
  * (docs/GOVERNANCE.md#per-user-providers).
  */
@@ -466,10 +474,12 @@ export async function cachedEditorConsoleTarget(
   frame: string,
   catalog: string | undefined,
 ): Promise<ConsoleTarget | null> {
-  const entry = findCachedEditorEntry(connection.id, frame, catalog);
-  if (entry === null) return null;
-  return entryConsoleTarget(
-    entry,
-    catalog === undefined ? connection : catalogSessionConnection(entry.engine, connection, catalog),
-  );
+  if (catalog === undefined) {
+    const entry = findCachedEditorEntry(connection.id, frame);
+    return entry === null ? null : entryConsoleTarget(entry, connection);
+  }
+  const held = findCachedCatalogEntries(connection.id, frame).find((found) => found.catalog === catalog);
+  return held === undefined
+    ? null
+    : entryConsoleTarget(held.entry, catalogSessionConnection(held.level, connection, catalog));
 }

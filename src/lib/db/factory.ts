@@ -26,6 +26,7 @@
 
 import type { EditorExecutionContext, ProviderExecutionContext } from "./types";
 import { deadlineSignal } from "@libredb/provider-sdk/calls";
+import type { ServerLevel } from "@libredb/provider-sdk/manifest";
 import {
   buildPhase,
   ConnectionError,
@@ -373,9 +374,18 @@ export interface CachedSession {
    * Which part of a server-level connection the entry serves, in the editor cache: its server session
    * (`PACKAGE_SERVER_PLACE`) or the session of one of its catalogs (`getOrCreateCatalogSession`); absent on every other
    * entry, the connection's own sessions, so `findCachedEditorEntry` reads only those. The server session lists the
-   * server's databases; the session of `catalog` serves every request naming that database.
+   * server's databases; the session of `catalog` serves every request naming that database, opened at the server
+   * level `level` the connection serves catalog sessions at (`assertCatalogServed` in ./catalog-scope), which a reader
+   * of the entry names the catalog's connection with (`catalogSessionConnection`).
    */
-  readonly scope?: { readonly kind: "server" } | { readonly kind: "catalog"; readonly catalog: string };
+  readonly scope?: { readonly kind: "server" } | CatalogScope;
+}
+
+/** The part of a server-level connection a catalog's session serves: the catalog, and the level it was opened at. */
+interface CatalogScope {
+  readonly kind: "catalog";
+  readonly catalog: string;
+  readonly level: ServerLevel;
 }
 
 const providerCache = new Map<string, CachedSession>();
@@ -826,9 +836,8 @@ export async function editorCacheKey(
  * At most one entry matches. A frame frames the connection's type first (`connectionFingerprint` in
  * ./connection-fingerprint), a type names one record, and an editor entry's key is its package's name and its frame,
  * so one connection id and one frame name one key. The server and catalog sessions of a server-level connection share
- * that frame under keys of their own and state a `scope`, so they are never the entry answered without `catalog`;
- * with `catalog`, the entry answered is that catalog's session (`getOrCreateCatalogSession`), one per catalog under
- * the frame. For
+ * that frame under keys of their own and state a `scope`, so they are never the entry answered; a catalog's session is
+ * found by `findCachedCatalogEntries`. For
  * `cachedEditorConsoleTarget` in src/lib/api/editor-provider.ts, on which the transaction route rolls
  * back a transaction whose owner's credential changed (docs/GOVERNANCE.md#per-user-providers), and for the published
  * library's cached session-backed provider (`cachedSessionBackedProvider` in
@@ -836,33 +845,32 @@ export async function editorCacheKey(
  * before every member, and for `cachedSessionRunControls` in src/lib/api/session-run-controls.ts, on which provider-meta
  * answers an open editor session's run controls; the package does not re-export it.
  */
-export function findCachedEditorEntry(connectionId: string, frame: string, catalog?: string): CachedSession | null {
+export function findCachedEditorEntry(connectionId: string, frame: string): CachedSession | null {
   for (const entry of providerCache.values()) {
-    if (entry.connectionId !== connectionId || entry.frame !== frame) continue;
-    const { scope } = entry;
-    if (catalog === undefined ? scope === undefined : scope?.kind === "catalog" && scope.catalog === catalog) {
-      return entry;
-    }
+    if (entry.connectionId === connectionId && entry.frame === frame && entry.scope === undefined) return entry;
   }
   return null;
 }
 
 /**
  * The editor cache's catalog sessions (`getOrCreateCatalogSession`) whose connection is `connectionId` and whose frame
- * is `frame`, which {@link editorCacheKey} answers, each with the catalog it serves; none for a connection that serves
- * no catalog session. The frame frames the owner, so another owner's sessions of the same connection are never
- * answered. A lookup, as `findCachedEditorEntry` is: it opens nothing and leaves each entry's idle clock alone. For
- * `editorCancelTargets` in src/lib/api/editor-provider.ts and the extension's `query/cancel`, which send a cancel to
- * every session the caller's runs of the record may run on; the package does not re-export it.
+ * is `frame`, which {@link editorCacheKey} answers, each with the catalog it serves and the server level it was opened
+ * at (`CachedSession.scope`), which names the catalog's connection (`catalogSessionConnection` in ./catalog-scope);
+ * none for a connection that serves no catalog session. The frame frames the owner, so another owner's sessions of the
+ * same connection are never answered. A lookup, as `findCachedEditorEntry` is: it opens nothing and leaves each
+ * entry's idle clock alone. For `editorCancelTargets` in src/lib/api/editor-provider.ts and the extension's
+ * `query/cancel`, which send a cancel to every session the caller's runs of the record may run on, and for
+ * `cachedEditorConsoleTarget` there, which finds the one catalog a transaction ran in; the package does not re-export
+ * it.
  */
 export function findCachedCatalogEntries(
   connectionId: string,
   frame: string,
-): { readonly catalog: string; readonly entry: CachedSession }[] {
-  const found: { readonly catalog: string; readonly entry: CachedSession }[] = [];
+): { readonly catalog: string; readonly level: ServerLevel; readonly entry: CachedSession }[] {
+  const found: { readonly catalog: string; readonly level: ServerLevel; readonly entry: CachedSession }[] = [];
   for (const entry of providerCache.values()) {
     if (entry.connectionId !== connectionId || entry.frame !== frame || entry.scope?.kind !== "catalog") continue;
-    found.push({ catalog: entry.scope.catalog, entry });
+    found.push({ catalog: entry.scope.catalog, level: entry.scope.level, entry });
   }
   return found;
 }
@@ -1040,7 +1048,8 @@ function catalogSessionToClose(editorKey: string): [string, CachedSession] | und
  * every request naming that database runs on, opened with the connection naming it (`catalogSessionConnection` in
  * ./catalog-scope), under a key derived from the record's editor key, with the record's frame and a pool of at most
  * `CATALOG_SESSION_POOL_MAX` that opens none until a call asks. In order:
- * 1. a catalog on a connection that serves no catalog session is refused (`assertCatalogServed`), not-sent;
+ * 1. a catalog on a connection that serves no catalog session is refused (`assertCatalogServed`), not-sent, and on
+ *    one that serves them the server level it answers is the one the session opens at (`packageCatalogPlace`);
  * 2. a session held under the catalog's key, cached or opening, is answered through `openPackageEntry`, which runs
  *    every check of an open and joins the open in flight;
  * 3. otherwise the catalog is admitted on the server session's listing (`admitCatalog`);
@@ -1061,9 +1070,9 @@ export async function getOrCreateCatalogSession(
   catalog: string,
   wait?: OpenWait,
 ): Promise<CachedSession> {
-  assertCatalogServed(engine, connection, catalog);
+  const level = assertCatalogServed(engine, connection, catalog);
   if (!connection.id) throw refused("Connection ID is required");
-  const place = packageCatalogPlace(catalog);
+  const place = packageCatalogPlace(level, catalog);
   const { editorKey } = await packageEditorKey(connection, engine, execution);
   const key = place.key(editorKey);
   if (catalogKeyHeld(key)) return openPackageEntry(connection, engine, execution, wait, place);
@@ -1175,15 +1184,15 @@ const PACKAGE_SERVER_PLACE: PackagePlace = {
   scope: { kind: "server" },
 };
 
-/** The session of `catalog` of a server-level connection's record. */
-function packageCatalogPlace(catalog: string): PackagePlace {
+/** The session of `catalog` of a server-level connection's record, served at the server level `level`. */
+function packageCatalogPlace(level: ServerLevel, catalog: string): PackagePlace {
   return {
     cache: providerCache,
     flights: editorFlights,
     key: (editorKey) => `${editorKey}${CATALOG_KEY_INFIX}${catalog}`,
     pool: { min: 0, max: CATALOG_SESSION_POOL_MAX },
     execution: {},
-    scope: { kind: "catalog", catalog },
+    scope: { kind: "catalog", catalog, level },
   };
 }
 
@@ -1364,7 +1373,8 @@ async function openPackageEntry(
   if (!connection.id) throw refused("Connection ID is required");
   // A catalog's session opens in its catalog, keyed as the record it serves.
   const scope = place.scope;
-  const inPlace = scope?.kind === "catalog" ? catalogSessionConnection(engine, connection, scope.catalog) : connection;
+  const inPlace =
+    scope?.kind === "catalog" ? catalogSessionConnection(scope.level, connection, scope.catalog) : connection;
   // Derived from the policy itself, so no place of this cache can state a read-only policy and open as the connection's
   // own login; the library's one-shot open (`openEngineOnce`) is no place and hands the connection as given.
   const opensAs = place.execution.readOnly === true ? agentSessionConnection(engine, inPlace) : inPlace;

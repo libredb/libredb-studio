@@ -19,15 +19,6 @@
       "until": "libredb/libredb-studio-plugins#53"
     },
     {
-      "file": "src/lib/agent/tools.ts",
-      "lines": [
-        "throw new Error(",
-        "`The tool ${JSON.stringify(name)} has no definition for a ${workflow} run of ${statementFamilyOf(language)}: a host defect.`,"
-      ],
-      "reason": "A declared tool name of a client variant always has a definition in its server pack, since both are built from the same declared data, which the types do not say.",
-      "until": "libredb/libredb-studio#3313"
-    },
-    {
       "file": "src/lib/db/catalog-scope.ts",
       "lines": [
         "throw new Error(",
@@ -35,15 +26,6 @@
       ],
       "reason": "Admission refuses a server-level engine whose object model states a catalog level (server-level-catalog-declared).",
       "until": "libredb/libredb-studio-plugins#53"
-    },
-    {
-      "file": "src/lib/db/catalog-scope.ts",
-      "lines": [
-        "throw new Error(",
-        "`A session in a database of a ${engine.id} connection was asked for, but its record grants no server level: a host defect.`,"
-      ],
-      "reason": "Every caller reaches this only for a connection whose record grants a server level, which the call does not carry.",
-      "until": "libredb/libredb-studio#3313"
     },
     {
       "file": "src/lib/db/connection-form.ts",
@@ -68,31 +50,6 @@
       ],
       "reason": "The SDK's console grammar (parseConsole) throws nothing but a RequestRefusal, which its signature cannot state.",
       "until": "libredb/libredb-studio-plugins#53"
-    },
-    {
-      "file": "src/lib/db/engine-catalog/projection.ts",
-      "lines": [
-        "throw new Error(",
-        "`The fence alias ${JSON.stringify(alias)} of ${id} is the engine id of another admitted declaration.`,"
-      ],
-      "reason": "catalogConflicts refuses a fence alias that is another engine's id before projectClientFacts runs.",
-      "until": "libredb/libredb-studio#3313"
-    },
-    {
-      "file": "src/lib/db/engine-catalog/projection.ts",
-      "lines": [
-        "throw new Error(`The fence alias ${JSON.stringify(alias)} is declared by both ${earlier} and ${id}.`);"
-      ],
-      "reason": "catalogConflicts refuses a fence alias two engines declare before projectClientFacts runs.",
-      "until": "libredb/libredb-studio#3313"
-    },
-    {
-      "file": "src/lib/db/engine-catalog/projection.ts",
-      "lines": [
-        "throw new Error(`The ${subject} ${JSON.stringify(key)} is stated ${difference} by ${earlier.id} and ${id}.`);"
-      ],
-      "reason": "catalogConflicts refuses an editor fact two engines state differently before projectClientFacts runs.",
-      "until": "libredb/libredb-studio#3313"
     },
     {
       "file": "src/lib/db/server-catalog-compose.ts",

@@ -413,14 +413,9 @@ export interface ExecutionUiEntry {
   readonly consentDeadline: Editor["consentDeadline"];
 }
 
-/**
- * The editor facts: one frozen execution UI entry per engine id, keyed in ascending code-unit order of the ids, and one
- * frozen record mapping each fence alias to the engine id that declares it, keyed in ascending order of those ids and
- * then in each declaration's own order of its aliases.
- */
+/** The editor facts: one frozen execution UI entry per engine id, keyed in ascending code-unit order of the ids. */
 export interface EditorFacts {
   readonly executionUi: Readonly<Record<string, ExecutionUiEntry>>;
-  readonly fenceAliases: Readonly<Record<string, string>>;
 }
 
 /**
@@ -478,8 +473,8 @@ export interface BesideCompletion {
 }
 
 /**
- * The query editor facts: one frozen row per stated query dialect, one frozen editor per tab type and one frozen entry
- * per stated Monaco language, each record keyed in ascending code-unit order of its keys.
+ * One engine's query editor facts: the frozen row of the query dialect it states, if any, the frozen editor of its tab
+ * type and the frozen entry of its Monaco language, each record keyed by that one name.
  */
 export interface QueryEditorFacts {
   readonly queryDialects: Readonly<Record<string, QueryDialectEntry>>;
@@ -732,85 +727,19 @@ export function declaredPlanOffer(plan: ComposedEditorPlan): PlanOffer {
 }
 
 /**
- * Each fence alias of `ordered` mapped to the engine id that declares it, in `ordered`'s order and then each
- * declaration's own order of its aliases.
+ * The editor facts of `declarations`, each read from the members every declaration authors. Each engine's fence
+ * aliases are its own client facts' (`projectClientFacts`); no projection maps them across the set: the SDK's
+ * admission refuses an alias one package's declarations repeat or that names one of its engine ids, and the server
+ * catalog's set rules refuse one across packages (`catalogConflicts` in ../server-catalog-compose.ts).
  *
- * @throws {Error} When an alias is another declaration's engine id, naming the alias and its engine; and when two
- * declarations state one alias, naming the alias and both engines in ascending id order. One declaration cannot state
- * an alias twice: the manifest schema's `uniqueItems` refuses it at admission.
- */
-function fenceAliasesOf(ordered: readonly AuthoredDeclaration[]): Readonly<Record<string, string>> {
-  const ids = new Set(ordered.map(({ id }) => id));
-  const engines = new Map<string, string>();
-  for (const { id, editor } of ordered) {
-    for (const alias of composeEditorFacts(editor).fenceAliases) {
-      if (alias !== id && ids.has(alias)) {
-        throw new Error(
-          `The fence alias ${JSON.stringify(alias)} of ${id} is the engine id of another admitted declaration.`,
-        );
-      }
-      const earlier = engines.get(alias);
-      if (earlier !== undefined) {
-        throw new Error(`The fence alias ${JSON.stringify(alias)} is declared by both ${earlier} and ${id}.`);
-      }
-      engines.set(alias, id);
-    }
-  }
-  return Object.freeze(Object.fromEntries(engines));
-}
-
-/**
- * The editor facts of `declarations`, each read from the members every declaration authors.
- *
- * @throws {Error} When two declarations state the same `id`, naming it; when a fence alias is another declaration's
- * engine id, naming the alias and its engine; when one declaration states one fence alias twice, naming the alias and
- * its engine; and when two declarations state one fence alias, naming the alias and both engines.
+ * @throws {Error} When two declarations state the same `id`, naming it.
  */
 export function projectEditorFacts(declarations: readonly AuthoredDeclaration[]): EditorFacts {
-  const ordered = inIdOrder(declarations);
-  const fenceAliases = fenceAliasesOf(ordered);
   return Object.freeze({
-    executionUi: recordOf(ordered, ({ editor }) =>
+    executionUi: recordOf(inIdOrder(declarations), ({ editor }) =>
       frozenCopy<ExecutionUiEntry>({ commitKeyword: editor.commitKeyword, consentDeadline: editor.consentDeadline }),
     ),
-    fenceAliases,
   });
-}
-
-/** A frozen record of `entries`, keyed in ascending code-unit order of their keys. */
-function inKeyOrder<Value>(entries: ReadonlyMap<string, Value>): Readonly<Record<string, Value>> {
-  return Object.freeze(Object.fromEntries([...entries].sort(([a], [b]) => (a < b ? -1 : 1))));
-}
-
-/** The statements of one kind of query editor fact, each value under its key with the first declaration stating it. */
-type Statements<Value> = Map<string, { readonly value: Value; readonly id: string }>;
-
-/**
- * Records `value` under `key` in `stated`, the entry the declaration `id` states, or refuses it by name when an earlier
- * declaration stated another value under that key. Values are compared member by member, lists in their order, through
- * their JSON text: each value is built member by member in one order, so equal statements have equal text.
- *
- * @throws {Error} Naming the `subject` and its key, what differs (`difference`), the earlier declaration and `id`.
- */
-function stateOnce<Value>(
-  stated: Statements<Value>,
-  { key, value, id }: { readonly key: string; readonly value: Value; readonly id: string },
-  subject: string,
-  difference: string,
-): void {
-  const earlier = stated.get(key);
-  if (earlier === undefined) {
-    stated.set(key, { value, id });
-    return;
-  }
-  if (JSON.stringify(earlier.value) !== JSON.stringify(value)) {
-    throw new Error(`The ${subject} ${JSON.stringify(key)} is stated ${difference} by ${earlier.id} and ${id}.`);
-  }
-}
-
-/** The values of `stated`, each under its key. */
-function valuesOf<Value>(stated: ReadonlyMap<string, { readonly value: Value }>): Map<string, Value> {
-  return new Map([...stated].map(([key, { value }]) => [key, value]));
 }
 
 /**
@@ -868,51 +797,36 @@ function besideCompletionOf(
 }
 
 /**
- * The query editor facts of `declarations`, each read from `editor.dialect` and `editor.language`, members every
- * declaration authors. A tokenizer and completion table a declaration states together under one of
- * `besideLanguages`, the editor languages Studio holds, are left out of that language's entry: they are the engine's
- * own (`besideCompletionOf`), composed into its client facts alone (`clientFactsOf`).
+ * The query editor facts of `declaration`, read from `editor.dialect` and `editor.language`, members every declaration
+ * authors. A tokenizer and completion table it states together under one of `besideLanguages`, the editor languages
+ * Studio holds, are left out of its language's entry: they are the engine's own (`besideCompletionOf`), composed into
+ * its client facts alone (`clientFactsOf`). One engine's facts only: two engines that state one dialect, tab type or
+ * editor language otherwise are refused by the server catalog's set rules (`catalogConflicts` in
+ * ../server-catalog-compose.ts), which compare each claimant's facts as this function reads them.
  *
- * @throws {Error} When two declarations state the same `id`, naming it; and, declarations taken in ascending id order,
- * when a later one states a dialect with another row, a tab type in another language or a language with another accent,
- * console, console data or tokenizer data than an earlier one, naming the dialect, tab type or language and both engines; and when a declaration
- * with no dialect states a query language Studio holds no tab type for, naming the engine and the language.
+ * @throws {Error} When the declaration states no dialect and a query language Studio holds no tab type for, naming the
+ * engine and the language.
  */
 export function projectQueryEditorFacts(
-  declarations: readonly AuthoredDeclaration[],
+  declaration: AuthoredDeclaration,
   besideLanguages: readonly string[] = [],
 ): QueryEditorFacts {
-  const dialects: Statements<QueryDialectEntry> = new Map();
-  const editors: Statements<DialectEditorEntry> = new Map();
-  const languages: Statements<EditorLanguageEntry> = new Map();
-  for (const { id, editor } of inIdOrder(declarations)) {
-    const { dialect, language } = editor;
-    if (dialect !== null) {
-      stateOnce(dialects, { key: dialect.name, value: dialectEntryOf(dialect), id }, "dialect", "with different rows");
-    }
-    const tabType = dialect === null ? languageTabType(id, language.queryLanguage) : dialect.name;
-    const tabEditor = Object.freeze({ monacoId: language.monacoId });
-    stateOnce(editors, { key: tabType, value: tabEditor, id }, "tab type", "in different editor languages");
-    const shared = besideCompletionOf(language, besideLanguages) === null;
-    const facts = frozenCopy<EditorLanguageEntry>({
-      accent: language.accent,
-      // A language is a console exactly where it states its console data (#3252).
-      console: language.consoleData !== undefined,
-      ...(language.consoleData === undefined ? {} : { consoleData: language.consoleData }),
-      ...(language.tokenizerData === undefined || !shared ? {} : { tokenizerData: language.tokenizerData }),
-      ...(language.completionData === undefined || !shared ? {} : { completionData: language.completionData }),
-    });
-    stateOnce(
-      languages,
-      { key: language.monacoId, value: facts, id },
-      "editor language",
-      "with a different accent, console, tokenizer or completion table",
-    );
-  }
+  const { id, editor } = declaration;
+  const { dialect, language } = editor;
+  const tabType = dialect === null ? languageTabType(id, language.queryLanguage) : dialect.name;
+  const shared = besideCompletionOf(language, besideLanguages) === null;
+  const facts = frozenCopy<EditorLanguageEntry>({
+    accent: language.accent,
+    // A language is a console exactly where it states its console data (#3252).
+    console: language.consoleData !== undefined,
+    ...(language.consoleData === undefined ? {} : { consoleData: language.consoleData }),
+    ...(language.tokenizerData === undefined || !shared ? {} : { tokenizerData: language.tokenizerData }),
+    ...(language.completionData === undefined || !shared ? {} : { completionData: language.completionData }),
+  });
   return Object.freeze({
-    queryDialects: inKeyOrder(valuesOf(dialects)),
-    dialectEditors: inKeyOrder(valuesOf(editors)),
-    editorLanguages: inKeyOrder(valuesOf(languages)),
+    queryDialects: Object.freeze(dialect === null ? {} : { [dialect.name]: dialectEntryOf(dialect) }),
+    dialectEditors: Object.freeze({ [tabType]: Object.freeze({ monacoId: language.monacoId }) }),
+    editorLanguages: Object.freeze({ [language.monacoId]: facts }),
   });
 }
 
@@ -1296,7 +1210,8 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
 }
 
 /**
- * The client facts of `declarations`, each entry composed by `clientFactsOf` from the set's projections above and the
+ * The client facts of `declarations`, each entry composed by `clientFactsOf` from the set's projections above, its own
+ * query editor facts (`projectQueryEditorFacts`) and the
  * declaration's own query language, dialect name, explain format and object model, a frozen copy of each, how its
  * explain format's plan is asked as the declaration's composed plan (`composeEditorFacts`) states it
  * (`declaredPlanOffer`), whatever the format's name, and the tokenizer and completion table it states beside one of
@@ -1315,7 +1230,6 @@ export function projectClientFacts(
   const forms = projectConnectionForms(ordered);
   const strings = projectConnectionStrings(ordered);
   const editorFacts = projectEditorFacts(ordered);
-  const queryEditor = projectQueryEditorFacts(ordered, besideLanguages);
   const languageData = projectStatementLanguageData(ordered);
   return recordOf(ordered, (declaration) => {
     const { id, editor, sqlStatements, objects, facets } = declaration;
@@ -1342,7 +1256,7 @@ export function projectClientFacts(
         explainFormat,
         plan: explainFormat === null ? null : declaredPlanOffer(plan),
       },
-      queryEditor,
+      queryEditor: projectQueryEditorFacts(declaration, besideLanguages),
       besideCompletion: besideCompletionOf(editor.language, besideLanguages),
       sqlRequestFunctions: sqlStatements?.requestFunctions ?? null,
       sqlWriting: sqlWriting === null ? null : frozenCopy<SqlWritingEntry>(sqlWriting),

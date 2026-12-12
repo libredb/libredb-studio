@@ -4,7 +4,7 @@
 import { fingerprintStatement } from "../../repair-ledger";
 import { AGENT_ANSWER_CONTRACT, UNAVAILABLE_TEXT } from "../../tool-contracts";
 import type { AgentRunWorkflowType } from "../../types";
-import type { AgentLanguageGrounding, AgentLanguageServerPack } from "../pack";
+import type { AgentLanguageGrounding, AgentModuleServerPack } from "../pack";
 import { canonicalText, OPERATIONS_TOOL_RULE } from "../shared";
 
 const SQL_ROW_CAP_ADVICE = (_statement: string, allowed: string) =>
@@ -146,4 +146,4 @@ export const SQL_SERVER_PACK = Object.freeze({
   grounding: SQL_GROUNDING,
   workflowToolRules: SQL_WORKFLOW_TOOL_RULES,
   shortfallNotices: Object.freeze({}),
-} satisfies AgentLanguageServerPack);
+} satisfies AgentModuleServerPack);

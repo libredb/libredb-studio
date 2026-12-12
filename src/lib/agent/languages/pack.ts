@@ -13,8 +13,10 @@ import type { PlanStatementIdentifiers } from "../plan-statement";
 import type { AgentStatisticsReading } from "../schema-stats";
 import type { AgentProfileComposition, AgentProfileDepth } from "../table-profile";
 import type { AgentPlanSummary } from "@libredb/provider-sdk/agent";
+import type { ComposedAgentCuratedReading } from "@libredb/provider-sdk/manifest";
 import type { z } from "zod";
 import type {
+  AgentCoreToolName,
   AgentOperationId,
   AgentRecommendationOutcome,
   AgentTableProfileOutcome,
@@ -230,10 +232,23 @@ export type ShortfallNotice = (table: string | undefined, context: ShortfallCont
  * carries the card that reads a call of it.
  */
 export type AgentToolOverrides = Readonly<
-  Partial<Record<Exclude<AgentToolName, "recommend_change">, AgentToolDefinition>> & {
+  Partial<Record<Exclude<AgentCoreToolName, "recommend_change">, AgentToolDefinition>> & {
     readonly recommend_change?: AgentRecommendChangeDefinition;
   }
 >;
+
+/** The tool of a curated reading a declared language offers, carried as its definition, with the reading it reads. */
+export interface AgentOfferedReading {
+  readonly reading: ComposedAgentCuratedReading;
+  readonly definition: AgentToolDefinition;
+}
+
+/**
+ * One tool a workflow offers: Studio's own by its name, resolved through the workflow's overrides and Studio's record
+ * (`agentToolDefinition` in `tools.ts`), or a declared reading's, carried as its definition, so no offer looks a
+ * declared name up.
+ */
+export type AgentOfferedTool = AgentCoreToolName | AgentOfferedReading;
 
 /** What a language does on the server, below `tools.ts`. Reached through `languageServerPack` in `server.ts`. */
 export interface AgentLanguageServerPack {
@@ -246,6 +261,13 @@ export interface AgentLanguageServerPack {
    * `recommend_change` carries the card that reads a call of it, the card this language offers in that workflow.
    */
   readonly toolOverrides: Readonly<Partial<Record<AgentRunWorkflowType, AgentToolOverrides>>>;
+  /**
+   * The tools each workflow this language has a variant of offers, in the order they are sent, and no other workflow:
+   * the names its client variant's `tools` holds, built from the same rule, with a declared reading's tool carried as
+   * its definition. Read by `selectAgentTools` in `tools.ts`, which refuses a workflow the record does not hold; held
+   * equal to the client variants by `tests/unit/lib/agent/offered-tool-lists.test.ts`.
+   */
+  readonly workflowTools: Readonly<Partial<Record<AgentRunWorkflowType, readonly AgentOfferedTool[]>>>;
   /**
    * Tools only this language's workflows offer, which have no core definition to override. Merged into
    * `AGENT_TOOL_DEFINITIONS` through `LANGUAGE_BASE_DEFINITIONS` in `server.ts`, so a tool name is still defined once.
@@ -280,6 +302,17 @@ export interface AgentLanguageServerPack {
    * declared one whose text states none.
    */
   readonly writtenIn?: string;
+}
+
+/**
+ * A module language's server facet as its module states it: every member but `workflowTools`, which the registry
+ * (`server.ts`) takes from the module's client variants, whose tools are all Studio's own and named.
+ */
+export type AgentModuleServerPack = Omit<AgentLanguageServerPack, "workflowTools">;
+
+/** A module language's pack as its module states it, its server facet an `AgentModuleServerPack`. */
+export interface AgentModuleLanguagePack extends Omit<AgentLanguagePack, "server"> {
+  readonly server: AgentModuleServerPack;
 }
 
 /** A catalog arm: the selector it parses, and the read. `snapshot` is the inventory this run captured, or null. */

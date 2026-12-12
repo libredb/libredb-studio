@@ -47,7 +47,7 @@ import {
   type PumpLimits,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
-import type { ComposedObjectModel } from "@libredb/provider-sdk/manifest";
+import type { ComposedObjectModel, ServerLevel } from "@libredb/provider-sdk/manifest";
 import {
   type EditorQueryAnswer,
   type EditorQueryRun,
@@ -799,13 +799,16 @@ export function entrySourceTarget(entry: TargetEntry, connection: EngineConnecti
  * which is handed the factory's functions.
  */
 export interface ServerEntries {
+  /** The server level the connection serves catalog sessions at (`catalogServerLevel` in src/lib/db/catalog-scope.ts). */
+  readonly level: ServerLevel;
   readonly server: TargetEntry;
   openCatalog(catalog: string): Promise<TargetEntry>;
 }
 
 /**
  * The route of `connection`, a server-level connection of `engine`, to its catalogs' sessions, each built by `build`
- * from the entry `entries` opens for it and the connection naming that catalog (`catalogSessionConnection`).
+ * from the entry `entries` opens for it and the connection naming that catalog at the entries' server level
+ * (`catalogSessionConnection`).
  *
  * @throws {Error} A host defect, when the engine's declared session states no object model (`connectionObjectModel`).
  */
@@ -820,7 +823,7 @@ function catalogRoute<Target>(
   return {
     model,
     open: async (catalog) =>
-      build(await entries.openCatalog(catalog), catalogSessionConnection(engine, connection, catalog)),
+      build(await entries.openCatalog(catalog), catalogSessionConnection(entries.level, connection, catalog)),
   };
 }
 

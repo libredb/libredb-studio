@@ -451,7 +451,7 @@ describe("client engine facts", () => {
     editor.dialect = { name, withholdsSqlExport: true };
     editor.language = { queryLanguage: "json", monacoId: "json", accent: HELD_EDITOR_LANGUAGES.json.accent };
 
-    const row = projectQueryEditorFacts([declaration]).queryDialects[name];
+    const row = projectQueryEditorFacts(declaration).queryDialects[name];
     expect(row).toStrictEqual({
       tabType: name,
       offersColumnProfiling: false,
@@ -482,7 +482,7 @@ describe("client engine facts", () => {
       const editor = declaration.editor as Record<string, unknown>;
       editor.dialect = dialect;
       editor.language = { queryLanguage: "json", monacoId: "json", accent: HELD_EDITOR_LANGUAGES.json.accent };
-      return projectQueryEditorFacts([declaration]).queryDialects[name];
+      return projectQueryEditorFacts(declaration).queryDialects[name];
     };
 
     expect(rowOf({ name })?.historyMask).toBeNull();
@@ -502,7 +502,7 @@ describe("client engine facts", () => {
         editor.dialect = { name, ...members };
         editor.language = { queryLanguage: "json", monacoId: "json", accent: HELD_EDITOR_LANGUAGES.json.accent };
       });
-      return projectQueryEditorFacts([manifest.engines[0] as AuthoredDeclaration]).queryDialects[name] ?? null;
+      return projectQueryEditorFacts(manifest.engines[0] as AuthoredDeclaration).queryDialects[name] ?? null;
     };
 
     const offering = rowOf({});
@@ -512,7 +512,7 @@ describe("client engine facts", () => {
     // An engine that declares no dialect has no row, and the export gate offers the SQL formats.
     const plain = admittedManifest("acmeclientnorow");
     expect(plain.engines[0].editor.dialect).toBeNull();
-    expect(projectQueryEditorFacts([plain.engines[0] as AuthoredDeclaration]).queryDialects).toEqual({});
+    expect(projectQueryEditorFacts(plain.engines[0] as AuthoredDeclaration).queryDialects).toEqual({});
     expect(offersSqlExport(null)).toBe(true);
   });
 
@@ -553,8 +553,8 @@ describe("client engine facts", () => {
     };
 
     // Each projected alone: the two speak one query language, whose tab type holds one editor language.
-    expect(projectQueryEditorFacts([consoled]).editorLanguages.acmeconsolelang?.console).toBe(true);
-    expect(projectQueryEditorFacts([plain]).editorLanguages.json?.console).toBe(false);
+    expect(projectQueryEditorFacts(consoled).editorLanguages.acmeconsolelang?.console).toBe(true);
+    expect(projectQueryEditorFacts(plain).editorLanguages.json?.console).toBe(false);
   });
 
   test("a client facts entry whose dialect, tab type or editor language its keyed records lack is refused by name", () => {
@@ -563,7 +563,7 @@ describe("client engine facts", () => {
     const { id } = declaration;
     const tables = projectConnectionTables(declarations);
     const editor = projectEditorFacts(declarations);
-    const queryEditor = projectQueryEditorFacts(declarations);
+    const queryEditor = projectQueryEditorFacts(declaration);
     const source: ClientFactsSource = {
       id,
       catalog: projectCatalog(declarations)[id],

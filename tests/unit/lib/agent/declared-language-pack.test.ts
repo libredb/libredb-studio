@@ -339,20 +339,21 @@ describe("the composer of a data-declared language", () => {
       }
     }
 
-    // The server facet: the workflow reads the declared run_read_query and the reading's own tool, and its rule is the
-    // reading's declared rule.
+    // The server facet: the workflow reads the declared run_read_query and offers the reading's own tool, carried as
+    // its definition in the workflow's list, and its rule is the reading's declared rule.
     const admission = composeDeclaredAdmission(agent.request, null);
     const server = composeDeclaredServerPack("acmeread", agent, "x", AGENT_ANSWER_CONTRACT, admission);
     expect(Object.keys(server.toolOverrides)).toEqual(["investigation", "database-assessment"]);
     const overrides = server.toolOverrides["database-assessment"] ?? {};
-    expect(Object.keys(overrides)).toEqual(["run_read_query", "sample_widgets"]);
+    expect(Object.keys(overrides)).toEqual(["run_read_query"]);
     expect(overrides.run_read_query).toBe(server.toolOverrides.investigation?.run_read_query);
-    const tool = (
-      overrides as Record<string, { name: string; description: string; operationId?: string; inputSchema: unknown }>
-    ).sample_widgets;
-    expect(tool?.name).toBe("sample_widgets");
+    const [, offered] = server.workflowTools["database-assessment"] ?? [];
+    expect(typeof offered).toBe("object");
+    const tool = typeof offered === "object" ? offered.definition : undefined;
+    expect(typeof offered === "object" ? offered.reading : undefined).toBe(reading);
+    expect<string | undefined>(tool?.name).toBe("sample_widgets");
     expect(tool?.description).toBe(reading.tool.description as string);
-    expect(tool?.operationId).toBe("acmeread.sample.read");
+    expect<string | undefined>(tool?.operationId).toBe("acmeread.sample.read");
     expect(tool?.inputSchema).toBe(declaredReadingInput(reading, admission));
     expect(server.workflowToolRules["database-assessment"]).toBe(reading.workflow.toolRule as string);
 
@@ -500,7 +501,7 @@ describe("the composer of a data-declared language", () => {
     expect(withGroup.client.posture.handoverTerms(BOUNDS)).toBe(without.client.posture.handoverTerms(BOUNDS));
     expect("plan" in withGroup.client.posture).toBe("plan" in without.client.posture);
 
-    const { adapter, toolOverrides, workflowToolRules, grounding, ...rest } = withGroup.server;
+    const { adapter, toolOverrides, workflowTools, workflowToolRules, grounding, ...rest } = withGroup.server;
     const other = without.server;
     expect(rest).toEqual({
       baseDefinitions: other.baseDefinitions,
@@ -521,8 +522,11 @@ describe("the composer of a data-declared language", () => {
     );
     expect(workflowToolRules.investigation).toBe(other.workflowToolRules.investigation as string);
     expect(workflowToolRules.operations).toBe(other.workflowToolRules.operations as string);
+    expect(workflowTools.investigation).toBe(other.workflowTools.investigation);
+    expect(workflowTools.operations).toBe(other.workflowTools.operations);
+    expect(workflowTools["data-analysis"]).toEqual(["run_read_query", "present_answer", "compose_report"]);
     // Without the group, no member of the workflow at all.
-    for (const member of [without.client.variants, other.toolOverrides, other.workflowToolRules]) {
+    for (const member of [without.client.variants, other.toolOverrides, other.workflowTools, other.workflowToolRules]) {
       expect(Object.hasOwn(member, "data-analysis")).toBe(false);
     }
   });
