@@ -164,6 +164,7 @@ import type {
   CredentialWarning,
   EngineDeclaration,
   ImplicitCommit,
+  KeyScanShape,
   Presentation,
   ProviderManifest,
   RefusedField,
@@ -190,6 +191,7 @@ import type {
 } from "@/lib/db/engine-catalog/projection";
 import type { MaintenanceOperation, StateDirectoryDeclaration } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
+import { admitted } from "./admitted";
 import { ProviderUnavailableError, type TypeIdRefusal, UnknownProviderError } from "./errors";
 import {
   installedServerCatalog,
@@ -200,7 +202,7 @@ import {
   setServerCatalogSlot,
 } from "./server-catalog-slot";
 import { typeIdRefusal } from "./type-id";
-import { unavailableTypeSentence } from "./type-id-sentences";
+import { quoteTypeId, unavailableTypeSentence } from "./type-id-sentences";
 
 declare const ENGINE: unique symbol;
 
@@ -678,6 +680,23 @@ export function servedPackage(engine: EngineRecord): ServedPackage {
  */
 export function declaredSessionModel(engine: EngineRecord): ComposedObjectModel | null {
   return servedPackage(engine).session.objectModel ?? null;
+}
+
+/**
+ * The key scan shape `engine`'s declaration states, for an engine whose package offers `objects.keyScan`: admission
+ * requires an object model of every engine of such a package (`object-model-missing`), and a key scan shape in it
+ * (`object-key-scan-missing`).
+ *
+ * @throws {Error} A host defect naming the rule and the engine, when the declaration states no model, or a model with
+ * no shape.
+ */
+export function declaredKeyScan(engine: EngineRecord): KeyScanShape {
+  const engineName = `The engine ${quoteTypeId(engine.id)}`;
+  return admitted(
+    admitted(declaredSessionModel(engine), "object-model-missing", engineName).keyScan,
+    "object-key-scan-missing",
+    engineName,
+  );
 }
 
 /**
