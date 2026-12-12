@@ -1,6 +1,4 @@
 import { NextRequest } from "next/server";
-import { absentReading } from "@libredb/provider-sdk/absent-readings";
-import type { KeyScanShape as DeclaredKeyScanShape } from "@libredb/provider-sdk/manifest";
 import { keyScanCountRefusal, keyScanCursorRefusal, keyScanLevelRefusal, keyScanPage } from "@/lib/api/key-scan";
 import {
   handleObjectRequest,
@@ -10,8 +8,7 @@ import {
   type TreeRequestContext,
 } from "@/lib/api/object-route";
 import { capabilityKeyScan } from "@/lib/db/client-capabilities";
-import { declaredSessionModel, type EngineConnection, type EngineRecord } from "@/lib/db/server-catalog";
-import { quoteTypeId } from "@/lib/db/type-id";
+import { declaredKeyScan, type EngineConnection } from "@/lib/db/server-catalog";
 import { scrubKeyScanPage } from "@/lib/db/operations/provider-text";
 import {
   keyScanShape,
@@ -106,23 +103,6 @@ export async function POST(req: NextRequest) {
     },
     { request: "keyScan" },
   );
-}
-
-/**
- * The key scan shape `engine`'s declaration states, which the host core holds the package's session to: a record offers
- * the key scan only where its package offers `objects.keyScan`, and admission requires a shape of every engine of such
- * a package.
- *
- * @throws {Error} A host defect, naming the engine, when the declaration states none.
- */
-function declaredKeyScan(engine: EngineRecord): DeclaredKeyScanShape {
-  const shape = declaredSessionModel(engine)?.keyScan ?? absentReading("engines[].objects.keyScan");
-  if (shape === null) {
-    throw new Error(
-      `The engine ${quoteTypeId(engine.id)} offers the key scan and its declaration states no key scan shape, which admission refuses: a host defect.`,
-    );
-  }
-  return shape;
 }
 
 /**

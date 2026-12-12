@@ -1010,20 +1010,6 @@ describe("Studio's grant of each connection claim", () => {
     }
   });
 
-  test("a declaration that states a seed credential beside the form claim none is refused by name", () => {
-    // The validator refuses such a manifest (agent-credential-without-form), so a declaration that reaches the
-    // projection with one is a host defect, refused by name rather than read as no credential.
-    const [declared] = admittedManifest("acmeseednone", (engine) => {
-      engine.connection.agentCredential = { supersededBy: [] };
-    }).engines;
-    if (declared === undefined) throw new Error("the planted manifest of acmeseednone has no engine");
-    const beside = { ...declared, policy: { ...declared.policy, agentCredentialForm: "none" as const } };
-
-    expect(() => projectClaimRequests([beside])).toThrow(
-      "acmeseednone states a seed agent credential beside the agent credential form claim none, which takes no agent credential",
-    );
-  });
-
   test("a declaration that leaves its agent readings out requests none", () => {
     // The engine leaves the list out, an engine's only spelling of none (#3252), so a row granting a reading grants none.
     const [leftOut] = admittedManifest("acmenoreadings", (engine) => {

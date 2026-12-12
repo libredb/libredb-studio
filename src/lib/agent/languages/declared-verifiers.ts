@@ -18,6 +18,7 @@
  *
  * Server only: it reads the installed server catalog through `./declared-readings.ts`, and loads no server facet.
  */
+import { admitted } from "@/lib/db/admitted";
 import { composedClaims, verifyInvestigationGoal } from "../goal-claims";
 import type { AgentGoalShortfall, VerifiableAgentRun } from "../goal-verifier";
 import type { AgentEvidenceReference, AgentRunEvent } from "../types";
@@ -62,12 +63,13 @@ function declaredGoalRule(declared: DeclaredReading): AgentGoalRule {
         ? cards.some((event) => cites(event.evidence))
         : composedClaims(run.events).some((claim) => cites(claim.evidence));
     if (cited) return [];
-    if (shortfalls.uncited === undefined) {
-      throw new Error(
-        `The curated reading ${JSON.stringify(reading.id)} of the statement language ${JSON.stringify(declared.language)} states the cited bar and no uncited shortfall, which its validated data always states.`,
-      );
-    }
-    return [shortfalls.uncited];
+    return [
+      admitted(
+        shortfalls.uncited,
+        "agent-reading-shortfall-unpaired",
+        `The curated reading ${JSON.stringify(reading.id)} of the statement language ${JSON.stringify(declared.language)}`,
+      ),
+    ];
   };
 }
 

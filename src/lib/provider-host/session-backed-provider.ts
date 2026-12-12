@@ -197,7 +197,6 @@ import {
 } from "@/lib/db/factory";
 import { assertOpenable, assertOpenableBeforeTunnel } from "@/lib/db/open-check";
 import type { QueryCancelProvider } from "@/lib/db/query-cancel";
-import { quoteTypeId } from "@/lib/db/type-id";
 import {
   providerSentence,
   type ProviderTextScrub,
@@ -213,7 +212,7 @@ import {
   scrubSourceDocument,
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
-import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
+import { declaredKeyScan, declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import type {
   DatabaseConnection,
   DatabaseProvider,
@@ -786,13 +785,7 @@ function providerOver(
     }),
     ...(calls.objects.keyScan === "offered" && {
       scanKeysPage: async (options: KeyScanOptions): Promise<KeyScanPage> => {
-        // Admission requires a key scan shape of every engine whose package offers the key scan.
-        const shape = declaredSessionModel(engine)?.keyScan ?? null;
-        if (shape === null) {
-          throw new Error(
-            `The engine ${quoteTypeId(engine.id)} offers the key scan and its declaration states no key scan shape, which admission refuses: a host defect.`,
-          );
-        }
+        const shape = declaredKeyScan(engine);
         if (options.database !== undefined && shape.database !== "numbered") {
           throw notSent(new FacetNotOfferedError(KEY_SCAN_DATABASE_NOT_TAKEN, undefined, "objects", "keyScan"));
         }

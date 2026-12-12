@@ -5,6 +5,7 @@
  * each under its vocabulary name, the SDK's `SHARED_MIGRATION_DDL_FUNCTIONS`, for every engine alike. `declinedLine`
  * writes the line of a declined change an engine states in a statement's place.
  */
+import { admitted } from "@/lib/db/admitted";
 import type { ColumnDiff, ForeignKeyDdl, IndexDdl, InsideOrAfter, TableDdlWritten } from "./types";
 
 // Object names are untrusted metadata. Quoting protects SQL identifiers, but a
@@ -25,12 +26,15 @@ const DECLINE_FILL = /\{([a-z][a-z0-9]*)\}/g;
  * slot does not take, so this is a host defect.
  */
 export function declinedLine(line: string, values: Readonly<Record<string, string>>): string {
-  return line.replace(DECLINE_FILL, (_fill, name: string) => {
-    if (!Object.hasOwn(values, name)) {
-      throw new Error(`The declined change's line names the fill {${name}}, which Studio fills no value into there.`);
-    }
-    return commentName(values[name] as string);
-  });
+  return line.replace(DECLINE_FILL, (_fill, name: string) =>
+    commentName(
+      admitted(
+        Object.hasOwn(values, name) ? values[name] : undefined,
+        "migration-decline-fill-unknown",
+        `The declined change's line naming the fill {${name}}`,
+      ),
+    ),
+  );
 }
 
 /**
