@@ -135,7 +135,7 @@ export type BundledInstall = (
 ) => number | null;
 
 /** The environment `environment` as a child process takes it: each variable that has a value. */
-function childEnvironment(environment: Readonly<Record<string, string | undefined>>): Record<string, string> {
+export function childEnvironment(environment: Readonly<Record<string, string | undefined>>): Record<string, string> {
   return Object.fromEntries(
     Object.entries(environment).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
@@ -563,6 +563,31 @@ export function placeNativeFiles(placed: PlacedPackage, nodeModules: string): re
 const ADMISSION_SCRIPT = path.join(import.meta.dir, "bundled-admission.ts");
 
 /**
+ * Installs the list under `repositoryRoot` into the empty directory `directory`, step 3 of the module's docblock: copies
+ * the list and its lockfile there and runs `install` with `flags`. Answers undefined when the install exited 0, and
+ * otherwise one sentence, without the command's prefix, naming the missing lockfile or the install's exit status. The
+ * provenance check (scripts/bundled-provenance.ts) installs through it too, so it audits what the step installs.
+ */
+export function installBundledList(
+  repositoryRoot: string,
+  directory: string,
+  install: BundledInstall,
+  flags: readonly string[],
+  environment: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const listFile = path.join(repositoryRoot, ...BUNDLED_LIST.split("/"));
+  const lockfile = path.join(repositoryRoot, ...BUNDLED_LOCKFILE.split("/"));
+  if (!fs.existsSync(lockfile)) return `${lockfile}: the list's lockfile is missing`;
+  fs.copyFileSync(listFile, path.join(directory, "package.json"));
+  fs.copyFileSync(lockfile, path.join(directory, path.posix.basename(BUNDLED_LOCKFILE)));
+  const status = install(directory, flags, environment);
+  if (status !== 0) {
+    return `${directory}: the frozen install of ${BUNDLED_LOCKFILE} exited with ${status}, its reason printed above`;
+  }
+  return undefined;
+}
+
+/**
  * Installs, checks, places, keeps, requires, locks and admits the listed packages into the output directory `out`; see
  * steps 3 to 9 of the module's docblock. Answers every refusal.
  */
@@ -573,17 +598,14 @@ function installAndPlace(
   out: string,
   install: string,
 ): readonly string[] {
-  const listFile = path.join(options.repositoryRoot, ...BUNDLED_LIST.split("/"));
-  const lockfile = path.join(options.repositoryRoot, ...BUNDLED_LOCKFILE.split("/"));
-  if (!fs.existsSync(lockfile)) return [`${PREFIX}: ${lockfile}: the list's lockfile is missing`];
-  fs.copyFileSync(listFile, path.join(install, "package.json"));
-  fs.copyFileSync(lockfile, path.join(install, path.posix.basename(BUNDLED_LOCKFILE)));
-  const status = options.install(install, installFlags(options.installTargets), options.environment);
-  if (status !== 0) {
-    return [
-      `${PREFIX}: ${install}: the frozen install of ${BUNDLED_LOCKFILE} exited with ${status}, its reason printed above`,
-    ];
-  }
+  const uninstalled = installBundledList(
+    options.repositoryRoot,
+    install,
+    options.install,
+    installFlags(options.installTargets),
+    options.environment,
+  );
+  if (uninstalled !== undefined) return [`${PREFIX}: ${uninstalled}`];
   const nodeModules = path.join(install, "node_modules");
   const unfit = installedRefusals(nodeModules, packages);
   if (unfit.length > 0) return unfit;
