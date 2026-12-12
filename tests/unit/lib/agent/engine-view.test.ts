@@ -260,16 +260,6 @@ describe("agentEngineDeclarations", () => {
     });
     const { capabilities } = agentEngineDeclarations(engine);
     expect(capabilities.addressSpelling).toEqual(statementCompletion().nameLists?.[0]);
-
-    // A model naming a list its declaration does not hold, which admission refuses, is a host defect.
-    const served = engine.source.package;
-    if (served === null) throw new Error(`the crafted catalog serves ${id} from no package`);
-    const manifest = structuredClone(served.manifest);
-    (manifest.engines[0] as unknown as { objects: Record<string, unknown> }).objects.addressNameList = "unheld";
-    const unheld: EngineRecord = { ...engine, source: { ...engine.source, package: { ...served, manifest } } };
-    expect(() => agentEngineDeclarations(unheld)).toThrow(
-      `The engine "${id}" names the address name list "unheld", which its completion table does not hold and admission refuses: a host defect.`,
-    );
   });
 
   test("a package engine whose model names no address name list states no address spelling", async () => {

@@ -32,6 +32,7 @@ import type {
   ComposedStatementLanguageAgent,
 } from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
+import { admitted } from "@/lib/db/admitted";
 import { type DeclaredAgentLanguage, filledText } from "./declared-client";
 import { fillAgentText } from "./declared-words";
 import type { AgentDeclaredMcpTool, AgentLanguageMcpComposedFacet } from "./mcp";
@@ -77,12 +78,8 @@ function declaredReadPast(text: AgentMcpText): (shown: number, cut: "max_rows" |
   }
   const byCount = text.readPastByCount;
   if (byCount !== undefined) return (shown) => readPastByCount(byCount, shown);
-  if (text.readPast === undefined) {
-    throw new Error(
-      "A declared MCP statement tool states none of readPast, readPastByCount and readPastByCut, which admission refuses (mcp-read-past-not-one).",
-    );
-  }
-  return (shown) => mcpText(text, "readPast", { shown: String(shown) });
+  const readPast = admitted(text.readPast, "mcp-read-past-not-one", "A declared MCP statement tool's text");
+  return (shown) => fillAgentText(readPast, { shown: String(shown) });
 }
 
 /** Of the read-past `texts` by count, the `one` text where `shown` is one row, else the `many` text filled with it. */

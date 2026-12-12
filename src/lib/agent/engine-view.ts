@@ -20,6 +20,7 @@ import {
   type EngineDeclaration,
   type PresentationLabels,
 } from "@libredb/provider-sdk/manifest";
+import { admitted } from "@/lib/db/admitted";
 import { heldQueryLanguage, recordCapabilities } from "@/lib/db/client-capabilities";
 import type { ObjectModelView } from "@/lib/db/object-kinds";
 import { type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
@@ -128,13 +129,11 @@ function addressSpellingOf(engine: EngineRecord, declaration: EngineDeclaration)
   if (name === undefined) return undefined;
   const table = declaration.editor.language.completionData;
   const lists = table === undefined ? [] : composeCompletionData(table).nameLists;
-  const list = lists.find((candidate) => candidate.name === name);
-  if (list === undefined) {
-    throw new Error(
-      `The engine ${quoteTypeId(engine.id)} names the address name list "${name}", which its completion table does not hold and admission refuses: a host defect.`,
-    );
-  }
-  return list;
+  return admitted(
+    lists.find((candidate) => candidate.name === name),
+    "address-list-undeclared",
+    `The engine ${quoteTypeId(engine.id)}'s address name list ${JSON.stringify(name)}`,
+  );
 }
 
 /**
