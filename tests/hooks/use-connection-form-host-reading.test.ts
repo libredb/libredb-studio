@@ -3,8 +3,7 @@
  * reading (`connection.hostReading`), read from the published catalog by the real composer with no module mock: an
  * account identifier, its host and its https:// URL are taken, a text no form reads (a jdbc: URL, a sentence) is refused
  * under the box in the account rule's own sentence before anything is sent, the host Studio connects to is drawn as the
- * box's hint, and a paste naming the account the box already names keeps what was typed (1.3.0's behaviour, HATA-011
- * and HATA-012 of the 2.0 regression sweep). Every fabricated secret is generated at run time.
+ * box's hint, and a paste naming the account the box already names keeps what was typed (1.3.0's behaviour). Every fabricated secret is generated at run time.
  */
 import "../setup-dom";
 
