@@ -2599,6 +2599,38 @@ describe("SchemaDiff", () => {
       }
     });
 
+    test("a migration Studio's server refuses is shown as its refusal on one comment line", async () => {
+      const planted = plantedSqlEngine({
+        functions: { acmeColumn: () => "x" },
+        edit: (engine) => {
+          (engine.migrationDdl as Record<string, unknown>).columnDef = "acmeColumn";
+        },
+      });
+      const marker = randomUUID();
+      const orig = globalThis.fetch;
+      globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+        if (!String(url).endsWith("/api/db/sql-writing")) return orig(url, init);
+        return new Response(JSON.stringify({ error: `Refused ${marker}.\nDROP TABLE users;` }), { status: 422 });
+      }) as unknown as typeof fetch;
+      try {
+        const connection = {
+          ...mockPostgresConnection,
+          id: "pkg-refused",
+          type: planted.engine.id,
+        } as unknown as DatabaseConnection;
+        const { getByText, container } = render(<SchemaDiff schema={mockSchema} connection={connection} />, {
+          catalog: planted.catalog,
+        });
+        changeTarget("snap-1");
+        fireEvent.click(getByText("SQL Migration"));
+        await waitFor(() =>
+          expect(container.querySelector("pre")?.textContent).toBe(`-- Refused ${marker}. DROP TABLE users;`),
+        );
+      } finally {
+        globalThis.fetch = orig;
+      }
+    });
+
     test("has no copy button while the diff view is showing", () => {
       const { queryByTestId } = renderWithDiff();
       expect(queryByTestId("schema-diff-migration-copy")).toBeNull();

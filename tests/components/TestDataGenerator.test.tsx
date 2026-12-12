@@ -1587,6 +1587,26 @@ describe("TestDataGenerator on an engine whose package writes the request", () =
     expect(onExecuteQuery.mock.calls[0]?.[0]).toBe(`request ${marker} for 10 rows, ask 1`);
   });
 
+  test("where the engine could not read the object's indexes, asks with the primary key alone as unique", async () => {
+    const marker = randomUUID();
+    const { asked, writer } = recordingWriter(marker);
+    const unread: DetailedObject = { ...users, indexes: { unavailable: "The user lacks the grant to read indexes." } };
+    const { findByText } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={unread.path}
+        tableSchema={unread}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        writeTestDataRequest={writer}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    await findByText(`request ${marker} for 10 rows, ask 1`);
+    expect(asked.map(([, , scope]) => scope)).toEqual([{ rows: 10, unique: ["_id"] }]);
+  });
+
   test("asks again on a row count change and on Regenerate", async () => {
     const marker = randomUUID();
     const { asked, writer } = recordingWriter(marker);
