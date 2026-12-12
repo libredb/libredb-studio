@@ -250,8 +250,8 @@ const PLAN_WITHHELD_REASONS = Object.freeze({
  * (`editorStatements` false), is withheld one with no reason to log: the first states none, and the
  * second's editor statements are refused by name before any open.
  *
- * A format whose plan is a built statement is offered, with `grammar`, the engine's statement grammar, where `grants`
- * say a register row reviewed the grammar the engine declares and that Studio reads its text as SQL: the statement the route sends is the engine's plan statement
+ * A format whose plan is a built statement is offered, with `reviewedGrammar`, the statement grammar a register row
+ * reviewed (`reviewedStatementGrammar`), where a row reviewed one and `grants` say Studio reads its text as SQL: the statement the route sends is the engine's plan statement
  * function's, built under the engine's statement grammar and counted as one statement under it (`POST /api/db/query`),
  * so the grammar a register row reviewed is the one every plan of the engine is read under.
  *
@@ -265,7 +265,7 @@ function packagePlanOffer(
   formats: readonly string[],
   plan: ComposedEditorPlan,
   grants: EngineGrants,
-  grammar: SqlGrammar | null,
+  reviewedGrammar: SqlGrammar | null,
   editorStatements: boolean,
   honoursPlan: boolean,
 ): { readonly offer: ServerPlanOffer | null; readonly withheld: string | null } {
@@ -278,10 +278,32 @@ function packagePlanOffer(
     }
     return { offer: Object.freeze({ ...declared, asked: "request" }), withheld: null };
   }
-  // A row reviews the grammar the engine declares, so an engine whose grammar a row reviewed holds it.
-  if (!grants.reviewedGrammar || grammar === null) return { offer: null, withheld: PLAN_WITHHELD_REASONS.unreviewed };
+  if (reviewedGrammar === null) return { offer: null, withheld: PLAN_WITHHELD_REASONS.unreviewed };
   if (!grants.readsSqlText) return { offer: null, withheld: PLAN_WITHHELD_REASONS.notSql };
-  return { offer: Object.freeze({ ...declared, asked: "statement", grammar }), withheld: null };
+  return { offer: Object.freeze({ ...declared, asked: "statement", grammar: reviewedGrammar }), withheld: null };
+}
+
+/**
+ * The statement grammar a register row reviewed of the engine `id`: `grammar`, its record's statement grammar, where
+ * `grants` say a row reviewed it, and null where none did. A row reviews only the digest the grant request carries
+ * (`grantSqlText` in ./claim-grants), and the request carries one only where the declaration states SQL text
+ * (`declaredSqlTextRequest`), the text `grammar` is compiled from, so a reviewed grammar is always held. That tie is Studio's
+ * own composition, which no type or SDK admission rule states, so its break is raised here, once.
+ *
+ * @throws {Error} A host defect naming the engine, for a grant of a reviewed grammar beside no statement grammar.
+ */
+function reviewedStatementGrammar(
+  id: string,
+  grants: Pick<EngineGrants, "reviewedGrammar">,
+  grammar: SqlGrammar | null,
+): SqlGrammar | null {
+  if (!grants.reviewedGrammar) return null;
+  if (grammar === null) {
+    throw new Error(
+      `composeServerCatalog: the engine ${id} is granted a reviewed grammar and holds no statement grammar, a host defect`,
+    );
+  }
+  return grammar;
 }
 
 /**
@@ -913,6 +935,8 @@ export function composeServerCatalog(
     // compiled once here; the gate counts only the exempt forms its record grants.
     // An engine that states no SQL text has none.
     const statementGrammar = sqlText === null ? null : grammarFromFacts(sqlText.grammar);
+    // The grammar a register row reviewed, read once: the plan offer and the read query forms read only under it.
+    const reviewedGrammar = reviewedStatementGrammar(id, grants, statementGrammar);
     // Read once: that Studio writes the engine's pages, and its unbounded page offer, which follows it.
     const paging = composeHostPaging(sqlText?.paging, statementGrammar, grants);
     if (sqlText?.paging !== undefined && statementGrammar !== null && !grants.reviewedGrammar) {
@@ -935,7 +959,7 @@ export function composeServerCatalog(
       explainFormats,
       composeEditorFacts(engine.editor).plan,
       grants,
-      statementGrammar,
+      reviewedGrammar,
       executeServesEditor(calls),
       calls.console.execute.honours.includes("plan"),
     );
