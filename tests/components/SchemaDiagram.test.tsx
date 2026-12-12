@@ -18,7 +18,7 @@ let lastReactFlowProps: Record<string, unknown> = {};
 
 // Enhanced XYFlow mock that renders nodes via nodeTypes
 mock.module("@xyflow/react", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   // Resolved once in the factory rather than inside the probe's render body: a
   // `require` there is an untracked call in a component, which the React Compiler
@@ -26,7 +26,7 @@ mock.module("@xyflow/react", () => {
   // fine: CJS require is module-cached and hands back the same function.) The
   // factory only runs once "@xyflow/react" is first imported, by which point
   // mock.module setup has already completed.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const { useDiagramActions } = require("@/components/schema-diagram/diagram-context");
   // Probe rendered inside the diagram's providers: the only in-card control
   // (the "+N more" expander) disappears once a table is expanded, so tests
@@ -39,7 +39,7 @@ mock.module("@xyflow/react", () => {
     });
   };
   return {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    // oxlint-disable-next-line typescript/no-explicit-any
     ReactFlow: (props: Record<string, any>) => {
       lastReactFlowProps = props;
       const { children, nodes = [], nodeTypes = {}, onNodeClick, onPaneClick } = props;

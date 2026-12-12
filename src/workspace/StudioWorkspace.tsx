@@ -369,7 +369,7 @@ function StudioWorkspaceView({
     // host's `connections` prop, so a host that passes a fresh array on every
     // render would otherwise re-fetch the schema on every render. The ID is the
     // trigger this effect always meant — the active connection actually changing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.activeConnection?.id]);
 
   /*
@@ -408,7 +408,7 @@ function StudioWorkspaceView({
         ? previous.map((tab) => (tab.type === tabType ? tab : { ...tab, type: tabType }))
         : previous,
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.activeConnection?.id, tabType]);
 
   // === Modal / overlay state ===

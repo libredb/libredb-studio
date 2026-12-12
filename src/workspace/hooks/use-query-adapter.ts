@@ -237,7 +237,6 @@ export function useQueryAdapter({
     async (
       overrideQuery?: string,
       tabId?: string,
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       _isExplain: boolean = false,
       /**
        * Carried to the host verbatim (#816).

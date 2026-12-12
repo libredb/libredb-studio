@@ -4,7 +4,7 @@ import { mock } from "bun:test";
 
 // Radix's menu opens on pointer events, which happy-dom does not drive; render the items inline.
 mock.module("@/components/ui/dropdown-menu", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     DropdownMenu: ({ children }: { children: React.ReactNode }) => React.createElement("div", null, children),

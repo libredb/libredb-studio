@@ -269,7 +269,7 @@ export function DataProfiler({
       setAiError(null);
       setError(null);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, tableKey]);
 
   /*

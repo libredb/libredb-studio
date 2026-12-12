@@ -21,7 +21,7 @@ mock.module("@/components/schema-explorer/TableItem", () => ({
     onToggle: () => void;
     onGenerateCount?: (path: readonly string[]) => void;
   }) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return React.createElement(
       "div",

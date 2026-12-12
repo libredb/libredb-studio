@@ -120,9 +120,9 @@ export function CommandPalette({
   }, []);
 
   // Load saved queries and history
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
   const savedQueries = useMemo(() => storage.getSavedQueries().slice(0, 10), [open]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
   const historyItems = useMemo(() => storage.getHistory().slice(0, 10), [open]);
 
   const runAction = (action: () => void) => {

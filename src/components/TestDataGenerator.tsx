@@ -141,7 +141,7 @@ export function TestDataGenerator({
       current = false;
     };
     // `tablePath` is read through `askKey`, and the row count too.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, packageWrites, writeTestDataRequest, askKey, tableSchema]);
   // The answer for this ask, or undefined while it is asked for.
   const answered = packageWrites && packageAnswer?.key === askKey ? packageAnswer : undefined;
@@ -265,7 +265,7 @@ export function TestDataGenerator({
       return rows.map((row) => `INSERT INTO ${target} (${colNames})\nVALUES\n  ${row};`).join("\n\n");
     }
     return `INSERT INTO ${target} (${colNames})\nVALUES\n  ${rows.join(",\n  ")};`;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [
     tableSchema,
     columnConfigs,

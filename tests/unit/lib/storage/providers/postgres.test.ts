@@ -6,7 +6,7 @@ import { logger } from "@/lib/logger";
 
 // ── Mock pg ──────────────────────────────────────────────────────────────────
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
+/* oxlint-disable typescript/no-explicit-any */
 const mockQuery = mock(async (..._args: any[]): Promise<any> => ({ rows: [] }));
 const mockRelease = mock(() => {});
 const mockEnd = mock(async () => {});
@@ -49,7 +49,7 @@ const mockPoolConstructor = mock(() => {
 mock.module("pg", () => ({
   Pool: mockPoolConstructor,
 }));
-/* eslint-enable @typescript-eslint/no-explicit-any */
+/* oxlint-enable typescript/no-explicit-any */
 
 import { VERSION_TWO_NOT_RECORDED } from "@/lib/storage/envelope-settings";
 import { closeStorageProvider } from "@/lib/storage/factory";

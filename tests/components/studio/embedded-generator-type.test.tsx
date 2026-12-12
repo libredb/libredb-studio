@@ -14,13 +14,13 @@ setupFramerMotionMock();
 // between the host's declaration and the statement the host is asked to run is the real code: the adapter, the
 // sidebar, the tab manager and the generators.
 mock.module("@/components/QueryEditor", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return { QueryEditor: () => React.createElement("div", { "data-testid": "query-editor" }) };
 });
 
 mock.module("@/components/ui/resizable", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     ResizablePanelGroup: ({ children }: Record<string, unknown>) => React.createElement("div", null, children),

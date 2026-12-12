@@ -16,7 +16,7 @@ const mockGetOIDCConfig = mock(() => ({
 
 const mockDiscoverProvider = mock(async () => "mock-config");
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+// oxlint-disable-next-line no-unused-vars
 const mockGenerateAuthUrl = mock(async (_config: unknown, _redirectUri: string, _scope: string, _prompt?: string) => ({
   url: new URL("https://example.auth0.com/authorize?state=abc&code_challenge=xyz"),
   state: {
@@ -28,7 +28,7 @@ const mockGenerateAuthUrl = mock(async (_config: unknown, _redirectUri: string, 
 
 const mockEncryptState = mock(async () => "encrypted-state-token");
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+// oxlint-disable-next-line no-unused-vars
 const mockCookieSet = mock((_name: string, _value: string, _options?: Record<string, unknown>) => {});
 
 const mockGetPublicOrigin = mock((req: Request) => new URL(req.url).origin);

@@ -1036,7 +1036,7 @@ export function ResultsGridView({
    * order on screen (#1491). Same row objects in the same order, so `row.index` and
    * `row.original` mean what they did.
    */
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- maskedSortFns is the invalidation key, not an input.
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- maskedSortFns is the invalidation key, not an input.
   const tableData = useMemo(() => filteredRows.slice(), [filteredRows, maskedSortFns]);
 
   const table = useTable({
@@ -1092,7 +1092,7 @@ export function ResultsGridView({
   // render, so naming it would clear the selection on every render.
   useEffect(() => {
     table.resetCellSelection(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the rows, sorting and visibility are the triggers; see above.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the rows, sorting and visibility are the triggers; see above.
   }, [tableData, sorting, columnVisibility]);
 
   /*

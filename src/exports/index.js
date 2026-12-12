@@ -1,3 +1,3 @@
 // JavaScript entry point for bundlers that can't resolve .ts exports
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+// oxlint-disable-next-line typescript/no-require-imports
 module.exports = require("./index.ts");

@@ -9,7 +9,7 @@ describe("newLocalId", () => {
   test("draws from the crypto generator, not from Math.random", () => {
     const values: number[] = [];
     const original = crypto.getRandomValues;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    // oxlint-disable-next-line typescript/no-explicit-any
     (crypto as any).getRandomValues = (array: Uint32Array) => {
       values.push(array.length);
       array[0] = 1;
@@ -20,7 +20,7 @@ describe("newLocalId", () => {
       expect(newLocalId()).toBe("12");
       expect(values).toEqual([2]);
     } finally {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      // oxlint-disable-next-line typescript/no-explicit-any
       (crypto as any).getRandomValues = original;
     }
   });

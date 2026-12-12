@@ -634,7 +634,7 @@ describe("SSH Tunnel", () => {
 
       // Intercept createServer to make the server emit error before listen callback fires
       const originalListen = MockServer.prototype.listen;
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      // oxlint-disable-next-line no-unused-vars
       MockServer.prototype.listen = function (this: MockServer, _port: number, _host: string, _cb: () => void) {
         // Don't call the callback — instead emit error
         setTimeout(() => this.emit("error", new Error("EADDRINUSE")), 0);

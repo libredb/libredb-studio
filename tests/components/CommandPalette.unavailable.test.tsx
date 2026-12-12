@@ -7,7 +7,7 @@ import { mock } from "bun:test";
 // cmdk is replaced by plain elements, as tests/components/CommandPalette.test.tsx replaces it. `@/lib/db-ui-config` is
 // NOT mocked here (FND-1): the palette's icon lookup has to meet a type no provider has for real.
 mock.module("cmdk", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   const Command = React.forwardRef(({ children, ...props }: Record<string, unknown>, ref: React.Ref<HTMLElement>) =>
     React.createElement("div", { ...props, ref, "data-testid": "command" }, children),

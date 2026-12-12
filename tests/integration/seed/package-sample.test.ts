@@ -13,7 +13,6 @@
  * through a link. The missing, other-bytes and copied cases reach the same step on Linux, macOS and Windows. The link
  * cases are skipped on Windows, where creating a link needs a privilege a test run does not have.
  */
-// oxlint-disable no-await-in-loop -- each package is written after the one before, into one providers directory.
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs";

@@ -618,7 +618,7 @@ export default function Studio() {
     } else {
       conn.setSchema([]);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.activeConnection]);
 
   // The tab type the active engine's catalog entry states, so a tab is typed before provider-meta answers.
@@ -628,7 +628,7 @@ export default function Studio() {
     tabMgr.setTabs((prev) =>
       prev.some((t) => t.type !== tabType) ? prev.map((t) => (t.type === tabType ? t : { ...t, type: tabType })) : prev,
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.activeConnection?.id, tabType]);
 
   // === Modal state ===

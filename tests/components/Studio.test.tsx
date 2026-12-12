@@ -332,7 +332,7 @@ mock.module("@/lib/data-masking", () => ({
 // ---- Mock child components ----
 
 mock.module("@/components/sidebar", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     Sidebar: (props: Record<string, unknown>) => {
@@ -354,7 +354,7 @@ mock.module("@/components/MobileNav", () => ({
 }));
 
 mock.module("@/components/schema-explorer", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     SchemaExplorer: (props: Record<string, unknown>) => {
@@ -368,7 +368,7 @@ mock.module("@/components/schema-explorer", () => {
 mock.module("@/components/ConnectionModal", () => ({
   ConnectionModal: (props: Record<string, unknown>) => {
     if (failingSplitViews.has("connection-dialog")) throw new ChunkLoadError("Loading chunk 8 failed");
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedConnectionModalProps = props;
     return props.isOpen ? React.createElement("div", { "data-testid": "connection-modal" }, "ConnectionModal") : null;
@@ -376,7 +376,7 @@ mock.module("@/components/ConnectionModal", () => ({
 }));
 
 mock.module("@/components/QueryEditor", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   const QueryEditor = React.forwardRef((props: Record<string, unknown>, ref: unknown) => {
     capturedQueryEditorProps = props;
@@ -390,7 +390,7 @@ mock.module("@/components/QueryEditor", () => {
 // Studio.tsx imports from '@/components/studio/index' to avoid ambiguity with
 // the Studio.tsx file itself (bun resolves '@/components/studio' to Studio.tsx).
 mock.module("@/components/studio/index", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     StudioMobileHeader: (props: Record<string, unknown>) => {
@@ -419,7 +419,7 @@ mock.module("@/components/studio/index", () => {
 
 mock.module("@/components/CommandPalette", () => ({
   CommandPalette: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedCommandPaletteProps = props;
     return React.createElement("div", { "data-testid": "command-palette" }, "CommandPalette");
@@ -431,7 +431,7 @@ mock.module("@/components/SchemaDiagram", () => ({
   SchemaDiagram: (props: Record<string, unknown>) => {
     if (failingSplitViews.has("diagram")) throw new ChunkLoadError("Loading chunk 7 failed");
     capturedSchemaDiagramProps = props;
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return React.createElement("div", { "data-testid": "schemadiagram" }, "SchemaDiagram");
   },
@@ -441,7 +441,7 @@ let capturedDataImportProps: Record<string, unknown> = {};
 mock.module("@/components/DataImportModal", () => ({
   DataImportModal: (props: { isOpen?: boolean }) => {
     capturedDataImportProps = props;
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return props.isOpen ? React.createElement("div", { "data-testid": "dataimportmodal" }, "DataImportModal") : null;
   },
@@ -449,7 +449,7 @@ mock.module("@/components/DataImportModal", () => ({
 
 mock.module("@/components/QuerySafetyDialog", () => ({
   QuerySafetyDialog: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedSafetyDialogProps = props;
     return props.isOpen
@@ -460,7 +460,7 @@ mock.module("@/components/QuerySafetyDialog", () => ({
 
 mock.module("@/components/DataProfiler", () => ({
   DataProfiler: (props: { isOpen?: boolean }) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedProfilerProps = props;
     return props.isOpen ? React.createElement("div", { "data-testid": "dataprofiler" }, "DataProfiler") : null;
@@ -469,7 +469,7 @@ mock.module("@/components/DataProfiler", () => ({
 
 mock.module("@/components/CodeGenerator", () => ({
   CodeGenerator: (props: { isOpen?: boolean }) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedCodeGenProps = props;
     return props.isOpen ? React.createElement("div", { "data-testid": "codegenerator" }, "CodeGenerator") : null;
@@ -478,7 +478,7 @@ mock.module("@/components/CodeGenerator", () => ({
 
 mock.module("@/components/TestDataGenerator", () => ({
   TestDataGenerator: (props: { isOpen?: boolean }) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedTestDataProps = props;
     return props.isOpen
@@ -489,7 +489,7 @@ mock.module("@/components/TestDataGenerator", () => ({
 
 mock.module("@/components/CreateTableModal", () => ({
   CreateTableModal: (props: { isOpen?: boolean; container?: readonly string[] }) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedCreateTableProps = props;
     return props.isOpen
@@ -504,7 +504,7 @@ mock.module("@/components/CreateTableModal", () => ({
 
 mock.module("@/components/SaveQueryModal", () => ({
   SaveQueryModal: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedSaveQueryModalProps = props;
     return props.isOpen ? React.createElement("div", { "data-testid": "savequerymodal" }, "SaveQueryModal") : null;
@@ -518,7 +518,7 @@ mock.module("@/components/SaveQueryModal", () => ({
 // mocked: "the flag is off" has to be proven through the real discovery path.
 mock.module("@/components/agent/AgentRail", () => ({
   AgentRail: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedAgentRailProps = props;
     return React.createElement("div", { "data-testid": "agent-rail" }, "AgentRail");
@@ -555,7 +555,7 @@ mock.module("@/components/agent/use-agent-prefill", () => ({
 }));
 
 mock.module("@/components/ui/resizable", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     ResizablePanelGroup: ({ children }: Record<string, unknown>) =>

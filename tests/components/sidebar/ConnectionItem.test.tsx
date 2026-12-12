@@ -6,11 +6,10 @@ import { mock } from "bun:test";
 
 // Mock framer-motion with proper React elements (not plain objects)
 mock.module("framer-motion", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   const handler = {
     get(_target: unknown, prop: string) {
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const MotionComponent = React.forwardRef(
         (
           {

@@ -105,7 +105,6 @@ async function packageCode(
   const code: Record<string, { readonly functions: ProviderFunctions; readonly impl: ProviderImpl<unknown> }> = {};
   for (const directory of directories) {
     const entry = pathToFileURL(bundledPackage(REPOSITORY_ROOT, directory).entryFile).href;
-    // oxlint-disable-next-line no-await-in-loop -- each package's entry is imported once, in the order named.
     const record = (
       (await import(entry)) as {
         default: { readonly functions?: ProviderFunctions; readonly impl: ProviderImpl<unknown> };
