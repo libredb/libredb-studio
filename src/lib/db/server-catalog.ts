@@ -429,6 +429,11 @@ export interface EngineRecord {
   readonly id: EngineId;
   readonly displayName: string;
   readonly source: EngineSource;
+  /**
+   * The engine's own declaration in its package's admitted manifest (`source.package.manifest`), by reference: what a
+   * reader of a declared fact reads, never a lookup of the manifest by the record's id.
+   */
+  readonly declaration: EngineDeclaration;
   readonly catalog: CatalogEntry;
   readonly connection: EngineConnectionTables;
   readonly fieldRules: FieldRuleSpec;

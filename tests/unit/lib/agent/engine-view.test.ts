@@ -68,18 +68,20 @@ function kind(
 }
 
 /**
- * The record of the package engine `id` in a catalog composed from the minimal manifest, its package's manifest then
- * replaced by the minimal manifest of `manifestId` changed by `edit` and admitted by the SDK's validator. The reader reads the
- * record's package's declaration, so the change reaches it without the composer's own checks of editor facts, which
- * refuse a tab type another engine claims and a language Studio holds none of.
+ * The record of the package engine `id` in a catalog composed from the minimal manifest, its declaration and its
+ * package's manifest then replaced by the minimal manifest of `id` changed by `edit` and admitted by the SDK's
+ * validator. The reader reads the record's declaration, so the change reaches it without the composer's own checks of
+ * editor facts, which refuse a tab type another engine claims and a language Studio holds none of.
  */
-function packageEngine(id: string, edit: (engine: EditableEngine) => void, manifestId = id): EngineRecord {
+function packageEngine(id: string, edit: (engine: EditableEngine) => void): EngineRecord {
   const catalog = composeServerCatalog([admittedFor(`${id}-package`, admittedManifest(id))], [], STUDIO_GRANT_REGISTER);
-  const manifest = admittedManifest(manifestId, edit);
+  const manifest = admittedManifest(id, edit);
+  const [declaration] = manifest.engines;
+  if (declaration === undefined) throw new Error(`the planted manifest of ${id} has no engine`);
   const changed = withEngineRecord(catalog, id, (engine) => {
     const served = engine.source.package;
     if (served === null) throw new Error(`the crafted catalog serves ${id} from no package`);
-    return { ...engine, source: { ...engine.source, package: { ...served, manifest } } };
+    return { ...engine, declaration, source: { ...engine.source, package: { ...served, manifest } } };
   });
   return changed.engines.get(id) as EngineRecord;
 }
@@ -214,19 +216,13 @@ describe("agentEngineDeclarations", () => {
     expect(Object.hasOwn(view.capabilities, "agentWalkScope")).toBe(false);
   });
 
-  test("a package declaration with no object model declares no object kinds, and a record its package declares no entry for is a host defect", async () => {
+  test("a package declaration with no object model declares no object kinds, and a query language Studio holds none of is a host defect", async () => {
     const bare = packageEngine("acmeagentbare", () => undefined);
     const view = agentEngineDeclarations(bare);
     expect(view).toEqual({
       capabilities: { queryLanguage: "sql", supportsExplain: false },
       labels: { entityName: "Object", entityNamePlural: "Objects" },
     });
-
-    // A record whose package's declaration names another engine only.
-    const orphan = packageEngine("acmeagentother", () => undefined, "acmeagentelse");
-    expect(() => agentEngineDeclarations(orphan)).toThrow(
-      'The provider package acmeagentother-package serving the engine "acmeagentother" declares no engine of that id: a host defect.',
-    );
 
     // Names Studio holds none of, which admission refuses before a catalog is composed; a crafted catalog skips it.
     const unheldLanguage = packageEngine("acmeagentlang", (declared) => {

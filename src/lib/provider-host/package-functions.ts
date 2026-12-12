@@ -208,7 +208,7 @@ import {
   type TestDataValueWriter,
 } from "@libredb/provider-sdk/calls";
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
-import type { AgentRequestRefusal } from "@libredb/provider-sdk/manifest";
+import type { AgentRequestRefusal, EngineDiscovery } from "@libredb/provider-sdk/manifest";
 import type { Plan, PlanMode } from "@libredb/provider-sdk/plan";
 import type { MigrationColumn, MigrationIndex, SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -681,13 +681,12 @@ type Invocation<Slot extends AnsweredFunctionSlot> =
  * admission copied no function under that name.
  */
 function invokePackageFunction<Slot extends BoundFunctionSlot>(
-  engine: Pick<EngineRecord, "id" | "source">,
+  engine: Pick<EngineRecord, "id" | "source" | "declaration">,
   slot: Slot,
   args: PackageFunctionArguments[Slot],
 ): Invocation<Slot> {
   const served = engine.source.package;
-  const declaration = served.record.manifest.engines.find((candidate) => candidate.id === engine.id);
-  const name = declaration && readFunctionSlots(declaration).names.find((item) => item.slot === slot)?.name;
+  const name = readFunctionSlots(engine.declaration).names.find((item) => item.slot === slot)?.name;
   if (name === undefined) {
     throw new TypeError(`callPackageFunction: the engine ${engine.id} states no function at ${slot}`);
   }
@@ -896,13 +895,11 @@ export type PackageKeptStatement = { readonly kind: "read"; readonly statement: 
  * copied no function by that name.
  */
 export function readPackageKeptStatement(engine: EngineRecord, text: string): PackageKeptStatement {
-  const served = engine.source.package;
   const granted = engine.grants.redaction;
   if (granted.kind !== "command") {
     throw new TypeError(`readPackageKeptStatement: the engine ${engine.id} is granted no command redaction`);
   }
-  const declaration = served.record.manifest.engines.find((candidate) => candidate.id === engine.id);
-  const stated = declaration && readFunctionSlots(declaration).names.find((item) => item.slot === REDACTION_SLOT)?.name;
+  const stated = readFunctionSlots(engine.declaration).names.find((item) => item.slot === REDACTION_SLOT)?.name;
   if (stated !== granted.reader) {
     throw new TypeError(
       `readPackageKeptStatement: the engine ${engine.id} is granted a command redaction reader its manifest does not name at ${REDACTION_SLOT}`,
@@ -942,7 +939,7 @@ const UNREADABLE: ConfirmationReading = Object.freeze({ kind: "unreadable" });
  * copied no function by that name.
  */
 export function readPackageConfirmation(
-  engine: Pick<EngineRecord, "id" | "source" | "grants" | "statementLanguageData">,
+  engine: Pick<EngineRecord, "id" | "source" | "declaration" | "grants" | "statementLanguageData">,
   text: string,
 ): ConfirmationReading {
   const data = engine.statementLanguageData;
@@ -1084,7 +1081,7 @@ export type PackageDiscoveredConnection = DiscoveredConnection | { readonly kind
 
 /**
  * Reads the connection of one discovered container with the function the package serving `engine` exports for its
- * container discovery (`discovery.connection`), through the same entry as `callPackageFunction`: the function is
+ * container discovery `discovery`, the one its declaration states, which the caller has read (`discovery.connection`), through the same entry as `callPackageFunction`: the function is
  * called synchronously in Studio's process, with `this` undefined and one frozen container as its one argument, and its
  * answer is held to the slot's form and bounds. Of `container`, what discovery read of the service, the function is
  * handed the variant and how it was recognised, the env keys the engine's discovery declares (`discovery.envKeys`)
@@ -1098,20 +1095,14 @@ export type PackageDiscoveredConnection = DiscoveredConnection | { readonly kind
  * No worker runs it and no timeout bounds it: a function that never returns blocks the process, as any in-process
  * package code can.
  *
- * @throws {TypeError} A host defect, as `callPackageFunction`'s: it states no discovery, or admission copied no
- * function by that name.
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: admission copied no function by that name.
  */
 export function readPackageDiscoveredConnection(
   engine: EngineRecord,
+  discovery: EngineDiscovery,
   container: DiscoveredContainer,
 ): PackageDiscoveredConnection {
-  const declared = engine.source.package.record.manifest.engines.find(
-    (candidate) => candidate.id === engine.id,
-  )?.discovery;
-  if (declared === undefined) {
-    throw new TypeError(`readPackageDiscoveredConnection: the engine ${engine.id} states no container discovery`);
-  }
-  const keys: readonly string[] = declared.envKeys;
+  const keys: readonly string[] = discovery.envKeys;
   const env = Object.freeze(
     Object.fromEntries(
       keys.flatMap((key) => {
@@ -1175,9 +1166,7 @@ export function readPackageResourceConnection(
   engine: EngineRecord,
   resource: DiscoveredResource,
 ): PackageResourceConnection {
-  const declared = engine.source.package.record.manifest.engines.find(
-    (candidate) => candidate.id === engine.id,
-  )?.resourceDiscovery;
+  const declared = engine.declaration.resourceDiscovery;
   if (declared === undefined) {
     throw new TypeError(`readPackageResourceConnection: the engine ${engine.id} states no resource discovery`);
   }

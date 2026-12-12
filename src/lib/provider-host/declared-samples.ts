@@ -19,7 +19,7 @@ import type { DeclaredSample, PackageSamples } from "@/lib/seed/samples";
 function declaredSampleOf(engine: EngineRecord): DeclaredSample | null {
   const pkg = engine.source.package;
   if (!pkg.bundled || pkg.directory === null) return null;
-  const sample = pkg.manifest.engines.find(({ id }) => id === engine.id)?.sample;
+  const sample = engine.declaration.sample;
   if (sample === undefined) return null;
   return Object.freeze({
     engine: engine.id,

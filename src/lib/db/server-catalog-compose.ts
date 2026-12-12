@@ -983,7 +983,11 @@ export function composeServerCatalog(
     // statement (src/lib/db/statement-language-row.ts).
     const confirmationReader =
       statementLanguageData?.confirmation.reader === "package-function" && grants.reviewedLanguage
-        ? (text: string) => readPackageConfirmation({ id: id as EngineId, source, grants, statementLanguageData }, text)
+        ? (text: string) =>
+            readPackageConfirmation(
+              { id: id as EngineId, source, declaration: engine, grants, statementLanguageData },
+              text,
+            )
         : null;
     engines.set(
       id,
@@ -991,6 +995,7 @@ export function composeServerCatalog(
         id: id as EngineId,
         displayName: engine.displayName,
         source,
+        declaration: engine,
         catalog: catalog[id],
         connection: Object.freeze({
           fields,
