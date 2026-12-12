@@ -140,7 +140,8 @@
     "java",
     "kubectl",
     "oc",
-    "openssl"
+    "openssl",
+    "prlimit"
   ],
   "ignoreExportsUsedInFile": {
     "interface": true,
