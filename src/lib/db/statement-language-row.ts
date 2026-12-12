@@ -1,5 +1,6 @@
 import { CONFIRMATION_TEXT_MAX_BYTES, type ConfirmationReading } from "@libredb/provider-sdk/calls";
 import type { ComposedStatementLanguageData, ConsoleData } from "@libredb/provider-sdk/manifest";
+import { admitted } from "@/lib/db/admitted";
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import { consoleRouteReader } from "@/lib/db/console-route-reader";
 import type { DestructiveVocabulary, OperationReader } from "@/lib/db/destructive-vocabulary";
@@ -148,13 +149,14 @@ function readerOf(
   switch (reader) {
     case "names-no-operation":
       return { read: () => [] };
-    case "console-route":
-      if (console === null) {
-        throw new Error(
-          `The engine ${JSON.stringify(engine)} declares the console-route reader and states no console as data: a host defect, since admission refuses that declaration.`,
-        );
-      }
-      return consoleRouteReader(console.monacoId, console.data);
+    case "console-route": {
+      const stated = admitted(
+        console,
+        "console-route-without-console",
+        `The engine ${JSON.stringify(engine)}'s console-route reader`,
+      );
+      return consoleRouteReader(stated.monacoId, stated.data);
+    }
     case "package-function":
       return packageReader === null
         ? { read: () => undefined }

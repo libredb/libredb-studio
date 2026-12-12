@@ -141,6 +141,7 @@ import type {
   SqlWriting,
   StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
+import { admitted } from "@/lib/db/admitted";
 import { type ComposedAgent, composeAgent } from "@/lib/db/declared-agent-compose";
 import { type ComposedConnection, type ComposedDeclaredField, composeConnection } from "@/lib/db/connection-compose";
 import { composeSqlSegments } from "@/lib/db/sql-segments-compose";
@@ -975,12 +976,11 @@ function seedAgentCredentialRequest(
   claim: PolicyClaims["agentCredentialForm"],
   credential: NonNullable<ComposedConnection["agentCredential"]>,
 ): SeedAgentCredentialRequest {
-  const form = seedAgentCredentialForm(claim);
-  if (form === null) {
-    throw new Error(
-      `${id} states a seed agent credential beside the agent credential form claim none, which takes no agent credential: the manifest validator refuses such a declaration (agent-credential-without-form)`,
-    );
-  }
+  const form = admitted(
+    seedAgentCredentialForm(claim),
+    "agent-credential-without-form",
+    `${id}'s seed agent credential`,
+  );
   return { form, supersededBy: credential.supersededBy };
 }
 

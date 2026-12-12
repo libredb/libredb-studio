@@ -1,6 +1,8 @@
 import type { ComposedObjectModel, ServerLevel } from "@libredb/provider-sdk/manifest";
+import { admitted } from "@/lib/db/admitted";
 import { DatabaseConfigError, markNotSent } from "@/lib/db/errors";
 import { declaredSessionModel, type EngineConnection, type EngineRecord } from "@/lib/db/server-catalog";
+import { quoteTypeId } from "@/lib/db/type-id-sentences";
 
 /*
  * A SERVER-LEVEL CONNECTION: one whose engine states `connection.serverLevel`, the connection field that selects one
@@ -60,12 +62,14 @@ export function connectionObjectModel(engine: EngineRecord, connection: EngineCo
   const model = declaredSessionModel(engine);
   const level = engine.grants.serverLevelAtCatalogChoice;
   if (level === null || !servesCatalogSessions(engine, connection)) return model;
-  if (model === null) {
-    throw new Error(
-      "A server-level engine's declared session states no object model, which admission refuses (server-level-model-unstated): a host defect.",
-    );
-  }
-  return serverLevelModel(model, level);
+  return serverLevelModel(
+    admitted(
+      model,
+      "server-level-model-unstated",
+      `The server-level engine ${quoteTypeId(engine.id)}'s declared session`,
+    ),
+    level,
+  );
 }
 
 /**

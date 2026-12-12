@@ -1,3 +1,4 @@
+import { admitted } from "@/lib/db/admitted";
 import type { ConnectionStringEntry } from "@/lib/db/engine-catalog/projection";
 import { type ComposedPaste, composeStringEntry } from "@/lib/db/connection-compose";
 import type { ConnectionStringPaste, ConnectionStringPasteReader, ParsedConnection, ServerReadPaste } from "./types";
@@ -92,15 +93,14 @@ export function composeServedPaste(engine: PasteSource): ConnectionStringPaste |
  * Frozen.
  *
  * @throws {Error} Naming the engine, for a named reader that states no claims, which the manifest validator refuses
- * (`paste-claims-missing`), so no admitted declaration reaches this.
+ * (`paste-claims-missing`, or `paste-reading-not-one` beside a URL form), so no admitted declaration reaches this.
  */
 export function composeServerPaste(engine: PasteSource): ServerReadPaste | null {
   const { paste } = composeStringEntry(engine.client.connectionString);
   if (paste === null || paste.reader === null) return null;
-  const { claims } = paste;
-  if (claims === undefined) {
-    throw new Error(`${engine.id} names a paste reader with no claims, the prefixes of the texts it reads.`);
-  }
+  // A reader beside a URL form is refused whatever it claims (paste-reading-not-one); a reader alone, for no claims.
+  const rule = paste.urlForm === undefined ? "paste-claims-missing" : "paste-reading-not-one";
+  const claims = admitted(paste.claims, rule, `${engine.id}'s paste reader`);
   return Object.freeze({
     catchAll: paste.catchAll,
     claims: (text: string) => claimsText(claims, text),

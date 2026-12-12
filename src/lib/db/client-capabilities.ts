@@ -24,6 +24,7 @@ import type {
   SqlStatements,
   WritingForms,
 } from "@libredb/provider-sdk/manifest";
+import { admitted } from "@/lib/db/admitted";
 import { servesSqlText } from "@/lib/catalog/client-catalog-of";
 import { studioMaintenance } from "@/lib/db/engine-facets/maintenance";
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
@@ -382,12 +383,8 @@ function createTableSpec(
   engine: EngineRecord,
   form: NonNullable<WritingForms["createTable"]>,
 ): NonNullable<ProviderCapabilities["createTable"]> {
-  const [first, ...rest] = form.types;
-  if (first === undefined) {
-    throw new Error(
-      `The engine ${quoteTypeId(engine.id)} declares a Create Table form listing no column type, which admission refuses: a host defect.`,
-    );
-  }
+  const [listed, ...rest] = form.types;
+  const first = admitted(listed, "too-few", `The engine ${quoteTypeId(engine.id)}'s Create Table form's column types`);
   const autoIncrement = form.autoIncrement ?? absentReading("engines[].sqlWriting.forms.createTable.autoIncrement");
   return Object.freeze({
     ...(autoIncrement === null
