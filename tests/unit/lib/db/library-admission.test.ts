@@ -21,7 +21,7 @@ import { CONFIRMATION_TEXT_MAX_BYTES, DIALECT_REQUEST_MAX_BYTES } from "@libredb
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { gateRun, type RunGateDecision } from "@/lib/api/run-confirmation";
 import { forgetUsedRunConfirmations, runConfirmationIssuerForSession } from "@/lib/api/run-confirmation-token";

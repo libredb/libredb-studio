@@ -20,7 +20,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { shippedEngines } from "../../../helpers/shipped-engines";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");

@@ -19,7 +19,7 @@ import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
 const PARSE_MODULE = "src/lib/yaml/parse.ts";

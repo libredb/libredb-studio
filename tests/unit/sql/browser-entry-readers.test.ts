@@ -23,7 +23,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { valueImportsOf } from "../../helpers/value-import-closure";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");

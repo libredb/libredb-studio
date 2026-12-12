@@ -5,7 +5,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 export const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 export const REGISTRY_DIR = join(ROOT, "src", "lib", "db", "sql-grammar");

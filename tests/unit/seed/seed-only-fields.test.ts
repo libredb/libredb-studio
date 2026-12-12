@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
