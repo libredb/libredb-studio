@@ -18,8 +18,8 @@ import { trackedFiles } from "../helpers/repo-text-scope";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 
-/** A provider package's workspace path prefix, spelled in two parts so this file's own code never names it. */
-const WORKSPACE_PATH = ["packages", "provider-"].join("/");
+/** A provider package's workspace path prefix, spelled so that this file's own code matches none of its spellings. */
+const WORKSPACE_PATH = ["packages", "/provider-"].join("");
 
 /**
  * The closed list: every file outside `packages/` that names a provider package's workspace path on a code line, by
@@ -35,9 +35,13 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "e2e/qdrant-provider.spec.ts",
       "e2e/rabbitmq-provider.spec.ts",
       "tests/integration/storage/sqlite-credential-encryption-node-harness.ts",
+      "tests/unit/db/package-parity/clickhouse-writers.test.ts",
+      "tests/unit/db/package-parity/druid-generators.test.ts",
+      "tests/unit/db/package-parity/druid-paging.test.ts",
       "tests/unit/lib/agent/declared-card.test.ts",
       "tests/unit/lib/storage/stored-record-corpus.test.ts",
       "vscode-extension/test/fakes/package-catalog.ts",
+      "vscode-extension/test/unit/tree/engine-icons.test.ts",
     ],
   },
   B: {
@@ -48,6 +52,7 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "tests/helpers/package-catalog.ts",
       "tests/unit/db/claim-grants.test.ts",
       "tests/unit/db/connection-record-members.test.ts",
+      "tests/unit/db/limiter-clause-anchoring-bounds.test.ts",
       "tests/unit/db/manifest-grant-form.test.ts",
       "tests/unit/db/manifest-vocabularies.test.ts",
       "tests/unit/db/sql-segments-compose.test.ts",
@@ -57,6 +62,7 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "tests/unit/lib/agent/package-request-reader.test.ts",
       "tests/unit/lib/db/connection-compose.test.ts",
       "tests/unit/lib/db/server-catalog.test.ts",
+      "tests/unit/lib/engine-presentation.test.ts",
       "tests/unit/lib/provider-host/admission.test.ts",
       "tests/unit/lib/provider-host/core/contract-session.test.ts",
       "tests/unit/lib/provider-host/providers-lock.test.ts",
@@ -76,8 +82,12 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "e2e/helpers/kubernetes-stub.ts",
       "e2e/helpers/rabbitmq-stub.ts",
       "e2e/netconf-provider.spec.ts",
+      "scripts/core-engine-prose.ts",
       "scripts/generate-manifest-types.ts",
       "scripts/isolation-ratchet.ts",
+      "scripts/out-of-tree-acceptance.ts",
+      "scripts/providers-pack.ts",
+      "scripts/sdk-pack.ts",
       "tests/helpers/grpc-seam-holdings.ts",
       "tests/helpers/provider-layout.ts",
       "tests/unit/ci-image-node.test.ts",
@@ -88,6 +98,7 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "tests/unit/db/grpc/seam-guard.test.ts",
       "tests/unit/db/http/net-shared-implementations.test.ts",
       "tests/unit/db/provider-error-kinds.test.ts",
+      "tests/unit/db/provider-triad.test.ts",
       "tests/unit/db/vector/content-guard.test.ts",
       "tests/unit/db/vector/seam-guard.test.ts",
       "tests/unit/helpers/provider-layout.test.ts",
@@ -95,10 +106,13 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "tests/unit/lib/agent/agent-admission-imports.test.ts",
       "tests/unit/lib/agent/plan-draft-boundary.test.ts",
       "tests/unit/lib/api/object-edit-wire.test.ts",
+      "tests/unit/lib/api/retryable-readers.test.ts",
       "tests/unit/lib/client-import-graph.test.ts",
+      "tests/unit/lib/db/provider-environment-scan.test.ts",
       "tests/unit/no-bind-then-close-port.test.ts",
       "tests/unit/no-missing-document-citations.test.ts",
       "tests/unit/package-imports.test.ts",
+      "tests/unit/patched-dependencies.test.ts",
       "tests/unit/provider-package-builds.test.ts",
       "tests/unit/provider-sdk-published-form.test.ts",
       "tests/unit/provider-source-coupling-lint.test.ts",
@@ -126,6 +140,21 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "tests/unit/workspace-packages.test.ts",
     ],
   },
+  E: {
+    reason: "names the workspace layout in general, which still holds for packages/grant-register: stays",
+    files: [
+      "scripts/only-check.mjs",
+      "scripts/security-check.mjs",
+      "scripts/workspace-packages.mjs",
+      "tests/helpers/source-plane.ts",
+      "tests/unit/check-coverage.test.ts",
+      "tests/unit/docker-workspace-install.test.ts",
+      "tests/unit/lib/provider-host/package-open-failures.test.ts",
+      "tests/unit/lib/provider-loader/packaging.test.ts",
+      "tests/unit/package-gates.test.ts",
+      "tests/unit/packaging-payload-prune.test.ts",
+    ],
+  },
   F: {
     reason:
       "a config, a generated file, a ledger or the bundled list itself: changes or goes when the packages leave the repository",
@@ -144,11 +173,25 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "tests/unit/codeowners.test.ts",
       "tests/unit/isolation-parity-ledger.json",
       "tests/unit/scripts/switch-files.test.ts",
+      "tests/unit/sonar-project-properties.test.ts",
       "vscode-extension/scripts/bundle-checks.mjs",
       "vscode-extension/test/unit/scripts/bundle-checks.test.ts",
     ],
   },
+  H: {
+    reason: "the word names something else: the list's own key, or the showcase's group of package channels",
+    files: [
+      "scripts/bundled-set.mjs",
+      "scripts/generate-channel-showcase.mjs",
+      "src/lib/distribution/channels.generated.ts",
+      "src/lib/distribution/deploy-groups.ts",
+      "tests/unit/generate-channel-showcase.test.ts",
+    ],
+  },
 };
+
+/** This file, whose own code spells what it looks for. */
+const SELF = "tests/unit/bundled-set-readers.test.ts";
 
 /** The comment openers of a file, by its name; none for a file whose format has no comment, such as JSON. */
 function commentOpeners(file: string): readonly string[] {
@@ -167,25 +210,50 @@ function isProse(file: string): boolean {
   return [".md", ".mdx"].includes(path.posix.extname(file));
 }
 
-/** Every tracked file outside `packages/` that names a provider package's workspace path on a line that is not a comment. */
+/** The lines of `text` that are not a comment of `file`'s format, joined again, so a spelling may span lines. */
+function codeText(file: string, text: string): string {
+  const openers = commentOpeners(file);
+  return text
+    .split("\n")
+    .filter((line) => !openers.some((opener) => line.trimStart().startsWith(opener)))
+    .join("\n");
+}
+
+/**
+ * Every spelling of a provider package's workspace path, or of a listing of the workspace's packages, that a reader may
+ * build: the whole path; a `packages` segment followed by a `provider-` segment, as path pieces or a template; a
+ * `packages` segment followed by a variable, as path pieces or a template; and a path call whose last piece is the
+ * `packages` directory, which lists or reaches into the workspace; and the bare `packages` or `packages/` segment as a
+ * string, which a reader compares or prefixes a workspace path with.
+ */
+const SPELLINGS: readonly RegExp[] = [
+  new RegExp(WORKSPACE_PATH),
+  /(["'`])packages\1\s*,\s*["'`]provider-/,
+  /(["'`])packages\1\s*,\s*[A-Za-z_$]/,
+  /`packages\/\$\{/,
+  /\$\{PACKAGES_DIRECTORY\}\//,
+  /\b(?:join|resolve)\([^()]*?(?:(["'`])packages\1|PACKAGES_DIRECTORY)\s*\)/,
+  /(["'`])packages\/?\1(?!\s*:)/,
+];
+
+/**
+ * Every tracked file outside `packages/` that spells a provider package's workspace path, or a listing of the
+ * workspace's packages, in code: on lines that are not a comment, in any of {@link SPELLINGS}.
+ */
 function workspacePathReaders(): string[] {
   return trackedFiles(REPOSITORY_ROOT)
-    .filter((file) => !file.startsWith("packages/") && !isProse(file))
+    .filter((file) => !file.startsWith("packages/") && !isProse(file) && file !== SELF)
     .filter((file) => {
       const text = readFileSync(path.join(REPOSITORY_ROOT, file), "utf8");
-      if (!text.includes(WORKSPACE_PATH)) return false;
-      const openers = commentOpeners(file);
-      return text.split("\n").some((line) => {
-        if (!line.includes(WORKSPACE_PATH)) return false;
-        const trimmed = line.trimStart();
-        return !openers.some((opener) => trimmed.startsWith(opener));
-      });
+      if (!text.includes("packages") && !text.includes("PACKAGES_DIRECTORY")) return false;
+      const code = codeText(file, text);
+      return SPELLINGS.some((spelling) => spelling.test(code));
     })
     .sort();
 }
 
 describe("the readers of the provider packages' workspace layout", () => {
-  test("every file outside packages/ that names a provider package's workspace path in code is a classified reader", () => {
+  test("every file outside packages/ that spells a provider package's workspace path in code is a classified reader", () => {
     const listed = Object.values(READERS).flatMap(({ files }) => files);
     expect(new Set(listed).size).toBe(listed.length);
     const readers = workspacePathReaders();
