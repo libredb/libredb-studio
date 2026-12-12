@@ -525,7 +525,7 @@ ships English-only ICU data - safe here because every server-side locale call in
 
 Each channel keeps, of each bundled package, only the native files its manifest declares (`runtime.native`) for that channel's platform, so what an engine can do on a platform its package ships no native file for, such as musl or darwin-x64, is stated in the package's own document.
 
-**All three prune the payload.** Next's output file tracing copies into `.next/standalone` every project file whose path matches a file read of the server, such as `src/`, `packages/` and `tests/`, so every image used to unpack them onto `/app`. Each Dockerfile now runs `scripts/lib/prune-standalone-payload.sh` in its
+**All three prune the payload.** Next's output file tracing copies into `.next/standalone` every project file whose path matches a file read of the server, such as `src/` and `tests/`, so every image used to unpack them onto `/app`. Each Dockerfile now runs `scripts/lib/prune-standalone-payload.sh` in its
 builder stage - the same deny-list the release tarballs, `.deb`/`.rpm`, snap and the npx cache
 already share (#124) - so a new repo-root file leaves every artifact family through one edit.
 

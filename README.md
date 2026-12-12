@@ -577,7 +577,7 @@ Sample tables: `app.customers`, `app.products`, `app.orders`, `app.order_items`,
 
 ## Testing
 
-Every change lands with its tests in the same pull request, and CI holds line coverage at 99% of the merged report and 90% of each workspace package and of `src/` (`bun run coverage:check`).
+Every change lands with its tests in the same pull request, and CI holds line coverage at 99% of the merged report and 90% of `src/` (`bun run coverage:check`).
 
 ### Quick Commands
 
@@ -610,10 +610,9 @@ bun run test:coverage
 
 | Layer | Directory | What it covers |
 |-------|-----------|----------------|
-| **Unit** | `tests/unit/` | Pure functions: SQL reading, connection strings, data masking, query limiter, schema diff, error classes, and the packaging and chart manifests |
+| **Unit** | `tests/unit/` | Pure functions: SQL reading, connection strings, data masking, query limiter, schema diff, error classes, the grant register, and the packaging and chart manifests; each provider package's tests live in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins) |
 | **API** | `tests/api/` | Route handlers: auth, query, transaction, maintenance, AI endpoints, middleware |
 | **Integration** | `tests/integration/` | The MCP server, seed, storage and packaging layers |
-| **Grant register** | `packages/grant-register/tests/` | The grant register package's schema, reader and types; each provider package's tests live in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins) |
 | **Hooks** | `tests/hooks/` | React hooks: auth, connections, tabs, query execution, transactions, inline editing, monitoring |
 | **Security** | `tests/security/` | The posture `docs/SECURITY.md` claims: route exposure, headers, audit channels, credential handling |
 | **Evals** | `tests/evals/` | LLM prompt behaviour against recorded models |
@@ -622,7 +621,7 @@ bun run test:coverage
 
 ### Key Details
 
-- **Test runner**: [`tests/run-tests.ts`](tests/run-tests.ts) over `bun:test`. It discovers every `*.test.ts` and `*.test.tsx` file under `tests/` and under each workspace package's `tests/`, except their `live/` directories, so a new test file runs the moment it is added, and it runs each file in its own bun process, several at a time (one per CPU by default, `--jobs=N` to change it).
+- **Test runner**: [`tests/run-tests.ts`](tests/run-tests.ts) over `bun:test`. It discovers every `*.test.ts` and `*.test.tsx` file under `tests/`, except its `live/` directory, so a new test file runs the moment it is added, and it runs each file in its own bun process, several at a time (one per CPU by default, `--jobs=N` to change it).
 - **Why a process per file**: bun's `mock.module()` is process-wide with no undo, and whole-module mocks are the standard pattern in `tests/api/`, so files that share a process contaminate each other.
 - **One command everywhere**: the runner is TypeScript rather than shell so that the command a contributor is told to run works on Linux, macOS and Windows from the platform's own shell.
 - **E2E**: Playwright runs the full suite on Chromium and the `security-headers` spec on WebKit (`webkit-security`), against a production build (`bun run build && bun start`)
@@ -1064,7 +1063,7 @@ We welcome contributions from the community! Whether it's a bug fix, a new featu
 5. Open a Pull Request.
 
 Every change here lands with its tests in the same pull request, under the line coverage gate CI
-holds: 99% of the merged report, and 90% of each workspace package and of `src/`. Clearing that bar is worth something, so the people who have are named in
+holds: 99% of the merged report, and 90% of `src/`. Clearing that bar is worth something, so the people who have are named in
 [`CONTRIBUTORS.md`](CONTRIBUTORS.md) with a link to the change they made. Nothing on that page is
 counted — no merge totals, no line counts — and
 [`CONTRIBUTING.md`](CONTRIBUTING.md#the-contributor-ladder) says why. Start with a
