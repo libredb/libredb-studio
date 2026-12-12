@@ -90,9 +90,7 @@ const {
 const { agentPosture } = await import("@/lib/agent/posture");
 const { servedClientCatalog } = await import("@/lib/catalog/served-client-catalog");
 const { servedLanguageData } = await import("@/lib/db/operations/served-language-data");
-const { AGENT_EVIDENCE_EVENTS, AGENT_PACK_REQUIREMENTS, agentLanguageOfGrant, MODULE_CLIENT_PACKS } = await import(
-  "@/lib/agent/languages/client"
-);
+const { agentLanguageOfGrant, MODULE_CLIENT_PACKS } = await import("@/lib/agent/languages/client");
 const {
   LANGUAGE_BASE_DEFINITIONS,
   languageServer,
@@ -195,9 +193,6 @@ describe("a data-declared language in the language registries", () => {
     for (const id of Object.keys(MODULE_CLIENT_PACKS))
       expect(packKeys.indexOf("acmeread")).toBeGreaterThan(packKeys.indexOf(id));
     expect(Object.keys(servedClientPacks())).not.toContain("acmeplain");
-    // A declared language adds nothing to the tables merged across languages.
-    expect(Object.keys(AGENT_EVIDENCE_EVENTS)).not.toContain("acmeread");
-    expect(Object.keys(AGENT_PACK_REQUIREMENTS).some((key) => key.includes("acme"))).toBe(false);
     // No pack registers a base definition, a declared language's included.
     expect(Object.keys(LANGUAGE_BASE_DEFINITIONS)).toEqual([]);
 

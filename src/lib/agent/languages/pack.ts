@@ -348,54 +348,6 @@ export type AgentFamilyShortfalls = { readonly sql: never };
 /** Every pack's verdict shortfall: a member of the core's `AgentGoalShortfall`, declared by its pack. */
 export type AgentPackShortfall = AgentFamilyShortfalls[keyof AgentFamilyShortfalls];
 
-/** What one family's workflow variants need of an engine beyond its language, by family. */
-export type AgentFamilyVariantRequirements = { readonly sql: never };
-
-/** Every pack's variant requirement: a member of the core's `AgentVariantRequirement`, declared by its pack. */
-export type AgentPackVariantRequirement = AgentFamilyVariantRequirements[keyof AgentFamilyVariantRequirements];
-
-/** What a pack states of one of its variant requirements: the engines it holds on, and the refusal where it does not. */
-export interface AgentVariantRequirementSpec {
-  readonly engines: readonly string[];
-  /** The refusal, naming what the engine lacks and both ways forward that remain. */
-  readonly sentence: string;
-}
-
-/**
- * The evidence events each family writes on the ledger, by family, each without its timestamp. `AgentRunEvent` in
- * `types.ts` holds every row here beside the core's own kinds, so a family's events are written once, in its pack, and
- * the core names none of them. Every one is narrative: it is written beside a step that settles on its own, so none
- * settles one.
- */
-export type AgentFamilyEvidenceEvents = { readonly sql: never };
-
-/** Every pack's evidence event, as the ledger stores it less its timestamp. */
-export type AgentPackEvidenceEvent = AgentFamilyEvidenceEvents[keyof AgentFamilyEvidenceEvents];
-
-/** What the timeline shows of one pack evidence event, all of it the app's own words. */
-export interface AgentEvidenceTimelineEntry {
-  readonly tone: "neutral" | "progress";
-  readonly headline: string;
-  readonly detail: string;
-  /** The artifact the event carries, so the rail can resolve a citation of it. */
-  readonly artifactId?: string;
-}
-
-/** What a pack declares of one of its evidence events, for the core readers that dispatch on its kind. */
-export interface AgentEvidenceEventSpec<Event> {
-  /** Whether the event carries an artifact this run produced, so a claim may cite it. */
-  readonly citable: boolean;
-  /** What the timeline shows for it. */
-  readonly timeline: (event: Event) => AgentEvidenceTimelineEntry;
-  /** The sentence a resumed run is told of it, so it does not read again what it already holds. */
-  readonly priorProgress: (event: Event) => string;
-}
-
-/** One declaration per kind of `Event`, total, so a kind a family adds does not compile until it is declared. */
-export type AgentEvidenceEventSpecs<Event extends { readonly kind: string }> = {
-  readonly [Kind in Event["kind"]]: AgentEvidenceEventSpec<Extract<Event, { readonly kind: Kind }>>;
-};
-
 /**
  * One verifier id's rule. A language's rules live in `<id>/verifiers.ts` and reach `goal-verifier.ts` only through
  * `LANGUAGE_GOAL_RULES` in `verifiers.ts`, keyed by the persisted id, so a resumed run is judged by its own id whatever
@@ -446,11 +398,6 @@ export interface AgentLanguageClientPack {
   /** The operation the language's `inspect_plan` drives, or null with no plan to read: `AGENT_PLAN_ESTIMATE_OPERATION`. */
   readonly planEstimateOperation: AgentOperationId | null;
   /**
-   * The evidence events the language writes, keyed by kind: `AGENT_EVIDENCE_EVENTS` in `client.ts` merges every
-   * language's, and holds the merge total over `AgentPackEvidenceEvent`.
-   */
-  readonly evidenceEvents: Readonly<Record<string, AgentEvidenceEventSpec<never>>>;
-  /**
    * What the timeline says of each shortfall only this language's verifiers report: `AGENT_PACK_SHORTFALL_SENTENCES` in
    * `client.ts` merges every language's, total over `AgentPackShortfall`.
    */
@@ -467,11 +414,6 @@ export interface AgentLanguageClientPack {
    * refusals, shortfalls and recorded cards in them. A module language states none: its words are the members above.
    */
   readonly readingWords?: ClientAgentReadingWords;
-  /**
-   * The requirements only this language's workflow variants name: `AGENT_PACK_REQUIREMENTS` in `client.ts` merges every
-   * language's, total over `AgentPackVariantRequirement`, and `agent-manifest.ts` reads the merge.
-   */
-  readonly requirements: Readonly<Record<string, AgentVariantRequirementSpec>>;
   /**
    * The words `posture.ts` renders for an agent-mode run in this language, and for plan mode where the shared plan
    * words are not true of it. Each arm answers an `AgentPostureCopy`; the tone and the headline are core's.

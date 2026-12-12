@@ -305,11 +305,9 @@ export function composeDeclaredClientPack(
       ),
     }),
     planEstimateOperation: null,
-    evidenceEvents: Object.freeze({}),
     shortfallSentences: Object.freeze({}),
     readingRefusalHeadlines: Object.freeze({}),
     ...(stated.length === 0 ? {} : { readingWords: declaredReadingWords(stated, card) }),
-    requirements: Object.freeze({}),
     posture: Object.freeze({
       reads,
       handoverTerms: (bounds: StatementBudgets) => filledText(text, "posture", "handover", budgetValues(bounds)),

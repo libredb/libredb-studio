@@ -129,11 +129,10 @@ const FACET_TOOLS: ReadonlySet<string> = new Set(
   Object.values(languageMcpFacets.agentLanguageMcpFacets()).flatMap((facet) => (facet === null ? [] : [facet.tool])),
 );
 
-/** The names a pack owns beside its id (R1g): its refusal codes, shortfalls and requirements. */
+/** The names a pack owns beside its id (R1g): its refusal codes and shortfalls. */
 const PACK_NAMES: ReadonlySet<string> = new Set([
   ...Object.keys(languageClients.AGENT_PACK_READING_REFUSAL_HEADLINES),
   ...Object.keys(languageClients.AGENT_PACK_SHORTFALL_SENTENCES),
-  ...Object.keys(languageClients.AGENT_PACK_REQUIREMENTS),
 ]);
 
 /** The id R1 leaves out: the default family's, whose literals and table reads are R5's. */

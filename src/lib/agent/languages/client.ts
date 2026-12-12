@@ -1,8 +1,8 @@
 /**
  * The statement language packs' client facets (#1821): what a browser bundle may hold of each language.
  *
- * Client tier. `agent-manifest.ts`, `posture.ts` and every reader of a pack's evidence events, the rail's timeline
- * among them, read it, so it reaches no server module: each `<id>/client.ts`
+ * Client tier. `agent-manifest.ts`, `posture.ts` and every reader of a pack's refusal headlines and shortfall
+ * sentences, the rail's timeline among them, read it, so it reaches no server module: each `<id>/client.ts`
  * imports only the leaves `workflow-tool-sets.ts` and `execution-policy.ts`. The whole pack in `index.ts` holds the
  * very objects this record holds, which `tests/unit/lib/agent/languages.test.ts` asserts.
  *
@@ -22,17 +22,7 @@
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import type { AgentModuleLanguageId, AgentStatementLanguageId } from "../agent-manifest";
 import { mergeDisjointMembers } from "../disjoint-merge";
-import type { AgentRunEvent } from "../types";
-import type {
-  AgentEvidenceEventSpec,
-  AgentEvidenceEventSpecs,
-  AgentLanguageClientPack,
-  AgentPackEvidenceEvent,
-  AgentPackReadingDenyCode,
-  AgentPackShortfall,
-  AgentPackVariantRequirement,
-  AgentVariantRequirementSpec,
-} from "./pack";
+import type { AgentLanguageClientPack, AgentPackReadingDenyCode, AgentPackShortfall } from "./pack";
 import { SQL_CLIENT_PACK } from "./sql/client";
 
 /**
@@ -141,18 +131,6 @@ export function projectClientPacks<Value>(
 }
 
 /**
- * Every pack's evidence events, keyed by kind: what the ledger admits beside the core's kinds, what the timeline and a
- * resumed run say of each, and which a claim may cite. Global by kind, because a ledger line names its kind and not its
- * language, so a kind two packs both declare fails at load; and total over `AgentPackEvidenceEvent`, so a kind a pack
- * adds to its events does not compile until the pack declares it.
- */
-export const AGENT_EVIDENCE_EVENTS: AgentEvidenceEventSpecs<AgentPackEvidenceEvent> = mergeDisjointMembers(
-  MODULE_CLIENT_PACKS,
-  "evidenceEvents",
-  "AGENT_EVIDENCE_EVENTS",
-);
-
-/**
  * What the timeline says of every shortfall a pack's verifiers report, keyed by shortfall. Global, because a verdict
  * names its shortfall and not its language, so a shortfall two packs both declare fails at load; and total over
  * `AgentPackShortfall`, so a shortfall a pack adds does not compile until the pack says it.
@@ -169,25 +147,3 @@ export const AGENT_PACK_READING_REFUSAL_HEADLINES = mergeDisjointMembers(
   "readingRefusalHeadlines",
   "AGENT_PACK_READING_REFUSAL_HEADLINES",
 ) satisfies Record<AgentPackReadingDenyCode, string>;
-
-/**
- * Every variant requirement a pack names, with the engines it holds on and its refusal, global and total as the
- * shortfalls are. `agent-manifest.ts` reads it beside the requirements the core derives.
- */
-export const AGENT_PACK_REQUIREMENTS: Readonly<Record<AgentPackVariantRequirement, AgentVariantRequirementSpec>> =
-  mergeDisjointMembers(MODULE_CLIENT_PACKS, "requirements", "AGENT_PACK_REQUIREMENTS");
-
-/** A ledger event a pack declares, rather than one of the core's own kinds. */
-export type AgentPackEvidenceRunEvent = Extract<AgentRunEvent, AgentPackEvidenceEvent>;
-
-/** Whether `event` is of a kind a pack declares. Every core reader asks this before it reads one of the core's kinds. */
-export function isPackEvidenceEvent(event: AgentRunEvent): event is AgentPackEvidenceRunEvent {
-  return Object.hasOwn(AGENT_EVIDENCE_EVENTS, event.kind);
-}
-
-/** The declaration of a pack evidence event's kind. Keyed by the event's own kind, so it reads that kind's fields. */
-export function evidenceEventSpec(event: AgentPackEvidenceEvent): AgentEvidenceEventSpec<AgentPackEvidenceEvent> {
-  // Read by the ledger's string kind: while no module language declares an evidence event, the kind type is empty.
-  const specs: Readonly<Record<string, AgentEvidenceEventSpec<AgentPackEvidenceEvent>>> = AGENT_EVIDENCE_EVENTS;
-  return specs[(event as AgentRunEvent).kind];
-}

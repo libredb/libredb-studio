@@ -78,9 +78,7 @@ import {
 } from "./history";
 import type { AgentStatementLanguageId } from "./agent-manifest";
 import type { AgentGoalVerifierId } from "./goal-verifier";
-import { AGENT_EVIDENCE_EVENTS } from "./languages/client";
 import { readFlatDeclaredEvidence } from "./languages/server";
-import type { AgentPackEvidenceEvent } from "./languages/pack";
 import { type AgentRunHeaderRefusal, RUN_HEADER_REASON_VERB, runHeaderRefusal } from "./run-ledger-ids";
 import { assertPersistableState } from "./state-guard";
 import {
@@ -115,8 +113,8 @@ export const AGENT_LEDGER_STREAM_PREFIX = "agent-ledger-";
  * of the union's own type does not catch that; only exhaustiveness does. Add a kind to
  * the contract now and `bun run typecheck` fails here until it is admitted.
  */
-const EVENT_KINDS: ReadonlySet<string> = new Set([
-  ...Object.keys({
+const EVENT_KINDS: ReadonlySet<string> = new Set(
+  Object.keys({
     "run-started": true,
     "run-paused": true,
     "run-resumed": true,
@@ -141,10 +139,8 @@ const EVENT_KINDS: ReadonlySet<string> = new Set([
     "answer-composed": true,
     "declared-evidence": true,
     "run-finished": true,
-  } satisfies Record<Exclude<AgentRunEvent["kind"], AgentPackEvidenceEvent["kind"]>, true>),
-  // A pack's kinds are total in `AGENT_EVIDENCE_EVENTS` for the same reason this record is total over the core's.
-  ...Object.keys(AGENT_EVIDENCE_EVENTS),
-]);
+  } satisfies Record<AgentRunEvent["kind"], true>),
+);
 
 /**
  * What a ledger line can be. The header is written once; `event` carries one of

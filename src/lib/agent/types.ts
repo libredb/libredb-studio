@@ -53,7 +53,7 @@ import type { ObjectRole } from "@/lib/db/types";
 import type { EditorLanguage } from "@/lib/db/editor-language";
 import type { AgentStatementLanguageId } from "./agent-manifest";
 import type { AgentContextCharge, AgentContextRowBudget, AgentContextUnavailableCode } from "./context-snapshot";
-import type { AgentPackEvidenceEvent, AgentPackReadingDenyCode } from "./languages/pack";
+import type { AgentPackReadingDenyCode } from "./languages/pack";
 import type { AgentGoalShortfall, AgentGoalVerifierId } from "./goal-verifier";
 import type { AgentToolName } from "./tools";
 import type { AgentInventoryNoun } from "./inventory-noun";
@@ -1723,12 +1723,6 @@ export type AgentRunEvent =
       readonly artifact: AgentArtifactReference;
       readonly profile: AgentTableProfile;
     })
-  /*
-    The evidence events a language pack writes beside a reading its verdict asks for. Each pack declares its own, with
-    what the timeline and a resumed run say of it, in its client facet; the core reads them through
-    `AGENT_EVIDENCE_EVENTS` in `languages/client.ts` and names none of their kinds.
-  */
-  | (AgentRunEventBase & AgentPackEvidenceEvent)
   | (AgentRunEventBase & {
       /**
        * An event a provider package's curated reading wrote, under Studio's own tag: the reading's evidence, written

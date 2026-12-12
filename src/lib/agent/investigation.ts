@@ -159,7 +159,7 @@ import {
   presentableArtifact,
 } from "./tools";
 import { AGENT_EVIDENCE_CONTRACT, capturedSnapshot, citeSnapshot, handoverText } from "./tool-contracts";
-import { evidenceEventSpec, isPackEvidenceEvent, statementFamilyOf } from "./languages/client";
+import { statementFamilyOf } from "./languages/client";
 import { agentLanguagePack, type DeclaredReadingTool, declaredReadingTool } from "./languages/index";
 import type { ShortfallAdvice, ShortfallContext, ShortfallNotice } from "./languages/pack";
 import {
@@ -2147,12 +2147,10 @@ function describePriorProgress(record: AgentRunRecord, connection: EngineConnect
           },
         )}`,
       );
-    } else if (isPackEvidenceEvent(event)) {
-      // Durable and non-terminal like the profile above, so a resumed run is told in the words its pack declares.
-      lines.push(evidenceEventSpec(event).priorProgress(event));
     } else if (event.kind === "declared-evidence") {
-      // The same, for a provider package's curated reading: in its reading's words, read by the run's own language,
-      // or in Studio's sentence naming the stored spelling where the language no longer declares it.
+      // Durable and non-terminal like the profile above, for a provider package's curated reading: a resumed run is
+      // told in its reading's words, read by the run's own language, or in Studio's sentence naming the stored
+      // spelling where the language no longer declares it.
       lines.push(declaredPriorProgress(record.statementLanguage, event));
     } else if (event.kind === "recommendation") {
       lines.push(describePriorRecommendation(event, record.statementLanguage));
