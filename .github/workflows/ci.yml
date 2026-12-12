@@ -1385,6 +1385,15 @@ jobs:
       - name: Install dependencies
         uses: ./.github/actions/bun-install
 
+      # The bundled list's install, every target's native packages included,
+      # audited by `npm audit signatures` (the npm of the Node set up above):
+      # every package's registry signature verifies, and every provider
+      # package's SLSA provenance names the plugins repository's release
+      # workflow (scripts/bundled-provenance.ts). It reads the public registry
+      # only, as the payload's own install does, so it needs no secret.
+      - name: Check the provenance of the bundled provider packages
+        run: bun scripts/bundled-provenance.ts
+
       - name: Build standalone payload
         run: bash scripts/build-standalone-payload.sh dist-payload
         env:
