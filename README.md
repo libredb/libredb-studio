@@ -497,8 +497,9 @@ journalctl -u libredb-studio
   ```
 
   **The provider packages come with it.**
-  The package carries every bundled provider package under `dist/providers/`, each built in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins) with its database driver inside it and that repository's driver patches already applied, so your application installs no driver and applies no patch.
+  The package carries every bundled provider package under `dist/providers/`, each built in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins) with its database driver inside it and that repository's driver patches already applied, so your application installs no driver and applies no patch, with one platform limit.
   The native addon of a driver that publishes one package per platform is carried for Linux x64, glibc and musl, only (`LIBRARY_INSTALL_TARGETS` in [`scripts/library-providers.ts`](scripts/library-providers.ts)).
+  On a macOS, Windows or Linux arm64 host the library still admits that package, and opening its engine fails with the package's own error naming the missing addon; installing a driver yourself does not change that.
 
   **Adopt Studio's security headers from your own Next.js config.** The `@libredb/studio/security`
   subpath publishes the header policy as pure data — `securityHeaders()` returns a plain
