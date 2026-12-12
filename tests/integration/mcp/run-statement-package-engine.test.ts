@@ -37,7 +37,7 @@ import {
   sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
 import { PROVIDER_PROFILE_DENY_CODES, providerError } from "@libredb/provider-sdk/errors";
-import { encodeValue, ValueCodecError } from "@libredb/provider-sdk/values";
+import { encodeValue, MAX_VALUE_DEPTH, ValueCodecError } from "@libredb/provider-sdk/values";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import type { ReadOnlyStatementTarget } from "@/lib/api/session-target";
 import { getServerAuditBuffer } from "@/lib/audit";
@@ -1613,6 +1613,28 @@ describe("a provider package's SQL engine on run_read_query", () => {
     expect(answered.isError).toBeUndefined();
     expect(answered.structuredContent?.rows).toEqual([{ n: label, m: null }]);
     expect(answered.content.map((block) => block.text).join("\n")).toContain(`[{"n":"${label}","m":null}]`);
+  });
+
+  test("a package SQL engine's cell nested as deep as the host's pump admits reaches an MCP client whole", async () => {
+    // The pump measures each row as an array of its cells, so a cell nested inside 255 arrays is inside 256 with its
+    // row, the deepest the value codec carries. The answer writes the same row as an object of its cells, the same
+    // depth, so the cell is answered as the pump admitted it.
+    const depth = MAX_VALUE_DEPTH - 1;
+    let cell: unknown = randomUUID();
+    for (let level = 0; level < depth; level += 1) cell = [cell];
+    hooksFor(SQL, {
+      execute: () =>
+        Promise.resolve({
+          results: [rowsSource([{ name: "n" }], [[cell]])],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+    });
+    const answered = await call(SQL, listedOf(SQL), "VALUES (1)", {}, { arm: SQL_ARM() });
+
+    expect(answered.isError).toBeUndefined();
+    expect(answered.structuredContent?.rows).toEqual([{ n: cell }]);
   });
 
   test("a package SQL engine's undefined cell is refused as it is today, and no row is answered", async () => {

@@ -287,9 +287,11 @@ function resultOf(call: StatementCall, type: string, answer: ReadOnlyPageAnswer,
   // A non-paging arm asked for no page, so it reports none, whatever the provider says it applied.
   const pages = arm.paging === "offset";
   // Only the rows an answer can carry: a value in the row past the page, which proves more exist, never refuses it.
+  // Each row is encoded on its own, as the host's pump measured it, so the list around the rows adds no level to a
+  // cell's nesting.
   let page: { [column: string]: WireValue }[];
   try {
-    page = encodeValue(raw.rows.slice(0, args.max_rows)) as { [column: string]: WireValue }[];
+    page = raw.rows.slice(0, args.max_rows).map((row) => encodeValue(row)) as { [column: string]: WireValue }[];
   } catch (error) {
     return [engineError(MCP_CELL_REFUSED_PREFIX, error, scrub, call.author), "mcp_execution_failed"];
   }
