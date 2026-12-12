@@ -60,9 +60,9 @@ LLM_MODEL_EFFORT=low    # optional: none, minimal, low, medium, high, xhigh, max
 
 Agent mode calls OpenAI through the Responses API with `store: false`, because GPT-6 tool calling needs that API and OpenAI then keeps nothing a run sends.
 Which efforts a model takes is the model's own: GPT-6.1 Sol and GPT-6 Astra have no `none`, and a model that does not reason (`gpt-4o`) takes none at all.
-A value the model does not take is never sent at another effort.
-For GPT-6 and later, and for a model that does not reason, the AI SDK knows which efforts the model takes, so Agent and Plan mode both refuse to start the run with a configuration error naming them, before any request reaches OpenAI.
-For other reasoning models (GPT-5.x, the o-series) it does not, so the value is sent and the run's first turn ends with OpenAI's own error.
+A value the model does not take is never sent, at that effort or another.
+The AI SDK knows which efforts each OpenAI model takes, GPT-5.x and the o-series included, and gives a reasoning model it does not list `low` through `max`.
+Agent and Plan mode both ask it and refuse to start the run with a configuration error naming the efforts the model takes, before any request reaches OpenAI.
 The chat surface sends the value as it is, so there the refusal is always OpenAI's own error.
 Automatic workflow selection works on GPT-6 Luna and Sol as on any other model: its one call leaves a reasoning model room to think before it answers.
 Leave the variable unset for the model's default; set with any other provider it is refused as a configuration error.
