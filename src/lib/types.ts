@@ -157,12 +157,14 @@ export interface WithTunnelFarEnd {
 /**
  * Marks a connection of a seed file read in literal mode (SEED_LITERAL_VALUES on). That mode exists for a seed file a
  * platform writes from data its users control, so on such a row `managed: true` does not mean the server side wrote
- * the credential text, and the row is not server-written (`isServerWritten` in
- * `src/lib/db/auth/server-identity-gate.ts`): it never signs in with the server's own cloud identity.
+ * the credential text, and the row is not server-written: its open is never handed the metadata egress its package
+ * declares (`metadataEgressOf` in `src/lib/provider-host/open-context.ts`), so it never signs in with the server's own
+ * cloud identity.
  *
  * Set in one place, `projectOperatorEntries` in `src/lib/seed/index.ts`, beside `literal`; never on a discovered or
- * governed row, which carry `literal` too, nor on a built-in sample. Read by `isServerWritten`, and framed in the
- * provider cache key (`credentialDigest` in `src/lib/db/provider-cache-key.ts`).
+ * governed row, which carry `literal` too, nor on a built-in sample. Read by `metadataEgressOf`, handed to a package as
+ * `policy.literalSeedFile`, and framed in the provider cache key (`credentialDigest` in
+ * `src/lib/db/provider-cache-key.ts`).
  *
  * A symbol key on the footing of {@link TUNNEL_FAR_END}: `JSON.parse` never produces one, so no seed file, request
  * body or stored connection can carry it, `JSON.stringify` drops it from every response, and the three maps over

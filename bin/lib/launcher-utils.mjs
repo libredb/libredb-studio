@@ -57,8 +57,6 @@ export function mcpUrlFor(hostname, port) {
  * - NODE_EXTRA_CA_CERTS: read by Node itself when server.js starts, and by src/lib/db/trust-material.ts, which the boot
  *   check src/lib/config/ca-bundle-preflight.ts runs and which keeps its CA certificates for a provider whose TLS
  *   library does not read Node's trust store (docs/OIDC.md)
- * - GOOGLE_APPLICATION_CREDENTIALS: src/lib/db/auth/google/credentials.ts, read only on a provider's
- *   server-credentials opt-in
  * - GOVERNANCE_PRIVATE_KEYS_FILE: src/lib/governance/keyring.ts, read only under governance
  * - KUBERNETES_ACCESS_REVIEW_TOKEN_PATH, KUBERNETES_ACCESS_REVIEW_CA_PATH: src/lib/kubernetes-access/config.ts, read
  *   only with the Kubernetes access review on
@@ -82,7 +80,6 @@ export const PATH_VARIABLES = Object.freeze([
   "WORKFLOW_LOCAL_DATA_DIR",
   "AGENT_MODEL_TUNING_PATH",
   "NODE_EXTRA_CA_CERTS",
-  "GOOGLE_APPLICATION_CREDENTIALS",
   "GOVERNANCE_PRIVATE_KEYS_FILE",
   "KUBERNETES_ACCESS_REVIEW_TOKEN_PATH",
   "KUBERNETES_ACCESS_REVIEW_CA_PATH",
