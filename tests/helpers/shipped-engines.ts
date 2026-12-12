@@ -1,7 +1,7 @@
 /**
- * The one list of engines this repository ships, as the census tests read it: every engine of every in-repo provider
- * package (`providerPackageDirectories`, scripts/workspace-packages.mjs), in that listing's order and each manifest's
- * engine order. Every engine is served by a provider package since M18a (#3204).
+ * The one list of engines Studio ships, as the census tests read it: every engine of every bundled provider package
+ * (`bundledPackages`, scripts/bundled-set.mjs), in the list's order and each manifest's engine order. Every engine is
+ * served by a provider package since M18a (#3204).
  *
  * A census test counts, lists and pins over this list instead of over a literal. tests/unit/shipped-engines.test.ts
  * holds the total; no other test holds a literal count.
@@ -14,14 +14,14 @@
  * distribution/bundled-providers.json lists, and tests/unit/shipped-engines.test.ts holds the two equal.
  *
  * Nothing is skipped or read twice: an id stated twice, a provider package with no readable manifest or no engines
- * array, an engine with no string id and an engine with no grants are each thrown by name. Every call reads the files
- * again; nothing is cached, so a planted root reads as written.
+ * array, an engine with no string id and an engine with no grants are each thrown by name, as is a list the bundled set
+ * refuses. Every call reads the files again; nothing is cached, so a planted root reads as written.
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { type ComposedGrantClaims, composeEngineGrant } from "@libredb/provider-sdk/compose";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
-import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
+import { bundledPackages } from "../../scripts/bundled-set.mjs";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 
@@ -30,7 +30,7 @@ export interface ShippedEngine {
   readonly id: string;
   readonly declaration: EngineDeclaration;
   readonly grants: ComposedGrantClaims;
-  /** The repository-relative `packages/provider-<name>` directory. */
+  /** The package's directory, relative to the root read and in POSIX form, such as `packages/provider-<name>`. */
   readonly packageDirectory: string;
 }
 
@@ -57,8 +57,8 @@ function idOf(engine: unknown, source: string): string {
  * @throws {Error} Naming the id, for an id stated twice; naming the file, for any other fault the module docblock lists.
  */
 export function shippedEngines(root: string = REPOSITORY_ROOT): readonly ShippedEngine[] {
-  const engines = providerPackageDirectories(root).flatMap((packageDirectory: string) => {
-    const file = path.join(root, ...packageDirectory.split("/"), "libredb-provider.json");
+  const engines = bundledPackages(root).flatMap(({ directory, manifestFile: file }) => {
+    const packageDirectory = path.relative(root, directory).split(path.sep).join("/");
     const manifest = readJson(file, `${packageDirectory}'s engines`) as { engines?: unknown };
     if (!Array.isArray(manifest.engines)) throw new Error(`${file} has no engines array`);
     return manifest.engines.map((engine: EngineDeclaration): ShippedEngine => {

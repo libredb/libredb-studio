@@ -8,7 +8,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { bundledProviderPackages } from "../../scripts/bundled-providers";
+import { BUNDLED_LIST, bundledProviderPackages } from "../../scripts/bundled-providers";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
 import {
   publishedConnectableProductCount,
@@ -19,18 +19,25 @@ import { shippedEngineIds, shippedEngines } from "../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..");
 
+/**
+ * The engine ids of the in-repo provider packages' manifests, read from the workspace directly rather than through the
+ * bundled set, so the helpers that read the set are compared with an independent read.
+ */
+function workspaceManifestIds(): string[] {
+  return providerPackageDirectories(ROOT).flatMap((directory: string) => {
+    const manifest = JSON.parse(readFileSync(path.join(ROOT, directory, "libredb-provider.json"), "utf8")) as {
+      engines: { id: string }[];
+    };
+    return manifest.engines.map(({ id }) => id);
+  });
+}
+
 describe("the shipped engines", () => {
   test("the shipped engines are the in-repo provider packages' engines, 44 in all, each id once", () => {
     const engines = shippedEngines();
     expect(engines).toHaveLength(44);
     expect(new Set(shippedEngineIds()).size).toBe(44);
-    const manifestIds = providerPackageDirectories(ROOT).flatMap((directory: string) => {
-      const manifest = JSON.parse(readFileSync(path.join(ROOT, directory, "libredb-provider.json"), "utf8")) as {
-        engines: { id: string }[];
-      };
-      return manifest.engines.map(({ id }) => id);
-    });
-    expect(shippedEngineIds()).toEqual(manifestIds);
+    expect(shippedEngineIds()).toEqual(workspaceManifestIds());
     for (const engine of engines) {
       expect(engine.declaration.id).toBe(engine.id);
       expect(providerPackageDirectories(ROOT)).toContain(engine.packageDirectory);
@@ -41,7 +48,7 @@ describe("the shipped engines", () => {
     const listed = bundledProviderPackages(ROOT);
     if (!listed.ok) throw new Error(listed.refusal);
     expect<readonly string[]>(providerPackageDirectories(ROOT)).toEqual(listed.packages);
-    expect(shippedEngineIds()).toEqual(publishedPackageEngineDeclarations().map(({ id }) => id));
+    expect(publishedPackageEngineDeclarations().map(({ id }) => id)).toEqual(workspaceManifestIds());
   });
 
   test("the fleet counts over the union: shipped, external, wire-compatible relatives and connectable products", () => {
@@ -59,13 +66,18 @@ describe("the list refuses by name", () => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
-  /** A planted root holding one planted provider package. */
+  /** A planted root whose bundled list names one planted provider package. */
   function plantedRoot(engines: unknown): string {
     const root = mkdtempSync(path.join(tmpdir(), "shipped-engines-"));
     roots.push(root);
     const planted = path.join(root, "packages", "provider-planted");
     mkdirSync(planted, { recursive: true });
-    writeFileSync(path.join(planted, "package.json"), JSON.stringify({ name: "@acme/provider-planted" }));
+    mkdirSync(path.join(root, "distribution"));
+    writeFileSync(path.join(root, BUNDLED_LIST), JSON.stringify({ packages: ["packages/provider-planted"] }));
+    writeFileSync(
+      path.join(planted, "package.json"),
+      JSON.stringify({ name: "@acme/provider-planted", version: "1.0.0" }),
+    );
     if (engines !== undefined) {
       writeFileSync(
         path.join(planted, "libredb-provider.json"),
