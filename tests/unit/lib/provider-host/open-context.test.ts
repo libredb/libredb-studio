@@ -202,7 +202,7 @@ describe("the open context of a provider package's engine", () => {
     expect(Object.hasOwn(granted, "tls")).toBe(false);
   });
 
-  test("a bare host ending in one / is handed without it, as the open check read it, and an endpoint URL host is handed as written", () => {
+  test("a bare host ending in one / is handed without it, as the open check read it, and a host an engine reads itself is handed as written", () => {
     const handed = (engine: EngineRecord, host: string) =>
       packageOpenContext({
         connection: connectionOf(engine, { host }),
@@ -214,8 +214,10 @@ describe("the open context of a provider package's engine", () => {
     expect(handed(narrow, "127.0.0.1/")).toBe("127.0.0.1");
     expect(handed(narrow, "db.local")).toBe("db.local");
     expect(handed(narrow, "/")).toBe("/");
-    const opcua = committedPackageEngine("provider-opcua", "opcua").record;
-    expect(handed(opcua, "opc.tcp://127.0.0.1:4840/")).toBe("opc.tcp://127.0.0.1:4840/");
+    const snowflake = committedPackageEngine("provider-snowflake", "snowflake").record;
+    expect(handed(snowflake, "https://myorg-myacct.snowflakecomputing.com/")).toBe(
+      "https://myorg-myacct.snowflakecomputing.com/",
+    );
   });
 
   test("the open context carries Studio's version where the build reports one, read when it is built, and no key where it reports none", async () => {

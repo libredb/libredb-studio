@@ -64,6 +64,7 @@ import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { enginePresentation } from "@/lib/engine-presentation";
 import type { WriteReach } from "@/lib/db/write-reach";
 import { credentialWarningFor } from "@/lib/db/credential-warnings";
+import { hostReadingHint, readHostName } from "@/lib/db/connection-field-rules";
 
 /**
  * Whether this editor OWNS a connection field or merely carries it.
@@ -1356,11 +1357,22 @@ export function useConnectionForm({
     return true;
   }, [queryTimeout]);
 
-  /** An address in the Host box that the engine's declaration refuses, said before anything is sent, as the timeout is. */
+  /**
+   * An address in the Host box that the engine's declaration refuses, said before anything is sent, as the timeout is:
+   * a URI its Host URI schemes refuse, or a text its host reading reads no host from (a blank box is left to the
+   * field's required rule).
+   */
   const validateHostAddress = useCallback(() => {
-    const hostBox = readHostBox(formOf(chosenType(type)), host);
-    if (hostBox.kind !== "refused") return true;
-    showHostRefusal(hostBox.sentence);
+    const config = formOf(chosenType(type));
+    const hostBox = readHostBox(config, host);
+    const sentence =
+      hostBox.kind === "refused"
+        ? hostBox.sentence
+        : config.hostReading !== undefined && host.trim() !== "" && readHostName(config.hostReading, host) === null
+          ? config.hostReading.refusal
+          : undefined;
+    if (sentence === undefined) return true;
+    showHostRefusal(sentence);
     return false;
   }, [type, host, showHostRefusal, formOf]);
 
@@ -1548,7 +1560,11 @@ export function useConnectionForm({
       // from an empty form, so the previous engine's or account's password, token, key, passphrase, database or schema
       // is never sent to the server the paste names (SF-002); one naming the same server fills in over what is typed.
       const parsedForm = formOf(parsed.type);
-      const identity = (text: string) => text.trim().toLowerCase();
+      // The host a text names: by the engine's host reading where it declares one, so an account and its URL are one
+      // host; the text trimmed and lower-cased otherwise, and where the reading reads none.
+      const reading = parsedForm.hostReading;
+      const identity = (text: string) =>
+        (reading === undefined ? null : readHostName(reading, text)) ?? text.trim().toLowerCase();
       const newTarget = parsed.type !== type || (parsed.host !== undefined && identity(parsed.host) !== identity(host));
       if (newTarget) startNewTarget(parsed.type, parsedForm.defaultHost ?? host);
       if (parsed.host) setHost(parsed.host);
@@ -1752,6 +1768,9 @@ export function useConnectionForm({
   );
   // The refusal of the Host box's address, drawn under the box as well as in the result banner; an edit clears both.
   const hostError = testResult !== null && testResult === hostRefusal ? testResult.message : undefined;
+  // The host the Host box names, under an engine that declares a host reading and where the reading reads one.
+  const hostReading = type === null ? undefined : formOf(type).hostReading;
+  const hostHint = hostReading === undefined ? undefined : hostReadingHint(hostReading, host);
   // With no engine chosen there is no control to draw and no credential to warn about.
   const readOnlyShown =
     type === null ? "none" : readOnlyControl(servedEngine(engineCatalog, type).grants.writeReach, editConnection);
@@ -1799,6 +1818,8 @@ export function useConnectionForm({
     takeHostAddress,
     settleHost,
     hostError,
+    /** "Studio connects to <host>." for a Host box its engine's host reading reads, drawn under the box. */
+    hostHint,
     port,
     setPort,
     queryTimeout,

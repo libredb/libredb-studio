@@ -2348,9 +2348,13 @@ function loopbackAddress(declared: ProviderManifest["engines"][number]): Record<
       .filter(({ field, required }) => required !== undefined && field !== "host" && field !== "port")
       .map(({ field }) => [field, randomUUID()]),
   );
-  return scheme === undefined
-    ? { ...required, host: "127.0.0.1", port: 1 }
-    : { ...required, host: `${scheme}://127.0.0.1:1/` };
+  if (scheme !== undefined) return { ...required, host: `${scheme}://127.0.0.1:1/` };
+  // A host the engine reads as a name of its own is the example its dialog shows, which its reading reads.
+  if (declared.connection.hostReading !== undefined) {
+    const example = declared.connection.dialog?.placeholders?.find(({ field }) => field === "host")?.text;
+    return { ...required, host: example };
+  }
+  return { ...required, host: "127.0.0.1", port: 1 };
 }
 
 /** Runs `member` and answers whether it reached the package's call `name`, refused not-sent where not. */

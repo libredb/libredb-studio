@@ -6547,6 +6547,58 @@ describe("rules the schema cannot state", () => {
     });
   });
 
+  test("an engine states that its host is a name of its own as one to eight forms, each a pattern and the host it names, and the sentence a text no form reads is refused with", () => {
+    const AT = "/engines/0/connection/hostReading";
+    const form = (source = "^([a-z0-9-]+)$", host = "$1.acme-cloud.example") => ({
+      pattern: { source, flags: "" },
+      host,
+    });
+    const reading = (forms: unknown[] = [form()], refusal = "Enter an account such as acme-1. Nothing was sent.") => ({
+      forms,
+      refusal,
+    });
+    const stated = (hostReading: unknown, change: (connection: Json) => void = () => {}) =>
+      refusalsFor(
+        manifest((m) => {
+          connectionOf(m).sshTunnel = {
+            offered: false,
+            refusal: "Acme Cloud is reached over HTTPS. Turn the tunnel off.",
+          };
+          connectionOf(m).hostReading = hostReading;
+          change(connectionOf(m));
+        }),
+      );
+
+    expect(stated(reading())).toEqual([]);
+    expect(stated(reading(Array.from({ length: 8 }, () => form())))).toEqual([]);
+    expect(stated(reading(Array.from({ length: 9 }, () => form())))).toEqual([refusal("too-many", `${AT}/forms`)]);
+    expect(stated(reading([]))).toEqual([refusal("too-few", `${AT}/forms`)]);
+    expect(stated(reading([form()], ""))).toEqual([refusal("out-of-range", `${AT}/refusal`)]);
+    expect(stated({ forms: [form()] })).toEqual([refusal("missing-key", AT, "refusal")]);
+    expect(stated({ ...reading(), extra: true })).toEqual([refusal("unknown-key", AT, "extra")]);
+    expect(stated(reading([{ ...form(), extra: true }]))).toEqual([refusal("unknown-key", `${AT}/forms/0`, "extra")]);
+    expect(stated(reading([form("^(a$")]))).toEqual([refusal("pattern-invalid", `${AT}/forms/0/pattern/source`)]);
+    expect(stated(reading([form("^(?<name>a)$")]))).toEqual([
+      refusal("pattern-not-portable", `${AT}/forms/0/pattern/source`),
+    ]);
+
+    expect(stated(reading(), (connection) => (connection.fields = ["user", "password", "database"]))).toEqual([
+      refusal("host-reading-without-host", AT),
+    ]);
+    expect(stated(reading(), (connection) => (connection.sshTunnel = { offered: true }))).toEqual([
+      refusal("host-reading-with-ssh-tunnel", AT),
+    ]);
+    expect(stated(reading(), (connection) => (connection.hostUriSchemes = ["https"]))).toEqual([
+      refusal("host-reading-with-host-uri-schemes", AT),
+    ]);
+    expect(
+      stated(reading(), (connection) => {
+        urlHosted({ engines: [{ connection }] });
+        connection.hostEndpoint = { schemes: [{ scheme: "acme.tcp" }] };
+      }),
+    ).toEqual([refusal("host-reading-with-host-endpoint", AT)]);
+  });
+
   test("a billed compute field the engine does not take is refused", () => {
     const AT = "/engines/0/connection/billedCompute";
     const billed = (fields: string[], hostDomains: string[] = []) =>

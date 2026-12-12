@@ -44,8 +44,11 @@
  *     bare host is read by `validateBareHost` (./http/endpoint), which leaves one `/` at its end off and refuses before
  *     the form rule a host holding `@` with its own sentence, which says the user name and password belong in their
  *     own fields and never repeats the value, and a host holding a scheme or a port with the sentence that says where
- *     they go; for a record whose host is an endpoint URL (`connection.hostEndpoint`), the host is read by
- *     `hostEndpointOf` (./host-endpoint) instead, which refuses a text that is no endpoint URL of a scheme it lists with the SDK's own
+ *     they go; for a record whose host is a name of the engine's own (`connection.hostReading`), the host is read by
+ *     `readHostName` (./connection-field-rules), a text no form reads refused with the reading's own sentence and the
+ *     host read held to the host rule; for
+ *     a record whose host is an endpoint URL (`connection.hostEndpoint`), the host is read by `hostEndpointOf`
+ *     (./host-endpoint) instead, which refuses a text that is no endpoint URL of a scheme it lists with the SDK's own
  *     sentence and holds the URL's host and port to the same two rules. With a tunnel on, step 8's tunnel decision
  *     holds the far end, the endpoint URL's host or the connection's `host`, to the host rule first, so a malformed one
  *     is refused there, before steps 12 and 13.
@@ -79,11 +82,11 @@
  * directory refused by name too (`packageStateDirectory` in ./provider-files).
  */
 import { storageLocation } from "@/lib/data-dir";
-import { requiredSecretOf } from "./connection-field-rules";
+import { readHostName, requiredSecretOf } from "./connection-field-rules";
 import { egressDecision } from "./egress-decision";
 import { enabledProviderTypes } from "./enabled-providers";
 import { DatabaseConfigError, markNotSent } from "./errors";
-import { validateBareHost, validatePort } from "./http/endpoint";
+import { validateBareHost, validateHost, validatePort } from "./http/endpoint";
 import { hostEndpointOf } from "./host-endpoint";
 import { assertConnectionIsPlainData, assertExecutionContextIsPlainData } from "./provider-connection";
 import type { EngineConnection, EngineRecord } from "./server-catalog";
@@ -238,13 +241,31 @@ function assertHostFilesOffered(engine: EngineRecord, connection: EngineConnecti
 }
 
 /**
+ * The host step's reading of a host the record states as a name of its own (`connection.hostReading`, read by
+ * `readHostName` in ./connection-field-rules): the host a form reads is held to the host form rule, and a text no form
+ * reads is left to the package, whose own open refuses it not-sent, so a refusal of such a text is the package's own,
+ * as the library load check (scripts/check-lib-load.mjs) proves of a host no account form reads. A host that is no
+ * text is held to the host form rule as it is.
+ */
+function validateReadHost(engine: EngineRecord, host: unknown): void {
+  const reading = engine.connection.hostReading;
+  if (reading === null || typeof host !== "string") {
+    validateHost(host);
+    return;
+  }
+  const name = readHostName(reading, host);
+  if (name !== null) validateHost(name);
+}
+
+/**
  * The host and port step (14 in the module's docblock): a `host` and then
  * a `port` its connection fields name, whose own value is neither undefined nor null, the values a package's open
  * context hands on, held to the form rules core's own HTTP endpoint applies: a bare host by `validateBareHost`
  * (./http/endpoint), which leaves one `/` at its end off, refuses a host holding `@` with the userinfo sentence and one
  * holding a scheme or a port with the sentence that says where they go; a host stated as an endpoint URL read by
  * `hostEndpointOf` (./host-endpoint), whose reader refuses userinfo with its own sentence and holds the URL's host and
- * port to the same rules. Their `DatabaseConfigError` is thrown as it is, with core's sentence and no provider, which is
+ * port to the same rules; and a host stated as a name of the engine's own read by its declared host reading
+ * (`validateReadHost`). Their `DatabaseConfigError` is thrown as it is, with core's sentence and no provider, which is
  * what a package record's refusal names.
  */
 function assertHostAndPort(engine: EngineRecord, connection: EngineConnection): void {
@@ -252,7 +273,9 @@ function assertHostAndPort(engine: EngineRecord, connection: EngineConnection): 
   const hostRule =
     engine.connection.hostEndpoint !== null
       ? (host: unknown) => hostEndpointOf(engine, host)
-      : (host: unknown) => validateBareHost(engine.connection, host);
+      : engine.connection.hostReading !== null
+        ? (host: unknown) => validateReadHost(engine, host)
+        : (host: unknown) => validateBareHost(engine.connection, host);
   for (const [field, validate] of [
     ["host", hostRule],
     ["port", validatePort],

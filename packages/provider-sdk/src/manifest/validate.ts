@@ -128,6 +128,10 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "host-endpoint-with-url-form",
   "host-endpoint-scheme-duplicate",
   "host-endpoint-special-scheme",
+  "host-reading-without-host",
+  "host-reading-with-ssh-tunnel",
+  "host-reading-with-host-endpoint",
+  "host-reading-with-host-uri-schemes",
   "billed-compute-field-not-taken",
   "billed-compute-names-nothing",
   "credential-warning-field-undeclared",
@@ -765,6 +769,30 @@ function hostEndpointRuleRefusals(connection: EngineDeclaration["connection"], a
     if (SPECIAL_URL_SCHEMES.includes(scheme))
       refusals.push(schemaRefusal("host-endpoint-special-scheme", schemePointer));
     listed.add(scheme);
+  });
+  return refusals;
+}
+
+/**
+ * The rules of an engine's host reading the schema cannot state, at pointers under `at`: the reading names the host of
+ * the host field, which nothing else reads as a bare host (an SSH tunnel's far end, host URI schemes) or as an endpoint
+ * URL; each form's pattern compiles and holds no group every browser does not read alike, since the dialog compiles it.
+ */
+function hostReadingRuleRefusals(connection: EngineDeclaration["connection"], at: string): SchemaRefusal[] {
+  const { hostReading } = connection;
+  if (hostReading === undefined) return [];
+  const refusals: SchemaRefusal[] = [];
+  const pointer = `${at}/connection/hostReading`;
+  if (!(connection.fields as readonly string[]).includes("host")) {
+    refusals.push(schemaRefusal("host-reading-without-host", pointer));
+  }
+  if (connection.sshTunnel.offered) refusals.push(schemaRefusal("host-reading-with-ssh-tunnel", pointer));
+  if (connection.hostEndpoint !== undefined) refusals.push(schemaRefusal("host-reading-with-host-endpoint", pointer));
+  if ((connection.hostUriSchemes ?? absentReading("engines[].connection.hostUriSchemes")).length > 0) {
+    refusals.push(schemaRefusal("host-reading-with-host-uri-schemes", pointer));
+  }
+  hostReading.forms.forEach(({ pattern }, index) => {
+    refusals.push(...clausePatternRefusal(pattern.source, pattern.flags, `${pointer}/forms/${index}/pattern/source`));
   });
   return refusals;
 }
@@ -3493,6 +3521,7 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...dialogRuleRefusals(connection, at, vocabularies));
   refusals.push(...hostAndWarningRuleRefusals(connection, at));
   refusals.push(...hostEndpointRuleRefusals(connection, at));
+  refusals.push(...hostReadingRuleRefusals(connection, at));
   refusals.push(...billedComputeRuleRefusals(connection, at));
   refusals.push(...fieldRuleRefusals(connection, at));
   refusals.push(...connectionStringRuleRefusals(connection, at));
@@ -4285,6 +4314,14 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The host endpoint scheme at ${at} is listed twice.`;
     case "host-endpoint-special-scheme":
       return `The host endpoint scheme at ${at} is one whose URL reader rewrites the host and drops the default port.`;
+    case "host-reading-without-host":
+      return `The host reading at ${at} is declared for an engine that takes no host field.`;
+    case "host-reading-with-ssh-tunnel":
+      return `The host reading at ${at} is declared for an engine that offers an SSH tunnel, whose far end is a bare host.`;
+    case "host-reading-with-host-endpoint":
+      return `The host reading at ${at} is declared beside a host endpoint, which reads the host as an endpoint URL.`;
+    case "host-reading-with-host-uri-schemes":
+      return `The host reading at ${at} is declared beside host URI schemes, which split a pasted URL into a bare host and a port.`;
     case "billed-compute-field-not-taken":
       return `The billed compute field at ${at} is not a field the engine takes that holds text.`;
     case "billed-compute-names-nothing":

@@ -1303,13 +1303,13 @@
       "openedBy": "#3158",
       "foundIn": null,
       "legacy": "snowflakeAccountRefusal, snowflakeHostHint and snowflakeHostIdentity in src/lib/db/providers/sql/snowflake/account-host.ts@fd6431523, bound by the snowflake rows of CONNECTION_FORM_FUNCTIONS in src/lib/db/connection-form.ts@fd6431523: the dialog refused an Account it could not read as an account identifier or account URL in the account rule's own sentence before anything was sent, drew the host Studio connects to under the Account field, and keyed the saved connection by that host.",
-      "now": "Recorded as the answer change snowflake/dialogFunctions (a lead decision of the parity sweep): Snowflake's manifest states the Account rule's required sentence, and the manifest has no field check, host hint or host identity member; the package's open refuses an unreadable Account in the same sentence (checkSnowflakeAccount in packages/provider-snowflake/src/account-host.ts) on Test Connection or the first use: the connection dialog.",
+      "now": "Restored in the 2.0 regression sweep, after the lead decision recorded as the answer change snowflake/dialogFunctions was measured wrong (an account URL was refused by core's open check, and an unreadable Account was sent and answered with core's host sentence): Snowflake's manifest states the Account field as a host reading (connection.hostReading, read by src/lib/db/connection-field-rules.ts), forms the package's test holds to checkSnowflakeAccount, so the dialog refuses a text no form reads (a jdbc: or snowflake:// URL, a sentence) under the box in the account rule's own sentence before anything is sent, draws Studio connects to <host>. under the field, and compares the host read, not the text, when a paste names one, so a paste naming the account the box names keeps the user and database typed; core's open check takes an account identifier, its host and its https:// URL, refuses any other text in the same sentence, and holds the host read to the host rule: the connection dialog, seeds and API callers.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "closed",
       "closedBy": "#3146",
       "heldBy": {
-        "file": "packages/provider-snowflake/tests/unit/manifest.test.ts",
-        "test": "the dialog functions are Studio's own, so none is stated, and the export's SQL writing functions are the package's"
+        "file": "tests/hooks/use-connection-form-host-reading.test.ts",
+        "test": "a jdbc: URL, a snowflake:// URL and a text that names no account are refused under the box in the account rule's sentence, and nothing is sent"
       }
     },
     {
@@ -9030,8 +9030,8 @@
       "surface": "dialogFunctions",
       "openedBy": "#3146",
       "legacy": "snowflakeAccountRefusal, snowflakeHostHint and snowflakeHostIdentity in src/lib/db/providers/sql/snowflake/account-host.ts@fd6431523, bound by the snowflake rows of CONNECTION_FORM_FUNCTIONS in src/lib/db/connection-form.ts@fd6431523, refused an unreadable Account in the dialog before anything was sent, drew the host Studio connects to under the Account field, and keyed the saved connection by that host.",
-      "now": "The dialog sends an unreadable Account, which the package's open refuses in the account rule's own sentence on Test Connection or the first use, before any socket; no host hint is drawn under the field, and a saved connection is keyed as every other engine's is: the connection dialog.",
-      "why": "Restoring needs a field check, a host hint and a host identity a package names (three members only Snowflake would state) and a call from the dialog to Studio's server, since the browser runs no package code; the refusal already reaches the person in the same sentence before any connection is made, and the hint is a convenience (a lead decision of the parity sweep)."
+      "now": "No answer changes any longer: the dialog refuses an unreadable Account before anything is sent in the account rule's own sentence, draws the host Studio connects to under the field, and compares a paste by the host the Account names, as the legacy functions did, read from the manifest's host reading (connection.hostReading); core's open check takes the account URL the legacy open took: the connection dialog.",
+      "why": "The lead decision of the parity sweep rested on the refusal reaching the person in the same sentence, which the 2.0 regression sweep measured wrong (an https:// account URL was refused by core with Invalid host, and an unreadable Account was sent and answered with core's host sentence). The three functions are restored as one member stated as data, a host reading whose forms the browser and the server read alike, so no package code runs in the browser and no call to the server is added; the gap row snowflake/dialogFunctions holds it."
     },
     {
       "id": "influxdb/groundingLoneSurrogate",
