@@ -32,6 +32,8 @@ What we ask is that you used the product, reproduced the problem yourself, and s
 
 ### Reporting Bugs
 
+An issue about one database's provider package, its driver, its connection fields or what it reads from that engine, belongs in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins/issues/new), where the package's code and tests live; an issue about Studio itself belongs here.
+
 Before creating bug reports, please check the existing issues to avoid duplicates. When you create a bug report, include as many details as possible:
 
 - **Use a clear and descriptive title**
