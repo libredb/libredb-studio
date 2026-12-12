@@ -885,6 +885,34 @@ const CORE_SEED_SCHEMA = Object.freeze({
 });
 
 /**
+ * `value`, an entry of `engine`, a provider package's engine, parsed by that engine's seed schema for a file read in
+ * literal mode or not (`packageSeedSchema`): refused for each key it writes that the schema does not take, one issue
+ * per key at the key, naming it and never its value, beside the schema's own issues, which are forwarded to `ctx` as
+ * `seedEntrySchema` describes.
+ */
+function packageSeedEntry(
+  engine: EngineRecord,
+  literalValues: boolean,
+  value: unknown,
+  ctx: z.RefinementCtx,
+): PackageSeedConnection {
+  const schema = packageSeedSchema(engine, literalValues);
+  const fields = schema.fields.safeParse(value);
+  const written = typeof value === "object" && value !== null ? Object.keys(value) : [];
+  const undeclared = fields.success ? written.filter((key) => !schema.members.has(key)) : [];
+  if (fields.success) {
+    for (const key of undeclared) {
+      const message = undeclaredMemberRefusal(fields.data.id, engine.id, key);
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [key], continue: true });
+    }
+  }
+  const connection = schema.entry.safeParse(value);
+  if (connection.success && undeclared.length === 0) return connection.data;
+  for (const issue of connection.error?.issues ?? []) ctx.addIssue({ ...issue, continue: fields.success });
+  return fields.success ? fields.data : z.NEVER;
+}
+
+/**
  * One entry of `connections` of a file read in literal mode or not (`literalValues`), parsed by the schema its type
  * chooses before any other field is read: an engine an admitted provider package serves (`servedSeedEngine`) by that
  * engine's seed schema for that mode (`packageSeedSchema`), a type that
@@ -907,22 +935,7 @@ const seedEntrySchema = (literalValues: boolean) =>
   z.unknown().transform((value, ctx): SeedEntry => {
     const type = typeof value === "object" && value !== null ? (value as { readonly type?: unknown }).type : undefined;
     const engine = servedSeedEngine(type);
-    if (engine !== undefined) {
-      const schema = packageSeedSchema(engine, literalValues);
-      const fields = schema.fields.safeParse(value);
-      const written = typeof value === "object" && value !== null ? Object.keys(value) : [];
-      const undeclared = fields.success ? written.filter((key) => !schema.members.has(key)) : [];
-      if (fields.success) {
-        for (const key of undeclared) {
-          const message = undeclaredMemberRefusal(fields.data.id, engine.id, key);
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [key], continue: true });
-        }
-      }
-      const connection = schema.entry.safeParse(value);
-      if (connection.success && undeclared.length === 0) return connection.data;
-      for (const issue of connection.error?.issues ?? []) ctx.addIssue({ ...issue, continue: fields.success });
-      return fields.success ? fields.data : z.NEVER;
-    }
+    if (engine !== undefined) return packageSeedEntry(engine, literalValues, value, ctx);
     if (isUnavailableType(type)) {
       const unavailable = UnavailableSeedEntrySchema.safeParse(value);
       if (unavailable.success) return unavailable.data;
@@ -941,12 +954,21 @@ const seedEntrySchema = (literalValues: boolean) =>
  * One seed entry parsed as an entry of a seed file read in literal mode is (`seedEntrySchema`), by the schema its type
  * chooses: an entry built in memory from values no reference is resolved in, a discovered CapRover service's
  * (`mapToSeedConnection` in ./discovery-fingerprint.ts), so it takes the path the same entry written in such a file
- * takes, a provider package engine's through that engine's seed schema. Governance validates each record it merges
- * from a governed row and its credentials by it too (`admitConnectionRows` in src/lib/governance/admission.ts), since a
- * governed value is never resolved either. An entry whose type names no provider parses as an `UnavailableSeedEntry`,
+ * takes, a provider package engine's through that engine's seed schema, as governance parses each record it merges
+ * (`literalPackageSeedEntrySchema`). An entry whose type names no provider parses as an `UnavailableSeedEntry`,
  * which `isSeedConnection` tells apart.
  */
 export const LiteralSeedEntrySchema = seedEntrySchema(true);
+
+/**
+ * A record of `engine`, a provider package's engine, parsed as `LiteralSeedEntrySchema` parses an entry of that
+ * engine, by the engine's own seed schema in literal mode (`packageSeedEntry`), whatever the record's type says: what
+ * governance validates each record it merges from a governed row and its credentials by (`admitConnectionRows` in
+ * src/lib/governance/admission.ts), since it merges the row's engine as the record's type.
+ */
+export function literalPackageSeedEntrySchema(engine: EngineRecord): z.ZodType<PackageSeedConnection, unknown> {
+  return z.unknown().transform((value, ctx) => packageSeedEntry(engine, true, value, ctx));
+}
 
 /**
  * A seed file, its entries parsed by `seedEntrySchema` for a file read in literal mode or not (`literalValues`): the
