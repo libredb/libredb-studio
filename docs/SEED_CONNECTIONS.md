@@ -228,7 +228,7 @@ The reads run on the package's two read-only sessions, the statement session and
 A connection without one runs its agent and MCP calls under its own login.
 So the agent can run as a least-privileged principal while the connection keeps a wider one, which is what an engine's read-only proof asks for (the provider package's own document says what its proof admits).
 
-Which fields a seed of an engine takes is Studio's grant of the engine's `connection.agentCredential` claim, the "Agent credential form" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md):
+Which fields a seed of an engine takes is Studio's grant of the engine's `policy.agentCredentialForm` claim, the "Agent credential form" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md):
 
 - `pair`: `agentUser` and `agentPassword` together.
 - `dedicated-user`: `agentUser` and `agentPassword` together, with an `agentUser` other than the connection's own `user`.
@@ -1101,8 +1101,8 @@ A role removed in the cluster does not wait for the export: with the access revi
 A namespace removed from `KUBERNETES_DISCOVERY_NAMESPACES`, which restarts the exporter, leaves the export at its next scan, and Studio withdraws its databases once the kubelet shows that export.
 The exporter's codes are `api_unreachable`, `credentials_unavailable`, `unauthorized`, `api_error` and `limit_exceeded`; a namespace it could not read carries `forbidden`, `crd_missing` or `limit_exceeded`.
 A row it refused carries one of the problems of [the checks](#the-kubernetes-exporter), and Studio skips it with a reason that names the Secret, the Service, the key, the user or the resource whose spec reserves the Secret's name, never a value.
-`crd_missing` in every namespace means a kind of `KUBERNETES_DISCOVERY_KINDS` whose operator is not installed; `service_forbidden` means the exporter's Role lacks `get` on Services, which earlier releases did not grant.
-An export of format version 1, written by an exporter from an image built from `main` before this change, is refused whole as `invalid_export`, so during an upgrade the discovered connections read as unavailable until the new exporter writes its first export.
+`crd_missing` in every namespace means a kind of `KUBERNETES_DISCOVERY_KINDS` whose operator is not installed; `service_forbidden` means the exporter's Role lacks `get` on Services.
+An export of any format version other than 2 is refused whole as `invalid_export`.
 A write the exporter cannot make, to an export Secret that is missing or that its Role may not update, writes nothing, so Studio reads the last export it wrote until that turns stale; the exporter logs each failed write.
 
 ### Kubernetes admin status
@@ -1385,6 +1385,7 @@ Discovered connections are validated one by one, and a bad one never fails the l
 - A denied lookup (connection exists but the caller's role isn't in `roles`) logs at `warn` level with `route`, `connectionId`, `user`, and `role`, before the 403 is returned.
 
 This is the standard application logger (`src/lib/logger.ts`), not a persisted audit-log entry: there is currently no dedicated `managed_connection` audit-ring-buffer event wired up for seed connections, despite that event type existing in `src/lib/audit.ts`'s `AuditEventType` union.
+Under governance or the Kubernetes access review, a refused lookup is answered 404 and recorded as a `permission_denied` audit event instead of the warning line.
 
 ---
 
