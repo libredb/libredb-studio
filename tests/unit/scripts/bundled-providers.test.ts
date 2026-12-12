@@ -15,7 +15,7 @@
  * step's admission, which runs in a process of its own per step, admits it. Paths are compared by real path, since
  * macOS reaches the temporary directory through `/var`, a link to `/private/var`. No file mode is asserted.
  */
-import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
@@ -178,6 +178,13 @@ function captured<T>(run: () => T): { answer: T; errors: string[]; output: strin
 }
 
 /** Runs the step over `providers`, installed whole, into a new output directory; answers it with the run's lines. */
+/**
+ * Every bundled step a test runs ends with the admission in a child process. On CI's runner a test that runs the step
+ * five times went past bun's 5 s default, and four copies of this file on one core time out three tests, so the file
+ * states its own bound.
+ */
+setDefaultTimeout(30_000);
+
 function built(providers: readonly PlantedProvider[], run: RunOptions = {}, tree = installedTree(...providers)) {
   const planted = root(listOf(providers));
   const out = fresh("out");
