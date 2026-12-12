@@ -12,7 +12,6 @@ import {
   QueryCancelledError,
   TimeoutError,
 } from "@/lib/db/errors";
-import { offersColumnProfiling } from "@/lib/db/types";
 import { createErrorResponse } from "@/lib/api/errors";
 import { connectionTextScrub, type ProviderTextScrub, withheldProviderError } from "@/lib/db/operations/provider-text";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
@@ -38,9 +37,9 @@ import { type RecordedUnit, runRecorded } from "@/lib/query-events/recorded-run"
  * Every engine is served through one open, one gate and one set of reads. The route opens the editor's console target
  * of the connection's record (`editorTarget` in src/lib/api/editor-provider.ts), within the connect budget the record
  * states (`packageConnectBudget`) and while the request stays (`openWithinBudget`), and a statement timeout the host
- * cannot wait on is refused before the open. Its gate, its statements and its names are read under the target's
- * capabilities (`ConsoleTarget.capabilities`), and its names are quoted by the record's own forms. Every read it sends
- * is one host core execute through the profile's reads (`openProfileReads`, src/lib/api/profile-reads.ts): each
+ * cannot wait on is refused before the open. Its gate is the record's column profile offer, its statements and its
+ * names are read under the target's capabilities (`ConsoleTarget.capabilities`), and its names are quoted by the
+ * record's own forms. Every read it sends is one host core execute through the profile's reads (`openProfileReads`, src/lib/api/profile-reads.ts): each
  * statement the route composes as the target's composed read, exactly as written, never paged, and the SQL sample as
  * the target's sample read asking a page of five, each under a deadline of its own and the request's signal. The route
  * calls no provider statement member. A read past its deadline or a request that leaves answers a `TimeoutError` or a
@@ -342,7 +341,11 @@ export async function POST(req: NextRequest) {
     const timeoutError = queryTimeoutError(connection.queryTimeout);
     if (timeoutError !== null) return NextResponse.json({ error: timeoutError }, { status: 400 });
     // Before any open: the profile runs on the editor's session and writes its names with the forms the engine's record
-    // states, which a record offers exactly where Studio can serve it (`EngineOffers.columnProfile`).
+    // states, which a record offers exactly where Studio can serve it (`EngineOffers.columnProfile`). It is the route's
+    // one gate: the record offers the profile only where its language is SQL or its dialect row offers the profile and
+    // names a count function (`packageProfileOffer` in src/lib/db/server-catalog-compose.ts), the rule the row menus ask
+    // (`offersColumnProfiling` in src/lib/db/types.ts) over the same record, so a language this route writes no
+    // statement in (#1085) is refused here, by name, before anything is opened or sent.
     if (!engine.offers.columnProfile) {
       const refusal = new FacetNotOfferedError(
         "This connection's engine offers no column profile in this LibreDB Studio, so Studio opened nothing.",
@@ -380,24 +383,6 @@ export async function POST(req: NextRequest) {
 
     {
       const capabilities = target.capabilities();
-
-      // A language this route writes no statement in is refused BEFORE anything is sent
-      // (#1085): the route writes SQL, or sends the requests a package's dialect writes. The gate is the one both row
-      // menus ask, over the dialect row of the engine's record as the menus read it from its catalog
-      // entry, so no menu offers what this refuses. The message names the target's own
-      // declared language and never the request's table or columns.
-      if (!offersColumnProfiling(capabilities, engine.client.editor.dialect)) {
-        // An engine that declines the profiler speaks a language this route writes, so the language sentence
-        // below would name the wrong reason.
-        if (capabilities.supportsColumnProfiling === false) {
-          throw new DatabaseConfigError("This connection does not offer column profiling, so nothing was sent.");
-        }
-        const dialect = capabilities.queryDialect === undefined ? "" : ` in the ${capabilities.queryDialect} dialect`;
-        throw new DatabaseConfigError(
-          "Column profiling runs as SQL, or over the requests a provider package writes for its dialect, and this connection speaks " +
-            `"${capabilities.queryLanguage}"${dialect}, so nothing was sent.`,
-        );
-      }
 
       // SQL has no statement to write without a column.
       const colList = (columns || []) as string[];
