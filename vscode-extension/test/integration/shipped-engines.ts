@@ -1,5 +1,5 @@
-// The engines the built child serves, as the integration leg expects them: the engines of each provider package
-// distribution/bundled-providers.json lists, in the list's order, each read from its package's libredb-provider.json.
+// The engines the built child serves, as the integration leg expects them: the engines of each bundled provider package
+// (`bundledPackages`, scripts/bundled-set.mjs at the repository root), in the list's order, each read from its manifest.
 // Every engine is served by a provider package. The build packs exactly those packages into dist/providers
 // (scripts/bundled-providers.mjs), the directory the supervisor's fork options name, so the child admits them at its
 // start and serves their engines. Read as the server's published engine set is (tests/helpers/published-engines.ts at
@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PickerOrdered } from "@/lib/catalog/engine-order";
+import { bundledPackages } from "../../../scripts/bundled-set.mjs";
 import { HELD_BACK } from "../../src/backend/channel";
 
 const REPOSITORY_ROOT = join(__dirname, "..", "..", "..");
@@ -14,19 +15,13 @@ const REPOSITORY_ROOT = join(__dirname, "..", "..", "..");
 const readJson = (file: string): unknown => JSON.parse(readFileSync(file, "utf8"));
 
 /**
- * The engines of the listed packages, each as its manifest states it, in the list's order.
+ * The engines of the bundled packages, each as its manifest states it, in the list's order.
  *
- * @throws {Error} Naming the file, where the list holds no packages array or a manifest does not state each engine's
- *   id, displayName and location.
+ * @throws {Error} With the bundled set's refusal, or naming the file, where a manifest does not state each engine's id,
+ *   displayName and location.
  */
 function packagedEngines(): PickerOrdered[] {
-  const listFile = join(REPOSITORY_ROOT, "distribution", "bundled-providers.json");
-  const { packages } = readJson(listFile) as { packages?: unknown };
-  if (!Array.isArray(packages) || !packages.every((entry) => typeof entry === "string")) {
-    throw new Error(`${listFile} holds no packages array of directories`);
-  }
-  return packages.flatMap((directory: string) => {
-    const manifestFile = join(REPOSITORY_ROOT, ...directory.split("/"), "libredb-provider.json");
+  return bundledPackages(REPOSITORY_ROOT).flatMap(({ manifestFile }) => {
     const { engines } = readJson(manifestFile) as { engines?: unknown };
     const stated = (
       engine: unknown,

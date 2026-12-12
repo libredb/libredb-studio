@@ -1,6 +1,6 @@
 /**
- * The wire-compatible products' names a served Studio's login line shows: the relatives each package
- * `distribution/bundled-providers.json` lists declares, each compatibility entry of its manifest whose product is not
+ * The wire-compatible products' names a served Studio's login line shows: the relatives each bundled package
+ * (`bundledPackages`, scripts/bundled-set.mjs) declares, each compatibility entry of its manifest whose product is not
  * its engine's display name, in the list's order.
  *
  * The same rule as `publishedWireCompatibleNames` in tests/helpers/published-engines.ts, read here from the files
@@ -8,24 +8,16 @@
  * Paths are read from the working directory, the repository root Playwright runs from, as the other e2e helpers do.
  */
 import { readFileSync } from "node:fs";
-import path from "node:path";
-
-/** The JSON file at `relative` under the repository root. */
-function readJson(relative: string): unknown {
-  return JSON.parse(readFileSync(path.join(process.cwd(), relative), "utf8"));
-}
+import { bundledPackages } from "../../scripts/bundled-set.mjs";
 
 /**
- * Each listed package's declared relatives.
+ * Each bundled package's declared relatives.
  *
- * @throws {Error} Naming the file, for a list with no packages array or a manifest with no compatibility array.
+ * @throws {Error} With the bundled set's refusal, or naming the file, for a manifest with no compatibility array.
  */
 export function publishedRelativeNames(): readonly string[] {
-  const list = readJson("distribution/bundled-providers.json") as { packages?: unknown };
-  if (!Array.isArray(list.packages)) throw new Error("distribution/bundled-providers.json states no packages array");
-  return (list.packages as string[]).flatMap((directory) => {
-    const file = `${directory}/libredb-provider.json`;
-    const manifest = readJson(file) as {
+  return bundledPackages(process.cwd()).flatMap(({ manifestFile: file }) => {
+    const manifest = JSON.parse(readFileSync(file, "utf8")) as {
       engines: { id: string; displayName: string }[];
       compatibility?: unknown;
     };

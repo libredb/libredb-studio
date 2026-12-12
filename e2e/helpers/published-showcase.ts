@@ -2,13 +2,14 @@
  * The engines a served Studio's login showcase lists: every id distribution/showcase-order.json states, in its order,
  * each with its display name and whether it is embedded, read from its bundled provider package's manifest.
  *
- * The same rule as `loginShowcaseOf` in src/lib/catalog/login-showcase.ts over a server serving every package
- * distribution/bundled-providers.json lists, read here from the files because Playwright loads a spec as
- * CommonJS and the published catalog helper under tests/ reads `import.meta`. Paths are read from the working
- * directory, the repository root Playwright runs from, as the other e2e helpers do.
+ * The same rule as `loginShowcaseOf` in src/lib/catalog/login-showcase.ts over a server serving every bundled package
+ * (`bundledPackages`, scripts/bundled-set.mjs), read here from the files because Playwright loads a spec as CommonJS
+ * and the published catalog helper under tests/ reads `import.meta`. Paths are read from the working directory, the
+ * repository root Playwright runs from, as the other e2e helpers do.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { bundledPackages } from "../../scripts/bundled-set.mjs";
 
 /** One engine the showcase lists: its display name and whether it is embedded. */
 export interface PublishedShowcaseEntry {
@@ -25,15 +26,13 @@ function readJson(relative: string): unknown {
 /**
  * The showcase's engines in the distribution's order.
  *
- * @throws {Error} Naming the file, for a list with no packages array, or naming the id, for an engine the order lists
- *   that no bundled package serves.
+ * @throws {Error} With the bundled set's refusal, or naming the id, for an engine the order lists that no bundled
+ *   package serves.
  */
 export function publishedShowcase(): readonly PublishedShowcaseEntry[] {
-  const list = readJson("distribution/bundled-providers.json") as { packages?: unknown };
-  if (!Array.isArray(list.packages)) throw new Error("distribution/bundled-providers.json states no packages array");
   const packaged = new Map<string, PublishedShowcaseEntry>();
-  for (const directory of list.packages as string[]) {
-    const manifest = readJson(`${directory}/libredb-provider.json`) as {
+  for (const { manifestFile } of bundledPackages(process.cwd())) {
+    const manifest = JSON.parse(readFileSync(manifestFile, "utf8")) as {
       engines: { id: string; displayName: string; location: string }[];
     };
     for (const engine of manifest.engines) {
