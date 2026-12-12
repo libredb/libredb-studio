@@ -496,9 +496,9 @@ journalctl -u libredb-studio
   npm i @libredb/studio
   ```
 
-  **Install the database drivers yourself, and apply Studio's driver patches.**
-  The package keeps every driver external, so your application installs them, and your install does not carry the patches Studio applies to some of them.
-  Take the patch files from the `patches/` directory of each provider package in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins) and apply them with your package manager.
+  **The provider packages come with it.**
+  The package carries every bundled provider package under `dist/providers/`, each built in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins) with its database driver inside it and that repository's driver patches already applied, so your application installs no driver and applies no patch.
+  The native addon of a driver that publishes one package per platform is carried for Linux x64, glibc and musl, only (`LIBRARY_INSTALL_TARGETS` in [`scripts/library-providers.ts`](scripts/library-providers.ts)).
 
   **Adopt Studio's security headers from your own Next.js config.** The `@libredb/studio/security`
   subpath publishes the header policy as pure data — `securityHeaders()` returns a plain
