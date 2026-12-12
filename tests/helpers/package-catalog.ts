@@ -27,11 +27,7 @@ import type {
   SqlWritingFacts,
   StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
-import {
-  type EngineGrants,
-  UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
-  UNGRANTED_SSH_TUNNEL_SENTENCE,
-} from "@/lib/db/claim-grants";
+import { UNGRANTED_DENIED_FILE_ACCESS_SENTENCE, UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 import { engineLanguageSha256 } from "@/lib/db/language-digest";
 import { hostManifestValidator } from "@/lib/provider-host/admission";
 import {
@@ -42,6 +38,7 @@ import {
 } from "@/lib/db/server-catalog";
 import type { AdmittedForCatalog } from "@/lib/db/server-catalog-compose";
 import { publishedServerCatalog } from "./planted-client-catalog";
+import type { GrantChange } from "./grant-change";
 import { bundledPackage } from "../../scripts/bundled-set.mjs";
 import { sdkFixtureFile, sdkSchemaFile } from "./sdk-files";
 
@@ -1012,7 +1009,7 @@ export function withEngineRecord(
  * @throws {Error} Naming the engine, for an engine `base` holds no record of.
  */
 export function craftedCatalog(
-  changes: Readonly<Record<string, Partial<EngineGrants>>>,
+  changes: Readonly<Record<string, GrantChange>>,
   statementGrammar: Readonly<Record<string, EngineRecord["statementGrammar"]>> = {},
   base: ServerCatalog = publishedServerCatalog(),
 ): ServerCatalog {

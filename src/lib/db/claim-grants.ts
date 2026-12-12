@@ -142,6 +142,7 @@ import type {
   ServerLevel,
   StatementRedaction,
 } from "@libredb/provider-sdk/manifest";
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import {
   type GrantRegister,
   type RegisterConnectionFieldClass,
@@ -818,17 +819,27 @@ function grantEngine(engine: string, requested: ClaimRequestEntry, records: Clai
 /**
  * The SQL text claims of one engine as `grantEngineClaims` reads them, each checked against its claim's vocabulary:
  * `readsSqlText`, `confirmExemptForms` (`sqlText.grammar.confirmExemptForms`) and `redaction` as the declaration
- * states them, and `grammarSha256`, the digest of the grammar the declaration states (the SDK's `grammarSha256`, which
- * src/lib/db/grammar-digest.ts re-exports),
- * or null for none. The server catalog's composer hands a package engine's from its admitted declaration, the digest
- * computed on the server, or the restrictive request with a null digest where it leaves its `sqlText` out, which
+ * states them, and `grammar`, the grammar the declaration states with its digest, or null for none. The server
+ * catalog's composer hands a package engine's from its admitted declaration, the grammar compiled and its digest
+ * computed on the server, or the restrictive request with no grammar where it leaves its `sqlText` out, which
  * `grantSqlText` reads as an engine that states no SQL text.
  */
 export interface SqlTextRequest {
   readonly readsSqlText: boolean;
   readonly confirmExemptForms: readonly (readonly string[])[];
   readonly redaction: StatementRedaction;
-  readonly grammarSha256: string | null;
+  readonly grammar: RequestedGrammar | null;
+}
+
+/**
+ * The grammar an engine declares, as its SQL text request carries it: `sha256`, the digest of the grammar's canonical
+ * text (the SDK's `grammarSha256`, which src/lib/db/grammar-digest.ts re-exports), the one value a register row
+ * reviews, and `compiled`, the statement grammar compiled from the same text, which the grant hands back where the row
+ * reviewed that digest, so a grant of a reviewed grammar always holds the grammar it reviewed.
+ */
+export interface RequestedGrammar {
+  readonly sha256: string;
+  readonly compiled: SqlGrammar;
 }
 
 /**
@@ -872,6 +883,8 @@ const NO_REDACTION: RegisterRedaction = Object.freeze({ kind: "none" });
  * the row reviews no grammar, `statesLanguage`, the engine states statement language data, and the row reviewed it,
  * `readsSqlText` and `decidesAlone` are the row's under the language digest alone, since no grammar is read; the
  * redaction and the exempt forms, which only a reviewed grammar grants, stay restrictive, and `reviewedGrammar` false.
+ * Where the row reviewed the grammar, `reviewedStatementGrammar` is the compiled grammar the request carries, and null
+ * otherwise.
  */
 function grantSqlText(
   engine: string,
@@ -883,8 +896,10 @@ function grantSqlText(
   const redaction = redactionRequest(engine, sqlText.redaction);
   const readsSqlText = booleanRequest(engine, "sqlText.readsSqlText", sqlText.readsSqlText);
   const forms = exemptFormsRequest(engine, sqlText.confirmExemptForms);
-  const digest = grammarSha256Request(engine, sqlText.grammarSha256);
-  const reviewed = row !== null && row.grants.grammarSha256 !== null && digest === row.grants.grammarSha256;
+  const { grammar } = sqlText;
+  const digest = grammarSha256Request(engine, grammar === null ? null : grammar.sha256);
+  const reviewed =
+    row !== null && grammar !== null && row.grants.grammarSha256 !== null && digest === row.grants.grammarSha256;
   if (!reviewed) {
     const languageAlone =
       row !== null && digest === null && row.grants.grammarSha256 === null && statesLanguage && reviewedLanguage;
@@ -894,6 +909,7 @@ function grantSqlText(
       confirmExemptForms: Object.freeze([]),
       decidesAlone: languageAlone && row.grants.decidesAlone,
       reviewedGrammar: false,
+      reviewedStatementGrammar: null,
     } as const;
   }
   const granted = row.grants;
@@ -911,6 +927,7 @@ function grantSqlText(
     ),
     decidesAlone: reviewedLanguage && granted.decidesAlone,
     reviewedGrammar: true,
+    reviewedStatementGrammar: grammar.compiled,
   } as const;
 }
 
@@ -932,8 +949,11 @@ function grantSqlText(
  * statement language data it reviewed, or for the language data alone for an engine that states no SQL text:
  * - `decidesAlone`: whether the engine's statement vocabulary may decide the confirmation gate's answer alone, false
  *   where no grant covers it; a vocabulary row's own flag is its request;
- * and three members that are no grant:
+ * and four members that are no grant:
  * - `reviewedGrammar`: whether the row reviewed the grammar the request carries the digest of;
+ * - `reviewedStatementGrammar`: the compiled grammar the request carries where the row reviewed it, and null exactly
+ *   where `reviewedGrammar` is false, one value of the type (`ReviewedGrammarGrant`); the server reads it, and the
+ *   browser is served `reviewedGrammar` alone (`clientGrantsOf` in src/lib/catalog/client-catalog-of.ts);
  * - `reviewedLanguage`: whether the engine states statement language data and the row reviewed the digest of exactly
  *   that data, which is what binds a package's confirmation reader the data names (`readPackageConfirmation` in
  *   src/lib/provider-host/package-functions.ts);
@@ -977,9 +997,16 @@ export type EngineGrants = EngineGrant & {
   readonly readsSqlText: boolean;
   readonly confirmExemptForms: readonly (readonly string[])[];
   readonly decidesAlone: boolean;
-  readonly reviewedGrammar: boolean;
   readonly reviewedLanguage: boolean;
-};
+} & ReviewedGrammarGrant;
+
+/**
+ * Whether a register row reviewed the grammar an engine's SQL text request carries, `reviewedGrammar`, and the grammar
+ * it reviewed, `reviewedStatementGrammar`, held together so that a grant of a reviewed grammar always holds it.
+ */
+export type ReviewedGrammarGrant =
+  | { readonly reviewedGrammar: true; readonly reviewedStatementGrammar: SqlGrammar }
+  | { readonly reviewedGrammar: false; readonly reviewedStatementGrammar: null };
 
 /** One engine's records of every claim, each holding no row: every claim is read at its restrictive value. */
 const NO_ROW: ClaimRecords = Object.freeze({
@@ -1044,8 +1071,8 @@ function rowRecords(engine: string, grants: RegisterGrants, declaredNames: reado
  * `stateDirectory` whether its package states a state directory and is one Studio's distribution ships; and with
  * `metadataEndpointStated` whether its package's manifest states a metadata endpoint. The one call
  * that grants an engine's claims: an engine is handed its row keyed by its package's name, version and digest. The
- * answer is frozen, each value the
- * register's own deep-frozen value or a fresh frozen one.
+ * answer is frozen, each value the register's own deep-frozen value or a fresh frozen one, but
+ * `reviewedStatementGrammar`, the compiled grammar the request carries, by reference, whose patterns are not frozen.
  *
  * @throws {Error} Naming both engines, for a row of another engine: a host defect, the row is never read. Naming the
  * engine, the claim and the value, for a request value outside its claim's vocabulary, the language data digest among

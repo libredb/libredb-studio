@@ -251,7 +251,7 @@ const PLAN_WITHHELD_REASONS = Object.freeze({
  * second's editor statements are refused by name before any open.
  *
  * A format whose plan is a built statement is offered, with `reviewedGrammar`, the statement grammar a register row
- * reviewed (`reviewedStatementGrammar`), where a row reviewed one and `grants` say Studio reads its text as SQL: the statement the route sends is the engine's plan statement
+ * reviewed (`grants.reviewedStatementGrammar`), where a row reviewed one and `grants` say Studio reads its text as SQL: the statement the route sends is the engine's plan statement
  * function's, built under the engine's statement grammar and counted as one statement under it (`POST /api/db/query`),
  * so the grammar a register row reviewed is the one every plan of the engine is read under.
  *
@@ -281,29 +281,6 @@ function packagePlanOffer(
   if (reviewedGrammar === null) return { offer: null, withheld: PLAN_WITHHELD_REASONS.unreviewed };
   if (!grants.readsSqlText) return { offer: null, withheld: PLAN_WITHHELD_REASONS.notSql };
   return { offer: Object.freeze({ ...declared, asked: "statement", grammar: reviewedGrammar }), withheld: null };
-}
-
-/**
- * The statement grammar a register row reviewed of the engine `id`: `grammar`, its record's statement grammar, where
- * `grants` say a row reviewed it, and null where none did. A row reviews only the digest the grant request carries
- * (`grantSqlText` in ./claim-grants), and the request carries one only where the declaration states SQL text
- * (`declaredSqlTextRequest`), the text `grammar` is compiled from, so a reviewed grammar is always held. That tie is Studio's
- * own composition, which no type or SDK admission rule states, so its break is raised here, once.
- *
- * @throws {Error} A host defect naming the engine, for a grant of a reviewed grammar beside no statement grammar.
- */
-function reviewedStatementGrammar(
-  id: string,
-  grants: Pick<EngineGrants, "reviewedGrammar">,
-  grammar: SqlGrammar | null,
-): SqlGrammar | null {
-  if (!grants.reviewedGrammar) return null;
-  if (grammar === null) {
-    throw new Error(
-      `composeServerCatalog: the engine ${id} is granted a reviewed grammar and holds no statement grammar, a host defect`,
-    );
-  }
-  return grammar;
 }
 
 /**
@@ -611,7 +588,7 @@ function editorFactClaimants(
  * read (the projections refuse a repeated id), so it grants exactly what a projection over the whole set grants.
  */
 function packageEngineGrants(claim: Claim, register: GrantRegister): EngineGrants {
-  return grantsUnderRow(claim, claimRow(claim, register));
+  return grantsUnderRow(claim, claimRow(claim, register), declaredSqlTextRequest(claim.engine));
 }
 
 /** The row of `register` for engine `engine` of admitted package `pkg`, keyed by its name, version and digest. */
@@ -621,14 +598,15 @@ function claimRow({ pkg, engine }: Claim, register: GrantRegister): RegisterRow 
 
 /**
  * The grants of admitted engine `engine` of package `pkg` under `row`, or at every claim's restrictive value where
- * `row` is null, with its package's state directory claim: whether its manifest states one, and whether Studio's own
- * distribution ships the package; and whether its manifest states a metadata endpoint.
+ * `row` is null, for `sqlText`, its declared SQL text request (`declaredSqlTextRequest`), with its package's state
+ * directory claim: whether its manifest states one, and whether Studio's own distribution ships the package; and
+ * whether its manifest states a metadata endpoint.
  */
-function grantsUnderRow({ pkg, engine }: Claim, row: RegisterRow | null): EngineGrants {
+function grantsUnderRow({ pkg, engine }: Claim, row: RegisterRow | null, sqlText: SqlTextRequest): EngineGrants {
   return grantEngineClaims(
     engine.id,
     projectClaimRequests([engine])[engine.id],
-    declaredSqlTextRequest(engine),
+    sqlText,
     declaredLanguageDataRequest(engine),
     declaredConnectionFieldRequest(engine),
     row,
@@ -640,6 +618,7 @@ function grantsUnderRow({ pkg, engine }: Claim, row: RegisterRow | null): Engine
 /** The members of `EngineGrants` that grant nothing: what the row reviewed, and what the declaration requests. */
 const NO_GRANT_MEMBERS: ReadonlySet<string> = new Set([
   "reviewedGrammar",
+  "reviewedStatementGrammar",
   "reviewedLanguage",
   "requestsStatementLanguage",
 ]);
@@ -647,7 +626,8 @@ const NO_GRANT_MEMBERS: ReadonlySet<string> = new Set([
 /**
  * The claims of engine `engineId` of admitted package `pkg` that its row of `register` loosens: each member of its
  * grants, `packageEngineGrants`' reading, whose value differs, compared as JSON, from the value it reads with no row,
- * the three members that grant nothing (`reviewedGrammar`, `reviewedLanguage`, `requestsStatementLanguage`) left out, and `hostPathFields`
+ * the four members that grant nothing (`reviewedGrammar`, `reviewedStatementGrammar`, `reviewedLanguage`,
+ * `requestsStatementLanguage`) left out, and `hostPathFields`
  * where the row grants the engine host files (`hostFilesGranted` in ./claim-grants), which the comparison cannot see,
  * since the grant is the same union with the row and without it; by name in code-unit order, each name once. Boot names
  * each claim an operator's lock grant loosens by it (src/lib/provider-host/boot.ts); it answers names only, never a
@@ -660,9 +640,10 @@ export function loosenedClaims(pkg: AdmittedForCatalog, engineId: string, regist
   if (engine === undefined) throw new Error(`${pkg.name} ${pkg.version} declares no engine ${engineId}`);
   const claim = { pkg, engine };
   const row = claimRow(claim, register);
-  const grants = grantsUnderRow(claim, row);
+  const sqlText = declaredSqlTextRequest(engine);
+  const grants = grantsUnderRow(claim, row, sqlText);
   const granted: Readonly<Record<string, unknown>> = grants;
-  const restrictive: Readonly<Record<string, unknown>> = grantsUnderRow(claim, null);
+  const restrictive: Readonly<Record<string, unknown>> = grantsUnderRow(claim, null, sqlText);
   const loosened = new Set(
     Object.keys(granted).filter(
       (member) =>
@@ -811,13 +792,13 @@ const NO_SQL_TEXT_REQUEST: SqlTextRequest = Object.freeze({
   readsSqlText: true,
   confirmExemptForms: Object.freeze([]),
   redaction: Object.freeze({ kind: "none" }),
-  grammarSha256: null,
+  grammar: null,
 });
 
 /**
  * The SQL text request of admitted declaration `engine` as the grant reader reads it: its `readsSqlText`, exempt forms
- * and redaction as declared, none of the exempt forms where its grammar leaves them out, and the digest of the grammar
- * it declares, computed here on the server
+ * and redaction as declared, none of the exempt forms where its grammar leaves them out, and the grammar it declares,
+ * compiled (`grammarFromFacts`, the record's statement grammar), with its digest computed here on the server
  * (./grammar-digest, which re-exports the provider SDK's digest), so no module the browser loads hashes a grammar; or
  * `NO_SQL_TEXT_REQUEST` where it leaves its `sqlText` out (`composeSqlSegments` in ./sql-segments-compose).
  */
@@ -829,7 +810,7 @@ export function declaredSqlTextRequest(engine: EngineDeclaration): SqlTextReques
     confirmExemptForms:
       sqlText.grammar.confirmExemptForms ?? absentReading("engines[].sqlText.grammar.confirmExemptForms"),
     redaction: sqlText.redaction,
-    grammarSha256: grammarSha256(sqlText.grammar),
+    grammar: Object.freeze({ sha256: grammarSha256(sqlText.grammar), compiled: grammarFromFacts(sqlText.grammar) }),
   };
 }
 
@@ -925,18 +906,22 @@ export function composeServerCatalog(
     // Read once: the engine's register row, the record's grants under it, its tunnel offer, which follows the tunnel
     // grant, and its host files offer, which follows the row's review of the host path fields the grant names.
     const row = claimRow(claim, register);
-    const grants = grantsUnderRow(claim, row);
+    // The engine's SQL text request, read once: its grants read it, and the record's statement grammar is the grammar
+    // it carries, so the grammar a register row reviewed is the record's own.
+    const sqlTextRequest = declaredSqlTextRequest(engine);
+    const grants = grantsUnderRow(claim, row, sqlTextRequest);
     // The engine's connection with each member its declaration may leave out composed, read once.
     const connection = composeConnection(engine.connection);
     // The engine's SQL text, SQL writing and migration DDL, each composed at its none where the declaration leaves it
     // out, read once.
     const { sqlText, sqlWriting } = composeSqlSegments(engine);
     // The grammar the query route's confirmation gate and the query event log read the engine's statements under,
-    // compiled once here; the gate counts only the exempt forms its record grants.
+    // compiled once, in its SQL text request; the gate counts only the exempt forms its record grants.
     // An engine that states no SQL text has none.
-    const statementGrammar = sqlText === null ? null : grammarFromFacts(sqlText.grammar);
-    // The grammar a register row reviewed, read once: the plan offer and the read query forms read only under it.
-    const reviewedGrammar = reviewedStatementGrammar(id, grants, statementGrammar);
+    const statementGrammar = sqlTextRequest.grammar === null ? null : sqlTextRequest.grammar.compiled;
+    // The grammar a register row reviewed, null where none did: the plan offer and the read query forms read only
+    // under it.
+    const reviewedGrammar = grants.reviewedStatementGrammar;
     // Read once: that Studio writes the engine's pages, and its unbounded page offer, which follows it.
     const paging = composeHostPaging(sqlText?.paging, statementGrammar, grants);
     if (sqlText?.paging !== undefined && statementGrammar !== null && !grants.reviewedGrammar) {

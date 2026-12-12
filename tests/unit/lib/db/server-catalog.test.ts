@@ -2208,6 +2208,7 @@ describe("a package engine's register row", () => {
     confirmExemptForms: [],
     decidesAlone: false,
     reviewedGrammar: false,
+    reviewedStatementGrammar: null,
     reviewedLanguage: false,
   };
 
@@ -2296,6 +2297,7 @@ describe("a package engine's register row", () => {
       confirmExemptForms: [],
       decidesAlone: false,
       reviewedGrammar: false,
+      reviewedStatementGrammar: null,
       reviewedLanguage: false,
     });
     expect(Object.isFrozen(granted)).toBe(true);
@@ -2742,13 +2744,16 @@ describe("a package engine's register row", () => {
       readsSqlText: true,
       confirmExemptForms: [],
       redaction: { kind: "none" },
-      grammarSha256: null,
+      grammar: null,
     });
 
     // The same row on the same package stating the minimal manifest's SQL text reviews its grammar.
     const statedRecord = recordOf(admittedFor("acme-nosql", stated));
     expect(statedRecord.statementGrammar).not.toBeNull();
     expect(statedRecord.grants.reviewedGrammar).toBe(true);
+    // The grammar the row reviewed is the record's own statement grammar, and none where no row reviewed one.
+    expect(statedRecord.grants.reviewedStatementGrammar).toBe(statedRecord.statementGrammar);
+    expect(nullRecord.grants.reviewedStatementGrammar).toBeNull();
     expect(statedRecord.grants.decidesAlone).toBe(true);
   });
 
@@ -2827,7 +2832,7 @@ describe("a package engine's register row", () => {
       readsSqlText: true,
       confirmExemptForms: [],
       redaction: { kind: "none" },
-      grammarSha256: null,
+      grammar: null,
     });
     const record = composeServerCatalog([pkg], [], register()).engines.get("acmenosqlrow");
     if (record === undefined) throw new Error("the catalog composed no record of the planted engine");

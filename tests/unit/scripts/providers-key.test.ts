@@ -132,11 +132,14 @@ function admitted(raw: unknown): ProviderManifest {
 function composerKeys(manifest: ProviderManifest) {
   return [...manifest.engines]
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .map((engine) => ({
-      engine: engine.id,
-      grammarSha256: declaredSqlTextRequest(engine).grammarSha256,
-      languageSha256: declaredLanguageDataRequest(engine).languageSha256,
-    }));
+    .map((engine) => {
+      const { grammar } = declaredSqlTextRequest(engine);
+      return {
+        engine: engine.id,
+        grammarSha256: grammar === null ? null : grammar.sha256,
+        languageSha256: declaredLanguageDataRequest(engine).languageSha256,
+      };
+    });
 }
 
 /** The key command's standard output for `pkg` and `engines`. */
