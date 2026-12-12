@@ -251,6 +251,19 @@ function outcomeOf(call: () => unknown): { readonly answer?: unknown; readonly e
   }
 }
 
+/** A Proxy over `target` each of whose traps throws, as a package's object that runs its own code when it is read. */
+function trappedProxy<T extends object>(target: T): T {
+  const trap = () => {
+    throw new Error("the package's trap ran");
+  };
+  return new Proxy(target, {
+    get: trap,
+    has: trap,
+    ownKeys: trap,
+    getOwnPropertyDescriptor: trap,
+    getPrototypeOf: trap,
+  });
+}
 describe("callPackageFunction", () => {
   test("each slot's answer is held to its form and bound, and a refused answer or a throw names the engine and the slot in Studio's words", () => {
     const logged = spyOn(logger, "error").mockImplementation(() => undefined);
@@ -419,7 +432,7 @@ describe("callPackageFunction", () => {
 });
 
 describe("callCaptureBuilder", () => {
-  test("a capture builder's answer is held to its form, and a refused answer or a throw names the engine and its catalog capture in Studio's words", () => {
+  test("a capture builder's answer is held to its form, and a refused answer, a throw, or a throw of a trap inside its answer names the engine and its catalog capture in Studio's words", () => {
     const logged = spyOn(logger, "error").mockImplementation(() => undefined);
     try {
       const read = engineWith({
@@ -453,6 +466,8 @@ describe("callCaptureBuilder", () => {
         ["no map", () => ({ orders: capturedTable("orders") }), "wrong-form"],
         ["a promise", () => Promise.resolve(new Map()), "thenable"],
         ["a proxy", () => new Proxy(new Map(), {}), "wrong-form"],
+        // A Proxy inside the answer runs the package's own trap while Studio checks it: a throw there is the package's.
+        ["a table whose proxy's trap throws", () => new Map([["orders", trappedProxy(capturedTable("orders"))]]), "threw"],
         [
           "more tables than rows",
           () => new Map(["a", "b", "c", "d"].map((name) => [name, capturedTable(name)])),
