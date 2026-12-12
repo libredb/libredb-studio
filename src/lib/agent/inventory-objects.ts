@@ -70,11 +70,8 @@ export function unlistedInventoryReason(inventory: AgentInventory): string | und
  * nothing about is named by its id. Here, beside `inventoryGaps`, because the packing's note of each part says it too.
  */
 export function unreadPartSubject(inventory: AgentInventory, part: AgentUnreadPart): string {
-  const { container, containerLabel } = part;
-  if (container !== undefined && containerLabel === undefined) {
-    throw new Error(`an unread ${part.read} part names its container with no label`);
-  }
-  const where = container === undefined ? undefined : `the ${containerLabel} ${JSON.stringify(container)}`;
+  const where =
+    part.container === undefined ? undefined : `the ${part.containerLabel} ${JSON.stringify(part.container)}`;
   if (part.read === "containers" || part.read === "count") return where ?? "this database";
   if (part.kind === undefined) throw new Error(`an unread ${part.read} part names no kind`);
   const kind = part.kind;

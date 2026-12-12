@@ -720,16 +720,28 @@ export interface AgentUnlistedParent {
  * in tools.ts). A failure that says the connection or the configuration is gone, and Studio's own refusals, end the
  * walk instead.
  */
-export interface AgentUnreadPart {
+export type AgentUnreadPart = AgentUnreadPartRead & AgentUnreadPartAddress;
+
+/**
+ * Where an unread part was: a container with its level's word, or neither, for the one container of an engine with no
+ * container level.
+ */
+export type AgentUnreadPartAddress =
+  | {
+      /**
+       * The address the read was of, dotted as `unreadContainers.read` is: the parent of `containers`, the container
+       * of the others.
+       */
+      readonly container: string;
+      /** That container's level's own word, singular: "Catalog", "Database". */
+      readonly containerLabel: string;
+    }
+  | { readonly container?: undefined; readonly containerLabel?: undefined };
+
+/** What an unread part was, besides its address (`AgentUnreadPart`). */
+export interface AgentUnreadPartRead {
   /** The tree read that failed, by the SDK's name of its action. */
   readonly read: "containers" | "count" | "list" | "describeMany";
-  /**
-   * The address the read was of, dotted as `unreadContainers.read` is: the parent of `containers`, the container of
-   * the others. Absent for the one container of an engine with no container level.
-   */
-  readonly container?: string;
-  /** That container's level's own word, singular: "Catalog", "Database". Absent with `container`. */
-  readonly containerLabel?: string;
   /** The declared kind id the read was of: `list` and `describeMany` only. */
   readonly kind?: string;
   /**
