@@ -4,8 +4,8 @@
  * translation from the manifests of the provider packages Studio bundles, so the engines a reader is told about are
  * the engines the packages declare, and nothing about an engine is kept by hand in Studio's documents.
  *
- * What it reads: the list `distribution/bundled-providers.json`, through `bundledProviderPackages`
- * (scripts/bundled-providers.ts), the one reader of that list; then, for each listed package directory, its
+ * What it reads: the list `distribution/bundled-providers.json`, through `bundledList` (scripts/bundled-set.mjs),
+ * the one reader of that list; then, for each listed package directory, its
  * `libredb-provider.json`, which the SDK's validator must admit (a refusal is one line per refusal, naming the file),
  * and its `package.json`, for the package's name. A member a manifest leaves out is rendered at its absent reading,
  * read from the SDK's table (`@libredb/provider-sdk/absent-readings`), the same reading every composer of the SDK and
@@ -40,7 +40,7 @@ import {
   refusalSentence,
 } from "@libredb/provider-sdk/manifest";
 import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
-import { bundledProviderPackages } from "./bundled-providers";
+import { bundledList } from "./bundled-set.mjs";
 import { CANONICAL, LOCALIZED } from "./readme-check.mjs";
 
 /** The generated provider list, repository-relative. */
@@ -77,7 +77,7 @@ export interface Io {
 /** The repository at `root`. */
 export function realIo(root: string): Io {
   return {
-    packages: () => bundledProviderPackages(root),
+    packages: () => bundledList(root),
     read: (file) => {
       try {
         return readFileSync(path.join(root, ...file.split("/")), "utf8");
