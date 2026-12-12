@@ -1,3 +1,4 @@
+import { composeServerLevelModel } from "@libredb/provider-sdk/compose";
 import type { ComposedObjectModel, ServerLevel } from "@libredb/provider-sdk/manifest";
 import { admitted } from "@/lib/db/admitted";
 import { DatabaseConfigError, markNotSent } from "@/lib/db/errors";
@@ -14,9 +15,6 @@ import { quoteTypeId } from "@/lib/db/type-id-sentences";
  * src/lib/db/factory.ts), the connection with the engine's field set to that catalog (`catalogSessionConnection`).
  * Read off the engine's record, never off a session, and on no engine id and no field name of Studio's own.
  */
-
-/** The id of the level a server-level connection's model states above the declared levels: the server's databases. */
-const SERVER_CATALOG_LEVEL_ID = "catalog";
 
 /** The value of the field `field` of `connection`, read as its own property only, or undefined where it has none. */
 function ownField(connection: EngineConnection, field: string): unknown {
@@ -43,26 +41,9 @@ export function servesCatalogSessions(engine: EngineRecord, connection: EngineCo
 }
 
 /**
- * `model` with the level `level` names put in front of its container levels, its id `catalog` and its words the
- * engine's, every other member by reference.
- *
- * @throws {Error} A host defect, when `model` states a catalog level already, which admission refuses
- * (`server-level-catalog-declared`).
- */
-function serverLevelModel(model: ComposedObjectModel, level: ServerLevel): ComposedObjectModel {
-  if (model.containerLevels.some((declared) => declared.id === SERVER_CATALOG_LEVEL_ID)) {
-    throw new Error(
-      "A server-level engine's object model states a catalog level, which admission refuses (server-level-catalog-declared): a host defect.",
-    );
-  }
-  const catalog = Object.freeze({ id: SERVER_CATALOG_LEVEL_ID, label: level.label, labelPlural: level.labelPlural });
-  return Object.freeze({ ...model, containerLevels: Object.freeze([catalog, ...model.containerLevels]) });
-}
-
-/**
  * The object model a connection of `engine` answers: the model its declared session states (`declaredSessionModel`),
- * with the engine's server level above its levels where the connection serves catalog sessions, and null where the
- * declaration states none.
+ * with the engine's server level above its levels where the connection serves catalog sessions
+ * (`composeServerLevelModel` of `@libredb/provider-sdk/compose`), and null where the declaration states none.
  *
  * @throws {Error} A host defect, when the connection serves catalog sessions and the declaration states no model, or a
  * model with a catalog level, each of which admission refuses (`server-level-model-unstated`,
@@ -72,7 +53,7 @@ export function connectionObjectModel(engine: EngineRecord, connection: EngineCo
   const model = declaredSessionModel(engine);
   const level = catalogServerLevel(engine, connection);
   if (level === null) return model;
-  return serverLevelModel(
+  return composeServerLevelModel(
     admitted(
       model,
       "server-level-model-unstated",
