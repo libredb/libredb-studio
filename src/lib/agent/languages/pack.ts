@@ -206,8 +206,8 @@ export interface ShortfallAdvice {
 }
 
 /**
- * What the run holds and calls things, as a shortfall notice needs it: the plans it inspected, oldest first, whether it
- * is offered `compare_plans` at all, and what its language calls one unit it sends.
+ * What the run holds and calls things, as a shortfall notice needs it: the plans it inspected, oldest first, and what its
+ * language calls one unit it sends.
  */
 export interface ShortfallContext {
   readonly plans: readonly string[];
@@ -215,7 +215,6 @@ export interface ShortfallContext {
   /** The curated readings the run's engine offers agent mode, which the `no-reading` notice names. */
   readonly readings: readonly CuratedOperationKind[];
   readonly holdsPresentable: boolean;
-  readonly holdsCompare: boolean;
   readonly noun: string;
 }
 

@@ -84,6 +84,10 @@ const ONE_PANEL = "acmerosonepanel";
 const PAIR = "acmerospair";
 /** One that honours readOnly, granted agent execution and an agent token alone. */
 const TOKEN = "acmerostoken";
+/** One that honours readOnly, granted agent execution and a service-account key alone. */
+const KEY_ACCOUNT = "acmeroskeyaccount";
+/** One that honours readOnly, granted agent execution and an agent user of its own with its password. */
+const DEDICATED = "acmerosdedicated";
 /** PAIR's grant on a declaration that names neither a user nor a password field. */
 const NO_FIELD = "acmerosnofield";
 /** PAIR's grant on a declaration that names a password field and no user field, and refuses none. */
@@ -98,6 +102,8 @@ const FILED = "acmerosfiled";
 const REVIEWED = Object.freeze({ agentExecution: true, readRootsRequired: false });
 const PAIR_FORM = plantedAgentCredential("pair");
 const TOKEN_FORM = plantedAgentCredential("token");
+const KEY_ACCOUNT_FORM = plantedAgentCredential("service-account-key");
+const DEDICATED_FORM = plantedAgentCredential("dedicated-user");
 
 /** PAIR's declaration edit, then its connection fields replaced by `fields`. */
 const pairWithFields =
@@ -155,6 +161,8 @@ beforeAll(async () => {
       { name: "acme-ros-onepanel", engine: ONE_PANEL, honours: ["readOnly"], offered: ["monitoring.panel"] },
       { name: "acme-ros-pair", engine: PAIR, honours: ["readOnly"], edit: PAIR_FORM.edit },
       { name: "acme-ros-token", engine: TOKEN, honours: ["readOnly"], edit: TOKEN_FORM.edit },
+      { name: "acme-ros-keyaccount", engine: KEY_ACCOUNT, honours: ["readOnly"], edit: KEY_ACCOUNT_FORM.edit },
+      { name: "acme-ros-dedicated", engine: DEDICATED, honours: ["readOnly"], edit: DEDICATED_FORM.edit },
       {
         name: "acme-ros-nofield",
         engine: NO_FIELD,
@@ -190,6 +198,8 @@ beforeAll(async () => {
       [ONE_PANEL]: { ...REVIEWED, servesOneSession: "The engine answers one session per connection." },
       [PAIR]: { ...REVIEWED, ...PAIR_FORM.row },
       [TOKEN]: { ...REVIEWED, ...TOKEN_FORM.row },
+      [KEY_ACCOUNT]: { ...REVIEWED, ...KEY_ACCOUNT_FORM.row },
+      [DEDICATED]: { ...REVIEWED, ...DEDICATED_FORM.row },
       [NO_FIELD]: { ...REVIEWED, ...PAIR_FORM.row },
       [NO_USER_FIELD]: { ...REVIEWED, ...PAIR_FORM.row },
       [REFUSES_USER]: { ...REVIEWED, ...PAIR_FORM.row },
@@ -1103,6 +1113,33 @@ describe("the seed's agent credential on a provider package's read-only sessions
         { agentUser: "agent", agentPassword },
         unresolvable(
           'Connection "conn-agent" configures an agent user, and this engine takes the agent\'s token alone: clear the agent user',
+        ),
+      ],
+      // A token form whose token is empty.
+      [
+        TOKEN,
+        { agentPassword: "" },
+        unresolvable(
+          'Connection "conn-agent" configures an incomplete agent credential: this engine takes the agent\'s token alone, and it is empty',
+        ),
+      ],
+      // A service-account key form whose secret is no service-account key: not JSON, or JSON of another type.
+      ...[agentPassword, JSON.stringify({ type: "authorized_user" })].map(
+        (secret) =>
+          [
+            KEY_ACCOUNT,
+            { agentPassword: secret },
+            unresolvable(
+              'Connection "conn-agent" configures an agent password that is not a service-account key, and this engine takes only a service-account key, whose access scope Studio requests itself',
+            ),
+          ] as [string, Record<string, unknown>, readonly [string, string]],
+      ),
+      // A dedicated-user form naming the connection's own user, in another case and with surrounding space.
+      [
+        DEDICATED,
+        { user: "owner", agentUser: " Owner ", agentPassword },
+        unresolvable(
+          'Connection "conn-agent" configures the connection\'s own user as the agent user, and this engine takes only an agent user of its own: name a dedicated agent user',
         ),
       ],
       // A pair with one half.

@@ -225,22 +225,6 @@ export function keyBrowserKind<K extends ObjectKindView>(model: ObjectModelView<
 }
 
 /**
- * The engine half of `assertObjectPathShape`: the identity its error carries, and the one
- * policy the nine hoisted copies disagreed on.
- */
-export type ObjectPathShapeEngine = {
-  /** The engine code the thrown `QueryError` is stamped with. */
-  code: string;
-  /** The message's opening subject, article included: the engine's display name after "A" or "An". */
-  label: string;
-  /**
-   * Whether a kind that declares `attachedTo` also admits the bare shape. Two shipped
-   * engines answer yes; every other engine requires the attached segment.
-   */
-  attachedSegment: "required" | "optional";
-};
-
-/**
  * The container levels this engine declares, sliced to the depth `containerDepth()`
  * reports. The same derivation every provider kept locally; hoisted with the assert so
  * the depth rule and the level list cannot be taken by two different rules.
@@ -261,47 +245,6 @@ export function catalogOfPath(capabilities: ProviderCapabilities, path: readonly
 }
 
 /**
- * Refuses a path no shape of this kind admits, naming every shape it does admit.
- *
- * Hoisted from nine provider-local copies (#978) that had drifted apart in more than the
- * signature. Two engines read an attached kind by EITHER address, so they name both
- * shapes in the error and carry `attachedSegment: "optional"`; four require the attached
- * segment; three declare no attached kind, so the policy never fires for them. The engine descriptor
- * keeps those behaviours exactly as they were, because a hoist that quietly picked one
- * would change what a bare-shaped path means on four engines.
- *
- * `kind` - not `spec.id` - stays in the message because that is what seven of the nine
- * copies printed. Callers resolve the kind before this call (findKind, requireSourceKind
- * or requireEditableKind), so the spec is always in hand and this function is not the
- * kind-existence check: refusing an undeclared kind stays the caller's job, in the
- * caller's own words.
- */
-export function assertObjectPathShape(
-  model: ObjectModelView,
-  spec: ObjectKindView,
-  kind: string,
-  path: readonly string[],
-  engine: ObjectPathShapeEngine,
-): void {
-  const levels = declaredLevels(model).map((level) => level.label.toLowerCase());
-  const attachedTo = spec.attachedTo;
-  const shapes: string[][] = !stated(attachedTo)
-    ? [[...levels, "name"]]
-    : engine.attachedSegment === "optional"
-      ? [
-          [...levels, attachedTo, "name"],
-          [...levels, "name"],
-        ]
-      : [[...levels, attachedTo, "name"]];
-  if (shapes.some((shape) => shape.length === path.length)) return;
-  throw new QueryError(
-    `${engine.label} "${kind}" path is ${shapes.map((shape) => `[${shape.join(", ")}]`).join(" or ")}, ` +
-      `received ${JSON.stringify(path)}`,
-    engine.code,
-  );
-}
-
-/**
  * The engine half of `assertContainerPathShape`: the identity its error carries, and the one
  * spelling choice the fifteen hoisted copies disagreed on.
  *
@@ -317,10 +260,6 @@ export function assertObjectPathShape(
  * protects, the way one package's `containerSchema` refuses a declaration that names no `schema`
  * level (#1092). A field here that only one engine would set is a sign that its rule belongs in
  * that engine.
- *
- * `ObjectPathShapeEngine.attachedSegment` (#978) is the one pre-existing exception: an acceptance
- * policy carried per engine in a descriptor rather than in the declaration, and moving it into the
- * declaration is separate work.
  */
 export type ContainerPathShapeEngine = {
   /** The engine code the thrown `QueryError` is stamped with. */
@@ -736,7 +675,7 @@ export function requireSourceKind<K extends ObjectKindView>(
  * The entry guard every `buildObjectEdit` opens with, in ONE place (#789 Phase 3).
  *
  * Hoisted before the first provider is written, rather than after nine copies of it exist:
- * `assertObjectPathShape` is written out eight times in this tree (D67) and `requireSourceKind`
+ * the object path shape assert was written out eight times in this tree (D67) and `requireSourceKind`
  * exists because nine copies of the same preamble tripped the duplication gate on PR #820 (D69).
  * Three providers will call this one on day one and a later phase adds more.
  *

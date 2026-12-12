@@ -45,7 +45,6 @@ import {
   kindGroup,
   kindsForContainer,
   activationRowActionForKind,
-  assertObjectPathShape,
   declaredLevels,
   type ObjectModelView,
   rowActionsForKind,
@@ -1184,7 +1183,7 @@ describe("the object model in either form", () => {
     ],
   } as unknown as ProviderCapabilities;
 
-  const ENGINE = { code: "postgres", label: "A planted", attachedSegment: "required" } as const;
+  const ENGINE = { code: "postgres", label: "A planted" } as const;
   const DISPLAY = { displayName: "Planted", type: "postgres" } as const;
   const IDS = ["item", "key", "part", "entry", "draft", "sealed", "unstated"];
 
@@ -1228,12 +1227,6 @@ describe("the object model in either form", () => {
           withheld: kindNamesWithheld(spec),
           requireSource: outcome(() => requireSourceKind(model, id, DISPLAY).sourceLanguage),
           requireEditable: outcome(() => requireEditableKind(model, id, DISPLAY).sourceLanguage),
-          paths:
-            spec === undefined
-              ? []
-              : [2, 3, 4].map((length) =>
-                  outcome(() => assertObjectPathShape(model, spec, id, Array(length).fill("x"), ENGINE)),
-                ),
         };
       }),
     };
@@ -1262,11 +1255,6 @@ describe("the object model in either form", () => {
     expect(byId.draft?.requireSource).toEqual({
       threw: 'Planted declares readable source for the kind "draft" and no sourceLanguage to render it with',
     });
-    expect(byId.part?.paths).toEqual([
-      { threw: 'A planted "part" path is [shelf, folder, item, name], received ["x","x"]' },
-      { threw: 'A planted "part" path is [shelf, folder, item, name], received ["x","x","x"]' },
-      { answered: undefined },
-    ]);
     expect(byId.item?.group).toEqual({ id: "stock", label: "Stock" });
     expect(byId.sealed?.withheld).toBe(true);
     expect(byId.unstated?.requireSource).toEqual({ threw: 'Planted declares no object kind "unstated"' });

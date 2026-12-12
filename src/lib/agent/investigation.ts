@@ -799,25 +799,13 @@ const CORE_SHORTFALL_NOTICES: Readonly<Partial<Record<AgentGoalShortfall, Shortf
       narrow: false,
     };
   },
-  "no-plan-comparison": (_table, { plans, holdsCompare, noun }) => {
-    const latest = plans.at(-1);
-    if (latest !== undefined) {
-      // With a plan in hand the run is not missing the idea, it is one call short. Where it
-      // holds `compare_plans`, `compareBeforeReportNotice` says that better because it can name
-      // the ids. Saying "this run has inspected none" to a run that inspected two is worse than
-      // saying nothing, caught by the two gate evals that assert exactly that arc.
-      if (holdsCompare) return null;
-      // Where it does not, nothing else would speak: that notice is gated on the tool. The one
-      // route its verdict accepts is the index arm, so the sentence names it and the plan it
-      // holds, and narrows to it: `recommend_change` is the variant's `narrowedExtras`.
-      return {
-        said: [
-          "This workflow answers with an index recommended because of a plan, and this run holds a plan and has recommended nothing, so the report would be scored as having established nothing.",
-          `Your compose_report call was not run. Call recommend_change for an index citing artifact "${latest}", the plan whose access path it would change, and then call compose_report.`,
-        ].join(" "),
-        narrow: true,
-      };
-    }
+  "no-plan-comparison": (_table, { plans, noun }) => {
+    // With a plan in hand the run is not missing the idea, it is one call short, and
+    // `compareBeforeReportNotice` says that better because it can name the ids. Saying "this run
+    // has inspected none" to a run that inspected two is worse than saying nothing, caught by the
+    // two gate evals that assert exactly that arc. The one variant whose verdict is this shortfall
+    // holds `compare_plans`, so that notice always speaks for it.
+    if (plans.length > 0) return null;
     /*
       The largest shortfall that had no sentence at all. It blocks NINE cells across the
       measured models, five of them losing to nothing else, and `shortfallNotice` returned
@@ -840,11 +828,7 @@ const CORE_SHORTFALL_NOTICES: Readonly<Partial<Record<AgentGoalShortfall, Shortf
     return {
       said: [
         "This workflow is judged on plans: a report is scored on whether it shows HOW the engine reaches its rows, and this run has inspected none, so it would be scored as having established nothing.",
-        // The comparison route only where the run holds the tool (#350): a variant with no
-        // `compare_plans` is told the one route it has.
-        holdsCompare
-          ? `Your compose_report call was not run. Call inspect_plan on the ${noun} in question, then either recommend_change citing that plan's artifact id, or inspect_plan on a rewritten form and compare_plans on the two, and then call compose_report.`
-          : `Your compose_report call was not run. Call inspect_plan on the ${noun} in question, then recommend_change for an index citing that plan's artifact id, and then call compose_report.`,
+        `Your compose_report call was not run. Call inspect_plan on the ${noun} in question, then either recommend_change citing that plan's artifact id, or inspect_plan on a rewritten form and compare_plans on the two, and then call compose_report.`,
       ].join(" "),
       narrow: false,
     };
@@ -4388,7 +4372,6 @@ export async function runInvestigation(
                 // Asked of the same function `present_answer` asks, so "presentable" cannot
                 // drift between the notice and the tool it points at.
                 holdsPresentable: presentableArtifact(sofar.events) !== undefined,
-                holdsCompare: holdsTool("compare_plans"),
                 noun: serverLanguageClientPack(statementFamilyOf(record.statementLanguage)).copy.noun,
               },
               record.statementLanguage,
