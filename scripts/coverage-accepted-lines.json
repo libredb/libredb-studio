@@ -37,15 +37,6 @@
       "until": "libredb/libredb-studio-plugins#53"
     },
     {
-      "file": "src/lib/db/catalog-scope.ts",
-      "lines": [
-        "throw new Error(",
-        "`A session in a database of a ${engine.id} connection was asked for, but its record grants no server level: a host defect.`,"
-      ],
-      "reason": "Every caller reaches this only for a connection whose record grants a server level, which the call does not carry.",
-      "until": "libredb/libredb-studio#3313"
-    },
-    {
       "file": "src/lib/db/connection-form.ts",
       "lines": [
         "throw new Error(`${id} declares the connection field ${name}, which its grants give no storage class.`);"

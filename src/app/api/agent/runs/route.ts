@@ -32,7 +32,7 @@ import {
 import { createErrorResponse } from "@/lib/api/errors";
 import { openWithinBudget } from "@/lib/api/editor-query";
 import { editorExecutionContext } from "@/lib/api/execution-context";
-import { catalogSessionConnection, servesCatalogSessions } from "@/lib/db/catalog-scope";
+import { catalogServerLevel, catalogSessionConnection } from "@/lib/db/catalog-scope";
 import { READ_ROOTS_REQUIRED_SENTENCE } from "@/lib/db/compatibility";
 import { admitCatalog } from "@/lib/db/factory";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
@@ -424,7 +424,7 @@ export async function POST(req: Request) {
       ON A SERVER-LEVEL CONNECTION A RUN READS ONE DATABASE (#1530), named in `catalog` and
       decided here, once: the connection itself names none, and a run that walked every
       database on the server to ground itself would open a session in each. Required exactly
-      where the connection serves catalog sessions (`servesCatalogSessions`: its record grants
+      where the connection serves catalog sessions (`catalogServerLevel`: its record grants
       the server level, and it leaves the level's field empty and names no connection string), and refused on
       every other connection. The catalog is admitted on the server session's listing
       (`admitCatalog`) before the run exists, so a database the connection cannot open (one
@@ -433,22 +433,25 @@ export async function POST(req: Request) {
       the request's own signal: a client that leaves is answered 499 at once and an open past
       the budget 504, both not-sent, and no run is opened.
     */
-    const serverLevel = servesCatalogSessions(engine, connection);
-    if (serverLevel && catalog === undefined) {
+    const serverLevel = catalogServerLevel(engine, connection);
+    /** The connection the run reads through: the one naming `catalog` on a server-level connection, else its own. */
+    let runConnection = connection;
+    if (serverLevel !== null && catalog === undefined) {
       return badRequest(
         "This connection reaches every database on its server: name the database the run reads in catalog",
       );
     }
-    if (!serverLevel && catalog !== undefined) {
-      return badRequest(
-        "catalog names a database only on a connection that reaches a whole server, and this one names its own",
-      );
-    }
     if (catalog !== undefined) {
+      if (serverLevel === null) {
+        return badRequest(
+          "catalog names a database only on a connection that reaches a whole server, and this one names its own",
+        );
+      }
       const execution = editorExecutionContext(guard.session, connection);
       await openWithinBudget(req.signal, packageConnectBudget(engine), (wait) =>
         admitCatalog(connection, engine, execution, catalog, wait),
       );
+      runConnection = catalogSessionConnection(serverLevel, connection, catalog);
     }
 
     /*
@@ -459,10 +462,7 @@ export async function POST(req: Request) {
       read below for exactly that. The password is excluded by `connectionIdentity`
       itself, which is why this is that function and not a hash of the record.
     */
-    const connectionIdentityOfRun = connectionIdentity(
-      catalog === undefined ? connection : catalogSessionConnection(engine, connection, catalog),
-      engine.connection.agentIdentityFields,
-    );
+    const connectionIdentityOfRun = connectionIdentity(runConnection, engine.connection.agentIdentityFields);
 
     /*
       Before a run exists, not after one has failed. A model that cannot call tools
