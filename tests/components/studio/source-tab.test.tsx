@@ -1247,6 +1247,38 @@ describe("a row action on an engine whose package writes its requests", () => {
   });
 });
 
+describe("a tree click on an engine whose package writes its requests", () => {
+  test("posts the click's request to the shell's route and runs the text the server wrote in a new tab", async () => {
+    const dialect = plantedEditorEngine({ requests: { table: () => null, select: () => null } }).engine.client.editor
+      .dialect;
+    const catalog = craftedCatalog(defaultClientCatalog(), (crafted) => {
+      engineIn(crafted, "postgres").client.editor.dialect = dialect as never;
+    });
+    capabilitiesOverride = { objectKinds: KINDS };
+    buildMetadata();
+    mockToastError.mockClear();
+    render(<Studio />, { catalog });
+    const text = `walk ${crypto.randomUUID()}`;
+
+    act(() => activate(TABLE));
+    await waitFor(() => expect(requestBodies).toHaveLength(1));
+    expect({ form: requestBodies[0]?.form, path: requestBodies[0]?.path }).toEqual({
+      form: "table",
+      path: ["app", "orders"],
+    });
+    expect(tabNames()).toEqual(["Query 1"]);
+
+    await act(async () => {
+      releaseRequest?.(text);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(tabNames()).toHaveLength(2));
+    await waitFor(() => expect(mockExecuteQuery).toHaveBeenCalled());
+    expect((mockExecuteQuery.mock.calls[0] as unknown[])[0]).toBe(text);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+});
+
 describe("a key activated in the key browser opens its Source tab", () => {
   beforeEach(() => {
     capabilitiesOverride = { objectKinds: [...KINDS, KEY_KIND], keyScan: ETCD_SCAN };
