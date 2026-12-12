@@ -51,7 +51,7 @@ jobs:
   # Everything that is the same for all three image variants, resolved once:
   # the gates, the version and whether the Docker Hub mirror
   # is in play. The build job below fans out over the variants and would
-  # otherwise run ESLint and tsc three times on one commit and ask
+  # otherwise run the linters and tsc three times on one commit and ask
   # distribution/channels.yaml the same question three times.
   prepare:
     # Product releases only: chart releases (libredb-studio-<chart-version>)
@@ -81,7 +81,7 @@ jobs:
       - name: Install dependencies
         uses: ./.github/actions/bun-install
 
-      - name: Run ESLint
+      - name: Run linters (oxlint)
         run: bun run lint
 
       - name: Run TypeScript type check

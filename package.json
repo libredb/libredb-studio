@@ -146,7 +146,7 @@
     "start": "node scripts/next-with-seed-assets.mjs start",
     "format": "biome format .",
     "format:fix": "biome format --write .",
-    "lint": "oxlint && oxlint -c .oxlintrc.type-aware.json && NODE_OPTIONS=\"--max-old-space-size=8192 $NODE_OPTIONS\" eslint . && node scripts/only-check.mjs",
+    "lint": "oxlint && oxlint -c .oxlintrc.type-aware.json && node scripts/only-check.mjs",
     "only:check": "node scripts/only-check.mjs",
     "lint:oxc": "oxlint",
     "typecheck": "NODE_OPTIONS=\"--max-old-space-size=8192 $NODE_OPTIONS\" tsc --noEmit",
@@ -265,7 +265,6 @@
     "@ai-sdk/openai": "4.0.134",
     "@arethetypeswrong/cli": "^0.18.5",
     "@biomejs/biome": "^2.6.10",
-    "@eslint/compat": "^2.1.1",
     "@libredb/grant-register": "workspace:*",
     "@libredb/provider-loader": "file:./src/lib/provider-loader",
     "@modelcontextprotocol/client": "2.5.0",
@@ -288,8 +287,6 @@
     "acorn": "8.19.2",
     "ai": "7.1.5",
     "esbuild": "^0.28.2",
-    "eslint": "^10.17.0",
-    "eslint-config-next": "^16.5.1",
     "happy-dom": "^21.0.4",
     "jsqr": "^1.4.0",
     "knip": "^6.55.0",
@@ -299,7 +296,6 @@
     "tailwindcss": "^4.3.5",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.75.0",
     "workflow": "4.8.1"
   }
 }

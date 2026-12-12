@@ -121,7 +121,6 @@ const EXTRA_FILES = [
   "Dockerfile.alpine-slim",
   "docker-entrypoint.sh",
   "DOCKERHUB.md",
-  "eslint.config.mjs",
   "fly.toml",
   "knip.json",
   "next.config.ts",
