@@ -220,6 +220,19 @@ const offeringEverything = {
   },
 };
 
+/** The full package named `name`, serving `engine`, with its performance panel offered too. */
+function offeringPerformance(name: string, engine: string): SessionPackage {
+  return {
+    name,
+    engine,
+    ...offeringEverything,
+    edit: (declared: Record<string, Record<string, unknown>>) => {
+      offeringEverything.edit(declared);
+      (declared.facets.monitoring as Record<string, unknown>).performance = "offered";
+    },
+  };
+}
+
 /**
  * The far end of each dial of the stood-in tunnel module, each of its tunnels' closes, and each report to its pool (an
  * open that admitted its tunnel, a tunnel an open released, a connection's tunnels closed), in order.
@@ -305,15 +318,8 @@ beforeAll(async () => {
         },
       },
       PAGED_PACKAGE,
-      ...[PERFORMANCE, PERFORMANCE_WORDS].map((engine) => ({
-        name: `@acme/provider-sb-${engine.slice("acmesb".length)}`,
-        engine,
-        ...offeringEverything,
-        edit: (declared: Record<string, Record<string, unknown>>) => {
-          offeringEverything.edit(declared);
-          (declared.facets.monitoring as Record<string, unknown>).performance = "offered";
-        },
-      })),
+      offeringPerformance("@acme/provider-sb-performance", PERFORMANCE),
+      offeringPerformance("@acme/provider-sb-performancewords", PERFORMANCE_WORDS),
       {
         name: "@acme/provider-sb-checked",
         engine: CHECKED,
@@ -1690,7 +1696,7 @@ describe("the published library's session-backed provider", () => {
   });
 
   test("a disconnect that lands after the package answered its open, before the provider holds the session, closes that session and refuses connect not-sent", async () => {
-    let provider!: DatabaseProvider;
+    const built: { provider?: DatabaseProvider } = {};
     const closing = signal();
     // The package's open answers a record whose prototype read runs its own code: Studio reads it after the open was
     // answered, and the disconnect it starts lands there, between the answer and the provider holding the session.
@@ -1698,7 +1704,7 @@ describe("the published library's session-backed provider", () => {
       { handle: { session: randomUUID() }, engineUser: "reader" },
       {
         getPrototypeOf: () => {
-          void provider.disconnect();
+          void built.provider?.disconnect();
           return Object.prototype;
         },
       },
@@ -1710,7 +1716,8 @@ describe("the published library's session-backed provider", () => {
         return Promise.resolve();
       },
     });
-    provider = await createDatabaseProvider(connectionOf(FULL));
+    const provider = await createDatabaseProvider(connectionOf(FULL));
+    built.provider = provider;
 
     const overtaken = await rejection(() => provider.connect());
 
