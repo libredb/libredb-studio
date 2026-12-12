@@ -17,6 +17,7 @@ import { clearRateLimitState } from "@/lib/api/rate-limit";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import type { SchemaDiff } from "@/lib/schema-diff/types";
+import * as serverSqlWriting from "@/lib/provider-host/server-sql-writing";
 import { SQL_WRITING_BODY_MAX_BYTES, SQL_WRITTEN_IN_BROWSER_SENTENCE } from "@/lib/provider-host/server-sql-writing";
 import { parseResponseJSON } from "../../helpers/mock-next";
 import { withCatalog, type EditableEngine, withSqlWritingFacts } from "../../helpers/package-catalog";
@@ -399,6 +400,105 @@ describe("the SQL writing route", () => {
       status: 200,
       body: { values: ["TO_DATE($1, 'YYYY-MM-DD')", "$2"], binds: ["2026-12-06", marker] },
     });
+  });
+
+  test("a bound edit that binds a value that is no text is answered 502 as the package's failure, and a binder kept past its call binds nothing", async () => {
+    let kept: ((value: unknown) => string) | undefined;
+    const planted = plantedWriting(
+      { boundEdit: "acmeBound" },
+      {
+        acmeBound: (text: string, _declared: string | null, bind: (value: unknown) => string) => {
+          kept = bind;
+          return text === "number" ? `CAST(${bind(1)} AS INT)` : `${bind(text)}::date`;
+        },
+      },
+    );
+    const connection = connectionOf(planted.engine.id);
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      const refused = await post(planted.server, {
+        connection,
+        form: "bound-edit",
+        edits: [{ text: "number", declaredType: "INT" }],
+      });
+      expect(refused.status).toBe(502);
+      expect(JSON.stringify(refused.body)).not.toContain("CAST");
+
+      const written = await post(planted.server, {
+        connection,
+        form: "bound-edit",
+        edits: [{ text: "2026-12-12", declaredType: "DATE" }],
+      });
+      expect(written).toEqual({ status: 200, body: { values: ["$1::date"], binds: ["2026-12-12"] } });
+    } finally {
+      error.mockRestore();
+    }
+    // The call has returned: the binder the package kept refuses a text too.
+    expect(() => kept?.("late")).toThrow(
+      new TypeError("A bound edit binds a text, and only while Studio's call of it runs."),
+    );
+  });
+
+  test("an error the writing raises that is neither an input refusal nor a package's failure is answered as it is thrown, a server error", async () => {
+    const writing = plantedWriting({ typedLiteral: "acmeTyped" }, { acmeTyped: () => null });
+    const thrown = new Error(randomUUID());
+    const write = spyOn(serverSqlWriting, "writeEngineSql").mockImplementation(() => {
+      throw thrown;
+    });
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      const answer = await post(writing.server, {
+        connection: connectionOf(writing.engine.id),
+        form: "export",
+        format: "sql-insert",
+        fields: ["a"],
+        rows: [{ a: 1 }],
+        firstRow: 0,
+        tabName: "t",
+      });
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(answer).toEqual({
+        status: 500,
+        body: { error: thrown.message, code: "INTERNAL_ERROR", statusCode: 500 },
+      });
+      expect(error).toHaveBeenCalledWith("Unhandled error", thrown, { route: "api/db/sql-writing" });
+    } finally {
+      write.mockRestore();
+      error.mockRestore();
+    }
+  });
+
+  test("an export whose fields are no list of column names, or whose tab name or query is no text, is refused 400 by that member before any call", async () => {
+    let calls = 0;
+    const writing = plantedWriting(
+      { typedLiteral: "acmeTyped" },
+      {
+        acmeTyped: () => {
+          calls += 1;
+          return null;
+        },
+      },
+    );
+    const connection = connectionOf(writing.engine.id);
+    const exportBody = {
+      form: "export",
+      format: "sql-insert",
+      fields: ["a"],
+      rows: [{ a: 1 }],
+      firstRow: 0,
+      tabName: "t",
+    };
+    const fields = { error: 'The SQL writing input\'s "fields" must be a list of column names.' };
+    const texts = { error: 'The SQL writing input\'s "tabName" and "query" must be texts.' };
+    for (const [body, refusal] of [
+      [{ ...exportBody, fields: "a" }, fields],
+      [{ ...exportBody, fields: ["a", 1] }, fields],
+      [{ ...exportBody, tabName: 1 }, texts],
+      [{ ...exportBody, query: ["SELECT 1"] }, texts],
+    ] as const) {
+      expect(await post(writing.server, { connection, ...body })).toEqual({ status: 400, body: refusal });
+    }
+    expect(calls).toBe(0);
   });
 
   test("an engine whose package names no SQL writing function of its own and a malformed body are refused before any call", async () => {
