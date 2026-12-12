@@ -220,6 +220,8 @@ const LIST_ENTRIES = /\.packages\b|\{\s*packages\s*\}/;
 const LIST_ENTRY_READERS: Readonly<Record<string, string>> = {
   "scripts/bundled-set.mjs": "the module that reads the list and answers the bundled set",
   "scripts/bundled-providers.ts": "the bundled step, which installs the listed packages and places each by its name",
+  "scripts/bundled-provenance.ts":
+    "the provenance check, which installs the list as the bundled step does and holds each listed provider package's attestation",
   "tests/integration/bundled-install.test.ts":
     "installs the committed list from the registry and holds every listed package placed at its listed version",
   "tests/unit/scripts/bundled-providers.test.ts": "tests the bundled step's reading of planted lists",
