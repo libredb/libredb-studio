@@ -3,17 +3,20 @@
  * vocabulary of field names, the seed-only refusal writer, and an import graph that reaches neither React's icon set
  * nor src/lib/db-ui-config.ts.
  * Below it, the close of #3309: no core table, SDK enum, connection type or core source names a field one engine
- * declares for itself.
+ * declares for itself. The engines are the bundled set's (scripts/bundled-set.mjs) and the SDK's schema is the
+ * installed SDK's (tests/helpers/sdk-files.ts); the SDK's own source is the plugins repository's to scan.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import ts from "typescript";
 import { CONNECTION_FIELD_DESCRIPTORS, type SeedOnlyFields, seedOnlyRefusal } from "@/lib/db/connection-fields";
 import { SeedConnectionSchema } from "@/lib/seed/types";
 import { CONNECTION_FIELDS } from "@/lib/storage/secret-fields";
 import type { DatabaseConnection } from "@/lib/types";
+import { bundledPackages } from "../../../../scripts/bundled-set.mjs";
 import { trackedFiles } from "../../../helpers/repo-text-scope";
+import { sdkSchemaFile } from "../../../helpers/sdk-files";
 import { SINGLE_ENGINE_FIELDS, SINGLE_ENGINE_NAMES } from "../../../helpers/single-engine-fields";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
@@ -87,11 +90,8 @@ describe("the connection-field vocabulary (src/lib/db/connection-fields.ts)", ()
     const take = (id: string, fields: readonly string[]) => {
       for (const field of fields) takers.set(field, [...(takers.get(field) ?? []), id]);
     };
-    const packages = join(ROOT, "packages");
-    for (const directory of readdirSync(packages).filter((name) => name.startsWith("provider-"))) {
-      const manifest = join(packages, directory, "libredb-provider.json");
-      if (!existsSync(manifest)) continue;
-      const { engines } = JSON.parse(readFileSync(manifest, "utf8")) as {
+    for (const { manifestFile } of bundledPackages(ROOT)) {
+      const { engines } = JSON.parse(readFileSync(manifestFile, "utf8")) as {
         engines: { id: string; connection: { fields: string[] } }[];
       };
       for (const engine of engines) take(engine.id, engine.connection.fields);
@@ -143,15 +143,13 @@ const DISTINCTIVE = [
   "tlsServerName",
 ] as const;
 
-/** The trees of core source, the VS Code extension's and the SDK's own source the word scan reads. */
-const SCANNED = ["src/", "bin/", "scripts/", "vscode-extension/src/", "packages/provider-sdk/src/"];
+/** The trees of core source and the VS Code extension's the word scan reads. */
+const SCANNED = ["src/", "bin/", "scripts/", "vscode-extension/src/"];
 
 /** The SSH tunnel's own sign-in method, a member of `sshTunnel`, never an engine's connection field. */
 const SSH_TUNNEL = "the SSH tunnel's own authMethod, a member of sshTunnel, not an engine's connection field";
 /** A Kubernetes Service's name, which resource discovery reads and writes, never an Oracle connection field. */
 const KUBERNETES_SERVICE = "a Kubernetes Service's name in resource discovery, not Oracle's connection field";
-/** The SDK's discovery field kind `serviceName`, the name of a Service a discovered resource dials. */
-const DISCOVERY_KIND = "the SDK's discovery resource field kind serviceName, a Service's name";
 /** The governance contract v1 is published and versioned: its wire keys change only with a new contract version. */
 const GOVERNANCE = "a wire key of the published governance contract v1, which changes only with its version";
 
@@ -160,10 +158,6 @@ const GOVERNANCE = "a wire key of the published governance contract v1, which ch
  * that no longer names an allowed name fails here until its entry goes.
  */
 const ALLOWED: Readonly<Record<string, { readonly names: readonly string[]; readonly reason: string }>> = {
-  "packages/provider-sdk/src/manifest/manifest-schema.generated.ts": { names: ["serviceName"], reason: DISCOVERY_KIND },
-  "packages/provider-sdk/src/manifest/manifest-types.generated.ts": { names: ["serviceName"], reason: DISCOVERY_KIND },
-  "packages/provider-sdk/src/manifest/manifest.schema.json": { names: ["serviceName"], reason: DISCOVERY_KIND },
-  "packages/provider-sdk/src/manifest/validate.ts": { names: ["serviceName"], reason: DISCOVERY_KIND },
   "scripts/core-engine-prose.lists.json": {
     names: ["authSource"],
     reason: `the generated prose baseline quoting the governance vector script's line: ${GOVERNANCE}`,
@@ -231,9 +225,9 @@ describe("no core table names a field one engine declares (#3309)", () => {
   });
 
   test("none of the eleven is a member of the SDK's field name enums", () => {
-    const schema = JSON.parse(
-      readFileSync(join(ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json"), "utf8"),
-    ) as { $defs: Record<string, { enum?: string[] }> };
+    const schema = JSON.parse(readFileSync(sdkSchemaFile(ROOT), "utf8")) as {
+      $defs: Record<string, { enum?: string[] }>;
+    };
     for (const definition of ["fieldName", "secretFieldName", "identityFieldName", "publicFieldName"]) {
       const members = schema.$defs[definition]?.enum;
       if (members === undefined) throw new Error(`the manifest schema has no enum $defs/${definition}`);

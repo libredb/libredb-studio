@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import {
   isObjectEditBuildResponseShape,
@@ -9,6 +10,7 @@ import {
 } from "@/lib/api/object-edit-wire";
 import { EDIT_BODY_BYTE_LIMIT, EDIT_PLAN_EXECUTABLE_LIMIT } from "@/lib/db/object-edit";
 import { SOURCE_CHARACTER_LIMIT } from "@libredb/provider-sdk/calls";
+import { isSdkSpecifier, nonBrowserSdkSpecifiers } from "../../../helpers/sdk-browser-entries";
 
 const STEP = { text: "SELECT 1", language: "pgsql", segments: [{ from: "user", start: 0, end: 8 }] };
 const UNIT = { medium: "statement", steps: [STEP] };
@@ -827,25 +829,14 @@ describe("every host-supplied string is bounded", () => {
 // this module gained its first two VALUE imports and now holds by a property of the files it reaches
 // (fix round 2). `object-kinds.ts` is a file that grows, so without this a value import added there
 // puts `jose` or `node:crypto` into the client bundle with every other gate green. The provider SDK
-// is this repository's own source too (packages/provider-sdk, the home of the source bounds), so the
-// walk enters it through its package.json exports and holds it to the same rule.
+// is a package Studio installs: the walk stops at an SDK specifier and judges it by its name, an
+// entry of the browser list (tests/helpers/sdk-browser-entries.ts), and what that entry reaches is
+// the SDK's own guard's in the plugins repository.
 
 const REPO_ROOT = join(import.meta.dir, "../../../../");
 
 /** Repository-relative and POSIX-spelled, so the closure reads the same on Windows as on Linux. */
 const repoRelative = (file: string): string => relative(REPO_ROOT, file).split(sep).join("/");
-
-const SDK_NAME = "@libredb/provider-sdk";
-const SDK_DIR = join(REPO_ROOT, "packages/provider-sdk");
-const SDK_EXPORTS = (
-  JSON.parse(readFileSync(join(SDK_DIR, "package.json"), "utf8")) as { exports: Record<string, string> }
-).exports;
-
-/** The SDK file an `@libredb/provider-sdk` specifier names through the package's exports, or `undefined`. */
-function sdkFileOf(specifier: string): string | undefined {
-  const target = SDK_EXPORTS[`.${specifier.slice(SDK_NAME.length)}`];
-  return target === undefined ? undefined : join(SDK_DIR, target);
-}
 
 /** The file a specifier names, resolved the way the bundler resolves it, or `undefined`. */
 function moduleFileOf(specifier: string, fromDirectory: string): string | undefined {
@@ -857,80 +848,100 @@ function moduleFileOf(specifier: string, fromDirectory: string): string | undefi
   );
 }
 
-describe("the wire module's import closure stays free of the server", () => {
-  test("no VALUE import anywhere in the closure leaves this repository's own source", () => {
-    // Type-only imports are erased and cannot pull a package into a bundle, so only the value ones
-    // are walked, and a re-export (`export ... from`) is walked as an import, since the SDK's entries
-    // are barrels of them. A BARE specifier is what would drag `jose`, `node:crypto` or `next/server`
-    // in; `@/`, relative and the SDK's own ones are followed. The closure's answer today is that there
-    // are no other bare value imports at all, which is the strongest form of the rule and the clearest
-    // failure.
-    const entry = join(REPO_ROOT, "src/lib/api/object-edit-wire.ts");
-    const walked = new Set<string>();
-    const pending = [entry];
-    const external: string[] = [];
-    const unresolved: string[] = [];
-    while (pending.length > 0) {
-      const file = pending.pop() as string;
-      if (walked.has(file)) continue;
-      walked.add(file);
-      const here = dirname(file);
-      const statements = /^(?:import\s+(type\s+)?[^;]*?|export\s+(type\s+)?(?:\*|\{[^}]*\}))\s+from\s+"([^"]+)";/gm;
-      for (const match of readFileSync(file, "utf8").matchAll(statements)) {
-        if (match[1] !== undefined || match[2] !== undefined) continue;
-        const specifier = match[3] as string;
-        const named = `${repoRelative(file)} imports ${specifier}`;
-        const inSdk = specifier === SDK_NAME || specifier.startsWith(`${SDK_NAME}/`);
-        if (!specifier.startsWith("@/") && !specifier.startsWith(".") && !inSdk) {
-          external.push(named);
-          continue;
-        }
-        const resolved = inSdk ? sdkFileOf(specifier) : moduleFileOf(specifier, here);
-        if (resolved === undefined) unresolved.push(named);
-        else pending.push(resolved);
+/** What the walk of a module's value imports found, each module and import named repository-relative. */
+interface WireClosure {
+  /** Every module of the repository the walk entered, the entry included, sorted. */
+  readonly modules: readonly string[];
+  /** Every SDK entry the closure imports by value, by its specifier, sorted. */
+  readonly sdkEntries: readonly string[];
+  /** `<module> imports <specifier>` for an SDK entry outside the browser list. */
+  readonly refused: readonly string[];
+  /** `<module> imports <specifier>` for any other bare specifier. */
+  readonly external: readonly string[];
+  /** `<module> imports <specifier>` for an `@/` or relative specifier no file answers. */
+  readonly unresolved: readonly string[];
+}
+
+/**
+ * The walk of `entry`'s value imports (an absolute path). Type-only imports are erased and cannot pull a package into a
+ * bundle, so only the value ones are walked, and a re-export (`export ... from`) is walked as an import. `@/` and
+ * relative specifiers are followed; an SDK specifier is recorded by its name and not followed; any other bare
+ * specifier is what would drag `jose`, `node:crypto` or `next/server` in.
+ */
+function wireClosure(entry: string): WireClosure {
+  const walked = new Set<string>();
+  const pending = [entry];
+  const sdkEntries = new Set<string>();
+  const refused: string[] = [];
+  const external: string[] = [];
+  const unresolved: string[] = [];
+  while (pending.length > 0) {
+    const file = pending.pop() as string;
+    if (walked.has(file)) continue;
+    walked.add(file);
+    const here = dirname(file);
+    const statements = /^(?:import\s+(type\s+)?[^;]*?|export\s+(type\s+)?(?:\*|\{[^}]*\}))\s+from\s+"([^"]+)";/gm;
+    for (const match of readFileSync(file, "utf8").matchAll(statements)) {
+      if (match[1] !== undefined || match[2] !== undefined) continue;
+      const specifier = match[3] as string;
+      const named = `${repoRelative(file)} imports ${specifier}`;
+      if (isSdkSpecifier(specifier)) {
+        sdkEntries.add(specifier);
+        if (nonBrowserSdkSpecifiers([specifier]).length > 0) refused.push(named);
+        continue;
       }
+      if (!specifier.startsWith("@/") && !specifier.startsWith(".")) {
+        external.push(named);
+        continue;
+      }
+      const resolved = moduleFileOf(specifier, here);
+      if (resolved === undefined) unresolved.push(named);
+      else pending.push(resolved);
     }
-    expect(external).toEqual([]);
-    expect(unresolved).toEqual([]);
+  }
+  return {
+    modules: [...walked].map(repoRelative).sort(),
+    sdkEntries: [...sdkEntries].sort(),
+    refused,
+    external,
+    unresolved,
+  };
+}
+
+describe("the wire module's import closure stays free of the server", () => {
+  test("no VALUE import anywhere in the closure leaves this repository's own source but a browser SDK entry", () => {
+    // The closure's answer today is that there are no other bare value imports at all, which is the strongest form
+    // of the rule and the clearest failure.
+    const closure = wireClosure(join(REPO_ROOT, "src/lib/api/object-edit-wire.ts"));
+    expect(closure.external).toEqual([]);
+    expect(closure.refused).toEqual([]);
+    expect(closure.unresolved).toEqual([]);
     // A control on the walk itself, because an assertion over an empty or one-file closure would
     // pass for the wrong reason: the two value imports this module's docblock names, and what THEY
-    // reach, must all be in it.
-    expect([...walked].map(repoRelative).sort()).toEqual([
-      "packages/provider-sdk/src/agent/composed-sql.ts",
-      "packages/provider-sdk/src/calls/agent-card.ts",
-      "packages/provider-sdk/src/calls/answers.ts",
-      "packages/provider-sdk/src/calls/cautions.ts",
-      "packages/provider-sdk/src/calls/deadline.ts",
-      "packages/provider-sdk/src/calls/define-provider.ts",
-      "packages/provider-sdk/src/calls/env.ts",
-      "packages/provider-sdk/src/calls/freeze.ts",
-      "packages/provider-sdk/src/calls/functions.ts",
-      "packages/provider-sdk/src/calls/index.ts",
-      "packages/provider-sdk/src/calls/metadata-only.ts",
-      "packages/provider-sdk/src/calls/object-edit.ts",
-      "packages/provider-sdk/src/calls/records.ts",
-      "packages/provider-sdk/src/calls/refusals.ts",
-      "packages/provider-sdk/src/calls/results.ts",
-      "packages/provider-sdk/src/calls/session.ts",
-      "packages/provider-sdk/src/calls/source.ts",
-      "packages/provider-sdk/src/calls/test-connection-check.ts",
-      "packages/provider-sdk/src/calls/transaction.ts",
-      "packages/provider-sdk/src/calls/types.ts",
-      "packages/provider-sdk/src/errors/index.ts",
-      "packages/provider-sdk/src/manifest/absent-readings.ts",
-      "packages/provider-sdk/src/sql/grammar.ts",
-      "packages/provider-sdk/src/sql/leading-keyword.ts",
-      "packages/provider-sdk/src/sql/migration-ddl.ts",
-      "packages/provider-sdk/src/sql/operative-keyword.ts",
-      "packages/provider-sdk/src/sql/parenthesised.ts",
-      "packages/provider-sdk/src/sql/spans.ts",
-      "packages/provider-sdk/src/sql/sql-writing.ts",
-      "packages/provider-sdk/src/sql/statement-splitter.ts",
-      "packages/provider-sdk/src/sql/words.ts",
-      "packages/provider-sdk/src/values/codec.ts",
-      "src/lib/api/object-edit-wire.ts",
-      "src/lib/db/object-edit.ts",
-    ]);
+    // reach, must all be in it, and the SDK entry they import is the one named here.
+    expect(closure.modules).toEqual(["src/lib/api/object-edit-wire.ts", "src/lib/db/object-edit.ts"]);
+    expect(closure.sdkEntries).toEqual(["@libredb/provider-sdk/calls"]);
+  });
+});
+
+describe("the wire closure judges an SDK import by its specifier", () => {
+  test("a planted client module importing an SDK entry outside the browser list is refused by its specifier", () => {
+    const directory = mkdtempSync(join(tmpdir(), "object-edit-wire-"));
+    try {
+      writeFileSync(
+        join(directory, "planted.ts"),
+        'import { SOURCE_CHARACTER_LIMIT } from "@libredb/provider-sdk/calls";\nexport { composeRequestForm } from "@libredb/provider-sdk/manifest";\nimport { b } from "./b";\nimport type { T } from "@libredb/provider-sdk";\n',
+      );
+      writeFileSync(join(directory, "b.ts"), 'import { readFileSync } from "node:fs";\nexport const b = 1;\n');
+      const closure = wireClosure(join(directory, "planted.ts"));
+      expect(closure.refused).toEqual([
+        `${repoRelative(join(directory, "planted.ts"))} imports @libredb/provider-sdk/manifest`,
+      ]);
+      expect(closure.external).toEqual([`${repoRelative(join(directory, "b.ts"))} imports node:fs`]);
+      expect(closure.sdkEntries).toEqual(["@libredb/provider-sdk/calls", "@libredb/provider-sdk/manifest"]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
 

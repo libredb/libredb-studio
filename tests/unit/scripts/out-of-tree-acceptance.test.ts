@@ -123,6 +123,7 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { chatTextStream } from "../../isolated/fixtures/agent-transport";
 import { packProviders } from "../../../scripts/providers-pack";
 import { placeOutOfTreeFixture } from "../../helpers/out-of-tree-fixture";
+import { sdkSchemaFile } from "../../helpers/sdk-files";
 import {
   artifactDirectoryOf,
   lockEntryOf,
@@ -723,7 +724,7 @@ describe("the out-of-tree fixture", () => {
   });
 
   test("its manifest is admitted by the SDK's validator for the contract this repository serves", () => {
-    const schema = readFileSync(path.join(ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json"));
+    const schema = readFileSync(sdkSchemaFile(ROOT));
     const validator = compileManifestValidator(schema);
     const manifest = JSON.parse(manifestText) as { contract: string };
     expect(manifest.contract).toBe(validator.contract);
@@ -786,9 +787,7 @@ describe("the out-of-tree fixture", () => {
     expect(typeof at("/engines/0/connection/sshTunnel/refusal")).toBe("string");
 
     // The agent credential and server level claims are forced: the restrictive value is refused for this engine.
-    const validator = compileManifestValidator(
-      readFileSync(path.join(ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json")),
-    );
+    const validator = compileManifestValidator(readFileSync(sdkSchemaFile(ROOT)));
     const forced = (section: string, member: string, value: unknown, rule: string, pointer: string) => {
       const changed = JSON.parse(manifestText) as { engines: Record<string, Record<string, unknown>>[] };
       (changed.engines[0] as Record<string, Record<string, unknown>>)[section] = {

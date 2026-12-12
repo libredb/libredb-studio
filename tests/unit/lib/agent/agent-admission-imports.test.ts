@@ -1,14 +1,16 @@
 /**
  * Core's agent admission and composer of a statement language an engine declares as data read the language's data
- * alone: the engine-neutral admission (packages/provider-sdk/src/manifest/declared-request-form.ts), the generic read
- * descriptor builder (src/lib/db/operations/declared-language-read.ts), the generic descriptor builder of a curated
- * reading and its composed input (src/lib/db/operations/declared-reading.ts), the composer of the language's client, server
- * and MCP facets (src/lib/agent/languages/declared-client.ts, declared-server.ts, declared-mcp.ts) reach, by value
- * import, no module of any statement language and no provider module. A language's module is one under
+ * alone: the generic read descriptor builder (src/lib/db/operations/declared-language-read.ts), the generic descriptor
+ * builder of a curated reading and its composed input (src/lib/db/operations/declared-reading.ts), the composer of the
+ * language's client, server and MCP facets (src/lib/agent/languages/declared-client.ts, declared-server.ts,
+ * declared-mcp.ts) reach, by value import, no module of any statement language and no provider module. The
+ * engine-neutral admission of a language's request form is the SDK's (`@libredb/provider-sdk/manifest`), which can
+ * import no module of Studio's by the plugins repository's package import rule. A language's module is one under
  * src/lib/languages/<language>/ or src/lib/agent/languages/<language>/, or its admission
  * src/lib/db/operations/<language>-admission.ts; the languages are read from the tree, joined by every language a
- * provider package's manifest states data for (tests/helpers/declared-language-census.ts) and by a crafted one, so the check names each of today's language modules and still holds once a language's modules
- * are gone or its engine has moved into a package.
+ * provider package's manifest states data for (tests/helpers/declared-language-census.ts) and by a crafted one, so the
+ * check names each of today's language modules and still holds once a language's modules are gone or its engine has
+ * moved into a package.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
@@ -24,7 +26,6 @@ const ROOT = path.resolve(import.meta.dir, "../../../..");
 
 /** The modules whose value import closures this test holds. */
 const ENTRIES = [
-  "packages/provider-sdk/src/manifest/declared-request-form.ts",
   "src/lib/db/operations/declared-language-read.ts",
   "src/lib/db/operations/declared-reading.ts",
   "src/lib/agent/languages/declared-client.ts",
