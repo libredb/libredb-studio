@@ -41,8 +41,8 @@
  *   is an exact string, and a display label such as "Kafka" is not the id.
  * - Core source: files under `src/`, `bin/`, `scripts/` and `vscode-extension/src/` ending in `.ts`, `.tsx`, `.js`,
  *   `.jsx`, `.mjs`, `.cjs`, `.mts` or `.cts`, outside `src/lib/db/providers/` (counted as legacy provider files) and
- *   `src/lib/grant-register/` (counted as grant register files), except this script: its exception list quotes the excepted lines, so counting it would keep those ids
- *   named in core for as long as the list exists.
+ *   `src/lib/grant-register/` (counted as grant register files), except this script: its exception list quotes the
+ *   excepted lines, so counting it would keep those ids named in core for as long as the list exists.
  * - Generated: a core source file whose base name holds `.generated.`. It counts toward no hand-written counter, and
  *   toward generated lines unless it is a statement language module.
  * - Statement language modules: every file, of any extension, under `src/lib/languages/`; every file in a
