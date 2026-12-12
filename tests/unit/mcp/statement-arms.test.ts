@@ -412,7 +412,12 @@ describe("the SQL arm", () => {
       const engine = servedEngineRecord(id);
       // The premise: Studio writes none of its pages, and the record holds the forms the declaration states.
       expect(engine.paging).toBeNull();
-      expect(engine.readQueryForms).toEqual({ statements, paging, pagesWithOffset: true });
+      expect<unknown>(engine.readQueryForms).toEqual({
+        statements,
+        paging,
+        pagesWithOffset: true,
+        grammar: engine.statementGrammar,
+      });
       const served = mcpStatementEngines("sql");
       expect(served[served.length - 1]).toBe(engine);
       const arm = mcpStatementSurface().arms.sql;

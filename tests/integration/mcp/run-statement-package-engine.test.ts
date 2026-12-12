@@ -1463,10 +1463,11 @@ describe("a provider package's SQL engine on run_read_query", () => {
   test("a page of a package SQL engine whose session writes its own page is sent with the statement as written, and the session applies it", async () => {
     // The premise: Studio writes none of its pages, and its record holds the paging words its declaration states.
     expect(servedEngineRecord(SESSION_SQL).paging).toBeNull();
-    expect(servedEngineRecord(SESSION_SQL).readQueryForms).toEqual({
+    expect<unknown>(servedEngineRecord(SESSION_SQL).readQueryForms).toEqual({
       statements: SQL_STATEMENTS,
       paging: SESSION_SQL_PAGING,
       pagesWithOffset: true,
+      grammar: servedEngineRecord(SESSION_SQL).statementGrammar,
     });
     const seen = hooksFor(SESSION_SQL, {
       execute: (request) => {

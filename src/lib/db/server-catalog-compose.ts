@@ -944,7 +944,7 @@ export function composeServerCatalog(
     }
     // Read once: the words run_read_query says about the engine, which hold only under a grammar a register row
     // reviewed and whose text Studio reads as SQL, and only where Studio writes its pages or its session writes its own.
-    const readQueryForms = composeReadQueryForms(sqlText?.readQueryForms, paging, grants);
+    const readQueryForms = composeReadQueryForms(sqlText?.readQueryForms, paging, statementGrammar, grants);
     if (sqlText?.readQueryForms !== undefined && readQueryForms === null) {
       logger.warn(READ_QUERY_FORMS_NOT_SERVED, {
         route: COMPOSE_ROUTE,

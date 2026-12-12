@@ -206,19 +206,12 @@ export const ROW_OVER_CAP_TEXT =
 const NOT_PAGEABLE_TEXT = "This statement's result cannot be paged. Call again without offset.";
 
 /**
- * Which of the three cases kept the statement from being paged, read under the grammar the engine's record holds
- * (`EngineRecord.statementGrammar`).
- *
- * @throws {Error} Naming the engine, a host defect, for a record that carries read query forms and no statement
- *   grammar, which composition never builds.
+ * Which of the three cases kept the statement from being paged, read under the grammar the engine's read query forms
+ * carry (`ReadQueryForms.grammar`).
  */
 export function offsetRefusalText(sql: string, type: string): string {
-  const engine = servedEngineRecord(type);
-  const { rowLimit, paging, pagesWithOffset: offsetPages } = readQueryFormsOf(engine);
-  if (engine.statementGrammar === null) {
-    throw new Error(`run_read_query holds read query forms for ${engine.id}, whose record holds no statement grammar`);
-  }
-  const info = analyzeUnderGrammar(sql, engine.statementGrammar);
+  const { rowLimit, paging, pagesWithOffset: offsetPages, grammar } = readQueryFormsOf(servedEngineRecord(type));
+  const info = analyzeUnderGrammar(sql, grammar);
   if (info.type !== "SELECT") return NOT_PAGEABLE_TEXT;
   if (!offsetPages) {
     return `This engine's SQL has no OFFSET, so this query cannot be paged with offset. Page it in SQL: ${paging}.`;

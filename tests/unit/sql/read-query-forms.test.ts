@@ -7,6 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { HostPaging } from "@/lib/db/host-paging";
 import { type EngineId, servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeReadQueryForms, readQueryFormsOf } from "@/lib/sql/read-query-forms";
@@ -19,6 +20,9 @@ import { sdkSchemaFile } from "../../helpers/sdk-files";
 
 /** The grants of an engine whose grammar a register row reviewed and whose text Studio reads as SQL. */
 const REVIEWED = Object.freeze({ reviewedGrammar: true, readsSqlText: true });
+
+/** A statement grammar the forms carry by reference, told apart by a generated mark. */
+const GRAMMAR = Object.freeze({ planted: randomUUID() }) as unknown as SqlGrammar;
 
 /** The session paging of an engine whose SQL has no LIMIT, in neutral words no engine of Studio's writes. */
 const SESSION_PAGING = Object.freeze({
@@ -52,43 +56,53 @@ describe("composeReadQueryForms", () => {
 
     expect(clauses.length).toBeGreaterThan(0);
     for (const clause of clauses) {
-      const forms = composeReadQueryForms({ statements }, { clause }, REVIEWED);
+      const forms = composeReadQueryForms({ statements }, { clause, grammar: GRAMMAR }, GRAMMAR, REVIEWED);
       expect(forms?.statements).toBe(statements);
       expect(typeof forms?.paging).toBe("string");
       expect(typeof forms?.pagesWithOffset).toBe("boolean");
       expect(Object.isFrozen(forms)).toBe(true);
     }
     // limit-offset's words are the constant every legacy row that pages with LIMIT n OFFSET m holds.
-    expect(composeReadQueryForms({ statements }, { clause: "limit-offset" }, REVIEWED)).toEqual({
+    expect(
+      composeReadQueryForms({ statements }, { clause: "limit-offset", grammar: GRAMMAR }, GRAMMAR, REVIEWED),
+    ).toEqual({
       statements,
       paging: "LIMIT n OFFSET m",
       pagesWithOffset: true,
+      grammar: GRAMMAR,
     });
-    expect("rowLimit" in (composeReadQueryForms({ statements }, { clause: "limit-offset" }, REVIEWED) ?? {})).toBe(
-      false,
-    );
+    expect(
+      "rowLimit" in
+        (composeReadQueryForms({ statements }, { clause: "limit-offset", grammar: GRAMMAR }, GRAMMAR, REVIEWED) ?? {}),
+    ).toBe(false);
     // No declared forms, or no paging Studio writes: none.
-    expect(composeReadQueryForms(undefined, { clause: "limit-offset" }, REVIEWED)).toBeNull();
-    expect(composeReadQueryForms({ statements }, null, REVIEWED)).toBeNull();
+    expect(
+      composeReadQueryForms(undefined, { clause: "limit-offset", grammar: GRAMMAR }, GRAMMAR, REVIEWED),
+    ).toBeNull();
+    expect(composeReadQueryForms({ statements }, null, GRAMMAR, REVIEWED)).toBeNull();
   });
 
   test("the paging words of the offset-limit clause are OFFSET m LIMIT n, paging with an offset", () => {
     const statements = `planted ${randomUUID()}`;
 
-    expect(composeReadQueryForms({ statements }, { clause: "offset-limit" }, REVIEWED)).toEqual({
+    expect(
+      composeReadQueryForms({ statements }, { clause: "offset-limit", grammar: GRAMMAR }, GRAMMAR, REVIEWED),
+    ).toEqual({
       statements,
       paging: "OFFSET m LIMIT n",
       pagesWithOffset: true,
+      grammar: GRAMMAR,
     });
   });
 
   test("a limit clause pages by key and names no next offset", () => {
     const statements = `planted ${randomUUID()}`;
 
-    expect(composeReadQueryForms({ statements }, { clause: "limit" }, REVIEWED)).toEqual({
+    expect(composeReadQueryForms({ statements }, { clause: "limit", grammar: GRAMMAR }, GRAMMAR, REVIEWED)).toEqual({
       statements,
       paging: "ORDER BY a unique field, and for the next page add WHERE that field > the last value read",
       pagesWithOffset: false,
+      grammar: GRAMMAR,
     });
   });
 });
@@ -96,18 +110,21 @@ describe("composeReadQueryForms", () => {
 describe("composeReadQueryForms for an engine whose session writes its own page", () => {
   test("an engine whose session writes its own page states its paging words, and run_read_query reads them", async () => {
     const statements = `a SELECT, or a planted ${randomUUID()}`;
-    const forms = composeReadQueryForms({ statements, sessionPaging: SESSION_PAGING }, null, REVIEWED);
+    const forms = composeReadQueryForms({ statements, sessionPaging: SESSION_PAGING }, null, GRAMMAR, REVIEWED);
 
-    expect(forms).toEqual({ statements, ...SESSION_PAGING });
+    // The forms carry the grammar they are read under, by reference.
+    expect(forms).toEqual({ statements, ...SESSION_PAGING, grammar: GRAMMAR });
+    expect(forms?.grammar).toBe(GRAMMAR);
     expect(Object.isFrozen(forms)).toBe(true);
     expect(Object.isFrozen(forms?.rowLimit)).toBe(true);
     // A session paging with no row limit states none, and the refusals name LIMIT.
     const unlimited = composeReadQueryForms(
       { statements, sessionPaging: { paging: SESSION_PAGING.paging, pagesWithOffset: true } },
       null,
+      GRAMMAR,
       REVIEWED,
     );
-    expect(unlimited).toEqual({ statements, paging: SESSION_PAGING.paging, pagesWithOffset: true });
+    expect(unlimited).toEqual({ statements, paging: SESSION_PAGING.paging, pagesWithOffset: true, grammar: GRAMMAR });
     expect("rowLimit" in (unlimited ?? {})).toBe(false);
 
     // Over a served record: the forms its declaration states, with no paging Studio writes.
@@ -115,7 +132,14 @@ describe("composeReadQueryForms for an engine whose session writes its own page"
     await withCatalog(mcpPackageSqlCatalog({ id, statements: null, declare: withSessionPaging(statements) }), () => {
       const engine = servedEngineRecord(id);
       expect(engine.paging).toBeNull();
-      expect(readQueryFormsOf(engine)).toEqual({ statements, ...SESSION_PAGING });
+      expect<unknown>(readQueryFormsOf(engine)).toEqual({
+        statements,
+        ...SESSION_PAGING,
+        grammar: engine.statementGrammar,
+      });
+      expect(readQueryFormsOf(engine).grammar).toBe(
+        engine.statementGrammar as NonNullable<typeof engine.statementGrammar>,
+      );
       expect(mcpStatementToolFor(id)).toBe("run_read_query");
     });
   });
@@ -127,21 +151,22 @@ describe("composeReadQueryForms for an engine whose session writes its own page"
     const forms = composeReadQueryForms(
       { statements, sessionPaging: { paging: SESSION_PAGING.paging } },
       null,
+      GRAMMAR,
       REVIEWED,
     );
 
     expect(forms?.pagesWithOffset).toBe(false);
     expect(Object.hasOwn(forms ?? {}, "pagesWithOffset")).toBe(true);
-    expect(forms).toEqual({ statements, paging: SESSION_PAGING.paging, pagesWithOffset: false });
+    expect(forms).toEqual({ statements, paging: SESSION_PAGING.paging, pagesWithOffset: false, grammar: GRAMMAR });
   });
 
   test("session paging under a grammar no register row reviews serves nothing", async () => {
     const statements = `a SELECT, or a planted ${randomUUID()}`;
     const declared = { statements, sessionPaging: SESSION_PAGING };
 
-    expect(composeReadQueryForms(declared, null, { reviewedGrammar: false, readsSqlText: true })).toBeNull();
-    expect(composeReadQueryForms(declared, null, { reviewedGrammar: true, readsSqlText: false })).toBeNull();
-    expect(composeReadQueryForms(declared, null, { reviewedGrammar: false, readsSqlText: false })).toBeNull();
+    expect(composeReadQueryForms(declared, null, GRAMMAR, { reviewedGrammar: false, readsSqlText: true })).toBeNull();
+    expect(composeReadQueryForms(declared, null, GRAMMAR, { reviewedGrammar: true, readsSqlText: false })).toBeNull();
+    expect(composeReadQueryForms(declared, null, GRAMMAR, { reviewedGrammar: false, readsSqlText: false })).toBeNull();
 
     // Over a served record whose row reviews no grammar: no forms, so run_read_query does not serve it.
     const id = plantedEngineId();
@@ -165,7 +190,8 @@ describe("composeReadQueryForms for an engine whose session writes its own page"
     expect(() =>
       composeReadQueryForms(
         { statements: "a SELECT", sessionPaging: SESSION_PAGING },
-        { clause: "limit-offset" },
+        { clause: "limit-offset", grammar: GRAMMAR },
+        GRAMMAR,
         REVIEWED,
       ),
     ).toThrow(
@@ -178,7 +204,8 @@ describe("readQueryFormsOf", () => {
   test("a record's read query forms are answered by reference, and a record that holds none is refused by name", () => {
     const forms = composeReadQueryForms(
       { statements: `planted ${randomUUID()}` },
-      { clause: "limit-offset" },
+      { clause: "limit-offset", grammar: GRAMMAR },
+      GRAMMAR,
       REVIEWED,
     );
     const record = { id: "acmeformed" as EngineId, readQueryForms: forms };
