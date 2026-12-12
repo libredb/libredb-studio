@@ -274,6 +274,28 @@ describe("a package engine's read query forms", () => {
     });
   });
 
+  test("a package engine that pages with no offset and states no row limiting clause is told, past the row cap, to page in SQL", async () => {
+    const LIMITED = plantedEngineId();
+    const limited = () =>
+      mcpPackageSqlCatalog({
+        id: LIMITED,
+        statements: STATEMENTS,
+        declare: (engine) => {
+          declare(engine);
+          (engine.sqlText.paging as { clause: string }).clause = "limit";
+        },
+      });
+    await inPlaceOfFileCatalog(limited(), () => {
+      // The premise: no row limiting clause of its own, and no offset.
+      expect(readQueryFormsOf(servedEngineRecord(LIMITED)).rowLimit).toBeUndefined();
+      expect(pagesWithOffset(LIMITED)).toBe(false);
+      // Only the row refusal changes: an offset is never named, and the byte refusal stays the shared one.
+      expect(tooLargeTextsOf(LIMITED)).toEqual({
+        rows: `The result has more than 1000 rows, the most this server reads for one call. Add a LIMIT of 1000 or less, and page it in SQL: ${KEYSET}.`,
+      });
+    });
+  });
+
   test("a session-paged engine's row refusal names its own row limiting clause", async () => {
     const SESSION_PAGED = plantedEngineId();
     // Neutral words no engine of Studio's writes: an engine whose session writes its own page, whose SQL has no LIMIT.
