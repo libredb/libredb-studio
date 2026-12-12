@@ -2,7 +2,7 @@
 #
 # The authoritative coverage rule is `bun run coverage:check`
 # (scripts/check-coverage.mjs) in the "Unit & Integration Tests" job: the merged
-# lcov must hold 99% of its lines and 90% of the lines of src/, and that job is
+# lcov must run every line of src/ but the accepted list's, and that job is
 # a required check. A second gate that can
 # disagree with it would be worse than none - Codecov computes its own
 # base via carry-forward and can report a delta on a run where the required gate

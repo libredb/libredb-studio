@@ -104,10 +104,10 @@ Bun's lcov is per function: a process that only loads a module reports the funct
 So the merge takes the record with the most executed lines as the authority for which lines are coverable, and takes each line's hit count as the highest across all records.
 Two files run without coverage, `COVERAGE_EXEMPT_FILES` in [`tests/runner/discover.ts`](../tests/runner/discover.ts): each imports a whole module chain without exercising it, and could otherwise become that authority for a file no other process loads.
 
-`bun run coverage:check` ([`scripts/check-coverage.mjs`](../scripts/check-coverage.mjs)) holds two floors on the merged report: 99% of the lines of the whole report, and 90% of the lines of `src/`.
-The merge keeps only `src/`, so the report and `src/` hold the same lines and the first floor binds.
-Under either floor it fails and prints the uncovered file and line ranges of what failed.
-The VS Code extension runs the same script on its own report, where everything is one area and the whole-report floor binds.
+`bun run coverage:check` ([`scripts/check-coverage.mjs`](../scripts/check-coverage.mjs)) requires every line of `src/` in the merged report to run, except the blocks [`scripts/coverage-accepted-lines.json`](../scripts/coverage-accepted-lines.json) names.
+Each entry there is a block of source no test can run, a raise for a state an earlier check already refuses, named by its file and its lines' text, with its reason and the issue that removes it.
+The list only shrinks: an entry whose block runs, is gone or is found more than once fails the check, as does any other line that does not run, and the check prints each.
+The VS Code extension runs the same script on its own report without `--every-line`, under a floor of 99% of its lines.
 
 In CI the suite runs as four shards, each `bun run test --coverage --shard=I/4`, and one job merges them with `--merge-shards=4`.
 The split is round-robin over the sorted file list: deterministic, balanced by count, and needing no weights file; a split weighted by duration was measured no faster at four shards, because the slowest file alone sets the floor.
