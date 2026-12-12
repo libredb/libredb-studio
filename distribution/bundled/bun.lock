@@ -6,7 +6,7 @@
       "dependencies": {
         "@libredb/provider-bigquery": "0.1.1",
         "@libredb/provider-cassandra": "0.1.1",
-        "@libredb/provider-clickhouse": "0.1.1",
+        "@libredb/provider-clickhouse": "0.1.2",
         "@libredb/provider-couchbase": "0.1.1",
         "@libredb/provider-databend": "0.1.1",
         "@libredb/provider-db2": "0.1.1",
@@ -23,17 +23,17 @@
         "@libredb/provider-libsql": "0.1.1",
         "@libredb/provider-milvus": "0.1.1",
         "@libredb/provider-modbus": "0.1.1",
-        "@libredb/provider-mongodb": "0.1.1",
+        "@libredb/provider-mongodb": "0.1.2",
         "@libredb/provider-mqtt": "0.1.1",
         "@libredb/provider-mssql": "0.1.1",
         "@libredb/provider-mtconnect": "0.1.1",
-        "@libredb/provider-mysql": "0.1.1",
+        "@libredb/provider-mysql": "0.1.2",
         "@libredb/provider-neo4j": "0.1.1",
         "@libredb/provider-netconf": "0.1.1",
         "@libredb/provider-opcua": "0.1.1",
-        "@libredb/provider-oracle": "0.1.1",
+        "@libredb/provider-oracle": "0.1.2",
         "@libredb/provider-oxia": "0.1.1",
-        "@libredb/provider-postgres": "0.1.1",
+        "@libredb/provider-postgres": "0.1.2",
         "@libredb/provider-prometheus": "0.1.1",
         "@libredb/provider-qdrant": "0.1.1",
         "@libredb/provider-rabbitmq": "0.1.1",
@@ -70,7 +70,7 @@
 
     "@libredb/provider-cassandra": ["@libredb/provider-cassandra@0.1.1", "", {}, "sha512-vgH4DQjXkwwBOW+xuYvq9DQw2N08JU7/MpqK3c9ZRkuLFkBuUs7AYlrirMb4/ifh/tHuHEnbaVOWWbFcfj/lCQ=="],
 
-    "@libredb/provider-clickhouse": ["@libredb/provider-clickhouse@0.1.1", "", {}, "sha512-Hi3W8bXfwzbzL54iUiNeISPdh2ZyGQfnjcdOXRZZ0G9rUd3GZT6RrUji38BHpV1G3V0grLHkIUwsUYPjBmwdug=="],
+    "@libredb/provider-clickhouse": ["@libredb/provider-clickhouse@0.1.2", "", {}, "sha512-ful8oZIpt0K8egfMMwYIcxaeoAZNFVwU/3RVFKTFywK1Z9oBO07x3RdpFFoc5WaRCOaVMRuYXIH0UJ5SmVGi2A=="],
 
     "@libredb/provider-couchbase": ["@libredb/provider-couchbase@0.1.1", "", {}, "sha512-DFQNeQ8Gslejvz9tZbTdbmmzjXtXxNqYfDNpYMsnc4K4QFsxp4iOhmRr+rNr+sIry/EfHed3IDtUEW+FvSw7jQ=="],
 
@@ -104,7 +104,7 @@
 
     "@libredb/provider-modbus": ["@libredb/provider-modbus@0.1.1", "", {}, "sha512-LCmWJhcG9ng/5a6cJYiXowDRl7pgNe2ZDNW4K0jdekau6SCiEQFUQ5Mx76uUe2gdCQ2+/CL2hWB485Hw3H4JGw=="],
 
-    "@libredb/provider-mongodb": ["@libredb/provider-mongodb@0.1.1", "", {}, "sha512-JHoA/vOuw7Q/G3H0xo5DE3sSNDRuxmxGdh3OGLltlVRR4Df9+UFftJYLIELJvenlNjW5GnJ6V+zX+Dqwl5L4Zg=="],
+    "@libredb/provider-mongodb": ["@libredb/provider-mongodb@0.1.2", "", {}, "sha512-MnYdYt+B2Et1ZGCuBzUayBgyuh+1LDfaQQKqG3igXcjX8jv4lVKTPGiAaMAL+tgHA61anUB0QdL7a+PF9f4YFg=="],
 
     "@libredb/provider-mqtt": ["@libredb/provider-mqtt@0.1.1", "", {}, "sha512-w7jsqpymeeM2GRMMspA+fatURtQLFg1pA1g48nXbxhLa+DRzwe/IBVxYZC+5PIwKC1cCxwdhWTAfv2unbGWP5g=="],
 
@@ -112,7 +112,7 @@
 
     "@libredb/provider-mtconnect": ["@libredb/provider-mtconnect@0.1.1", "", {}, "sha512-aeJU3eNL+/rsPDu8RCx0d0lRVWCazAg7shjYRc3nhF2asIBAT/YWYlCG6dUKJfA6cv6ktVjIV2jCmoKSOU4e+w=="],
 
-    "@libredb/provider-mysql": ["@libredb/provider-mysql@0.1.1", "", {}, "sha512-qbfDRriMrGy/jCf5CT+aRNlMiE0ZMcT0ztt9L2UuMEQxYT+W1kGyhDHWvxcP5lSN2/p7nqKCRLjyqOcKR2r2cQ=="],
+    "@libredb/provider-mysql": ["@libredb/provider-mysql@0.1.2", "", {}, "sha512-EsN8b5M9/PimvpdD4ITMxGnA9r294aS8CO73mBDNAtxERsXV8Hp0JPo+TA+AkwI3W07WED02MXNEU7VEp/w1cQ=="],
 
     "@libredb/provider-neo4j": ["@libredb/provider-neo4j@0.1.1", "", {}, "sha512-lT6J2Ci5rQg86VQuHhuP4ipvlkPhm2jg625L3QpdGGK/IWT48Fbp5ZnTUq/KcOB9sKIGRsCIFfRGLAwtbQDIHw=="],
 
@@ -120,11 +120,11 @@
 
     "@libredb/provider-opcua": ["@libredb/provider-opcua@0.1.1", "", {}, "sha512-9Y2Hi/noNqN0jcAzQDwpN3GgnIYy7frbna4t/TaG2RtO3qYahr8Myn2TzKQyn9trAsxEzO4HODGZzch6I5OXXA=="],
 
-    "@libredb/provider-oracle": ["@libredb/provider-oracle@0.1.1", "", { "optionalDependencies": { "oracledb": "26.0.0" } }, "sha512-zCLh0jEfabKD9ItEuBveojzTPjyRBh2bp/DR1g8Rj4mmi6eLtFm5nfZaLYwIKh6S7VhnlToliZHG3vtw8VNIGw=="],
+    "@libredb/provider-oracle": ["@libredb/provider-oracle@0.1.2", "", { "optionalDependencies": { "oracledb": "26.0.0" } }, "sha512-gDw0F25clCPcSRsp0/soFPWvN2lEe8ZP78BjEPTBuB36mTbzfcOHVbtqjiFybHgEBeYjoXQV3OBjVB8MKWgkKA=="],
 
     "@libredb/provider-oxia": ["@libredb/provider-oxia@0.1.1", "", {}, "sha512-8R7OMgCD1k32P0rrFF2mFZnU6zsasVi4uuqwQGUzGyjWjPM7KJe3PXJNcbFCjkhbl0OegDpUVf+On3c5RhQOXg=="],
 
-    "@libredb/provider-postgres": ["@libredb/provider-postgres@0.1.1", "", {}, "sha512-uGyr/LFzUDan7Faf17y0WF8Zb94JZkoMGcBcvjjcOvcsxI84yowip+sXwg/D9Fo3Ap8DbC0eOafGnMKuan6Umw=="],
+    "@libredb/provider-postgres": ["@libredb/provider-postgres@0.1.2", "", {}, "sha512-4qK7Zc5yB465J3M0dUjBoXoKeNK7tJD1OMlC13zZTHBMWnVI+QCC3LbJSf2ZHAkDYhETI9GEJWsOj5iJG84SKA=="],
 
     "@libredb/provider-prometheus": ["@libredb/provider-prometheus@0.1.1", "", {}, "sha512-QtiwVyNjTriCQP9nasI3y9MPUWx51Ru3EL1wIkZXCECgg8IZposFd9PGp5ZDtSyYdxe+8VJBrUV765W+6LkEsg=="],
 
