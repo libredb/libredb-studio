@@ -4,6 +4,7 @@ import { agentLanguageMcpFacets } from "@/lib/agent/languages/mcp";
 import {
   AGENT_TOOL_DEFINITIONS,
   type AgentToolDefinition,
+  type AgentCoreToolName,
   type AgentToolName,
   agentToolDefinition,
 } from "@/lib/agent/tools";
@@ -61,7 +62,7 @@ describe("no agent or MCP tool reaches provider management", () => {
     const registry = createCanonicalOperationRegistry();
     const languages = Object.keys(agentLanguageMcpFacets()) as AgentStatementLanguageId[];
     const workflows = Object.keys(AGENT_WORKFLOW_BUDGETS) as AgentRunWorkflowType[];
-    const names = Object.keys(AGENT_TOOL_DEFINITIONS) as AgentToolName[];
+    const names = Object.keys(AGENT_TOOL_DEFINITIONS) as AgentCoreToolName[];
     const definitions: AgentToolDefinition[] = [
       ...Object.values(AGENT_TOOL_DEFINITIONS),
       ...languages.flatMap((language) =>

@@ -38,7 +38,7 @@ import {
   AGENT_TOOL_DEFINITIONS,
   type AgentDeclaredToolName,
   type AgentToolName,
-  agentToolDefinition,
+  selectAgentTools,
 } from "@/lib/agent/tools";
 import type { AgentRunEvent, AgentRunWorkflowType } from "@/lib/agent/types";
 import { createCanonicalOperationRegistry, isStatementReadOperation } from "@/lib/db/operations/descriptors";
@@ -70,15 +70,17 @@ describe("the tools a run is offered", () => {
     for (const language of LANGUAGES) {
       const arms: Partial<Record<Exclude<AgentToolName, AgentDeclaredToolName>, { readonly inputSchema: unknown }>> =
         languageToolArms()[language];
-      for (const { workflow, variant } of variantsOf(language)) {
-        for (const tool of variant.tools) {
+      for (const { workflow } of variantsOf(language)) {
+        for (const { name: tool, inputSchema } of selectAgentTools({
+          mode: "agent",
+          workflowType: workflow,
+          statementLanguage: language,
+        })) {
           // A declared reading's tool has no arm: it is executed by declared-execution.ts.
           const arm = Object.hasOwn(arms, tool) ? arms[tool as keyof typeof arms] : undefined;
           if (arm === undefined) continue;
           checked += 1;
-          expect(arm.inputSchema, `${language} ${workflow} ${tool}`).toBe(
-            agentToolDefinition(language, workflow, tool).inputSchema,
-          );
+          expect(arm.inputSchema, `${language} ${workflow} ${tool}`).toBe(inputSchema);
         }
       }
     }

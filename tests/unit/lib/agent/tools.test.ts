@@ -4,7 +4,11 @@ import { providerError } from "@libredb/provider-sdk/errors";
 import { asSchema } from "ai";
 import { z } from "zod";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import type { AgentDeclaredLanguageId, AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
+import {
+  type AgentDeclaredLanguageId,
+  AgentManifestError,
+  type AgentStatementLanguageId,
+} from "@/lib/agent/agent-manifest";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AgentRepairLedger, fingerprintStatement } from "@/lib/agent/repair-ledger";
 import {
@@ -394,6 +398,10 @@ describe("selectAgentTools — the server decides, from the persisted mode and w
       expect(
         selectAgentTools({ ...persisted("agent", "investigation"), statementLanguage }).map((tool) => tool.name),
       ).toEqual(["run_read_query", "compose_report"]);
+      // A workflow the planted language offers no tools for is a named error, never another language's tools.
+      expect(() => selectAgentTools({ ...persisted("agent", "query-optimization"), statementLanguage })).toThrow(
+        new AgentManifestError("no query-optimization variant for acmeread"),
+      );
     });
   });
 

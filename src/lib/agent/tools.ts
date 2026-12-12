@@ -183,10 +183,9 @@ import { nonFiniteWord } from "@/lib/non-finite";
 import { hasOptimizerHint } from "@/lib/sql/optimizer-hints";
 import {
   type AgentStatementArgument,
+  AgentManifestError,
   type AgentStatementLanguageId,
-  type AgentWorkflowVariant,
   PLAN_ESTIMATE_OPERATIONS,
-  requiredVariant,
 } from "./agent-manifest";
 import { connectionIdentity, heldSnapshotForConnection, rowBudgetIn } from "./context-snapshot";
 import { offersRefusalExamples } from "./models";
@@ -220,8 +219,10 @@ import { engineServerDialect } from "./package-dialect";
 import type {
   AgentDeclaredReadOperation,
   AgentFamilyOperationIds,
+  AgentOfferedTool,
   AgentPlanReading,
   AgentRecommendationCard,
+  AgentToolOverrides,
 } from "./languages/pack";
 import {
   CURATED_CALL_LANGUAGE,
@@ -232,7 +233,6 @@ import {
   languageServerPack,
   runServerPack,
   serverLanguageClientPack,
-  servedClientPacks,
 } from "./languages/server";
 import { type AgentAutoExecutePlan, evaluateAutoExecute } from "./auto-execute";
 import { type AgentPlanSummary, agentPlanReading, summarisePlan } from "./plan-summary";
@@ -311,6 +311,14 @@ declare const declaredTool: unique symbol;
  * records with `Object.hasOwn`.
  */
 export type AgentDeclaredToolName = string & { readonly [declaredTool]: true };
+
+/**
+ * A tool Studio's agent defines itself, every `AgentToolName` but a declared reading's: the names
+ * `AGENT_TOOL_DEFINITIONS` holds, each resolved through `agentToolDefinition`. A declared reading's tool is never
+ * looked up by its name: the server facet of its language carries its definition in the workflow's list
+ * (`AgentLanguageServerPack.workflowTools`).
+ */
+export type AgentCoreToolName = Exclude<AgentToolName, AgentDeclaredToolName>;
 
 declare const declaredReadingOperation: unique symbol;
 
@@ -1107,26 +1115,21 @@ export const AGENT_TOOL_DEFINITIONS: Readonly<Record<AgentToolName, AgentToolDef
 } satisfies Record<AgentToolName, AgentToolDefinition>);
 
 /**
- * The definition a run of `workflow` in `language` is offered for the tool `name`.
+ * The definition a run of `workflow` in `language` is offered for Studio's own tool `name`.
  *
  * Every SQL run, and every run recorded before languages existed, reads the record above unchanged, which is what
  * keeps the SQL tool schemas byte-identical. A workflow on a later language overrides only the entries whose argument
- * it names differently, and a declared language's reading workflow defines its reading's tool there, which the record
- * above never holds; the lookup is here so that the run loop's offer and its dispatch read the same definition. Both
- * records are read with `Object.hasOwn`, so a declared tool name never reads an inherited member.
- *
- * @throws {Error} A host defect, naming the tool: a name neither the workflow's overrides nor Studio's record holds.
+ * it names differently; the lookup is here so that the run loop's offer and its dispatch read the same definition.
+ * Total: the record above holds every core name. A declared reading's tool is not a core name, and its definition is
+ * the one its language's server facet carries in the workflow's list (`workflowTools`).
  */
 export function agentToolDefinition(
   language: AgentStatementLanguageId | undefined,
   workflow: AgentRunWorkflowType,
-  name: AgentToolName,
+  name: AgentCoreToolName,
 ): AgentToolDefinition {
-  const overrides = languageServerPack(statementFamilyOf(language)).toolOverrides[workflow];
-  if (overrides !== undefined && Object.hasOwn(overrides, name)) return overrides[name] as AgentToolDefinition;
-  if (Object.hasOwn(AGENT_TOOL_DEFINITIONS, name)) return AGENT_TOOL_DEFINITIONS[name];
-  throw new Error(
-    `The tool ${JSON.stringify(name)} has no definition for a ${workflow} run of ${statementFamilyOf(language)}: a host defect.`,
+  return (
+    languageServerPack(statementFamilyOf(language)).toolOverrides[workflow]?.[name] ?? AGENT_TOOL_DEFINITIONS[name]
   );
 }
 
@@ -1148,38 +1151,66 @@ function recommendChangeDefinition(
 /** Planning is toolless. Not "filtered to nothing" — there is nothing to filter. */
 const NO_TOOLS: readonly AgentToolDefinition[] = Object.freeze([]);
 
-/**
- * Workflow type → the tools that workflow may use (#330 T2), read from the workflow's
- * variant in `agent-manifest.ts`, which is the one place a tool set is decided, with
- * `inspect_operations` offering only the readings of the run's recorded engine.
- *
- * Memoised per VARIANT and per list of offered readings, not per workflow, language or
- * engine, so a run is handed the same frozen array on every turn, as it was when each
- * set was a constant here, two variants of one workflow can never share a set by
- * accident, and two engines that offer the same readings share one.
- */
-const VARIANT_TOOLS = new WeakMap<AgentWorkflowVariant, Map<string, readonly AgentToolDefinition[]>>();
+/** The overrides of a workflow whose language replaces no definition, one key for every such workflow's offer. */
+const NO_OVERRIDES: AgentToolOverrides = Object.freeze({});
 
+/**
+ * Workflow type → the tools that workflow may use (#330 T2), read from the server facet of
+ * the run's language (`workflowTools`), whose list states the tools its client variant in
+ * `agent-manifest.ts` names, in the same order, built from the same rule
+ * (`tests/unit/lib/agent/offered-tool-lists.test.ts` holds the two equal), with
+ * `inspect_operations` offering only the readings of the run's recorded engine. A core
+ * name is resolved by `agentToolDefinition`; a declared reading's tool is its carried
+ * definition.
+ *
+ * Memoised per offered list, per the workflow's overrides and per list of offered
+ * readings, the three things an offer is resolved from, not per workflow, language or
+ * engine, so a run is handed the same frozen array on every turn, as it was when each
+ * set was a constant here, two lists of one workflow can never share a set by accident,
+ * and two engines that offer the same readings share one.
+ */
+const OFFERED_TOOLS = new WeakMap<
+  readonly AgentOfferedTool[],
+  WeakMap<AgentToolOverrides, Map<string, readonly AgentToolDefinition[]>>
+>();
+
+/**
+ * The tools a run of `workflow` in `language` is offered, as its server facet lists them.
+ *
+ * @throws {AgentManifestError} Naming both, where the language offers no tools for the workflow: it has no variant of
+ *   it, which the run header check refuses before a run is driven.
+ */
 function workflowTools(
   language: AgentStatementLanguageId | undefined,
   workflow: AgentRunWorkflowType,
   engine: string | undefined,
 ): readonly AgentToolDefinition[] {
-  const variant = requiredVariant(language, workflow, servedClientPacks());
-  let byReadings = VARIANT_TOOLS.get(variant);
+  const family = statementFamilyOf(language);
+  const pack = languageServerPack(family);
+  const offered = Object.hasOwn(pack.workflowTools, workflow) ? pack.workflowTools[workflow] : undefined;
+  if (offered === undefined) throw new AgentManifestError(`no ${workflow} variant for ${family}`);
+  const overrides = pack.toolOverrides[workflow] ?? NO_OVERRIDES;
+  let byOverrides = OFFERED_TOOLS.get(offered);
+  if (byOverrides === undefined) {
+    byOverrides = new WeakMap();
+    OFFERED_TOOLS.set(offered, byOverrides);
+  }
+  let byReadings = byOverrides.get(overrides);
   if (byReadings === undefined) {
     byReadings = new Map();
-    VARIANT_TOOLS.set(variant, byReadings);
+    byOverrides.set(overrides, byReadings);
   }
   const readings = agentReadingsOf(engine);
   const key = readings.join(",");
   let tools = byReadings.get(key);
   if (tools === undefined) {
     tools = Object.freeze(
-      variant.tools.map((name) =>
-        name === "inspect_operations"
-          ? inspectOperationsDefinition(readings)
-          : agentToolDefinition(language, workflow, name),
+      offered.map((tool) =>
+        typeof tool !== "string"
+          ? tool.definition
+          : tool === "inspect_operations"
+            ? inspectOperationsDefinition(readings)
+            : agentToolDefinition(language, workflow, tool),
       ),
     );
     byReadings.set(key, tools);
