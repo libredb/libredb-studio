@@ -82,16 +82,29 @@ The merge refuses to start unless the shards' records account for every selected
 
 ## Workspace packages (`packages/`)
 
-The root `package.json` declares `"workspaces": ["packages/*"]`, and [`packages/README.md`](../packages/README.md) holds the package rules: layout, imports, Docker, the library and the gates.
+The root `package.json` declares `"workspaces": ["packages/*"]`, and its one package is the grant register, `packages/grant-register/`.
+[`packages/README.md`](../packages/README.md) holds the package rules: layout, imports, Docker, the library and the gates.
 [`scripts/workspace-packages.mjs`](../scripts/workspace-packages.mjs) states the layout once, and the runner, the focused-test guard, the coverage merge and gate and the library build read it from there.
 [`bunfig.toml`](../bunfig.toml) sets the hoisted linker: without it, Bun 1.4.4 switches a workspace root to its isolated linker as soon as one package exists, which moves every dependency under `node_modules/.bun`.
 The linker is not recorded in `bun.lock`, so the file travels with every install, the images' included.
 Without a package's `package.json`, a frozen install skips the package and still exits 0, so every Dockerfile takes every package's manifest before its install, and [`tests/unit/docker-workspace-install.test.ts`](../tests/unit/docker-workspace-install.test.ts) holds that.
 [`tests/unit/package-gates.test.ts`](../tests/unit/package-gates.test.ts) plants a violation in a throwaway package for the install, Biome, ESLint and knip, and fails when one of them stops seeing it.
 
-### The provider SDK
+### The provider SDK and the bundled set
 
-Studio installs `@libredb/provider-sdk` at an exact version; the library imports it at run time and declares it as a dependency.
+The SDK and every provider package are built, tested and published from [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), and Studio installs them from npm.
+Studio installs `@libredb/provider-sdk` at an exact version in the root `package.json`, locked by the root `bun.lock`; the library imports it at run time and declares it as a dependency.
+The bundled set is [`distribution/bundled/package.json`](../distribution/bundled/package.json), each package at an exact version, locked by `distribution/bundled/bun.lock`.
+`bun run bundled:install` installs that set into `distribution/bundled/node_modules/` with a frozen lockfile, and every test, guard and build reads the bundled packages from there ([`scripts/bundled-set.mjs`](../scripts/bundled-set.mjs)), so it runs after `bun install` in a fresh checkout, as [`scripts/ci-install.sh`](../scripts/ci-install.sh) does in CI.
+
+A change to the SDK or to a provider reaches Studio as a release there and then a bump here:
+
+1. Set the new exact version in `package.json` for the SDK, or in `distribution/bundled/package.json` for a provider package; a package that needs a newer SDK moves with it, since admission validates each manifest with Studio's SDK.
+2. Rewrite the lockfile of what moved: `bun install` at the root for the SDK, and `bun install --ignore-scripts --linker=hoisted` inside `distribution/bundled/` for the set, since `bundled:install` refuses a list its lockfile does not match.
+3. Run `bun run bundled:install`, then `bun run bundled:review` and `bun run providers:docs`, and commit what they rewrite: `distribution/bundled-review.json` and the generated provider list.
+
+[`tests/unit/write-confirmation-set.test.ts`](../tests/unit/write-confirmation-set.test.ts) fails until the review matches the installed set, so a bump that changes a grant or a confirmation record shows it as a diff of the review.
+[`tests/unit/shipped-engines.test.ts`](../tests/unit/shipped-engines.test.ts) holds the shipped engine ids to the installed manifests, `bun run providers:docs:check` holds the provider list, and CI's `Engine Smoke - Build Payload` job checks each package's registry signature and provenance ([DISTRIBUTION.md](DISTRIBUTION.md#bundled-providers-directory)).
 
 ### The provider pack step (`providers:pack`)
 

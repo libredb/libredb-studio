@@ -612,7 +612,7 @@ bun run test:coverage
 | **Unit** | `tests/unit/` | Pure functions: SQL reading, connection strings, data masking, query limiter, schema diff, error classes, and the packaging and chart manifests |
 | **API** | `tests/api/` | Route handlers: auth, query, transaction, maintenance, AI endpoints, middleware |
 | **Integration** | `tests/integration/` | The MCP server, seed, storage and packaging layers |
-| **Providers** | `packages/<name>/tests/` | Each provider package's own tests, one integration file per engine |
+| **Grant register** | `packages/grant-register/tests/` | The grant register package's schema, reader and types; each provider package's tests live in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins) |
 | **Hooks** | `tests/hooks/` | React hooks: auth, connections, tabs, query execution, transactions, inline editing, monitoring |
 | **Security** | `tests/security/` | The posture `docs/SECURITY.md` claims: route exposure, headers, audit channels, credential handling |
 | **Evals** | `tests/evals/` | LLM prompt behaviour against recorded models |

@@ -1,83 +1,61 @@
 # Workspace packages
 
 This directory holds Studio's bun workspace packages, declared by the root `package.json` as `"workspaces": ["packages/*"]`.
-The provider SDK and the provider packages live in libredb/libredb-studio-plugins; Studio installs the SDK as a dependency and the bundled packages from `distribution/bundled/`.
-
-`packages/grant-register/`, `@libredb/grant-register`, holds the schema and reader of the rows that grant an engine's claims.
+Its one package is the grant register, `packages/grant-register/` (`@libredb/grant-register`): the schema and reader of the rows that grant an engine's claims.
 A bundled package's grant is its own manifest's `grants` member, and an operator's package's grant is its providers lock entry's.
-The committed register, `src/register.json`, holds no row.
+The committed register, `packages/grant-register/src/register.json`, holds no row.
+
+The provider SDK and the provider packages are not workspace packages: they live in libredb/libredb-studio-plugins, and Studio installs the SDK from the root `package.json` and the bundled set from `distribution/bundled/package.json` ([docs/TOOLCHAIN.md](../docs/TOOLCHAIN.md#the-provider-sdk-and-the-bundled-set)).
 
 ## Layout
 
-A workspace package is a directory `packages/<name>/` holding a `package.json`.
-Its source is under `packages/<name>/src/` and its tests are under `packages/<name>/tests/`, with `packages/<name>/tests/live/` left to be run by hand, as the root's `tests/live/` is.
-Nothing else under `packages/` is code.
-A file such as this README is not a package, and a directory without a `package.json` is refused by name by every gate that lists packages, so a stray directory never holds tests that silently do not run.
-
-`scripts/workspace-packages.mjs` states this rule once, and the gates below read it from there.
+A workspace package is a directory `packages/<name>/` holding a `package.json`, its source under `src/` and its tests under `tests/`, with `tests/live/` left to be run by hand.
+A file such as this README is not a package, and a directory without a `package.json` is refused by name by every gate that lists packages.
+`scripts/workspace-packages.mjs` states this rule once, and the gates read it from there.
 
 ## Install
 
-`bunfig.toml` sets `[install] linker = "hoisted"`.
-Without it, bun 1.4.4 installs a workspace root with its isolated linker as soon as one package exists, which moves every dependency under `node_modules/.bun` and changes the layout Studio builds, tests and ships with.
-With it, the layout stays the one a root without packages gets, and each package is linked at `node_modules/<name>`.
-The linker is not recorded in `bun.lock`, so the setting has to travel with every install, the images' included.
+`bunfig.toml` sets `[install] linker = "hoisted"`, so a workspace root keeps the layout a root without packages gets and each package is linked at `node_modules/<name>`.
+Without it, bun switches a workspace root to its isolated linker, which moves every dependency under `node_modules/.bun`.
+`bun.lock` does not record the linker, so the file travels with every install, the images' included.
 
 ## Imports
 
-Every module a package holds, its source, its tests and the modules its `build` script runs, imports its own files, Node built-ins, the names its `package.json` declares and `@libredb/provider-sdk`, and a module of its tests may also import a `bun:` module such as `bun:test`.
-A package's `build` script is `node <file>` for a module it holds outside `src/` and `tests/`, named by a path of letters, digits, `.`, `_`, `-` and `/` with no `..` segment, and the package has no `prebuild` or `postbuild` script, which `bun run build` runs around the build.
-In this repository a build module, a module outside `src/` and `tests/`, also imports no `child_process`, and a package directory holds no `bunfig.toml` in any case of its letters, which can make the build's `node` run Bun.
-The rule reads the specifiers written in a module, so a computed `import()` or a `createRequire` call is not judged.
-A package never imports an `@/` path or a path out of its own directory, so it depends on no other package's internals and on none of Studio's, and moving it to a repository of its own changes no import.
-Studio's own code, under `src/`, `bin/`, `scripts/`, `tests/`, `e2e/` and `vscode-extension/src/`, reaches a package only by its name, never by a path into `packages/`, so what Studio sees of a package is what its `exports` publish.
-Studio's own code never imports a provider package, by name or by path, so a provider's code reaches Studio only through admission; `@libredb/provider-sdk` and `@libredb/provider-loader` are the two `@libredb/provider-` names it imports.
-The published library's composed module, `.lib-build/library-bundled-packages.mjs`, is a git-ignored build output outside Studio's code directories: the library's stage step writes it from its lock's data, and it imports a staged artifact by its path in the staging directory, never `packages/` or a package name, and only for a package the stage step admitted (scripts/library-providers.ts).
-Nor does it import a driver a provider package declares in its `dependencies`, `optionalDependencies` or `peerDependencies`, unless `CORE_IMPORTED_DRIVERS` in `scripts/check-build-output.ts` names that importer, so a driver leaves Studio with its engine.
-A package never imports or declares another provider package: only `@libredb/provider-sdk`, and `@libredb/provider-kit` in its tests and its `devDependencies`, a name the rule admits though no package of that name exists in this repository.
-A root file that imports a package by name needs the package in the root `devDependencies` as `"workspace:*"`, or knip reports it as unlisted.
+A package's modules import its own files, Node built-ins, the names its `package.json` declares and `@libredb/provider-sdk`, and its tests may also import a `bun:` module.
+A module outside its `src/` and `tests/` imports no `child_process`.
+A package never imports an `@/` path or a path out of its own directory.
+Studio's own code, under `src/`, `bin/`, `scripts/`, `tests/`, `e2e/` and `vscode-extension/src/`, reaches a package only by its name, never by a path into `packages/`.
+Studio's code never imports a provider package, by name or by path: `@libredb/provider-sdk` and `@libredb/provider-loader` are the two `@libredb/provider-` names it imports, and a provider's code reaches Studio only through admission.
+Nor does it import a driver a bundled provider package declares, unless `CORE_IMPORTED_DRIVERS` in `scripts/check-build-output.ts` names that importer.
 `tests/unit/package-imports.test.ts` holds these rules.
 
 ## Docker
 
-Each Dockerfile installs its dependencies from a partial file set, and two files change what that install does without failing it.
-Without `bunfig.toml` the image installs with the isolated linker, and without a package's `package.json` a frozen install skips the package and still exits 0.
-So the deps stage copies `package.json bun.lock bunfig.toml` together, and takes every package's `package.json` from a first stage, `workspace-manifests`, whose one command copies the `package.json` of each directory right under `packages/` into a tree of its own, since a wildcard `COPY` would flatten the directories.
-No Dockerfile names a package, so adding one changes no Dockerfile.
-`tests/unit/docker-workspace-install.test.ts` runs that command over the repository and over a planted tree, and fails when a Dockerfile's deps stage leaves out one of those files.
+A frozen install without a package's `package.json` skips the package and still exits 0.
+So each Dockerfile's deps stage copies `package.json bun.lock bunfig.toml` together and takes every package's `package.json` from a first stage, `workspace-manifests`, which copies the manifest of each directory right under `packages/`; no Dockerfile names a package.
+`tests/unit/docker-workspace-install.test.ts` holds that.
 The builder stage asserts that `.next/standalone/packages` does not exist, and `scripts/lib/prune-standalone-payload.sh` removes `packages/` from every standalone payload.
 
 ## Library
 
-`@libredb/studio` on npm cannot depend on an unpublished package, so the library build (`tsup.config.ts`) bundles every workspace package, its code and its declarations, by the names `scripts/workspace-packages.mjs` lists.
-The declaration build resolves a package through TypeScript `paths` that map each of its `exports` entries, the root and every subpath, to the entry's file under `packages/<name>/` (`workspacePackageSourcePaths`), so rollup-plugin-dts inlines the package's declarations, its own relative imports included, instead of leaving an import of the unpublished package.
-Every `exports` entry is therefore one path string; a conditional-exports object is refused by name, because no single source file stands for it.
-A package is never a root `dependencies`, `peerDependencies` or `optionalDependencies` entry, since a consumer's install would look for it on the registry; the root may list it under `devDependencies`.
-Every `dependencies` and `peerDependencies` name of a package is also a root `dependencies` or `peerDependencies` name, because the bundled package's drivers are the library's own.
-The library's build imports each carried artifact's entry by its path in `dist/providers/`, from the module its stage step wrote (`docs/TOOLCHAIN.md`, "The library build (`build:lib`)").
-`bun run lib:load` enforces all of this on the packed package (`docs/TOOLCHAIN.md`, "The packed library loads (`lib:load`)").
+`@libredb/studio` on npm cannot depend on an unpublished package, so the library build (`tsup.config.ts`) bundles each workspace package, its code and its declarations, by the names `scripts/workspace-packages.mjs` lists.
+The declaration build maps each `exports` entry of a package to its file under `packages/<name>/` through TypeScript `paths`, so each entry is one path string and a conditional-exports object is refused by name.
+A package is never a root `dependencies`, `peerDependencies` or `optionalDependencies` entry, and each of its `dependencies` and `peerDependencies` is also the root's.
+`bun run lib:load` enforces this on the packed package ([docs/TOOLCHAIN.md](../docs/TOOLCHAIN.md#the-packed-library-loads-libload)).
 
 ## Planes
 
-Tests resolve Studio's and the grant register's source, and read the SDK and the bundled packages as installed: a package's `exports`, `main`, `module` and `types` point under its `src/`, and no test under `tests/` or `packages/<name>/tests/` imports a `dist/` path, `@libredb/studio` by name or a package's `dist/` subpath.
-`bun run lib:load`, `bun run lib:lock` and the lock module's build test (`tests/unit/scripts/build-lock-module.test.ts`), which builds the module it runs and the out-of-tree acceptance (`scripts/out-of-tree-acceptance.ts`), which packs the tarball it installs, are the only paths through a built artifact.
+Tests resolve the grant register's source and read the SDK and the bundled packages as installed: a package's `exports` and `types` point under its `src/`, and no test imports a `dist/` path or `@libredb/studio` by name.
+`bun run lib:load`, `bun run lib:lock`, the lock module's build test and the out-of-tree acceptance are the only paths through a built artifact.
 `tests/unit/source-plane.test.ts` holds both rules.
 
 ## Gates
 
 Every gate that finds its files by a `src/` or `tests/` path also reads a package:
 
-- The test runner (`tests/runner/discover.ts`) runs `packages/<name>/tests/` beside `tests/`, and accepts a selector under either.
-- The focused-test guard (`scripts/only-check.mjs`) reads the tracked files under `packages/<name>/tests/`.
-- The coverage merge (`scripts/merge-lcov.mjs`) keeps `packages/<name>/src/` records, so a package's uncovered line counts against the coverage floor, and `bun run coverage:check` passes `--packages-from=.`, so a package with a `src/` directory and no record fails it by name.
-- SonarCloud (`sonar-project.properties`) reads a package's `src/` as source and its `tests/` as tests.
-- Biome (`biome.json` `files.includes`) formats `packages/**`.
-- oxlint and ESLint lint the whole tree, and the type-aware ESLint block also covers `packages/*/src/**/*.ts`.
-- knip analyses each package as a workspace, through the root `package.json` `workspaces`.
-- The root `tsc` checks every `.ts` file under the root, packages included.
-- The packed library check (`bun run lib:load`) fails on a dist or a packed manifest that names a package, and on a package dependency the root does not declare.
-- The package import rule (`tests/unit/package-imports.test.ts`) reads every module of every package and its `build` script, and every core file that names `packages/`, as "Imports" says.
-- The VS Code extension's bundle checks (`vscode-extension/scripts/bundle-checks.mjs`) refuse package code in the host and webview bundles, the SDK in the host bundle, and in the webview bundle any SDK entry but the SQL, row helper and vector entries.
+- the test runner (`tests/runner/discover.ts`) and the focused-test guard (`scripts/only-check.mjs`) read `packages/<name>/tests/`;
+- the coverage merge keeps `packages/<name>/src/` records and `bun run coverage:check` holds each package as an area of its own, failing by name a package no record covers;
+- SonarCloud, Biome, oxlint, ESLint with its type-aware block, knip (each package a workspace) and `tsc` read the packages;
+- the VS Code extension's bundle checks refuse package code in the host and webview bundles.
 
 `tests/unit/package-gates.test.ts` plants a violation in a throwaway package for the install, Biome, ESLint and knip, and fails when one of them stops seeing it.
-`docs/TOOLCHAIN.md`, "Workspace packages (`packages/`)", records the measurements behind these choices.
