@@ -512,7 +512,7 @@ for the same reason `latest` and `main` do.
 |---|---|---|---|---|
 | none | `Dockerfile` | official Node 26 image on `trixie-slim` (glibc) | all, with each package's glibc native files | the default; unchanged, and what every example in this repository pulls |
 | `-alpine` | `Dockerfile.alpine` | official Node 26 image on `alpine3.25` (musl) | all, with each package's musl native files | a much smaller OS attack surface: measured with Trivy 0.73.0 on 2026-09-15, the Debian base carries 3 CRITICAL / 52 HIGH OS findings that belong to the distro (the newest `node:26-trixie-slim` scores identically) against 0 / 2 for `node:26-alpine` |
-| `-alpine-slim` | `Dockerfile.alpine-slim` | `alpine:3.24` with Alpine's own `nodejs` package | all, without the native files of the packages its variant names | smallest; see the trade below |
+| `-alpine-slim` | `Dockerfile.alpine-slim` | `alpine:3.25` with Alpine's own `nodejs` package | all, without the native files of the packages its variant names | smallest; see the trade below |
 
 The two official Node bases are pinned to one exact Node 26 release in each Dockerfile's `FROM` line, which a Dependabot base-image bump moves, so the table names only the major; the Dockerfile is the authority for the exact release.
 
