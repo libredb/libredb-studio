@@ -356,7 +356,6 @@ describe("the engine smoke", () => {
         for (const file of ["bundled-set.mjs", "workspace-packages.mjs"]) {
           writeFileSync(join(root, "scripts", file), readFileSync(join(ROOT, "scripts", file)));
         }
-        mkdirSync(join(root, "packages"));
         mkdirSync(join(root, "distribution"));
         writeFileSync(join(root, BUNDLED_LIST), JSON.stringify({ packages: ["distribution/not-a-package"] }));
         const result = listCount(root);
