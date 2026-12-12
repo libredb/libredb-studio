@@ -1,5 +1,6 @@
 /**
- * Each tool gate sees a workspace package (packages/README.md, "Gates").
+ * Each tool gate sees a workspace package (packages/README.md, "Gates"), and the lint gate holds
+ * the one rule that guards an XSS sink.
  *
  * Every case plants one violation in `packages/planted/` of a throwaway root that carries
  * the repository's own configuration file for that gate, and asserts the gate reports it.
@@ -121,6 +122,31 @@ describe("the gates see a workspace package", () => {
     expect(run.exitCode).toBe(1);
     expect(run.output).toContain("packages/planted/src/unused.ts");
     expect(run.output).not.toContain("packages/planted/src/index.ts");
+  }, 60_000);
+});
+
+describe("the lint gate", () => {
+  test("oxlint refuses dangerouslySetInnerHTML in application code", () => {
+    // react/no-danger sits in a category .oxlintrc.json leaves off, so the file names it; without
+    // that line a new use of the attribute, an XSS sink, would pass the gate unreported.
+    const made = root({
+      copy: [".oxlintrc.json"],
+      workspaces: false,
+      files: {
+        "src/components/Planted.tsx":
+          "export function Planted({ html }: { html: string }) {\n  return <div dangerouslySetInnerHTML={{ __html: html }} />;\n}\n",
+      },
+      linkNodeModules: true,
+    });
+
+    const run = runTool(made, "oxlint/bin/oxlint", ["--format", "json"], { timeoutMs: 50_000 });
+
+    expect(run.exitCode).toBe(1);
+    const report: { diagnostics: { code: string; severity: string; labels: { span: { line: number } }[] }[] } =
+      JSON.parse(run.stdout);
+    expect(
+      report.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity, diagnostic.labels[0].span.line]),
+    ).toEqual([["react(no-danger)", "error", 2]]);
   }, 60_000);
 });
 
