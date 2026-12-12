@@ -11,7 +11,7 @@
 # while those files are the same bytes, since a COPY --from is keyed by the
 # checksum of the files it copies. Its base is the deps stage's, so one image
 # bump moves both.
-FROM oven/bun:1.4.4 AS workspace-manifests
+FROM oven/bun:1.4.5 AS workspace-manifests
 WORKDIR /usr/src/workspace
 COPY packages ./packages
 RUN mkdir manifests && for manifest in packages/*/package.json; do mkdir -p "manifests/$(dirname "$manifest")" && cp "$manifest" "manifests/$manifest"; done
@@ -19,7 +19,7 @@ RUN mkdir manifests && for manifest in packages/*/package.json; do mkdir -p "man
 # Bun for fast dependency installation, Node.js for build
 # Bun's JIT compiler segfaults under QEMU emulation (ARM64 cross-build),
 # so we use Node.js for the Next.js build step.
-FROM oven/bun:1.4.4 AS deps
+FROM oven/bun:1.4.5 AS deps
 WORKDIR /usr/src/app
 RUN apt-get update && apt-get install -y python3 make g++ --no-install-recommends && rm -rf /var/lib/apt/lists/*
 # bunfig.toml carries the hoisted linker, and every workspace package's package.json comes from the
@@ -59,7 +59,7 @@ RUN set -eux; \
 # (lib/binding.js reads process.platform/arch and detects musl via
 # process.report), so neither the ABI nor the libc of the installing stage
 # constrains the stage that requires it.
-FROM node:26.14.0-trixie-slim AS builder
+FROM node:26.15.0-trixie-slim AS builder
 WORKDIR /usr/src/app
 COPY --from=deps /usr/src/app/node_modules ./node_modules
 COPY . .
@@ -158,7 +158,7 @@ RUN set -eux; \
 
 # Production image - use Node.js slim for lower memory footprint
 # trixie-slim: glibc must match the stage where native modules were built (see builder).
-FROM node:26.14.0-trixie-slim AS runner
+FROM node:26.15.0-trixie-slim AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production

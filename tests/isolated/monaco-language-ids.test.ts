@@ -55,6 +55,8 @@
  * Measured on monaco-editor 0.57.0, 2026-09-28: 89 basic ids, 4 rich ids, and exactly one of the
  * four rich ids (`json`) absent from the 89, the same counts 0.56.0 gave on 2026-09-13; and on
  * 2026-09-30 one core id, `plaintext`, in the one `min/vs/editor-*.js` file the package ships.
+ * Measured again on monaco-editor 0.58.0, 2026-12-12: the same 89 basic ids, 4 rich ids, `json` the one
+ * rich id absent from the basic ones, and `plaintext` the one core id.
  *
  * THE FLEET IT READS. It built every legacy provider through the REAL `createDatabaseProvider` and read the kinds each
  * declared, which is why it lives under `tests/isolated/`: every file under `tests/api/` mocks the factory. No legacy
@@ -96,7 +98,7 @@ const EDITOR_CORE_DIR = join(MONACO_ROOT, "min/vs");
  * re-measure rather than to edit the digit. Read from the installed package so a dependency bump
  * fails here first, with the old and the new version both on screen.
  */
-const MONACO_VERSION = "0.57.0";
+const MONACO_VERSION = "0.58.0";
 const BASIC_LANGUAGE_COUNT = 89;
 
 /**
