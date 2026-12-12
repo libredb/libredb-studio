@@ -1,5 +1,5 @@
 import type { PageBound } from "@libredb/provider-sdk/calls";
-import { encodeValue, ValueCodecError, type WireValue } from "@libredb/provider-sdk/values";
+import { encodeValue, type WireValue } from "@libredb/provider-sdk/values";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { isPackageFailure, packageFailureAnswer, studioFailureAnswer } from "@/lib/api/package-errors";
@@ -41,11 +41,9 @@ import {
   type McpToolCall,
 } from "../context";
 import {
-  engineError,
   MCP_CALL_READ_ALLOWANCE,
   MCP_CANCELLED_TEXT,
   MCP_CELL_FORM,
-  MCP_CELL_REFUSED_PREFIX,
   MCP_NOT_VISIBLE_TEXT,
   MCP_PROVIDER_BYTE_CAP,
   MCP_PROVIDER_ROW_CAP,
@@ -281,20 +279,16 @@ function profileRefusal(
   ];
 }
 
-function resultOf(call: StatementCall, type: string, answer: ReadOnlyPageAnswer, scrub: ProviderTextScrub): Answer {
+function resultOf(call: StatementCall, type: string, answer: ReadOnlyPageAnswer): Answer {
   const { args, arm, offset } = call;
   const { result: raw, pageApplied } = answer;
   // A non-paging arm asked for no page, so it reports none, whatever the provider says it applied.
   const pages = arm.paging === "offset";
   // Only the rows an answer can carry: a value in the row past the page, which proves more exist, never refuses it.
   // Each row is encoded on its own, as the host's pump measured it, so the list around the rows adds no level to a
-  // cell's nesting.
-  let page: { [column: string]: WireValue }[];
-  try {
-    page = raw.rows.slice(0, args.max_rows).map((row) => encodeValue(row)) as { [column: string]: WireValue }[];
-  } catch (error) {
-    return [engineError(MCP_CELL_REFUSED_PREFIX, error, scrub, call.author), "mcp_execution_failed"];
-  }
+  // cell's nesting: every cell is one the pump admitted to the value codec's domain and Studio's row form kept there
+  // (`packageRows` in src/lib/api/package-rows.ts), so the codec refuses none of them here.
+  const page = raw.rows.slice(0, args.max_rows).map((row) => encodeValue(row)) as { [column: string]: WireValue }[];
   const columns = raw.fields.map((name) => {
     const type = raw.columnTypes?.[name];
     return type === undefined ? { name } : { name, type };
@@ -358,8 +352,7 @@ function pageOf(call: StatementCall, type: string): { readonly page: PageBound }
 }
 
 /**
- * A statement that failed on the host core's read-only execute, answered in this order: a value the host's page cannot
- * carry by the codec's sentence behind the notice; Studio's refusal of an offset the provider did not apply in Studio's
+ * A statement that failed on the host core's read-only execute, answered in this order: Studio's refusal of an offset the provider did not apply in Studio's
  * words, which say which case kept the provider from paging; a provider's refusal of a non-zero offset, from its
  * prepare or its read path, in its own words behind the notice; anything else as a failed acquisition is. Both offset
  * refusals are answered by class before the settle-time rule, as the refusals of a synchronous prepare always were.
@@ -372,9 +365,6 @@ function statementFailure(
   scrub: ProviderTextScrub,
 ): Answer {
   const { error } = failed;
-  if (error instanceof ValueCodecError) {
-    return [engineError(MCP_CELL_REFUSED_PREFIX, error, scrub, call.author), "mcp_execution_failed"];
-  }
   if (error instanceof StudioOffsetRefusal) {
     return [ownWordsError(offsetRefusalText(call.statement, call.type)), "mcp_offset_unsupported"];
   }
@@ -484,12 +474,12 @@ async function executeOpened(
   // A provider whose principal check runs before every statement, rather than at the open, refuses there, in the
   // tool's sentence. That refusal quotes names any user of the database may have chosen (a function, a view, a role),
   // so it goes behind a notice naming the provider, scrubbed, redacted and cut as an engine message is. A value the
-  // host core's page cannot carry, refused by the value codec as the host measures the rows, is refused as the answer's
-  // own cut refuses one, by the codec's sentence behind the notice.
+  // host core's pump refuses by the value codec as it measures the rows is the package's statement failure, answered by
+  // the record's grant (`packageStatementFailure` in src/lib/api/package-errors.ts).
   if (executed.kind === "failed") return statementFailure(call, executed, deadline, record, scrub);
   const { result, pageApplied } = executed.value;
   // The notes an arm answers are the provider's text too, scrubbed before the answer is built.
-  return resultOf(call, connection.type, { result: withScrubbedWarnings(scrub, result), pageApplied }, scrub);
+  return resultOf(call, connection.type, { result: withScrubbedWarnings(scrub, result), pageApplied });
 }
 
 /**
