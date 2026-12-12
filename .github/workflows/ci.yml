@@ -1387,10 +1387,12 @@ jobs:
 
       # The bundled list's install, every target's native packages included,
       # audited by `npm audit signatures` (the npm of the Node set up above):
-      # every package's registry signature verifies, and every provider
-      # package's SLSA provenance names the plugins repository's release
-      # workflow (scripts/bundled-provenance.ts). It reads the public registry
-      # only, as the payload's own install does, so it needs no secret.
+      # every package bun.lock locks comes from the default registry at the
+      # integrity it serves, every installed package's registry signature
+      # verifies, and every provider package's SLSA provenance names the
+      # plugins repository's release workflow and the bytes bun.lock locks
+      # (scripts/bundled-provenance.ts). It reads the public registry only, as
+      # the payload's own install does, so it needs no secret.
       - name: Check the provenance of the bundled provider packages
         run: bun scripts/bundled-provenance.ts
 
