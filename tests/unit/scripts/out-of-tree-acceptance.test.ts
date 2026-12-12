@@ -132,7 +132,7 @@ import {
   writeArtifact,
 } from "../../helpers/provider-artifacts";
 import { shippedEngineIds } from "../../helpers/shipped-engines";
-import { checkBuildOutput, regularFiles } from "../../../scripts/check-build-output";
+import { checkBuildOutput, hostOf, regularFiles } from "../../../scripts/check-build-output";
 import { moduleSpecifiers } from "../lib/db/provider-imports/scan";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -2644,7 +2644,8 @@ describe("the out-of-tree acceptance's pack, lock and build output steps", () =>
       write("standalone/.next/server/chunks/core.js", "export const core = 1;\n");
       write("standalone/node_modules/clean-dep/index.js", "module.exports = {};\n");
       const checked = () =>
-        checkBuildOutput({ repositoryRoot: ROOT, standalone, packageDirectories: [], exceptions: [] }).problems;
+        checkBuildOutput({ repositoryRoot: ROOT, standalone, packageDirectories: [], exceptions: [], host: hostOf() })
+          .problems;
       expect(checked()).toEqual([`check-build-output: ${standalone} holds no .next/static directory`]);
 
       // A client tree an earlier run left in the standalone is replaced, not merged into.
