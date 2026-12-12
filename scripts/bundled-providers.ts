@@ -6,8 +6,8 @@
  * operator's.
  *
  * Which packages a distribution bundles is distribution data outside core: the list `distribution/bundled-providers.json`
- * (`BUNDLED_LIST`), a JSON object whose key `packages` is an array of repository-relative POSIX paths, each a provider
- * package of the repository (`providerPackageDirectories` in scripts/workspace-packages.mjs), none twice. Its one other
+ * (`BUNDLED_LIST`), read by the bundled set (scripts/bundled-set.mjs), a JSON object whose key `packages` is an array of
+ * repository-relative POSIX paths, each a provider package of the repository, none twice. Its one other
  * key, `variants`, which it may leave out, is the packing policy of a distribution that bundles the same packages with
  * less native code: an object from a variant's name, lower-case letters, digits and hyphens starting with a letter, to
  * an object whose one key, `withoutNative`, is an array of one or more of the listed `packages`, none twice, each of
@@ -81,95 +81,25 @@ import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import { decodeJson, MANIFEST_FILE_NAME } from "../src/lib/provider-host/provider-artifact";
 import { main as lockMain } from "./providers-lock";
 import { type PackedPackage, packProviders } from "./providers-pack";
-import { providerPackageDirectories } from "./workspace-packages.mjs";
+import { BUNDLED_LIST, bundledList, type ListRead, VARIANT_NAME } from "./bundled-set.mjs";
 
-/** The distribution list, relative to the repository's root. */
-export const BUNDLED_LIST = "distribution/bundled-providers.json";
+export { BUNDLED_LIST };
 
 const USAGE =
   "Usage: bun scripts/bundled-providers.ts --out <absolute directory> [--native-target <os>-<cpu>[-<libc>] ... | --no-native-files] [--without-native <package name> ...] [--variant <name>]";
 const PREFIX = "bundled-providers";
-
-/** The form of a variant's name, in the list and on the command line; see the module's docblock. */
-const VARIANT_NAME = /^[a-z][a-z0-9-]*$/;
-
-/**
- * The list's answer: the listed package directories, repository-relative, in the list's order, and each variant's
- * `withoutNative` directories by its name, in the list's order, or its refusal.
- */
-type ListRead =
-  | {
-      readonly ok: true;
-      readonly packages: readonly string[];
-      readonly variants: ReadonlyMap<string, readonly string[]>;
-    }
-  | { readonly ok: false; readonly refusal: string };
 
 /** Whether `value` is a JSON object: not null, not an array. */
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** The provider packages `distribution/bundled-providers.json` under `root` lists; see the module's docblock. */
+/**
+ * The provider packages `distribution/bundled-providers.json` under `root` lists, as the bundled set reads them
+ * (`bundledList` in scripts/bundled-set.mjs); see the module's docblock.
+ */
 export function bundledProviderPackages(root: string): ListRead {
-  const file = path.join(root, ...BUNDLED_LIST.split("/"));
-  const refuse = (why: string): ListRead => ({ ok: false, refusal: `${PREFIX}: ${file}: ${why}` });
-  let bytes: Buffer;
-  try {
-    bytes = fs.readFileSync(file);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return refuse("the list is missing");
-    throw error;
-  }
-  const decoded = decodeJson(bytes);
-  if (decoded === undefined) return refuse("the list is not UTF-8 JSON without a byte order mark");
-  const value = decoded.value;
-  if (!isObject(value)) return refuse("the list is not a JSON object");
-  const extra = Object.keys(value).find((key) => key !== "packages" && key !== "variants");
-  if (extra !== undefined) {
-    return refuse(`the list has the key ${JSON.stringify(extra)}, and its keys are "packages" and "variants"`);
-  }
-  const entries = value.packages;
-  if (!Array.isArray(entries)) return refuse('the list\'s "packages" is not an array');
-  const providers = new Set<string>(providerPackageDirectories(root));
-  const packages: string[] = [];
-  for (const [index, entry] of entries.entries()) {
-    if (typeof entry !== "string") return refuse(`the entry packages[${index}] is not a string`);
-    if (!providers.has(entry)) {
-      return refuse(`the entry ${JSON.stringify(entry)} is not a provider package of the repository`);
-    }
-    if (packages.includes(entry)) return refuse(`the entry ${JSON.stringify(entry)} is listed twice`);
-    packages.push(entry);
-  }
-  const stated = value.variants ?? {};
-  if (!isObject(stated)) return refuse('the list\'s "variants" is not an object');
-  const variants = new Map<string, readonly string[]>();
-  for (const [name, variant] of Object.entries(stated)) {
-    if (!VARIANT_NAME.test(name)) {
-      return refuse(
-        `the variant name ${JSON.stringify(name)} is not lower-case letters, digits and hyphens, starting with a letter`,
-      );
-    }
-    const quoted = JSON.stringify(name);
-    if (!isObject(variant) || Object.keys(variant).join() !== "withoutNative") {
-      return refuse(`the variant ${quoted} is not an object whose one key is "withoutNative"`);
-    }
-    const without = variant.withoutNative;
-    if (!Array.isArray(without) || without.length === 0) {
-      return refuse(`the variant ${quoted}'s "withoutNative" is not an array of one entry or more`);
-    }
-    const directories: string[] = [];
-    for (const [index, entry] of without.entries()) {
-      if (typeof entry !== "string")
-        return refuse(`the entry variants.${name}.withoutNative[${index}] is not a string`);
-      const named = `the entry ${JSON.stringify(entry)} of the variant ${quoted}`;
-      if (!packages.includes(entry)) return refuse(`${named} is not a package the list names`);
-      if (directories.includes(entry)) return refuse(`${named} is listed twice`);
-      directories.push(entry);
-    }
-    variants.set(name, directories);
-  }
-  return { ok: true, packages, variants };
+  return bundledList(root);
 }
 
 /** What the bundled step needs: the pack step's own options but the package directories, which the list names. */

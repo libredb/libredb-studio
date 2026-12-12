@@ -5,16 +5,16 @@
  *
  * The lock written holds each entry's `name` and `version` only, the two members the exporters read; the other members
  * of a real lock (scripts/providers-lock.ts) are Studio's admission's, which no exporter performs. A package is either
- * one of the committed bundled packages (`committedBundledPackages`: each package `distribution/bundled-providers.json`
- * lists, in the list's order, named and versioned by its package.json, with its committed manifest) or a planted one a
- * test writes out.
+ * one of the committed bundled packages (`committedBundledPackages`: each package of the bundled set,
+ * scripts/bundled-set.mjs, in the list's order, named and versioned by its package.json, with its manifest) or a
+ * planted one a test writes out.
  *
  * Every call writes a new directory under the system's temporary directory and answers its path; the caller removes it.
  */
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { bundledProviderPackages } from "../../scripts/bundled-providers";
+import { bundledPackages } from "../../scripts/bundled-set.mjs";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 
@@ -41,20 +41,14 @@ function readRepositoryJson(file: string): Record<string, unknown> {
 /**
  * The committed bundled packages, in `distribution/bundled-providers.json`'s order.
  *
- * @throws {Error} With the list's refusal, or naming a package.json without a string name and version.
+ * @throws {Error} With the bundled set's refusal, which names a package.json without a string name and version.
  */
 export function committedBundledPackages(): readonly BundledPackage[] {
-  const listed = bundledProviderPackages(REPOSITORY_ROOT);
-  if (!listed.ok) throw new Error(listed.refusal);
-  return listed.packages.map((directory) => {
-    const packageDirectory = path.join(REPOSITORY_ROOT, ...directory.split("/"));
-    const packageFile = path.join(packageDirectory, "package.json");
-    const { name, version } = readRepositoryJson(packageFile);
-    if (typeof name !== "string" || typeof version !== "string") {
-      throw new Error(`${packageFile} states no string name and version`);
-    }
-    return { name, version, manifest: readRepositoryJson(path.join(packageDirectory, "libredb-provider.json")) };
-  });
+  return bundledPackages(REPOSITORY_ROOT).map(({ name, version, manifestFile }) => ({
+    name,
+    version,
+    manifest: readRepositoryJson(manifestFile),
+  }));
 }
 
 /** The path of `pkg`'s manifest in the bundled providers directory `directory`. */

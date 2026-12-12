@@ -8,7 +8,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { bundledProviderPackages } from "../../scripts/bundled-providers";
+import { BUNDLED_LIST, bundledProviderPackages } from "../../scripts/bundled-providers";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
 import {
   publishedConnectableProductCount,
@@ -59,13 +59,18 @@ describe("the list refuses by name", () => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
-  /** A planted root holding one planted provider package. */
+  /** A planted root whose bundled list names one planted provider package. */
   function plantedRoot(engines: unknown): string {
     const root = mkdtempSync(path.join(tmpdir(), "shipped-engines-"));
     roots.push(root);
     const planted = path.join(root, "packages", "provider-planted");
     mkdirSync(planted, { recursive: true });
-    writeFileSync(path.join(planted, "package.json"), JSON.stringify({ name: "@acme/provider-planted" }));
+    mkdirSync(path.join(root, "distribution"));
+    writeFileSync(path.join(root, BUNDLED_LIST), JSON.stringify({ packages: ["packages/provider-planted"] }));
+    writeFileSync(
+      path.join(planted, "package.json"),
+      JSON.stringify({ name: "@acme/provider-planted", version: "1.0.0" }),
+    );
     if (engines !== undefined) {
       writeFileSync(
         path.join(planted, "libredb-provider.json"),

@@ -1,8 +1,12 @@
 /**
- * The server catalog boot composes when repository provider packages are admitted: each package's committed manifest
- * (packages/<directory>/libredb-provider.json), admitted by the SDK's validator, with the grants it states as its
- * package rows, as the bundled packages' rows are composed. No package code is imported: a case that reads only the
- * catalog (a seed schema, a discovered connection's validation) needs the manifest and nothing else.
+ * The server catalog boot composes when bundled provider packages are admitted: each package's manifest, admitted by
+ * the SDK's validator, with the grants it states as its package rows, as the bundled packages' rows are composed. No
+ * package code is imported: a case that reads only the catalog (a seed schema, a discovered connection's validation)
+ * needs the manifest and nothing else.
+ *
+ * A package is named by its key in the bundled set (scripts/bundled-set.mjs), the last segment of its npm name, such as
+ * `provider-postgres`, and the set answers its name, its manifest file, its entry file and its directory; a key the set
+ * holds no package of is thrown by name.
  */
 import { readFileSync } from "node:fs";
 import type { GrantRegister } from "@libredb/grant-register";
@@ -28,16 +32,17 @@ import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { composedCapabilities } from "./generator-engine";
 import { admittedFor, VALIDATOR, withCatalog } from "./package-catalog";
+import { bundledPackage } from "../../scripts/bundled-set.mjs";
 
-const PACKAGES_ROOT = path.resolve(import.meta.dir, "..", "..", "packages");
+const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 
-/** The catalog serving the repository packages under packages/<directory> for each directory named, in order. */
+/** The catalog serving the bundled package of each key named, in order. */
 export function servingCommittedPackages(...directories: readonly string[]): ServerCatalog {
   return servingCommittedPackagesBeside([], [], ...directories);
 }
 
 /**
- * {@link servingCommittedPackages} with each package bundled, from its directory under packages/, as Studio's
+ * {@link servingCommittedPackages} with each package bundled, from its directory in the bundled set, as Studio's
  * distribution ships it: a case that reads what only a bundled package serves, such as the resource kinds the
  * Kubernetes discovery export is read by (src/lib/seed/resource-discovery-kinds.ts).
  */
@@ -59,9 +64,9 @@ export async function servingBundledCommittedPackagesWithFunctions(
 }
 
 /**
- * The catalog serving the planted packages `planted`, granted by their package rows `rows`, beside the repository
- * packages under packages/<directory> for each directory named, in order: a case that plants an engine of its own and
- * reads a seed connection of a packaged engine too.
+ * The catalog serving the planted packages `planted`, granted by their package rows `rows`, beside the bundled package
+ * of each key named, in order: a case that plants an engine of its own and reads a seed connection of a packaged engine
+ * too.
  */
 export function servingCommittedPackagesBeside(
   planted: readonly AdmittedForCatalog[],
@@ -73,7 +78,7 @@ export function servingCommittedPackagesBeside(
 
 /**
  * {@link servingCommittedPackages} with each package's function table, read from the record its entry
- * (packages/<directory>/src/index.ts) exports, so a host call of a package function, such as an agent overlay's
+ * (its entry file in the bundled set) exports, so a host call of a package function, such as an agent overlay's
  * composer or shape test, runs the package's own code. Unlike {@link servingCommittedPackages}, this imports the code of
  * each package named.
  */
@@ -93,13 +98,13 @@ export async function servingCommittedPackagesWithCode(...directories: readonly 
   return composeCommitted([], [], directories, {}, await packageCode(directories));
 }
 
-/** The function table and implementation each package's entry (packages/<directory>/src/index.ts) exports. */
+/** The function table and implementation each package's entry file exports. */
 async function packageCode(
   directories: readonly string[],
 ): Promise<Record<string, { readonly functions: ProviderFunctions; readonly impl: ProviderImpl<unknown> }>> {
   const code: Record<string, { readonly functions: ProviderFunctions; readonly impl: ProviderImpl<unknown> }> = {};
   for (const directory of directories) {
-    const entry = pathToFileURL(path.join(PACKAGES_ROOT, directory, "src", "index.ts")).href;
+    const entry = pathToFileURL(bundledPackage(REPOSITORY_ROOT, directory).entryFile).href;
     // oxlint-disable-next-line no-await-in-loop -- each package's entry is imported once, in the order named.
     const record = (
       (await import(entry)) as {
@@ -153,17 +158,16 @@ function committedPackages(
 ): CommittedPackages {
   const admitted: { readonly entry: AdmittedForCatalog; readonly manifest: ProviderManifest }[] = [];
   for (const directory of directories) {
-    const name = `@libredb/${directory}`;
-    const verdict = VALIDATOR.validate(
-      JSON.parse(readFileSync(path.join(PACKAGES_ROOT, directory, "libredb-provider.json"), "utf8")),
-    );
+    const pkg = bundledPackage(REPOSITORY_ROOT, directory);
+    const name = pkg.name;
+    const verdict = VALIDATOR.validate(JSON.parse(readFileSync(pkg.manifestFile, "utf8")));
     if (!verdict.admitted) throw new Error(`the ${name} provider package's manifest is refused`);
     const own = code[directory];
     const table = own?.functions ?? functions[directory];
     const entry = admittedFor(name, verdict.manifest, {
       ...(table === undefined ? {} : { functions: table }),
       ...(own === undefined ? {} : { impl: own.impl }),
-      ...(bundled ? { bundled: true, directory: path.join(PACKAGES_ROOT, directory) } : {}),
+      ...(bundled ? { bundled: true, directory: pkg.directory } : {}),
     });
     admitted.push({ entry, manifest: verdict.manifest });
   }
@@ -213,7 +217,7 @@ export async function withCatalogInPlaceOf<T>(
 }
 
 /**
- * The catalog serving the committed package under packages/<directory> with its function table, its implementation
+ * The catalog serving the bundled package of the key `directory` with its function table, its implementation
  * replaced by `impl`: a case of Studio's open path that counts or stops the package's opens before its driver dials,
  * as a legacy provider's case spied on its connect.
  */
@@ -226,7 +230,7 @@ export async function servingCommittedPackageOver(
 }
 
 /**
- * The committed package under packages/<directory> with its function table, its implementation replaced by `impl`,
+ * The bundled package of the key `directory` with its function table, its implementation replaced by `impl`,
  * admitted for a catalog a fixture composes beside packages of its own (tests/helpers/package-session-fixture.ts
  * `admitSessionPackages`), as {@link servingCommittedPackageOver} serves it alone.
  */
@@ -262,7 +266,7 @@ export interface CommittedPackageEngine {
 }
 
 /**
- * Engine `id` of the repository package under packages/<directory>, served alone: its record in the catalog
+ * Engine `id` of the bundled package of the key `directory`, served alone: its record in the catalog
  * `servingCommittedPackages` composes, its entry in the browser's copy of that catalog, and its composed capabilities,
  * for the core tests whose subject is that engine's own served fact.
  *
@@ -283,24 +287,23 @@ export function committedPackageEngine(directory: string, id: string): Committed
 }
 
 /**
- * Engine `id` as the repository package under packages/<directory> declares it in its committed manifest, admitted by
+ * Engine `id` as the bundled package of the key `directory` declares it in its manifest, admitted by
  * the SDK's validator: a real engine's declaration for the core tests that hand Studio's projections one, where Studio
  * itself no longer ships that engine's declaration.
  *
  * @throws {Error} Naming the package, where its manifest is refused, or `id`, where it declares no such engine.
  */
 export function committedPackageEngineDeclaration(directory: string, id: string): ManifestEngine {
-  const verdict = VALIDATOR.validate(
-    JSON.parse(readFileSync(path.join(PACKAGES_ROOT, directory, "libredb-provider.json"), "utf8")),
-  );
-  if (!verdict.admitted) throw new Error(`the @libredb/${directory} provider package's manifest is refused`);
+  const { name, manifestFile } = bundledPackage(REPOSITORY_ROOT, directory);
+  const verdict = VALIDATOR.validate(JSON.parse(readFileSync(manifestFile, "utf8")));
+  if (!verdict.admitted) throw new Error(`the ${name} provider package's manifest is refused`);
   const engine = verdict.manifest.engines.find((candidate) => candidate.id === id);
-  if (engine === undefined) throw new Error(`the @libredb/${directory} provider package declares no ${id}`);
+  if (engine === undefined) throw new Error(`the ${name} provider package declares no ${id}`);
   return engine;
 }
 
 /**
- * The SQL grammar engine `id` of the repository package under packages/<directory> declares, composed as the server
+ * The SQL grammar engine `id` of the bundled package of the key `directory` declares, composed as the server
  * catalog composes a package engine's (`grammarFromFacts`).
  *
  * @throws {Error} From `committedPackageEngineDeclaration`, or naming `id`, where the engine states no SQL text.
