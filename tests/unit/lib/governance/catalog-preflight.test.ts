@@ -108,7 +108,7 @@ describe("governance/preflight verifyGovernanceCatalogAtBoot", () => {
     expect(run).toEqual({ passed: true, exitCalls: [], banner: "", problems: [] });
   });
 
-  test("an unset allow list passes: governance then admits no engine", () => {
+  test("an unset allow list passes even where the default names an engine no admitted package serves", () => {
     const run = runCheck(SERVED_AND_REFUSED);
     expect(run.passed).toBe(true);
   });
