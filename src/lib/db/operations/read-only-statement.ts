@@ -54,13 +54,9 @@
  * is held. The gate keys on the connection type the caller declares (`type`), not on the provider handed over, so it
  * holds whatever acquirer handed the provider over only while every caller declares the type of the connection that
  * provider was acquired for, which every caller does today. The host core's read-only execute reads the same record
- * first for every agent, hand-over and MCP statement. The one composed statement that passes neither is plan mode's
- * statistics read on an engine whose catalog read is not a composed statement (`readStatisticsForGrounding` under
- * `agent-operations`, through the plain `query()` of the host core's composed statement session,
- * `runComposedStatement`, and on a provider package's engine as a plain execute on its read-only metadata session,
- * `runComposedSessionStatement`), which stays on reviewed engines only because its composer belongs to an engine
- * overlay, one composed where a register row grants the SQL language, an overlay needs a statement
- * language, and the language census ties every language to the record.
+ * first for every agent, hand-over and MCP statement, and the agent's statistics read asks the same record before
+ * either of its statements is sent (`readStatisticsForGrounding`), also where it is a plain execute on the read-only
+ * metadata session (`runComposedSessionStatement`).
  */
 
 import { StudioByteBudgetRefusal, StudioRowBudgetRefusal, StudioTimeBudgetRefusal } from "@/lib/db/errors";

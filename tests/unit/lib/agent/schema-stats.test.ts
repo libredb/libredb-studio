@@ -6,6 +6,7 @@ import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import {
   AGENT_STATISTICS_PACK_MAX_CHARS,
   type AgentSchemaStatistics,
+  type AgentStatisticsUnavailableCode,
   packSchemaStatistics,
   readSchemaStatistics,
 } from "@/lib/agent/schema-stats";
@@ -808,12 +809,21 @@ describe("packSchemaStatistics", () => {
   });
 
   test("each reason for having no statistics is said in its own words", async () => {
-    const reasons = (["DIALECT_HAS_NO_STATISTICS", "STATISTICS_READ_REFUSED", "STATISTICS_RESULT_UNAVAILABLE"] as const)
+    const codes: readonly AgentStatisticsUnavailableCode[] = [
+      "DIALECT_HAS_NO_STATISTICS",
+      "STATISTICS_READ_REFUSED",
+      "STATISTICS_RESULT_UNAVAILABLE",
+      "ENGINE_NOT_REVIEWED",
+    ];
+    const reasons = codes
       .map((reasonCode) => packSchemaStatistics(TABLES, { kind: "unavailable", reasonCode }))
       .map((text) => text.split("\n")[0] ?? "");
 
-    expect(new Set(reasons).size).toBe(3);
+    expect(new Set(reasons).size).toBe(4);
     expect(reasons[0]).toContain("does not hold");
+    expect(reasons[3]).toBe(
+      "No estimated table statistics are available to this run: Studio has not reviewed this engine for agent statements, so no statistics read was sent to it.",
+    );
   });
 
   /*
