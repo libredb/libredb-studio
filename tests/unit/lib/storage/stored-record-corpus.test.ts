@@ -98,6 +98,7 @@ import {
   type SingleEngineType,
 } from "../../../helpers/single-engine-fields";
 import type { DatabaseConnection } from "@/lib/types";
+import { bundledPackage } from "../../../../scripts/bundled-set.mjs";
 import { admittedFor, VALIDATOR } from "../../../helpers/package-catalog";
 import { publishedFunctionTables } from "../../../helpers/planted-client-catalog";
 
@@ -322,7 +323,7 @@ const sealingKeyOf = (seed: string) => sha256Url(seed);
  * The bundled provider packages of the tree, admitted as boot admits them: Studio's register with each package's
  * manifest grants as its package rows (`withManifestGrants`).
  */
-/** The bundled packages' function tables by directory, read once before the cases run. */
+/** The bundled packages' function tables by key, read once before the cases run. */
 let functionTables: Record<string, ProviderFunctions> = {};
 
 /**
@@ -332,8 +333,8 @@ let functionTables: Record<string, ProviderFunctions> = {};
  */
 function functionsOf(id: string): { readonly functions?: ProviderFunctions } {
   if (id !== "opcua" && !Object.hasOwn(SINGLE_ENGINE_FIELDS, id)) return {};
-  const functions = functionTables[`packages/provider-${id}`];
-  if (functions === undefined) throw new Error(`the bundled list names no packages/provider-${id}`);
+  const functions = functionTables[`provider-${id}`];
+  if (functions === undefined) throw new Error(`the bundled set holds no package of the key provider-${id}`);
   return { functions };
 }
 
@@ -369,9 +370,7 @@ function installBundledPackages(): void {
     "sparkplug",
     "sqlite",
   ].map((id) => {
-    const json = JSON.parse(
-      readFileSync(path.join(REPOSITORY_ROOT, `packages/provider-${id}/libredb-provider.json`), "utf8"),
-    );
+    const json = JSON.parse(readFileSync(bundledPackage(REPOSITORY_ROOT, `provider-${id}`).manifestFile, "utf8"));
     const verdict = VALIDATOR.validate(json);
     if (!verdict.admitted) throw new Error(`the bundled manifest of ${id} is refused`);
     return admittedFor(`@libredb/provider-${id}`, verdict.manifest, functionsOf(id));
