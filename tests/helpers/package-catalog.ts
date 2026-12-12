@@ -1155,13 +1155,15 @@ export function withUrlForm(
 }
 
 /** An agent credential form a planted package's engine declares and its register row grants. */
-export type PlantedAgentCredentialForm = "pair" | "token";
+export type PlantedAgentCredentialForm = "pair" | "token" | "service-account-key" | "dedicated-user";
 
 /**
  * The declaration edit and the register row members of a planted engine that takes the seed's agent credential in
  * `form`: `pair` takes an agent user and an agent password together (the manifest's agent credential form claim `pair`,
  * so its seed credential's form is `pair`, the grant's `agentCredentialForm` null), `token` takes an agent token alone
- * (the claim `token`, so the seed form `secret`, the grant's `agentCredentialForm` `token`). The manifest states the
+ * (the claim `token`, so the seed form `secret`, the grant's `agentCredentialForm` `token`), `service-account-key` takes a
+ * service-account key alone (the seed form `secret`) and `dedicated-user` an agent user other than the connection's own
+ * with its password (the seed form `pair`), each granted as its claim. The manifest states the
  * seed credential's superseding fields only (`seedAgentCredentialForm`). The row requires no agent credential; a case
  * that needs more spreads its own members beside these.
  */
@@ -1169,8 +1171,9 @@ export function plantedAgentCredential(form: PlantedAgentCredentialForm): {
   readonly edit: (engine: EditableEngine) => void;
   readonly row: Partial<RegisterGrants>;
 } {
-  const agentCredential = Object.freeze({ form: form === "pair" ? "pair" : "secret", supersededBy: Object.freeze([]) });
-  const agentCredentialForm = form === "pair" ? null : "token";
+  const seedForm = form === "pair" || form === "dedicated-user" ? "pair" : "secret";
+  const agentCredential = Object.freeze({ form: seedForm, supersededBy: Object.freeze([]) });
+  const agentCredentialForm = form === "pair" ? null : form;
   return {
     edit: (engine) => {
       engine.connection.agentCredential = { supersededBy: [] };
