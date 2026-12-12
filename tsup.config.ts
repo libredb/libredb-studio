@@ -62,7 +62,9 @@ export default defineConfig({
     security: "src/exports/security.ts",
   },
   format: ["esm", "cjs"],
-  dts: true,
+  // The declarations are scripts/build-lib-declarations.ts, which `build:lib` runs after tsup: tsup's own declaration
+  // step reads the compiler API from the `typescript` package, which TypeScript 7 does not ship.
+  dts: false,
   splitting: true,
   sourcemap: true,
   clean: true,

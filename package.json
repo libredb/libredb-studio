@@ -131,7 +131,7 @@
   "scripts": {
     "dev": "node scripts/copy-monaco.mjs && node scripts/next-with-seed-assets.mjs dev",
     "build": "node scripts/copy-monaco.mjs && NODE_OPTIONS=\"--max-old-space-size=8192 $NODE_OPTIONS\" next build",
-    "build:lib": "bun scripts/library-providers.ts stage && tsup && node scripts/copy-theme.mjs && node scripts/build-lock-module.mjs && bun scripts/library-providers.ts place",
+    "build:lib": "bun scripts/library-providers.ts stage && tsup && bun scripts/build-lib-declarations.ts && node scripts/copy-theme.mjs && node scripts/build-lock-module.mjs && bun scripts/library-providers.ts place",
     "attw": "rm -rf .attw && bun pm pack --quiet --destination .attw && attw .attw/*.tgz --profile node16 --exclude-entrypoints styles.css",
     "lib:closure": "node scripts/check-lib-closure.mjs",
     "lib:load": "node scripts/check-lib-load.mjs",
@@ -287,6 +287,8 @@
     "oxlint": "^1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "pngjs": "^7.0.0",
+    "rollup": "4.70.2",
+    "rollup-plugin-dts": "6.5.1",
     "tailwindcss": "^4.3.5",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3",
