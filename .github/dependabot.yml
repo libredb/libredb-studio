@@ -85,12 +85,26 @@ updates:
       # open-pull-requests-limit is 10 rather than 5: the weekly groups still
       # find a slot while a few driver bumps wait.
 
+      # The provider SDK, pinned exactly: the contract every bundled provider
+      # package is built against, so a bump is read against the bundled set
+      # rather than batched with unrelated production updates. It cannot join
+      # the bundled-providers group below: a group batches the updates of one
+      # update entry, and `group-by: dependency-name`, the one way to join
+      # directories, joins the same dependency across them, while the SDK and
+      # the provider packages are different dependencies in different
+      # directories. So it is a group of its own, every update type included,
+      # since a 0.x minor of the SDK may change the contract.
+      provider-sdk:
+        applies-to: version-updates
+        patterns: ["@libredb/provider-sdk"]
+
       # What ships. Kept separate from tooling because a reviewer weighs these
       # against "does the editor still work in a browser", not "does lint pass".
       production:
         applies-to: version-updates
         dependency-type: "production"
         exclude-patterns:
+          - "@libredb/provider-sdk"
           - "pg"
           - "ssh2"
           - "yaml"
