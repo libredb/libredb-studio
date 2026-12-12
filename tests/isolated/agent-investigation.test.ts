@@ -7160,7 +7160,7 @@ describe("an openai run speaks the Responses API, statelessly", () => {
     expect(second?.input).toContainEqual(expect.objectContaining({ type: "function_call_output", call_id: "call_1" }));
   });
 
-  test("an effort the model does not take fails the turn with the SDK's own reason, not a run at another effort", async () => {
+  test("an effort the model does not take fails the turn before it is sent, with the efforts the model takes", async () => {
     const b = boot(freshDataDir());
     const run = await startRun(b, "planning");
     const script = scriptedModel(() => responsesTextStream("```sqlite\nSELECT 1\n```"));
@@ -7171,19 +7171,20 @@ describe("an openai run speaks the Responses API, statelessly", () => {
       resources: b.resources,
     });
 
-    // Raised as the configuration error it is, which the drive reports; the answer the SDK got
-    // at its own default effort is never read.
+    // Raised as the configuration error it is, which the drive reports, and asked of the SDK's
+    // table offline: the SDK itself would send the effort and leave the refusal to OpenAI.
     await expect(drive).rejects.toThrow(
-      'LLM_MODEL_EFFORT "none" was refused for the model "gpt-6.1-sol" (openai): gpt-6.1-sol only supports the following reasoning efforts: low, medium, high, xhigh, max.',
+      'LLM_MODEL_EFFORT "none" was refused for the model "gpt-6.1-sol" (openai): the model takes the reasoning efforts low, medium, high, xhigh, max.',
     );
     await expect(drive).rejects.toBeInstanceOf(LLMConfigError);
-    expect(script.turns).toHaveLength(1);
+    expect(script.turns).toHaveLength(0);
   });
 
   test("with no explicit effort a profile's quiet switch still reaches the openai kind, and a drop is raised", async () => {
     // `gemma4:12b` is measured needing quiet on its agent turns. Served under the openai kind it
-    // is not a model the SDK knows to reason, so the SDK drops the field, and that is raised
-    // rather than the turn running with the thinking its profile was measured needing off.
+    // is not a model the SDK knows to reason, so the SDK would drop the field; that is raised
+    // before the turn is sent, rather than the turn running with the thinking its profile was
+    // measured needing off.
     const b = boot(freshDataDir());
     const run = await startRun(b, "agent");
     const script = scriptedModel(() => responsesTextStream("nothing to add"));
@@ -7194,8 +7195,8 @@ describe("an openai run speaks the Responses API, statelessly", () => {
       resources: b.resources,
     });
 
-    await expect(drive).rejects.toThrow("The reasoning effort this model's profile asks for was refused");
-    expect(script.turns[0]?.body.store).toBe(false);
+    await expect(drive).rejects.toThrow('The reasoning effort "none" this model\'s profile asks for was refused');
+    expect(script.turns).toHaveLength(0);
   });
 });
 

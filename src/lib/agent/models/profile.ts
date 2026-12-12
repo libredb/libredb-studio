@@ -150,8 +150,8 @@ export interface AgentModelProfile {
    * and reads its own key. So this is a no-op on Gemini, silently, and it is stated here
    * because every model measured with it is local, and an operator who sets it on a Gemini
    * model is owed the sentence rather than the silence. On the `openai` kind an operator's `LLM_MODEL_EFFORT`
-   * wins over it, and an effort the SDK will not send for the model is raised as an error
-   * rather than dropped (`agentProviderOptions` and `refusedEffortError` in `model-adapter.ts`).
+   * wins over it, and an effort the model does not take is raised as an error before the turn
+   * is sent (`agentProviderOptions` and `untakenEffortError` in `model-adapter.ts`).
    */
   readonly suppressPlanReasoning?: boolean;
   /**

@@ -10,7 +10,7 @@
  *
  * Every fixture below was checked against the installed packages rather than
  * written from the vendors' documentation — the frame shapes here are the ones
- * `@ai-sdk/openai@4.0.96` and `@ai-sdk/google@4.0.99` actually parse.
+ * `@ai-sdk/openai@4.0.134` and `@ai-sdk/google@4.0.139` actually parse.
  *
  * `tests/isolated/agent-model-adapter.test.ts` (T4) keeps its own local copies of
  * the doubles it needs: rewriting a reviewed test file to import from here would
@@ -247,7 +247,7 @@ function reasoningEvents(reasoning: ResponsesReasoning | undefined): Record<stri
 
 /**
  * A Responses API stream carrying one function call, optionally after a reasoning item, in the
- * event shapes `@ai-sdk/openai@4.0.96` parses for its `responses()` model.
+ * event shapes `@ai-sdk/openai@4.0.134` parses for its `responses()` model.
  */
 export function responsesToolCallStream(
   name: string,
@@ -288,7 +288,7 @@ export function responsesTextStream(text: string, options: { readonly reasoning?
 /**
  * A Responses stream that ends `incomplete`, which is how the Responses API says the server
  * stopped the answer rather than the model: `response.incomplete` carrying
- * `incomplete_details.reason: "max_output_tokens"`, which `@ai-sdk/openai@4.0.96` maps to the
+ * `incomplete_details.reason: "max_output_tokens"`, which `@ai-sdk/openai@4.0.134` maps to the
  * `length` finish reason (`mapOpenAIResponseFinishReason`).
  */
 export function responsesTextCutStream(text: string): Response {
@@ -330,7 +330,7 @@ export function geminiTextStream(...deltas: string[]): Response {
  * The same prose stream, stopped by the model server at its output limit.
  *
  * Gemini says this with `MAX_TOKENS` rather than with a field of its own, and
- * `@ai-sdk/google@4.0.99` maps it to the `length` finish reason (`mapGoogleFinishReason`). The
+ * `@ai-sdk/google@4.0.139` maps it to the `length` finish reason (`mapGoogleFinishReason`). The
  * `CONTINUATION` reason a resumable response carries is mapped the same way.
  */
 export function geminiTextCutStream(...deltas: string[]): Response {
