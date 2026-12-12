@@ -10,6 +10,10 @@
  * build output check reads too; an entry excuses only while the check's own `exceptionProblem` passes it and a
  * bundled package declares its driver, and a stale entry fails by name.
  *
+ * The grant register (`src/lib/grant-register/`) imports only its own files, its JSON included, and Node.js built-ins:
+ * no `@/` path, no other module of Studio's and no package. The lock command shipped to operators bundles its reader
+ * and schema alone (scripts/build-lock-module.mjs), and its reader states that it imports nothing else of Studio's.
+ *
  * Specifiers are read with the scanner of `tests/unit/lib/db/provider-imports/scan.ts` (the TypeScript compiler's
  * `preProcessFile`), so a path in a comment or a string is never one.
  */
@@ -35,6 +39,8 @@ const CORE_ROOTS = ["src", "bin", "scripts", "tests", "e2e", "vscode-extension/s
 /** Studio's runtime source, which never imports the SDK's testing entry. */
 const RUNTIME_ROOTS = ["src", "bin", "vscode-extension/src"];
 const SDK_TESTING = `${SDK}/testing`;
+/** The grant register's directory, whose modules import only each other and Node.js built-ins. */
+const GRANT_REGISTER = "src/lib/grant-register";
 
 /** Every source file under `directory` of `root`, as sorted repository-relative POSIX paths; none when it is absent. */
 function sourceFilesUnder(root: string, directory: string): string[] {
@@ -151,6 +157,67 @@ function testingEntryFailures(root: string): string[] {
   }
   return failures.sort();
 }
+
+/**
+ * Every import of a module under the grant register's directory that is not a relative path to a file inside that
+ * directory or a Node.js built-in, sorted.
+ */
+function grantRegisterImportFailures(root: string): string[] {
+  const failures: string[] = [];
+  for (const file of sourceFilesUnder(root, GRANT_REGISTER)) {
+    for (const specifier of moduleSpecifiers(readFileSync(path.join(root, file), "utf8"))) {
+      if (isNodeBuiltin(specifier)) continue;
+      if (specifier.startsWith("./") || specifier.startsWith("../")) {
+        const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier));
+        if (target.startsWith(`${GRANT_REGISTER}/`)) continue;
+      }
+      failures.push(
+        `${file} imports "${specifier}": the grant register imports only its own files and Node.js built-ins`,
+      );
+    }
+  }
+  return failures.sort();
+}
+
+describe("the grant register's import rule", () => {
+  test("the grant register imports only its own files, its JSON included, and Node.js built-ins", () => {
+    // Vacuity: the reader and the committed register's module are scanned.
+    expect(sourceFilesUnder(REPOSITORY_ROOT, GRANT_REGISTER)).toEqual(
+      expect.arrayContaining([`${GRANT_REGISTER}/index.ts`, `${GRANT_REGISTER}/parse.ts`]),
+    );
+    expect(grantRegisterImportFailures(REPOSITORY_ROOT)).toEqual([]);
+  });
+
+  test("a planted register module importing an @/ path, a relative path outside it or a package fails by file and specifier", () => {
+    const root = plantedRoot({
+      copy: [],
+      linkNodeModules: false,
+      files: {
+        [`${GRANT_REGISTER}/parse.ts`]: [
+          'import schema from "./register.schema.json";',
+          'import { where } from "./schema-subset";',
+          'import { readFileSync } from "node:fs";',
+          'import path from "path";',
+          'import { DatabaseError } from "@/lib/db/errors";',
+          'import { other } from "../db/other";',
+          'import Ajv from "ajv";',
+          "",
+        ].join("\n"),
+        [`${GRANT_REGISTER}/schema-subset.ts`]: "export const where = 1;\n",
+        [`${GRANT_REGISTER}/register.schema.json`]: "{}\n",
+      },
+    });
+    try {
+      expect(grantRegisterImportFailures(root)).toEqual([
+        `${GRANT_REGISTER}/parse.ts imports "../db/other": the grant register imports only its own files and Node.js built-ins`,
+        `${GRANT_REGISTER}/parse.ts imports "@/lib/db/errors": the grant register imports only its own files and Node.js built-ins`,
+        `${GRANT_REGISTER}/parse.ts imports "ajv": the grant register imports only its own files and Node.js built-ins`,
+      ]);
+    } finally {
+      removePlantedRoot(root);
+    }
+  });
+});
 
 describe("the core import rule", () => {
   test("Studio's runtime source never imports the SDK's testing entry", () => {
