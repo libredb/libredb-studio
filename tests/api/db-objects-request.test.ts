@@ -27,6 +27,7 @@ import {
   REQUEST_READ_RANGES_SENTENCE,
   UNDECLARED_ROW_ACTION_SENTENCE,
 } from "@/lib/provider-host/dialect-requests";
+import * as dialectRequests from "@/lib/provider-host/dialect-requests";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import { resetCache } from "@/lib/seed";
 import { parseResponseJSON } from "../helpers/mock-next";
@@ -99,6 +100,32 @@ describe("the object request route", () => {
       body: { text: `walk ${marker}` },
     });
     expect(handed).toEqual([["u1", marker]]);
+  });
+
+  test("an error the write raises that is neither a decline nor a package's failure is answered as it is thrown, a server error", async () => {
+    const catalog = catalogWriting(() => "unused");
+    const thrown = new Error(randomUUID());
+    const write = spyOn(dialectRequests, "writePackageRequest").mockImplementation(() => {
+      throw thrown;
+    });
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      const answer = await post(catalog, {
+        connection: connectionOf(PLANTED_EDITOR_ENGINE_ID),
+        form: "select",
+        path: ["u1", "t1"],
+        columns: [],
+      });
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(answer).toEqual({
+        status: 500,
+        body: { error: thrown.message, code: "INTERNAL_ERROR", statusCode: 500 },
+      });
+      expect(error).toHaveBeenCalledWith("Unhandled error", thrown, { route: "api/db/objects/request" });
+    } finally {
+      write.mockRestore();
+      error.mockRestore();
+    }
   });
 
   test("the request route refuses an engine whose row names no request function, and quotes nothing of a refused answer", async () => {

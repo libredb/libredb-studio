@@ -181,6 +181,9 @@ const LEVELS = "acmesblevels";
 const ROOTED = "acmesbrooted";
 /** The full package with its key scan walking one numbered database by a glob pattern, counting the database. */
 const NUMBERED = "acmesbnumbered";
+/** The full package with its performance panel offered too, granted no words; and the same granted its words. */
+const PERFORMANCE = "acmesbperformance";
+const PERFORMANCE_WORDS = "acmesbperformancewords";
 /** A package whose engine takes an SSH tunnel, granted by its register row. */
 const TUNNEL = "acmesbtunnel";
 /** A package offering its Test Connection check, with a declared caution, its words granted. */
@@ -216,6 +219,19 @@ const offeringEverything = {
     presenting(PRESENTATION)(engine as never);
   },
 };
+
+/** The full package named `name`, serving `engine`, with its performance panel offered too. */
+function offeringPerformance(name: string, engine: string): SessionPackage {
+  return {
+    name,
+    engine,
+    ...offeringEverything,
+    edit: (declared: Record<string, Record<string, unknown>>) => {
+      offeringEverything.edit(declared);
+      (declared.facets.monitoring as Record<string, unknown>).performance = "offered";
+    },
+  };
+}
 
 /**
  * The far end of each dial of the stood-in tunnel module, each of its tunnels' closes, and each report to its pool (an
@@ -302,6 +318,8 @@ beforeAll(async () => {
         },
       },
       PAGED_PACKAGE,
+      offeringPerformance("@acme/provider-sb-performance", PERFORMANCE),
+      offeringPerformance("@acme/provider-sb-performancewords", PERFORMANCE_WORDS),
       {
         name: "@acme/provider-sb-checked",
         engine: CHECKED,
@@ -324,6 +342,8 @@ beforeAll(async () => {
     {
       [FULL]: { agentExecution: true, deniedFileAccessRefusal: null },
       [WORDS]: { agentExecution: true, ownWords: "scrubbed", deniedFileAccessRefusal: null },
+      [PERFORMANCE]: { deniedFileAccessRefusal: null },
+      [PERFORMANCE_WORDS]: { ownWords: "scrubbed", deniedFileAccessRefusal: null },
       [TUNNEL]: { sshTunnel: null, deniedFileAccessRefusal: null },
       [CHECKED]: { ownWords: "scrubbed", deniedFileAccessRefusal: null },
       [PAGED_PACKAGE.engine]: { grammarSha256: declaredGrammarSha256(PAGED_PACKAGE), deniedFileAccessRefusal: null },
@@ -1602,6 +1622,113 @@ describe("the published library's session-backed provider", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  test("getPerformanceMetrics answers the package's figures, and its advice for a low cache hit ratio under the record's grant of its words", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      for (const engine of [PERFORMANCE, PERFORMANCE_WORDS]) {
+        const said = `raise the cache ${randomUUID()}`;
+        const answers = [
+          { cacheHitRatio: 97.5, queriesPerSecond: 12 },
+          { cacheHitRatio: 41, cacheHitAdvice: said },
+        ];
+        let asked = 0;
+        hooksFor(engine, { panel: () => Promise.resolve({ performance: answers[asked++] }) });
+        const provider = await createDatabaseProvider(connectionOf(engine));
+        await provider.connect();
+        // No advice: the figures as the package answered them.
+        expect(await provider.getPerformanceMetrics()).toEqual({ cacheHitRatio: 97.5, queriesPerSecond: 12 });
+        // Advice: the package's own sentence where its words are granted, Studio's where they are not.
+        const advised = await provider.getPerformanceMetrics();
+        await provider.disconnect();
+        expect(advised.cacheHitRatio).toBe(41);
+        expect(advised.cacheHitAdvice).toBe(engine === PERFORMANCE_WORDS ? said : PACKAGE_SENTENCE_WITHHELD);
+      }
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a read-only statement the package fails is answered as Studio's routes answer it, its credential withheld", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    const budget = { statementTimeoutMs: 5_000, maxResultRows: 10, maxResultBytes: 1_000_000 };
+    try {
+      for (const engine of [FULL, WORDS]) {
+        const connection = connectionOf(engine, READ_ROOTS);
+        const password = connection.password as string;
+        hooksFor(engine, { execute: () => Promise.reject(new Error(`authentication failed for ${password}`)) });
+        const provider = await createDatabaseProvider(connection, {}, { readOnly: true, sendsStatements: true });
+        await provider.connect();
+        const failed = await rejection(() => provider.queryReadOnly?.("SELECT 1", budget));
+        await provider.disconnect();
+        expect(failed).toBeInstanceOf(DatabaseError);
+        expect(textsOf(failed)).not.toContain(password);
+        if (engine === FULL) expect((failed as Error).message).toContain("the server's log holds its words");
+      }
+    } finally {
+      error.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
+  test("a session whose close fails is logged on disconnect by the close's outcome, kind and code, and the provider reads disconnected", async () => {
+    const secret = randomUUID();
+    hooksFor(FULL, { close: () => Promise.reject(new Error(secret)) });
+    const warned: unknown[][] = [];
+    const warn = spyOn(logger, "warn").mockImplementation((...args: unknown[]) => {
+      warned.push(args);
+    });
+    try {
+      const provider = await createDatabaseProvider(connectionOf(FULL));
+      await provider.connect();
+      await provider.disconnect();
+      expect(provider.isConnected()).toBe(false);
+      const line = "The published library's session of a provider package did not close";
+      expect(warned.filter(([text]) => text === line)).toEqual([
+        [line, { route: "library/disconnect", close: "failed", kind: "internal", code: "INTERNAL_ERROR" }],
+      ]);
+      expect(JSON.stringify(warned)).not.toContain(secret);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a disconnect that lands after the package answered its open, before the provider holds the session, closes that session and refuses connect not-sent", async () => {
+    const built: { provider?: DatabaseProvider } = {};
+    const closing = signal();
+    // The package's open answers a record whose prototype read runs its own code: Studio reads it after the open was
+    // answered, and the disconnect it starts lands there, between the answer and the provider holding the session.
+    const answer = new Proxy(
+      { handle: { session: randomUUID() }, engineUser: "reader" },
+      {
+        getPrototypeOf: () => {
+          void built.provider?.disconnect();
+          return Object.prototype;
+        },
+      },
+    );
+    const seen = hooksFor(FULL, {
+      open: () => Promise.resolve(answer),
+      close: () => {
+        closing.called();
+        return Promise.resolve();
+      },
+    });
+    const provider = await createDatabaseProvider(connectionOf(FULL));
+    built.provider = provider;
+
+    const overtaken = await rejection(() => provider.connect());
+
+    expect(overtaken).toBeInstanceOf(ConnectionError);
+    expect((overtaken as Error).message).toBe(
+      "The provider was disconnected while it was opening, so the session was closed and nothing was sent to the database. Connect again.",
+    );
+    expect(notSent(overtaken)).toBe(true);
+    await closing.reached;
+    expect(names(seen)).toEqual(["open", "close"]);
+    expect(provider.isConnected()).toBe(false);
   });
 });
 
