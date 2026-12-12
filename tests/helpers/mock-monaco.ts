@@ -6,7 +6,7 @@ import { mock } from "bun:test";
 
 export function setupMonacoMock() {
   mock.module("@monaco-editor/react", () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return {
       default: function MockEditor(props: {
@@ -58,7 +58,7 @@ export function setupMonacoMock() {
 
 export function setupRechartssMock() {
   mock.module("recharts", () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return {
       ResponsiveContainer: ({ children }: { children: unknown }) => children,
@@ -97,7 +97,7 @@ export function setupRechartssMock() {
 
 export function setupXYFlowMock() {
   mock.module("@xyflow/react", () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return {
       ReactFlow: ({ children }: { children: unknown }) =>
@@ -120,7 +120,7 @@ export function setupXYFlowMock() {
 
 export function setupFramerMotionMock() {
   mock.module("framer-motion", () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     const motionPropKeys = [
       "initial",

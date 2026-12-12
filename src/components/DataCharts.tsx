@@ -600,7 +600,8 @@ export function DataCharts({
 
   // Recharts paints an SVG canvas from JS values and cannot read the CSS tokens,
   // so the chart is the one surface that has to be handed its palette.
-  const viz = chartTheme(useEffectiveTheme());
+  const effectiveTheme = useEffectiveTheme();
+  const viz = chartTheme(effectiveTheme);
   const CHART_COLORS = viz.series;
   // The palette has one colour per slot; past that, a series or pie slice
   // would repeat an earlier colour and become indistinguishable from it. Cap
@@ -811,18 +812,32 @@ export function DataCharts({
     });
     setShowSaveDialog(false);
     setSaveName("");
-  }, [saveName, chartType, xAxis, yAxis, scatterY, aggregation, dateGrouping, savedCharts]);
+  }, [
+    saveName,
+    chartType,
+    xAxis,
+    yAxis,
+    scatterY,
+    aggregation,
+    dateGrouping,
+    savedCharts,
+    setShowSaveDialog,
+    setSaveName,
+  ]);
 
   // Load saved chart config
-  const loadSavedChart = useCallback((chart: (typeof savedCharts)[0]) => {
-    setChartType(chart.chartType);
-    setXAxis(chart.xAxis);
-    setYAxis(chart.yAxis);
-    // The other half of the save above: a scatter's saved Y is the one it draws.
-    if (chart.chartType === "scatter") setScatterY(chart.yAxis[0]);
-    setAggregation(chart.aggregation);
-    setDateGrouping((chart.dateGrouping || "") as DateGrouping | "");
-  }, []);
+  const loadSavedChart = useCallback(
+    (chart: (typeof savedCharts)[0]) => {
+      setChartType(chart.chartType);
+      setXAxis(chart.xAxis);
+      setYAxis(chart.yAxis);
+      // The other half of the save above: a scatter's saved Y is the one it draws.
+      if (chart.chartType === "scatter") setScatterY(chart.yAxis[0]);
+      setAggregation(chart.aggregation);
+      setDateGrouping((chart.dateGrouping || "") as DateGrouping | "");
+    },
+    [setChartType, setXAxis, setYAxis, setScatterY, setAggregation, setDateGrouping],
+  );
 
   // Delete saved chart
   const deleteSavedChart = useCallback(
@@ -846,7 +861,7 @@ export function DataCharts({
           // CDN stylesheet breaks webfont CSS collection (SecurityError).
           const { snapdom } = await import("@zumer/snapdom");
           const capture = await snapdom(chartRef.current, {
-            backgroundColor: viz.exportBackground,
+            backgroundColor: chartTheme(effectiveTheme).exportBackground,
             scale: 2,
             embedFonts: false,
           });
@@ -871,11 +886,11 @@ export function DataCharts({
         }
       }
     },
-    // `viz` is derived from the effective theme, and this list used to be empty:
+    // The export ground comes from the effective theme, and this list used to be empty:
     // after a theme toggle the PNG was still painted on the ground the chart was
     // first rendered on — a light chart exported onto near-black. Same defect the
     // ERD export fixed in #384, in the surface that comment points at.
-    [viz.exportBackground],
+    [effectiveTheme],
   );
 
   const toggleYAxis = (field: string) => {

@@ -12,12 +12,12 @@ const mockCalculatePKCECodeChallenge = mock(async () => "mock-code-challenge");
 const mockRandomState = mock(() => "mock-state-value");
 const mockRandomNonce = mock(() => "mock-nonce-value");
 const mockBuildAuthorizationUrl = mock(
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // oxlint-disable-next-line no-unused-vars
   (_config: unknown, _params: Record<string, string>) =>
     new URL("https://provider.com/authorize?state=mock-state-value"),
 );
 const mockBuildEndSessionUrl = mock(
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // oxlint-disable-next-line no-unused-vars
   (_config: unknown, _params: Record<string, string>) => new URL("https://provider.com/logout"),
 );
 const mockClaims = mock(() => ({ sub: "user-123", email: "user@test.com" }) as Record<string, unknown> | undefined);

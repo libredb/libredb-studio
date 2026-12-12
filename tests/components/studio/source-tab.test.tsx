@@ -96,12 +96,12 @@ let capturedSourceViewProps: Record<string, unknown> = {};
 /** The ACTIVE Source tab's source state, once per viewer render, keyed by its address. */
 const sourceViewStates: Array<{ path: unknown; document: unknown; failure: unknown; readAtToken: unknown }> = [];
 mock.module("@/components/object-source", () => {
-  /* eslint-disable @typescript-eslint/no-require-imports */
+  /* oxlint-disable typescript/no-require-imports */
   const React = require("react");
   const { ObjectSourceView } = require("@/components/object-source/ObjectSourceView");
   const applier = require("@/components/object-source/source-applier");
   const reader = require("@/components/object-source/source-reader");
-  /* eslint-enable @typescript-eslint/no-require-imports */
+  /* oxlint-enable typescript/no-require-imports */
   return {
     ...applier,
     ...reader,
@@ -348,7 +348,7 @@ mock.module("@/components/QueryEditor", () => {
 // ladder is one of the four things this file exists to check, and a stubbed tab bar draws no
 // icon at all: the mutation that removes the Source arm would then kill nothing.
 mock.module("@/components/studio/index", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const { StudioTabBar } = require("@/components/studio/StudioTabBar");
   return {
     StudioMobileHeader: (props: Record<string, unknown>) => {

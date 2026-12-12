@@ -40,7 +40,7 @@ import type BetterSqlite3 from "better-sqlite3";
 import { logger } from "@/lib/logger";
 import { getStorageSqlitePath } from "@/lib/data-dir";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line typescript/no-explicit-any
 let Database: any;
 
 /**

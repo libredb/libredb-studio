@@ -40,7 +40,7 @@ let originalFetch: typeof globalThis.fetch;
 // ---- The cmdk primitive, mocked as tests/components/CommandPalette.test.tsx mocks it:
 //      a library that needs a real layout engine, not a decision of ours. ----
 mock.module("cmdk", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   const Command = React.forwardRef(({ children, ...props }: Record<string, unknown>, ref: React.Ref<HTMLElement>) =>
     React.createElement("div", { ...props, ref, "data-testid": "command" }, children),
@@ -244,7 +244,7 @@ mock.module("@/lib/data-masking", () => ({
 mock.module("@/components/QuerySafetyDialog", () => ({
   isDangerousQuery: (query: string) => /\bdrop\b/i.test(query),
   QuerySafetyDialog: (props: { isOpen: boolean; onProceed: () => void }) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return props.isOpen
       ? React.createElement("button", { "data-testid": "proceed", onClick: () => props.onProceed() }, "Proceed")
@@ -253,7 +253,7 @@ mock.module("@/components/QuerySafetyDialog", () => ({
 }));
 
 mock.module("@/components/sidebar", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     Sidebar: () => React.createElement("div", { "data-testid": "sidebar" }),
@@ -266,7 +266,7 @@ mock.module("@/components/MobileNav", () => ({
 }));
 
 mock.module("@/components/schema-explorer", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return { SchemaExplorer: () => React.createElement("div", { "data-testid": "schema-explorer" }) };
 });
@@ -282,7 +282,7 @@ mock.module("@/components/SaveQueryModal", () => ({ SaveQueryModal: () => null }
 mock.module("@/components/agent/AgentRail", () => ({ AgentRail: () => null }));
 
 mock.module("@/components/studio/index", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     StudioMobileHeader: () => React.createElement("div", { "data-testid": "mobile-header" }),
@@ -301,7 +301,7 @@ mock.module("@/components/studio/index", () => {
 const STATEMENT = "DROP TABLE users";
 
 mock.module("@/components/QueryEditor", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   const QueryEditor = React.forwardRef((_props: Record<string, unknown>, ref: unknown) => {
     React.useImperativeHandle(ref, () => ({ getEffectiveQuery: () => STATEMENT }));
@@ -312,7 +312,7 @@ mock.module("@/components/QueryEditor", () => {
 });
 
 mock.module("@/components/ui/resizable", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     ResizablePanelGroup: ({ children }: Record<string, unknown>) =>

@@ -101,7 +101,7 @@ describe("every response the proxy returns carries the security headers", () => 
 
 describe("the matcher", () => {
   test("no longer excludes /api/auth, so login and logout responses are hardened too", () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const { config } = require("@/proxy") as { config: { matcher: string[] } };
 
     expect(config.matcher[0]).not.toContain("api/auth");
@@ -109,7 +109,7 @@ describe("the matcher", () => {
   });
 
   test("no longer excludes /api/db/health, so its state-changing POST is Origin-checked too", () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const { config } = require("@/proxy") as { config: { matcher: string[] } };
 
     // Pinned by csrf-origin.test.ts's "is refused on POST /api/db/health" - excluding the path
@@ -121,7 +121,7 @@ describe("the matcher", () => {
   test("still runs for an API path with a dot in it, such as an email in /api/admin/accounts/<email>", () => {
     // The dot exclusion is for static assets. An API path is never one, and skipping it dropped
     // the Origin check and the CSP from PATCH and DELETE on an account whose email has a dot.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const { config } = require("@/proxy") as { config: { matcher: string[] } };
     const matchers = config.matcher.map((entry) => new RegExp(`^${entry}$`));
     const covered = (pathname: string) => matchers.some((matcher) => matcher.test(pathname));
@@ -177,7 +177,7 @@ function headersFor(rules: HeaderRule[], pathname: string): Record<string, strin
 
 describe("the paths the proxy matcher skips are covered by a second delivery path", () => {
   test("the matcher really does skip them, so a second path is necessary and not redundant", () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const { config } = require("@/proxy") as { config: { matcher: string[] } };
     const matched = new RegExp(`^${config.matcher[0]}$`);
 

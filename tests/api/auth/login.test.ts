@@ -6,7 +6,7 @@ import { clearTotpReplayState } from "@/lib/totp";
 import { RFC6238_SECRET } from "../../helpers/rfc6238";
 
 // ─── Mock @/lib/auth BEFORE importing the route ─────────────────────────────
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+// oxlint-disable-next-line no-unused-vars
 const mockLogin = mock(async (_role: string, _email?: string) => {});
 
 mock.module("@/lib/auth", () => ({

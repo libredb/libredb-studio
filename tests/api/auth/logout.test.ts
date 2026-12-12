@@ -28,7 +28,7 @@ mock.module("next/headers", () => ({
   headers: mock(async () => new Headers()),
 }));
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+// oxlint-disable-next-line no-unused-vars
 const mockBuildLogoutUrl = mock(async (_returnTo: string, _idTokenHint?: string) => null as string | null);
 
 const mockGetPublicOrigin = mock((req: Request) => new URL(req.url).origin);

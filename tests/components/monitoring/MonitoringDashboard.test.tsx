@@ -116,7 +116,7 @@ const overviewTabProps: Array<Record<string, unknown>> = [];
 mock.module("@/components/monitoring/tabs/OverviewTab", () => ({
   OverviewTab: (props: Record<string, unknown>) => {
     overviewTabProps.push(props);
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return React.createElement("div", { "data-testid": "monitoring-overviewtab" }, "OverviewTab");
   },
@@ -124,7 +124,7 @@ mock.module("@/components/monitoring/tabs/OverviewTab", () => ({
 
 mock.module("@/components/monitoring/tabs/PerformanceTab", () => ({
   PerformanceTab: () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return React.createElement("div", { "data-testid": "monitoring-performancetab" }, "PerformanceTab");
   },
@@ -136,7 +136,7 @@ const queriesTabProps: Array<Record<string, unknown>> = [];
 
 mock.module("@/components/monitoring/tabs/QueriesTab", () => ({
   QueriesTab: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     queriesTabProps.push(props);
     return React.createElement("div", { "data-testid": "monitoring-queriestab" }, "QueriesTab");
@@ -148,7 +148,7 @@ const sessionsTabProps: Array<Record<string, unknown>> = [];
 
 mock.module("@/components/monitoring/tabs/SessionsTab", () => ({
   SessionsTab: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     sessionsTabProps.push(props);
     return React.createElement("div", { "data-testid": "monitoring-sessionstab" }, "SessionsTab");
@@ -172,7 +172,7 @@ const tablesTabProps: Array<Record<string, unknown>> = [];
 
 mock.module("@/components/monitoring/tabs/TablesTab", () => ({
   TablesTab: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     tablesTabProps.push(props);
     return React.createElement("div", { "data-testid": "monitoring-tablestab" }, "TablesTab");
@@ -229,7 +229,7 @@ const storageTabProps: Array<Record<string, unknown>> = [];
 mock.module("@/components/monitoring/tabs/StorageTab", () => ({
   StorageTab: (props: Record<string, unknown>) => {
     storageTabProps.push(props);
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return React.createElement("div", { "data-testid": "monitoring-storagetab" }, "StorageTab");
   },
@@ -237,7 +237,7 @@ mock.module("@/components/monitoring/tabs/StorageTab", () => ({
 
 mock.module("@/components/monitoring/tabs/PoolTab", () => ({
   PoolTab: () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return React.createElement("div", { "data-testid": "monitoring-pooltab" }, "PoolTab");
   },

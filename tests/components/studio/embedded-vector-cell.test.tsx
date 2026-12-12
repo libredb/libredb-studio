@@ -20,7 +20,7 @@ setupFramerMotionMock();
  * `contextmenu` event the grid listens for).
  */
 mock.module("@monaco-editor/react", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     default: () => React.createElement("div", { "data-testid": "monaco" }),
@@ -30,13 +30,13 @@ mock.module("@monaco-editor/react", () => {
 });
 
 mock.module("@/components/QueryEditor", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return { QueryEditor: () => React.createElement("div", { "data-testid": "query-editor" }) };
 });
 
 mock.module("@/components/ui/resizable", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     ResizablePanelGroup: ({ children }: Record<string, unknown>) => React.createElement("div", null, children),
@@ -56,7 +56,7 @@ mock.module("@tanstack/react-virtual", () => ({
 }));
 
 mock.module("@/components/ui/context-menu", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   const MenuContext = React.createContext(null);
   return {

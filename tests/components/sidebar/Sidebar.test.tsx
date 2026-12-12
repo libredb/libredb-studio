@@ -23,7 +23,7 @@ mock.module("@/components/sidebar/ConnectionsList", () => ({
     capturedConnectionOrder = props.connectionOrder;
     capturedReorderHandler = props.onReorderConnections;
     capturedGroupProps = props;
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     const connections = props.connections as Array<Record<string, unknown>> | undefined;
     const activeConnection = props.activeConnection as Record<string, unknown> | null | undefined;
@@ -44,7 +44,7 @@ mock.module("@/components/sidebar/ConnectionsList", () => ({
 // reports what the sidebar handed it, which is the sidebar's whole job.
 mock.module("@/components/object-tree", () => ({
   ObjectTree: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     const connection = props.connection as Record<string, unknown> | undefined;
     const capabilities = props.capabilities as { containerLevels?: unknown[] } | undefined;
@@ -84,7 +84,7 @@ mock.module("@/components/object-tree", () => ({
 // the sidebar handed it, because what the sidebar decides is the HANDOVER.
 mock.module("@/components/key-browser", () => ({
   KeyBrowser: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     const connection = props.connection as Record<string, unknown> | undefined;
     const capability = props.capability as Record<string, unknown> | undefined;
@@ -107,7 +107,7 @@ mock.module("@/components/key-browser", () => ({
 }));
 
 mock.module("@radix-ui/react-scroll-area", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
 
   const Root = React.forwardRef(({ children, ...props }: Record<string, unknown>, ref: React.Ref<HTMLElement>) =>

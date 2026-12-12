@@ -146,7 +146,7 @@ export function PivotTable({
       });
       if (numCol) setValueField(numCol);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [fields.length]);
 
   // Compute pivot data

@@ -28,7 +28,7 @@
 // order nothing reads.
 //
 // A CommonJS file, so require() is its only import form.
-/* eslint-disable @typescript-eslint/no-require-imports */
+/* oxlint-disable typescript/no-require-imports */
 "use strict";
 
 const { isAbsolute } = require("node:path");

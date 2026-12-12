@@ -29,7 +29,7 @@ let nextText = "";
 // The editor and the panel library are replaced as embedded-unavailable-connection.test.tsx replaces them: Monaco and
 // `react-resizable-panels` are hostile to happy-dom. Everything between the published props and the dialog is real.
 mock.module("@/components/QueryEditor", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     QueryEditor: (props: { onContentChange?: (value: string) => void }) =>
@@ -42,7 +42,7 @@ mock.module("@/components/QueryEditor", () => {
 });
 
 mock.module("@/components/ui/resizable", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     ResizablePanelGroup: ({ children }: Record<string, unknown>) => React.createElement("div", null, children),

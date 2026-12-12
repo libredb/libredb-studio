@@ -194,7 +194,6 @@ export function AgentHistory() {
     // The list is loaded once per mount; a fresh conversation finishes while the
     // panel is open only after a run this rail drove, and the user refreshes the
     // panel with the reload control rather than racing their own run.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const openReport = async (runId: string): Promise<void> => {

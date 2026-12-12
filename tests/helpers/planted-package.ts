@@ -3,8 +3,8 @@
  * workspace package, so a test can prove a gate sees `packages/` by watching it fail on a
  * violation planted there (packages/README.md, "Gates").
  *
- * The root holds copies of the named repository files (biome.json, eslint.config.mjs,
- * tsconfig.json, knip.json, bunfig.toml), a root package.json whose `workspaces` is the
+ * The root holds copies of the named repository files (biome.json,
+ * .oxlintrc.type-aware.json, tsconfig.json, knip.json, bunfig.toml), a root package.json whose `workspaces` is the
  * repository's own value or absent, the planted files, a `.gitignore` of node_modules and a
  * git repository, because Biome reads the ignore file through git. With `linkNodeModules`,
  * its node_modules is a link to the repository's (a junction on Windows, which needs no

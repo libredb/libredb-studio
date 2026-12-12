@@ -29,7 +29,7 @@ setupFramerMotionMock();
  * that lacks `DiffEditor` fails the whole file at load.
  */
 mock.module("@monaco-editor/react", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     default: function MockEditor(props: { value?: string }) {
@@ -49,7 +49,7 @@ mock.module("@monaco-editor/react", () => {
 // The query editor and the panel library are replaced for the reasons embedded-object-tree.test.tsx gives; the
 // editor double shows the active tab's text, so a case reads what Generate Query wrote.
 mock.module("@/components/QueryEditor", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     QueryEditor: (props: { value?: string }) =>
@@ -58,7 +58,7 @@ mock.module("@/components/QueryEditor", () => {
 });
 
 mock.module("@/components/ui/resizable", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     ResizablePanelGroup: ({ children }: Record<string, unknown>) => React.createElement("div", null, children),

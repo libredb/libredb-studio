@@ -5,7 +5,7 @@ import { mock } from "bun:test";
 
 mock.module("@/components/admin/tabs/OverviewTab", () => ({
   OverviewTab: ({ user }: { user?: { username?: string } | null }) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return React.createElement(
       "div",

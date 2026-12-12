@@ -13,25 +13,52 @@
     "react/no-unstable-nested-components": "off",
     "import/no-unassigned-import": "off",
     "import/no-named-as-default": "off",
-    "react-hooks/exhaustive-deps": "off",
-    // oxlint 1.91 added react/immutability, a port of the React Compiler rule
-    // that eslint-config-next already runs as react-hooks/immutability at
-    // error. The port flags the cancel-flag idiom inside an effect (let
-    // cancelled = false; return () => { cancelled = true; }), which the
-    // React Compiler rule accepts, so ESLint stays its only enforcer.
-    "react/immutability": "off",
-    // oxlint 1.96 added four more React Compiler ports at error.
-    // memo-dependencies and exhaustive-effect-dependencies check the
-    // dependency lists react-hooks/exhaustive-deps checks, which is off above
-    // and which ESLint runs at warn. preserve-manual-memoization and
-    // set-state-in-effect are ports of the react-hooks rules of the same names
-    // that ESLint already runs (set-state-in-effect at warn, where it reports
-    // the same sites the port does), so ESLint stays the only enforcer of all four.
+    // What eslint-config-next (core-web-vitals and typescript) held under ESLint, at the severity
+    // it had there, for each rule the categories above leave off or hold at another severity
+    // (docs/TOOLCHAIN.md, "Linting (oxlint)").
+    "react/display-name": "error",
+    "react/no-unescaped-entities": "warn",
+    "react/require-render-return": "error",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn",
+    "react/unsupported-syntax": "warn",
+    "import/no-anonymous-default-export": "warn",
+    "prefer-const": ["warn", { "destructuring": "any", "ignoreReadBeforeAssign": false }],
+    "no-array-constructor": "error",
+    // typescript-eslint's defaults: no name is exempt, an underscore-prefixed one included.
+    "no-unused-vars": [
+      "warn",
+      {
+        "args": "after-used",
+        "argsIgnorePattern": "",
+        "varsIgnorePattern": "",
+        "caughtErrors": "all",
+        "caughtErrorsIgnorePattern": "",
+        "destructuredArrayIgnorePattern": "",
+        "ignoreRestSiblings": false
+      }
+    ],
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-explicit-any": "warn",
+    "typescript/no-namespace": "error",
+    "typescript/no-require-imports": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "jsx-a11y/alt-text": ["error", { "img": ["Image"] }],
+    // dangerouslySetInnerHTML is an XSS sink: LLM markdown renders through
+    // src/components/rich-text.tsx's React-node renderer, and this rule keeps a use of the
+    // attribute from being added silently. It sits in oxlint's restriction category, which is
+    // off, so it is named here.
+    "react/no-danger": "error",
+    // The React Compiler rules are oxlint's ports of eslint-plugin-react-hooks' rules; the
+    // categories above hold the others at error. set-state-in-effect is a warning, as it was
+    // under ESLint. memo-dependencies and exhaustive-effect-dependencies check the dependency
+    // lists react/exhaustive-deps checks, so they stay off and one rule reports a list.
+    "react/immutability": "error",
+    "react/preserve-manual-memoization": "error",
+    "react/set-state-in-effect": "warn",
     "react/memo-dependencies": "off",
     "react/exhaustive-effect-dependencies": "off",
-    "react/preserve-manual-memoization": "off",
-    "react/set-state-in-effect": "off",
-    "no-unused-vars": "off",
     "no-underscore-dangle": "off",
     "no-shadow": "off",
     "no-control-regex": "off",
@@ -47,7 +74,19 @@
     "jsx-a11y/no-noninteractive-element-interactions": "error",
     "jsx-a11y/anchor-has-content": "error"
   },
+  "options": {
+    "reportUnusedDisableDirectives": "warn"
+  },
   "overrides": [
+    {
+      // typescript-eslint's eslint-recommended set held these three on TypeScript files only.
+      "files": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
+      "rules": {
+        "no-var": "error",
+        "prefer-rest-params": "error",
+        "prefer-spread": "error"
+      }
+    },
     {
       "files": ["tests/**", "**/*.test.ts", "**/*.test.tsx"],
       "rules": {
@@ -62,15 +101,13 @@
       // in place would fork them and complicate future syncs (#100). App code
       // outside this directory enforces these rules at error level.
       //
-      // The same reasoning covers the React Compiler rules oxlint 1.79 promoted
-      // to error severity: carousel.tsx's embla `onSelect(api)` effect and
-      // sidebar.tsx's `Math.random()` skeleton width are both verbatim upstream
-      // shadcn, untouched here since the initial commit. Rewriting them would
-      // fork the primitives for no user-visible gain.
+      // The same reasoning holds two React Compiler findings at a warning here: carousel.tsx's
+      // embla `onSelect(api)` effect (react/set-state-in-effect, a warning everywhere) and
+      // sidebar.tsx's `Math.random()` skeleton width (react/purity) are both verbatim upstream
+      // shadcn. Rewriting them would fork the primitives for no user-visible gain.
       "files": ["src/components/ui/**"],
       "rules": {
-        "react/set-state-in-effect": "off",
-        "react/purity": "off",
+        "react/purity": "warn",
         "jsx-a11y/no-static-element-interactions": "off",
         "jsx-a11y/click-events-have-key-events": "off",
         "jsx-a11y/label-has-associated-control": "off",

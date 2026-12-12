@@ -18,7 +18,7 @@ import { RFC6238_SECRET } from "../helpers/rfc6238";
  * without the password, or it would undo the uniform 401 that control 1.5 exists to guarantee.
  */
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+// oxlint-disable-next-line no-unused-vars
 const mockLogin = mock(async (_role: string, _email?: string) => {});
 
 mock.module("@/lib/auth", () => ({

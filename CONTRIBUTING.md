@@ -71,7 +71,7 @@ Feature suggestions are welcome! Please provide:
      && bun run security:check && bun run test && bun run build
    ```
 
-   `bun run typecheck`, `bun run build` and the ESLint step of `bun run lint` give Node an 8 GB heap themselves, because a first run without the incremental cache outgrows the default of about 4 GB, so you do not need to set `NODE_OPTIONS`.
+   `bun run typecheck` and `bun run build` give Node an 8 GB heap themselves, because a first run without the incremental cache outgrows the default of about 4 GB, so you do not need to set `NODE_OPTIONS`.
 
    **CI is the merge gate.** If you cannot run a command locally, list that command and the reason
    under a `Testing` heading in your PR body; submit the PR, and a maintainer will approve the fork's
@@ -388,7 +388,7 @@ bun dev                  # development server (Turbopack)
 bun run build            # production build
 bun start                # production server
 bun run format           # Biome formatter check (format:fix to write)
-bun run lint             # oxlint, then ESLint 9
+bun run lint             # oxlint, then its type-aware run
 bun run typecheck        # TypeScript strict
 bun run knip             # unused files, exports and dependencies (run npm ci in vscode-extension/ first)
 bun run test             # every test file, one bun process each; never bare `bun test`. Without Helm the chart tests are listed as not run, see Prerequisites

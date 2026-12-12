@@ -7,19 +7,30 @@ The required CI checks are in [`.github/workflows/ci.yml`](../.github/workflows/
 ## Formatting (Biome)
 
 `bun run format` checks and `bun run format:fix` writes, with Biome ([`biome.json`](../biome.json)).
-Biome is the formatter only: its linter and its assist are off, so it never disagrees with oxlint or ESLint about a rule.
+Biome is the formatter only: its linter and its assist are off, so it never disagrees with oxlint about a rule.
 It formats JavaScript and TypeScript with two-space indentation, double quotes, semicolons and a line width of 120.
 CSS, JSON, Markdown and YAML are not formatted by it.
 It reads `.gitignore`, and its `files.includes` names the directories it formats, the workspace packages and the VS Code extension among them, and leaves out generated and built files.
 
-## Linting (oxlint, then ESLint)
+## Linting (oxlint)
 
-`bun run lint` runs three steps in order: oxlint, ESLint, then the focused-test guard (`scripts/only-check.mjs`).
-oxlint ([`.oxlintrc.json`](../.oxlintrc.json)) runs first because it is fast and syntactic: its correctness and suspicious categories are errors, and so are the accessibility rules it names.
-ESLint ([`eslint.config.mjs`](../eslint.config.mjs)) keeps what oxlint cannot do: `eslint-config-next` owns the React, hooks and Next.js rules, and a rule oxlint also implements is turned off on one side so nothing is reported twice.
-A narrow type-aware layer runs `no-floating-promises` and `no-misused-promises` with the TypeScript type checker over the API routes, the database layer, the statement languages, the storage layer and every workspace package's source.
-It is narrow because the type checker is slow, and those are the asynchronous paths where an unhandled promise does harm.
-`bun run lint:oxc` runs oxlint alone.
+`bun run lint` runs three steps in order: oxlint, oxlint's type-aware run, then the focused-test guard (`scripts/only-check.mjs`).
+oxlint is the only linter: ESLint, typescript-eslint and eslint-config-next are not installed.
+[`.oxlintrc.json`](../.oxlintrc.json) holds its correctness and suspicious categories at error and its perf category at warning, over the typescript, oxc, react, react-hooks, jsx-a11y, nextjs and import plugins.
+It also names each rule eslint-config-next held under ESLint that those categories leave off, at the severity it had there, and the accessibility rules the project holds at error.
+The React Compiler rules are oxlint's own ports of eslint-plugin-react-hooks' rules.
+`react/no-danger` is named because `dangerouslySetInnerHTML` is an XSS sink, and [`tests/unit/package-gates.test.ts`](../tests/unit/package-gates.test.ts) fails when oxlint stops refusing it.
+A disable comment is written `oxlint-disable`, with its reason, and one that suppresses nothing is reported.
+
+The type-aware run ([`.oxlintrc.type-aware.json`](../.oxlintrc.type-aware.json)) holds `no-floating-promises`, `no-misused-promises` and `await-thenable` with the type checker, through `oxlint-tsgolint`, over the API routes, the database layer, the statement languages, the storage layer and every workspace package's source.
+It is narrow because those are the asynchronous paths where an unhandled promise does harm.
+It is a configuration of its own because type-aware linting in `.oxlintrc.json` would also turn on every other type-aware rule of the categories that file enables, over the whole tree.
+`bun run lint:oxc` runs the first step alone.
+
+Two rules ESLint held have no oxlint rule and are not held any more; neither reported anything when ESLint was removed.
+`react/no-deprecated` refused the React APIs an earlier React deprecated, such as the `componentWillMount` class lifecycle method.
+`@next/next/no-location-assign-relative-destination` warned on a relative path given to `location.assign`.
+One rule both tools hold reads differently: eslint-plugin-jsx-a11y's `role-has-required-aria-props` asked a `treeitem` for `aria-selected`, and oxlint's does not, so the key browser's rows, a tree with no selection, are no longer warned about.
 
 The focused-test guard refuses a committed `.only(` in any tracked test file.
 Bun honours `.only` and then reports the file as passing with only the focused test counted, so the run's own report cannot show the tests it skipped.
@@ -28,7 +39,7 @@ The guard reads the source before the run instead, and reports a file and a line
 ## Type checking
 
 `bun run typecheck` runs `tsc --noEmit` in strict mode over the whole tree, the workspace packages included.
-The type check, ESLint and `next build` run with `--max-old-space-size=8192`: the program the type check reads outgrew Node.js's default heap, and then 6 GB, on GitHub's runners.
+The type check and `next build` run with `--max-old-space-size=8192`: the program the type check reads outgrew Node.js's default heap, and then 6 GB, on GitHub's runners.
 [`tests/unit/ci-node-heap.test.ts`](../tests/unit/ci-node-heap.test.ts) holds every workflow step that type-checks the whole tree to that heap.
 
 ## Unused code (knip)
@@ -88,7 +99,7 @@ The root `package.json` declares `"workspaces": ["packages/*"]`, and its one pac
 [`bunfig.toml`](../bunfig.toml) sets the hoisted linker: without it, Bun 1.4.4 switches a workspace root to its isolated linker as soon as one package exists, which moves every dependency under `node_modules/.bun`.
 The linker is not recorded in `bun.lock`, so the file travels with every install, the images' included.
 Without a package's `package.json`, a frozen install skips the package and still exits 0, so every Dockerfile takes every package's manifest before its install, and [`tests/unit/docker-workspace-install.test.ts`](../tests/unit/docker-workspace-install.test.ts) holds that.
-[`tests/unit/package-gates.test.ts`](../tests/unit/package-gates.test.ts) plants a violation in a throwaway package for the install, Biome, ESLint and knip, and fails when one of them stops seeing it.
+[`tests/unit/package-gates.test.ts`](../tests/unit/package-gates.test.ts) plants a violation in a throwaway package for the install, Biome, oxlint's type-aware run and knip, and fails when one of them stops seeing it.
 
 ### The provider SDK and the bundled set
 

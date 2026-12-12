@@ -26,7 +26,7 @@ setupFramerMotionMock();
 const editorProbe: { change?: (value: string | undefined) => void } = {};
 
 mock.module("@monaco-editor/react", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     default: function MockEditor(props: {
@@ -78,12 +78,12 @@ mock.module("@monaco-editor/react", () => {
  */
 let capturedSourceViewProps: Record<string, unknown> = {};
 mock.module("@/components/object-source", () => {
-  /* eslint-disable @typescript-eslint/no-require-imports */
+  /* oxlint-disable typescript/no-require-imports */
   const React = require("react");
   const { ObjectSourceView } = require("@/components/object-source/ObjectSourceView");
   const applier = require("@/components/object-source/source-applier");
   const reader = require("@/components/object-source/source-reader");
-  /* eslint-enable @typescript-eslint/no-require-imports */
+  /* oxlint-enable typescript/no-require-imports */
   return {
     ...applier,
     ...reader,
@@ -99,7 +99,7 @@ mock.module("@/components/object-source", () => {
 // between the published prop and the source viewer's own read is the real code: the adapter,
 // the sidebar, the tree, the row menu, the tab manager, the tab bar and the viewer.
 mock.module("@/components/QueryEditor", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   // The value is surfaced because the tab's statement is otherwise invisible: the source pane
   // deliberately never displays it, so this is the only place a test can see what a Source tab
@@ -122,13 +122,13 @@ mock.module("@/components/QueryEditor", () => {
  */
 let capturedBottomPanelProps: Record<string, unknown> = {};
 mock.module("@/components/studio/index", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
-  /* eslint-disable @typescript-eslint/no-require-imports */
+  /* oxlint-disable typescript/no-require-imports */
   const { StudioTabBar } = require("@/components/studio/StudioTabBar");
   const { QueryToolbar } = require("@/components/studio/QueryToolbar");
   const { BottomPanel } = require("@/components/studio/BottomPanel");
-  /* eslint-enable @typescript-eslint/no-require-imports */
+  /* oxlint-enable typescript/no-require-imports */
   return {
     StudioTabBar,
     QueryToolbar,
@@ -140,7 +140,7 @@ mock.module("@/components/studio/index", () => {
 });
 
 mock.module("@/components/ui/resizable", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     ResizablePanelGroup: ({ children }: Record<string, unknown>) => React.createElement("div", null, children),

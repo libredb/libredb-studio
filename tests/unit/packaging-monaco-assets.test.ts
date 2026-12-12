@@ -41,13 +41,10 @@ describe("Monaco asset staging wiring", () => {
   });
 
   // 16 MB of minified vendor JS lands in the working tree once anything has built.
-  // ESLint OOMs on it (Babel deoptimises, heap exhausted), so the lint gate has to
-  // skip it — and it only breaks *after* a build, which is easy to miss locally.
-  test.each([
-    [".oxlintrc.json", "ignorePatterns"],
-    ["eslint.config.mjs", "globalIgnores"],
-  ])("%s excludes the staged assets from linting", (configFile) => {
-    expect(readRepoFile(configFile)).toContain("public/monaco/**");
+  // It is vendor code, not ours to lint, and it only appears *after* a build, which is easy to
+  // miss locally.
+  test(".oxlintrc.json excludes the staged assets from linting", () => {
+    expect(readRepoFile(".oxlintrc.json")).toContain("public/monaco/**");
   });
 
   test("the formatter only scans first-party trees, never public/", () => {

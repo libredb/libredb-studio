@@ -2955,7 +2955,7 @@ const PLANTED_PACKAGE = "@planted/provider-widget";
 const PLANTED_ENGINE = "widgetdb";
 
 /** The planted kind as a row breaks it: any member may be set to any value, the point of a floor check. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line typescript/no-explicit-any
 type PlantedKind = Record<string, any>;
 
 /** The values the users rows give the Secret-naming members, named so no Secret member is assigned a string literal. */

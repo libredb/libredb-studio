@@ -10,7 +10,7 @@ setupFramerMotionMock();
 
 mock.module("@/components/MaskingSettings", () => ({
   MaskingSettings: () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return React.createElement("div", { "data-testid": "masking-settings" }, "MaskingSettings");
   },

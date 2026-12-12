@@ -11,7 +11,7 @@ setupFramerMotionMock();
 
 // Mock date-fns to avoid complex date computations in tests
 mock.module("date-fns", () => ({
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // oxlint-disable-next-line no-unused-vars
   format: (date: Date, fmt: string) => "Mon",
   subDays: (date: Date, days: number) => new Date(date.getTime() - days * 86400000),
   startOfDay: (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()),
@@ -52,7 +52,7 @@ mock.module("@/lib/storage", () => ({
 
 mock.module("next/link", () => ({
   default: ({ children, href, ...props }: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return React.createElement("a", { href, ...props }, children);
   },

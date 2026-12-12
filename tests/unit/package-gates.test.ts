@@ -1,10 +1,11 @@
 /**
- * Each tool gate sees a workspace package (packages/README.md, "Gates").
+ * Each tool gate sees a workspace package (packages/README.md, "Gates"), and the lint gate holds
+ * the one rule that guards an XSS sink.
  *
  * Every case plants one violation in `packages/planted/` of a throwaway root that carries
  * the repository's own configuration file for that gate, and asserts the gate reports it.
  * Each pins a tool behaviour the repository relies on: bun's linker choice for a workspace
- * root, Biome's `files.includes`, the type-aware ESLint block's file scope, and knip's
+ * root, Biome's `files.includes`, the type-aware oxlint configuration's file scope, and knip's
  * reading of the root package.json `workspaces`. A tool upgrade that changes one of them
  * fails here by name, instead of letting a package fall silently out of the gate.
  */
@@ -76,9 +77,9 @@ describe("the gates see a workspace package", () => {
     expect(run.output).toContain(path.join("packages", "planted", "src", "fmt.ts"));
   }, 30_000);
 
-  test("the type-aware ESLint block reports a floating promise in a workspace package", () => {
+  test("the type-aware oxlint configuration reports a floating promise in a workspace package", () => {
     const made = root({
-      copy: ["eslint.config.mjs", "tsconfig.json"],
+      copy: [".oxlintrc.type-aware.json", "tsconfig.json"],
       workspaces: true,
       files: {
         "packages/planted/package.json": PLANTED_MANIFEST,
@@ -88,14 +89,20 @@ describe("the gates see a workspace package", () => {
       linkNodeModules: true,
     });
 
-    const run = runTool(made, "eslint/bin/eslint.js", ["packages", "--format", "json"], { timeoutMs: 50_000 });
+    const run = runTool(made, "oxlint/bin/oxlint", ["-c", ".oxlintrc.type-aware.json", "--format", "json"], {
+      timeoutMs: 50_000,
+    });
 
     expect(run.exitCode).toBe(1);
-    const [report] = JSON.parse(run.stdout);
-    expect(report.filePath).toEndWith(path.join("packages", "planted", "src", "float.ts"));
-    expect(report.messages.map((message: { ruleId: string; line: number }) => [message.ruleId, message.line])).toEqual([
-      ["@typescript-eslint/no-floating-promises", 5],
-    ]);
+    const report: { diagnostics: { code: string; filename: string; labels: { span: { line: number } }[] }[] } =
+      JSON.parse(run.stdout);
+    expect(
+      report.diagnostics.map((diagnostic) => [
+        diagnostic.filename.replaceAll("\\", "/"),
+        diagnostic.code,
+        diagnostic.labels[0].span.line,
+      ]),
+    ).toEqual([["packages/planted/src/float.ts", "typescript(no-floating-promises)", 5]]);
   }, 60_000);
 
   test("knip reports an unused file in a workspace package", () => {
@@ -115,6 +122,31 @@ describe("the gates see a workspace package", () => {
     expect(run.exitCode).toBe(1);
     expect(run.output).toContain("packages/planted/src/unused.ts");
     expect(run.output).not.toContain("packages/planted/src/index.ts");
+  }, 60_000);
+});
+
+describe("the lint gate", () => {
+  test("oxlint refuses dangerouslySetInnerHTML in application code", () => {
+    // react/no-danger sits in a category .oxlintrc.json leaves off, so the file names it; without
+    // that line a new use of the attribute, an XSS sink, would pass the gate unreported.
+    const made = root({
+      copy: [".oxlintrc.json"],
+      workspaces: false,
+      files: {
+        "src/components/Planted.tsx":
+          "export function Planted({ html }: { html: string }) {\n  return <div dangerouslySetInnerHTML={{ __html: html }} />;\n}\n",
+      },
+      linkNodeModules: true,
+    });
+
+    const run = runTool(made, "oxlint/bin/oxlint", ["--format", "json"], { timeoutMs: 50_000 });
+
+    expect(run.exitCode).toBe(1);
+    const report: { diagnostics: { code: string; severity: string; labels: { span: { line: number } }[] }[] } =
+      JSON.parse(run.stdout);
+    expect(
+      report.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.severity, diagnostic.labels[0].span.line]),
+    ).toEqual([["react(no-danger)", "error", 2]]);
   }, 60_000);
 });
 

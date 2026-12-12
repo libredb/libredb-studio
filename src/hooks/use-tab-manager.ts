@@ -356,7 +356,7 @@ export function useTabManager({
     // the SAVE EFFECT below from writing back a load in progress), so there is no "don't use
     // an effect" alternative here — it is intentionally the reset half of a two-effect
     // load/ready handshake, not state that could be computed instead of set.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    // oxlint-disable-next-line react-hooks/set-state-in-effect
     setIsWorkspaceHydrated(false);
     if (!shouldPersistWorkspace) return;
 
@@ -424,7 +424,7 @@ export function useTabManager({
     // of `tabs`/`activeTabId` on a connection switch and it resets the flag in the same
     // pass, so every render in which this effect has work to do is already a render in
     // which `isWorkspaceHydrated` changed. Listing the tabs here only re-ran the guard.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    // oxlint-disable-next-line react-hooks/set-state-in-effect
     setIsWorkspaceHydrated(true);
   }, [shouldPersistWorkspace, isWorkspaceHydrated]);
 

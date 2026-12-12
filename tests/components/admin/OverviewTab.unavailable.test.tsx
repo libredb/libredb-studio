@@ -37,7 +37,7 @@ mock.module("@/lib/storage", () => ({
 
 mock.module("next/link", () => ({
   default: ({ children, href, ...props }: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return React.createElement("a", { href, ...props }, children);
   },

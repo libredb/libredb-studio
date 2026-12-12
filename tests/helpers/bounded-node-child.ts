@@ -46,7 +46,7 @@ export interface ChildSpec {
   /** What the child imports; every bound name is a member of the `deps` record the case receives. */
   readonly imports: readonly ChildImport[];
   /** The case, run from its text with the `deps` record and the case name, answering a JSON value. */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each file types its own deps; the child passes them by text.
+  // oxlint-disable-next-line typescript/no-explicit-any -- each file types its own deps; the child passes them by text.
   readonly runCase: (deps: any, name: string) => unknown;
   /** The old space the child may use, in MiB. */
   readonly heapLimitMiB: number;

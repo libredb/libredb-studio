@@ -6,7 +6,7 @@ import { mock } from "bun:test";
 
 // Mock cmdk before component import
 mock.module("cmdk", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   const Command = React.forwardRef(({ children, ...props }: Record<string, unknown>, ref: React.Ref<HTMLElement>) =>
     React.createElement("div", { ...props, ref, "data-testid": "command" }, children),

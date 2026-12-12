@@ -9,7 +9,6 @@
  * nothing was called. One package's register row reviews the grammar it declares, one has no row. Only `@/lib/auth` is
  * mocked. Paths are built with `path.join` by the fixture, and no file mode, link, line ending or timer is relied on.
  */
-// oxlint-disable no-await-in-loop -- each post runs after the one before, on one rate limiter cleared per post.
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { clearRateLimitState } from "@/lib/api/rate-limit";

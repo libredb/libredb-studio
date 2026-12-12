@@ -112,7 +112,7 @@ jobs:
       - name: Check formatting (Biome)
         run: bun run format
 
-      - name: Run linters (oxlint + ESLint)
+      - name: Run linters (oxlint)
         run: bun run lint
 
       # The Windows launcher (issue #114) is dependency-free Go whose pure

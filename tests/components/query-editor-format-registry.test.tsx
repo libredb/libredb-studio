@@ -76,7 +76,7 @@ mock.module("@monaco-editor/react", () => ({
       const monaco = { KeyMod: { CtrlCmd: 1, Alt: 2, Shift: 4 }, KeyCode: { Enter: 3, KeyF: 36 } };
       onMount?.(editor, monaco);
       // Mounted once, as @monaco-editor/react calls the first render's onMount once.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
+      // oxlint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     return React.createElement("textarea", { "data-testid": "mock-monaco-editor", value: text, readOnly: true });
   },

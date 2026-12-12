@@ -359,7 +359,7 @@ export function QuerySafetyDialog({
       setError(null);
       setStopped(null);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, query, sendsToModel]);
 
   const risk = analysis ? RISK_CONFIG[analysis.riskLevel] || RISK_CONFIG.medium : null;

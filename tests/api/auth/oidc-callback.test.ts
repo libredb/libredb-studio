@@ -45,11 +45,11 @@ function exchanged(claims: Record<string, unknown>, idToken = ID_TOKEN): Exchang
   return { claims, idToken };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+// oxlint-disable-next-line no-unused-vars
 const mockExchangeCode = mock(async (..._args: unknown[]) => exchanged({ ...defaultClaims }));
 
 const mockMapOIDCRole = mock(
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // oxlint-disable-next-line no-unused-vars
   (_claims: Record<string, unknown>, _roleClaim: string, _adminRoles: string[], _userRoles?: string[]) =>
     "user" as "admin" | "user" | null,
 );
@@ -100,7 +100,7 @@ mock.module("@/lib/oidc", () => ({
 }));
 
 const mockCookieGet = mock(
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // oxlint-disable-next-line no-unused-vars
   (_name: string) => ({ value: "encrypted-state-cookie" }) as { value: string } | undefined,
 );
 
