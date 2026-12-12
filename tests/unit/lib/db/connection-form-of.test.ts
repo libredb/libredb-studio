@@ -17,7 +17,7 @@ import { composeFormEntry } from "@/lib/db/connection-compose";
 import { connectionFormLayout } from "@/lib/db/connection-field-layout";
 import { connectionFieldRefusal } from "@/lib/db/connection-field-rules";
 import { initialFieldValues } from "@/lib/db/connection-fields";
-import { withDialogFacts } from "../../../helpers/package-catalog";
+import { withDeclaredFields, withDialogFacts, withOperatorOnlyFields } from "../../../helpers/package-catalog";
 import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 import {
   DECLARED_FIELD_NAMES,
@@ -396,6 +396,41 @@ describe("a field an engine declares for itself", () => {
       viewNote: "",
       planNote: "",
     });
+  });
+
+  test("a field declared with no dialog is drawn by no box and given no class of the form, beside a drawn one", () => {
+    const engine = plantedClientCatalog(["acmeformoperator"], [], {
+      acmeformoperator: (planted) => {
+        withDeclaredFields([{ name: "acmeDrawnNote", class: "identity", cacheKey: false }])(planted);
+        const drawn = planted.connection.declaredFields as unknown[];
+        withOperatorOnlyFields(["acmeHostNote", "acmeKeyPath"])(planted);
+        planted.connection.declaredFields = [...drawn, ...(planted.connection.declaredFields as unknown[])];
+      },
+    }).client.engines.find(({ id }) => id === "acmeformoperator");
+    if (engine === undefined) throw new Error("the planted catalog serves no acmeformoperator");
+    expect(engine.grants.connectionFieldClasses.map(({ field }) => field)).toEqual([
+      "acmeDrawnNote",
+      "acmeHostNote",
+      "acmeKeyPath",
+    ]);
+    const form = composeServedForm(engine);
+    expect(Object.keys(form.declaredFields ?? {})).toEqual(["acmeDrawnNote"]);
+    expect(form.fieldClasses).toEqual({ acmeDrawnNote: "secret" });
+    expect(form.operatorOnlyFields).toEqual(["acmeHostNote", "acmeKeyPath"]);
+  });
+
+  test("a drawn field its grants give no class is drawn by no box: the form entries naming it are refused by name", () => {
+    const engine = declaringEngine();
+    const ungranted = {
+      ...engine,
+      grants: {
+        ...engine.grants,
+        connectionFieldClasses: engine.grants.connectionFieldClasses.filter(({ field }) => field !== "viewNote"),
+      },
+    };
+    expect(() => composeServedForm(ungranted)).toThrow(
+      `${DECLARING_ENGINE} declares a connection form entry for viewNote, which Studio's connection dialog does not draw.`,
+    );
   });
 
   // The probe of `engines[].connection.declaredFields[].dialog.control.offerNone` in the stamped members of the contract ratchet
