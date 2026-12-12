@@ -48,11 +48,13 @@
  * session holds no transaction the host reads. The provider factory (src/lib/db/factory.ts) tears its cached sessions
  * down with it, and Test Connection its one session.
  *
- * The session (`ContractSession`) is the object the host core's calls take: frozen, each member present exactly when its
- * calls offer it, the Test Connection check (`testConnectionCheck`) and the agent reading (`agentReading`) among them,
- * each calling the package's own function as a method of the object that holds it, with the handle first, as a served
- * module calls `open` as a method of its implementation. `execute`, `health` and `close` are always present, and so are
- * the curated readings its engine is granted (`readings`), which the agent reading call holds every request to. The
+ * The session (`ContractSession`) is the object the host core's calls take: frozen, each facet member present exactly
+ * when its calls offer it, the agent reading (`agentReading`) among them, each calling the package's own function as a
+ * method of the object that holds it, with the handle first, as a served module calls `open` as a method of its
+ * implementation. `execute`, `health` and `close` are always present, and so are the curated readings its engine is
+ * granted (`readings`), which the agent reading call holds every request to, and the Test Connection check
+ * (`testConnectionCheck`), held as offered with its function, called the same way, or as not offered with the refusals
+ * its calls answer (`testConnectionCheckMember`). The
  * host core's calls check every call against the session's `calls` before it is made, so a facet the package does not
  * offer is refused as a record and the package is never called.
  *
@@ -283,8 +285,9 @@ function narrowed(
  * and the session is a read-only statement session, and `withholdsInventory` where `readOnly`, the open's policy, is
  * true, `calls` offers `objects.tree` and the model states an agent walk scope of `none`, and
  * `runsStatementsOnHostThread` where `onHostThread`, the claim its open stated, is true, and `explainFormat` where
- * `explainFormat`, the format its open stated, is not undefined. Its Test Connection check is
- * bound where `calls` offer it, which no refinement withdraws, and so is its agent reading (`agentReading`), with
+ * `explainFormat`, the format its open stated, is not undefined. Its Test Connection check is held as offered, its
+ * function bound, where `calls` offer it, which no refinement withdraws, and otherwise as not offered with the refusals
+ * `calls` answer (`testConnectionCheckMember`); its agent reading (`agentReading`) is bound where `calls` offer it, with
  * `readings`, the ones its engine is granted, an empty list where it is granted none.
  */
 function bindSession(
