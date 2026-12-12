@@ -33,7 +33,8 @@ const DNS_LABEL = new RegExp(AGENT_DNS_LABEL_PATTERN);
 /**
  * The schema of one value of `field`, a field of `owner` (a phrase naming the reading or the card, read only by a
  * defect's message), its refusals naming the field and never the value: the one rule of a value the model writes for a
- * curated reading's input field and for a recommendation card's leaf (`declared-card.ts` in src/lib/agent/languages).
+ * curated reading's input field and for a recommendation card's rationale (`declared-card.ts` in
+ * src/lib/agent/languages).
  */
 export function declaredFieldSchema(
   owner: string,

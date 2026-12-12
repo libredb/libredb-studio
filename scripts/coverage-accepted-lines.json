@@ -1,15 +1,6 @@
 {
   "accepted": [
     {
-      "file": "src/lib/agent/languages/declared-card.ts",
-      "lines": [
-        "throw new Error(",
-        "`The recommendation card ${JSON.stringify(card.change)} refused values its own composed input admitted (${read.refusals.map(({ rule, path }) => `${rule} at ${path}`).join(\", \")}): a host defect.`,"
-      ],
-      "reason": "A card call's fields are read again by the SDK's readAgentCardValues after the card's composed input schema admitted them under the same leaf rules, so the second read never refuses.",
-      "until": "libredb/libredb-studio-plugins#53"
-    },
-    {
       "file": "src/lib/agent/languages/declared-execution.ts",
       "lines": [
         "throw new Error(",

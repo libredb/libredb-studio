@@ -3,7 +3,8 @@
  * (src/lib/agent/languages/declared-card.ts, through the server facet of src/lib/agent/languages/declared-server.ts
  * and `recommendChangeTool` in src/lib/agent/tools.ts): the card is offered as `recommend_change` in the workflow of
  * the reading it names and in no other; a call is parsed by the input composed from the card's fields, its evidence is
- * verified against the run's ledger, and only then is the package's check called with the card's values; a refusal of
+ * verified against the run's ledger, its values are read by the SDK's reader of a card's values, a fault refused in the
+ * SDK's sentence, and only then is the package's check called with the card's values; a refusal of
  * the check is told at each field in its declared sentence and records nothing; a recorded card is stored flat under
  * its declared word with its fields as members and read back as written; and a stored card the language no longer
  * declares, by its word or by its members, is told in Studio's own sentence naming the word.
@@ -20,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { readAgentCardValues } from "@libredb/provider-sdk/calls";
+import { type AgentCardValueRule, agentCardValueSentence, readAgentCardValues } from "@libredb/provider-sdk/calls";
 import type { AgentRecommendationCard, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { declaredCardFills, fillAgentText } from "@/lib/agent/languages/declared-words";
 import { servedClientPacks } from "@/lib/agent/languages/server";
@@ -216,8 +217,8 @@ describe("a package engine's declared recommendation card", () => {
       reasonCode: "UNVERIFIABLE_EVIDENCE",
     });
 
-    // A value outside the card's fields is refused by the composed input, before the evidence and the package; so is a
-    // rationale past 2,048 code units or holding a control character, the text rule of a card's leaf.
+    // A label that is no DNS label is refused by the composed input, before the evidence and the package; so is a
+    // rationale past 2,048 code units or holding a control character, the text rule of a curated reading's field.
     for (const members of [
       { ...RESIZE, space: "Not A Label" },
       { ...RESIZE, rationale: "r".repeat(2049) },
@@ -233,6 +234,40 @@ describe("a package engine's declared recommendation card", () => {
     // A rationale of exactly 2,048 code units is recorded.
     const longest = await driveCard([recommends({ ...RESIZE, rationale: "r".repeat(2048) }), answersProse("Done.")]);
     expect(recommendations(longest.events)).toHaveLength(1);
+  });
+
+  test("a card leaf's value fault is refused in the SDK's sentence at its path, and the package is not called", async () => {
+    const checked = hooks(() => ({ accepted: true }));
+    const sentence = (rule: AgentCardValueRule, path: string) => agentCardValueSentence({ rule, path });
+    // A text leaf blank, past its length or holding a control character is read by the SDK's reader of a card's
+    // values once the evidence is verified, and each refusal is one line.
+    const cases: readonly (readonly [Record<string, unknown>, string])[] = [
+      [{ ...RESIZE, ownerKind: "   " }, sentence("card-field-not-value", "ownerKind")],
+      [{ ...RESIZE, ownerKind: "D".repeat(65) }, sentence("card-field-not-value", "ownerKind")],
+      [{ ...RESIZE, ownerKind: "Deploy\u0007ment" }, sentence("card-field-character", "ownerKind")],
+      [
+        { ...RESIZE, ownerKind: "", current: { limits: { low: "2".repeat(33) } } },
+        `${sentence("card-field-not-value", "ownerKind")}\n${sentence("card-field-not-value", "current.limits.low")}`,
+      ],
+    ];
+    for (const [members, detail] of cases) {
+      // oxlint-disable-next-line no-await-in-loop -- one drive at a time: each case reads its own ledger.
+      const refused = await driveCard([recommends(members), answersProse("Done.")]);
+      expect(recommendations(refused.events)).toEqual([]);
+      expect<unknown>(refused.events.find((event) => event.kind === "call-declined")).toMatchObject({
+        tool: "recommend_change",
+        reasonCode: "INVALID_TOOL_INPUT",
+        detail,
+      });
+    }
+    // A label that is no DNS label is refused by the leaf that shows the model the SDK's pattern, in the same sentence.
+    const label = await driveCard([recommends({ ...RESIZE, space: "Not A Label" }), answersProse("Done.")]);
+    expect<unknown>(label.events.find((event) => event.kind === "call-declined")).toMatchObject({
+      tool: "recommend_change",
+      reasonCode: "INVALID_TOOL_INPUT",
+      detail: expect.stringContaining(`space: ${sentence("card-field-not-value", "space")}`),
+    });
+    expect(checked).toEqual([]);
   });
 
   test("a recorded card is stored flat under its declared word and read back from the ledger byte-equal", async () => {
