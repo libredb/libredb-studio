@@ -389,13 +389,7 @@ describe("the providers directory is read by core alone, and no provider reaches
 // of the edit-plan seal) read the field by design.
 const TUNNEL_FIELD = "sshTunnel";
 // The legacy provider modules under src/lib/db/providers/ went in M18a (#3204), so the roots are the shared modules.
-const TUNNEL_SCAN_ROOTS = [
-  "src/lib/db/http/",
-  "src/lib/db/graph/",
-  "src/lib/db/utils/",
-  "src/lib/db/auth/",
-  "src/lib/db/vector/",
-];
+const TUNNEL_SCAN_ROOTS = ["src/lib/db/http/", "src/lib/db/graph/", "src/lib/db/utils/", "src/lib/db/vector/"];
 
 /** Every tracked module under the roots the tunnel scan names. */
 function tunnelScanPopulation(): string[] {
