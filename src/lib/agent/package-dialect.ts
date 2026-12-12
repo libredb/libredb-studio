@@ -38,7 +38,6 @@ import type {
   AgentCatalogRows,
   AgentCatalogSelector,
   AgentPlanEstimate,
-  AgentProfileComposition,
   AgentStatisticsReading,
   CatalogRows,
   ComposedKindResolver,
@@ -53,6 +52,7 @@ import type {
   AgentLanguageGrounding,
   AgentLanguageServerPack,
   AgentPlanReading,
+  AgentServerProfileComposition,
 } from "./languages/pack";
 
 /** Each package engine's composed dialect, by its record. */
@@ -177,10 +177,11 @@ function composedDialect(engine: EngineRecord, declared: SqlDialect): AgentEngin
       ? null
       : (profile.uncountableType ??
         absentReading("engines[].agent.overlay.dialect.profileComposition.uncountableType"));
-  const profileComposition: AgentProfileComposition | "unsupported" =
+  const profileComposition: AgentServerProfileComposition | "unsupported" =
     profile === null
       ? "unsupported"
       : Object.freeze({
+          quoteIdentifier: writing.quoteIdentifier,
           shapeTests: Object.freeze({
             email: (quoted: string, likePattern: string) =>
               callPackageFunction(engine, "/agent/overlay/dialect/profileComposition/shapeTests/email", [
