@@ -16,6 +16,7 @@
  * directory and a scripted model. Paths are built with `path.join` and no file mode, link or line ending is read, so
  * every platform takes the same steps; no case awaits a timer; every password and marker is generated at run time.
  */
+import { providerError } from "@libredb/provider-sdk/errors";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { ConnectionError } from "@/lib/db/errors";
 import { randomUUID } from "node:crypto";
@@ -682,6 +683,30 @@ describe("a package engine's declared curated reading", () => {
     expect(messages.at(-1)).toMatchObject({
       role: "tool",
       content: `Step ${invoked.stepId} (sample_widgets) was started before this run was interrupted and its outcome was never recorded, so whether it reached the database cannot be known. It will not be repeated. Draft a different call if you still need what it would have produced.`,
+    });
+  });
+
+  test("a reading past the run's repair attempts is not read, told the budget is spent, and writes no declared event", async () => {
+    // Each failed reading is a database error, which costs one repair attempt.
+    const seen = hooksOf(ENGINE, () => {
+      throw providerError("query", { message: "the sampler table is locked" });
+    });
+    const { events, turns } = await drive([
+      callsTool("sample_widgets", { space: "w1" }),
+      callsTool("sample_widgets", { space: "w2" }),
+      callsTool("sample_widgets", { space: "w3" }),
+      callsTool("sample_widgets", { space: "w4" }),
+      answersProse("Nothing more."),
+    ]);
+
+    expect(seen.readings.map((request) => request.input)).toEqual([{ space: "w1" }, { space: "w2" }, { space: "w3" }]);
+    expect(events.filter((event) => event.kind === "tool-refused")).toHaveLength(4);
+    expect(events.filter((event) => event.kind === "declared-evidence")).toEqual([]);
+    const messages = (turns[4]?.body.messages ?? []) as { role?: string; content?: string }[];
+    expect(messages.at(-1)).toMatchObject({
+      role: "tool",
+      content:
+        "This run has used all of its repair attempts. Stop drafting statements and report what has been established.",
     });
   });
 
