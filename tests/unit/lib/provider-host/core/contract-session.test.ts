@@ -11,7 +11,6 @@
 import { describe, expect, jest, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
   type AgentReadingRequest,
   type CallContext,
@@ -50,6 +49,7 @@ import {
 } from "@/lib/provider-host/core/contract-session";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { acmereadReading, acmereadReadingData } from "../../../../helpers/declared-agent-language";
+import { sdkFixtureFile } from "../../../../helpers/sdk-files";
 
 const NOT = "not-offered" as const;
 const OFFERED = "offered" as const;
@@ -397,12 +397,7 @@ describe("a session opened on a provider package", () => {
   });
 
   test("an open answer refused for its refinement and for its cautions answers the same first refusal through serve and through the host core", async () => {
-    const manifest = JSON.parse(
-      readFileSync(
-        path.join(import.meta.dir, "../../../../../packages/provider-sdk/tests/fixtures/minimal-manifest.json"),
-        "utf8",
-      ),
-    );
+    const manifest = JSON.parse(readFileSync(sdkFixtureFile("minimal-manifest.json"), "utf8"));
     const cautions: Caution[] = [{ id: "empty-map", sentence: "No register map is declared." }];
     manifest.engines[0].cautions = cautions;
     const engine = manifest.engines[0];
@@ -745,12 +740,7 @@ describe("a session opened on a provider package", () => {
   });
 
   test("an agent reading refused for its session answers the same first refusal through serve and through the host core", async () => {
-    const manifest = JSON.parse(
-      readFileSync(
-        path.join(import.meta.dir, "../../../../../packages/provider-sdk/tests/fixtures/minimal-manifest.json"),
-        "utf8",
-      ),
-    );
+    const manifest = JSON.parse(readFileSync(sdkFixtureFile("minimal-manifest.json"), "utf8"));
     const engine = manifest.engines[0];
     engine.agent = { statementLanguage: "acmeread" };
     engine.statementLanguageData = acmereadReadingData();

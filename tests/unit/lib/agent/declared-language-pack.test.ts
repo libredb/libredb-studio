@@ -60,6 +60,7 @@ import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
 import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { shippedEngines } from "../../../helpers/shipped-engines";
 import { withCatalog } from "../../../helpers/package-catalog";
+import { sdkFixtureFile, sdkSchemaFile } from "../../../helpers/sdk-files";
 
 const BOUNDS = Object.freeze({ maxResultRows: 7, statementTimeoutMs: 2500 });
 const NOUN = Object.freeze({ singular: "topic", plural: "topics" });
@@ -782,15 +783,8 @@ describe("the composer of a data-declared language", () => {
     }
 
     // The data such a composer would read is refused before it is composed, by name at the fill's pointer.
-    const validator = compileManifestValidator(
-      readFileSync(path.join(import.meta.dir, "../../../../packages/provider-sdk/src/manifest/manifest.schema.json")),
-    );
-    const engine = JSON.parse(
-      readFileSync(
-        path.join(import.meta.dir, "../../../../packages/provider-sdk/tests/fixtures/minimal-manifest.json"),
-        "utf8",
-      ),
-    ).engines[0];
+    const validator = compileManifestValidator(readFileSync(sdkSchemaFile()));
+    const engine = JSON.parse(readFileSync(sdkFixtureFile("minimal-manifest.json"), "utf8")).engines[0];
     engine.agent = { statementLanguage: "acmeread" };
     engine.statementLanguageData = acmereadData();
     expect(validator.validateEngine(engine).admitted).toBe(true);

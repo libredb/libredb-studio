@@ -24,8 +24,10 @@ import {
 } from "@/lib/provider-host/provider-refusals";
 import {
   type ProvidersLockRead,
+  type RefusedPackage,
   readBundledProvidersLock,
   readProvidersLock,
+  type VerifiedPackage,
 } from "@/lib/provider-host/providers-lock";
 import {
   DIGEST_FORM,
@@ -63,6 +65,7 @@ import {
 } from "../../../helpers/special-files";
 import { valueImportsOf } from "../../../helpers/value-import-closure";
 import { generatedDigest, packageRow } from "../../../helpers/package-catalog";
+import { sdkSchemaFile } from "../../../helpers/sdk-files";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
@@ -82,7 +85,7 @@ const LOCK_READER = "src/lib/provider-host/providers-lock.ts";
 const LOCK_READER_CHECKS: readonly string[] = ["scripts/check-lib-lock.ts", "scripts/library-providers.ts"];
 const ARTIFACT_MODULE = "src/lib/provider-host/provider-artifact.ts";
 const LOCK_READER_PATH = path.join(REPOSITORY_ROOT, LOCK_READER);
-const SCHEMA_FILE = path.join(REPOSITORY_ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
+const SCHEMA_FILE = sdkSchemaFile();
 
 const scratch = scratchDirectory("libredb-providers-lock-");
 let counter = 0;
@@ -116,7 +119,7 @@ function lockedProviders(...packages: FixturePackage[]): string {
 }
 
 /** The read of a lock that must be read as a whole. */
-function readPackages(providers: string): Extract<ProvidersLockRead, { read: true }>["packages"] {
+function readPackages(providers: string): readonly (VerifiedPackage | RefusedPackage)[] {
   const result = readProvidersLock(providers, []);
   if (!result.read) throw new Error(`the lock was refused: ${result.refusal.sentence}`);
   return result.packages;

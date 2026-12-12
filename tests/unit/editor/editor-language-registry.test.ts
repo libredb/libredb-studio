@@ -47,6 +47,7 @@ import {
   statementCompletion,
   statementTokenizer,
 } from "../../helpers/planted-completions";
+import { sdkFixtureFile } from "../../helpers/sdk-files";
 
 /** True only where the two types are the same type, checked by the compiler in `bun run typecheck`. */
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -392,12 +393,7 @@ describe("a tokenizer stated as data", () => {
   const accent = "border-hue-teal/40";
   const monacoId = "acme-commands";
   /** The SDK's tokenizer fixture: a command language's tokenizer stated as data, with `#` comments. */
-  const data: EditorTokenizer = JSON.parse(
-    readFileSync(
-      join(import.meta.dir, "../../../packages/provider-sdk/tests/fixtures/tokenizer/command-words.json"),
-      "utf8",
-    ),
-  );
+  const data: EditorTokenizer = JSON.parse(readFileSync(sdkFixtureFile("tokenizer/command-words.json"), "utf8"));
   const pairs = data.autoClosingPairs;
   if (pairs === undefined) throw new Error("the tokenizer fixture states no closing pair");
 

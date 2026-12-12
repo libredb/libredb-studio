@@ -5,7 +5,6 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import path from "node:path";
 import type {
   AgentCredentialFormClaim,
   BlockCommentRule,
@@ -75,9 +74,9 @@ import { isGenericFenceTag } from "@/lib/sql/fence-tags";
 import { CONNECTION_FIELDS as FIELD_CLASSES } from "@/lib/storage/secret-fields";
 import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
 import { AGENT_WORKFLOW_VARIANTS } from "../../helpers/bundled-agent-registry";
+import { sdkSchemaFile } from "../../helpers/sdk-files";
 
-const ROOT = path.resolve(import.meta.dir, "../../..");
-const SCHEMA_FILE = path.join(ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
+const SCHEMA_FILE = sdkSchemaFile();
 const SCHEMA = JSON.parse(readFileSync(SCHEMA_FILE, "utf8")) as {
   $defs: Record<
     string,

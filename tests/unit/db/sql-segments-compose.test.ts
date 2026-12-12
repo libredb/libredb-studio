@@ -6,18 +6,12 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import { composeSqlSegments } from "@/lib/db/sql-segments-compose";
+import { sdkFixtureFile } from "../../helpers/sdk-files";
 
-const MINIMAL_MANIFEST = join(
-  import.meta.dir,
-  "..",
-  "..",
-  "..",
-  "packages/provider-sdk/tests/fixtures/minimal-manifest.json",
-);
+const MINIMAL_MANIFEST = sdkFixtureFile("minimal-manifest.json");
 
 /** The one engine the SDK's minimal fixture declares, which states all three segments. */
 function statingEngine(): EngineDeclaration {

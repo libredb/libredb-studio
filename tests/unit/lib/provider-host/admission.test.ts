@@ -56,18 +56,16 @@ import {
 } from "../../../helpers/provider-artifacts";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
 import { withSqlWritingFacts } from "../../../helpers/package-catalog";
+import { sdkFixtureFile, sdkSchemaFile } from "../../../helpers/sdk-files";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
-const SCHEMA_FILE = path.join(REPOSITORY_ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
-const MINIMAL_MANIFEST_FILE = path.join(REPOSITORY_ROOT, "packages/provider-sdk/tests/fixtures/minimal-manifest.json");
+const SCHEMA_FILE = sdkSchemaFile();
+const MINIMAL_MANIFEST_FILE = sdkFixtureFile("minimal-manifest.json");
 const SCHEMA_BYTES = fs.readFileSync(SCHEMA_FILE);
 const VALIDATOR = hostManifestValidator(SCHEMA_BYTES);
 const DEADLINE_MS = 10_000;
 /** The SDK's tokenizer fixture: a command language's tokenizer stated as data. */
-const TOKENIZER_FIXTURE_FILE = path.join(
-  REPOSITORY_ROOT,
-  "packages/provider-sdk/tests/fixtures/tokenizer/command-words.json",
-);
+const TOKENIZER_FIXTURE_FILE = sdkFixtureFile("tokenizer/command-words.json");
 
 /** A console stated as data: one read route under `/`, of the dialect's least bounds. */
 const STATED_CONSOLE = {

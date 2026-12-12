@@ -10,20 +10,13 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { type AbsentReadingMember, absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { ConnectionStringPaste, EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import { composeConnection, composeFormEntry, composeStringEntry } from "@/lib/db/connection-compose";
 import type { ConnectionFormEntry } from "@/lib/db/engine-catalog/projection";
+import { sdkSmallestManifestFile } from "../../../helpers/sdk-files";
 
-const SMALLEST_MANIFEST = join(
-  import.meta.dir,
-  "..",
-  "..",
-  "..",
-  "..",
-  "packages/provider-sdk/src/manifest/smallest-manifest.json",
-);
+const SMALLEST_MANIFEST = sdkSmallestManifestFile();
 
 /** The one engine the smallest valid manifest declares. */
 function smallestEngine(): EngineDeclaration {

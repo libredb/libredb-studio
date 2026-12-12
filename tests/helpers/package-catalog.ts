@@ -42,14 +42,13 @@ import {
 } from "@/lib/db/server-catalog";
 import type { AdmittedForCatalog } from "@/lib/db/server-catalog-compose";
 import { publishedServerCatalog } from "./planted-client-catalog";
+import { bundledPackage } from "../../scripts/bundled-set.mjs";
+import { sdkFixtureFile, sdkSchemaFile } from "./sdk-files";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
-const SCHEMA_FILE = path.join(REPOSITORY_ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
-const MINIMAL_MANIFEST_FILE = path.join(REPOSITORY_ROOT, "packages/provider-sdk/tests/fixtures/minimal-manifest.json");
-const SQL_WRITING_FACTS_FILE = path.join(
-  REPOSITORY_ROOT,
-  "packages/provider-sdk/tests/fixtures/sql-writing-facts.json",
-);
+const SCHEMA_FILE = sdkSchemaFile();
+const MINIMAL_MANIFEST_FILE = sdkFixtureFile("minimal-manifest.json");
+const SQL_WRITING_FACTS_FILE = sdkFixtureFile("sql-writing-facts.json");
 
 /** The host's validator, compiled once for the file. */
 export const VALIDATOR = hostManifestValidator(readFileSync(SCHEMA_FILE));
@@ -509,8 +508,8 @@ export function kindWordsModel(kindWords: readonly { readonly kind: string }[]):
 /**
  * The loosest request of every claim the SDK's validator admits for an engine, each opposite its restrictive value,
  * the denied file access refusal left out, which requests none (its absent reading, null):
- * PostgreSQL's agent segment and monitoring panels, read from its provider package's committed manifest
- * (packages/provider-postgres/libredb-provider.json), so its statement language is `sql`, with
+ * PostgreSQL's agent segment and monitoring panels, read from its bundled provider package's manifest
+ * (`bundledPackage`, scripts/bundled-set.mjs), so its statement language is `sql`, with
  * its catalog read requested as a command, and an object model stating the kinds its catalog capture's kind words name
  * (`kindWordsModel`). The agent segment leaves its retry out and states its capture as null: an engine planted with
  * these claims exports no function table, so a retry or a capture builder it named would be refused as missing. The server level, whose
@@ -520,9 +519,9 @@ export function kindWordsModel(kindWords: readonly { readonly kind: string }[]):
  */
 export function withLoosestClaims(engine: EditableEngine): void {
   const postgres = (
-    JSON.parse(
-      readFileSync(path.join(REPOSITORY_ROOT, "packages/provider-postgres/libredb-provider.json"), "utf8"),
-    ) as { engines: unknown[] }
+    JSON.parse(readFileSync(bundledPackage(REPOSITORY_ROOT, "provider-postgres").manifestFile, "utf8")) as {
+      engines: unknown[];
+    }
   ).engines[0] as {
     agent: {
       overlay: {
