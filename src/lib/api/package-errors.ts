@@ -464,18 +464,61 @@ export function packageFailureAnswer(
   route: string,
 ): unknown {
   if (!isPackageFailure(error)) return studioFailureAnswer(error);
+  if (call === "open") return packageOpenFailureAnswer(engine, error, scrub, route);
+  const own = loggedOwnFailure(engine, call, error, scrub, route);
+  if (own.kind === "defect") return new Error(own.words);
+  if (own.kind === "raised") return own.answer;
+  return own.granted ? error : new Error(packageErrorSentence(call, errorCode(error)));
+}
+
+/**
+ * The error a route answers for `error`, a provider package's own failure of an open of `engine`'s session, one
+ * `isPackageFailure` holds for, as `packageFailureAnswer` answers an open: always an `Error`, marked not-sent, since an
+ * open sends no statement. The library's providers record it as the package's own open failure
+ * (src/lib/provider-host/package-open-failures.ts), a record of `Error`s.
+ */
+export function packageOpenFailureAnswer(
+  engine: EngineRecord,
+  error: unknown,
+  scrub: ProviderTextScrub,
+  route: string,
+): Error {
+  const own = loggedOwnFailure(engine, "open", error, scrub, route);
+  if (own.kind === "defect") return notSentConnectionError(own.words);
+  if (own.kind === "raised") return own.answer;
+  return notSentConnectionError(
+    own.granted && error instanceof Error
+      ? scrubProviderText(scrub, error.message)
+      : packageErrorSentence("open", errorCode(error)),
+  );
+}
+
+/**
+ * A provider package's own failure of `call`, logged once (`logPackageError`), as `packageFailureAnswer` reads it: a
+ * host defect, answered in `packageDefectAnswer`'s words; a value raising a kind as data, answered by
+ * `raisedKindAnswer`; or any other value, with whether the record grants its own words.
+ */
+function loggedOwnFailure(
+  engine: EngineRecord,
+  call: PackageCall,
+  error: unknown,
+  scrub: ProviderTextScrub,
+  route: string,
+):
+  | { readonly kind: "defect"; readonly words: string }
+  | { readonly kind: "raised"; readonly answer: DatabaseError | ExecutionProfileError }
+  | { readonly kind: "internal"; readonly granted: boolean } {
   if (error instanceof HostDefectError) {
     logPackageError(call, loggedDefect(error, scrub), scrub, route);
-    const answer = packageDefectAnswer(engine, error, scrub);
-    return call === "open" ? notSentConnectionError(answer) : new Error(answer);
+    return { kind: "defect", words: packageDefectAnswer(engine, error, scrub) };
   }
   logPackageError(call, error, scrub, route);
   const granted = engine.grants.ownWords === "scrubbed";
   const raised = packageErrorKind(error);
-  if (raised.kind !== "internal") return raisedKindAnswer(call, raised, error as Error, granted, scrub);
-  const sentence = packageErrorSentence(call, errorCode(error));
-  if (call !== "open") return granted ? error : new Error(sentence);
-  return notSentConnectionError(granted && error instanceof Error ? scrubProviderText(scrub, error.message) : sentence);
+  if (raised.kind !== "internal") {
+    return { kind: "raised", answer: raisedKindAnswer(call, raised, error as Error, granted, scrub) };
+  }
+  return { kind: "internal", granted };
 }
 
 /**

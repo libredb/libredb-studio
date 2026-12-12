@@ -155,7 +155,13 @@ import {
   keyScanLevelRefusal,
   keyScanPage,
 } from "@/lib/api/key-scan";
-import { isPackageFailure, type PackageCall, packageAnswers, packageFailureAnswer } from "@/lib/api/package-errors";
+import {
+  isPackageFailure,
+  type PackageCall,
+  packageAnswers,
+  packageFailureAnswer,
+  packageOpenFailureAnswer,
+} from "@/lib/api/package-errors";
 import { type ProviderMaintenance, providerMaintenance } from "@/lib/api/provider-maintenance";
 import { type ProviderMonitoring, providerMonitoring } from "@/lib/api/provider-monitoring";
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
@@ -210,6 +216,7 @@ import {
   scrubObjectDetail,
   scrubProviderWarnings,
   scrubSourceDocument,
+  withheldProviderError,
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
 import { declaredKeyScan, declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
@@ -307,11 +314,11 @@ type Answered = (call: PackageCall, error: unknown, member: string) => unknown;
  */
 function answeredBy(engine: EngineRecord, scrub: ProviderTextScrub): Answered {
   return (call, error, member) => {
-    const answer = withholdProviderError(scrub, packageFailureAnswer(engine, call, error, scrub, route(member)));
-    if (call !== "open" || !isPackageFailure(error)) return answer;
-    if (!(answer instanceof Error)) {
-      throw new TypeError("The library answered a provider package's failed open with a value that is no Error.");
+    if (call !== "open" || !isPackageFailure(error)) {
+      return withholdProviderError(scrub, packageFailureAnswer(engine, call, error, scrub, route(member)));
     }
+    const opened = packageOpenFailureAnswer(engine, error, scrub, route(member));
+    const answer = withheldProviderError(scrub, opened) ?? opened;
     recordPackageOpenFailure(answer);
     return answer;
   };
