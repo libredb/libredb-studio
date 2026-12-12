@@ -10357,6 +10357,32 @@ describe("the object model", () => {
     expect(refusalsFor(stated)).toEqual([]);
   });
 
+  test("a child kind or an attached kind of a kind every session serves naming a kind served only where the open names it is refused at its pointer", () => {
+    const openNamed = (m: Json) => {
+      objectsOf(m).objectKinds.push({ ...objectKind("extra"), servedWhereOpenNames: true });
+    };
+    const reaching = modelled((m) => {
+      openNamed(m);
+      objectsOf(m).objectKinds[0].childKinds = ["part", "extra"];
+      objectsOf(m).objectKinds[1].attachedTo = "extra";
+    });
+
+    expect(refusalsFor(reaching)).toEqual([
+      refusal("object-kind-open-named", `${OBJECTS}/objectKinds/0/childKinds/1`),
+      refusal("object-kind-open-named", `${OBJECTS}/objectKinds/1/attachedTo`),
+    ]);
+    // A kind served only where the open names it may name a kind every session serves, and another such kind.
+    const reached = modelled((m) => {
+      openNamed(m);
+      objectsOf(m).objectKinds.push({
+        ...objectKind("other"),
+        servedWhereOpenNames: true,
+        childKinds: ["item", "extra"],
+      });
+    });
+    expect(refusalsFor(reached)).toEqual([]);
+  });
+
   test("a maintenance spec kind or a catalog capture kind word of an engine that states no object model is refused at its pointer", () => {
     const unmodelled = manifest((m) => {
       withMaintenance(m);
