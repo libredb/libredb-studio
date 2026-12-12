@@ -713,6 +713,20 @@ describe("the grant register", () => {
     expect(lines({ ...EMPTY_REGISTER, "src/lib/grant-register/register.schema.json": '"enum": ["alpha"]\n' })).toBe(1);
   });
 
+  test("a register module naming an engine counts toward the register's report and toward no core counter", () => {
+    const plain = measureFiles(EMPTY_REGISTER);
+    const named = measureFiles({ ...EMPTY_REGISTER, "src/lib/grant-register/parse.ts": 'x = "alpha";\n' });
+
+    expect(named.report[REGISTER_LINES]).toBe(1);
+    expect(named.reportIds[REGISTER_IDS]).toEqual(["alpha"]);
+    expect(named.baseline).toEqual(plain.baseline);
+    // The control: the same line in another core module counts toward the core naming counters.
+    const core = measureFiles({ ...EMPTY_REGISTER, "src/lib/db/x.ts": 'x = "alpha";\n' });
+    expect(core.baseline.counters["coreHandwritten.linesNamingAnEngine"]).toBe(
+      (plain.baseline.counters["coreHandwritten.linesNamingAnEngine"] as number) + 1,
+    );
+  });
+
   test("a grant register file without register.json, or a register.json that is not an array of rows, is refused by name", () => {
     const refusal = (files: Files) => {
       try {
