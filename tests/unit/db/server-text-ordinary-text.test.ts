@@ -1,38 +1,40 @@
 /**
- * The shared matching of a credential's forms held to realistic server text: every captured server answer and log
- * under tests/fixtures, each provider package's tests/fixtures (scripts/workspace-packages.mjs lists the packages) and
- * the driver error corpus, read at run time, so an engine's fixtures still count once they move into its package. A
- * `legacy-` file is a parity record of a legacy implementation, the statements, tokens, verdicts and declarations
- * Studio itself wrote, some of them mutated on purpose, and no server's text, so it is not read.
+ * The shared matching of a credential's forms held to realistic text: every captured answer and record under Studio's
+ * tests/fixtures and the driver error corpus, read at run time. A `legacy-` file is a parity record of a legacy
+ * implementation, the statements, tokens, verdicts and declarations Studio itself wrote, some of them mutated on
+ * purpose, and no server's text, so it is not read. An engine's captured server answers are its provider package's own
+ * test fixtures, which a published package does not carry and Studio's tests do not read; the property over them
+ * belongs to the provider plugins repository, where each package holds its own copy of this rule and its own captures.
  *
  * A generated credential of any common shape withholds none of them. For a word the texts themselves use, reading a
  * text through its JSON string escapes withholds nothing the text as written, or as the logger writes it without the
  * control characters it drops (`withoutDroppedControls`), does not already hold. The logger's text is what a log line
  * shows, so a word a dropped control character splits is withheld rightly, and a planted text holds that case whatever
  * the corpus holds. Every text the base64 offset forms withhold holds the word base64-encoded behind a prefix, its
- * first character tolerated in the top bits the prefix's characters carry.
+ * first character tolerated in the top bits the prefix's characters carry; Studio's fixtures hold no binary payload's
+ * capture, so a planted text holds that case for every sampled word, beside any corpus text the forms add.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { holdsSecretForm, secretForms, serverText } from "@/lib/db/utils/server-text";
 import { withoutDroppedControls } from "@/lib/logged-text";
-import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
 import { CORPUS_MESSAGES } from "../../fixtures/driver-errors/corpus";
 
 const ROOT = join(import.meta.dir, "../../..");
 const FIXTURES = join(ROOT, "tests", "fixtures");
-/** Each provider package's tests/fixtures directory that exists, in the listing's sorted order. */
-const PACKAGE_FIXTURES = providerPackageDirectories(ROOT)
-  .map((directory: string) => join(ROOT, directory, "tests", "fixtures"))
-  .filter((directory: string) => existsSync(directory));
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 /**
- * The words sampled from the corpus. About one corpus word in 27 has a base64 offset form some captured text holds (108
- * of 2,911, measured when Sparkplug B's goldens left the corpus), so a sample of 50 found none once a fixture change
- * moved its evenly spread picks; 200 keeps the offset check's vacuity bound out of a fixture change's reach.
+ * The words sampled from the corpus, spread evenly over its sorted words, so the readings and the offset check each
+ * meet words the texts really use.
  */
 const WORD_COUNT = 200;
+
+/**
+ * The texts that read nothing were the corpus empty or its reading broken: 10,815 distinct texts were measured on
+ * 2026-12-12, once the provider packages' fixtures left the corpus, so the bound is far from that and from zero.
+ */
+const MIN_CORPUS_TEXTS = 10_000;
 
 /** Every JSON string value and every line of a captured body, trimmed, 8 to 65,536 characters, each once. */
 function corpus(): string[] {
@@ -66,7 +68,6 @@ function corpus(): string[] {
   };
   for (const message of CORPUS_MESSAGES) add(message);
   visit(FIXTURES);
-  for (const directory of PACKAGE_FIXTURES) visit(directory);
   return [...texts];
 }
 
@@ -106,6 +107,16 @@ function holdsWordAtOffset(run: string, word: string): boolean {
 }
 
 /**
+ * Texts holding `word` base64-encoded behind a one-byte and behind a two-byte prefix, as a binary payload's capture
+ * does: the case the offset forms exist for, planted for every sampled word.
+ */
+function plantedOffsetTexts(word: string): string[] {
+  return ([1, 2] as const).map(
+    (offset) => `payload ${Buffer.concat([Buffer.alloc(offset, 0xa5), Buffer.from(word, "utf8")]).toString("base64")}`,
+  );
+}
+
+/**
  * Each pair of a word and a text its forms withhold through a reading while neither the text as written nor the text
  * as the logger writes it holds one of them, the text printed as a JSON string so its control characters show.
  */
@@ -125,7 +136,7 @@ function addedByReadings(words: readonly string[], candidates: readonly string[]
 
 describe("the shared matching on realistic server text", () => {
   test("the corpus is the captured server text it is meant to be", () => {
-    expect(texts.length).toBeGreaterThan(100_000);
+    expect(texts.length).toBeGreaterThan(MIN_CORPUS_TEXTS);
   });
 
   test("withholds no text for a generated credential of any common shape", () => {
@@ -205,10 +216,18 @@ describe("the shared matching on realistic server text", () => {
       return low;
     };
     const unexplained: [string, string][] = [];
-    let added = 0;
+    const plantedMissed: [string, string][] = [];
     for (const word of words) {
       const before = [word, unpadded(word), encodeURIComponent(word)];
       const offsetForms = secretForms([word]).filter((form) => !before.includes(form));
+      for (const text of plantedOffsetTexts(word)) {
+        const runs = text.match(/[A-Za-z0-9+/]+/g) ?? [];
+        const explained = offsetForms.some((form) =>
+          runs.some((run) => run.includes(form) && holdsWordAtOffset(run, word)),
+        );
+        const withheld = serverText(text, secretForms([word])) !== text;
+        if (before.some((value) => text.includes(value)) || !explained || !withheld) plantedMissed.push([word, text]);
+      }
       const seen = new Set<number>();
       for (const form of offsetForms) {
         for (let at = joined.indexOf(form); at !== -1; at = joined.indexOf(form, at + 1)) {
@@ -218,13 +237,12 @@ describe("the shared matching on realistic server text", () => {
           const text = texts[index];
           if (before.some((value) => text.includes(value))) continue;
           expect(serverText(text, secretForms([word]))).not.toBe(text);
-          added += 1;
           const runs = text.match(/[A-Za-z0-9+/]+/g) ?? [];
           if (!runs.some((run) => run.includes(form) && holdsWordAtOffset(run, word))) unexplained.push([word, text]);
         }
       }
     }
     expect(unexplained.slice(0, 5)).toEqual([]);
-    expect(added).toBeGreaterThan(0);
+    expect(plantedMissed.slice(0, 5)).toEqual([]);
   }, 60_000);
 });
