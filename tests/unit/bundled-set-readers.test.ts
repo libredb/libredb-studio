@@ -9,8 +9,7 @@
  * longer names such a path on a code line fails, so the list only shrinks; a new reader fails until it reads the
  * bundled set or the installed SDK, or is classified here.
  *
- * The census helpers under tests/helpers read the bundled set, never the workspace's provider package listing; the
- * one helper that still lists the workspace guards the packages' own layout.
+ * The census helpers under tests/helpers read the bundled set, never the workspace's provider package listing.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -37,19 +36,13 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "scripts/out-of-tree-acceptance.ts",
       "scripts/providers-pack.ts",
       "scripts/sdk-pack.ts",
-      "tests/helpers/provider-layout.ts",
       "tests/unit/ci-image-node.test.ts",
       "tests/unit/core-engine-prose.test.ts",
-      "tests/unit/db/provider-triad.test.ts",
-      "tests/unit/helpers/provider-layout.test.ts",
       "tests/unit/isolation-ratchet.test.ts",
       "tests/unit/lib/api/retryable-readers.test.ts",
       "tests/unit/lib/db/provider-environment-scan.test.ts",
       "tests/unit/no-missing-document-citations.test.ts",
       "tests/unit/patched-dependencies.test.ts",
-      "tests/unit/provider-package-builds.test.ts",
-      "tests/unit/provider-sdk-published-form.test.ts",
-      "tests/unit/provider-source-coupling-lint.test.ts",
       "tests/unit/schema-diff/migration-generator.test.ts",
       "tests/unit/scripts/out-of-tree-acceptance.test.ts",
       "tests/unit/scripts/providers-pack.test.ts",
@@ -247,12 +240,12 @@ describe("the readers of the provider packages' workspace layout", () => {
     }).toEqual({ unclassified: [], stale: [] });
   });
 
-  test("the census helpers read the bundled set, and only the layout guard lists the workspace's provider packages", () => {
+  test("the census helpers read the bundled set, and none lists the workspace's provider packages", () => {
     const listers = trackedFiles(REPOSITORY_ROOT)
       .filter((file) => file.startsWith("tests/helpers/"))
       .filter((file) =>
         /\bproviderPackageDirectories\b|\bPACKAGES_ROOT\b/.test(readFileSync(path.join(REPOSITORY_ROOT, file), "utf8")),
       );
-    expect(listers).toEqual(["tests/helpers/provider-layout.ts"]);
+    expect(listers).toEqual([]);
   });
 });

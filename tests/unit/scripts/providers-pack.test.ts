@@ -114,7 +114,7 @@ function bundlingBuild(options: Readonly<Record<string, unknown>> = {}): string 
   ].join("\n");
 }
 
-/** The options every provider package of this repository builds with (tests/unit/provider-package-builds.test.ts). */
+/** The build options of a provider package: minified, with its names kept. */
 const MINIFIED = { minify: true, keepNames: true };
 
 /** The files of a package `packages/<directory>/` whose source is `entry`, bundled by esbuild with `options`. */

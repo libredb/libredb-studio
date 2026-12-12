@@ -49,8 +49,6 @@ const PLANTED: Readonly<Record<string, string>> = {
   "tests/unit/fixed-tool-count-matcher.test.ts": "plants a retired engine document among the paths its matcher scopes",
   "tests/unit/helm-chart-agent.test.ts":
     "asserts that the chart's agent warning no longer names the retired backlog document",
-  "tests/unit/helpers/provider-layout.test.ts":
-    "plants package documents in throwaway roots to show that a document claims no type-id",
   "tests/unit/isolation-ratchet.test.ts": "plants document paths in the trees the ratchet's counters measure",
   "tests/unit/lib/db/provider-imports.test.ts":
     "plants Markdown files in the trees the import scanner must leave alone",

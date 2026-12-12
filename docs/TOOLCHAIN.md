@@ -32,7 +32,6 @@ A provider takes every value from the connection and the context the host passes
 It dials HTTP through the SDK's request (`@libredb/provider-sdk/net`), whose lookup is the host's egress service and whose agent belongs to the session.
 There is no exception list, and `noInlineConfig` makes an `eslint-disable` comment inert in that block, since a per-line exception is an exception list too.
 It is a coupling check, not a security control: an alias of `process`, a computed `require` and a driver under `node_modules` pass it.
-[`tests/unit/provider-source-coupling-lint.test.ts`](../tests/unit/provider-source-coupling-lint.test.ts) plants each violation and asserts the rule reports it.
 
 ## Type checking
 

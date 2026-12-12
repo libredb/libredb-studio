@@ -4,14 +4,12 @@
  * stated target's declared files and the load probe (scripts/lib/probe-native-addons.mjs) loads them, both reading the
  * packages' own manifests. So a new provider package with a native addon needs no edit of a packaging file.
  *
- * Every word the guard refuses is read from the manifests of the repository's provider packages that declare
+ * Every word the guard refuses is read from the manifests of the bundled provider packages that declare
  * `runtime.native`: the package's name and directory, each declared native package, and the basename and the directory
  * of every declared `file`, the basename of every library, and each `runtime.env` name the manifest declares as a path
- * (the server resolves such a value against the launch directory, so the launcher names none). The callers are asserted as text, since a real payload,
- * AppImage or Windows zip build is out of reach in a unit test; the behaviour of the step and the probe is their own
- * tests', and
- * tests/integration/packaging-native-addons.test.ts packs, keeps, requires and loads the real packages on the running
- * platform.
+ * (the server resolves such a value against the launch directory, so the launcher names none). The callers are asserted
+ * as text, since a real payload, AppImage or Windows zip build is out of reach in a unit test; the behaviour of the
+ * step and the probe is their own tests'.
  *
  * The release builds the payload on darwin, the arm64 runners and Windows only at a tag, so the dispatch-only
  * payload-rehearsal.yml runs the release's own build and smoke steps there without a tag and publishes nothing; its
