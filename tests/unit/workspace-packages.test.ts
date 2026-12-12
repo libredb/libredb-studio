@@ -82,10 +82,8 @@ describe("workspacePackageDirectories", () => {
     expect(() => workspacePackageDirectories(scratch)).toThrow("packages/linked is a symbolic link or junction");
   });
 
-  test("the repository lists its workspace packages: the provider SDK, the grant register and its provider packages", () => {
-    expect(workspacePackageDirectories(repositoryRoot)).toEqual(
-      ["packages/grant-register", "packages/provider-sdk", ...providerPackageDirectories(repositoryRoot)].sort(),
-    );
+  test("the repository's one workspace package is the grant register", () => {
+    expect(workspacePackageDirectories(repositoryRoot)).toEqual(["packages/grant-register"]);
   });
 });
 
@@ -161,15 +159,8 @@ describe("workspacePackageNames", () => {
     expect(workspacePackageManifests(scratch)).toEqual([{ directory: "packages/planted", manifest }]);
   });
 
-  test("the repository names its workspace packages: the provider SDK, the grant register and its provider packages", () => {
-    const providers = providerPackageDirectories(repositoryRoot).map(
-      (directory: string) =>
-        (JSON.parse(readFileSync(path.join(repositoryRoot, directory, "package.json"), "utf8")) as { name: string })
-          .name,
-    );
-    expect(workspacePackageNames(repositoryRoot)).toEqual(
-      ["@libredb/grant-register", "@libredb/provider-sdk", ...providers].sort(),
-    );
+  test("the repository names its one workspace package, the grant register", () => {
+    expect(workspacePackageNames(repositoryRoot)).toEqual(["@libredb/grant-register"]);
   });
 });
 
@@ -208,11 +199,12 @@ describe("workspacePackageSourcePaths", () => {
     expect(() => workspacePackageSourcePaths(scratch)).toThrow("packages/p/package.json has no exports object");
   });
 
-  test("the repository maps the provider SDK's root and every subpath it exports", () => {
-    const paths = workspacePackageSourcePaths(repositoryRoot);
-
-    expect(paths["@libredb/provider-sdk"]).toEqual(["./packages/provider-sdk/src/index.ts"]);
-    expect(paths["@libredb/provider-sdk/manifest"]).toEqual(["./packages/provider-sdk/src/manifest/index.ts"]);
+  test("the repository maps the grant register's root and every subpath it exports, and nothing else", () => {
+    expect(workspacePackageSourcePaths(repositoryRoot)).toEqual({
+      "@libredb/grant-register": ["./packages/grant-register/src/index.ts"],
+      "@libredb/grant-register/parse": ["./packages/grant-register/src/parse.ts"],
+      "@libredb/grant-register/register.schema.json": ["./packages/grant-register/src/register.schema.json"],
+    });
   });
 });
 

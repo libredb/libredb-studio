@@ -226,6 +226,15 @@ function listEntryReaders(): string[] {
     .sort();
 }
 
+describe("the provider packages' workspace path", () => {
+  test("no tracked file names the provider packages' workspace path", () => {
+    const naming = trackedFiles(REPOSITORY_ROOT)
+      .filter((file) => file !== SELF)
+      .filter((file) => readFileSync(path.join(REPOSITORY_ROOT, file), "utf8").includes(WORKSPACE_PATH));
+    expect(naming).toEqual([]);
+  });
+});
+
 describe("the readers of the provider packages' workspace layout", () => {
   test("only the list's module, its bundled step and their tests read the bundled list's entries", () => {
     const readers = listEntryReaders();
