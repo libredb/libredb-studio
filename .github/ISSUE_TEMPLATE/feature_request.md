@@ -6,6 +6,10 @@ labels: enhancement
 assignees: ''
 ---
 
+> Is this about one database's provider package, such as a driver, a connection field or what one engine reads?
+> Open it in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins/issues/new) instead, where each provider package lives.
+> Open it here when it is about Studio itself: the editor, the results, sign-in, storage, the agent or a distribution channel.
+
 ## Is your feature request related to a problem?
 A clear and concise description of what the problem is. Ex. I'm always frustrated when [...]
 

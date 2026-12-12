@@ -496,9 +496,10 @@ journalctl -u libredb-studio
   npm i @libredb/studio
   ```
 
-  **Install the database drivers yourself, and apply Studio's driver patches.**
-  The package keeps every driver external, so your application installs them, and your install does not carry the patches Studio applies to some of them.
-  Take the patch files from the `patches/` directory of each provider package in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins) and apply them with your package manager.
+  **The provider packages come with it.**
+  The package carries every bundled provider package under `dist/providers/`, each built in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins) with its database driver inside it and that repository's driver patches already applied, so your application installs no driver and applies no patch, with one platform limit.
+  The native addon of a driver that publishes one package per platform is carried for Linux x64, glibc and musl, only (`LIBRARY_INSTALL_TARGETS` in [`scripts/library-providers.ts`](scripts/library-providers.ts)).
+  On a macOS, Windows or Linux arm64 host the library still admits that package, and opening its engine fails with the package's own error naming the missing addon; installing a driver yourself does not change that.
 
   **Adopt Studio's security headers from your own Next.js config.** The `@libredb/studio/security`
   subpath publishes the header policy as pure data — `securityHeaders()` returns a plain
@@ -612,7 +613,7 @@ bun run test:coverage
 | **Unit** | `tests/unit/` | Pure functions: SQL reading, connection strings, data masking, query limiter, schema diff, error classes, and the packaging and chart manifests |
 | **API** | `tests/api/` | Route handlers: auth, query, transaction, maintenance, AI endpoints, middleware |
 | **Integration** | `tests/integration/` | The MCP server, seed, storage and packaging layers |
-| **Providers** | `packages/<name>/tests/` | Each provider package's own tests, one integration file per engine |
+| **Grant register** | `packages/grant-register/tests/` | The grant register package's schema, reader and types; each provider package's tests live in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins) |
 | **Hooks** | `tests/hooks/` | React hooks: auth, connections, tabs, query execution, transactions, inline editing, monitoring |
 | **Security** | `tests/security/` | The posture `docs/SECURITY.md` claims: route exposure, headers, audit channels, credential handling |
 | **Evals** | `tests/evals/` | LLM prompt behaviour against recorded models |

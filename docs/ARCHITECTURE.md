@@ -87,6 +87,6 @@ The boundaries the code keeps: the proxy and each route both check the session; 
 ## Where the rest lives
 
 - [TOOLCHAIN.md](TOOLCHAIN.md): the formatter, the linters, the test runner, coverage, packaging and the extension's build.
-- [`tests/`](../tests/): unit, API, integration, hook, component, security and evaluation tests; each workspace package keeps its own under `packages/<name>/tests/`.
+- [`tests/`](../tests/): unit, API, integration, hook, component, security and evaluation tests; the grant register, the one workspace package, keeps its own under `packages/grant-register/tests/`.
 - [`e2e/`](../e2e/): the Playwright tests.
 - [`charts/libredb-studio/`](../charts/libredb-studio/), [`operator/`](../operator/), [`deploy/`](../deploy/), [`packaging/`](../packaging/) and [`desktop/`](../desktop/): the channels ([DISTRIBUTION.md](DISTRIBUTION.md)).

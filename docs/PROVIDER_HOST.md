@@ -3,12 +3,13 @@
 Studio serves every database engine through a provider package.
 The provider SDK, `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/sdk)), states what a package is and what it must do; this page is Studio's side: where Studio reads packages from, what it checks before it runs one, and what a package's code is handed once it runs.
 The code is [`src/lib/provider-host/`](../src/lib/provider-host/) and the loader [`src/lib/provider-loader/`](../src/lib/provider-loader/).
+The SDK and the packages are released from [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), and Studio takes a release by bumping its exact pin ([TOOLCHAIN.md](TOOLCHAIN.md#the-provider-sdk-and-the-bundled-set)).
 
 ## Where packages come from
 
 A server reads two providers directories, each holding packages as `<name>/<version>/` (a scoped name as `@scope/<name>/<version>/`) beside their lock, `providers.lock.json`:
 
-- Studio's bundled providers directory holds the packages a distribution ships, the list [`distribution/bundled-providers.json`](../distribution/bundled-providers.json).
+- Studio's bundled providers directory holds the packages a distribution ships, the list [`distribution/bundled/package.json`](../distribution/bundled/package.json).
   `LIBREDB_BUNDLED_PROVIDERS_DIR` names it; it is Studio's own, set by each channel's launcher, never by an operator ([DISTRIBUTION.md](DISTRIBUTION.md#bundled-providers-directory)).
 - The operator's providers directory, named by `LIBREDB_PROVIDERS_DIR` ([`.env.example`](../.env.example)), holds any further packages.
   Unset or blank means none; set an absolute path, since a relative one is resolved against the working directory at boot.
@@ -105,6 +106,6 @@ A package cannot replace an engine or a package name the bundled directory serve
 
 ## Repository commands
 
-- `bun run providers:pack` packs packages of this repository into artifacts ([TOOLCHAIN.md](TOOLCHAIN.md#the-provider-pack-step-providerspack)).
+- `bun run providers:pack` packs the provider package directories it is given into artifacts ([TOOLCHAIN.md](TOOLCHAIN.md#the-provider-pack-step-providerspack)).
 - `bun run providers:lock -- --dir <absolute directory>` writes a lock, the same bytes as the shipped command.
 - `bun run providers:key -- --dir <absolute artifact directory>` prints a package's grant keys.

@@ -1,7 +1,7 @@
 # Milvus fixtures
 
-The live Milvus servers of `database-compose.yml`, the one-shots that seed them and generate their certificates, and the scripts those one-shots run.
-This package's captures (`tests/fixtures/milvus/` and `tests/fixtures/vector/`), its live checks (`tests/live/`) and every hand pass run against these servers, so each seeded object below exists for a rule and says which.
+The live Milvus servers of Studio's `database-compose.yml`, at the repository's root, the one-shots that seed them and generate their certificates, and the scripts those one-shots run.
+The Milvus provider package's captures (`tests/fixtures/milvus/` and `tests/fixtures/vector/`) and live checks (`tests/live/`), under `providers/milvus/` of libredb/libredb-studio-plugins, and every hand pass run against these servers, so each seeded object below exists for a rule and says which.
 
 ## The servers
 

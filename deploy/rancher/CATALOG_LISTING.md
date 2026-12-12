@@ -17,7 +17,7 @@ What gets mailed is `pcsc-listing.html` beside this file, not the sections below
 
 > **Accuracy gate: engines.** The copy below names a few well-known engines and links the generated provider list, [docs/DATABASE_PROVIDERS.md](https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md).
 > It states no number of engines and no complete list, so a new engine changes nothing in this file, `app-readme.md` or `pcsc-listing.html`.
-> The engines a release serves are the provider packages it bundles, listed in `distribution/bundled-providers.json`.
+> The engines a release serves are the provider packages it bundles, listed in `distribution/bundled/package.json`.
 >
 > **Editing data follows the engine.** Browsing and querying reach every engine; inline row editing and table creation are offered only where the engine's provider declares them in its SQL writing `forms` (`inlineRowEdit`, `createTable`), and every other engine reports those controls as unsupported.
 > So "manage data across" is never written over all engines.

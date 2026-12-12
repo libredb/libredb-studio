@@ -25,7 +25,7 @@ a channel, `last_bump_pr` maintenance - lives in
 [docs/DISTRIBUTION.md, "Channel inventory and drift check"](../docs/DISTRIBUTION.md#channel-inventory-and-drift-check).
 Keep this README a pointer; do not duplicate that content here.
 
-[`bundled-providers.json`](bundled-providers.json) lists the provider packages every server payload bundles in its `providers/`: [docs/DISTRIBUTION.md, "Bundled providers directory"](../docs/DISTRIBUTION.md#bundled-providers-directory).
+[`bundled/package.json`](bundled/package.json) lists the provider packages every server payload bundles in its `providers/`, each at an exact version, and [`bundled-providers.json`](bundled-providers.json) names the packages an image variant ships without their native files: [docs/DISTRIBUTION.md, "Bundled providers directory"](../docs/DISTRIBUTION.md#bundled-providers-directory).
 
 [`bundled-review.json`](bundled-review.json) holds every bundled engine's composed grants and confirmation records, written by `bun run bundled:review` and held to the bundled set by [tests/unit/write-confirmation-set.test.ts](../tests/unit/write-confirmation-set.test.ts), so a bump that changes one shows it as a diff.
 

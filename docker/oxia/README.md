@@ -1,7 +1,8 @@
 # Oxia fixtures
 
 The live Oxia servers of Studio's `database-compose.yml`, at the repository's root, and the scripts that seed them: the compose file mounts this directory read-only into each seed one-shot as `/seed`.
-The Oxia provider's captures, its live check and every hand pass run against these servers, so each key below exists for a rule of the provider.
+The Oxia provider package's captures and live check, under `providers/oxia/` of libredb/libredb-studio-plugins, and every hand pass run against these servers, so each key below exists for a rule of the provider.
+A `tests/live/` path below is that package's.
 
 ## The services
 
