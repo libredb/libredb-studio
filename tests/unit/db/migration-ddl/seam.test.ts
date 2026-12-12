@@ -12,7 +12,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { shippedEngineIds } from "../../../helpers/shipped-engines";
 import { engineModules, REGISTRY, ROOT } from "./modules";
 

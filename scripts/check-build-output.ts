@@ -118,7 +118,7 @@ import {
 import path from "node:path";
 import grantRegisterSchema from "@/lib/grant-register/register.schema.json";
 import manifestSchema from "@libredb/provider-sdk/manifest.schema.json";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { MANIFEST_FILE_NAME } from "../src/lib/provider-host/provider-artifact";
 import { packageNameOf } from "./check-lib-load.mjs";
 import { BUNDLED_LOCKFILE, bundledSet } from "./bundled-set.mjs";

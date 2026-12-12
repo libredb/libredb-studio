@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { DRIVER_ERROR_CLASSIFIERS } from "@/lib/db/driver-errors";
 import { mapDatabaseError } from "@/lib/db/map-database-error";
 import {

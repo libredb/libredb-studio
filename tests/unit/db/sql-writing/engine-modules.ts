@@ -10,7 +10,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 export const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const PROVIDERS = join(ROOT, "src", "lib", "db", "providers");

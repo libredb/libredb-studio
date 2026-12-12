@@ -33,7 +33,7 @@ import {
 import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { isSdkSpecifier, SDK_BROWSER_ENTRIES } from "../../../helpers/sdk-browser-entries";
 import { shippedEngines } from "../../../helpers/shipped-engines";
 

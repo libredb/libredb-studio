@@ -10,7 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import type { SqlStatements } from "@libredb/provider-sdk/manifest";
 import {
   DIALECT_GENERATORS_REFUSED_SENTENCE,

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { platformTimeoutMs } from "../helpers/platform-timeout";
 
 /**

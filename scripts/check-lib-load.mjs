@@ -76,7 +76,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 /** The entries whose closures are loaded: the package root and the providers entry, in both formats. */
 const ENTRIES = ["index.mjs", "index.js", "providers.mjs", "providers.js"];

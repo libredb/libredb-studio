@@ -33,7 +33,7 @@
  * `DatabaseConnection` is not resolved either, since that needs the type checker rather than the syntax tree.
  */
 import { posix } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 export type BranchShape = "keyed-table" | "type-id-array" | "comparison" | "case-label" | "default-position";
 

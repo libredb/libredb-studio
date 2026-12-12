@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import * as net from "@libredb/provider-sdk/net";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { endpointUrl, httpOrigin } from "@/lib/db/http/endpoint";

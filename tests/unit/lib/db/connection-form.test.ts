@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import * as uiConfig from "@/lib/db-ui-config";
 import * as form from "@/lib/db/connection-form";
 import * as fieldRules from "@/lib/db/connection-field-rules";

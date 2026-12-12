@@ -74,7 +74,7 @@ import { readingOfRecord } from "@/lib/sql/dangerous-query";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { SqlWrittenOnServerError } from "@/lib/db/sql-writing";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import {
   admittedFor,
   admittedManifest,

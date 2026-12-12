@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { ENGINE_MODULES, REGISTRY_INDEX, ROOT, TYPED_LITERAL_MODULES, type EngineModule } from "./engine-modules";
 
 /**

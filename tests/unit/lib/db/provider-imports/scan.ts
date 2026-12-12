@@ -50,7 +50,7 @@
  * is not source, such as a JSON module. A specifier that resolves to no listed file throws, naming the importer.
  */
 import { posix } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 export interface SourceText {
   readonly path: string;

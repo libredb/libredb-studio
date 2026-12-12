@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, sep } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 /**
  * The one scrub of provider text, and who wrote a refusal, held by the syntax tree.

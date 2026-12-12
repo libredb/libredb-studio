@@ -136,13 +136,6 @@ jobs:
 
       - name: Run TypeScript type check
         run: bun run typecheck
-        env:
-          # tsconfig.json takes every TypeScript file, tests included, and that
-          # program outgrew Node's default heap of about 4 GB on this runner and
-          # then a 6 GB one, so every step that checks it, `next build` and the
-          # Playwright runs that build included, raises the heap to 8 GB, as the
-          # payload build does (docs/TOOLCHAIN.md, tests/unit/ci-node-heap.test.ts).
-          NODE_OPTIONS: --max-old-space-size=8192
 
       - name: Install the VS Code extension's dependencies for knip
         # knip's vscode-extension workspace reads the extension's own manifest:

@@ -34,13 +34,13 @@ bun run build            # production build
 bun run format           # Biome formatter check (format:fix to write); CSS/JSON excluded
 bun run lint             # oxlint, then its type-aware run (three promise rules), then the focused-test guard
 bun run lint:oxc         # oxlint's first step only
-bun run typecheck        # TypeScript strict
+bun run typecheck        # TypeScript 7 strict, the native tsc
 bun run test             # every test file under tests/ (except its live/), one bun process per file
 bun run test:unit        # one layer; also test:api, test:integration, test:hooks, test:security, test:evals, test:components
 bun run test:e2e         # Playwright (builds and starts its own servers; see playwright.config.ts)
 bun run test:coverage    # coverage report (merged lcov)
 bun run coverage:check   # enforce the line coverage floors on the merged lcov: 99% of the report, 90% of src/
-bun run build:lib        # tsup → @libredb/studio package dist (see rule below)
+bun run build:lib        # tsup, then rollup-plugin-dts for declarations → @libredb/studio package dist (see rule below)
 bun run attw             # type-resolution check against the packed tarball (run build:lib first)
 bun run bundled:review   # rewrite distribution/bundled-review.json, the bundled engines' grants and confirmation records (a test holds it)
 bun run shortcuts:sync   # rewrite the shortcut line of docs/FEATURES.md from the shortcut registry (a test holds it)
