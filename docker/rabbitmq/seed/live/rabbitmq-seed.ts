@@ -1,9 +1,10 @@
 /**
  * The RabbitMQ fixture's one seed entry point, run by the compose `rabbitmq-init` one-shot, by the CI step and by
- * hand, so every broker the live checks read holds the same content:
+ * hand, so every broker the live checks read holds the same content. By hand, from the repository's root (the
+ * one-shot mounts this directory as `tests/` and runs `bun tests/live/rabbitmq-seed.ts`):
  *
- *   eval "$(bun tests/live/rabbitmq-seed.ts --env)"
- *   RABBITMQ_LIVE_DIGEST=sha256:... bun tests/live/rabbitmq-seed.ts
+ *   eval "$(bun docker/rabbitmq/seed/live/rabbitmq-seed.ts --env)"
+ *   RABBITMQ_LIVE_DIGEST=sha256:... bun docker/rabbitmq/seed/live/rabbitmq-seed.ts
  *
  * The fixture's two passwords are built here at run time from parts (`fixturePasswords`), never written as one
  * literal: `--env` prints them as the two export lines the compose services and the live scripts read, and seeds
@@ -11,15 +12,15 @@
  * seeds with those.
  *
  * It creates the virtual hosts, users, permissions and topology through the management HTTP API as the admin, and
- * publishes over the network with the test-only publishers of `tests/helpers/`, so it needs neither Bun inside the
- * broker image nor the Docker socket.
+ * publishes over the network with the test-only publishers of `docker/rabbitmq/seed/helpers/`, so it needs neither
+ * Bun inside the broker image nor the Docker socket.
  *
  * A stream publish appends, and every capture and expected outcome keys on an offset, so a second seed would move
  * them all: the seed refuses with a sentence when any fixture stream already exists, and the fixture is reset by
  * removing the broker container. Each benign message is published with its own confirm and each poison message
  * alone, so the chunk a message sits in is the same on every run.
  *
- * `RABBITMQ_SEED_TABLE` is the seed's content. It is not in `bun run test`: the runner excludes `tests/live/`.
+ * `RABBITMQ_SEED_TABLE` is the seed's content. It is not in `bun run test`, whose runner reads no file under `docker/`.
  */
 import { createHash } from "node:crypto";
 import { patternBytes, patternSha256 } from "../helpers/rabbitmq-body-pattern";

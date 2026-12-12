@@ -1,8 +1,8 @@
 # InfluxDB fixtures
 
-The live InfluxDB servers of `database-compose.yml`, the one-shot that seeds them, and the data and scripts it writes.
+The live InfluxDB servers of Studio's `database-compose.yml`, at the repository's root, the one-shot that seeds them, and the data and scripts it writes.
 The `influxdb` type reads 1.13.1 and 2.9.1 over the v1 `/query` API, and both the `influxdb` and the `influxdb3` types read 3.12.0 Core.
-The evidence harness (the package's `tests/live/influxdb-evidence.ts`, with its statement plan in `tests/live/influxdb-evidence-plan.ts`) and every hand pass run against these servers.
+The evidence harness of the InfluxDB provider package (`tests/live/influxdb-evidence.ts`, with its statement plan in `tests/live/influxdb-evidence-plan.ts`, under `providers/influxdb/` of libredb/libredb-studio-plugins) and every hand pass run against these servers.
 The commands below run from the repository root, where the compose file is.
 
 ## The servers

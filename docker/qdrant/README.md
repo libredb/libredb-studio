@@ -1,7 +1,7 @@
 # Qdrant fixtures
 
-The live Qdrant servers of `database-compose.yml`, the one-shots that seed them and generate their keys, and the scripts those one-shots run.
-This package's captures (`tests/fixtures/qdrant/`, `tests/fixtures/surface/` and `tests/fixtures/vector/`), its live checks (`tests/live/`) and every hand pass run against these servers, so each seeded collection below exists for a rule and says which.
+The live Qdrant servers of Studio's `database-compose.yml`, at the repository's root, the one-shots that seed them and generate their keys, and the scripts those one-shots run.
+The Qdrant provider package's captures (`tests/fixtures/qdrant/`, `tests/fixtures/surface/` and `tests/fixtures/vector/`) and live checks (`tests/live/`), under `providers/qdrant/` of libredb/libredb-studio-plugins, and every hand pass run against these servers, so each seeded collection below exists for a rule and says which.
 
 ## The servers
 
