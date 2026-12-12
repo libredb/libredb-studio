@@ -114,7 +114,6 @@ updates:
           - "cytoscape-fcose"
           - "monaco-editor"
         update-types: ["minor", "patch"]
-        update-types: ["minor", "patch"]
 
     ignore:
       # Database driver majors are deliberate work, not a merge: our unit
@@ -156,6 +155,28 @@ updates:
       # this when a server release moves to x509 3.
       - dependency-name: "@peculiar/x509"
         update-types: ["version-update:semver-major"]
+
+  # ------------------------------------------------------ bundled providers
+  # The provider packages every channel ships, pinned exactly in
+  # distribution/bundled/package.json with their own bun.lock and installed by
+  # `bun run bundled:install`. They are published together from
+  # libredb/libredb-studio-plugins, so their bumps arrive as one pull request.
+  - package-ecosystem: "bun"
+    directory: "/distribution/bundled"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Istanbul"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      bundled-providers:
+        applies-to: version-updates
+        patterns: ["@libredb/provider-*"]
 
   # ------------------------------------------------------- VS Code extension
   # vscode-extension/ is an npm package with its own package-lock.json (vsce
