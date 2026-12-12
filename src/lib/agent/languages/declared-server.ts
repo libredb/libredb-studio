@@ -17,9 +17,8 @@
  * filled with no value), its input composed from the reading's fields and the language's admission, which reads a
  * request field (`declaredReadingInput` in src/lib/db/operations/declared-reading.ts), and its operation `<language>.<reading id>.read`, the reading's generic
  * descriptor (`present_answer` is Studio's own definition); where the language states a recommendation card, the
- * workflow of the reading the card names also overrides `recommend_change` with the card's definition, and the facet's
- * `recommendationCard` is the card that reads a call of it, both composed by `./declared-card.ts` and handed in by its
- * caller, so this composer reaches no provider host and no tool layer; where the language's text request form states
+ * workflow of the reading the card names also overrides `recommend_change` with the card's definition, which carries
+ * the card that reads a call of it, composed by `./declared-card.ts` and handed in by its caller, so this composer reaches no provider host and no tool layer; where the language's text request form states
  * an inventory check, its adapter's `inventoryProblem` and `planDraftIdentifiers` are that check's, composed by
  * `./declared-inventory-check.ts` and handed in by its caller, and otherwise it has neither; a plan or a profile is
  * answered with Studio's `ANSWER_NOT_A_DATA_READ`, which its caller hands in; its grounding draws no relation, joins
@@ -44,7 +43,7 @@ import { filledAnalysisText, filledText, offeredDeclaredReadings } from "./decla
 import { fillAgentText } from "./declared-words";
 import type { DeclaredCardComposition } from "./declared-card";
 import type { DeclaredInventoryCheck } from "./declared-inventory-check";
-import type { AgentDeclaredReadOperation, AgentLanguageServerPack, AgentRecommendationCard } from "./pack";
+import type { AgentDeclaredReadOperation, AgentLanguageServerPack } from "./pack";
 import { canonicalText, DATA_ANALYSIS_REPORT_RULE, OPERATIONS_TOOL_RULE } from "./shared";
 
 /** The investigation's statement: one request, and why the model wrote it, accepted and not recorded. */
@@ -141,7 +140,6 @@ export function composeDeclaredServerPack(
     }),
     baseDefinitions: Object.freeze({}),
     answerNotADataRead,
-    ...(card === undefined ? {} : { recommendationCard: card.card as AgentRecommendationCard }),
     grounding: Object.freeze({
       omissionAdvice: filledText(text, "grounding", "omissionAdvice", {}),
       relations: false,

@@ -19,6 +19,7 @@ import type {
   AgentRecommendationOutcome,
   AgentTableProfileOutcome,
   AgentToolContext,
+  AgentRecommendChangeDefinition,
   AgentToolDefinition,
   AgentToolName,
   AgentToolOutcome,
@@ -224,6 +225,16 @@ export interface ShortfallContext {
  */
 export type ShortfallNotice = (table: string | undefined, context: ShortfallContext) => ShortfallAdvice | null;
 
+/**
+ * The definitions one workflow of a language replaces, by tool name; its `recommend_change`, where it replaces it,
+ * carries the card that reads a call of it.
+ */
+export type AgentToolOverrides = Readonly<
+  Partial<Record<Exclude<AgentToolName, "recommend_change">, AgentToolDefinition>> & {
+    readonly recommend_change?: AgentRecommendChangeDefinition;
+  }
+>;
+
 /** What a language does on the server, below `tools.ts`. Reached through `languageServerPack` in `server.ts`. */
 export interface AgentLanguageServerPack {
   readonly adapter: AgentLanguageServerAdapter;
@@ -231,11 +242,10 @@ export interface AgentLanguageServerPack {
    * The tool definitions a workflow on this language replaces, keyed by workflow, because a language's tools are not
    * uniform across its workflows: one workflow of a command-line language may be offered a schema another is not.
    * Keyed rather than compared, so a later language or workflow registers its own row and no call site changes. Read
-   * by `agentToolDefinition` in `tools.ts`; a tool no row names is the core's own definition.
+   * by `agentToolDefinition` in `tools.ts`; a tool no row names is the core's own definition. A row's
+   * `recommend_change` carries the card that reads a call of it, the card this language offers in that workflow.
    */
-  readonly toolOverrides: Readonly<
-    Partial<Record<AgentRunWorkflowType, Readonly<Partial<Record<AgentToolName, AgentToolDefinition>>>>>
-  >;
+  readonly toolOverrides: Readonly<Partial<Record<AgentRunWorkflowType, AgentToolOverrides>>>;
   /**
    * Tools only this language's workflows offer, which have no core definition to override. Merged into
    * `AGENT_TOOL_DEFINITIONS` through `LANGUAGE_BASE_DEFINITIONS` in `server.ts`, so a tool name is still defined once.
@@ -251,8 +261,6 @@ export interface AgentLanguageServerPack {
    * connection is, or undefined when the message names no foreign catalog. Absent for a language with no such mistake.
    */
   readonly catalogAdvice?: (message: string, engine: string) => string | undefined;
-  /** The card this language's `recommend_change` offers. Absent for a language that offers only the reference card. */
-  readonly recommendationCard?: AgentRecommendationCard;
   /** How an agent-mode run of this language is grounded in words its own tools can act on. */
   readonly grounding: AgentLanguageGrounding;
   /**
