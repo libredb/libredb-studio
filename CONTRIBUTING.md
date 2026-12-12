@@ -71,7 +71,7 @@ Feature suggestions are welcome! Please provide:
      && bun run security:check && bun run test && bun run build
    ```
 
-   `bun run build` gives Node an 8 GB heap itself, so you do not need to set `NODE_OPTIONS`; `bun run typecheck` runs TypeScript 7's native `tsc`, which takes no Node heap.
+   Neither `bun run build` nor `bun run typecheck` needs `NODE_OPTIONS`: the type check is TypeScript 7's native `tsc`, and the build runs on Node's default heap.
 
    **CI is the merge gate.** If you cannot run a command locally, list that command and the reason
    under a `Testing` heading in your PR body; submit the PR, and a maintainer will approve the fork's

@@ -130,7 +130,7 @@
   },
   "scripts": {
     "dev": "node scripts/copy-monaco.mjs && node scripts/next-with-seed-assets.mjs dev",
-    "build": "node scripts/copy-monaco.mjs && NODE_OPTIONS=\"--max-old-space-size=8192 $NODE_OPTIONS\" next build",
+    "build": "node scripts/copy-monaco.mjs && next build",
     "build:lib": "bun scripts/library-providers.ts stage && tsup && bun scripts/build-lib-declarations.ts && node scripts/copy-theme.mjs && node scripts/build-lock-module.mjs && bun scripts/library-providers.ts place",
     "attw": "rm -rf .attw && bun pm pack --quiet --destination .attw && attw .attw/*.tgz --profile node16 --exclude-entrypoints styles.css",
     "lib:closure": "node scripts/check-lib-closure.mjs",
