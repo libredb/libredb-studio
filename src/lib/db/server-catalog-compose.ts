@@ -1003,7 +1003,7 @@ export function composeServerCatalog(
           connectionStringAccepted: tables.connectionStringAccepted[id],
           dialogOffersUri: tables.dialogOffersUri[id],
           hostEndpoint: composedHostEndpoint(engine.connection.hostEndpoint),
-          // A form fact like the host endpoint, no claim: the host it reads is held to the bare host's rule.
+          // A form fact like the host endpoint, no claim: the host it reads is held to the host rule (`validateHost`).
           hostReading: compileHostReading(composeFormEntry(forms[id]).hostReading),
           billedCompute: composedBilledCompute(engine.connection.billedCompute),
           ...composeDeclaredFieldRoles(connection.declaredFields, grants.connectionFieldClasses),

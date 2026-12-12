@@ -22,10 +22,15 @@ function ownData(object: object, key: PropertyKey): { readonly value: unknown } 
 
 /** Whether `value` is an `Error`, no proxy, whose own data `name` is `name`. */
 function namedError(value: unknown, name: string): value is Error {
-  return value instanceof Error && !types.isProxy(value) && ownData(value, "name")?.value === name;
+  return !types.isProxy(value) && value instanceof Error && ownData(value, "name")?.value === name;
 }
 
-const REFUSAL_KEYS: readonly PropertyKey[] = Object.freeze(["rule", "pointer", "name", "limit", "size"]);
+/** Every member a refusal has; `satisfies` makes a member the SDK adds to `CallRefusal` a compile error here. */
+const REFUSAL_MEMBERS = { rule: true, pointer: true, name: true, limit: true, size: true } as const satisfies Record<
+  keyof CallRefusal,
+  true
+>;
+const REFUSAL_KEYS: readonly PropertyKey[] = Object.freeze(Object.keys(REFUSAL_MEMBERS));
 const RULES: readonly unknown[] = CALL_REFUSAL_RULES;
 
 /** A fresh refusal of Studio's with the members of `value`, or undefined when `value` is no refusal record. */

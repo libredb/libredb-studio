@@ -56,6 +56,8 @@ import {
   mcpMessages,
   mcpTokenOf,
   NAMING_SCAN_ROOTS,
+  type Npm,
+  npmOfVersion,
   notOfferedProblems,
   notReviewedProblems,
   namingScanFiles,
@@ -132,9 +134,12 @@ import {
   writeArtifact,
 } from "../../helpers/provider-artifacts";
 import { shippedEngineIds } from "../../helpers/shipped-engines";
-import { checkBuildOutput, regularFiles } from "../../../scripts/check-build-output";
+import { checkBuildOutput, hostOf, regularFiles } from "../../../scripts/check-build-output";
 import { moduleSpecifiers } from "../lib/db/provider-imports/scan";
 
+/** The two npm majors the acceptance reads, at the versions their pack answers were recorded with. */
+const NPM_11: Npm = { version: "11.19.1", major: 11 };
+const NPM_12: Npm = { version: "12.2.3", major: 12 };
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const FIXTURE = path.join(ROOT, "tests", "fixtures", "out-of-tree-provider");
 const SCRIPT = path.join(ROOT, "scripts", "out-of-tree-acceptance.ts");
@@ -1278,11 +1283,18 @@ describe("the out-of-tree acceptance's checks over captured output", () => {
     const out = path.join(tmpdir(), "acceptance", "sdk");
     const tarball = path.join(out, "libredb-provider-sdk-0.1.1.tgz");
     const answer = (...filenames: string[]) => JSON.stringify(filenames.map((filename) => ({ filename })));
-    expect(sdkTarball(answer("libredb-provider-sdk-0.1.1.tgz"), out)).toBe(tarball);
-    expect(() => sdkTarball("[]", out)).toThrow("no tarball");
-    expect(() => sdkTarball(answer("a.tgz", "b.tgz"), out)).toThrow("npm pack answered 2 tarballs, not one");
-    expect(() => sdkTarball(answer("sdk.tar"), out)).toThrow("not a .tgz file");
-    expect(() => sdkTarball(answer("../elsewhere.tgz"), out)).toThrow("not a file directly in its destination");
+    expect(sdkTarball(NPM_11, answer("libredb-provider-sdk-0.1.1.tgz"), out)).toBe(tarball);
+    expect(
+      sdkTarball(
+        NPM_12,
+        JSON.stringify({ "@libredb/provider-sdk": { filename: "libredb-provider-sdk-0.1.1.tgz" } }),
+        out,
+      ),
+    ).toBe(tarball);
+    expect(() => sdkTarball(NPM_11, "[]", out)).toThrow("no tarball");
+    expect(() => sdkTarball(NPM_11, answer("a.tgz", "b.tgz"), out)).toThrow("npm pack answered 2 tarballs, not one");
+    expect(() => sdkTarball(NPM_11, answer("sdk.tar"), out)).toThrow("not a .tgz file");
+    expect(() => sdkTarball(NPM_11, answer("../elsewhere.tgz"), out)).toThrow("not a file directly in its destination");
   });
 
   test("a temporary root inside the repository, or with node_modules above it, is refused naming why", () => {
@@ -1319,14 +1331,44 @@ describe("the out-of-tree acceptance's checks over captured output", () => {
   test("npm's packed tarballs are read from its JSON answer, each one in the destination", () => {
     const destination = path.join(tmpdir(), "deps");
     const answer = JSON.stringify([{ filename: "ajv-8.20.0.tgz" }, { filename: "fast-uri-3.1.0.tgz" }]);
-    expect(packedTarballs(answer, destination)).toEqual([
+    expect(packedTarballs(NPM_11, answer, destination)).toEqual([
       path.join(destination, "ajv-8.20.0.tgz"),
       path.join(destination, "fast-uri-3.1.0.tgz"),
     ]);
-    expect(() => packedTarballs("[]", destination)).toThrow("no tarball");
-    expect(() => packedTarballs("not json", destination)).toThrow("JSON");
-    expect(() => packedTarballs(JSON.stringify([{ filename: "../ajv.tgz" }]), destination)).toThrow("destination");
-    expect(() => packedTarballs(JSON.stringify([{ name: "ajv" }]), destination)).toThrow("filename");
+    expect(() => packedTarballs(NPM_11, "[]", destination)).toThrow("no tarball");
+    expect(() => packedTarballs(NPM_11, "not json", destination)).toThrow("JSON");
+    expect(() => packedTarballs(NPM_11, JSON.stringify([{ filename: "../ajv.tgz" }]), destination)).toThrow(
+      "destination",
+    );
+    expect(() => packedTarballs(NPM_11, JSON.stringify([{ name: "ajv" }]), destination)).toThrow("filename");
+  });
+
+  test("npm 11 answers npm pack --json with an array of reports, npm 12 with an object keyed by package name", () => {
+    const destination = path.join(tmpdir(), "deps");
+    const report = { id: "ajv@8.20.0", name: "ajv", version: "8.20.0", filename: "ajv-8.20.0.tgz" };
+    const tarball = [path.join(destination, "ajv-8.20.0.tgz")];
+    expect(packedTarballs(NPM_11, JSON.stringify([report]), destination)).toEqual(tarball);
+    expect(packedTarballs(NPM_12, JSON.stringify({ ajv: report }), destination)).toEqual(tarball);
+    // Each major's shape is read only under its major, never guessed from the answer.
+    expect(() => packedTarballs(NPM_11, JSON.stringify({ ajv: report }), destination)).toThrow(
+      'npm 11.19.1 answered npm pack --json with {"ajv":',
+    );
+    expect(() => packedTarballs(NPM_12, JSON.stringify([report]), destination)).toThrow(
+      "npm 12.2.3 answered npm pack --json with [",
+    );
+    expect(() => packedTarballs(NPM_12, "{}", destination)).toThrow("no tarball");
+    expect(() => packedTarballs(NPM_12, JSON.stringify({ ajv: { ...report, name: "other" } }), destination)).toThrow(
+      'npm 12.2.3 answered the report of "other" under the key "ajv"',
+    );
+  });
+
+  test("npm --version is read as npm 11 or npm 12, and any other answer is refused by name", () => {
+    expect(npmOfVersion("11.19.1\n")).toEqual({ version: "11.19.1", major: 11 });
+    expect(npmOfVersion("12.2.3")).toEqual({ version: "12.2.3", major: 12 });
+    expect(() => npmOfVersion("10.9.2")).toThrow(
+      "npm 10.9.2 is not a version the acceptance reads; it reads the answers of npm 11 and npm 12",
+    );
+    expect(() => npmOfVersion("not a version")).toThrow('npm --version answered "not a version"');
   });
 
   test("the installed SDK must be the packed one: a directory of its own whose calls entry points under dist, at the root's installed SDK's version", () => {
@@ -2644,7 +2686,8 @@ describe("the out-of-tree acceptance's pack, lock and build output steps", () =>
       write("standalone/.next/server/chunks/core.js", "export const core = 1;\n");
       write("standalone/node_modules/clean-dep/index.js", "module.exports = {};\n");
       const checked = () =>
-        checkBuildOutput({ repositoryRoot: ROOT, standalone, packageDirectories: [], exceptions: [] }).problems;
+        checkBuildOutput({ repositoryRoot: ROOT, standalone, packageDirectories: [], exceptions: [], host: hostOf() })
+          .problems;
       expect(checked()).toEqual([`check-build-output: ${standalone} holds no .next/static directory`]);
 
       // A client tree an earlier run left in the standalone is replaced, not merged into.

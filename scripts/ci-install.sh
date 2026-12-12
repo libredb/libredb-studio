@@ -21,18 +21,24 @@ set -uo pipefail
 attempts=${CI_INSTALL_ATTEMPTS:-3}
 backoff=${CI_INSTALL_BACKOFF_SECONDS:-10}
 
+# Each message names the install that failed, the root's or the bundled set's.
 attempt=1
+failed=""
 while [ "$attempt" -le "$attempts" ]; do
-  if bun install --frozen-lockfile && bun run bundled:install; then
+  if ! bun install --frozen-lockfile; then
+    failed="bun install --frozen-lockfile"
+  elif ! bun run bundled:install; then
+    failed="bun run bundled:install"
+  else
     exit 0
   fi
   if [ "$attempt" -lt "$attempts" ]; then
     delay=$((backoff * attempt))
-    echo "::warning::bun install failed (attempt ${attempt}/${attempts}); retrying in ${delay}s"
+    echo "::warning::${failed} failed (attempt ${attempt}/${attempts}); retrying in ${delay}s"
     sleep "$delay"
   fi
   attempt=$((attempt + 1))
 done
 
-echo "::error::bun install failed after ${attempts} attempts - see the attempt logs above"
+echo "::error::${failed} failed after ${attempts} attempts - see the attempt logs above"
 exit 1

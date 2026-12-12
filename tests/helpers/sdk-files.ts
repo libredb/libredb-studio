@@ -1,8 +1,8 @@
 /**
  * The provider SDK's files a Studio test reads as its input: the manifest schema, the smallest manifest, a fixture, the
  * testing module and the package's own package.json, each resolved from the installed package `@libredb/provider-sdk`
- * as Node's resolution finds it from `root` (the repository's root unless a caller passes another), never by a repository path. A root that installs no
- * SDK is refused by the resolution's own error.
+ * as Node's resolution finds it from `root` (the repository's root unless a caller passes another), never by a
+ * repository path. A root that installs no SDK is refused by the resolution's own error.
  *
  * The extension's Node tests read the same files through vscode-extension/test/fakes/sdk-files.ts, which resolves the
  * same way.
@@ -28,8 +28,8 @@ function resolveExport(root: string, subpath: string): string {
 }
 
 /**
- * The installed SDK's root directory as resolved from `root`: the nearest directory above its resolved schema that holds
- * a package.json, the package scope Node reads the file in, refused unless that package.json names the SDK.
+ * The installed SDK's root directory as resolved from `root`: the nearest directory above its resolved schema that
+ * holds a package.json, the package scope Node reads the file in, refused unless that package.json names the SDK.
  */
 function sdkRoot(root: string): string {
   const schema = resolveExport(root, "manifest.schema.json");

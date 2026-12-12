@@ -15,7 +15,9 @@
  * turn of the event loop before every pull (`withTurns`) and under the page budget the calls are bound to
  * (`withLargePageSlot`), then every other result closed once. A `CallRefusalError` the pump throws, or the provider's
  * result source throws from its own copy of the SDK, is read by its record (`callRefusalRecord`) and answered as a
- * refused record, `called` true. When the run sees the signal aborted after execute answered, it closes every
+ * refused record, `called` true, only where every refusal it holds is of a rule a page reading names
+ * (`PAGE_REFUSAL_RULES`); any other is thrown as it is, the package's own error, so no refusal a source throws after
+ * execute answered reads as a call refused before it was sent. When the run sees the signal aborted after execute answered, it closes every
  * source and pumps nothing. Every path that closes results, a refused answer's, an aborted run's and a page's other
  * results, closes them through `closeResults`: only an element of the list held as an object by its own data
  * descriptor is closed, walked by index up to the first hole, so an element that is an accessor is never read and one
@@ -114,6 +116,21 @@ import type { ComposedCalls, MetadataOnlyOperation } from "@libredb/provider-sdk
 import { callRefusalRecord } from "./call-refusal-record";
 import { type PageBudget, type PageHold, withLargePageSlot } from "./page-budget";
 import { withTurns } from "./turns";
+
+/**
+ * The rules a page reading refuses by: the call's signal and deadline (`checkCallStart`, before every pull), and the
+ * batch and row rules of the SDK's `pumpPage`.
+ */
+const PAGE_REFUSAL_RULES: readonly CallRefusal["rule"][] = Object.freeze([
+  "call-signal-aborted",
+  "call-deadline-passed",
+  "batch-malformed",
+  "batch-over-rows",
+  "batch-over-bytes",
+  "batch-empty-not-done",
+  "row-not-positional",
+  "row-over-page",
+]);
 
 /**
  * One session as the host core calls it: its calls, whether it is a read-only statement session, and its console
@@ -495,7 +512,7 @@ async function runExecute(
     const closeErrors = await closeResults(sources, 1);
     if (closeErrors.length > 0) throw withCloseErrors(error, closeErrors);
     const refused = callRefusalRecord(error);
-    if (refused === undefined) throw error;
+    if (refused === undefined || !refused.refusals.every(({ rule }) => PAGE_REFUSAL_RULES.includes(rule))) throw error;
     return { kind: "refused", called: true, ...refused };
   }
   if (operation !== undefined) {

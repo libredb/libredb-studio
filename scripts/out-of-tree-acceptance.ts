@@ -26,7 +26,9 @@
  *    and .next and print its BUILD_ID and the commit it was built from: the checkout's HEAD, or the one the payload
  *    recorded.
  * 2. Pack the SDK the root install placed, the published package Studio pins, with `npm pack
- *    node_modules/@libredb/provider-sdk --json --pack-destination <tmp>/sdk --offline`; assert the one .tgz it wrote.
+ *    node_modules/@libredb/provider-sdk --json --pack-destination <tmp>/sdk --offline`; assert the one .tgz it wrote,
+ *    its answer read in the shape the major of `npm --version` writes (`Npm`): an array under npm 11, an object keyed
+ *    by package name under npm 12, any other major refused.
  * 3. Copy the fixture to <tmp>/provider and install the SDK tarball there with npm; assert that the installed SDK is
  *    the packed one (a directory of its own whose calls entry points under dist/, at the root's installed SDK's version).
  *    Run the fixture's own build once for evidence, `bun run --shell=bun build -- --outdir <tmp>/evidence --metafile
@@ -902,8 +904,8 @@ export function readFixture(directory: string, read: (file: string) => string): 
 // Checks over captured output.
 
 /** The tarball npm pack answered for the installed SDK: its one entry, a .tgz file directly inside `outDirectory`. */
-export function sdkTarball(npmJson: string, outDirectory: string): string {
-  const tarballs = packedTarballs(npmJson, outDirectory);
+export function sdkTarball(npm: Npm, npmJson: string, outDirectory: string): string {
+  const tarballs = packedTarballs(npm, npmJson, outDirectory);
   if (tarballs.length !== 1) throw new Error(`npm pack answered ${tarballs.length} tarballs, not one`);
   const tarball = tarballs[0] as string;
   if (!tarball.endsWith(".tgz")) throw new Error(`npm pack answered ${tarball}, not a .tgz file`);
@@ -966,16 +968,54 @@ export function dependencyClosure(
   return [...found].sort();
 }
 
-/** The tarballs `npm pack --json` wrote, as absolute paths in `destination`. */
-export function packedTarballs(npmJson: string, destination: string): string[] {
+/**
+ * The npm that answers: its version, and its major, which names the shape of its `npm pack --json` answer. npm 12
+ * answers an object keyed by package name where npm 11 answers an array.
+ */
+export interface Npm {
+  readonly version: string;
+  readonly major: 11 | 12;
+}
+
+/** Reads `npm --version`; a version whose major is not 11 or 12 is refused, since its answers' shapes are unknown. */
+export function npmOfVersion(answer: string): Npm {
+  const version = answer.trim();
+  const match = /^(\d+)\.\d+\.\d+(?:[-+].*)?$/.exec(version);
+  if (match === null) throw new Error(`npm --version answered ${JSON.stringify(version)}`);
+  const major = Number(match[1]);
+  if (major !== 11 && major !== 12) {
+    throw new Error(`npm ${version} is not a version the acceptance reads; it reads the answers of npm 11 and npm 12`);
+  }
+  return { version, major };
+}
+
+/**
+ * The tarballs `npm pack --json` wrote, as absolute paths in `destination`, read in the shape `npm`'s major writes: an
+ * array of reports under npm 11, an object of reports keyed by each package's name under npm 12. An answer of the other
+ * shape, or a report under a key that is not its name, is refused naming the npm version and the answer.
+ */
+export function packedTarballs(npm: Npm, npmJson: string, destination: string): string[] {
   let answer: unknown;
   try {
     answer = JSON.parse(npmJson);
   } catch {
     throw new Error(`npm pack answered no JSON: ${npmJson.slice(0, 200)}`);
   }
-  if (!Array.isArray(answer) || answer.length === 0) throw new Error("npm pack answered no tarball");
-  return answer.map((item) => {
+  const shaped = npm.major === 11 ? Array.isArray(answer) : isRecord(answer);
+  if (!shaped) throw new Error(`npm ${npm.version} answered npm pack --json with ${npmJson.trim().slice(0, 200)}`);
+  const reports = Array.isArray(answer) ? answer : Object.entries(answer as Record<string, unknown>);
+  if (reports.length === 0) throw new Error("npm pack answered no tarball");
+  return reports.map((entry) => {
+    let item: unknown = entry;
+    if (!Array.isArray(answer)) {
+      const [key, report] = entry as [string, unknown];
+      if (isRecord(report) && report.name !== undefined && report.name !== key) {
+        throw new Error(
+          `npm ${npm.version} answered the report of ${JSON.stringify(report.name)} under the key ${JSON.stringify(key)}`,
+        );
+      }
+      item = report;
+    }
     if (!isRecord(item) || !isText(item.filename)) throw new Error("npm pack answered an entry with no filename");
     if (path.basename(item.filename) !== item.filename) {
       throw new Error(`npm pack answered ${item.filename}, not a file directly in its destination ${destination}`);
@@ -2468,6 +2508,8 @@ interface Context {
   standalone?: string;
   /** The standalone's .next/BUILD_ID, which the browser step's evidence prints beside its server's port. */
   buildId?: string;
+  /** The npm step 2 asked, whose major names the shape of every `npm pack --json` answer after it. */
+  npm?: Npm;
   tarball?: string;
   artifact?: string;
   providers?: string;
@@ -2557,7 +2599,17 @@ async function packSdk(ctx: Context): Promise<string> {
     callerPath: ctx.callerPath,
     home: emptyHome(ctx),
   });
-  const tarball = sdkTarball((await runOk(spec)).stdout, out);
+  const asked = await runOk(
+    childSpec(
+      "npm --version",
+      [spec.command[0] as string, "--version"],
+      out,
+      { PATH: ctx.callerPath, HOME: emptyHome(ctx) },
+      CHILD_TIMEOUTS_MS.sdkPack,
+    ),
+  );
+  ctx.npm = npmOfVersion(asked.stdout);
+  const tarball = sdkTarball(ctx.npm, (await runOk(spec)).stdout, out);
   if (!statSync(tarball).isFile()) throw new Error(`${tarball} is not a file`);
   ctx.tarball = tarball;
   return `${path.basename(tarball)}, ${statSync(tarball).size} bytes, in ${out}`;
@@ -2594,6 +2646,7 @@ async function packProvider(ctx: Context): Promise<string> {
     closure.length === 0
       ? []
       : packedTarballs(
+          earlier(ctx.npm, "the npm version"),
           (
             await runOk(
               childSpec(

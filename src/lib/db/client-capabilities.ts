@@ -27,6 +27,7 @@ import type {
 import { servesSqlText } from "@/lib/catalog/client-catalog-of";
 import { studioMaintenance } from "@/lib/db/engine-facets/maintenance";
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
+import { readHostName } from "@/lib/db/connection-field-rules";
 import { openedHostOf } from "@/lib/db/http/endpoint";
 import { quoteTypeId } from "@/lib/db/type-id";
 import type { EngineConnection, EngineRecord } from "./server-catalog";
@@ -180,7 +181,8 @@ export function recordCapabilities(
  * Whether a request on `connection` resumes compute `engine`'s service bills for, from the record's
  * `connection.billedCompute` alone, so it is answered without a provider, a session or a socket: true where the record
  * states `always`; in the named form, true where one of its fields holds a non-empty text on the connection, or where
- * the host the open connects to (`openedHostOf`, so a bare host with one `/` at its end is read without it),
+ * the host the open connects to (`openedHostOf`, so a bare host with one `/` at its end is read without it; where the
+ * record states a host reading, the host that reading names, `readHostName`, and none for a text no form reads),
  * lower-cased and with one trailing dot dropped, ends in one of its host domains (each written with its leading dot, so
  * a match falls on a label boundary); false where the record states none. The host read is the connection's own, the
  * server's address before any tunnel opens. `POST /api/db/provider-meta` spreads `{ resumesBilledCompute: true }` over
@@ -197,7 +199,11 @@ export function recordResumesBilledCompute(engine: EngineRecord, connection: Eng
     return typeof value === "string" && value !== "";
   });
   if (named) return true;
-  const host = openedHostOf(engine.connection, record.host);
+  const reading = engine.connection.hostReading;
+  const host =
+    reading !== null && typeof record.host === "string"
+      ? readHostName(reading, record.host)
+      : openedHostOf(engine.connection, record.host);
   if (typeof host !== "string") return false;
   const name = host.toLowerCase().replace(/\.$/, "");
   return billed.hostDomains.some((domain) => name.endsWith(domain));

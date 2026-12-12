@@ -39,6 +39,7 @@ import {
   PLUGINS_WORKFLOW,
   type RegistryRead,
   registryRefusals,
+  registryUrl,
 } from "../../../scripts/bundled-provenance";
 import { BUNDLED_LOCKFILE } from "../../../scripts/bundled-set.mjs";
 
@@ -478,6 +479,17 @@ describe("registryRefusals", () => {
       `${PREFIX}: @libredb/provider-mysql@0.1.1: ${DEFAULT_REGISTRY} answered 404 for it`,
       `${PREFIX}: left-pad@1.3.0: ${DEFAULT_REGISTRY} answered no manifest of it with a string dist.integrity: {"name":"left-pad","version":"1.3.0"}`,
     ]);
+  });
+  test("refuses, by name, URL and error, a read that fails, and still reads every other package", async () => {
+    const reset = Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+    const read: RegistryRead = async (name, version) => {
+      if (name === ETCD.name) throw reset;
+      return registry()(name, version);
+    };
+    expect(await registryRefusals(LOCKED, read)).toEqual([
+      `${PREFIX}: @libredb/provider-etcd@0.1.1: reading ${DEFAULT_REGISTRY}@libredb%2fprovider-etcd/0.1.1 failed: read ECONNRESET`,
+    ]);
+    expect(registryUrl("left-pad", "1.3.0")).toBe(`${DEFAULT_REGISTRY}left-pad/1.3.0`);
   });
 });
 

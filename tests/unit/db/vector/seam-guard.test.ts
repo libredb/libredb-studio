@@ -1,8 +1,8 @@
 /**
  * The vector family's seam guard (vector-family spec 3.2): the browser-safe set imports nothing but itself.
  *
- * The set is every file of src/lib/db/vector/ and src/lib/db/console/, and src/lib/editor/console-language.ts. A
- * member may import another member; the SDK's vector and console entries (`@libredb/provider-sdk/vector`,
+ * The set is every file of src/lib/db/vector/ and src/lib/db/console/, and src/lib/editor/console-language.ts. A member
+ * may import another member; the SDK's vector and console entries (`@libredb/provider-sdk/vector`,
  * `@libredb/provider-sdk/console`), which core's vector modules and its tagged JSON module re-export; types, and only
  * types, from @/lib/types and from the SDK's calls entry (`@libredb/provider-sdk/calls`); the error classes of
  * @/lib/db/errors; the SDK's table of absent readings (`@libredb/provider-sdk/absent-readings`), through which the
@@ -10,10 +10,10 @@
  * monaco-editor. Nothing else: no Node built-in, no provider module, no other SDK entry, no other module of the
  * repository, and no engine's name anywhere in the file, in any case and inside an identifier too. An SDK import is
  * judged by its specifier, each one an entry of Studio's browser list (tests/helpers/sdk-browser-entries.ts); what the
- * SDK's entries reach and what their files name is the SDK's own guard's in the plugins repository. The refused names are the id of every external engine the repository ships, as tests/helpers/shipped-engines.ts
- * lists them, so an engine is refused from the day it ships, and the vendor names no declaration states. Module names
- * are resolved as TypeScript resolves them, with the repository's tsconfig, so an alias counts as well as a relative
- * path.
+ * SDK's entries reach and what their files name is the SDK's own guard's in the plugins repository. The refused names
+ * are the id of every external engine the repository ships, as tests/helpers/shipped-engines.ts lists them, so an
+ * engine is refused from the day it ships, and the vendor names no declaration states. Module names are resolved as
+ * TypeScript resolves them, with the repository's tsconfig, so an alias counts as well as a relative path.
  *
  * Each rule is proven both ways: the real sources pass, and a violation planted in a copy of a real file's text
  * fails by name. The guard is syntactic: a module name built at run time is refused as not a plain string rather than

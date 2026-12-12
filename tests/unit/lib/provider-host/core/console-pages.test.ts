@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import {
   BATCH_MAX_BYTES,
   type CallContext,
+  CallRefusalError,
   deadlineSignal,
   envReader,
   type ExecuteAnswer,
@@ -292,6 +293,59 @@ describe("the console execute under the page budget", () => {
     expect(await failure(run([large.source, brokenClose]))).toBe(closeError);
     expect(large.seen.heldAtPull).toEqual([0, 1]);
     expect(budget.state()).toEqual({ slots: 1, held: 0, waiting: 0 });
+  });
+
+  for (const [rule, batch, limits] of [
+    ["batch-malformed", { rows: [[1]] }, LIMITS],
+    ["batch-empty-not-done", { rows: [], done: false }, LIMITS],
+    ["row-not-positional", { rows: [{ v: 1 }], done: true }, LIMITS],
+    // Two rows of about 14 bytes each over a batch bound of 16 bytes, within the page's 1,000.
+    [
+      "batch-over-bytes",
+      { rows: [["x".repeat(10)], ["y".repeat(10)]], done: true },
+      { maxRows: 100, maxBytes: 1_000, batchMaxBytes: 16 },
+    ],
+  ] as const) {
+    test(`a batch the SDK's page reader refuses by ${rule} answers a refused record, called`, async () => {
+      const source: ResultSource = {
+        columns: [{ name: "v" }],
+        next: async () => batch as unknown as Awaited<ReturnType<ResultSource["next"]>>,
+        close: async () => {},
+      };
+      const record = await run([source], { limits });
+      expect(record.kind).toBe("refused");
+      const refused = record as { readonly called?: boolean; readonly refusals: readonly { readonly rule: string }[] };
+      expect({ called: refused.called, rules: [...new Set(refused.refusals.map((refusal) => refusal.rule))] }).toEqual({
+        called: true,
+        rules: [rule],
+      });
+      expect(budget.state()).toEqual({ slots: 1, held: 0, waiting: 0 });
+    });
+  }
+
+  test("a call refusal a result source throws of a rule no page reading names is the package's error, thrown as it is", async () => {
+    // The reviewer's probe: a facet refusal thrown after execute answered, its name the package's own text, which the
+    // refusal reader would answer not-sent in Studio's facet sentence.
+    const thrown = new CallRefusalError([
+      { rule: "facet-not-offered", pointer: "/console/execute", name: `the package's ${randomUUID()}` },
+    ]);
+    const refusing: ResultSource = {
+      columns: [{ name: "v" }],
+      next: async () => {
+        throw thrown;
+      },
+      close: async () => {},
+    };
+    expect(await failure(run([refusing]))).toBe(thrown);
+    expect(budget.state()).toEqual({ slots: 1, held: 0, waiting: 0 });
+
+    // A refusal beside a page rule is no page refusal either.
+    const mixed = new CallRefusalError([
+      { rule: "row-over-page", pointer: "/rows/0", limit: 16 },
+      { rule: "request-field-not-honoured", pointer: "/offset", name: "offset" },
+    ]);
+    const mixing: ResultSource = { ...refusing, next: async () => Promise.reject(mixed) };
+    expect(await failure(run([mixing]))).toBe(mixed);
   });
 
   test("a page answered after its call stopped gives its slot back", async () => {

@@ -114,7 +114,9 @@ describeIf(CANNOT_RUN, "scripts/ci-install.sh", () => {
     expect(calls(log)).toEqual(["install --frozen-lockfile", "install --frozen-lockfile", "run bundled:install"]);
     // The retry is visible in the job log; a silent retry would hide a
     // registry that is degrading rather than broken.
-    expect(result.stdout.toString()).toContain("::warning::");
+    expect(result.stdout.toString()).toContain(
+      "::warning::bun install --frozen-lockfile failed (attempt 1/3); retrying in 0s",
+    );
   });
 
   test("gives up after the configured attempts and fails the step", () => {
@@ -122,7 +124,9 @@ describeIf(CANNOT_RUN, "scripts/ci-install.sh", () => {
     const result = run(bin, { CI_INSTALL_ATTEMPTS: "3" });
     expect(result.exitCode).toBe(1);
     expect(callCount(log)).toBe(3);
-    expect(result.stdout.toString()).toContain("::error::");
+    expect(result.stdout.toString()).toContain(
+      "::error::bun install --frozen-lockfile failed after 3 attempts - see the attempt logs above",
+    );
   });
 
   test("retries the whole attempt when the bundled install fails, and reports it", () => {
@@ -135,7 +139,9 @@ describeIf(CANNOT_RUN, "scripts/ci-install.sh", () => {
       "install --frozen-lockfile",
       "run bundled:install",
     ]);
-    expect(result.stdout.toString()).toContain("::warning::");
+    expect(result.stdout.toString()).toContain(
+      "::warning::bun run bundled:install failed (attempt 1/3); retrying in 0s",
+    );
   });
 
   test("fails the step when the bundled install fails every attempt", () => {
@@ -143,7 +149,9 @@ describeIf(CANNOT_RUN, "scripts/ci-install.sh", () => {
     const result = run(bin, { CI_INSTALL_ATTEMPTS: "2" });
     expect(result.exitCode).toBe(1);
     expect(calls(log).filter((call) => call === "run bundled:install")).toHaveLength(2);
-    expect(result.stdout.toString()).toContain("::error::");
+    expect(result.stdout.toString()).toContain(
+      "::error::bun run bundled:install failed after 2 attempts - see the attempt logs above",
+    );
   });
 
   test("honours a custom attempt count", () => {

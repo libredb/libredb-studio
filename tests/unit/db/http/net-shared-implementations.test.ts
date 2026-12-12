@@ -4,9 +4,10 @@
  *
  * What core's node transport imports by value from the entry is held here as a literal, each name an export of the
  * installed entry, and what it re-exports is the entry's own value by identity; that the entry's kit (`optedIn`,
- * `selectedHeaders`) holds no other name is the SDK's own entry test. Core's byte transport is the SDK's `createByteTransport` bound to
- * core's lookup source and failure factory, as its text transport is the SDK's `createTextTransport`; and a failure of
- * either, built through core's failure factory, is the TransportError it was before the SDK built it.
+ * `selectedHeaders`) holds no other name is the SDK's own entry test. Core's byte transport is the SDK's
+ * `createByteTransport` bound to core's lookup source and failure factory, as its text transport is the SDK's
+ * `createTextTransport`; and a failure of either, built through core's failure factory, is the TransportError it was
+ * before the SDK built it.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -143,7 +144,8 @@ describe("core's HTTP modules and the SDK's request", () => {
     );
     expect(linkLocal).toBeInstanceOf(DatabaseConfigError);
     // The refusals of a build keep core's order: a refused selection is reported before a refused socket bound and
-    // before a missing egress decision, so the SDK reading the failure factory first changes nothing core's callers see.
+    // before a missing egress decision, so the SDK reading the failure factory first changes nothing core's callers
+    // see.
     const order = thrown(() =>
       nodeTransport.createNodeByteTransport({
         origin: httpOrigin("http", "db.example.com", 80, ALLOWS_PRIVATE_HOSTS),

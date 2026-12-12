@@ -16,12 +16,33 @@ import { admittedFor, admittedManifest, withBilledCompute } from "../../helpers/
 const NAMED = "acmebillednamed";
 const ALWAYS = "acmebilledalways";
 const NONE = "acmebillednone";
+const READ = "acmebilledread";
+
+/**
+ * The reviewer's probe: an engine whose host is an account name of its own (`connection.hostReading`), read into a
+ * host under the billed domain, beside the named billed compute.
+ */
+function withAccountReading(engine: Parameters<ReturnType<typeof withBilledCompute>>[0]): void {
+  withBilledCompute()(engine);
+  const connection = engine.connection as Record<string, unknown>;
+  connection.sshTunnel = { offered: false, refusal: "This engine reaches its hosts over HTTPS. Turn the tunnel off." };
+  connection.hostReading = {
+    forms: [
+      {
+        pattern: { source: "^(?:https://)?([a-z0-9-]+)(?:\\.acme-cloud\\.example)?/?$", flags: "" },
+        host: "$1.acme-cloud.example",
+      },
+    ],
+    refusal: "Enter an account name such as myorg-myacct, or its https URL.",
+  };
+}
 
 const CATALOG = composeServerCatalog(
   [
     admittedFor("acme-billed-named", admittedManifest(NAMED, withBilledCompute())),
     admittedFor("acme-billed-always", admittedManifest(ALWAYS, withBilledCompute({ resumedWhen: "always" }))),
     admittedFor("acme-billed-none", admittedManifest(NONE)),
+    admittedFor("acme-billed-read", admittedManifest(READ, withAccountReading)),
   ],
   [],
   STUDIO_GRANT_REGISTER,
@@ -88,6 +109,20 @@ describe("recordResumesBilledCompute", () => {
         false,
       ]);
     }
+  });
+
+  test("a named billed compute reads the host an engine's host reading names, not the text as typed", () => {
+    const engine = recordOf(READ);
+    for (const host of [
+      "myorg-myacct",
+      "https://myorg-myacct",
+      "myorg-myacct.acme-cloud.example/",
+      "https://MyOrg-MyAcct.acme-cloud.example/",
+    ]) {
+      expect([host, recordResumesBilledCompute(engine, connection(READ, host))]).toEqual([host, true]);
+    }
+    // A text no form reads names no host, so no host of it is under a listed domain.
+    expect(recordResumesBilledCompute(engine, connection(READ, "jdbc:acme://myorg.acme-cloud.example"))).toBe(false);
   });
 
   test("always answers true", () => {

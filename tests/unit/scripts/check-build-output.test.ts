@@ -26,7 +26,7 @@ import grantRegisterSchema from "@libredb/grant-register/register.schema.json";
 import manifestSchema from "@libredb/provider-sdk/manifest.schema.json";
 import { parse as parseYaml } from "yaml";
 import * as check from "../../../scripts/check-build-output";
-import { bundledPackages } from "../../../scripts/bundled-set.mjs";
+import { BUNDLED_LOCKFILE, bundledPackages } from "../../../scripts/bundled-set.mjs";
 import { installedDirectory, plantedBundledList } from "../../helpers/planted-bundled-list";
 import { testIf } from "../../helpers/posix-tools";
 
@@ -188,6 +188,7 @@ function run(
     packageDirectories?: string[];
     exceptions?: readonly check.CoreImportedDriver[];
     chunkSize?: number;
+    host?: check.Host;
   } = {},
 ): check.CheckResult {
   return check.checkBuildOutput({
@@ -196,7 +197,22 @@ function run(
     packageDirectories: options.packageDirectories ?? [],
     exceptions: options.exceptions ?? [],
     chunkSize: options.chunkSize,
+    host: options.host ?? HOST,
   });
+}
+
+/** The host every case's check runs as, whatever machine runs the test. */
+const HOST: check.Host = { os: "linux", cpu: "x64", libc: "glibc" };
+
+/** A bun.lock text whose packages are `entries`, each `[<name>@1.0.0, "", <targets>, <integrity>]`, under its key. */
+function lockText(entries: Readonly<Record<string, Readonly<Record<string, unknown>>>>): string {
+  const packages = Object.fromEntries(
+    Object.entries(entries).map(([key, targets]) => [
+      key,
+      [`${key.split("/").at(-1)}@1.0.0`, "", targets, "sha512-planted"],
+    ]),
+  );
+  return `${JSON.stringify({ lockfileVersion: 2, workspaces: {}, packages }, null, 2)}\n`;
 }
 
 /** The version of `driver` that the package.json in `directory` pins under one of its driver fields, or null. */
@@ -542,17 +558,44 @@ describe("the build output check", () => {
     expect(run(repository(), payload, { packageDirectories: [missingDriver] }).problems).toEqual([
       `check-build-output: absent-driver, a driver missing-driver-provider declares, is not installed in any node_modules above ${missingDriver}`,
     ]);
-    // An optional driver the install did not place, as another platform's binary, is on no disk a build here could
-    // trace: it is named as not installed, never compared, and a driver both optional and required is still refused.
+    // An optional driver the install did not place because the bundled lock locks it for another platform, as another
+    // target's binary, is on no disk a build here could trace: it is named as not installed, never compared. One the
+    // lock locks for this host, or does not lock, is a failed install and is refused, and so is a driver both
+    // optional and required.
+    const locked = repository({
+      extra: {
+        [BUNDLED_LOCKFILE]: lockText({
+          "absent-driver": { os: "darwin", cpu: "arm64" },
+          "@libredb/provider-oracle/other-absent": { os: "linux", cpu: "x64", libc: "musl" },
+          "not-windows": { os: "!linux" },
+          "for-this-host": { os: ["darwin", "linux"], cpu: "x64" },
+          everywhere: {},
+        }),
+      },
+    });
     const optionalDriver = planted("optional-driver", {
-      "package.json": `${JSON.stringify({ name: "optional-driver-provider", optionalDependencies: { "absent-driver": "1.0.0", "other-absent": "1.0.0" } })}\n`,
+      "package.json": `${JSON.stringify({ name: "optional-driver-provider", optionalDependencies: { "absent-driver": "1.0.0", "other-absent": "1.0.0", "not-windows": "1.0.0" } })}\n`,
       "libredb-provider.json": EMPTY_MANIFEST,
     });
-    const optional = run(repository(), payload, { packageDirectories: [optionalDriver] });
+    const optional = run(locked, payload, { packageDirectories: [optionalDriver] });
     expect(optional.problems).toEqual([]);
     expect(optional.lines).toContain(
-      `optional-driver-provider: none of 3 files under ${path.join(payload, ".next")} and node_modules equals one of its 2 source files or 0 files of its drivers (none), or holds its name; its optional drivers absent-driver, other-absent are not installed, so not compared`,
+      `optional-driver-provider: none of 3 files under ${path.join(payload, ".next")} and node_modules equals one of its 2 source files or 0 files of its drivers (none), or holds its name; its optional drivers absent-driver, not-windows, other-absent are locked for another os, cpu or libc and not installed, so not compared`,
     );
+    const failedInstall = planted("failed-install", {
+      "package.json": `${JSON.stringify({ name: "failed-install-provider", optionalDependencies: { "for-this-host": "1.0.0", everywhere: "1.0.0", unlocked: "1.0.0" } })}\n`,
+      "libredb-provider.json": EMPTY_MANIFEST,
+    });
+    const notLockedAway = (driver: string) =>
+      `check-build-output: ${driver}, an optional driver failed-install-provider declares, is not installed in any node_modules above ${failedInstall}, and ${BUNDLED_LOCKFILE} does not lock it only for another os, cpu or libc than this host's (linux, x64, glibc)`;
+    expect(run(locked, payload, { packageDirectories: [failedInstall] }).problems).toEqual([
+      notLockedAway("everywhere"),
+      notLockedAway("for-this-host"),
+      notLockedAway("unlocked"),
+    ]);
+    expect(run(repository(), payload, { packageDirectories: [failedInstall] }).problems).toEqual([
+      `check-build-output: ${BUNDLED_LOCKFILE} is not a JSONC object with a packages object, so no optional driver that is not installed can be read as locked for another host`,
+    ]);
     const both = planted("both-driver", {
       "package.json": `${JSON.stringify({ name: "both-driver-provider", optionalDependencies: { "absent-driver": "1.0.0" }, peerDependencies: { "absent-driver": "1.0.0" } })}\n`,
       "libredb-provider.json": EMPTY_MANIFEST,
