@@ -2,8 +2,9 @@
  * Core's HTTP modules stand on the SDK's request (`@libredb/provider-sdk/net`) rather than on a copy of it: what they
  * re-export is the SDK's own function, so a legacy provider and a provider package dial under one implementation.
  *
- * The SDK's kit, the two names core's node transport binds beside the SDK's transports, holds nothing core does not
- * import, so it cannot grow ahead of a consumer. Core's byte transport is the SDK's `createByteTransport` bound to
+ * What core's node transport imports by value from the entry is held here as a literal, each name an export of the
+ * installed entry, and what it re-exports is the entry's own value by identity; that the entry's kit (`optedIn`,
+ * `selectedHeaders`) holds no other name is the SDK's own entry test. Core's byte transport is the SDK's `createByteTransport` bound to
  * core's lookup source and failure factory, as its text transport is the SDK's `createTextTransport`; and a failure of
  * either, built through core's failure factory, is the TransportError it was before the SDK built it.
  */
@@ -43,22 +44,19 @@ function thrown(run: () => unknown): unknown {
 }
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
-const KIT_FILE = path.join(ROOT, "packages/provider-sdk/src/net/kit.ts");
 const NODE_TRANSPORT_FILE = path.join(ROOT, "src/lib/db/http/node-transport.ts");
 
-/** Every name `file` exports, types included, read with the TypeScript compiler. */
-function exportedNames(file: string): string[] {
-  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
-  const names: string[] = [];
-  for (const statement of source.statements) {
-    if (!ts.isExportDeclaration(statement) || statement.exportClause === undefined) continue;
-    if (!ts.isNamedExports(statement.exportClause)) continue;
-    for (const element of statement.exportClause.elements) names.push(element.name.text);
-  }
-  return names.sort();
-}
+/** The values core's node transport imports from the SDK's net entry: the two transports, the kit, the TLS options. */
+const NET_VALUE_IMPORTS = [
+  "createByteTransport",
+  "createTextTransport",
+  "optedIn",
+  "selectedHeaders",
+  "tlsConnectOptions",
+  "tlsIdentityOptions",
+];
 
-/** Every name `file` imports from `specifier`, types included. */
+/** Every name `file` imports by value from `specifier`, a type-only binding left out. */
 function importedNames(file: string, specifier: string): string[] {
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
   const names: string[] = [];
@@ -67,7 +65,10 @@ function importedNames(file: string, specifier: string): string[] {
     if (statement.moduleSpecifier.text !== specifier) continue;
     const bindings = statement.importClause?.namedBindings;
     if (bindings === undefined || !ts.isNamedImports(bindings)) continue;
-    for (const element of bindings.elements) names.push((element.propertyName ?? element.name).text);
+    if (statement.importClause?.isTypeOnly === true) continue;
+    for (const element of bindings.elements) {
+      if (!element.isTypeOnly) names.push((element.propertyName ?? element.name).text);
+    }
   }
   return names.sort();
 }
@@ -85,11 +86,12 @@ describe("core's HTTP modules and the SDK's request", () => {
     expect(nodeTransport.nodeTlsIdentityOptions).toBe(net.tlsIdentityOptions);
   });
 
-  test("every name of the SDK's kit is imported by core's node transport", () => {
-    const kit = exportedNames(KIT_FILE);
-    expect(kit.length).toBeGreaterThan(0);
+  test("core's node transport imports exactly the listed values of the SDK's net entry, each an export of the installed entry", () => {
     const imported = importedNames(NODE_TRANSPORT_FILE, "@libredb/provider-sdk/net");
-    expect(kit.filter((name) => !imported.includes(name))).toEqual([]);
+    expect(imported).toEqual(NET_VALUE_IMPORTS);
+    const entry: Record<string, unknown> = net;
+    expect(NET_VALUE_IMPORTS.filter((name) => typeof entry[name] !== "function")).toEqual([]);
+    expect(nodeTransport.selectedHeaders).toBe(net.selectedHeaders);
   });
 
   test("a failed request of core's transport is a TransportError with the own keys it had before the SDK built it", async () => {
@@ -128,12 +130,7 @@ describe("core's HTTP modules and the SDK's request", () => {
   });
 
   test("the node byte transport is the SDK's, bound to core's lookup", () => {
-    const imported = importedNames(NODE_TRANSPORT_FILE, "@libredb/provider-sdk/net");
-    expect(imported).toContain("createByteTransport");
-    // Of the kit, core imports only what it binds beside the transports: the opt-in check and the header selection.
-    const kit = exportedNames(KIT_FILE);
-    expect(imported.filter((name) => kit.includes(name))).toEqual(["optedIn", "selectedHeaders"]);
-    expect(nodeTransport.selectedHeaders).toBe(net.selectedHeaders);
+    expect(importedNames(NODE_TRANSPORT_FILE, "@libredb/provider-sdk/net")).toContain("createByteTransport");
     // Core's lookup refuses a link-local literal whatever the decision says, before any socket.
     const linkLocal = thrown(() =>
       nodeTransport.createNodeByteTransport({

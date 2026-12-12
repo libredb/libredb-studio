@@ -47,7 +47,6 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "tests/unit/core-engine-prose.test.ts",
       "tests/unit/db/connection-fields/census.test.ts",
       "tests/unit/db/grpc/seam-guard.test.ts",
-      "tests/unit/db/http/net-shared-implementations.test.ts",
       "tests/unit/db/provider-error-kinds.test.ts",
       "tests/unit/db/provider-triad.test.ts",
       "tests/unit/db/vector/content-guard.test.ts",
