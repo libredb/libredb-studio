@@ -186,6 +186,7 @@ import type { FieldRuleSpec } from "@/lib/db/connection-form";
 import type {
   CatalogEntry,
   ClientFactsEntry,
+  PlanOffer,
   SeedOnlyTemplate,
   SqlTextEntry,
 } from "@/lib/db/engine-catalog/projection";
@@ -564,7 +565,23 @@ export interface EngineRecord {
    */
   readonly presentation: Presentation | null;
   readonly offers: EngineOffers;
+  /**
+   * How the server asks the engine's plan, composed once with its offer (`packagePlanOffer` in
+   * ./server-catalog-compose): as the editor's offer reads it (`declaredPlanOffer`), and for a plan asked by a statement
+   * the server builds, the statement grammar it is built and read under; null exactly where `offers.explain` is false.
+   * The editor field check hands it to the query route for an explain (`assertEditorFieldsOffered` in
+   * src/lib/api/editor-provider.ts).
+   */
+  readonly plan: ServerPlanOffer | null;
 }
+
+/**
+ * A plan offer as the server reads it: a plan built by a statement carries the grammar its statement is built and read
+ * under, and a plan asked by request carries none.
+ */
+export type ServerPlanOffer =
+  | (PlanOffer & { readonly asked: "statement"; readonly grammar: SqlGrammar })
+  | (PlanOffer & { readonly asked: "request" });
 
 /**
  * A compatible product an engine's package declares as its relative, as its manifest's compatibility entry states it:

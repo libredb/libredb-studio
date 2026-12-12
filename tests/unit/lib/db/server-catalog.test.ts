@@ -141,6 +141,7 @@ const RECORD_KEYS = [
   "maintenance",
   "offers",
   "paging",
+  "plan",
   "presentation",
   "readQueryForms",
   "relatives",

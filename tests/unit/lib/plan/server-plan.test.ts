@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import type { PlanStatementFunction, ProviderFunction } from "@libredb/provider-sdk/calls";
 import { logger } from "@/lib/logger";
 import { drawPlanRows } from "@/lib/plan/row-drawing";
-import { planOf, planOfferOf, planStatementOf } from "@/lib/plan/server-plan";
+import { planOf, planStatementOf } from "@/lib/plan/server-plan";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import {
   PLANTED_PLAN_FUNCTIONS,
@@ -32,6 +32,13 @@ const BY_REQUEST = plantedSqlEngine({ edit: withExplainFormat(BY_REQUEST_FORMAT)
 function grammarOf(engine: typeof BY_REQUEST) {
   if (engine.statementGrammar === null) throw new Error(`${engine.id} holds no grammar`);
   return engine.statementGrammar;
+}
+
+/** The plan offer of `engine`'s record, which builds its plan by a statement. */
+function statementOffer(engine: typeof BY_REQUEST) {
+  const offer = engine.plan;
+  if (offer?.asked !== "statement") throw new Error(`${engine.id} builds no plan statement`);
+  return offer;
 }
 
 /** Every call a recording table's functions were handed, by function name, in order. */
@@ -55,14 +62,14 @@ afterEach(() => {
   for (const restore of restores.splice(0)) restore();
 });
 
-describe("planOfferOf", () => {
+describe("the record's plan offer", () => {
   test("an engine whose plan is asked by request is asked by request, beside no run and never while the person types", () => {
-    expect(planOfferOf(BY_REQUEST)).toEqual({ asked: "request", background: false, liveEstimate: false });
+    expect(BY_REQUEST.plan).toEqual({ asked: "request", background: false, liveEstimate: false });
   });
 
   test("an engine whose record offers no plan has no offer", () => {
     const unhonoured = plantedSqlEngine({ edit: withExplainFormat(BY_REQUEST_FORMAT) }).record;
-    expect([planOfferOf(plantedSqlEngine().record), planOfferOf(unhonoured)]).toEqual([null, null]);
+    expect([plantedSqlEngine().record.plan, unhonoured.plan]).toEqual([null, null]);
   });
 });
 
@@ -77,18 +84,14 @@ describe("planStatementOf", () => {
       functions: recording({ ...PLANTED_PLAN_FUNCTIONS, plantedPlanStatement: worded }, calls),
     });
     const format = record.client.editor.explainFormat as string;
-    expect(planStatementOf(record, format, "SELECT 1", "estimate")).toEqual({ declined: sentence });
-    expect(planStatementOf(record, format, "SELECT 2", "analyze")).toEqual({ declined: null });
+    expect(planStatementOf(record, statementOffer(record), format, "SELECT 1", "estimate")).toEqual({
+      declined: sentence,
+    });
+    expect(planStatementOf(record, statementOffer(record), format, "SELECT 2", "analyze")).toEqual({ declined: null });
     expect(calls.plantedPlanStatement).toEqual([
       [format, "SELECT 1", "estimate", grammarOf(record)],
       [format, "SELECT 2", "analyze", grammarOf(record)],
     ]);
-  });
-
-  test("a format planned by request builds no statement", () => {
-    expect(() => planStatementOf(BY_REQUEST, BY_REQUEST_FORMAT, "SELECT 1", "estimate")).toThrow(
-      "is planned by request and builds none",
-    );
   });
 });
 
@@ -99,8 +102,16 @@ describe("the engine's declaration", () => {
     const { record } = planted;
     const format = record.client.editor.explainFormat as string;
 
-    expect(planOfferOf(record)).toEqual({ asked: "statement", background: true, liveEstimate: false });
-    expect(planStatementOf(record, format, "SELECT 1", "analyze")).toEqual({ statement: "EXPLAIN SELECT 1" });
+    // A plan built by a statement carries the grammar it is built and read under, the record's own.
+    expect(record.plan).toEqual({
+      asked: "statement",
+      background: true,
+      liveEstimate: false,
+      grammar: grammarOf(record),
+    });
+    expect(planStatementOf(record, statementOffer(record), format, "SELECT 1", "analyze")).toEqual({
+      statement: "EXPLAIN SELECT 1",
+    });
     expect(calls.plantedPlanStatement).toEqual([[format, "SELECT 1", "analyze", grammarOf(record)]]);
 
     const rows = [{ at: new Date(0), gone: undefined, n: 1 }];
@@ -116,10 +127,7 @@ describe("the engine's declaration", () => {
   test("an engine that declares no statement function is planned by request, and one that declares no renderer is drawn as rows", () => {
     const byRequest = plantedSqlEngine({ edit: withPlanByRequest(), honours: ["plan"] }).record;
     const format = byRequest.client.editor.explainFormat as string;
-    expect(planOfferOf(byRequest)).toEqual({ asked: "request", background: false, liveEstimate: false });
-    expect(() => planStatementOf(byRequest, format, "SELECT 1", "estimate")).toThrow(
-      "is planned by request and builds none",
-    );
+    expect(byRequest.plan).toEqual({ asked: "request", background: false, liveEstimate: false });
     const rows = [{ step: "SCAN t", cost: { rows: 3 } }];
     expect(planOf(byRequest, format, rows)).toEqual(drawPlanRows(rows));
 
@@ -132,8 +140,15 @@ describe("the engine's declaration", () => {
       functions: { plantedPlanStatement: PLANTED_PLAN_FUNCTIONS.plantedPlanStatement },
     }).record;
     const own = statementOnly.client.editor.explainFormat as string;
-    expect(planOfferOf(statementOnly)).toEqual({ asked: "statement", background: false, liveEstimate: false });
-    expect(planStatementOf(statementOnly, own, "SELECT 1", "estimate")).toEqual({ statement: "EXPLAIN SELECT 1" });
+    expect(statementOnly.plan).toEqual({
+      asked: "statement",
+      background: false,
+      liveEstimate: false,
+      grammar: grammarOf(statementOnly),
+    });
+    expect(planStatementOf(statementOnly, statementOffer(statementOnly), own, "SELECT 1", "estimate")).toEqual({
+      statement: "EXPLAIN SELECT 1",
+    });
     expect(planOf(statementOnly, own, rows)).toEqual(drawPlanRows(rows));
   });
 
@@ -159,8 +174,15 @@ describe("a format's name", () => {
       functions: recording(PLANTED_PLAN_FUNCTIONS, calls),
       honours: ["plan"],
     }).record;
-    expect(planOfferOf(record)).toEqual({ asked: "statement", background: true, liveEstimate: false });
-    expect(planStatementOf(record, "plan-rows", "SELECT 1", "estimate")).toEqual({ statement: "EXPLAIN SELECT 1" });
+    expect(record.plan).toEqual({
+      asked: "statement",
+      background: true,
+      liveEstimate: false,
+      grammar: grammarOf(record),
+    });
+    expect(planStatementOf(record, statementOffer(record), "plan-rows", "SELECT 1", "estimate")).toEqual({
+      statement: "EXPLAIN SELECT 1",
+    });
     const rows = [{ step: "SCAN t" }];
     expect(planOf(record, "plan-rows", rows)).toEqual({ root: { label: "Planted plan", children: [] }, raw: rows });
     expect(calls.plantedPlanStatement).toEqual([["plan-rows", "SELECT 1", "estimate", grammarOf(record)]]);
@@ -186,7 +208,13 @@ describe("a declared function's checks", () => {
         functions: { ...PLANTED_PLAN_FUNCTIONS, plantedPlanStatement: statement },
       }).record;
       expect(() =>
-        planStatementOf(record, record.client.editor.explainFormat as string, "SELECT 1", "estimate"),
+        planStatementOf(
+          record,
+          statementOffer(record),
+          record.client.editor.explainFormat as string,
+          "SELECT 1",
+          "estimate",
+        ),
       ).toThrow(PackageFunctionError);
     },
   );

@@ -18,7 +18,7 @@ import {
 } from "@/lib/db/factory";
 import { FacetNotOfferedError, markNotSent } from "@/lib/db/errors";
 import { connectionTextScrub } from "@/lib/db/operations/provider-text";
-import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
+import type { EngineConnection, EngineRecord, ServerPlanOffer } from "@/lib/db/server-catalog";
 import {
   type AgentReadingTarget,
   type ComposedStatementsTarget,
@@ -312,6 +312,9 @@ function editorStatementNotOffered(): FacetNotOfferedError {
  * the profile route reads it after the record's column profile offer, asking no plan, database or unbounded
  * page.
  *
+ * Answers the record's plan offer (`EngineRecord.plan`) for a request that asks a plan, which the query route builds or
+ * asks the plan by, and null for one that asks none.
+ *
  * @throws {DatabaseConfigError} For a malformed `catalog`, on an engine whose record offers editor statements, and,
  *   not-sent, for a catalog on a connection that serves no catalog session.
  * @throws {FacetNotOfferedError} Not-sent, for an editor statement the record does not offer, then for the first field
@@ -327,14 +330,15 @@ export function assertEditorFieldsOffered(
     readonly database: number | undefined;
     readonly unlimited: boolean;
   },
-): void {
+): ServerPlanOffer | null {
   const { offers } = engine;
   if (!offers.editorStatements) throw editorStatementNotOffered();
   const catalog = requestCatalog(request.body);
-  if (request.explain && !offers.explain) throw fieldNotOffered(engine, "explain");
+  if (request.explain && engine.plan === null) throw fieldNotOffered(engine, "explain");
   if (request.database !== undefined && !offers.database) throw fieldNotOffered(engine, "database");
   assertCatalogServed(engine, request.connection, catalog);
   if (request.unlimited && !offers.unboundedPage) throw fieldNotOffered(engine, "options.unlimited");
+  return request.explain ? engine.plan : null;
 }
 
 /**

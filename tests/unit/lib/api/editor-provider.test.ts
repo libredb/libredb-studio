@@ -199,10 +199,13 @@ describe("editorTarget", () => {
 
 /** The request fields of the editor's routes a record may not offer, refused by name before any open. */
 describe("assertEditorFieldsOffered", () => {
+  /** The plan offer of a record that offers a plan: asked by request. */
+  const PLAN = { asked: "request", background: false, liveEstimate: false } as const;
   const offering = (offers: Partial<EngineRecord["offers"]>) =>
     ({
       id: "acmefields",
       grants: { serverLevelAtCatalogChoice: null },
+      plan: offers.explain === true ? PLAN : null,
       offers: {
         explain: false,
         database: false,
@@ -276,6 +279,12 @@ describe("assertEditorFieldsOffered", () => {
     // A malformed catalog is read first, so its 400 comes before any field's refusal.
     expect(refusalOf(NOTHING, { explain: true, catalog: 7 })).toBeInstanceOf(DatabaseConfigError);
     expect(refusalOf(EVERYTHING, { catalog: 7 })).toBeInstanceOf(DatabaseConfigError);
+  });
+
+  test("hands back the record's plan offer for a request that asks a plan, and none for one that asks none", () => {
+    expect(assertEditorFieldsOffered(EVERYTHING, request({ explain: true }))).toBe(PLAN);
+    expect(assertEditorFieldsOffered(EVERYTHING, request({}))).toBeNull();
+    expect(assertEditorFieldsOffered(NOTHING, request({}))).toBeNull();
   });
 
   test("refuses an editor statement on a record that offers none, before every field, by name and not-sent", () => {
