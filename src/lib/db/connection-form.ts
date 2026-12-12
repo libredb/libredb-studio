@@ -246,29 +246,35 @@ interface GrantedFieldClass {
   readonly class: DeclaredFieldClass;
 }
 
+/** A field an engine declares for itself that the connection dialog draws, with the class Studio grants it. */
+interface DrawnDeclaredField {
+  readonly field: ClientDeclaredField;
+  readonly class: DeclaredFieldClass;
+}
+
 /**
- * The class `classes`, an engine's granted list, grants each of `declared`, the fields it declares for itself, as a
- * frozen record keyed in declaration order.
- *
- * @throws {Error} Naming the engine and the field, for a declared field the list grants no class, which Studio's grant
- * never leaves out (it grants `secret` to every field no register row loosens).
+ * The fields of `classes`, an engine's granted list, which lists every field it declares for itself in declaration
+ * order, that `declared`, the declared fields the dialog draws, gives a dialog, each with its granted class, in
+ * declaration order. A field declared with no dialog is no entry: the catalog leaves it out of `declared` and lists it
+ * among the operator-only fields. So the class of a drawn field is carried with it, never looked up by its name. A drawn
+ * field the list grants no class, which Studio's grant never leaves out (it grants `secret` to every field no register
+ * row loosens), is no entry either, so every form entry naming it is refused by name (`dialogField`), its declared
+ * label among them, which every drawn field has.
  */
-function grantedClasses(
-  id: string,
-  declared: readonly { readonly name: string }[],
+function drawnDeclaredFields(
+  declared: readonly ClientDeclaredField[],
   classes: readonly GrantedFieldClass[],
-): Readonly<Record<DeclaredFieldName, DeclaredFieldClass>> {
-  return Object.freeze(
-    Object.fromEntries(
-      declared.map(({ name }) => {
-        const granted = classes.find((entry) => entry.field === name);
-        if (granted === undefined) {
-          throw new Error(`${id} declares the connection field ${name}, which its grants give no storage class.`);
-        }
-        return [name, granted.class];
-      }),
-    ),
-  );
+): readonly DrawnDeclaredField[] {
+  const dialogs = new Map(declared.map((field) => [field.name, field]));
+  return classes.flatMap(({ field, class: granted }) => {
+    const drawn = dialogs.get(field);
+    return drawn === undefined ? [] : [{ field: drawn, class: granted }];
+  });
+}
+
+/** The class each entry of `classes` grants its field, as a frozen record keyed in the list's order. */
+function classRecord(classes: readonly GrantedFieldClass[]): Readonly<Record<DeclaredFieldName, DeclaredFieldClass>> {
+  return Object.freeze(Object.fromEntries(classes.map((entry) => [entry.field, entry.class])));
 }
 
 /**
@@ -350,10 +356,11 @@ interface FormMembers {
   readonly entry: ComposedFormEntry;
   readonly fields: readonly DialogField[];
   readonly offersUri: boolean;
-  readonly declared: readonly ClientDeclaredField[];
-  /** The names of the fields the engine declares for itself, which its dialog entries and field rules may name. */
-  readonly declaredNames: readonly string[];
-  readonly classes: readonly GrantedFieldClass[];
+  /**
+   * The fields the engine declares for itself that the dialog draws, with their classes: the only declared fields its
+   * dialog entries and field rules may name.
+   */
+  readonly drawn: readonly DrawnDeclaredField[];
 }
 
 /**
@@ -361,12 +368,9 @@ interface FormMembers {
  * the one composer of a served engine's form. A declared import is read on the server by the importer the engine's
  * package exports (src/app/api/connections/import/route.ts).
  */
-function composedForm(
-  id: string,
-  { entry, fields, offersUri, declared, declaredNames, classes }: FormMembers,
-): ConnectionFormSpec {
+function composedForm(id: string, { entry, fields, offersUri, drawn }: FormMembers): ConnectionFormSpec {
   const { dialog, defaults } = entry;
-  const names = new Set(declaredNames);
+  const names = new Set(drawn.map(({ field }) => field.name));
   const fieldLabels = perField(id, dialog.labels, ({ text }) => text, names);
   const fieldHints = perField(id, dialog.hints, ({ text }) => text, names);
   const fieldPlaceholders = perField(id, dialog.placeholders, ({ text }) => text, names);
@@ -380,15 +384,18 @@ function composedForm(
   );
   const fieldDefaults = perField(id, dialog.absentValues, ({ value }) => value, names);
   const hostReading = compileHostReading(entry.hostReading);
-  const fieldClasses = declared.length === 0 ? undefined : grantedClasses(id, declared, classes);
+  const fieldClasses =
+    drawn.length === 0
+      ? undefined
+      : classRecord(drawn.map(({ field, class: granted }) => ({ field: field.name, class: granted })));
   const declaredFields =
-    fieldClasses === undefined
+    drawn.length === 0
       ? undefined
       : Object.freeze(
           Object.fromEntries(
-            declared.map((field) => [
+            drawn.map(({ field, class: granted }) => [
               field.name,
-              declaredDescriptor(id, field, fieldLabels?.[field.name], fieldClasses[field.name]),
+              declaredDescriptor(id, field, fieldLabels?.[field.name], granted),
             ]),
           ),
         );
@@ -445,19 +452,19 @@ interface FormSource {
  * (`composedForm`). Frozen.
  *
  * @throws {Error} Naming the engine and the field, for a field or a dialog entry of a field Studio's dialog does not
- * draw, for a declared field its grants give no class, and for a declared field with no label.
+ * draw, a drawn declared field its grants give no class among them (`drawnDeclaredFields`), and for a declared field
+ * with no label.
  */
 export function composeServedForm(engine: FormSource): ConnectionFormSpec {
   const { id } = engine;
   const { connection } = engine.client;
-  const declared = new Set(connection.declaredFields.map(({ name }) => name));
+  const drawn = drawnDeclaredFields(connection.declaredFields, engine.grants.connectionFieldClasses);
+  const declared = new Set(drawn.map(({ field }) => field.name));
   const spec = composedForm(id, {
     entry: composeFormEntry(connection.form),
     fields: Object.freeze(connection.fields.map((field) => dialogField(id, field, declared))),
     offersUri: connection.dialogOffersUri,
-    declared: connection.declaredFields,
-    declaredNames: connection.declaredFields.map(({ name }) => name),
-    classes: engine.grants.connectionFieldClasses,
+    drawn,
   });
   return Object.freeze({
     ...spec,
@@ -513,14 +520,7 @@ export function packageFieldRules(
     names,
   );
   const fieldDefaults = perField(id, entry.dialog.absentValues, ({ value }) => value, names);
-  const fieldClasses =
-    classes.length === 0
-      ? undefined
-      : grantedClasses(
-          id,
-          classes.map(({ field }) => ({ name: field })),
-          classes,
-        );
+  const fieldClasses = classes.length === 0 ? undefined : classRecord(classes);
   return Object.freeze({
     connectionFields: Object.freeze(
       fields.filter((field) => ruled.has(field)).map((field) => dialogField(id, field, names)),

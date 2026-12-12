@@ -28,14 +28,6 @@
       "until": "libredb/libredb-studio-plugins#53"
     },
     {
-      "file": "src/lib/db/connection-form.ts",
-      "lines": [
-        "throw new Error(`${id} declares the connection field ${name}, which its grants give no storage class.`);"
-      ],
-      "reason": "Every declared field with a dialog has a storage class in its record's grants, which are looked up by name.",
-      "until": "libredb/libredb-studio#3313"
-    },
-    {
       "file": "src/lib/db/connection-string/index.ts",
       "lines": [
         "throw new Error(`${type} states a paste that does not state exactly one reading, a named reader or a URL form.`);"
