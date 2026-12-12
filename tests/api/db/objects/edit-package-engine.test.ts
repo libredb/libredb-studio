@@ -287,7 +287,9 @@ describe("POST /api/db/objects/edit-plan on a provider package's engine", () => 
 
       planning.reject(new Error(secret));
       await logged.promise;
-      expect(warned.filter(([line]) => line === "An object edit call Studio stopped waiting for failed afterwards")).toEqual([
+      expect(
+        warned.filter(([line]) => line === "An object edit call Studio stopped waiting for failed afterwards"),
+      ).toEqual([
         [
           "An object edit call Studio stopped waiting for failed afterwards",
           { route: "api/db/objects/edit-plan", action: "plan", kind: "internal", code: "INTERNAL_ERROR" },

@@ -162,7 +162,10 @@ describe("packageRows", () => {
     const anonymous = new (class {
       readonly label = marker;
     })();
-    const nameless = Object.create(Object.create(null), { constructor: { value: undefined }, label: { value: marker } });
+    const nameless = Object.create(Object.create(null), {
+      constructor: { value: undefined },
+      label: { value: marker },
+    });
     for (const [value, kind] of [
       [new Date(Number.NaN), "an invalid Date"],
       [new Shelf(), "an instance of Shelf"],
@@ -177,7 +180,9 @@ describe("packageRows", () => {
         refusal = error;
       }
       expect(refusal, kind).toBeInstanceOf(Error);
-      expect((refusal as Error).message, kind).toStartWith(`Studio cannot answer ${kind} in a provider package's result cell:`);
+      expect((refusal as Error).message, kind).toStartWith(
+        `Studio cannot answer ${kind} in a provider package's result cell:`,
+      );
       expect((refusal as Error).message, kind).not.toContain(marker);
     }
   });

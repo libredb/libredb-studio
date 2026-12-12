@@ -467,7 +467,11 @@ describe("callCaptureBuilder", () => {
         ["a promise", () => Promise.resolve(new Map()), "thenable"],
         ["a proxy", () => new Proxy(new Map(), {}), "wrong-form"],
         // A Proxy inside the answer runs the package's own trap while Studio checks it: a throw there is the package's.
-        ["a table whose proxy's trap throws", () => new Map([["orders", trappedProxy(capturedTable("orders"))]]), "threw"],
+        [
+          "a table whose proxy's trap throws",
+          () => new Map([["orders", trappedProxy(capturedTable("orders"))]]),
+          "threw",
+        ],
         [
           "more tables than rows",
           () => new Map(["a", "b", "c", "d"].map((name) => [name, capturedTable(name)])),

@@ -1623,7 +1623,10 @@ describe("the published library's session-backed provider", () => {
     try {
       for (const engine of [PERFORMANCE, PERFORMANCE_WORDS]) {
         const said = `raise the cache ${randomUUID()}`;
-        const answers = [{ cacheHitRatio: 97.5, queriesPerSecond: 12 }, { cacheHitRatio: 41, cacheHitAdvice: said }];
+        const answers = [
+          { cacheHitRatio: 97.5, queriesPerSecond: 12 },
+          { cacheHitRatio: 41, cacheHitAdvice: said },
+        ];
         let asked = 0;
         hooksFor(engine, { panel: () => Promise.resolve({ performance: answers[asked++] }) });
         const provider = await createDatabaseProvider(connectionOf(engine));
