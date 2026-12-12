@@ -1022,8 +1022,48 @@ describe("Completion addresses outside the default container (#1397)", () => {
   });
 });
 
-// The completion of a container name the engine spells itself had MySQL's backtick grammar as its last legacy subject; it
-// is restated on a planted engine by the post-move sweep (backlog PP394).
+describe("Completion of a container name the engine spells itself", () => {
+  /**
+   * Spark's served engine, which states `containerNameSpelling: "engine"`: its namespace segment is one name or several,
+   * so `a.b` is the names `a` and `b`, and `` `x.y` `` the one name `x.y`.
+   */
+  const SPARK = committedPackageEngine("provider-spark", "spark");
+
+  function complete(line: string) {
+    const monaco = createMockMonaco();
+    const cache = createSchemaCache({
+      tableItems: [
+        { label: "t1", labelLower: "t1", columnNames: "id", container: ["lake", "a.b"], segment: "t1", qualify: true },
+        {
+          label: "t2",
+          labelLower: "t2",
+          columnNames: "id",
+          container: ["lake", "`x.y`"],
+          segment: "t2",
+          qualify: true,
+        },
+      ],
+      containerSpelling: containerSpellingOf(SPARK.engine, SPARK.capabilities),
+    });
+    registerSQLCompletionProvider(monaco, cache, "spark");
+    return monaco
+      ._getProvider()!
+      .provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1))
+      .suggestions.map((item) => item.label);
+  }
+
+  test("a typed qualifier naming every part of a spelled namespace offers its tables, and one naming a part does not", () => {
+    expect(complete("SELECT * FROM a.b.")).toEqual(["t1"]);
+    expect(complete("SELECT * FROM lake.a.b.")).toEqual(["t1"]);
+    expect(complete("SELECT * FROM b.")).toEqual([]);
+  });
+
+  test("a quoted qualifier is one name, its dots kept, and the same text unquoted is two names", () => {
+    expect(complete("SELECT * FROM `x.y`.")).toEqual(["t2"]);
+    expect(complete("SELECT * FROM lake.`x.y`.")).toEqual(["t2"]);
+    expect(complete("SELECT * FROM x.y.")).toEqual([]);
+  });
+});
 
 describe("Qualified table labels", () => {
   const tableItems = (labelQualified?: boolean) =>
