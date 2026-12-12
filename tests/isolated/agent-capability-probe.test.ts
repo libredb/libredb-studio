@@ -566,7 +566,7 @@ describe("the openai kind is probed over the Responses API with a run's own opti
     expect(error).toBeInstanceOf(LLMConfigError);
     expect((error as LLMConfigError).provider).toBe("openai");
     expect((error as LLMConfigError).message).toBe(
-      'LLM_MODEL_EFFORT "none" was refused for the model "gpt-6.1-sol" (openai): gpt-6.1-sol only supports the following reasoning efforts: low, medium, high, xhigh, max. Change LLM_MODEL_EFFORT or unset it.',
+      'LLM_MODEL_EFFORT "none" was refused for the model "gpt-6.1-sol" (openai): the model takes the reasoning efforts low, medium, high, xhigh, max. Change LLM_MODEL_EFFORT or unset it.',
     );
   });
 });

@@ -1281,7 +1281,7 @@ describe("AgentRail", () => {
    */
   test("a refused reasoning effort is a configuration error, with no capability chips and no Plan mode offer", async () => {
     const said =
-      'LLM_MODEL_EFFORT "none" was refused for the model "gpt-6.1-sol" (openai): gpt-6.1-sol only supports the following reasoning efforts: low, medium, high, xhigh, max. Change LLM_MODEL_EFFORT or unset it.';
+      'LLM_MODEL_EFFORT "none" was refused for the model "gpt-6.1-sol" (openai): the model takes the reasoning efforts low, medium, high, xhigh, max. Change LLM_MODEL_EFFORT or unset it.';
     globalThis.fetch = mock(async () =>
       jsonResponse({ error: said, code: "LLM_CONFIG", statusCode: 503 }, 503),
     ) as unknown as typeof fetch;

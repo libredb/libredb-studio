@@ -128,7 +128,7 @@ import {
   agentProviderOptions,
   agentSamplingFor,
   mapAgentModelError,
-  refusedEffortError,
+  untakenEffortError,
 } from "./model-adapter";
 import { modelToolSchema } from "./model-tool-schema";
 import {
@@ -2645,6 +2645,10 @@ async function takeTurn(
   // its plan turn was not measured needing it while holding tools. See both fields in `profile.ts`.
   const quiet =
     mode === "agent" ? suppressesAgentReasoning(agentModel.modelId) : suppressesPlanReasoning(agentModel.modelId);
+  // Asked of the SDK's table before anything is sent: the SDK would send an effort a reasoning
+  // model does not take as it is, and drop one sent to a model that does not reason.
+  const untaken = await untakenEffortError(agentModel, quiet);
+  if (untaken !== undefined) throw untaken;
   const providerOptions = agentProviderOptions(agentModel, quiet);
   // The `openai` kind's SDK drops `temperature`/`topP` for reasoning models and logs a warning; a
   // call sends only what the SDK would keep, asked from its own offline `prepareRequest`. Every
@@ -2695,15 +2699,7 @@ async function takeTurn(
 
   try {
     for await (const part of stream.fullStream) {
-      if (part.type === "start-step") {
-        // The SDK drops an effort this model does not take and sends the turn at another one.
-        // Stopped here, before a word of that answer is read, and raised.
-        const refused = refusedEffortError(part.warnings, agentModel);
-        if (refused !== undefined) {
-          failure = refused;
-          break;
-        }
-      } else if (part.type === "text-delta") text += part.text;
+      if (part.type === "text-delta") text += part.text;
       else if (part.type === "tool-call") {
         toolCalls.push({ toolCallId: part.toolCallId, toolName: part.toolName, input: part.input });
       } else if (part.type === "finish-step" || part.type === "finish") {

@@ -58,7 +58,7 @@ import { type LLMConfigError, type LLMProviderType, LLMError, LLMStreamError } f
 // The labels moved out so the rail can name a missing capability without importing
 // this module — and with it the AI SDK — into the browser (#331 T4).
 import { describeAgentCapability } from "./capability-labels";
-import { type AgentModel, agentProviderOptions, mapAgentModelError, refusedEffortError } from "./model-adapter";
+import { type AgentModel, agentProviderOptions, mapAgentModelError, untakenEffortError } from "./model-adapter";
 
 /** What one probe established. Every field is an observation, not a vendor claim. */
 export interface AgentModelCapabilities {
@@ -255,6 +255,14 @@ async function observeProbe(agentModel: AgentModel, abortSignal?: AbortSignal): 
     aborted: false,
   };
 
+  // An effort the model does not take is refused before the probe is sent, as a turn refuses it:
+  // an answer at an effort nobody configured is not evidence about the run that would be sent it.
+  const untaken = await untakenEffortError(agentModel);
+  if (untaken !== undefined) {
+    observation.effortRefused = untaken;
+    return observation;
+  }
+
   const stream = streamText({
     model: agentModel.model,
     tools: { [PROBE_TOOL_NAME]: PROBE_TOOL },
@@ -272,14 +280,6 @@ async function observeProbe(agentModel: AgentModel, abortSignal?: AbortSignal): 
 
   for await (const part of streamParts(stream.fullStream, agentModel.provider)) {
     switch (part.type) {
-      case "start-step": {
-        // Read before anything the model sends: an answer at an effort nobody configured is not
-        // evidence about the run that would be sent the configured one.
-        const refused = refusedEffortError(part.warnings, agentModel);
-        if (refused === undefined) break;
-        observation.effortRefused = refused;
-        return observation;
-      }
       case "text-delta":
       case "tool-input-delta":
       case "tool-input-start":
