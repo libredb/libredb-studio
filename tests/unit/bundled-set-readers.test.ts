@@ -89,6 +89,7 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "tests/unit/security-check.test.ts",
       "tests/unit/shipped-engines.test.ts",
       "tests/unit/workspace-packages.test.ts",
+      "tests/unit/write-confirmation-set.test.ts",
     ],
   },
   E: {

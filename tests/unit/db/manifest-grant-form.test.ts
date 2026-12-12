@@ -23,7 +23,7 @@ import path from "node:path";
 import { parseGrantRegister } from "@libredb/grant-register";
 import registerSchema from "@libredb/grant-register/register.schema.json";
 import { type AbsentReadingMember, absentReading } from "@libredb/provider-sdk/absent-readings";
-import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
+import { manifestEngineGrants, manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { admittedFor, admittedManifest, packageRow } from "../../helpers/package-catalog";
 import { sdkSchemaFile } from "../../helpers/sdk-files";
 
@@ -209,6 +209,50 @@ describe("the manifest's grant form", () => {
     expect(row).toEqual(packageRow(pkg, "acmefewest"));
     const reviewed = parseGrantRegister([row], []).rowFor({ package: row.package, engine: "acmefewest" });
     expect(reviewed?.grants).toEqual(row.grants);
+  });
+
+  test("each engine's grant composed, its reasons kept, in the manifest's order, and an engine that states none left out", () => {
+    const full = packageRow({ name: "acme-composed", version: "1.0.0", digest: "sha256:0" }, "acmecomposed").grants;
+    const fewest = Object.fromEntries(KEPT.map((member) => [member, full[member]]));
+    const reasons = { writeReach: "Read-only by structure: the planted package writes nothing." };
+    const manifest = admittedManifest("acmecomposed", (engine) => {
+      (engine as Record<string, unknown>).grants = { grants: fewest, reasons };
+    });
+    const [granted] = manifest.engines;
+    if (granted === undefined) throw new Error("the planted manifest of acmecomposed states no engine");
+    const ungranted: Record<string, unknown> = { ...granted, id: "acmeungranted" };
+    delete ungranted.grants;
+    const both = {
+      ...manifest,
+      engines: [ungranted as unknown as typeof granted, granted, { ...granted, id: "acmesecond" }],
+    };
+    const registerOrder = Object.keys(
+      (registerSchema as { $defs: { grants: { properties: object } } }).$defs.grants.properties,
+    );
+
+    const answered = manifestEngineGrants(both);
+    expect(answered.map(({ engine }) => engine)).toEqual(["acmecomposed", "acmesecond"]);
+    for (const { grants, reasons: kept } of answered) {
+      expect(Object.keys(grants)).toEqual(registerOrder);
+      expect(LEFT_OUT.map((member): unknown[] => [member, grants[member]])).toEqual(
+        LEFT_OUT.map((member) => [member, readingOf(member)]),
+      );
+      expect(KEPT.map((member): unknown[] => [member, grants[member]])).toEqual(
+        KEPT.map((member) => [member, full[member]]),
+      );
+      expect(kept).toEqual(reasons);
+    }
+    // A grant that states no reasons answers none.
+    const plain = admittedManifest("acmeplain", (engine) => {
+      (engine as Record<string, unknown>).grants = { grants: fewest };
+    });
+    expect(manifestEngineGrants(plain).map((answer) => "reasons" in answer)).toEqual([false]);
+    // The register rows are the same answers, each keyed by the package.
+    const key = { name: "acme-composed", version: "1.0.0", digest: "sha256:0" };
+    expect(manifestGrantRows(key, both)).toEqual([
+      { package: key, engine: "acmecomposed", grants: answered[0]?.grants, reasons },
+      { package: key, engine: "acmesecond", grants: answered[1]?.grants, reasons },
+    ]);
   });
 
   test("the manifest's grant is read by one function", () => {
