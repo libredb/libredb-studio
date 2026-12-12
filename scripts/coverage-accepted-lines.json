@@ -70,31 +70,6 @@
       "until": "libredb/libredb-studio-plugins#53"
     },
     {
-      "file": "src/lib/db/engine-catalog/projection.ts",
-      "lines": [
-        "throw new Error(",
-        "`The fence alias ${JSON.stringify(alias)} of ${id} is the engine id of another admitted declaration.`,"
-      ],
-      "reason": "catalogConflicts refuses a fence alias that is another engine's id before projectClientFacts runs.",
-      "until": "libredb/libredb-studio#3313"
-    },
-    {
-      "file": "src/lib/db/engine-catalog/projection.ts",
-      "lines": [
-        "throw new Error(`The fence alias ${JSON.stringify(alias)} is declared by both ${earlier} and ${id}.`);"
-      ],
-      "reason": "catalogConflicts refuses a fence alias two engines declare before projectClientFacts runs.",
-      "until": "libredb/libredb-studio#3313"
-    },
-    {
-      "file": "src/lib/db/engine-catalog/projection.ts",
-      "lines": [
-        "throw new Error(`The ${subject} ${JSON.stringify(key)} is stated ${difference} by ${earlier.id} and ${id}.`);"
-      ],
-      "reason": "catalogConflicts refuses an editor fact two engines state differently before projectClientFacts runs.",
-      "until": "libredb/libredb-studio#3313"
-    },
-    {
       "file": "src/lib/db/server-catalog-compose.ts",
       "lines": [
         "throw new Error(",

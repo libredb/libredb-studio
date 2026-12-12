@@ -221,7 +221,7 @@ describe("a dialect's request templates", () => {
         language: { queryLanguage: "json", monacoId: "json", accent: "border-hue-cyan/40" },
       };
     });
-    const row = projectQueryEditorFacts(manifest.engines as readonly AuthoredDeclaration[]).queryDialects[dialect];
+    const row = projectQueryEditorFacts(manifest.engines[0] as AuthoredDeclaration).queryDialects[dialect];
     const written = templateGenerators(row?.generators as NonNullable<DialectRequests>);
 
     expect(written.table(["c0", "orders"], undefined, undefined)).toBe(
