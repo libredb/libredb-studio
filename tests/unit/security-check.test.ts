@@ -628,7 +628,12 @@ describe("the ENGINE check", () => {
 
   test("sabotage: a row or prose link to an engine's directory with no trailing slash is refused", () => {
     const rows = cleanRows();
-    rows[3] = row("0.4", "Implemented", "[`t`](../tests/security/c-0.4.test.ts)", "[`decl`](../src/lib/db/engine-declarations)");
+    rows[3] = row(
+      "0.4",
+      "Implemented",
+      "[`t`](../tests/security/c-0.4.test.ts)",
+      "[`decl`](../src/lib/db/engine-declarations)",
+    );
     const posture = [page(rows), "See [the providers](../src/lib/db/providers).", ""].join("\n");
     const line = posture.split("\n").findIndex((l) => l.startsWith("See ")) + 1;
 
