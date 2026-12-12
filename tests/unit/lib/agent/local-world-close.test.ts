@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
 import { createWorld } from "@workflow/world-local";
 import {
   closeWorld,
   ledgerFolder,
   localWorldAt,
+  OPEN_FILES_READABLE,
   openFilesUnder,
+  releaseLedgerFolder,
   releaseLedgerFolders,
 } from "../../../helpers/local-world";
 
@@ -23,7 +26,18 @@ describe("a local world, closed", () => {
     await expect(closeWorld(world)).resolves.toBeUndefined();
   });
 
-  test("leaves no file open under its data folder", async () => {
+  test("its data folder can be removed once it is closed", async () => {
+    const dataDir = ledgerFolder("local-world-close-");
+    await localWorldAt(dataDir).streams.write("run_a", "probe", "line\n");
+
+    // On Windows the removal itself fails while a file is open; elsewhere the open-file list below is the proof.
+    await releaseLedgerFolder(dataDir);
+
+    expect(fs.existsSync(dataDir)).toBe(false);
+  });
+
+  // The open-file list is read from /proc/self/fd, which only Linux has.
+  test.if(OPEN_FILES_READABLE)("leaves no file open under its data folder", async () => {
     const dataDir = ledgerFolder("local-world-close-");
     const world = localWorldAt(dataDir);
     await world.streams.write("run_a", "probe", "line\n");

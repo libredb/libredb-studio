@@ -23,7 +23,7 @@ import { AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry
 import { agentPackageLanguageCatalog, mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, withCatalog } from "../../../helpers/package-catalog";
-import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
+import { closeWorld, ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 /**
  * These tests run against a REAL `@workflow/world-local` instance over a real
@@ -1182,7 +1182,7 @@ describe("resolveAgentLedgerWorld", () => {
       } finally {
         // The world the runtime built and holds, closed so its folder can be removed.
         const { getWorld } = await import("workflow/runtime");
-        await (await getWorld()).close?.();
+        await closeWorld(await getWorld());
       }
     });
   });

@@ -11,8 +11,8 @@ import { createWorld, type LocalWorld } from "@workflow/world-local";
  * test that removes its folder with a world still open fails only there, with `EBUSY`. A test makes its folders with
  * `ledgerFolder`, its worlds with `localWorldAt`, and ends with `releaseLedgerFolders`, which closes every world this
  * module made, reads what is still open under each folder, removes the folders, and returns that list for the test to
- * assert empty; `releaseLedgerFolder` does the same for one folder and throws instead. Closing releases the files under Bun only with the patch docs/TOOLCHAIN.md describes
- * ("The local world patch").
+ * assert empty; `releaseLedgerFolder` does the same for one folder and throws instead. Closing releases the files
+ * under Bun only with the patch docs/TOOLCHAIN.md describes ("The local world patch").
  */
 
 /** Every world `localWorldAt` made and nothing has closed yet, with its data directory. */
@@ -34,11 +34,17 @@ export function localWorldAt(dataDir: string): LocalWorld {
 }
 
 /**
+ * Whether this platform lets a process list the files it holds open: Linux, through /proc/self/fd. Elsewhere there
+ * is no /proc, `openFilesUnder` answers an empty list, and removing a folder after its worlds close is the proof.
+ */
+export const OPEN_FILES_READABLE = process.platform === "linux";
+
+/**
  * The files under `directory` this process still holds open, read from /proc/self/fd. Linux removes an open file and
- * says nothing, so this list is what tells on Linux. Elsewhere there is no /proc, and the list is empty.
+ * says nothing, so this list is what tells on Linux. Where `OPEN_FILES_READABLE` is false, the list is empty.
  */
 export function openFilesUnder(directory: string): string[] {
-  if (process.platform !== "linux") return [];
+  if (!OPEN_FILES_READABLE) return [];
   const prefix = `${fs.realpathSync(directory)}/`;
   const open: string[] = [];
   for (const fd of fs.readdirSync("/proc/self/fd")) {
@@ -56,12 +62,12 @@ export function openFilesUnder(directory: string): string[] {
 }
 
 /**
- * Closes `world`, the call a test's cleanup makes.
+ * Closes `world`, a local one or the one the workflow runtime built, the call a test's cleanup makes.
  *
  * @throws {Error} When the world has no `close()`, which a local world always has.
  */
-export function closeWorld(world: LocalWorld): Promise<void> {
-  if (world.close === undefined) throw new Error("this local world has no close()");
+export function closeWorld(world: { close?(): Promise<void> }): Promise<void> {
+  if (world.close === undefined) throw new Error("this world has no close()");
   return world.close();
 }
 
