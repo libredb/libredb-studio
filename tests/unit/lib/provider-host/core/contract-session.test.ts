@@ -906,7 +906,7 @@ describe("a session opened on a provider package", () => {
   });
 
   test("an opened session's object model serves the kinds its open names among the open-named ones, and a kind outside them is refused", async () => {
-    // HATA-021: a MariaDB session names package and sequence, which a MySQL session does not, so the routes that read
+    // A MariaDB session names package and sequence, which a MySQL session does not, so the routes that read
     // the session's model (search, counts, list, describe, source) serve them on MariaDB alone.
     const handle = { session: randomUUID() };
     const modelled: ComposedObjectModel = composeObjectModel({
