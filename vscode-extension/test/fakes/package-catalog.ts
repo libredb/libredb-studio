@@ -20,10 +20,11 @@ import { hostManifestValidator } from "@/lib/provider-host/admission";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { withManifestGrants } from "@/lib/provider-host/manifest-grants";
 import { BUNDLED_LIST, bundledPackage, bundledPackages } from "../../../scripts/bundled-set.mjs";
+import { sdkFixtureFile, sdkSchemaFile } from "./sdk-files";
 
 const REPOSITORY_ROOT = join(__dirname, "..", "..", "..");
-const SCHEMA_FILE = join(REPOSITORY_ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
-const MINIMAL_MANIFEST_FILE = join(REPOSITORY_ROOT, "packages/provider-sdk/tests/fixtures/minimal-manifest.json");
+const SCHEMA_FILE = sdkSchemaFile();
+const MINIMAL_MANIFEST_FILE = sdkFixtureFile("minimal-manifest.json");
 
 /** The planted package engine's id: a fixture id, never one the bundled catalog serves. */
 export const PACKAGE_ENGINE = "acmeform";

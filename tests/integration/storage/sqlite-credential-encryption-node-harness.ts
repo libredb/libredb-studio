@@ -16,7 +16,6 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
-import path from "node:path";
 import type { ProviderFunctions, ProviderImpl } from "@libredb/provider-sdk/calls";
 import { STUDIO_GRANT_REGISTER } from "../../../src/lib/db/claim-grants";
 import { installServerCatalog } from "../../../src/lib/db/server-catalog";
@@ -28,6 +27,7 @@ import { resetStorageEncryptionKey } from "../../../src/lib/storage/encryption";
 import { SQLiteStorageProvider } from "../../../src/lib/storage/providers/sqlite";
 import type { DatabaseConnection } from "../../../src/lib/types";
 import { bundledPackage } from "../../../scripts/bundled-set.mjs";
+import { sdkSchemaFile } from "../../helpers/sdk-files";
 
 const USER_ID = "u@example.org";
 const CANARY = "HARNESS-CANARY-PASSWORD";
@@ -63,9 +63,7 @@ const SINGLE_ENGINE_FIELDS: Readonly<Record<string, readonly string[]>> = {
 
 /** Installs the catalog serving the nine engines' bundled packages under `root` (scripts/bundled-set.mjs), with no package code. */
 function installSingleEnginePackages(root: string): void {
-  const validator = hostManifestValidator(
-    fs.readFileSync(path.join(root, "packages/provider-sdk/src/manifest/manifest.schema.json")),
-  );
+  const validator = hostManifestValidator(fs.readFileSync(sdkSchemaFile(root)));
   const admitted: AdmittedForCatalog[] = Object.keys(SINGLE_ENGINE_FIELDS).map((type) => {
     const bundled = bundledPackage(root, `provider-${type}`);
     const verdict = validator.validate(JSON.parse(fs.readFileSync(bundled.manifestFile, "utf8")));

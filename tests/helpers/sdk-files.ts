@@ -1,7 +1,7 @@
 /**
  * The provider SDK's files a Studio test reads as its input: the manifest schema, the smallest manifest, a fixture and
  * the testing module, each resolved from the installed package `@libredb/provider-sdk` as Node's resolution finds it
- * from `root` (the repository's root unless a test plants another), never by a repository path. A root that installs no
+ * from `root` (the repository's root unless a caller passes another), never by a repository path. A root that installs no
  * SDK is refused by the resolution's own error.
  *
  * The extension's Node tests read the same files through vscode-extension/test/fakes/sdk-files.ts, which resolves the
@@ -11,7 +11,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
+/**
+ * The repository's root, read from Bun's `import.meta.dir` only when a caller names no root: a Node bundle of a file
+ * that imports this module has no value for it, so such a file passes its root.
+ */
+function repositoryRoot(): string {
+  return path.resolve(import.meta.dir, "..", "..");
+}
 
 /** The SDK's package name. */
 const SDK = "@libredb/provider-sdk";
@@ -38,12 +44,12 @@ function sdkRoot(root: string): string {
 }
 
 /** The SDK's manifest schema, its export `./manifest.schema.json`. */
-export function sdkSchemaFile(root: string = REPOSITORY_ROOT): string {
+export function sdkSchemaFile(root: string = repositoryRoot()): string {
   return resolveExport(root, "manifest.schema.json");
 }
 
 /** The SDK's smallest valid manifest, its export `./smallest-manifest.json`. */
-export function sdkSmallestManifestFile(root: string = REPOSITORY_ROOT): string {
+export function sdkSmallestManifestFile(root: string = repositoryRoot()): string {
   return resolveExport(root, "smallest-manifest.json");
 }
 
@@ -53,11 +59,11 @@ export function sdkSmallestManifestFile(root: string = REPOSITORY_ROOT): string 
  * installs the published SDK, which exports its fixtures, this one function changes to resolve the export
  * `./fixtures/<name>`, and nothing else in this module changes.
  */
-export function sdkFixtureFile(name: string, root: string = REPOSITORY_ROOT): string {
+export function sdkFixtureFile(name: string, root: string = repositoryRoot()): string {
   return path.join(sdkRoot(root), "tests", "fixtures", name);
 }
 
 /** The SDK's testing module, its export `./testing`, as a file a generated child imports. */
-export function sdkTestingModule(root: string = REPOSITORY_ROOT): string {
+export function sdkTestingModule(root: string = repositoryRoot()): string {
   return resolveExport(root, "testing");
 }
