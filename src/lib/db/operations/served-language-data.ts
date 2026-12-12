@@ -125,6 +125,24 @@ function grantedRecordOf(name: string): EngineRecord | undefined {
 }
 
 /**
+ * The served record whose data states the language `name` and whose grant names it, with that data's agent part: the
+ * one read of both for `servedLanguageAdmission` and `servedLanguageInventoryCheck`.
+ *
+ * @throws {AgentLanguageCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
+ * @throws {AgentLanguageCatalogBootUnfinishedError} After a boot that ended by an error before it installed the
+ *   server's engine catalog.
+ * @throws {Error} Naming the language, where no served record grants it or its granted data states no agent part.
+ */
+function grantedAgentPart(name: string) {
+  const record = grantedRecordOf(name);
+  const agent = record?.statementLanguageData?.agent;
+  if (record === undefined || agent === undefined || agent === null) {
+    throw new Error(`No served engine is granted the statement language ${JSON.stringify(name)} with an agent part.`);
+  }
+  return { record, agent };
+}
+
+/**
  * The one admission of the served language `name`: its request form, read by its package's reader where the form names
  * one, from the served record whose data states `name` and whose grant names it.
  *
@@ -134,11 +152,7 @@ function grantedRecordOf(name: string): EngineRecord | undefined {
  * @throws {Error} Naming the language, where no served record grants it or its granted data states no agent part.
  */
 export function servedLanguageAdmission(name: string): DeclaredAdmission {
-  const record = grantedRecordOf(name);
-  const agent = record?.statementLanguageData?.agent;
-  if (record === undefined || agent === undefined || agent === null) {
-    throw new Error(`No served engine is granted the statement language ${JSON.stringify(name)} with an agent part.`);
-  }
+  const { record, agent } = grantedAgentPart(name);
   const form = agent.request;
   if (form.reader === undefined) return composeDeclaredAdmission(form, null);
   return composeDeclaredAdmission(form, (text) => readPackageRequest(record, text));
@@ -157,11 +171,7 @@ export function servedLanguageAdmission(name: string): DeclaredAdmission {
 export function servedLanguageInventoryCheck(
   name: string,
 ): ((text: string, inventory: InventoryCheckInventory) => PackageInventoryCheck) | null {
-  const record = grantedRecordOf(name);
-  const agent = record?.statementLanguageData?.agent;
-  if (record === undefined || agent === undefined || agent === null) {
-    throw new Error(`No served engine is granted the statement language ${JSON.stringify(name)} with an agent part.`);
-  }
+  const { record, agent } = grantedAgentPart(name);
   const form = agent.request;
   if (form.kind !== "text" || form.inventoryCheck === undefined) return null;
   return (text, inventory) => readPackageInventoryCheck(record, text, inventory);
