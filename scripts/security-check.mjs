@@ -36,6 +36,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { bundledPackages } from "./bundled-set.mjs";
 
 const POSTURE = "docs/SECURITY.md";
 const TEST_RUNNER = "tests/run-tests.ts";
@@ -147,27 +148,32 @@ const isObject = (value) => typeof value === "object" && value !== null && !Arra
  * Which paths of this repository are an engine's own, read from the repository's own data at run
  * time, so this script names no engine:
  *
- * - `engineIds`: the basename of every engine declaration (`src/lib/db/engine-declarations/<id>.json`);
+ * - `engineIds`: every `engines[].id` of the manifest of every package the bundled set lists, read through
+ *   `bundledPackages` (scripts/bundled-set.mjs), the one reader of the bundled list;
  * - `legacyDirectories`: every directory `src/lib/db/providers/<family>/<name>/`, whose name is not
  *   always an engine id;
  * - `singleEngineLanguages`: every `grants.statementLanguage` the grant register grants to exactly
  *   one engine.
  *
- * A directory or file that does not exist reads as empty, which is where the provider isolation ends:
- * no declarations, no legacy providers, no register. A register that exists but does not
- * have the shape read here is refused with an Error naming the file, so the check never passes on
- * data it could not read.
+ * A bundled list the bundled set refuses is thrown with its refusal, and a manifest that is not JSON
+ * or has no `engines` array of string ids is refused with an Error naming the file, so the engine ids
+ * are never read as empty. The legacy provider directories and the register read as empty where they
+ * do not exist. A register that exists but does not have the shape read here is refused with an Error
+ * naming the file, so the check never passes on data it could not read.
  */
 export function readEngineLayout(root) {
   const engineIds = new Set();
   const legacyDirectories = new Set();
   const singleEngineLanguages = new Set();
 
-  const declarations = path.join(root, ENGINE_DECLARATIONS);
-  if (fs.existsSync(declarations)) {
-    for (const name of fs.readdirSync(declarations)) {
-      if (name.endsWith(".json")) engineIds.add(name.slice(0, -".json".length));
+  for (const { manifestFile } of bundledPackages(root)) {
+    const file = path.relative(root, manifestFile).split(path.sep).join("/");
+    const manifest = readLayoutJson(root, file);
+    const engines = isObject(manifest) ? manifest.engines : undefined;
+    if (!Array.isArray(engines) || !engines.every((engine) => isObject(engine) && typeof engine.id === "string")) {
+      throw new Error(`${file}: expected an engines array whose every entry has a string id`);
     }
+    for (const { id } of engines) engineIds.add(id);
   }
 
   for (const family of directoriesIn(path.join(root, LEGACY_PROVIDERS))) {
