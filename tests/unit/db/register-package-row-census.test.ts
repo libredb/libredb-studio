@@ -5,10 +5,10 @@
  * data cannot merge with its grant silently read restrictive: the same change states the new digest in the manifest,
  * the line its reviewer reads.
  *
- * For every provider package of the repository (`providerPackageDirectories` in scripts/workspace-packages.mjs:
- * `packages/provider-*` but the SDK, which holds every package `distribution/bundled/package.json` lists, since the
- * list refuses any other entry), the census validates the manifest with the SDK's manifest validator, then, for each
- * engine that states `grants`:
+ * For every bundled provider package (`bundledPackages`, scripts/bundled-set.mjs: each package
+ * `distribution/bundled/package.json` lists, at its listed version, read from the bundled set, so the census reads the
+ * installed packages once they leave the repository's workspace; a package the list does not name is not read), the
+ * census validates the manifest with the SDK's manifest validator, then, for each engine that states `grants`:
  * - reads it as the grant register reads a row (`manifestGrantRows`, src/lib/provider-host/manifest-grants.ts, and
  *   `registerRefusals`), keyed by the package.json name and version and a digest generated at run time, since nothing
  *   is keyed by a package digest any more, each refusal named by its rule and its manifest pointer;
@@ -48,7 +48,6 @@ import {
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { bundledPackages } from "../../../scripts/bundled-set.mjs";
 import { plantedBundledList } from "../../helpers/planted-bundled-list";
-import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
 
 const REPOSITORY_ROOT = fs.realpathSync.native(path.resolve(import.meta.dir, "..", "..", ".."));
 
@@ -76,16 +75,10 @@ function manifestPointer(pointer: string, rowEngines: readonly number[]): string
 
 /** The census of the provider packages of the repository at `root`, a real path; see the module's docblock. */
 function firstPartyGrantCensus(root: string): Census {
-  const bundled = new Set(bundledPackages(root).map(({ directory }) => directory));
   const held: string[] = [];
   const problems: string[] = [];
-  for (const directory of providerPackageDirectories(root) as string[]) {
-    const absolute = path.join(root, ...directory.split("/"));
-    const { name, version } = JSON.parse(fs.readFileSync(path.join(absolute, "package.json"), "utf8")) as {
-      readonly name: string;
-      readonly version: string;
-    };
-    const verdict = VALIDATOR.validate(JSON.parse(fs.readFileSync(path.join(absolute, MANIFEST_FILE_NAME), "utf8")));
+  for (const { name, version, manifestFile } of bundledPackages(root)) {
+    const verdict = VALIDATOR.validate(JSON.parse(fs.readFileSync(manifestFile, "utf8")));
     if (!verdict.admitted) {
       const [first] = verdict.refusals;
       problems.push(`${name}: the SDK's manifest validator refuses its manifest: ${JSON.stringify(first)}`);
@@ -100,7 +93,7 @@ function firstPartyGrantCensus(root: string): Census {
     }
     for (const engine of manifest.engines) {
       if (engine.grants === undefined) {
-        if (bundled.has(absolute)) problems.push(`${name} ${engine.id}: a bundled engine states no grants`);
+        problems.push(`${name} ${engine.id}: a bundled engine states no grants`);
         continue;
       }
       held.push(`${name} ${version} ${engine.id}`);
@@ -189,12 +182,8 @@ describe("the first-party grant census", () => {
   test("each first-party engine's grant states the digests of its own grammar and language data", () => {
     const answered = firstPartyGrantCensus(REPOSITORY_ROOT);
     expect(answered.problems).toEqual([]);
-    // Every engine of every listed package states its grant, and the census, which reads the workspace's packages,
-    // held it at the workspace package's version.
-    const expected = bundledPackages(REPOSITORY_ROOT).flatMap(({ name, directory, manifestFile }) => {
-      const { version } = JSON.parse(fs.readFileSync(path.join(directory, "package.json"), "utf8")) as {
-        readonly version: string;
-      };
+    // Every engine of every listed package states its grant, and the census held it at the listed version.
+    const expected = bundledPackages(REPOSITORY_ROOT).flatMap(({ name, version, manifestFile }) => {
       const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as {
         readonly engines: readonly { readonly id: string }[];
       };
@@ -214,7 +203,7 @@ describe("the first-party grant census", () => {
       ),
       ...plantedBundledList([PLANTED_NAME]),
     });
-    // A grant stating its own digests passes; a package with no grant that the list does not name passes too.
+    // A grant stating its own digests passes; a package with no grant that the list does not name is not read.
     expect(firstPartyGrantCensus(planted)).toEqual({ held: [`${PLANTED_NAME} 1.0.0 ${PLANTED_ENGINE}`], problems: [] });
 
     const stated = (member: "grammarSha256" | "languageSha256") => {
@@ -272,16 +261,20 @@ describe("the first-party grant census", () => {
     restore();
     expect(firstPartyGrantCensus(planted).problems).toEqual([]);
 
-    // A manifest the SDK's validator refuses fails by package.
-    const bare = root({
-      ...packageFiles("packages/provider-acmebare", "@libredb/provider-acmebare", {
-        engines: [{ id: "acmebare" }],
-        runtime: { entry: "dist/index.mjs" },
-      }),
-      ...plantedBundledList([]),
+    // A listed manifest the SDK's validator refuses fails by package; the census reads only the bundled set, so the
+    // same manifest in a package the list does not name is not read.
+    const bareFiles = packageFiles("packages/provider-acmebare", "@libredb/provider-acmebare", {
+      engines: [{ id: "acmebare" }],
+      runtime: { entry: "dist/index.mjs" },
     });
-    const refused = firstPartyGrantCensus(bare).problems;
+    const refused = firstPartyGrantCensus(
+      root({ ...bareFiles, ...plantedBundledList(["@libredb/provider-acmebare"]) }),
+    ).problems;
     expect(refused).toHaveLength(1);
     expect(refused[0]).toStartWith("@libredb/provider-acmebare: the SDK's manifest validator refuses its manifest: ");
+    expect(firstPartyGrantCensus(root({ ...bareFiles, ...plantedBundledList([]) }))).toEqual({
+      held: [],
+      problems: [],
+    });
   });
 });
