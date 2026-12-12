@@ -43,7 +43,12 @@ import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
 import { agentToolDefinition, selectAgentTools, type AgentToolContext } from "@/lib/agent/tools";
-import type { AgentArtifactReference, AgentRunEvent, AgentRunWorkflowType } from "@/lib/agent/types";
+import type {
+  AgentArtifactReference,
+  AgentDeclaredEvidenceKind,
+  AgentRunEvent,
+  AgentRunWorkflowType,
+} from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import { resolveAgentAvailability } from "@/lib/agent/config";
@@ -273,8 +278,11 @@ function sampleTool(language: string) {
   return tool;
 }
 
-/** One drive of a run of the reading's workflow on `ENGINE` with `turns`: its events and the turns the model was sent. */
-async function drive(turns: readonly ScriptedTurn[]) {
+/**
+ * One drive of a run of the reading's workflow on `ENGINE` with `turns`: its events and the turns the model was sent.
+ * A run given `prior` events holds them on its ledger before the drive starts, as a resumed run does.
+ */
+async function drive(turns: readonly ScriptedTurn[], prior: readonly AgentRunEvent[] = []) {
   forgetHeldSnapshots();
   const dataDir = ledgerFolder("declared-execution-");
   const record = servedEngineRecord(ENGINE);
@@ -294,6 +302,9 @@ async function drive(turns: readonly ScriptedTurn[]) {
     connectionId: connection.id,
     objective: "How healthy are the widgets of space w1?",
   });
+  if (prior.length > 0) await service.markRunning(run.runId);
+  // oxlint-disable-next-line no-await-in-loop -- a ledger is appended to one event after the one before.
+  for (const event of prior) await store.appendEvent(run.runId, event);
   const script = scriptedModel(...turns, answersProse("No report."), answersProse("No report."));
   await runInvestigation(run.runId, {
     service,
@@ -630,6 +641,24 @@ describe("a package engine's declared curated reading", () => {
     });
     expect(told[2]).toStartWith("This exact call was already made in this run. Step ");
     expect(told[3]).toStartWith("The arguments did not match the shape this tool declares, so nothing was done.");
+  });
+
+  test("a resumed run is told each declared event its ledger holds in the reading's own words", async () => {
+    hooksOf(ENGINE, () => rowsAnswer(1));
+    const { turns } = await drive(
+      [answersProse("Nothing more.")],
+      [
+        {
+          kind: "declared-evidence",
+          atMs: 1,
+          event: "sampler-offline" as AgentDeclaredEvidenceKind,
+          values: { space: "w9" },
+        },
+      ],
+    );
+
+    const told = JSON.stringify(turns[0]?.body.messages ?? []);
+    expect(told).toContain("No sampler answers in space w9.");
   });
 
   test("two inputs differing in case are two reads", async () => {
