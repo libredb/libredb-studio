@@ -121,7 +121,7 @@ import type { MetadataEndpoint, ProviderManifest } from "@libredb/provider-sdk/m
 import { callStudioVersion } from "@/lib/app-version";
 import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError, markNotSent } from "@/lib/db/errors";
-import { socketEgress } from "@/lib/db/http/egress-policy";
+import { linkLocalRefusingSocketEgress, socketEgress } from "@/lib/db/http/egress-policy";
 import { openedHostOf } from "@/lib/db/http/endpoint";
 import { admittedFile, admittedHostPaths, type FileRefusalForm, packageStateDirectory } from "@/lib/db/provider-files";
 import { handedReadRoots } from "@/lib/db/read-roots";
@@ -214,7 +214,7 @@ function recordingLookup(checked: LookupFunction): LookupFunction {
 }
 
 /**
- * The socket egress service a package's calls are handed: core's socket rule, `socketEgress` with
+ * The socket egress service a package's calls are handed: core's socket rule, `linkLocalRefusingSocketEgress`, with
  * link-local and metadata addresses always refused, under `decision`, which the
  * service holds and nothing else; it reads no setting itself. `lookup(host)` throws core's refusal for a literal the
  * rule refuses, before any socket exists, and otherwise answers the lookup the socket dials through, which checks every
@@ -228,14 +228,11 @@ function recordingLookup(checked: LookupFunction): LookupFunction {
 function packageSocketEgress(decision: EgressDecision): SocketEgress {
   return Object.freeze({
     lookup(host: string): LookupFunction {
-      let lookup: LookupFunction | undefined;
+      let lookup: LookupFunction;
       try {
-        lookup = socketEgress(host, { refusesLinkLocal: true }, decision);
+        lookup = linkLocalRefusingSocketEgress(host, decision);
       } catch (error) {
         throw recordedRefusal(error);
-      }
-      if (lookup === undefined) {
-        throw new Error("Core's socket rule answered no lookup with link-local refusal on, a host defect.");
       }
       return recordingLookup(lookup);
     },
