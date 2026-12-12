@@ -43,6 +43,7 @@ import {
   removeProvider,
   withOneShotTunnel,
 } from "@/lib/db/factory";
+import { SWEEP_INTERVAL_MS } from "@/lib/db/idle-sweep";
 import { frameCacheKey } from "@/lib/db/provider-cache-key";
 import {
   type EngineConnection,
@@ -86,9 +87,21 @@ import {
 /** The far end of each dial of the stood-in tunnel module, and each of its tunnels' closes, in order. */
 const tunnelEvents: string[] = [];
 const TUNNEL_LOCAL_PORT = 54_321;
+/** The failure the stood-in close of a connection's tunnels raises, by connection id; none unless a case sets one. */
+const tunnelCloseFailures = new Map<string, Error>();
+/** The connection ids whose tunnels the factory asked the stood-in module to close, in order. */
+const tunnelCloseAttempts: string[] = [];
 const realTunnel = { ...(await import("@/lib/ssh/tunnel")) };
 mock.module("@/lib/ssh/tunnel", () => ({
   ...realTunnel,
+  // The stood-in dial pools nothing, so the pool's own record of an open has no tunnel to find.
+  tunnelProviderOpened: () => undefined,
+  closeSSHTunnel: async (id: string) => {
+    tunnelCloseAttempts.push(id);
+    const failure = tunnelCloseFailures.get(id);
+    if (failure !== undefined) throw failure;
+    await realTunnel.closeSSHTunnel(id);
+  },
   createSSHTunnel: async (_id: string, _tunnel: unknown, host: string, port: number) => {
     tunnelEvents.push(`dial ${host}:${port}`);
     return {
@@ -668,6 +681,83 @@ describe("the factory's editor cache and a provider package's engine", () => {
     await getOrCreateEditorSession(connection, engineOf("acmecached"), ADMIN);
     expect(getProviderCacheStats()).toEqual({ size: 1, connections: [connection.id] });
     await clearProviderCache();
+  });
+
+  /** A connection of the tunnelled package's engine whose tunnel is on, with a fresh id. */
+  function tunnelledConnection(): EngineConnection {
+    return {
+      id: `tunnelled-${randomUUID()}`,
+      name: "T",
+      type: "acmetunnelled",
+      host: "db.local",
+      port: 7001,
+      sshTunnel: { enabled: true, host: "bastion.local", port: 22, username: "u", authMethod: "password" },
+    } as unknown as EngineConnection;
+  }
+
+  test("the idle sweep raises an SSH tunnel that did not close, after it swept every idle entry", async () => {
+    await clearProviderCache();
+    hooks = packageHooks();
+    const engine = engineOf("acmetunnelled");
+    const [failing, closing] = [tunnelledConnection(), tunnelledConnection()];
+    await getOrCreateEditorSession(failing, engine, ADMIN);
+    await getOrCreateEditorSession(closing, engine, ADMIN);
+    const failure = new Error(randomUUID());
+    tunnelCloseFailures.set(failing.id as string, failure);
+    seen.length = 0;
+    tunnelCloseAttempts.length = 0;
+    const info = spyOn(logger, "info").mockImplementation(() => undefined);
+    try {
+      const raised = await evictIdleProviders(0).catch((error: unknown) => error);
+      expect(raised).toBeInstanceOf(AggregateError);
+      expect((raised as AggregateError).message).toBe(
+        `The idle sweep evicted 2 session(s) and could not close the SSH tunnel of 1 connection(s): ${failing.id}`,
+      );
+      expect((raised as AggregateError).errors).toEqual([failure]);
+      // The failure stranded nothing: both sessions closed, and the second connection's tunnel was closed after it.
+      expect(seen).toEqual(["close", "close"]);
+      expect(tunnelCloseAttempts).toEqual([failing.id as string, closing.id as string]);
+      expect(getProviderCacheStats().size).toBe(0);
+      expect(await evictIdleProviders(0)).toBe(0);
+    } finally {
+      info.mockRestore();
+      tunnelCloseFailures.clear();
+    }
+  });
+
+  test("the sweep timer logs a sweep that raised, since it has no caller to raise to", async () => {
+    await clearProviderCache();
+    // A sweep over empty caches stops the timer, so the session below starts one under the fake clock.
+    expect(await evictIdleProviders(0)).toBe(0);
+    hooks = packageHooks();
+    const connection = tunnelledConnection();
+    const failure = new Error(randomUUID());
+    tunnelCloseFailures.set(connection.id as string, failure);
+    const logged = Promise.withResolvers<unknown[]>();
+    const error = spyOn(logger, "error").mockImplementation((...args: unknown[]) => logged.resolve(args));
+    const info = spyOn(logger, "info").mockImplementation(() => undefined);
+    try {
+      jest.useFakeTimers();
+      try {
+        const entry = await getOrCreateEditorSession(connection, engineOf("acmetunnelled"), ADMIN);
+        entry.lastUsed = 0;
+        jest.advanceTimersByTime(SWEEP_INTERVAL_MS);
+      } finally {
+        jest.useRealTimers();
+      }
+      const [line, raised] = await logged.promise;
+      expect(line).toBe("[DB] The idle sweep raised");
+      expect(raised).toBeInstanceOf(AggregateError);
+      expect((raised as AggregateError).message).toBe(
+        `The idle sweep evicted 1 session(s) and could not close the SSH tunnel of 1 connection(s): ${connection.id}`,
+      );
+      expect((raised as AggregateError).errors).toEqual([failure]);
+      expect(getProviderCacheStats().size).toBe(0);
+    } finally {
+      error.mockRestore();
+      info.mockRestore();
+      tunnelCloseFailures.clear();
+    }
   });
 });
 

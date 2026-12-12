@@ -663,12 +663,19 @@ async function teardownEntry(cache: Map<string, CachedSession>, key: string, ent
 
 let sweepTimer: ReturnType<typeof setInterval> | null = null;
 
+/** A connection whose SSH tunnel the idle sweep could not close, with what its close raised. */
+interface UnclosedTunnel {
+  readonly connectionId: string;
+  readonly error: unknown;
+}
+
 /**
  * Evicts the entries of `cache` idle for at least `maxIdleMs` at `now`, and answers how many it evicted. An entry with a
  * call running on it (`running`) is kept for the next sweep. Every evicted entry is torn down (`teardownEntry`), its
  * close cut at its deadline. The connection's SSH tunnel is closed once nothing serves the connection
- * (`connectionStillServed`), since it is shared per connection id by every cache. Each line names the entry by `noun`,
- * with its idle minutes when `showsIdleMinutes`.
+ * (`connectionStillServed`), since it is shared per connection id by every cache; a tunnel whose close raises is
+ * recorded in `unclosed` and the sweep goes on, so one failure strands no other entry, and `evictIdleProviders`
+ * raises what was recorded. Each line names the entry by `noun`, with its idle minutes when `showsIdleMinutes`.
  */
 async function evictIdleEntries(
   cache: Map<string, CachedSession>,
@@ -676,6 +683,7 @@ async function evictIdleEntries(
   showsIdleMinutes: boolean,
   now: number,
   maxIdleMs: number,
+  unclosed: UnclosedTunnel[],
 ): Promise<number> {
   let evicted = 0;
   for (const [key, entry] of cache) {
@@ -697,8 +705,8 @@ async function evictIdleEntries(
       try {
         // oxlint-disable-next-line no-await-in-loop -- the sweep closes one session and tunnel at a time, not a burst.
         await closeSSHTunnel(id);
-      } catch {
-        /* ignore */
+      } catch (error) {
+        unclosed.push({ connectionId: id, error });
       }
     }
     evicted++;
@@ -712,12 +720,16 @@ async function evictIdleEntries(
  * Called by the periodic sweep timer, but also exported for direct testing.
  *
  * @returns number of evicted providers
+ * @throws {AggregateError} After every cache was swept and the timer settled, when the SSH tunnel of an evicted
+ * entry's connection did not close: its message names how many sessions were evicted and each such connection, and
+ * its `errors` are what each close raised, in the order of the message's ids.
  */
 export async function evictIdleProviders(maxIdleMs: number = IDLE_TIMEOUT_MS): Promise<number> {
   const now = Date.now();
-  const editors = await evictIdleEntries(providerCache, "provider", true, now, maxIdleMs);
-  const profiled = await evictIdleEntries(profiledProviderCache, "profiled provider", false, now, maxIdleMs);
-  const metadata = await evictIdleEntries(metadataProviderCache, "metadata provider", true, now, maxIdleMs);
+  const unclosed: UnclosedTunnel[] = [];
+  const editors = await evictIdleEntries(providerCache, "provider", true, now, maxIdleMs, unclosed);
+  const profiled = await evictIdleEntries(profiledProviderCache, "profiled provider", false, now, maxIdleMs, unclosed);
+  const metadata = await evictIdleEntries(metadataProviderCache, "metadata provider", true, now, maxIdleMs, unclosed);
 
   // Stop sweeping once every cache is empty
   if (providerCache.size === 0 && profiledProviderCache.size === 0 && metadataProviderCache.size === 0 && sweepTimer) {
@@ -725,13 +737,25 @@ export async function evictIdleProviders(maxIdleMs: number = IDLE_TIMEOUT_MS): P
     sweepTimer = null;
   }
 
-  return editors + profiled + metadata;
+  const evicted = editors + profiled + metadata;
+  if (unclosed.length > 0) {
+    const ids = unclosed.map(({ connectionId }) => sanitize(connectionId)).join(", ");
+    throw new AggregateError(
+      unclosed.map(({ error }) => error),
+      `The idle sweep evicted ${evicted} session(s) and could not close the SSH tunnel of ${unclosed.length} connection(s): ${ids}`,
+    );
+  }
+  return evicted;
 }
 
 function startIdleSweep(): void {
   if (sweepTimer) return;
   sweepTimer = setInterval(() => {
-    void evictIdleProviders();
+    // The timer has no caller to raise to, so a sweep that raised is logged here, at error level, with the error
+    // whose message names the connections; a direct caller of `evictIdleProviders` is raised to.
+    evictIdleProviders().catch((error: unknown) => {
+      logger.error("[DB] The idle sweep raised", error);
+    });
   }, SWEEP_INTERVAL_MS);
   // Allow process to exit even if timer is running
   if (sweepTimer && typeof sweepTimer === "object" && "unref" in sweepTimer) {
