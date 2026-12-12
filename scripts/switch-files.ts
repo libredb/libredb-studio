@@ -28,7 +28,7 @@
  * rename's by its new path, and the first rule that matches wins:
  * 1. set apart, `deleted`: status D;
  * 2. set apart, `renamed into an engine package` (status R) or `engine package` (A or M): under
- *    `packages/provider-<id>/` for a directory that is not a `NON_ENGINE_PACKAGES` entry;
+ *    `packages/provider-<id>/` for a directory other than the provider SDK's, `provider-sdk` (`SDK_DIRECTORY`);
  * 3. set apart, `generated module`: a base name holding `.generated.`;
  * 4. set apart, `lockfile`: a base name `bun.lock` or `package-lock.json`;
  * 5. set apart, `generated test output`: a `GENERATED_TEST_OUTPUTS` entry matches it, each a test output a command
@@ -48,7 +48,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import ts from "typescript";
-import { BASELINE_FILE, CODE_FILE, NON_ENGINE_PACKAGES } from "./isolation-ratchet";
+import { BASELINE_FILE, CODE_FILE } from "./isolation-ratchet";
 
 const USAGE = "Usage: bun scripts/switch-files.ts [--json] <commit sha>";
 const SHA = /^[0-9a-f]{7,40}$/;
@@ -121,6 +121,9 @@ const LOCKFILES: ReadonlySet<string> = new Set(["bun.lock", "package-lock.json"]
 const TEST_ROOTS = ["tests/", "e2e/", "vscode-extension/test/"];
 const PACKAGE_TESTS = /^packages\/[^/]+\/tests\//;
 const ENGINE_PACKAGE = /^packages\/(provider-[^/]+)\//;
+
+/** The provider SDK's directory under `packages/`, which serves no engine. */
+const SDK_DIRECTORY = "provider-sdk";
 const STATUS = /^(?:[AMD]|R\d+)$/;
 
 /** The script files a comment-only change is read in, each extension with the kind the parser reads it as. */
@@ -215,7 +218,7 @@ export function isCommentOnlyChange(oldFile: string, newFile: string, oldText: s
 function classify(status: string, file: string, commentOnly: boolean): SetApartClass | CountedClass {
   if (status === "D") return "deleted";
   const engineDirectory = ENGINE_PACKAGE.exec(file)?.[1];
-  if (engineDirectory !== undefined && !NON_ENGINE_PACKAGES.some(({ directory }) => directory === engineDirectory)) {
+  if (engineDirectory !== undefined && engineDirectory !== SDK_DIRECTORY) {
     return status.startsWith("R") ? "renamed into an engine package" : "engine package";
   }
   const base = baseName(file);

@@ -3,9 +3,9 @@
  * declares (type id, display name, compatibility product, fence alias) or a spelling of `EXTRA_SPELLINGS`, counted per
  * tier and held to the committed baseline `tests/unit/core-engine-prose.baseline.json` so they may only fall.
  *
- * `scripts/core-engine-prose.ts` is a pure function over a file list and a reader, as the isolation ratchet is, so
- * every case here plants a small tree in memory with planted manifests and planted exclusion lists, and drives the
- * command line through a planted `Io`; the last describe block measures the working tree with the committed lists and
+ * `scripts/core-engine-prose.ts` is a pure function over a file list, a reader and the bundled manifests, as the
+ * isolation ratchet is, so every case here plants a small tree in memory with planted bundled manifests and planted
+ * exclusion lists, and drives the command line through a planted `Io`; the last describe block measures the working tree with the committed lists and
  * holds it to the committed baseline.
  */
 import { describe, expect, test } from "bun:test";
@@ -26,19 +26,19 @@ import {
   REPORT_COUNTERS,
   renderBaseline,
 } from "../../scripts/core-engine-prose";
-import { realIo } from "../../scripts/isolation-ratchet";
+import { type BundledManifest, realIo } from "../../scripts/isolation-ratchet";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const REGENERATE = "run bun run prose:baseline and commit the result";
 
 type Files = Record<string, string>;
 
-/** A planted engine package's manifest, at the path the guard reads manifests from. */
+/** A planted bundled package's manifest, at the path a workspace package's manifest has. */
 function manifest(
   directory: string,
   engines: readonly { id: string; displayName?: string; fenceAliases?: readonly string[] }[],
   products: readonly string[] = [],
-): Files {
+): BundledManifest {
   const value = {
     engines: engines.map(({ id, displayName, fenceAliases }) => ({
       id,
@@ -47,19 +47,16 @@ function manifest(
     })),
     ...(products.length === 0 ? {} : { compatibility: products.map((product) => ({ product })) }),
   };
-  return { [`packages/provider-${directory}/libredb-provider.json`]: `${JSON.stringify(value, null, 2)}\n` };
+  return { file: `packages/provider-${directory}/libredb-provider.json`, text: `${JSON.stringify(value, null, 2)}\n` };
 }
 
 /** One planted engine whose four words differ: id, display name, compatibility product and fence alias. */
-const QUOKKA: Files = manifest(
-  "quokka",
-  [{ id: "quokka", displayName: "Numbat Store", fenceAliases: ["qql"] }],
-  ["Wombat Server"],
-);
+const QUOKKA: readonly BundledManifest[] = [
+  manifest("quokka", [{ id: "quokka", displayName: "Numbat Store", fenceAliases: ["qql"] }], ["Wombat Server"]),
+];
 
-/** The lists a planted case starts from: the SDK package is no engine, the product's name is not counted, no entry. */
+/** The lists a planted case starts from: the product's name is not counted, no entry. */
 const EMPTY_LISTS: ProseLists = {
-  nonEnginePackages: [{ directory: "provider-sdk", reason: "the contract SDK, not an engine" }],
   productWords: ["libredb"],
   extraSpellings: [],
   excludedPaths: [],
@@ -70,8 +67,10 @@ const EMPTY_LISTS: ProseLists = {
   debt: [],
 };
 
-function tree(files: Files) {
+/** The planted tree of `files`, with `bundled` as the bundled set's manifests. */
+function tree(files: Files, bundled: readonly BundledManifest[] = QUOKKA) {
   return {
+    bundled,
     files: Object.keys(files).sort(),
     read: (file: string) => {
       const text = files[file];
@@ -81,9 +80,13 @@ function tree(files: Files) {
   };
 }
 
-/** The planted tree `files` beside the planted manifests `engines`, measured under `lists` over the empty lists. */
-function measureFiles(files: Files, lists: Partial<ProseLists> = {}, engines: Files = QUOKKA): Measurement {
-  return measure(tree({ ...engines, ...files }), { ...EMPTY_LISTS, ...lists });
+/** The planted tree `files` with the bundled manifests `engines`, measured under `lists` over the empty lists. */
+function measureFiles(
+  files: Files,
+  lists: Partial<ProseLists> = {},
+  engines: readonly BundledManifest[] = QUOKKA,
+): Measurement {
+  return measure(tree(files, engines), { ...EMPTY_LISTS, ...lists });
 }
 
 /** The words of each counted line, in line order. */
@@ -98,6 +101,7 @@ function plantedIo(files: Files, committed: string | null) {
   const io: Io = {
     list: () => planted.files,
     read: planted.read,
+    bundled: () => planted.bundled,
     readBaseline: () => committed,
     writeBaseline: (text) => {
       out.written = text;
@@ -133,10 +137,21 @@ describe("the word list is read from the manifests at run time", () => {
     expect(measured.baseline.files.source).toEqual(["src/lib/planted.ts"]);
   });
 
+  test("a word only an unlisted planted package states counts nowhere", () => {
+    const bilby = manifest("bilby", [{ id: "bilby", displayName: "Bilby" }]);
+    const measured = measureFiles({
+      [bilby.file]: bilby.text,
+      "src/lib/planted.ts": "// The bilby engine and the quokka engine.\n",
+    });
+
+    expect(measured.words).not.toContain("bilby");
+    expect(wordsPerLine(measured)).toEqual([["quokka"]]);
+  });
+
   test("a word stops counting when no manifest declares it any more", () => {
     const files = { "src/lib/planted.ts": "// The bilby engine answers here.\n" };
     expect(measureFiles(files).baseline.counters["source.lines"]).toBe(0);
-    const withBilby = { ...QUOKKA, ...manifest("bilby", [{ id: "bilby", displayName: "Bilby" }]) };
+    const withBilby = [...QUOKKA, manifest("bilby", [{ id: "bilby", displayName: "Bilby" }])];
     expect(measureFiles(files, {}, withBilby).baseline.counters["source.lines"]).toBe(1);
   });
 
@@ -158,45 +173,44 @@ describe("the word list is read from the manifests at run time", () => {
   });
 
   test("the product's own name does not count, even where a manifest declares it", () => {
-    const engines = { ...QUOKKA, ...manifest("libredb", [{ id: "libredb", displayName: "LibreDB" }]) };
+    const engines = [...QUOKKA, manifest("libredb", [{ id: "libredb", displayName: "LibreDB" }])];
     const measured = measureFiles({ "src/lib/planted.ts": "// LibreDB keeps its own store.\n" }, {}, engines);
     expect(measured.words.map((word) => word.toLowerCase())).not.toContain("libredb");
     expect(measured.baseline.counters["source.lines"]).toBe(0);
   });
 
-  test("an engine package's own files and a binary file are not read, and the SDK and the grant register are core", () => {
+  test("a frozen copy's files and a binary file are not read, and the grant register is core", () => {
     const measured = measureFiles({
       "packages/provider-quokka/src/index.ts": "// quokka\n",
       "packages/provider-sdk/src/planted.ts": "// quokka\n",
+      "packages/provider-sdk/tests/planted.test.ts": "// quokka\n",
       "packages/grant-register/src/planted.ts": "// quokka\n",
       "src/lib/planted.bin": "quokka\0quokka\n",
     });
-    expect(measured.baseline.files.source).toEqual([
-      "packages/grant-register/src/planted.ts",
-      "packages/provider-sdk/src/planted.ts",
-    ]);
+    expect(measured.baseline.files.source).toEqual(["packages/grant-register/src/planted.ts"]);
+    expect(measured.report["tests.lines"]).toBe(0);
   });
 
-  test("an engine package with no manifest, or whose engine has no string id, is refused by name", () => {
-    expect(() => measureFiles({ "packages/provider-bilby/src/index.ts": "export {};\n" })).toThrow(
-      "packages/provider-bilby",
+  test("a bundled manifest that is not JSON, or whose engine has no string id, is refused by name", () => {
+    const file = "packages/provider-bilby/libredb-provider.json";
+    expect(() => measureFiles({}, {}, [{ file, text: "{ not json\n" }])).toThrow(`${file} is not JSON`);
+    expect(() => measureFiles({}, {}, [{ file, text: "{}\n" }])).toThrow(`${file} has no engines array`);
+    expect(() => measureFiles({}, {}, [{ file, text: '{"engines":[{"displayName":"Bilby"}]}\n' }])).toThrow(
+      `${file} has an engine with no string id`,
     );
-    expect(() =>
-      measureFiles({ "packages/provider-bilby/libredb-provider.json": '{"engines":[{"displayName":"Bilby"}]}\n' }),
-    ).toThrow("packages/provider-bilby/libredb-provider.json");
   });
 });
 
 describe("the matching rule", () => {
   /** Engines whose words sit inside other words: a word before a lower-case letter or inside a longer token. */
-  const EDGE: Files = {
-    ...manifest("spark", [{ id: "spark", displayName: "Apache Spark" }]),
-    ...manifest("s3", [{ id: "s3", displayName: "S3-compatible object storage" }]),
-    ...manifest("postgres", [{ id: "postgres", displayName: "PostgreSQL" }], ["Materialize"]),
-    ...manifest("mssql", [{ id: "mssql", displayName: "SQL Server" }]),
-    ...manifest("redis", [{ id: "redis", displayName: "Redis" }]),
-    ...manifest("oracle", [{ id: "oracle", displayName: "Oracle" }]),
-  };
+  const EDGE: readonly BundledManifest[] = [
+    manifest("spark", [{ id: "spark", displayName: "Apache Spark" }]),
+    manifest("s3", [{ id: "s3", displayName: "S3-compatible object storage" }]),
+    manifest("postgres", [{ id: "postgres", displayName: "PostgreSQL" }], ["Materialize"]),
+    manifest("mssql", [{ id: "mssql", displayName: "SQL Server" }]),
+    manifest("redis", [{ id: "redis", displayName: "Redis" }]),
+    manifest("oracle", [{ id: "oracle", displayName: "Oracle" }]),
+  ];
 
   test.each([
     ["a word followed by a lower-case letter", "const sparkline = draw();", []],
@@ -230,7 +244,6 @@ describe("tiers", () => {
     ["scripts/planted.ts", "source"],
     ["vscode-extension/src/planted.ts", "source"],
     ["vscode-extension/scripts/planted.mjs", "source"],
-    ["packages/provider-sdk/src/planted.ts", "source"],
     ["packages/grant-register/src/planted.ts", "source"],
     ["docker/planted.mjs", "source"],
     ["docker/planted.sh", "source"],
@@ -238,7 +251,6 @@ describe("tiers", () => {
     ["tests/unit/planted.test.ts", "tests"],
     ["e2e/planted.spec.ts", "tests"],
     ["vscode-extension/test/planted.test.ts", "tests"],
-    ["packages/provider-sdk/tests/planted.test.ts", "tests"],
     ["packages/grant-register/tests/planted.test.ts", "tests"],
     ["playwright.config.ts", "tests"],
     ["playwright.planted.config.ts", "tests"],
@@ -468,7 +480,7 @@ describe("the gate", () => {
 });
 
 describe("the command line", () => {
-  const FILES: Files = { ...QUOKKA, "src/lib/a.ts": "// quokka\n// qql\n", "tests/unit/a.test.ts": "// qql\n" };
+  const FILES: Files = { "src/lib/a.ts": "// quokka\n// qql\n", "tests/unit/a.test.ts": "// qql\n" };
 
   test("with no argument it prints every gate counter and every report counter", () => {
     const { io, out } = plantedIo(FILES, null);
@@ -561,7 +573,6 @@ describe("the lists file", () => {
     expect(lists.markers[0]?.token).toBe("QUOKKA_STORE_URL");
     expect(lists.exactLines[0]?.line).toBe("kept();");
     expect(lists.jsonMembers[0]?.member).toBe("keywords");
-    expect(lists.nonEnginePackages.map((entry) => entry.directory)).toEqual(["provider-sdk"]);
   });
 
   test.each([
@@ -592,7 +603,7 @@ describe("the working tree", () => {
   test("the working tree names engines in core on no more lines and files than the committed baseline, and a fall passes without a new baseline", () => {
     const lists = parseProseLists(readFileSync(path.join(ROOT, PROSE_LISTS_FILE), "utf8"));
     const io = realIo(ROOT, path.join(ROOT, BASELINE_FILE));
-    const measured = measure({ files: io.list(), read: io.read }, lists);
+    const measured = measure({ files: io.list(), read: io.read, bundled: io.bundled() }, lists);
     const committedText = io.readBaseline();
     if (committedText === null) throw new Error(`${BASELINE_FILE} is missing; ${REGENERATE}`);
     const committed = parseBaseline(committedText);
@@ -616,7 +627,7 @@ describe("the working tree", () => {
     // baseline, so the measured tree and the committed baseline are both held at zero here.
     const lists = parseProseLists(readFileSync(path.join(ROOT, PROSE_LISTS_FILE), "utf8"));
     const io = realIo(ROOT, path.join(ROOT, BASELINE_FILE));
-    const measured = measure({ files: io.list(), read: io.read }, lists);
+    const measured = measure({ files: io.list(), read: io.read, bundled: io.bundled() }, lists);
     const committedText = io.readBaseline();
     if (committedText === null) throw new Error(`${BASELINE_FILE} is missing; ${REGENERATE}`);
     const committed = parseBaseline(committedText);
@@ -644,7 +655,7 @@ describe("the working tree", () => {
     const io = realIo(ROOT, path.join(ROOT, BASELINE_FILE));
     const files = io.list();
     for (const exporter of exporters) expect(files).toContain(exporter);
-    const measured = measure({ files, read: io.read }, { ...lists, debt: [] });
+    const measured = measure({ files, read: io.read, bundled: io.bundled() }, { ...lists, debt: [] });
     const hits = measured.hits.filter((hit) => exporters.includes(hit.file));
     expect(hits.map((hit) => `${hit.file}:${hit.line} ${hit.words.join(" ")}`)).toEqual([]);
   }, 30_000);
