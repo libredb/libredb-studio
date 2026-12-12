@@ -359,7 +359,7 @@ function declaredValues(
     values[field] = Array.isArray(value) ? Object.freeze([...value]) : value;
   }
   // A bare host is handed as the open check read it, one `/` at its end left off; a host the engine states as an
-  // endpoint URL is the package's to read, and is handed as written (`openedHostOf`).
+  // endpoint URL or as a name of its own is the package's to read, and is handed as written (`openedHostOf`).
   if (typeof values.host === "string") values.host = openedHostOf(engine.connection, values.host) as string;
   if (farEnd !== undefined) {
     values.host = connection.host as string;

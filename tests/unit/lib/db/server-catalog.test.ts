@@ -1259,6 +1259,7 @@ describe("what the catalog composes", () => {
       "fields",
       "fingerprintFields",
       "hostEndpoint",
+      "hostReading",
       "operatorOnlyFields",
       "readsTrustMaterial",
       "refused",

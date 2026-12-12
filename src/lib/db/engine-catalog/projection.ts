@@ -18,9 +18,9 @@
  * `dialogOffersUri`, each composed, false where the declaration leaves it out).
  *
  * The connection forms answer, per engine, what its connection dialog draws: its `displayName`, and of its
- * `connection` the `defaults`, the `tls` offer, the `dialog`, the `hostUriSchemes`, the `fieldRules` and the `import`,
- * each as the declaration states it, the `defaults`, the `dialog`, the `hostUriSchemes`, the `fieldRules` and the
- * `import` only where it states them (`composeFormEntry` in ../connection-compose composes each one left out): a pattern as its source and flags, and a
+ * `connection` the `defaults`, the `tls` offer, the `dialog`, the `hostUriSchemes`, the `hostReading`, the
+ * `fieldRules` and the `import`, each as the declaration states it, the `defaults`, the `dialog`, the
+ * `hostUriSchemes`, the `hostReading`, the `fieldRules` and the `import` only where it states them (`composeFormEntry` in ../connection-compose composes each one left out): a pattern as its source and flags, and a
  * function as the name the declaration gives it, which src/lib/db/connection-form.ts binds to no function, since no
  * package function runs in a browser: an import is read on Studio's server by the importer the engine's package exports.
  *
@@ -176,6 +176,7 @@ export interface AuthoredDeclaration {
     readonly agentCredential?: Connection["agentCredential"];
     readonly dialog?: Connection["dialog"];
     readonly hostUriSchemes?: Connection["hostUriSchemes"];
+    readonly hostReading?: Connection["hostReading"];
     readonly credentialWarnings?: Connection["credentialWarnings"];
     readonly fieldRules?: Connection["fieldRules"];
     readonly import?: Connection["import"];
@@ -380,6 +381,8 @@ export interface ConnectionFormEntry {
   readonly dialog?: Connection["dialog"];
   /** The Host URI schemes, left out where the declaration states none. */
   readonly hostUriSchemes?: Connection["hostUriSchemes"];
+  /** The host reading, left out where the declaration states none. */
+  readonly hostReading?: Connection["hostReading"];
   /** The field rules, left out where the declaration states none. */
   readonly fieldRules?: Connection["fieldRules"];
   /** The import the dialog offers, left out where the declaration states none. */
@@ -646,6 +649,7 @@ export function projectConnectionForms(declarations: readonly AuthoredDeclaratio
       ...(connection.fieldRules === undefined ? {} : { fieldRules: connection.fieldRules }),
       ...(connection.dialog === undefined ? {} : { dialog: connection.dialog }),
       ...(connection.hostUriSchemes === undefined ? {} : { hostUriSchemes: connection.hostUriSchemes }),
+      ...(connection.hostReading === undefined ? {} : { hostReading: connection.hostReading }),
       ...(connection.import === undefined ? {} : { import: connection.import }),
     }),
   );

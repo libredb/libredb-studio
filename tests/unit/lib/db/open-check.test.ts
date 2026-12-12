@@ -752,6 +752,44 @@ describe("a package's host and port", () => {
   });
 });
 
+describe("a package's host read by its declared host reading", () => {
+  const SNOWFLAKE = committedPackageEngine("provider-snowflake", "snowflake").record;
+  /** A Snowflake connection with `host`, every required field but the Account filled. */
+  const snowflakeConnection = (host: unknown) =>
+    connectionOf(SNOWFLAKE, { host, user: "studio_svc", role: "STUDIO_RO", privateKey: randomUUID() });
+
+  test("Snowflake's record opens with an account identifier, its host and its https:// URL, which 1.3.0 took", () => {
+    for (const host of [
+      "myorg-myacct",
+      "MYORG-MYACCT",
+      "myorg-myacct.snowflakecomputing.com",
+      "https://myorg-myacct.snowflakecomputing.com",
+      "https://myorg-myacct.snowflakecomputing.com/",
+      "https://app.snowflake.com/myorg/myacct/",
+      "xy12345.eu-central-1.aws",
+    ]) {
+      expect(() => assertOpenable(SNOWFLAKE, snowflakeConnection(host), {}, "connect")).not.toThrow();
+    }
+  });
+
+  test("Snowflake's record leaves a text no form reads to the package, whose own open refuses it, and holds a host that is no text to the host rule", () => {
+    // The library load check opens every engine at 127.0.0.1, which no account form reads: the refusal it proves must be
+    // the package's own (scripts/check-lib-load.mjs), so the core open check lets such a text through to the package.
+    for (const host of [
+      "127.0.0.1",
+      "jdbc:snowflake://myorg-myacct.snowflakecomputing.com/?warehouse=WH2",
+      "snowflake://myorg-myacct",
+      "not an account!!",
+      "https://attacker.example/",
+    ]) {
+      expect(() => assertOpenable(SNOWFLAKE, snowflakeConnection(host), {}, "connect")).not.toThrow();
+    }
+    expect(openRefusal(SNOWFLAKE, snowflakeConnection(5432))).toEqual(
+      unnamed("Invalid host: expected a hostname, an IPv4 address or an IPv6 address"),
+    );
+  });
+});
+
 describe("a package's host stated as an endpoint URL", () => {
   const INVALID_HOST = "Invalid host: expected a hostname, an IPv4 address or an IPv6 address";
   const INVALID_PORT = "Invalid port: expected an integer from 1 to 65535";

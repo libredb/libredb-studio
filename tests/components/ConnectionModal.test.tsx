@@ -2684,6 +2684,20 @@ describe("ConnectionModal: a sign-in select's fields, the account-only host row 
     expect(account.getAttribute("aria-describedby")).toBeNull();
   });
 
+  test("the host a Host box's reading reads is drawn as its hint, which the box names", () => {
+    mockFormOverrides = {
+      type: "acmesignin",
+      host: "myorg-myacct",
+      hostHint: "Studio connects to myorg-myacct.acme-cloud.example.",
+    };
+    const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
+    const account = container.querySelector("#host") as HTMLInputElement;
+    expect(container.querySelector('[data-testid="host-hint"]')?.textContent).toBe(
+      "Studio connects to myorg-myacct.acme-cloud.example.",
+    );
+    expect(account.getAttribute("aria-describedby")).toBe("host-hint");
+  });
+
   test("an engine with a port keeps host and port side by side, the localhost example and the static hint", () => {
     mockFormOverrides = { type: "postgres" };
     const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
