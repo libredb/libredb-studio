@@ -69,9 +69,9 @@ updates:
     groups:
       # Measured pins stay out of both groups below, so each arrives as a pull
       # request of its own. These are the drivers Studio's own code loads (pg,
-      # ssh2, yaml, @grpc/grpc-js), the versions the root package.json
-      # //dependencies note says were measured (cytoscape and its fcose
-      # layout), and monaco-editor, whose version
+      # ssh2, yaml, @grpc/grpc-js), the pins docs/TOOLCHAIN.md says are
+      # checked by hand before a bump (cytoscape and its fcose layout), and
+      # monaco-editor, whose version
       # tests/isolated/monaco-language-ids.test.ts pins and whose language
       # table is generated (bun run editor:languages). Inside a group, any one
       # of them turns the whole batch red: #3305 bundled seven drivers,
