@@ -63,19 +63,13 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "plants a fake provider package in a temporary tree for a Studio guard or script: stays as it is while its guard stays",
     files: [
       "tests/unit/bind-then-close-matcher.test.ts",
-      "tests/unit/bundled-set.test.ts",
       "tests/unit/check-lib-load.test.ts",
-      "tests/unit/db/register-package-row-census.test.ts",
       "tests/unit/document-citation-matcher.test.ts",
-      "tests/unit/helpers/published-engines.test.ts",
-      "tests/unit/lib/agent/agent-admission-imports.test.ts",
       "tests/unit/package-imports.test.ts",
       "tests/unit/scripts/check-build-output.test.ts",
       "tests/unit/scripts/providers-doc.test.ts",
       "tests/unit/security-check.test.ts",
-      "tests/unit/shipped-engines.test.ts",
       "tests/unit/workspace-packages.test.ts",
-      "tests/unit/write-confirmation-set.test.ts",
     ],
   },
   E: {
@@ -205,11 +199,14 @@ const LIST_ENTRIES = /\.packages\b|\{\s*packages\s*\}/;
 const LIST_ENTRY_READERS: Readonly<Record<string, string>> = {
   "scripts/bundled-set.mjs": "the module that reads the list and answers the bundled set",
   "scripts/bundled-providers.ts": "the bundled step, which installs the listed packages and places each by its name",
+  "scripts/engine-smoke.sh":
+    "the engine smoke, whose job runs no bundled install, holds the payload's providers lock to the count of the list's entries",
   "scripts/bundled-provenance.ts":
     "the provenance check, which installs the list as the bundled step does and holds each listed provider package's attestation",
   "tests/integration/bundled-install.test.ts":
     "installs the committed list from the registry and holds every listed package placed at its listed version",
   "tests/unit/scripts/bundled-providers.test.ts": "tests the bundled step's reading of planted lists",
+  "tests/unit/scripts/engine-smoke.test.ts": "tests the engine smoke's count of the list's entries",
   "tests/unit/shipped-engines.test.ts":
     "holds the list's entries equal to the workspace's provider packages, the layout the set reads today",
 };

@@ -1,8 +1,7 @@
 /**
  * Studio's bundled provider set, in one place: which provider packages Studio bundles, at which versions, where each
  * one is and which files of it are its manifest and its entry. Every reader of the bundled packages as Studio data
- * reads them from here, so the day the packages leave this repository's workspace, this module changes and its readers
- * do not.
+ * reads them from here.
  *
  * Which packages are bundled is the list `distribution/bundled/package.json` (`BUNDLED_LIST`), the manifest of the
  * bundled install, whose lockfile `distribution/bundled/bun.lock` (`BUNDLED_LOCKFILE`) is written by `bun install` in
@@ -21,17 +20,18 @@
  * `bundledList(root)` reads both files once, a read whose ENOENT is the file's absence, and refuses them by one
  * sentence naming the file and the entry. `bundledSet(root)` answers each listed package with its `name` and `version`
  * as the list states them, its `key`, the last segment of its name (`provider-<name>` for `@libredb/provider-<name>`),
- * and its directory, manifest file and entry file as absolute paths; a listed name no provider package of the
- * workspace bears, and a workspace package.json that is not a JSON object stating a string `name`, are each one more
- * sentence naming the entry or the file. Until the packages leave the repository a package's directory is the
- * workspace package of its name under `root` and its entry file is its source entry, `src/index.ts`.
+ * and its directory, manifest file and entry file as absolute paths. A package's directory is its installed copy in
+ * the bundled install, `distribution/bundled/node_modules/<name>` (`BUNDLED_INSTALL_ROOT`), which
+ * `bun run bundled:install` writes from the list and its lockfile, and its entry file is its manifest's
+ * `runtime.entry`. A listed package the install does not hold, an installed package.json that does not state the
+ * listed name and version, and a manifest that does not state a string `runtime.entry` are each one more sentence
+ * naming the file; the first names the command that installs the list.
  *
  * Nothing is cached: every call reads the files again, so a planted root reads as written. The module is plain
  * JavaScript, so Bun tests and scripts, the Node scripts and the Playwright helpers can all import it.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { providerPackageDirectories } from "./workspace-packages.mjs";
 
 /** The bundled list, the bundled install's manifest, relative to the repository's root. */
 export const BUNDLED_LIST = "distribution/bundled/package.json";
@@ -58,8 +58,11 @@ const EXACT_VERSION =
 /** The manifest's file name at a provider package's root. */
 const MANIFEST_FILE = "libredb-provider.json";
 
-/** The entry a provider package's source starts from, relative to its directory. */
-const ENTRY_FILE = "src/index.ts";
+/** The bundled install's root, relative to the repository's root: the directory of the list and its lockfile. */
+export const BUNDLED_INSTALL_ROOT = "distribution/bundled";
+
+/** The command that installs the list under the bundled install's root, which a refusal of a missing package names. */
+const INSTALL_COMMAND = "bun run bundled:install";
 
 /** The word each refusal starts with: the bundled step's own name. */
 const PREFIX = "bundled-providers";
@@ -235,24 +238,33 @@ export function bundledList(root) {
 }
 
 /**
- * The workspace directory of each provider package under `root`, by its package.json name, or the sentence refusing a
- * package.json that does not state a string name.
+ * The installed package of `name` under the bundled install of `root`: its directory and its manifest's
+ * `runtime.entry`, or the sentence refusing a package the install does not hold, an installed package.json that does
+ * not state the listed name and version, or a manifest that does not state a string `runtime.entry`.
  * @param {string} root
- * @returns {ReadonlyMap<string, string> | string}
+ * @param {string} name
+ * @param {string} version
+ * @returns {{ readonly directory: string, readonly entry: string } | string}
  */
-function workspaceDirectoriesByName(root) {
-  /** @type {Map<string, string>} */
-  const byName = new Map();
-  for (const entry of providerPackageDirectories(root)) {
-    const directory = path.join(root, ...entry.split("/"));
-    const packageFile = path.join(directory, "package.json");
-    const manifest = decodeJson(readFileSync(packageFile))?.value;
-    if (!isObject(manifest) || typeof manifest.name !== "string") {
-      return `${PREFIX}: ${packageFile}: the package.json is not a JSON object stating a string "name"`;
-    }
-    byName.set(manifest.name, directory);
+function installedPackage(root, name, version) {
+  const directory = path.join(root, ...BUNDLED_INSTALL_ROOT.split("/"), "node_modules", ...name.split("/"));
+  const packageFile = path.join(directory, "package.json");
+  const read = readJsonFile(packageFile, "the installed package.json");
+  if ("refusal" in read) {
+    return `${PREFIX}: ${packageFile}: ${read.refusal}, so the bundled install does not hold the listed package ${JSON.stringify(name)}; run ${INSTALL_COMMAND}`;
   }
-  return byName;
+  const stated = read.value;
+  if (!isObject(stated) || stated.name !== name || stated.version !== version) {
+    return `${PREFIX}: ${packageFile}: the installed package.json does not state the listed name ${JSON.stringify(name)} and version ${JSON.stringify(version)}; run ${INSTALL_COMMAND}`;
+  }
+  const manifestFile = path.join(directory, MANIFEST_FILE);
+  const manifest = readJsonFile(manifestFile, "the manifest");
+  if ("refusal" in manifest) return `${PREFIX}: ${manifestFile}: ${manifest.refusal}`;
+  const runtime = isObject(manifest.value) ? manifest.value.runtime : undefined;
+  if (!isObject(runtime) || typeof runtime.entry !== "string") {
+    return `${PREFIX}: ${manifestFile}: the manifest does not state a string "runtime.entry"`;
+  }
+  return { directory, entry: runtime.entry };
 }
 
 /**
@@ -263,25 +275,19 @@ function workspaceDirectoriesByName(root) {
 export function bundledSet(root) {
   const listed = bundledList(root);
   if (!listed.ok) return listed;
-  const directories = workspaceDirectoriesByName(root);
-  if (typeof directories === "string") return { ok: false, refusal: directories };
   /** @type {Map<string, BundledPackage>} */
   const byName = new Map();
   for (const { name, version } of listed.packages) {
-    const directory = directories.get(name);
-    if (directory === undefined) {
-      return {
-        ok: false,
-        refusal: `${PREFIX}: ${path.join(root, ...BUNDLED_LIST.split("/"))}: the entry ${JSON.stringify(name)} is no provider package of the repository's workspace`,
-      };
-    }
+    const installed = installedPackage(root, name, version);
+    if (typeof installed === "string") return { ok: false, refusal: installed };
+    const { directory, entry } = installed;
     byName.set(name, {
       name,
       version,
       key: /** @type {string} */ (name.split("/").at(-1)),
       directory,
       manifestFile: path.join(directory, MANIFEST_FILE),
-      entryFile: path.join(directory, ...ENTRY_FILE.split("/")),
+      entryFile: path.join(directory, ...entry.split("/")),
     });
   }
   /** @param {string} name @returns {BundledPackage} */

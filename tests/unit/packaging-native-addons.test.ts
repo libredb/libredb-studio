@@ -19,10 +19,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { bundledList } from "../../scripts/bundled-set.mjs";
-import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
+import { bundledList, bundledPackages } from "../../scripts/bundled-set.mjs";
 
 const ROOT = join(import.meta.dir, "..", "..");
 
@@ -42,8 +41,13 @@ interface NativePackage {
   readonly pathVariables: readonly string[];
 }
 
-/** Every provider package of the repository whose manifest declares `runtime.native`, in directory order. */
-const NATIVE_PACKAGES: readonly NativePackage[] = providerPackageDirectories(ROOT).flatMap((directory) => {
+/**
+ * Every bundled provider package whose manifest declares `runtime.native`, in the list's order, read from the bundled
+ * install (`bundledPackages`, scripts/bundled-set.mjs); its directory is relative to the repository. A published package
+ * declares its native packages as `optionalDependencies`, which are read with its `dependencies`.
+ */
+const NATIVE_PACKAGES: readonly NativePackage[] = bundledPackages(ROOT).flatMap(({ directory: absolute }) => {
+  const directory = relative(ROOT, absolute).split(sep).join("/");
   const manifest = JSON.parse(readRepoFile(`${directory}/libredb-provider.json`)) as {
     readonly runtime?: {
       readonly native?: NativePackage["native"];
@@ -54,10 +58,17 @@ const NATIVE_PACKAGES: readonly NativePackage[] = providerPackageDirectories(ROO
   const pkg = JSON.parse(readRepoFile(`${directory}/package.json`)) as {
     readonly name: string;
     readonly dependencies?: Record<string, string>;
+    readonly optionalDependencies?: Record<string, string>;
   };
   const pathVariables = (manifest.runtime.env ?? []).filter((entry) => entry.path === true).map((entry) => entry.name);
   return [
-    { name: pkg.name, directory, dependencies: pkg.dependencies ?? {}, native: manifest.runtime.native, pathVariables },
+    {
+      name: pkg.name,
+      directory,
+      dependencies: { ...pkg.dependencies, ...pkg.optionalDependencies },
+      native: manifest.runtime.native,
+      pathVariables,
+    },
   ];
 });
 

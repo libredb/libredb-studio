@@ -46,7 +46,6 @@ import {
   type NativeFiles,
 } from "../../../scripts/bundled-providers";
 import { BUNDLED_LOCKFILE } from "../../../scripts/bundled-set.mjs";
-import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
 
 const REPOSITORY_ROOT = fs.realpathSync.native(path.resolve(import.meta.dir, "..", "..", ".."));
 const PREFIX = "bundled-providers";
@@ -201,11 +200,12 @@ function lockedNative(out: string, name: string): string[] {
 }
 
 describe("the bundled list", () => {
-  test("the shipped list names provider packages of the workspace at one exact version, and its variants listed ones", () => {
+  test("the shipped list names every package of the bundled install's provider scope at one exact version, and its variants listed ones", () => {
     const shipped = bundledProviderPackages(REPOSITORY_ROOT);
     if (!shipped.ok) throw new Error(shipped.refusal);
     expect(BUNDLED_LIST).toBe("distribution/bundled/package.json");
-    expect(shipped.packages.length).toBe(providerPackageDirectories(REPOSITORY_ROOT).length);
+    const installed = fs.readdirSync(path.join(REPOSITORY_ROOT, "distribution", "bundled", "node_modules", "@libredb"));
+    expect(shipped.packages.map(({ name }) => name).sort()).toEqual(installed.map((name) => `@libredb/${name}`).sort());
     expect(new Set(shipped.packages.map((pkg) => pkg.version)).size).toBe(1);
     const names = shipped.packages.map((pkg) => pkg.name);
     for (const [variant, listed] of shipped.variants) {

@@ -42,7 +42,7 @@ import {
   exceptionProblem,
 } from "../../scripts/check-build-output";
 import { workspacePackageManifests } from "../../scripts/workspace-packages.mjs";
-import { plantedBundledList } from "../helpers/planted-bundled-list";
+import { PLANTED_VERSION, plantedBundledList, plantedInstalledPackage } from "../helpers/planted-bundled-list";
 import { plantedRoot, REPOSITORY_ROOT, removePlantedRoot } from "../helpers/planted-package";
 import { isSourcePath, moduleSpecifiers } from "./lib/db/provider-imports/scan";
 
@@ -512,21 +512,17 @@ describe("the package import rule", () => {
       workspaces: true,
       linkNodeModules: false,
       files: {
-        "packages/provider-alpha/package.json": JSON.stringify({
-          name: "@libredb/provider-alpha",
+        ...plantedInstalledPackage("@libredb/provider-alpha", { engines: [] }, PLANTED_VERSION, {
           dependencies: { "alpha-driver": "*" },
           optionalDependencies: { "alpha-optional": "*" },
           peerDependencies: { "alpha-peer": "*" },
           devDependencies: { "alpha-tool": "*" },
         }),
-        "packages/provider-beta/package.json": JSON.stringify({
-          name: "@libredb/provider-beta",
+        ...plantedInstalledPackage("@libredb/provider-beta", { engines: [] }, PLANTED_VERSION, {
           dependencies: { "alpha-driver": "*" },
         }),
-        "packages/provider-sdk/package.json": JSON.stringify({ name: SDK, dependencies: { ajv: "*" } }),
         // A provider package the bundled list does not name: its drivers are no bundled package's.
-        "packages/provider-gamma/package.json": JSON.stringify({
-          name: "@libredb/provider-gamma",
+        ...plantedInstalledPackage("@libredb/provider-gamma", { engines: [] }, PLANTED_VERSION, {
           dependencies: { "gamma-driver": "*" },
         }),
         ...plantedBundledList(["@libredb/provider-alpha", "@libredb/provider-beta"]),
@@ -568,8 +564,7 @@ describe("the package import rule", () => {
       workspaces: true,
       linkNodeModules: false,
       files: {
-        "packages/provider-alpha/package.json": JSON.stringify({
-          name: "@libredb/provider-alpha",
+        ...plantedInstalledPackage("@libredb/provider-alpha", { engines: [] }, PLANTED_VERSION, {
           dependencies: { "alpha-driver": "*" },
         }),
         ...plantedBundledList(["@libredb/provider-alpha"]),
@@ -613,8 +608,7 @@ describe("the package import rule", () => {
       workspaces: true,
       linkNodeModules: false,
       files: {
-        "packages/provider-alpha/package.json": JSON.stringify({
-          name: "@libredb/provider-alpha",
+        ...plantedInstalledPackage("@libredb/provider-alpha", { engines: [] }, PLANTED_VERSION, {
           dependencies: { events: "*" },
           peerDependencies: { buffer: "*" },
         }),

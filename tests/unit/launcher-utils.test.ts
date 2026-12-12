@@ -50,7 +50,7 @@ import { MANUAL_SIGNAL_HANDLING_VARIABLE as SERVER_MANUAL_SIGNAL_HANDLING_VARIAB
 import { type SpawnProbeOptions, spawnProbe, untilPrinted } from "../helpers/launcher-spawn-probe";
 import { describeIf, missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools";
 import { howItFailed } from "../helpers/spawn-outcome";
-import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
+import { bundledPackages } from "../../scripts/bundled-set.mjs";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "launcher-utils-test-"));
 /*
@@ -77,12 +77,12 @@ function sourceTexts(dir: string): string[] {
   return out;
 }
 
-/** Every variable a provider package of the repository declares as a path (`runtime.env[].path`). */
+/** Every variable a bundled provider package declares as a path (`runtime.env[].path`). */
 function declaredPathVariables(): Set<string> {
   const root = path.resolve(import.meta.dir, "../..");
   const names = new Set<string>();
-  for (const directory of providerPackageDirectories(root)) {
-    const manifest = JSON.parse(fs.readFileSync(path.join(root, directory, "libredb-provider.json"), "utf8")) as {
+  for (const { manifestFile } of bundledPackages(root)) {
+    const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as {
       readonly runtime?: { readonly env?: readonly { readonly name: string; readonly path?: true }[] };
     };
     for (const variable of manifest.runtime?.env ?? []) if (variable.path === true) names.add(variable.name);

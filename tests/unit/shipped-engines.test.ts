@@ -15,7 +15,8 @@ import {
   publishedPackageEngineDeclarations,
   publishedWireCompatibleNames,
 } from "../helpers/published-engines";
-import { plantedBundledList } from "../helpers/planted-bundled-list";
+import { BUNDLED_LIST } from "../../scripts/bundled-set.mjs";
+import { installedDirectory, plantedBundledList, plantedInstalledPackage } from "../helpers/planted-bundled-list";
 import { shippedEngineIds, shippedEngines } from "../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..");
@@ -33,15 +34,31 @@ function workspaceManifestIds(): string[] {
   });
 }
 
+/**
+ * The engine ids of the listed packages' installed manifests, each read from its directory in the bundled install by
+ * the list file's own names rather than through the bundled set, so the helpers that read the set are compared with an
+ * independent read.
+ */
+function installedManifestIds(): string[] {
+  const list = JSON.parse(readFileSync(path.join(ROOT, BUNDLED_LIST), "utf8")) as {
+    dependencies: Record<string, string>;
+  };
+  return Object.keys(list.dependencies).flatMap((name) => {
+    const manifestFile = path.join(ROOT, ...installedDirectory(name).split("/"), "libredb-provider.json");
+    const manifest = JSON.parse(readFileSync(manifestFile, "utf8")) as { engines: { id: string }[] };
+    return manifest.engines.map(({ id }) => id);
+  });
+}
+
 describe("the shipped engines", () => {
-  test("the shipped engines are the in-repo provider packages' engines, 44 in all, each id once", () => {
+  test("the shipped engines are the bundled packages' engines, 44 in all, each id once", () => {
     const engines = shippedEngines();
     expect(engines).toHaveLength(44);
     expect(new Set(shippedEngineIds()).size).toBe(44);
-    expect(shippedEngineIds()).toEqual(workspaceManifestIds());
+    expect(shippedEngineIds()).toEqual(installedManifestIds());
     for (const engine of engines) {
       expect(engine.declaration.id).toBe(engine.id);
-      expect(providerPackageDirectories(ROOT)).toContain(engine.packageDirectory);
+      expect(engine.packageDirectory).toStartWith(installedDirectory("@libredb/provider-"));
     }
   });
 
@@ -71,28 +88,31 @@ describe("the list refuses by name", () => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
-  /** A planted root whose bundled list names one planted provider package. */
+  /**
+   * A planted root whose bundled list names one planted provider package, installed with a manifest stating `engines`
+   * and a runtime entry, or holding `engines` as its text where it is a string.
+   */
   function plantedRoot(engines: unknown): string {
     const root = mkdtempSync(path.join(tmpdir(), "shipped-engines-"));
     roots.push(root);
-    const planted = path.join(root, "packages", "provider-planted");
-    mkdirSync(planted, { recursive: true });
-    for (const [file, text] of Object.entries(plantedBundledList(["@libredb/provider-planted"]))) {
+    const files = {
+      ...plantedBundledList(["@libredb/provider-planted"]),
+      ...plantedInstalledPackage("@libredb/provider-planted", typeof engines === "string" ? engines : { engines }),
+    };
+    for (const [file, text] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
       writeFileSync(path.join(root, file), text);
     }
-    writeFileSync(
-      path.join(planted, "package.json"),
-      JSON.stringify({ name: "@libredb/provider-planted", version: "1.0.0" }),
-    );
-    if (engines !== undefined) {
-      writeFileSync(
-        path.join(planted, "libredb-provider.json"),
-        typeof engines === "string" ? engines : JSON.stringify({ engines }),
-      );
-    }
     return root;
   }
+
+  /** The planted package's manifest under `root`. */
+  const manifestOf = (root: string): string =>
+    path.join(root, ...installedDirectory("@libredb/provider-planted").split("/"), "libredb-provider.json");
+
+  /** A manifest's text stating `engines` and a runtime entry, which the bundled set reads before the list does. */
+  const manifestText = (engines: unknown): string =>
+    JSON.stringify({ engines, runtime: { entry: "dist/index.mjs" } });
 
   /** A planted package engine with grants, copied from the first shipped engine's. */
   function plantedEngine(id: string): Record<string, unknown> {
@@ -105,17 +125,14 @@ describe("the list refuses by name", () => {
     expect(shippedEngineIds(plantedRoot([plantedEngine("acmeplanted")]))).toEqual(["acmeplanted"]);
 
     const missing = plantedRoot(undefined);
-    expect(() => shippedEngines(missing)).toThrow(
-      path.join(missing, "packages", "provider-planted", "libredb-provider.json"),
-    );
+    rmSync(manifestOf(missing));
+    expect(() => shippedEngines(missing)).toThrow(`${manifestOf(missing)}: the manifest is missing`);
     const unreadable = plantedRoot("{ not json");
     expect(() => shippedEngines(unreadable)).toThrow(
-      `${path.join(unreadable, "packages", "provider-planted", "libredb-provider.json")} is not JSON`,
+      `${manifestOf(unreadable)}: the manifest is not UTF-8 JSON without a byte order mark`,
     );
-    const noArray = plantedRoot(JSON.stringify({ engines: "acmeplanted" }));
-    expect(() => shippedEngines(noArray)).toThrow(
-      `${path.join(noArray, "packages", "provider-planted", "libredb-provider.json")} has no engines array`,
-    );
+    const noArray = plantedRoot(manifestText("acmeplanted"));
+    expect(() => shippedEngines(noArray)).toThrow(`${manifestOf(noArray)} has no engines array`);
     const noId = plantedRoot([{ ...plantedEngine("acmeplanted"), id: 7 }]);
     expect(() => shippedEngines(noId)).toThrow("states an engine with no string id");
     const noGrants = plantedRoot([{ ...plantedEngine("acmeplanted"), grants: undefined }]);

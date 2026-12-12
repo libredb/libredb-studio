@@ -45,7 +45,7 @@ import {
   realIo,
   renderBaseline,
 } from "../../scripts/isolation-ratchet";
-import { plantedBundledList } from "../helpers/planted-bundled-list";
+import { plantedBundledList, plantedInstalledPackage } from "../helpers/planted-bundled-list";
 import { shippedEngineIds } from "../helpers/shipped-engines";
 import { INWARD_IMPORTS } from "./lib/db/provider-imports/inward-allowlist";
 
@@ -443,16 +443,12 @@ describe("the bundled set and the frozen copies", () => {
     return root;
   }
 
-  /** A workspace provider package `packages/provider-<id>/`, named `@libredb/provider-<id>`, serving the engine `id`. */
+  /** The bundled install's copy of the provider package `@libredb/provider-<id>`, serving the engine `id`. */
   function plantedPackage(id: string): Files {
-    return {
-      [`packages/provider-${id}/package.json`]: `${JSON.stringify({ name: `@libredb/provider-${id}`, version: "1.0.0" })}\n`,
-      [`packages/provider-${id}/libredb-provider.json`]: `${JSON.stringify({ engines: [{ id }] })}\n`,
-      [`packages/provider-${id}/src/index.ts`]: "export {};\n",
-    };
+    return plantedInstalledPackage(`@libredb/provider-${id}`, { engines: [{ id }] });
   }
 
-  test("a planted provider directory the bundled list does not name adds no engine id, and an engine the list names counts in core", () => {
+  test("a planted installed package the bundled list does not name adds no engine id, and an engine the list names counts in core", () => {
     const root = plantedRepository({
       ...plantedBundledList(["@libredb/provider-listed"]),
       ...plantedPackage("listed"),

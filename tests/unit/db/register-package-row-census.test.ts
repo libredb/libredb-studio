@@ -6,8 +6,8 @@
  * the line its reviewer reads.
  *
  * For every bundled provider package (`bundledPackages`, scripts/bundled-set.mjs: each package
- * `distribution/bundled/package.json` lists, at its listed version, read from the bundled set, so the census reads the
- * installed packages once they leave the repository's workspace; a package the list does not name is not read), the
+ * `distribution/bundled/package.json` lists, at its listed version, read from the bundled install through the bundled
+ * set; a package the list does not name is not read), the
  * census validates the manifest with the SDK's manifest validator, then, for each engine that states `grants`:
  * - reads it as the grant register reads a row (`manifestGrantRows`, src/lib/provider-host/manifest-grants.ts, and
  *   `registerRefusals`), keyed by the package.json name and version and a digest generated at run time, since nothing
@@ -21,10 +21,8 @@
  * tests/unit/scripts/providers-pack.test.ts.
  *
  * Each problem names the package and, where it is the engine's, the engine. A planted root proves the census fails and
- * passes: a planted package lives in a planted root under the system's temporary directory, never under the
- * repository's packages/, since the isolation ratchet reads any `packages/provider-<name>/` directory there as an
- * engine package serving the engines its manifest declares, and the census reads only its files, so no planted root
- * needs a build or node_modules. Engine ids are fixture ids of the form `acme<case>`; no file mode or line ending is
+ * passes: a planted package lives in the bundled install of a planted root under the system's temporary directory,
+ * and the census reads only its package.json and manifest, so no planted root needs a build. Engine ids are fixture ids of the form `acme<case>`; no file mode or line ending is
  * read, so every platform reaches each step alike.
  */
 import { afterAll, describe, expect, test } from "bun:test";
@@ -47,7 +45,7 @@ import {
 } from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { bundledPackages } from "../../../scripts/bundled-set.mjs";
-import { plantedBundledList } from "../../helpers/planted-bundled-list";
+import { installedDirectory, plantedBundledList } from "../../helpers/planted-bundled-list";
 
 const REPOSITORY_ROOT = fs.realpathSync.native(path.resolve(import.meta.dir, "..", "..", ".."));
 
@@ -124,7 +122,7 @@ function root(files: Readonly<Record<string, string>>): string {
 }
 
 const PLANTED_NAME = "@libredb/provider-acmecensus";
-const PLANTED_DIRECTORY = "packages/provider-acmecensus";
+const PLANTED_DIRECTORY = installedDirectory(PLANTED_NAME);
 const PLANTED_ENGINE = "acmecensus";
 
 /** A package.json named `name` at 1.0.0. */
@@ -197,7 +195,7 @@ describe("the first-party grant census", () => {
     const planted = root({
       ...packageFiles(PLANTED_DIRECTORY, PLANTED_NAME, plantedManifest(PLANTED_ENGINE)),
       ...packageFiles(
-        "packages/provider-acmequiet",
+        installedDirectory("@libredb/provider-acmequiet"),
         "@libredb/provider-acmequiet",
         plantedManifest("acmequiet", false),
       ),
@@ -263,7 +261,7 @@ describe("the first-party grant census", () => {
 
     // A listed manifest the SDK's validator refuses fails by package; the census reads only the bundled set, so the
     // same manifest in a package the list does not name is not read.
-    const bareFiles = packageFiles("packages/provider-acmebare", "@libredb/provider-acmebare", {
+    const bareFiles = packageFiles(installedDirectory("@libredb/provider-acmebare"), "@libredb/provider-acmebare", {
       engines: [{ id: "acmebare" }],
       runtime: { entry: "dist/index.mjs" },
     });
