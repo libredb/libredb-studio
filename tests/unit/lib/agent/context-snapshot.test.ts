@@ -1276,6 +1276,20 @@ describe("captureContextSnapshot — an environment failure on the composed path
       logged.mockRestore();
     }
   });
+
+  test("a fault of this server's own during the grounding read ends the capture by itself, never as an unreachable database", async () => {
+    // `environmentFailure` maps two classes and hands anything else back: a `TypeError` raised by Studio's own artifact
+    // store is this server's bug, not a property of the user's database, so the capture rethrows it unchanged rather
+    // than telling the run its database could not be reached.
+    const h = harness("postgres");
+    const fault = new TypeError(randomUUID());
+    const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
+    spyOn(artifacts, "get").mockImplementation(() => {
+      throw fault;
+    });
+
+    await expect(captureContextSnapshot({ ...h.context, artifacts })).rejects.toBe(fault);
+  });
 });
 
 /**
