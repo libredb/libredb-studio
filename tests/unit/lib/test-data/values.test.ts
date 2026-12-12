@@ -19,7 +19,16 @@ describe("testDataValueWriter", () => {
   test("answers a state, a company, a hex color and an IPv4 address for columns of those names", () => {
     const value = testDataValueWriter(new Set());
     const states = ["California", "New York", "Texas", "Florida", "Illinois", "Pennsylvania", "Ohio", "Georgia"];
-    const companies = ["Acme Corp", "TechStart", "GlobalSync", "NovaTech", "DataFlow", "CloudPeak", "ByteWise", "NetSphere"];
+    const companies = [
+      "Acme Corp",
+      "TechStart",
+      "GlobalSync",
+      "NovaTech",
+      "DataFlow",
+      "CloudPeak",
+      "ByteWise",
+      "NetSphere",
+    ];
     for (let row = 0; row < 20; row++) {
       expect(states).toContain(value("state", "state", "string", row));
       expect(companies).toContain(value("company", "company", "string", row));
