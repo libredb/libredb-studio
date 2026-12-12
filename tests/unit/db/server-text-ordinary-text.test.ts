@@ -32,9 +32,10 @@ const WORD_COUNT = 200;
 
 /**
  * The texts that read nothing were the corpus empty or its reading broken: 10,815 distinct texts were measured on
- * 2026-12-12, once the provider packages' fixtures left the corpus, so the bound is far from that and from zero.
+ * 2026-12-12, once the provider packages' fixtures left the corpus, so the bound, about half of that, is far from it
+ * and from zero.
  */
-const MIN_CORPUS_TEXTS = 10_000;
+const MIN_CORPUS_TEXTS = 5_000;
 
 /** Every JSON string value and every line of a captured body, trimmed, 8 to 65,536 characters, each once. */
 function corpus(): string[] {

@@ -25,6 +25,24 @@ describe("a call refusal read by its record", () => {
     expect(callRefusalRecord(new CallRefusalError([BUDGET]))).toEqual({ refusals: [BUDGET] });
   });
 
+  test("a cause stated as undefined is no cause: the record holds no cause key", () => {
+    const read = callRefusalRecord(Object.assign(named([BUDGET]), { cause: undefined }));
+    expect(read).toEqual({ refusals: [BUDGET] });
+    expect(read !== undefined && "cause" in read).toBe(false);
+  });
+
+  test("a proxy is never read, so no trap of it runs, its prototype trap included", () => {
+    const traps: string[] = [];
+    const trapped = new Proxy(named([BUDGET]), {
+      getPrototypeOf: () => {
+        traps.push("getPrototypeOf");
+        throw new Error("the proxy's prototype trap ran");
+      },
+    });
+    expect(callRefusalRecord(trapped)).toBeUndefined();
+    expect(traps).toEqual([]);
+  });
+
   test("an error of another class that carries the same record reads the same, and no member of its own is kept", () => {
     const own = { ...FIELD };
     const read = callRefusalRecord(named([own]));
@@ -38,12 +56,17 @@ describe("a call refusal read by its record", () => {
     const getter = Object.defineProperty({ ...BUDGET }, "pointer", { get: () => "/rows/0", enumerable: true });
     const refusalsGetter = Object.defineProperty(new Error("refused"), "refusals", { get: () => [BUDGET] });
     refusalsGetter.name = "CallRefusalError";
+    const limitGetter = Object.defineProperty({ ...FIELD }, "limit", { get: () => 16, enumerable: true });
+    class Inherited extends Error {}
+    Object.defineProperty(Inherited.prototype, "name", { value: "CallRefusalError" });
+    const inheritedName = Object.assign(new Inherited("refused"), { refusals: [BUDGET] });
     const holed: unknown[] = new Array(2);
     holed[1] = FIELD;
     const unread: [string, unknown][] = [
       ["no error", { name: "CallRefusalError", refusals: [BUDGET] }],
       ["another name", named([BUDGET], "RefusalError")],
       ["an inherited name", Object.assign(new (class CallRefusalError extends Error {})(), { refusals: [BUDGET] })],
+      ["a name on the prototype", inheritedName],
       ["a proxy", new Proxy(named([BUDGET]), {})],
       ["refusals that are no array", named({ 0: BUDGET, length: 1 })],
       ["refusals read by a getter", refusalsGetter],
@@ -60,6 +83,7 @@ describe("a call refusal read by its record", () => {
       ["a member no refusal has", named([{ ...BUDGET, reason: "wide" }])],
       ["a symbol member", named([{ ...BUDGET, [Symbol("extra")]: true }])],
       ["a member read by a getter", named([getter])],
+      ["an optional member read by a getter", named([limitGetter])],
     ];
     for (const [what, value] of unread) expect([what, callRefusalRecord(value)]).toEqual([what, undefined]);
   });
