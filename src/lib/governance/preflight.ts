@@ -29,7 +29,6 @@ import { servedEngines, unavailableEngines } from "@/lib/db/server-catalog";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import {
   governanceAllowedEngines,
-  governanceAllowedEnginesNamed,
   governanceEnabled,
   governanceMaxStalenessMs,
   governancePostgresSchema,
@@ -211,15 +210,14 @@ export function verifyGovernanceEnvAtBoot(): boolean {
  * engine, and every row of the engine it meant would be skipped: the problem names each in the sentence
  * `unknownTypeSentence` gives it, the one every Studio surface refuses such a type with. An engine only a refused
  * package names passes, as `LIBREDB_ENABLED_PROVIDERS` keeps such an id: its rows are skipped as PROVIDER_UNKNOWN
- * while the package stays refused, and the server's log names the package and why. Only a list the operator named is
- * checked: the default names engines an install may leave out through `LIBREDB_ENABLED_PROVIDERS`, whose rows are
- * then skipped as PROVIDER_UNKNOWN as any other row of an engine no admitted package serves.
+ * while the package stays refused, and the server's log names the package and why.
  */
 function unknownEnginesProblem(): string | null {
-  if (!governanceAllowedEnginesNamed()) return null;
+  const allowed = governanceAllowedEngines();
+  if (allowed === null) return null;
   const served = servedEngines();
   const unavailable = unavailableEngines();
-  const sentences = governanceAllowedEngines()
+  const sentences = allowed
     .filter((engine) => !served.has(engine) && !unavailable.has(engine))
     .map((engine) => unknownTypeSentence(engine));
   if (sentences.length === 0) return null;

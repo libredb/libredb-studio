@@ -113,38 +113,18 @@ export function governanceMaxStalenessMs(): number {
   return ms;
 }
 
-/**
- * The engines a governance install admits when `GOVERNANCE_ALLOWED_ENGINES` is unset: the list release 1.3.0
- * admitted, so an install that never set the variable keeps its rows across the upgrade. It emptied as each of these
- * engines moved into its provider package, while governance could not yet admit a package's engine; row admission
- * reads the installed catalog since #3210, so the list holds again.
- */
-const ALLOWED_ENGINES_DEFAULT: readonly string[] = Object.freeze([
-  "postgres",
-  "mysql",
-  "mssql",
-  "oracle",
-  "mongodb",
-  "redis",
-]);
-
-/** Whether `GOVERNANCE_ALLOWED_ENGINES` names engines itself, rather than leaving `ALLOWED_ENGINES_DEFAULT` in force. */
-export function governanceAllowedEnginesNamed(): boolean {
-  const raw = process.env.GOVERNANCE_ALLOWED_ENGINES;
-  return raw !== undefined && raw.trim() !== "";
-}
-
 /** The shape of a Studio connection type id, which the contract's CHECK on `connections_v1.engine` enforces. */
 const ENGINE_ID = /^[a-z][a-z0-9]{0,31}$/;
 
 /**
  * The connection type ids governance admits: `GOVERNANCE_ALLOWED_ENGINES` as a comma list, trimmed, with empty
- * entries dropped and each engine kept once, or `ALLOWED_ENGINES_DEFAULT` when unset or blank. An
- * engine that opens a local file is never admitted, whatever this list says (docs/GOVERNANCE.md, row admission).
+ * entries dropped and each engine kept once, or `null` when unset or blank, which admits every engine an admitted
+ * provider package serves, as release 1.3.0 admitted every engine its default list named. An engine that opens a local
+ * file is never admitted, whatever this list says (docs/GOVERNANCE.md, row admission).
  */
-export function governanceAllowedEngines(): readonly string[] {
+export function governanceAllowedEngines(): readonly string[] | null {
   const raw = process.env.GOVERNANCE_ALLOWED_ENGINES;
-  if (raw === undefined || raw.trim() === "") return ALLOWED_ENGINES_DEFAULT;
+  if (raw === undefined || raw.trim() === "") return null;
   const engines = [
     ...new Set(
       raw

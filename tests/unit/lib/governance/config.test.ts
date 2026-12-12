@@ -12,7 +12,6 @@ import path from "node:path";
 import { CONTRACT_OBJECTS, DEFAULT_GOVERNANCE_SCHEMA } from "@/lib/governance/contract";
 import {
   governanceAllowedEngines,
-  governanceAllowedEnginesNamed,
   governanceEnabled,
   governanceMaxStalenessMs,
   governancePostgresSchema,
@@ -212,19 +211,10 @@ describe("GOVERNANCE_MAX_STALENESS_MS", () => {
 });
 
 describe("GOVERNANCE_ALLOWED_ENGINES", () => {
-  test("defaults to the engines release 1.3.0 admitted, so an install that never set the variable keeps its rows", () => {
-    const released = ["postgres", "mysql", "mssql", "oracle", "mongodb", "redis"];
-    expect(governanceAllowedEngines()).toEqual(released);
+  test("unset or blank names no list: every engine an admitted package serves is admitted, as 1.3.0 admitted its default", () => {
+    expect(governanceAllowedEngines()).toBeNull();
     process.env.GOVERNANCE_ALLOWED_ENGINES = "  ";
-    expect(governanceAllowedEngines()).toEqual(released);
-  });
-
-  test("reads as named only when the variable holds a non-blank value", () => {
-    expect(governanceAllowedEnginesNamed()).toBe(false);
-    process.env.GOVERNANCE_ALLOWED_ENGINES = "  ";
-    expect(governanceAllowedEnginesNamed()).toBe(false);
-    process.env.GOVERNANCE_ALLOWED_ENGINES = "postgres";
-    expect(governanceAllowedEnginesNamed()).toBe(true);
+    expect(governanceAllowedEngines()).toBeNull();
   });
 
   test("a comma list is trimmed, drops empty entries and keeps each engine once, in order", () => {
