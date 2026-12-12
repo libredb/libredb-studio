@@ -39,11 +39,12 @@ describe(".trivyignore.yaml suppression policy", () => {
     expect(Array.isArray(vulnerabilities)).toBe(true);
   });
 
-  test("holds only the dompurify pin Monaco keeps - the CRITICAL/fixable threshold covers everything else", () => {
+  test("holds no suppression - the CRITICAL/fixable threshold covers everything", () => {
     // Not a requirement on the file's size. A record of the current, expected
     // state, so a new entry is a decision someone reviewed rather than one that
-    // slipped in; remove the dompurify id here when Monaco releases past 3.4.15.
-    expect(vulnerabilities.map((entry) => entry.id)).toEqual(["GHSA-cg2g-xh64-v4q7"]);
+    // slipped in. The last entry, GHSA-cg2g-xh64-v4q7, went when monaco-editor
+    // 0.58.0 took DOMPurify 3.4.17, the release that fixes it.
+    expect(vulnerabilities.map((entry) => entry.id)).toEqual([]);
   });
 
   test("every suppression names the advisory it suppresses", () => {
