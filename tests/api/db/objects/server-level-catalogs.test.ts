@@ -329,7 +329,7 @@ describe("the object routes on a server-level connection", () => {
     ]);
   });
 
-  test("a catalog the server session does not list is refused before any session opens in it", async () => {
+  test("a catalog the server session does not list, and a read below the top level that names no database, are refused before any session opens in it", async () => {
     const { opens } = routedServerHooks(ROUTED, DATABASES);
     const connection = serverConnection(ROUTED);
     const refused = await post("objects/containers", { connection, parent: ["template1"] });
@@ -339,6 +339,17 @@ describe("the object routes on a server-level connection", () => {
     // An address that names no database below the top level is refused before any read.
     const unnamed = await post("objects/counts", { connection, container: [] });
     expect(unnamed.status).toBe(400);
+    // A containers read whose parent is empty asks below the top level and names no database: refused not-sent, by
+    // Studio's sentence, before any session opens.
+    const parentless = await post("objects/containers", { connection, parent: [] });
+    expect(parentless).toEqual({
+      status: 400,
+      body: expect.objectContaining({
+        error:
+          "This connection reaches every database on its server, so a request below its databases names the database first.",
+        outcome: "not-sent",
+      }),
+    });
     expect(opened(opens)).toEqual([[true, undefined]]);
   });
 
