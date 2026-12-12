@@ -260,7 +260,12 @@ describe("connectionFormOf", () => {
     expect(drawnUnder(ownOrder.form.connectionFields).body).toEqual(ownOrder.body);
     // The control: an order that names a field draws it first, so the order left out did not draw the same by chance.
     expect(drawnUnder(["saslMechanism"]).body).not.toEqual(ownOrder.body);
-    expect(drawnUnder(["saslMechanism"]).body[0]).toEqual({ kind: "field", field: "saslMechanism" });
+    const first = drawnUnder(["saslMechanism"]);
+    const [head] = first.body;
+    // Drawn alone, with the descriptor its form composed.
+    expect(
+      head?.kind === "field" && [head.field, head.descriptor === first.form.declaredFields?.saslMechanism],
+    ).toEqual(["saslMechanism", true]);
   });
 
   test("a form that leaves its field rules and credential warnings out checks no field and warns about none, and a rule that leaves its required sentence or format out passes a blank field and any text", () => {

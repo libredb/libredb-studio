@@ -77,18 +77,13 @@ const SQL_REQUEST_SLOTS = Object.freeze({
 
 /**
  * The slot of the function that writes `engine`'s request of `form`: its dialect row's where the row names request
- * functions, else its SQL statement facts'.
- *
- * @throws {TypeError} A host defect: a count asked of an engine whose SQL statement facts write its requests, whose
- * count Studio writes, which every caller refuses first (`requestFunctionNamed`).
+ * functions, else its SQL statement facts'. A count's is always the dialect row's, the one place a count function is
+ * named: SQL statement facts name none, since Studio writes an SQL engine's count, so an engine that names no count
+ * function there is refused by the call itself (`callPackageFunction`), which every caller asks first
+ * (`requestFunctionNamed`).
  */
 function requestSlot(engine: EngineRecord, form: DialectRequestForm) {
-  if (engine.client.editor.dialect?.requestFunctions !== undefined) return REQUEST_SLOTS[form];
-  if (form === "count") {
-    throw new TypeError(
-      `writePackageRequest: the engine ${engine.id} names no count function in its SQL statement facts`,
-    );
-  }
+  if (form === "count" || engine.client.editor.dialect?.requestFunctions !== undefined) return REQUEST_SLOTS[form];
   return SQL_REQUEST_SLOTS[form];
 }
 

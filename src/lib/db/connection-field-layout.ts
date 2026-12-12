@@ -13,16 +13,12 @@
  *
  * UI-free, like the two tables it reads, so it is tested without a render.
  */
-import {
-  type ConnectionFormSpec,
-  type DialogField,
-  dialogFieldDescriptor,
-  isDeclaredField,
-} from "@/lib/db/connection-form";
+import { type ConnectionFormSpec, type DialogField, declaredFieldDescriptor } from "@/lib/db/connection-form";
 import { connectionFieldShown, type DialogFieldValues } from "@/lib/db/connection-field-rules";
 import type { DeclaredFieldName } from "@libredb/provider-sdk/manifest";
 import {
   type BodyConnectionField,
+  type BodyFieldDescriptor,
   bodyFieldDescriptor,
   CONNECTION_FIELD_DESCRIPTORS,
   CONNECTION_FIELD_GROUPS,
@@ -44,7 +40,14 @@ export type ConnectionFormSlot =
       readonly group: ConnectionFieldGroupName;
       readonly fields: readonly BodyConnectionField[];
     }
-  | { readonly kind: "field"; readonly field: DrawnField };
+  /** One field alone, with the descriptor it is drawn by: its descriptor row, or the one its form composed. */
+  | { readonly kind: "field"; readonly field: DrawnField; readonly descriptor: BodyFieldDescriptor };
+
+/** A field its engine declares behind the Advanced accordion, with the descriptor its form composed for it. */
+export interface AdvancedField {
+  readonly field: DeclaredFieldName;
+  readonly descriptor: BodyFieldDescriptor;
+}
 
 export interface ConnectionFormLayout {
   /**
@@ -59,15 +62,14 @@ export interface ConnectionFormLayout {
    * The fields the engine declares behind the Advanced accordion, in its order, each while its condition holds, where
    * it states one.
    */
-  readonly advanced: readonly DeclaredFieldName[];
+  readonly advanced: readonly AdvancedField[];
 }
 
 /**
- * Whether `field`, a field the engine of `config` declares for itself, is drawn behind the Advanced accordion: its form
- * composes a field declared there (`dialog.advanced`) as the accordion's compact box, and no other field as one.
+ * Whether a field the engine declares for itself, drawn by `descriptor`, is drawn behind the Advanced accordion: its
+ * form composes a field declared there (`dialog.advanced`) as the accordion's compact box, and no other field as one.
  */
-function behindAdvanced(config: ConnectionFormSpec, field: DeclaredFieldName): boolean {
-  const { control } = dialogFieldDescriptor(config, field);
+function behindAdvanced({ control }: BodyFieldDescriptor): boolean {
   return control.kind === "text" && control.compact === true;
 }
 
@@ -82,13 +84,14 @@ function groupOf(config: ConnectionFormSpec, field: BodyConnectionField): Connec
 export function connectionFormLayout(config: ConnectionFormSpec, values: DialogFieldValues): ConnectionFormLayout {
   const fields = drawnOrder(config);
   const body: ConnectionFormSlot[] = [];
-  const advanced: DeclaredFieldName[] = [];
+  const advanced: AdvancedField[] = [];
   const drawnGroups = new Set<ConnectionFieldGroupName>();
   for (const field of fields) {
-    if (isDeclaredField(config, field)) {
+    const declared = declaredFieldDescriptor(config, field);
+    if (declared !== undefined) {
       if (!connectionFieldShown(config, field, values)) continue;
-      if (behindAdvanced(config, field)) advanced.push(field);
-      else body.push({ kind: "field", field });
+      if (behindAdvanced(declared)) advanced.push({ field, descriptor: declared });
+      else body.push({ kind: "field", field, descriptor: declared });
       continue;
     }
     if (!isBodyConnectionField(field)) {
@@ -107,7 +110,7 @@ export function connectionFormLayout(config: ConnectionFormSpec, values: DialogF
     if (!connectionFieldShown(config, field, values)) continue;
     const group = groupOf(config, field);
     if (group === undefined) {
-      body.push({ kind: "field", field });
+      body.push({ kind: "field", field, descriptor: bodyFieldDescriptor(field) });
       continue;
     }
     if (drawnGroups.has(group)) continue;

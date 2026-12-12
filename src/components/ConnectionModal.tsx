@@ -39,7 +39,7 @@ import {
   sslPanelOffered,
   type ConnectionField,
 } from "@/lib/db-ui-config";
-import { isBodyConnectionField, savedFieldValues } from "@/lib/db/connection-fields";
+import { type BodyFieldDescriptor, isBodyConnectionField, savedFieldValues } from "@/lib/db/connection-fields";
 import { connectionFormLayout, type DrawnField } from "@/lib/db/connection-field-layout";
 import { savedDeclaredValues } from "@/lib/db/connection-form";
 import {
@@ -819,11 +819,18 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
   const requiredProps = (field: ConnectionField) => (isRequired(field) ? { "aria-required": true as const } : {});
 
   /** One field the engine takes, drawn by its descriptor: a core field's, or one the engine declares for itself. */
-  const fieldControl = (field: DrawnField) => (
+  const fieldControl = ({
+    field,
+    descriptor,
+  }: {
+    readonly field: DrawnField;
+    readonly descriptor: BodyFieldDescriptor;
+  }) => (
     <ConnectionFieldControl
       key={field}
       config={uiConfig}
       field={field}
+      descriptor={descriptor}
       value={isBodyConnectionField(field) ? fieldValues[field] : (declaredValues[field] ?? "")}
       onChange={setFieldValue}
       credentialWarning={credentialWarning}
@@ -1042,7 +1049,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                     />
                   );
                 }
-                return fieldControl(slot.field);
+                return fieldControl(slot);
               })}
             </>
           )}
@@ -1059,7 +1066,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
           >
             <Settings2 strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-orange" />
             <span>Advanced</span>
-            {layout.advanced.some((field) => (declaredValues[field] ?? "") !== "") && (
+            {layout.advanced.some(({ field }) => (declaredValues[field] ?? "") !== "") && (
               <span className="ml-1 px-1.5 py-0.5 rounded text-[0.625rem] bg-hue-orange-tint/10 text-hue-orange border border-hue-orange-tint/20">
                 SET
               </span>

@@ -25,10 +25,8 @@ import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionImportDeclaration } from "@/lib/connection-import";
 import {
   type BodyFieldDescriptor,
-  bodyFieldDescriptor,
   CONNECTION_FIELD_DESCRIPTORS,
   type ConnectionFieldInput,
-  isBodyConnectionField,
   savedValueBy,
   type ConnectionField,
 } from "@/lib/db/connection-fields";
@@ -578,22 +576,17 @@ export function isDeclaredField(config: Pick<ConnectionFormSpec, "declaredFields
 }
 
 /**
- * How the dialog draws `field` for the engine of `config`: a core field's descriptor row (`bodyFieldDescriptor`), or
- * the descriptor the form composed for a field its engine declares for itself (`declaredFields`). The one reader of a
- * drawn field's descriptor, so a declared name never indexes a core table.
- *
- * @throws {Error} Naming the form and the field, for a field that is neither one the renderer draws nor one the
- * engine declares.
+ * How the dialog draws `field` where the engine of `config` declares it for itself: the descriptor the form composed
+ * for it (`declaredFields`), or undefined for any other field. The one reader of a declared field's descriptor, so a
+ * declared name never indexes a core table; a core field's is its descriptor row (`bodyFieldDescriptor`).
  */
-export function dialogFieldDescriptor(
-  config: Pick<ConnectionFormSpec, "label" | "declaredFields">,
-  field: DialogField,
-): BodyFieldDescriptor {
-  if (isBodyConnectionField(field)) return bodyFieldDescriptor(field);
-  if (config.declaredFields !== undefined && Object.hasOwn(config.declaredFields, field)) {
-    return config.declaredFields[field];
-  }
-  throw new Error(`${config.label} draws no connection field ${field}.`);
+export function declaredFieldDescriptor(
+  config: Pick<ConnectionFormSpec, "declaredFields">,
+  field: string,
+): BodyFieldDescriptor | undefined {
+  return config.declaredFields !== undefined && Object.hasOwn(config.declaredFields, field)
+    ? config.declaredFields[field]
+    : undefined;
 }
 
 /** Whether the dialog offers the SSL / TLS panel for the form `config`: false only where it says `showSslPanel: false`. */
