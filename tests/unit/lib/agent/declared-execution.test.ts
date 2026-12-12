@@ -613,6 +613,25 @@ describe("a package engine's declared curated reading", () => {
     expect(declaredShortfallNotice(LANGUAGE, "no-plan-comparison")).toBeUndefined();
   });
 
+  test("a reading called again with the same values is answered as already made and read once, and one outside its schema records no declared event", async () => {
+    const seen = hooksOf(ENGINE, () => rowsAnswer(2));
+    const { events, turns } = await drive([
+      callsTool("sample_widgets", { space: "w1" }),
+      callsTool("sample_widgets", { space: "w1" }),
+      callsTool("sample_widgets", { space: "Bad_Label" }),
+      answersProse("Nothing more."),
+    ]);
+
+    expect(seen.readings).toHaveLength(1);
+    expect(events.filter((event) => event.kind === "declared-evidence")).toHaveLength(1);
+    const told = turns.map((turn) => {
+      const last = ((turn.body.messages ?? []) as unknown[]).at(-1) as { role?: string; content?: string } | undefined;
+      return last?.role === "tool" ? (last.content ?? "") : "";
+    });
+    expect(told[2]).toStartWith("This exact call was already made in this run. Step ");
+    expect(told[3]).toStartWith("The arguments did not match the shape this tool declares, so nothing was done.");
+  });
+
   test("two inputs differing in case are two reads", async () => {
     // A refused reading is recorded in the repair ledger so the identical reading is not asked for twice; one whose
     // value differs only in case is another reading, and reaches the package.
