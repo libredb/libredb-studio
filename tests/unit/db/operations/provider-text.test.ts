@@ -298,7 +298,7 @@ describe("the withheld sentences", () => {
       "a copy with its quote doubled",
       () => {
         const secret = `it's${crypto.randomUUID().slice(0, 6)}`;
-        return { secret, text: `login ${secret} failed near '${secret.replace("'", "''")}'` };
+        return { secret, text: `login ${secret} failed near '${secret.replaceAll("'", "''")}'` };
       },
     ],
     [
