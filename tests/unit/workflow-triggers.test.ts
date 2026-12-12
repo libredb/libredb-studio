@@ -235,6 +235,13 @@ describe("what a pull request runs", () => {
     expect(Object.keys(ci.on)).toEqual(expect.arrayContaining(["pull_request", "push", "workflow_dispatch"]));
     expect((ci.on.push as { branches: string[] }).branches).toContain("main");
   });
+
+  test("ci.yml's pull request trigger filters no path and no branch, so a bump cannot skip a test", () => {
+    // A version bump of the SDK or of a bundled provider package changes only package.json files and lockfiles; the
+    // write confirmation set (tests/unit/write-confirmation-set.test.ts) runs on it because the required test job runs
+    // every test file on every pull request. A path or branch filter here would let a bump skip it, unreported.
+    expect(Object.keys(ci.on.pull_request as Record<string, unknown>)).toEqual(["types"]);
+  });
 });
 
 describe("the main-only cross-platform legs", () => {
