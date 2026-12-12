@@ -9,7 +9,7 @@ import { inspectAgentStatement } from "@/lib/db/operations/statement-guard";
 import { PLAN_ESTIMATE_OPERATIONS } from "../../agent-manifest";
 import { offersRefusalExamples } from "../../models";
 import { AGENT_EVIDENCE_CONTRACT, evidenceSchema, unavailable } from "../../tool-contracts";
-import type { AgentToolDefinition } from "../../tools";
+import type { AgentRecommendChangeDefinition } from "../../tools";
 import type { AgentEvidenceReference, AgentRunEvent } from "../../types";
 import type { AgentRecommendationCard } from "../pack";
 
@@ -200,13 +200,6 @@ function readDisplacedRecommendation(input: unknown): unknown {
   return read;
 }
 
-/** The reference `recommend_change` definition, the one `AGENT_TOOL_DEFINITIONS` holds. */
-export const SQL_RECOMMEND_CHANGE: AgentToolDefinition = Object.freeze({
-  name: "recommend_change",
-  description: `Propose one index or one rewrite for the user to apply themselves. The statement is never executed by this run; it is offered to the user's editor. Every recommendation must cite evidence this run produced. ${AGENT_EVIDENCE_CONTRACT}`,
-  inputSchema: recommendationSchema,
-});
-
 /**
  * `recommend_change`'s own call shape — the one evidence-bearing tool that never stated it.
  *
@@ -370,4 +363,12 @@ export const SQL_STATEMENT_CARD = Object.freeze<AgentRecommendationCard<Recommen
       modelText: `Recommendation recorded: one ${card.change}, offered to the user and not executed. It is theirs to apply.`,
     };
   },
+});
+
+/** The reference `recommend_change` definition, the one `AGENT_TOOL_DEFINITIONS` holds, carrying the statement card. */
+export const SQL_RECOMMEND_CHANGE: AgentRecommendChangeDefinition = Object.freeze({
+  name: "recommend_change",
+  description: `Propose one index or one rewrite for the user to apply themselves. The statement is never executed by this run; it is offered to the user's editor. Every recommendation must cite evidence this run produced. ${AGENT_EVIDENCE_CONTRACT}`,
+  inputSchema: recommendationSchema,
+  card: SQL_STATEMENT_CARD,
 });

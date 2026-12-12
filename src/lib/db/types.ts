@@ -516,10 +516,11 @@ export interface DialectOffers {
 }
 
 /**
- * Whether column profiling may be offered for this engine: the one gate both row menus
+ * Whether column profiling may be offered for this engine: the gate both row menus
  * (`src/components/object-tree/row-actions.ts` and the mobile
- * `src/components/schema-explorer/TableItem.tsx`) and `POST /api/db/profile` ask, so that no
- * menu offers an action the route refuses.
+ * `src/components/schema-explorer/TableItem.tsx`) ask. `POST /api/db/profile` asks the record's
+ * `offers.columnProfile`, which `packageProfileOffer` (src/lib/db/server-catalog-compose.ts) composes by the same rule,
+ * so that no menu offers an action the route refuses.
  *
  * The route writes SQL aggregates for `"sql"`, so profiling is offered for it whatever the engine's dialect row says: a
  * dialect declared beside `"sql"` is offered profiling, while `offersCountQuery` below withholds its count. Beside any

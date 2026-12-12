@@ -185,7 +185,7 @@ describe("the composer of a data-declared language", () => {
     });
     expect(server.shortfallNotices).toEqual({});
     expect(server.catalogAdvice).toBeUndefined();
-    expect(server.recommendationCard).toBeUndefined();
+    expect(Object.values(server.toolOverrides).some((row) => row?.recommend_change !== undefined)).toBe(false);
 
     for (const composed of [
       client,
@@ -384,7 +384,7 @@ describe("the composer of a data-declared language", () => {
     );
     expect(Object.keys(cardedServer.toolOverrides)).toEqual(["investigation", "query-optimization"]);
     expect(cardedServer.toolOverrides["query-optimization"]?.recommend_change).toBe(card.definition);
-    expect(cardedServer.recommendationCard).toBe(card.card as never);
+    expect(card.definition.card.inputSchema as unknown).toBe(card.definition.inputSchema);
     expect(Object.keys(cardedServer.workflowToolRules)).toEqual(["investigation", "operations", "query-optimization"]);
     // The card is handed in exactly where the language states one: either way round is a host defect, by name.
     expect(() =>

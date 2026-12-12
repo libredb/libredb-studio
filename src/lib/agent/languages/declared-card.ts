@@ -42,7 +42,7 @@ import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { readPackageCardCheck } from "@/lib/provider-host/package-functions";
 import { AGENT_EVIDENCE_CONTRACT, evidenceSchema, unavailable } from "../tool-contracts";
-import type { AgentRecommendationOutcome, AgentToolDefinition } from "../tools";
+import type { AgentRecommendationOutcome, AgentRecommendChangeDefinition } from "../tools";
 import type {
   AgentDeclaredCardChange,
   AgentDeclaredRecommendation,
@@ -64,10 +64,9 @@ type DeclaredCardCall = {
   readonly evidence: readonly AgentEvidenceReference[];
 } & Readonly<Record<string, unknown>>;
 
-/** The declared card's `recommend_change` definition and the card that reads a call of it. */
+/** The declared card's `recommend_change` definition, carrying the card that reads a call of it. */
 export interface DeclaredCardComposition {
-  readonly definition: AgentToolDefinition;
-  readonly card: AgentRecommendationCard<DeclaredCardCall>;
+  readonly definition: AgentRecommendChangeDefinition;
 }
 
 /** The members of one level of a card's call: each field it states, a group a strict object of its fields. */
@@ -150,16 +149,17 @@ export function composeDeclaredCard(card: DeclaredCard): DeclaredCardComposition
   let composed = COMPOSED.get(card);
   if (composed === undefined) {
     const inputSchema = declaredCardInput(card);
+    const reader: AgentRecommendationCard<DeclaredCardCall> = Object.freeze({
+      inputSchema,
+      record: (_events: readonly AgentRunEvent[], call: DeclaredCardCall, _relayedBy: string, engine: EngineRecord) =>
+        recordDeclaredCard(card, call, engine),
+    });
     composed = Object.freeze({
       definition: Object.freeze({
         name: "recommend_change",
         description: `${fillAgentText(card.tool.description, {})} ${AGENT_EVIDENCE_CONTRACT}`,
         inputSchema,
-      }),
-      card: Object.freeze({
-        inputSchema,
-        record: (_events: readonly AgentRunEvent[], call: DeclaredCardCall, _relayedBy: string, engine: EngineRecord) =>
-          recordDeclaredCard(card, call, engine),
+        card: reader,
       }),
     });
     COMPOSED.set(card, composed);

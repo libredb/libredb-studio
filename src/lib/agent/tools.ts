@@ -227,7 +227,6 @@ import {
   CURATED_CALL_LANGUAGE,
   LANGUAGE_BASE_DEFINITIONS,
   REFERENCE_RECOMMEND_CHANGE,
-  REFERENCE_RECOMMENDATION_CARD,
   REFERENCE_STATEMENT_DEFINITIONS,
   languageServer,
   languageServerPack,
@@ -356,6 +355,15 @@ export interface AgentToolDefinition {
   readonly inputSchema: z.ZodType<unknown>;
   /** The canonical operation this tool drives; absent for the tool that reaches no database. */
   readonly operationId?: AgentOperationId;
+}
+
+/**
+ * A `recommend_change` definition and the card that reads a call of it, carried together, so the card that owns the
+ * offered schema is the definition's own and never looked up beside it.
+ */
+export interface AgentRecommendChangeDefinition extends AgentToolDefinition {
+  readonly name: "recommend_change";
+  readonly card: AgentRecommendationCard;
 }
 
 /**
@@ -1119,6 +1127,21 @@ export function agentToolDefinition(
   if (Object.hasOwn(AGENT_TOOL_DEFINITIONS, name)) return AGENT_TOOL_DEFINITIONS[name];
   throw new Error(
     `The tool ${JSON.stringify(name)} has no definition for a ${workflow} run of ${statementFamilyOf(language)}: a host defect.`,
+  );
+}
+
+/**
+ * The `recommend_change` definition a run of `workflow` in `language` is offered, with the card it carries: the
+ * workflow's override where its family replaces it, and the reference definition otherwise, the one
+ * `agentToolDefinition` answers for the same run.
+ */
+function recommendChangeDefinition(
+  language: AgentStatementLanguageId | undefined,
+  workflow: AgentRunWorkflowType,
+): AgentRecommendChangeDefinition {
+  return (
+    languageServerPack(statementFamilyOf(language)).toolOverrides[workflow]?.recommend_change ??
+    REFERENCE_RECOMMEND_CHANGE
   );
 }
 
@@ -4676,25 +4699,15 @@ export function recommendChangeTool(
     throw new Error("agent tool layer: the recommendation's run record does not belong to this run");
   }
 
-  const definition = agentToolDefinition(context.statementLanguage, context.workflowType, "recommend_change");
   /*
-    The card that owns the offered schema reads the call: the run family's own card where its workflow offers it (a
-    language declared as data offers the card its data states, composed by `languages/declared-card.ts`), and the
-    reference statement card otherwise, which every SQL run's definition is. Only the hooks that card declares
-    apply, because the statement card's readings and refusal copy are about a statement: the displaced-field repair
-    moves SQL between fields, and the shape sentence describes a CREATE INDEX or a SELECT. Neither says anything true
-    about another card. A schema neither card owns is a pack defect, and it fails by name.
+    The card the offered definition carries reads the call: the run family's own card where its workflow replaces the
+    definition (a language declared as data offers the card its data states, composed by `languages/declared-card.ts`),
+    and the reference statement card otherwise, which every SQL run's definition carries. Only the hooks that card
+    declares apply, because the statement card's readings and refusal copy are about a statement: the displaced-field
+    repair moves SQL between fields, and the shape sentence describes a CREATE INDEX or a SELECT. Neither says anything
+    true about another card.
   */
-  const family = statementFamilyOf(context.statementLanguage);
-  const card: AgentRecommendationCard | undefined = [
-    languageServerPack(family).recommendationCard,
-    REFERENCE_RECOMMENDATION_CARD,
-  ].find((owner) => owner?.inputSchema === definition.inputSchema);
-  if (card === undefined) {
-    throw new Error(
-      `agent tool layer: no recommendation card owns the recommend_change schema ${family} offers for ${context.workflowType}`,
-    );
-  }
+  const { card } = recommendChangeDefinition(context.statementLanguage, context.workflowType);
   /*
     The two evidence readers wrap the CARD's prepared input, not the raw one. The card's `prepare`
     hook is where a displaced field is moved back, and these two answer a different question one
