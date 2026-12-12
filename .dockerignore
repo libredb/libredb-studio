@@ -1,5 +1,9 @@
-# Dependencies
+# Dependencies. A bare `node_modules` matches at the context's root only, so the
+# bundled provider install and each seed image's install are named too: the
+# builder installs its own, and a checkout's would enter its `COPY . .`.
 node_modules
+distribution/bundled/node_modules
+docker/*/node_modules
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
