@@ -262,6 +262,43 @@ describe("POST /api/db/objects/edit-plan on a provider package's engine", () => 
     });
   });
 
+  test("a plan whose request leaves while the package plans answers the leave, and the package's failure afterwards is logged by its kind and code alone", async () => {
+    const connection = connectionOf(EDIT);
+    const secret = randomUUID();
+    const reached = Promise.withResolvers<void>();
+    const planning = Promise.withResolvers<never>();
+    hooksFor(EDIT, () => {
+      reached.resolve();
+      return planning.promise;
+    });
+    const warned: unknown[][] = [];
+    const logged = Promise.withResolvers<void>();
+    const warn = spyOn(logger, "warn").mockImplementation((...args: unknown[]) => {
+      warned.push(args);
+      if (args[0] === "An object edit call Studio stopped waiting for failed afterwards") logged.resolve();
+    });
+    try {
+      const leaving = new AbortController();
+      const posting = post(planRoute, planBody(connection, `key-${randomUUID()}`, "text"), leaving.signal);
+      await reached.promise;
+      leaving.abort(new Error("the reader closed the tab"));
+      const left = await posting;
+      expect(left.status).toBe(499);
+
+      planning.reject(new Error(secret));
+      await logged.promise;
+      expect(warned.filter(([line]) => line === "An object edit call Studio stopped waiting for failed afterwards")).toEqual([
+        [
+          "An object edit call Studio stopped waiting for failed afterwards",
+          { route: "api/db/objects/edit-plan", action: "plan", kind: "internal", code: "INTERNAL_ERROR" },
+        ],
+      ]);
+      expect(JSON.stringify(warned)).not.toContain(secret);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   test("a package that does not offer the edit is refused by the record before any open, on both routes", async () => {
     // A plan sealed on an engine that offers the edit, posted to the apply route on one that does not.
     const built = await sealedPlan(EDIT, connectionOf(EDIT));
