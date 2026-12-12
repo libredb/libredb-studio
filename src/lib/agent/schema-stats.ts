@@ -42,7 +42,9 @@
  * where the inventory is a composed catalog read, and the operations profile where it
  * is the provider's own, or a provider package engine's read-only metadata session, so a
  * plan run on such an engine never asks for the read-only profile at all. There is no
- * second path to an engine here.
+ * second path to an engine here. Neither statement is sent on an engine Studio's review
+ * record does not list: the statistics read asks the record first, and the run is
+ * answered `ENGINE_NOT_REVIEWED`.
  */
 
 import type { AgentColumnEstimate, AgentTableEstimate } from "@libredb/provider-sdk/agent";
@@ -54,9 +56,10 @@ import { engineServerDialect } from "./package-dialect";
 import { fenceUntrustedContent } from "./untrusted-content";
 import type { AgentInventory } from "./types";
 import { engineAuthor } from "@/lib/db/operations/provider-text";
+import { StudioProfileRefusal } from "@/lib/db/errors";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 
-/** Why a run has no statistics. All four are states the run continues from. */
+/** Why a run has no statistics. All five are states the run continues from. */
 export type AgentStatisticsUnavailableCode =
   /**
    * No verified statistics composition for this engine. The run has no size estimates
@@ -71,7 +74,12 @@ export type AgentStatisticsUnavailableCode =
   /** A read did not complete: refused, denied, out of budget, or a database error. */
   | "STATISTICS_READ_REFUSED"
   /** The read completed but its rows are no longer in the run's artifact store. */
-  | "STATISTICS_RESULT_UNAVAILABLE";
+  | "STATISTICS_RESULT_UNAVAILABLE"
+  /**
+   * The engine is not on Studio's review record of the engines agent and MCP statements run on (its record's
+   * `agentExecution` grant), so the statistics read sent nothing (`readStatisticsForGrounding`).
+   */
+  | "ENGINE_NOT_REVIEWED";
 
 export type { AgentTableEstimate } from "@libredb/provider-sdk/agent";
 
@@ -134,20 +142,29 @@ export async function readSchemaStatistics(context: AgentToolContext): Promise<A
 
   const nowMs = context.clock?.() ?? Date.now();
 
-  if (probe !== null) {
-    const outcome = await readStatisticsForGrounding(context, "availability");
+  try {
+    if (probe !== null) {
+      const outcome = await readStatisticsForGrounding(context, "availability");
+      if (outcome.kind !== "completed") return unavailable("STATISTICS_READ_REFUSED");
+      const artifact = context.artifacts.get(outcome.artifact.correlationId, nowMs);
+      if (artifact === undefined) return unavailable("STATISTICS_RESULT_UNAVAILABLE");
+      if (artifact.value.rows.length === 0) return unavailable("STATISTICS_NEVER_COLLECTED");
+    }
+
+    const outcome = await readStatisticsForGrounding(context, "estimates");
     if (outcome.kind !== "completed") return unavailable("STATISTICS_READ_REFUSED");
     const artifact = context.artifacts.get(outcome.artifact.correlationId, nowMs);
     if (artifact === undefined) return unavailable("STATISTICS_RESULT_UNAVAILABLE");
-    if (artifact.value.rows.length === 0) return unavailable("STATISTICS_NEVER_COLLECTED");
+
+    return { kind: "read", dialect, byTable: statistics.build(artifact.value.rows) };
+  } catch (error) {
+    // The review record decides which engines a statement is sent on (`assertStatementsReviewed`), and the statistics
+    // read asks it before either statement is sent. Anything else is not an answer about the engine.
+    if (error instanceof StudioProfileRefusal && error.reasonCode === "PROFILE_ENGINE_NOT_REVIEWED") {
+      return unavailable("ENGINE_NOT_REVIEWED");
+    }
+    throw error;
   }
-
-  const outcome = await readStatisticsForGrounding(context, "estimates");
-  if (outcome.kind !== "completed") return unavailable("STATISTICS_READ_REFUSED");
-  const artifact = context.artifacts.get(outcome.artifact.correlationId, nowMs);
-  if (artifact === undefined) return unavailable("STATISTICS_RESULT_UNAVAILABLE");
-
-  return { kind: "read", dialect, byTable: statistics.build(artifact.value.rows) };
 }
 
 // ============================================================================
@@ -190,6 +207,7 @@ const UNAVAILABLE_REASON: Readonly<Record<AgentStatisticsUnavailableCode, string
   STATISTICS_NEVER_COLLECTED: "this database has never been analysed, so the engine holds no statistics at all",
   STATISTICS_READ_REFUSED: "the statistics read did not complete",
   STATISTICS_RESULT_UNAVAILABLE: "the statistics were read but this run no longer holds their rows",
+  ENGINE_NOT_REVIEWED: "Studio has not reviewed this engine for agent statements, so no statistics read was sent to it",
 });
 
 const percent = (fraction: number): string => `${(fraction * 100).toFixed(1)}%`;

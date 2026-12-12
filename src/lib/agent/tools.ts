@@ -123,6 +123,7 @@ import {
   isStatementReadOperation,
 } from "@/lib/db/operations/descriptors";
 import { type EngineConnection, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import { assertStatementsReviewed } from "@/lib/db/statement-review";
 import type { AgentEngineCapabilities, AgentEngineLabels } from "@/lib/agent/engine-view";
 import {
   type AuditedInvocation,
@@ -3558,6 +3559,10 @@ export type AgentStatisticsStatement = "availability" | "estimates";
  * One statement of the run's statistics read, taken by the server while it grounds a run, under the profile the run
  * grounds under (`groundingStatementsUnderExecutionProfile`).
  *
+ * First, under either profile, an engine Studio's review record does not list (its record's `agentExecution` grant) is
+ * refused by name (`assertStatementsReviewed`), so neither statement is composed into a call, audited, opened or sent
+ * on it.
+ *
  * Under the execution profile it is the composed read every other grounding statement is: `readStatementForGrounding`
  * for the probe and `readCatalogForGrounding` for the estimates, through `queryReadOnly`. Under the operations profile
  * it is the curated family `readObjectInventoryForGrounding` belongs to, and audited the same way, under the
@@ -3572,12 +3577,16 @@ export type AgentStatisticsStatement = "availability" | "estimates";
  * timeout, which `readSchemaStatistics` reports like any other read that did not complete. The read counts against the
  * run's concurrency until its provider or session call settles, as a read-only statement does, and a failure after
  * Studio stopped waiting is logged under `agent/statistics` by kind and code.
+ *
+ * @throws {StudioProfileRefusal} `PROFILE_ENGINE_NOT_REVIEWED`, before anything is sent, for an engine whose record does
+ * not grant agent execution.
  */
 export async function readStatisticsForGrounding(
   context: AgentToolContext,
   statement: AgentStatisticsStatement,
 ): Promise<AgentToolOutcome> {
   const engine = runEngine(context);
+  assertStatementsReviewed(engine.id);
   const dialect = engine.id;
   if (groundingStatementsUnderExecutionProfile(context)) {
     return statement === "availability"

@@ -1,5 +1,4 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { AgentComposedSqlError } from "@libredb/provider-sdk/agent";
 import { providerError } from "@libredb/provider-sdk/errors";
 import { asSchema } from "ai";
 import { z } from "zod";
@@ -8434,7 +8433,14 @@ describe("a statement path on a provider package's engine", () => {
       const unsupported = { kind: "unavailable", reasonCode: "INVALID_TOOL_INPUT", detail: "UNSUPPORTED_DIALECT" };
       expect(await inspectPlanTool(h.context, { sql: "SELECT 1" })).toMatchObject(unsupported);
       expect(await inspectSchemaTool(h.context, { kind: "columns" })).toMatchObject(unsupported);
-      await expect(readStatisticsForGrounding(h.context, "estimates")).rejects.toBeInstanceOf(AgentComposedSqlError);
+      // The engine has no register row, so the review record does not list it, and the statistics read refuses it on
+      // that before anything is composed.
+      const refused = await readStatisticsForGrounding(h.context, "estimates").then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(StudioProfileRefusal);
+      expect(refused instanceof StudioProfileRefusal && refused.reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
     });
   });
 });

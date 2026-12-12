@@ -6,7 +6,9 @@
  * page written into the statement, every row asked for and held to the run's budget after. An engine whose execute
  * serves no editor statement is refused its composed statement by name before anything opens, and the run goes on with
  * its statistics unavailable. An engine whose dialect states a catalog capture is grounded under the read-only profile,
- * so its statistics read goes on its read-only statement session.
+ * so its statistics read goes on its read-only statement session. An engine Studio's review record does not list (its
+ * record's `agentExecution` grant) is sent neither statement, on either session, and the run is answered that its
+ * statistics are unavailable because the engine is not reviewed.
  *
  * The engine is planted (tests/helpers/planted-sql-overlay.ts); its session is a fake whose execute records each request
  * and answers the planted catalog's rows (`plantedOverlayRun`).
@@ -15,12 +17,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, te
 import { type Column, PAGE_MAX_BYTES, rowsSource } from "@libredb/provider-sdk/calls";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { readSchemaStatistics } from "@/lib/agent/schema-stats";
-import { readStatisticsForGrounding } from "@/lib/agent/tools";
+import { type AgentStatisticsStatement, readStatisticsForGrounding } from "@/lib/agent/tools";
 import { getServerAuditBuffer } from "@/lib/audit";
+import { StudioProfileRefusal } from "@/lib/db/errors";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { withCatalog, withEngineRecord, withHostPaging } from "../../../helpers/package-catalog";
-import { plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
+import { type PlantedSqlOverlay, plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(() => forgetHostCore());
@@ -163,6 +166,143 @@ describe("a package engine's composed statements", () => {
         reasonCode: "STATISTICS_READ_REFUSED",
       });
       expect(run.opened.composedStatements).toBe(0);
+    });
+  });
+});
+
+/** The planted engine's catalog with its record's `agentExecution` grant set to `agentExecution`, and that record. */
+function reviewedAs(planted: PlantedSqlOverlay, agentExecution: boolean) {
+  const catalog = withEngineRecord(planted.catalog, planted.id, (record) => ({
+    ...record,
+    grants: Object.freeze({ ...record.grants, agentExecution }),
+  }));
+  const record = catalog.engines.get(planted.id);
+  if (record === undefined) throw new Error("the crafted catalog serves the planted engine");
+  return { catalog, record };
+}
+
+/** The `db.schema.read` events the audit buffer holds. */
+const schemaReads = () =>
+  getServerAuditBuffer()
+    .getAll()
+    .filter((event) => event.type === "agent_operation" && event.action === "db.schema.read");
+
+/** The two modes a run reads statistics in, and the two statements of the read. */
+const MODES: readonly ("planning" | "agent")[] = ["planning", "agent"];
+const STATEMENTS: readonly AgentStatisticsStatement[] = ["availability", "estimates"];
+
+const NOTHING_OPENED = { metadataTree: 0, monitoring: 0, readOnlyStatements: 0, composedStatements: 0 };
+
+describe("an engine the review record does not list", () => {
+  test("its statistics read sends neither statement, opens nothing and answers that the engine is not reviewed, in plan mode and in agent mode", async () => {
+    for (const mode of MODES) {
+      getServerAuditBuffer().clear();
+      const planted = plantedSqlOverlay();
+      const { catalog, record } = reviewedAs(planted, false);
+      await withCatalog(catalog, async () => {
+        const run = plantedOverlayRun(planted, { record, mode });
+
+        expect(await readSchemaStatistics(run.context)).toEqual({
+          kind: "unavailable",
+          reasonCode: "ENGINE_NOT_REVIEWED",
+        });
+        expect(run.requests).toEqual([]);
+        expect(run.opened).toEqual(NOTHING_OPENED);
+        expect(planted.calls.some(({ name }) => name === "statisticsBuild")).toBe(false);
+        expect(schemaReads()).toEqual([]);
+      });
+    }
+  });
+
+  test("an engine that states no availability probe is not sent its estimates either", async () => {
+    const planted = plantedSqlOverlay({ probe: null });
+    const { catalog, record } = reviewedAs(planted, false);
+    await withCatalog(catalog, async () => {
+      const run = plantedOverlayRun(planted, { record });
+
+      expect(await readSchemaStatistics(run.context)).toEqual({
+        kind: "unavailable",
+        reasonCode: "ENGINE_NOT_REVIEWED",
+      });
+      expect(run.requests).toEqual([]);
+      expect(run.opened).toEqual(NOTHING_OPENED);
+    });
+  });
+
+  test("the statistics read itself refuses the engine by name, whichever statement it is asked for, before anything opens", async () => {
+    const planted = plantedSqlOverlay();
+    const { catalog, record } = reviewedAs(planted, false);
+    await withCatalog(catalog, async () => {
+      const run = plantedOverlayRun(planted, { record });
+
+      for (const statement of STATEMENTS) {
+        const refused = await readStatisticsForGrounding(run.context, statement).then(
+          () => null,
+          (error: unknown) => error,
+        );
+        expect(refused).toBeInstanceOf(StudioProfileRefusal);
+        expect(refused instanceof StudioProfileRefusal && refused.reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
+      }
+      expect(run.requests).toEqual([]);
+      expect(run.opened).toEqual(NOTHING_OPENED);
+      expect(schemaReads()).toEqual([]);
+    });
+  });
+
+  test("an engine that states a capture, grounded under the read-only profile, is answered the same and its read-only statement session is never asked for", async () => {
+    const planted = plantedSqlOverlay({
+      capture: { kinds: ["columns"], kindWords: [], build: () => new Map() },
+    });
+    const { catalog, record } = reviewedAs(planted, false);
+    await withCatalog(catalog, async () => {
+      const run = plantedOverlayRun(planted, { record });
+
+      expect(await readSchemaStatistics(run.context)).toEqual({
+        kind: "unavailable",
+        reasonCode: "ENGINE_NOT_REVIEWED",
+      });
+      expect(run.requests).toEqual([]);
+      expect(run.opened).toEqual(NOTHING_OPENED);
+    });
+  });
+
+  test("the control: the same engine with the grant is sent both statements on its read-only metadata session", async () => {
+    const planted = plantedSqlOverlay();
+    const { catalog, record } = reviewedAs(planted, true);
+    await withCatalog(catalog, async () => {
+      const run = plantedOverlayRun(planted, { record });
+
+      const statistics = await readSchemaStatistics(run.context);
+
+      expect(statistics.kind).toBe("read");
+      expect(run.requests.map(({ statement }) => statement)).toEqual([
+        String(planted.probe),
+        "SELECT name, detail FROM acme_statistics WHERE kind = 'object'",
+      ]);
+      expect(run.opened).toEqual({ ...NOTHING_OPENED, composedStatements: 2 });
+    });
+  });
+
+  test("a failure of a reviewed engine's statistics builder is raised, never answered as an engine that is not reviewed", async () => {
+    const defect = new Error("the planted statistics builder failed");
+    const planted = plantedSqlOverlay({
+      functions: {
+        statisticsBuild: () => {
+          throw defect;
+        },
+      },
+    });
+    await withCatalog(planted.catalog, async () => {
+      const run = plantedOverlayRun(planted);
+
+      const answered = await readSchemaStatistics(run.context).then(
+        (statistics) => statistics,
+        (error: unknown) => error,
+      );
+
+      expect(answered).toBeInstanceOf(Error);
+      expect(answered).not.toBeInstanceOf(StudioProfileRefusal);
+      expect(run.requests).toHaveLength(2);
     });
   });
 });
