@@ -11,32 +11,13 @@
  * code called in Studio's process, handed frozen copies, its answer held to its slot's form by the SDK. The callers do
  * not change when a format's functions move to the package that serves it.
  */
-import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { PlanStatementAnswer } from "@libredb/provider-sdk/calls";
 import { recordExplainSupport } from "@/lib/db/client-capabilities";
-import {
-  type ComposedEditorPlan,
-  composeEditorFacts,
-  declaredPlanOffer,
-  type PlanOffer,
-} from "@/lib/db/engine-catalog/projection";
-import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import { type ComposedEditorPlan, composeEditorFacts } from "@/lib/db/engine-catalog/projection";
+import { type EngineRecord, type ServerPlanOffer, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { Plan, PlanMode } from "@libredb/provider-sdk/plan";
 import { callPackageFunction, readPackagePlan } from "@/lib/provider-host/package-functions";
 import { drawPlanRows } from "@/lib/plan/row-drawing";
-
-/**
- * The statement grammar a plan of `engine`'s statement is read under: its record's, the one its count and its builder
- * read. A record that offers a plan holds one, so none is a host defect.
- *
- * @throws {Error} Naming the engine, for a record that offers a plan and holds no statement grammar.
- */
-export function planGrammar(engine: EngineRecord): SqlGrammar {
-  if (engine.statementGrammar === null) {
-    throw new Error(`The engine record ${engine.id} offers a plan and holds no statement grammar`);
-  }
-  return engine.statementGrammar;
-}
 
 /**
  * The plan `engine` declares (`editor.plan`), composed at its absent readings where it leaves members out.
@@ -46,17 +27,8 @@ function declaredPlan(engine: EngineRecord): ComposedEditorPlan {
 }
 
 /**
- * How `engine`'s plan is asked and when (`PlanOffer`), as its composed declaration states it (`declaredPlanOffer`), the
- * offer its catalog entry serves the browser, or null where its record offers none.
- */
-export function planOfferOf(engine: EngineRecord): PlanOffer | null {
-  const format = recordExplainSupport(engine).explainFormat;
-  return format === undefined ? null : declaredPlanOffer(declaredPlan(engine));
-}
-
-/**
- * The statement that asks `format`'s plan of `statement` in `mode` on `engine`, read under the engine record's
- * grammar, or the decline with its sentence. The caller hands only a text that leads with SELECT or WITH under that
+ * The statement that asks `format`'s plan of `statement` in `mode` on `engine`, read under the grammar its plan offer
+ * `offer` carries, or the decline with its sentence. The caller hands only a text that leads with SELECT or WITH under that
  * grammar.
  *
  * The statement is built by the plan statement function the engine's package names, handed the format, the statement,
@@ -65,24 +37,18 @@ export function planOfferOf(engine: EngineRecord): PlanOffer | null {
  * engine's grammar, it leads with `EXPLAIN` under it, and it adds at most the SDK's `PLAN_STATEMENT_SLACK_BYTES` UTF-8
  * bytes to the statement.
  *
- * @throws {Error} Naming the engine and the format, for an engine whose plan is asked by request (it names no statement
- * function, so no statement is built for it): a host defect, and the request ends with nothing sent.
  * @throws {PackageFunctionError} For a package's function that throws or answers outside its form, and the request ends
  * with nothing sent.
  * @throws {AgentComposedSqlError} Of the code a package's function threw as its own `reasonCode`.
  */
 export function planStatementOf(
   engine: EngineRecord,
+  offer: Extract<ServerPlanOffer, { asked: "statement" }>,
   format: string,
   statement: string,
   mode: PlanMode,
 ): PlanStatementAnswer {
-  if (declaredPlan(engine).statement === null) {
-    throw new Error(
-      `The engine record ${engine.id} asked a plan statement in the format ${format}, which is planned by request and builds none`,
-    );
-  }
-  return callPackageFunction(engine, "/editor/plan/statement", [format, statement, mode, planGrammar(engine)]);
+  return callPackageFunction(engine, "/editor/plan/statement", [format, statement, mode, offer.grammar]);
 }
 
 /**

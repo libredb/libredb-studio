@@ -8,7 +8,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { confirmationVerdict } from "@/lib/editor/statement-analysis";
-import { planOfferOf } from "@/lib/plan/server-plan";
 import { readingOfRecord } from "@/lib/sql/dangerous-query";
 import { composedCapabilities } from "../../helpers/generator-engine";
 import { servingCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
@@ -30,8 +29,8 @@ describe("the repository engines planned by request", () => {
       const capabilities = composedCapabilities(record);
       expect(record.offers.explain).toBe(true);
       expect(capabilities.supportsExplain).toBe(true);
-      expect(planOfferOf(record)?.asked).toBe("request");
-      expect(planOfferOf(record)?.background).toBe(id === "bigquery");
+      expect(record.plan?.asked).toBe("request");
+      expect(record.plan?.background).toBe(id === "bigquery");
       expect(confirmationVerdict(read, readingOfRecord(record), "orders", undefined).decision).toBe("run");
       expect(confirmationVerdict(write, readingOfRecord(record), "orders", undefined).decision).not.toBe("run");
     },

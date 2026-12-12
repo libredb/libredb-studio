@@ -15,7 +15,7 @@ import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { ObjectRouteError, objectRouteErrorBody, optionalDatabase } from "@/lib/api/object-route";
 import type { PlanMode } from "@libredb/provider-sdk/plan";
 import { classifySelectPrefix } from "@/lib/sql/select-prefix";
-import { planGrammar, planOf, planOfferOf, planStatementOf } from "@/lib/plan/server-plan";
+import { planOf, planStatementOf } from "@/lib/plan/server-plan";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
 import { hasLoneCarriageReturnInLineComment, hasUnterminatedSpan } from "@/lib/sql/spans";
 import type { QueryPrepareOptions } from "@/lib/db/types";
@@ -79,20 +79,6 @@ const PARAMS_NOT_PREFIXED =
  */
 function planDeclined(reason: string | null): NextResponse {
   return NextResponse.json({ error: reason ?? NOT_A_QUERY, code: ApiErrorCode.PLAN_DECLINED, reason }, { status: 400 });
-}
-
-/**
- * How `engine`'s plan is asked, for an explain request that passed `assertEditorFieldsOffered`, which refuses an explain
- * on an engine whose record offers no plan.
- *
- * @throws {Error} Naming the engine, a host defect, for a record with no plan offer.
- */
-function offeredPlan(engine: EngineRecord): NonNullable<ReturnType<typeof planOfferOf>> {
-  const offer = planOfferOf(engine);
-  if (offer === null) {
-    throw new Error(`An explain request on ${engine.id} passed the field check, and its record offers no plan`);
-  }
-  return offer;
 }
 
 export async function POST(req: NextRequest) {
@@ -198,11 +184,12 @@ export async function POST(req: NextRequest) {
     // provider refuses a second statement), and the SQL counter would read a `;` in its comment
     // as a boundary; a provider package's engine whose plan Studio builds is offered one only
     // where Studio reads its text as SQL, so its text is always counted, and one whose plan is
-    // asked by request may read as not SQL, its own parser then holding it to one statement.
+    // asked by request may read as not SQL, its own parser then holding it to one statement, or
+    // state no grammar to count it under, its run gate then asking about every statement.
     // Read only where the engine's record offers a plan: any other engine's explain is refused
     // by name below.
-    if (explain.explain && engine.offers.explain && engine.grants.readsSqlText) {
-      const explainGrammar = planGrammar(engine);
+    const explainGrammar = engine.grants.readsSqlText ? engine.statementGrammar : null;
+    if (explain.explain && engine.offers.explain && explainGrammar !== null) {
       if (
         typeof sql === "string" &&
         (countCodeStatements(sql, explainGrammar) > 1 ||
@@ -233,8 +220,8 @@ export async function POST(req: NextRequest) {
 
     // An editor statement or a field the engine's record does not offer is refused by name, 400 not-sent, after every
     // malformed field's 400 and before the gate, so nothing is classified, opened or run for it
-    // (`assertEditorFieldsOffered`).
-    assertEditorFieldsOffered(engine, {
+    // (`assertEditorFieldsOffered`), which hands back the record's plan offer for an explain.
+    const offer = assertEditorFieldsOffered(engine, {
       connection,
       body,
       explain: explain.explain !== undefined,
@@ -243,11 +230,10 @@ export async function POST(req: NextRequest) {
     });
 
     // How the plan is asked: by a statement the server builds of the engine's own language, or by sending the editor's
-    // statement with the execute request field `plan` (`planOfferOf`). The gate reads it, and a built plan is asked only
-    // of a text that leads with SELECT or WITH under the engine record's grammar: any other is declined before the gate
-    // and the open, so nothing is classified, opened or sent for it.
-    const offer = explain.explain === undefined ? null : offeredPlan(engine);
-    if (offer?.asked === "statement" && classifySelectPrefix(sql, planGrammar(engine)) === null) {
+    // statement with the execute request field `plan` (`EngineRecord.plan`). The gate reads it, and a built plan is asked
+    // only of a text that leads with SELECT or WITH under the grammar its offer carries: any other is declined before the
+    // gate and the open, so nothing is classified, opened or sent for it.
+    if (offer?.asked === "statement" && classifySelectPrefix(sql, offer.grammar) === null) {
       return planDeclined(null);
     }
 
@@ -332,7 +318,7 @@ export async function POST(req: NextRequest) {
       }
       planFormat = capabilities.explainFormat;
       if (offer.asked === "statement") {
-        const built = planStatementOf(engine, planFormat, sql, explain.explain.mode);
+        const built = planStatementOf(engine, offer, planFormat, sql, explain.explain.mode);
         if ("declined" in built) return planDeclined(built.declined);
         if (bound.params !== undefined && !built.statement.endsWith(sql)) return planDeclined(PARAMS_NOT_PREFIXED);
         statement = built.statement;

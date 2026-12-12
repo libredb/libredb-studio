@@ -125,6 +125,7 @@ import { engineLanguageSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
 import { composeHostPaging } from "./host-paging";
 import { compileHostReading } from "./connection-field-rules";
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { composeReadQueryForms } from "@/lib/sql/read-query-forms";
 import { logger } from "@/lib/logger";
 import { composeSharedSqlWriting } from "./sql-writing";
@@ -133,6 +134,7 @@ import { composeDeclaredFieldRoles } from "./declared-field-roles";
 import {
   type ComposedEditorPlan,
   composeEditorFacts,
+  declaredPlanOffer,
   dialectEntryOf,
   projectCatalog,
   projectClaimRequests,
@@ -150,6 +152,7 @@ import type {
   EngineOffers,
   EngineRecord,
   ServerCatalog,
+  ServerPlanOffer,
   ServingPackage,
 } from "./server-catalog";
 
@@ -247,8 +250,8 @@ const PLAN_WITHHELD_REASONS = Object.freeze({
  * (`editorStatements` false), is withheld one with no reason to log: the first states none, and the
  * second's editor statements are refused by name before any open.
  *
- * A format whose plan is a built statement is offered where `grants` say a register row reviewed the grammar the
- * engine declares and that Studio reads its text as SQL: the statement the route sends is the engine's plan statement
+ * A format whose plan is a built statement is offered, with `reviewedGrammar`, the statement grammar a register row
+ * reviewed (`reviewedStatementGrammar`), where a row reviewed one and `grants` say Studio reads its text as SQL: the statement the route sends is the engine's plan statement
  * function's, built under the engine's statement grammar and counted as one statement under it (`POST /api/db/query`),
  * so the grammar a register row reviewed is the one every plan of the engine is read under.
  *
@@ -262,20 +265,45 @@ function packagePlanOffer(
   formats: readonly string[],
   plan: ComposedEditorPlan,
   grants: EngineGrants,
+  reviewedGrammar: SqlGrammar | null,
   editorStatements: boolean,
   honoursPlan: boolean,
-): { readonly offered: boolean; readonly withheld: string | null } {
-  if (formats.length === 0 || !editorStatements) return { offered: false, withheld: null };
+): { readonly offer: ServerPlanOffer | null; readonly withheld: string | null } {
+  if (formats.length === 0 || !editorStatements) return { offer: null, withheld: null };
+  const declared = declaredPlanOffer(plan);
   if (plan.statement === null) {
-    if (!honoursPlan) return { offered: false, withheld: PLAN_WITHHELD_REASONS.planNotHonoured };
+    if (!honoursPlan) return { offer: null, withheld: PLAN_WITHHELD_REASONS.planNotHonoured };
     if (!grants.reviewedGrammar && !grants.reviewedLanguage) {
-      return { offered: false, withheld: PLAN_WITHHELD_REASONS.unreviewed };
+      return { offer: null, withheld: PLAN_WITHHELD_REASONS.unreviewed };
     }
-    return { offered: true, withheld: null };
+    return { offer: Object.freeze({ ...declared, asked: "request" }), withheld: null };
   }
-  if (!grants.reviewedGrammar) return { offered: false, withheld: PLAN_WITHHELD_REASONS.unreviewed };
-  if (!grants.readsSqlText) return { offered: false, withheld: PLAN_WITHHELD_REASONS.notSql };
-  return { offered: true, withheld: null };
+  if (reviewedGrammar === null) return { offer: null, withheld: PLAN_WITHHELD_REASONS.unreviewed };
+  if (!grants.readsSqlText) return { offer: null, withheld: PLAN_WITHHELD_REASONS.notSql };
+  return { offer: Object.freeze({ ...declared, asked: "statement", grammar: reviewedGrammar }), withheld: null };
+}
+
+/**
+ * The statement grammar a register row reviewed of the engine `id`: `grammar`, its record's statement grammar, where
+ * `grants` say a row reviewed it, and null where none did. A row reviews only the digest the grant request carries
+ * (`grantSqlText` in ./claim-grants), and the request carries one only where the declaration states SQL text
+ * (`declaredSqlTextRequest`), the text `grammar` is compiled from, so a reviewed grammar is always held. That tie is Studio's
+ * own composition, which no type or SDK admission rule states, so its break is raised here, once.
+ *
+ * @throws {Error} A host defect naming the engine, for a grant of a reviewed grammar beside no statement grammar.
+ */
+function reviewedStatementGrammar(
+  id: string,
+  grants: Pick<EngineGrants, "reviewedGrammar">,
+  grammar: SqlGrammar | null,
+): SqlGrammar | null {
+  if (!grants.reviewedGrammar) return null;
+  if (grammar === null) {
+    throw new Error(
+      `composeServerCatalog: the engine ${id} is granted a reviewed grammar and holds no statement grammar, a host defect`,
+    );
+  }
+  return grammar;
 }
 
 /**
@@ -907,6 +935,8 @@ export function composeServerCatalog(
     // compiled once here; the gate counts only the exempt forms its record grants.
     // An engine that states no SQL text has none.
     const statementGrammar = sqlText === null ? null : grammarFromFacts(sqlText.grammar);
+    // The grammar a register row reviewed, read once: the plan offer and the read query forms read only under it.
+    const reviewedGrammar = reviewedStatementGrammar(id, grants, statementGrammar);
     // Read once: that Studio writes the engine's pages, and its unbounded page offer, which follows it.
     const paging = composeHostPaging(sqlText?.paging, statementGrammar, grants);
     if (sqlText?.paging !== undefined && statementGrammar !== null && !grants.reviewedGrammar) {
@@ -929,6 +959,7 @@ export function composeServerCatalog(
       explainFormats,
       composeEditorFacts(engine.editor).plan,
       grants,
+      reviewedGrammar,
       executeServesEditor(calls),
       calls.console.execute.honours.includes("plan"),
     );
@@ -1072,13 +1103,14 @@ export function composeServerCatalog(
         relatives: declaredRelatives(pkg.manifest, engine),
         // The declaration's presentation by reference, frozen with the admitted manifest.
         presentation: engine.presentation ?? null,
+        plan: plan.offer,
         offers: packageOffers(
           calls,
           grants.sshTunnel === null,
           // Test Connection's cautions: the declared ones its open names, or its package's check.
           engine.cautions !== undefined || calls.testConnection?.check === "offered",
           paging !== null,
-          plan.offered,
+          plan.offer !== null,
           packageProfileOffer(
             engine.editor.language.queryLanguage,
             executeServesEditor(calls),

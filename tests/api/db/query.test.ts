@@ -1270,6 +1270,7 @@ describe("POST /api/db/query with an explain request", () => {
       withEngineRecord(fileCatalog(), "postgres", (engine) => ({
         ...engine,
         offers: { ...engine.offers, explain: false },
+        plan: null,
       })),
       body,
     );

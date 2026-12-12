@@ -162,6 +162,7 @@ const PLAN_NESTING = "acmeqplannesting";
 const PLAN_UNREVIEWED = "acmeqplanunreviewed";
 const PLAN_NOT_SQL = "acmeqplannotsql";
 const PLAN_REQUEST = "acmeqplanrequest";
+const PLAN_REQUEST_LANGUAGE = "acmeqplanlanguage";
 const PLAN_UNRUN = "acmeqplanunrun";
 const PLAN_UNHONOURED = "acmeqplanunhonoured";
 const PLAN_READ_ONLY = "acmeqplanreadonly";
@@ -281,6 +282,19 @@ const PLAN_REQUEST_PACKAGE: SessionPackage = {
   honours: ["plan"],
   edit: withPlanByRequest(),
 };
+/**
+ * A plan asked by request of an engine that states no SQL text, its statement language data reviewed by its row, which
+ * leaves the claim that Studio reads its text as SQL at the row's own true.
+ */
+const PLAN_REQUEST_LANGUAGE_PACKAGE: SessionPackage = {
+  name: "acme-q-planlanguage",
+  engine: PLAN_REQUEST_LANGUAGE,
+  honours: ["plan"],
+  edit: (engine) => {
+    NOSQL_PACKAGE.edit?.(engine);
+    withPlanByRequest()(engine);
+  },
+};
 /** A plan asked by request of an engine stating that it neither bills nor runs what it plans. */
 const PLAN_UNRUN_PACKAGE: SessionPackage = {
   name: "acme-q-planunrun",
@@ -388,6 +402,7 @@ beforeAll(async () => {
       PLAN_UNREVIEWED_PACKAGE,
       PLAN_NOT_SQL_PACKAGE,
       PLAN_REQUEST_PACKAGE,
+      PLAN_REQUEST_LANGUAGE_PACKAGE,
       PLAN_UNRUN_PACKAGE,
       PLAN_UNHONOURED_PACKAGE,
       PLAN_READ_ONLY_PACKAGE,
@@ -406,6 +421,7 @@ beforeAll(async () => {
         readsSqlText: false,
       },
       [PLAN_REQUEST]: { grammarSha256: declaredGrammarSha256(PLAN_REQUEST_PACKAGE) },
+      [PLAN_REQUEST_LANGUAGE]: { languageSha256: languageDataSha256(ACME_LANGUAGE_DATA) },
       [PLAN_UNRUN]: { grammarSha256: declaredGrammarSha256(PLAN_UNRUN_PACKAGE) },
       [PLAN_UNHONOURED]: { grammarSha256: declaredGrammarSha256(PLAN_UNHONOURED_PACKAGE) },
       [PLAN_READ_ONLY]: { grammarSha256: declaredGrammarSha256(PLAN_READ_ONLY_PACKAGE) },
@@ -2020,6 +2036,21 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
       expect(body.plan).toEqual(rowsPlan(body.rows));
       expect("explainFormat" in body).toBe(false);
     }
+  });
+
+  test("an explain of an engine whose plan is asked by request and which states no SQL text is counted by no grammar and answered by its run gate", async () => {
+    // Its row leaves the claim that Studio reads its text as SQL at true, and it states no grammar to count a statement
+    // under, so its run gate asks about every statement: the explain is refused by name, nothing sent, never a 500.
+    const seen = hooksFor(PLAN_REQUEST_LANGUAGE);
+    for (const mode of ["estimate", "analyze"] as const) {
+      const { status, body } = await post({
+        connection: connectionOf(PLAN_REQUEST_LANGUAGE),
+        sql: "SELECT * FROM t; SELECT 2",
+        explain: { mode },
+      });
+      expect([mode, status, body.error]).toEqual([mode, 400, PLAN_BY_REQUEST_REFUSAL]);
+    }
+    expect(executeRequests(seen)).toEqual([]);
   });
 
   test("a plan asked by request is sent only for a statement the run gate runs without asking, so a package that ignores plan never runs one it would confirm or refuse", async () => {
