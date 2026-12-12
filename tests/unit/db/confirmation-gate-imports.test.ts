@@ -197,15 +197,14 @@ describe("the confirmation gate's imports", () => {
         planted,
         'import { composeRequestForm } from "@libredb/provider-sdk/manifest";\nexport const x = composeRequestForm;\n',
       );
-      const entry = path.relative(ROOT, planted).split(path.sep).join("/");
-      expect(languageDataReach(entry)).toEqual(["@libredb/provider-sdk/manifest"]);
+      expect(languageDataReach(planted)).toEqual(["@libredb/provider-sdk/manifest"]);
       writeFileSync(
         planted,
         'import { SQL } from "@libredb/provider-sdk/sql";\nimport type { M } from "@libredb/provider-sdk";\nexport const x = SQL;\n',
       );
-      expect(languageDataReach(entry)).toEqual([]);
+      expect(languageDataReach(planted)).toEqual([]);
       writeFileSync(planted, 'export const x = () => import("@libredb/provider-sdk");\n');
-      expect(languageDataReach(entry)).toEqual(["@libredb/provider-sdk"]);
+      expect(languageDataReach(planted)).toEqual(["@libredb/provider-sdk"]);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
