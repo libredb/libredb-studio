@@ -95,7 +95,8 @@ Without a package's `package.json`, a frozen install skips the package and still
 The SDK and every provider package are built, tested and published from [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), and Studio installs them from npm.
 Studio installs `@libredb/provider-sdk` at an exact version in the root `package.json`, locked by the root `bun.lock`; the library imports it at run time and declares it as a dependency.
 The bundled set is [`distribution/bundled/package.json`](../distribution/bundled/package.json), each package at an exact version, locked by `distribution/bundled/bun.lock`.
-`bun run bundled:install` installs that set into `distribution/bundled/node_modules/` with a frozen lockfile, and every test, guard and build reads the bundled packages from there ([`scripts/bundled-set.mjs`](../scripts/bundled-set.mjs)), so it runs after `bun install` in a fresh checkout, as [`scripts/ci-install.sh`](../scripts/ci-install.sh) does in CI.
+`bun run bundled:install` installs that set into `distribution/bundled/node_modules/` with a frozen lockfile, and Studio's tests and guards read the bundled packages from there ([`scripts/bundled-set.mjs`](../scripts/bundled-set.mjs)), so it runs after `bun install` in a fresh checkout, as [`scripts/ci-install.sh`](../scripts/ci-install.sh) does in CI.
+The payload, image and library builds and `bun dev` install the same lockfile afresh in a directory of their own ([`scripts/bundled-providers.ts`](../scripts/bundled-providers.ts)).
 
 A change to the SDK or to a provider reaches Studio as a release there and then a bump here:
 
