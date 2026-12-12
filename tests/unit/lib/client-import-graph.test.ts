@@ -12,19 +12,22 @@
  *
  * And no client module composes a statement language declared as data (issue #2678): none reaches a language's agent
  * or MCP data, that is a composer of a declared language's facets or registries (src/lib/agent/languages/
- * declared-client.ts, declared-registry.ts, declared-server.ts, declared-mcp.ts), but through the crossings `PENDING_LANGUAGE_CROSSINGS` lists, each with the change that removes it; the list is closed and
- * only shrinks, as the grant crossings' is. A declared language's words reach the browser composed by the server in
- * its engine's catalog entry. The SDK's composer of a language's request form is reached only through the SDK's root
- * entry and `./manifest`, which no client module imports, by the rule below. The statement language row module (src/lib/db/statement-language-row.ts) is allowed: it
- * compiles a confirmation part the catalog entry serves, and holds no language's agent, MCP or request-form data.
+ * declared-client.ts, declared-registry.ts, declared-server.ts, declared-mcp.ts), but through the crossings
+ * `PENDING_LANGUAGE_CROSSINGS` lists, each with the change that removes it; the list is closed and only shrinks, as
+ * the grant crossings' is. A declared language's words reach the browser composed by the server in its engine's
+ * catalog entry. The SDK's composer of a language's request form is reached only through the SDK's root entry and
+ * `./manifest`, which no client module imports, by the rule below. The statement language row module
+ * (src/lib/db/statement-language-row.ts) is allowed: it compiles a confirmation part the catalog entry serves, and
+ * holds no language's agent, MCP or request-form data.
  *
  * And no client module reaches the server's plan seam (src/lib/plan/server-plan.ts) or Studio's row drawing
  * (src/lib/plan/row-drawing.ts): the server builds a plan statement, declines one with its sentence and draws the plan,
  * and the browser draws the plan it is handed.
  *
  * And no client module imports a provider package, or an SDK entry outside the browser list
- * (tests/helpers/sdk-browser-entries.ts): an SDK or provider specifier is a leaf, judged by its name, and what an SDK
- * entry reaches is the SDK's own guard's in the plugins repository.
+ * (tests/helpers/sdk-browser-entries.ts), and that list names exactly the SDK entries client modules import: an SDK
+ * or provider specifier is a leaf, judged by its name, and what an SDK entry reaches is the SDK's own guard's in the
+ * plugins repository.
  *
  * And every component the package's components entry (src/exports/components.ts) exports that reaches the page's
  * engine catalog (src/hooks/use-client-catalog.ts) is exported from src/workspace/library-components.tsx, the one
@@ -56,7 +59,7 @@ import path from "node:path";
 import ts from "typescript";
 import { workspacePackageManifests } from "../../../scripts/workspace-packages.mjs";
 import { trackedFiles } from "../../helpers/repo-text-scope";
-import { isSdkSpecifier, nonBrowserSdkSpecifiers } from "../../helpers/sdk-browser-entries";
+import { isSdkSpecifier, nonBrowserSdkSpecifiers, SDK_BROWSER_ENTRIES } from "../../helpers/sdk-browser-entries";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 
@@ -457,6 +460,20 @@ describe("the browser's import graph", () => {
     expect(reached.parent.has(DECLARED_COMPLETIONS)).toBe(true);
     expect([...(reached.edges.get(DECLARED_COMPLETIONS) ?? [])].filter((file) => !file.startsWith("src/"))).toEqual([]);
     expect(reached.bare.get(DECLARED_COMPLETIONS)?.has("@libredb/provider-sdk/completion")).toBe(true);
+  }, 60_000);
+
+  // The browser list is exact: an SDK entry a client module imports and the list does not name is unlisted, and an
+  // entry the list names that no client module imports is stale, each by its specifier.
+  test("the browser list names exactly the SDK entries client modules import", () => {
+    const tree = repositoryTree();
+    const reached = walk(tree, repositoryWorkspace(), clientEntries(tree));
+    const imported = new Set(
+      [...reached.bare.values()].flatMap((specifiers) => [...specifiers].filter(isSdkSpecifier)),
+    );
+    expect({
+      unlisted: [...imported].filter((specifier) => !SDK_BROWSER_ENTRIES.includes(specifier)).sort(),
+      stale: SDK_BROWSER_ENTRIES.filter((specifier) => !imported.has(specifier)),
+    }).toEqual({ unlisted: [], stale: [] });
   }, 60_000);
 
   // The server builds a plan statement, declines one with its sentence and draws the plan from the rows, so the browser

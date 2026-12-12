@@ -12,6 +12,8 @@
  * absent.
  *
  * Measured 2026-12-12 over the value import closures of every `"use client"` module under src/: exactly these ten.
+ * tests/unit/lib/client-import-graph.test.ts holds the list exact, so an entry no client module imports fails as
+ * stale and an imported entry the list does not name fails as unlisted, each by its specifier.
  */
 
 /** The SDK's package name, whose entries are `@libredb/provider-sdk` and `@libredb/provider-sdk/<entry>`. */
