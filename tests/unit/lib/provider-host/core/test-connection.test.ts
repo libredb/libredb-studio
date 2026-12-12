@@ -11,7 +11,11 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { type CallContext, envReader, type TestConnectionCheckAnswer } from "@libredb/provider-sdk/calls";
 import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
-import { testConnectionCheckCall, type TestConnectionSession } from "@/lib/provider-host/core/test-connection";
+import {
+  testConnectionCheckCall,
+  testConnectionCheckMember,
+  type TestConnectionSession,
+} from "@/lib/provider-host/core/test-connection";
 
 const HOUR = 3_600_000;
 const NO_ENV = envReader([], () => undefined);
@@ -38,12 +42,12 @@ function fixture(calls: ComposedCalls = callsOf()) {
   let settle!: { resolve: (answer: unknown) => void; reject: (error: unknown) => void };
   const session: TestConnectionSession = {
     calls,
-    testConnectionCheck: (ctx) => {
+    testConnectionCheck: testConnectionCheckMember(calls, (ctx) => {
       contexts.push(ctx);
       return new Promise<TestConnectionCheckAnswer>((resolve, reject) => {
         settle = { resolve: resolve as (answer: unknown) => void, reject };
       });
-    },
+    }),
   };
   return { session, contexts, settle: () => settle };
 }

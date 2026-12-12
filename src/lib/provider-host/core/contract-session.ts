@@ -71,13 +71,13 @@ import {
   checkMaintenanceFacet,
   checkMonitoringFacet,
   checkObjectsFacet,
-  checkTestConnectionFacet,
   OBJECTS_FACETS,
   checkOpenCautions,
   checkRefinement,
   cleanupContext,
   type EngineMaintenance,
   type EnvReader,
+  type TestConnectionCheckAnswer,
   freezeContext,
   type LateOutcome,
   type OpenCautionsCheck,
@@ -111,7 +111,7 @@ import type { AgentSession } from "./curated-reading";
 import type { MaintenanceSession } from "./maintenance";
 import type { HealthSession, MonitoringSession } from "./monitoring";
 import type { ObjectsSession } from "./objects";
-import type { TestConnectionSession } from "./test-connection";
+import { type TestConnectionSession, testConnectionCheckMember } from "./test-connection";
 import {
   settleWithin,
   TEARDOWN_CLOSE_MS,
@@ -351,9 +351,12 @@ function bindSession(
     ...(offered(checkMonitoringFacet(calls, "poolStats")) && {
       poolStats: (ctx) => monitoring?.poolStats?.(handle, ctx),
     }),
-    ...(offered(checkTestConnectionFacet(calls, "check")) && {
-      testConnectionCheck: (ctx) => testConnection?.check?.(handle, ctx),
-    }),
+    // Read as the object's `as ContractSession` reads every bound function: a package whose calls offer the check
+    // implements it, which the SDK's definition check refuses otherwise (facet-unimplemented).
+    testConnectionCheck: testConnectionCheckMember(
+      calls,
+      (ctx) => testConnection?.check?.(handle, ctx) as Promise<TestConnectionCheckAnswer>,
+    ),
     ...(offered(checkAgentFacet(calls, "reading")) && {
       agentReading: (request, ctx) => agent?.reading?.(handle, request, ctx),
     }),

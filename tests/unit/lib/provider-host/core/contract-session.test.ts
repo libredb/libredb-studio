@@ -656,11 +656,15 @@ describe("a session opened on a provider package", () => {
     const notOffered = await sessionOf(impl, { ...callsOf(), testConnection: { check: NOT } });
     const leftOut = await sessionOf(impl, callsOf());
 
-    expect(typeof offering.testConnectionCheck).toBe("function");
-    expect(Object.hasOwn(notOffered, "testConnectionCheck")).toBe(false);
-    expect(Object.hasOwn(leftOut, "testConnectionCheck")).toBe(false);
+    const notOfferedRefusals = [
+      { rule: "facet-not-offered", pointer: "/testConnection/check", name: "testConnection.check" },
+    ];
+    expect(offering.testConnectionCheck.offered).toBe(true);
+    expect<unknown>(notOffered.testConnectionCheck).toEqual({ offered: false, refusals: notOfferedRefusals });
+    expect<unknown>(leftOut.testConnectionCheck).toEqual({ offered: false, refusals: notOfferedRefusals });
+    if (!offering.testConnectionCheck.offered) throw new Error("the offering session holds no check");
     const ctx = callContext();
-    expect(await offering.testConnectionCheck?.(ctx)).toBe(answer);
+    expect(await offering.testConnectionCheck.call(ctx)).toBe(answer);
     expect(log.at(-1)).toEqual({ name: "check", self: true, args: [handle, ctx] });
 
     // The host core's call runs on the session unchanged, and answers Studio's copy of the cautions.

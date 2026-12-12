@@ -18,13 +18,14 @@ import {
   TEST_CONNECTION_CHECK_BUDGET_MS,
   type TestConnectionCheckAnswer,
 } from "@libredb/provider-sdk/calls";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { Calls, ComposedCalls } from "@libredb/provider-sdk/manifest";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { connectionTextScrub } from "@/lib/db/operations/provider-text";
 import { logger } from "@/lib/logger";
 import type { ContractSession } from "@/lib/provider-host/core/contract-session";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { testConnectionCheckMember } from "@/lib/provider-host/core/test-connection";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { OpenedPackageSession } from "@/lib/provider-host/open-engine";
 import type { DatabaseConnection } from "@/lib/types";
@@ -82,11 +83,11 @@ function sessionOf(check: (ctx: CallContext) => Promise<TestConnectionCheckAnswe
   const contexts: Record<string, CallContext> = {};
   const session = {
     calls: CALLS,
-    testConnectionCheck: (ctx: CallContext) => {
+    testConnectionCheck: testConnectionCheckMember(CALLS as ComposedCalls, (ctx: CallContext) => {
       steps.push("check");
       contexts.check = ctx;
       return check(ctx);
-    },
+    }),
     health: (ctx: CallContext) => {
       steps.push("health");
       contexts.health = ctx;
