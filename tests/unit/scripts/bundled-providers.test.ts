@@ -200,13 +200,25 @@ function lockedNative(out: string, name: string): string[] {
 }
 
 describe("the bundled list", () => {
-  test("the shipped list names every package of the bundled install's provider scope at one exact version, and its variants listed ones", () => {
+  test("the shipped list names every package of the bundled install's provider scope at the exact version installed, and its variants listed ones", () => {
     const shipped = bundledProviderPackages(REPOSITORY_ROOT);
     if (!shipped.ok) throw new Error(shipped.refusal);
     expect(BUNDLED_LIST).toBe("distribution/bundled/package.json");
     const installed = fs.readdirSync(path.join(REPOSITORY_ROOT, "distribution", "bundled", "node_modules", "@libredb"));
     expect(shipped.packages.map(({ name }) => name).sort()).toEqual(installed.map((name) => `@libredb/${name}`).sort());
-    expect(new Set(shipped.packages.map((pkg) => pkg.version)).size).toBe(1);
+    // Each package is released at its own version, so the list pins each one exactly, at the version the install holds.
+    for (const { name, version } of shipped.packages) {
+      const installedVersion = (
+        JSON.parse(
+          fs.readFileSync(
+            path.join(REPOSITORY_ROOT, "distribution", "bundled", "node_modules", name, "package.json"),
+            "utf8",
+          ),
+        ) as { version: string }
+      ).version;
+      expect([name, version]).toEqual([name, installedVersion]);
+      expect([name, /^\d+\.\d+\.\d+$/.test(version)]).toEqual([name, true]);
+    }
     const names = shipped.packages.map((pkg) => pkg.name);
     for (const [variant, listed] of shipped.variants) {
       expect([variant, listed.filter((name) => !names.includes(name))]).toEqual([variant, []]);
