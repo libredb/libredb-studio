@@ -291,7 +291,7 @@
     "rollup-plugin-dts": "6.5.1",
     "tailwindcss": "^4.3.5",
     "tsup": "^9.0.0",
-    "typescript": "^6.0.3",
+    "typescript": "7.0.2",
     "workflow": "5.10.1"
   },
   "patchedDependencies": {
