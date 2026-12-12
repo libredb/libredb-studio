@@ -3,9 +3,9 @@
  * a provider package's workspace path on a line that is not a comment, except the files of a closed list, each under
  * its class with the class's reason. A Markdown file is prose and names a path in no code, so it is not read.
  *
- * Two classes are debt: the files that read a bundled package or the SDK by its workspace path, which move to the
- * bundled set (scripts/bundled-set.mjs) and to the installed SDK. The other classes stay until the packages leave the
- * repository. An entry whose file no longer names such a path on a code line fails, so the list only shrinks as the
+ * A reader of a bundled package reads it through the bundled set (scripts/bundled-set.mjs), so no class holds one. One
+ * class is debt: the files that read the SDK by its workspace path, which move to the installed SDK. The other classes
+ * stay until the packages leave the repository. An entry whose file no longer names such a path on a code line fails, so the list only shrinks as the
  * readers move; a new reader fails until it reads the bundled set or is classified here.
  *
  * The census helpers under tests/helpers read the bundled set, never the workspace's provider package listing; the
@@ -26,30 +26,13 @@ const WORKSPACE_PATH = ["packages", "/provider-"].join("");
  * class, each class with what its readers are and what becomes of them.
  */
 const READERS: Readonly<Record<string, { readonly reason: string; readonly files: readonly string[] }>> = {
-  A: {
-    reason:
-      "reads a bundled package's manifest or the bundled list by its workspace path: debt, moves to the bundled set",
-    files: [
-      "e2e/milvus-provider.spec.ts",
-      "e2e/oxia-provider.spec.ts",
-      "e2e/qdrant-provider.spec.ts",
-      "e2e/rabbitmq-provider.spec.ts",
-      "tests/integration/storage/sqlite-credential-encryption-node-harness.ts",
-      "tests/unit/db/package-parity/clickhouse-writers.test.ts",
-      "tests/unit/db/package-parity/druid-generators.test.ts",
-      "tests/unit/db/package-parity/druid-paging.test.ts",
-      "tests/unit/lib/agent/declared-card.test.ts",
-      "tests/unit/lib/storage/stored-record-corpus.test.ts",
-      "vscode-extension/test/fakes/package-catalog.ts",
-      "vscode-extension/test/unit/tree/engine-icons.test.ts",
-    ],
-  },
   B: {
     reason:
       "reads a file of the provider SDK by its workspace path: debt, moves to a helper that resolves the installed SDK",
     files: [
       "tests/components/QueryEditor.test.tsx",
       "tests/helpers/package-catalog.ts",
+      "tests/integration/storage/sqlite-credential-encryption-node-harness.ts",
       "tests/unit/db/claim-grants.test.ts",
       "tests/unit/db/connection-record-members.test.ts",
       "tests/unit/db/limiter-clause-anchoring-bounds.test.ts",
@@ -70,6 +53,7 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "tests/unit/mcp/statement-arms.test.ts",
       "tests/unit/provider-sdk/call-surface-parity.test.ts",
       "tests/unit/sql/read-query-forms.test.ts",
+      "vscode-extension/test/fakes/package-catalog.ts",
       "vscode-extension/test/fakes/planted-package.ts",
       "vscode-extension/test/unit/connections/profile.test.ts",
     ],

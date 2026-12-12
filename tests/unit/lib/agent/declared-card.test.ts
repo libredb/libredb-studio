@@ -32,6 +32,7 @@ import type { AgentRunEvent } from "@/lib/agent/types";
 import { clearProviderCache } from "@/lib/db/factory";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { bundledPackage } from "../../../../scripts/bundled-set.mjs";
 import { acmereadCardData } from "../../../helpers/declared-agent-language";
 import { driveDeclaredReading, toolMessagesOf, userMessagesOf } from "../../../helpers/declared-reading-drive";
 import { admittedManifest, declaredLanguageSha256, withStatementLanguageData } from "../../../helpers/package-catalog";
@@ -268,9 +269,9 @@ describe("a package engine's declared recommendation card", () => {
 
     // Kubernetes' card reads a resources line its legacy module stored, member for member, and its quoted line reads
     // as the legacy timeline wrote it.
-    const manifest = JSON.parse(
-      fs.readFileSync(path.join(ROOT, "packages/provider-kubernetes/libredb-provider.json"), "utf8"),
-    ) as { engines: { statementLanguageData: { agent: { card: AgentRecommendationCard } } }[] };
+    const manifest = JSON.parse(fs.readFileSync(bundledPackage(ROOT, "provider-kubernetes").manifestFile, "utf8")) as {
+      engines: { statementLanguageData: { agent: { card: AgentRecommendationCard } } }[];
+    };
     const kubernetes = manifest.engines[0]?.statementLanguageData.agent.card as AgentRecommendationCard;
     const legacy = {
       namespace: "shop",

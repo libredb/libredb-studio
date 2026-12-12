@@ -26,12 +26,13 @@ import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
 import type { ColumnDiff, SchemaDiff } from "@/lib/schema-diff/types";
 import { agentRailOfRecords } from "../../../helpers/bundled-agent-registry";
+import { bundledPackage } from "../../../../scripts/bundled-set.mjs";
 import { admittedFor, VALIDATOR } from "../../../helpers/package-catalog";
 import { FROZEN_NOW, FULL_DIFF } from "../migration-ddl/fixtures";
 import { renderExportGolden } from "../sql-writing/export-fixtures";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
-const PACKAGE_DIRECTORY = path.join(ROOT, "packages", "provider-clickhouse");
+const BUNDLED = bundledPackage(ROOT, "provider-clickhouse");
 const LEGACY_FILE = path.join(ROOT, "tests", "fixtures", "package-parity", "clickhouse-legacy-writers.json");
 
 interface LegacyWriters {
@@ -135,16 +136,14 @@ const ANSWER_CHANGES: readonly AnswerChange[] = [
 
 /** The engine the browser holds for ClickHouse from a catalog composed over the package's committed manifest. */
 function servedClickHouse(): ClientEngine {
-  const verdict = VALIDATOR.validate(
-    JSON.parse(readFileSync(path.join(PACKAGE_DIRECTORY, "libredb-provider.json"), "utf8")),
-  );
+  const verdict = VALIDATOR.validate(JSON.parse(readFileSync(BUNDLED.manifestFile, "utf8")));
   if (!verdict.admitted) throw new Error(`the ClickHouse manifest is refused: ${JSON.stringify(verdict.refusals)}`);
   const manifest: ProviderManifest = verdict.manifest;
-  const { name, version } = JSON.parse(readFileSync(path.join(PACKAGE_DIRECTORY, "package.json"), "utf8")) as {
-    name: string;
-    version: string;
-  };
-  const pkg = admittedFor(name, manifest, { version, bundled: true, directory: PACKAGE_DIRECTORY });
+  const pkg = admittedFor(BUNDLED.name, manifest, {
+    version: BUNDLED.version,
+    bundled: true,
+    directory: BUNDLED.directory,
+  });
   const server = composeServerCatalog(
     [pkg],
     [],

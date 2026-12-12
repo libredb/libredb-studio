@@ -19,6 +19,7 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { hostManifestValidator } from "@/lib/provider-host/admission";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { withManifestGrants } from "@/lib/provider-host/manifest-grants";
+import { bundledPackage, bundledPackages } from "../../../scripts/bundled-set.mjs";
 
 const REPOSITORY_ROOT = join(__dirname, "..", "..", "..");
 const SCHEMA_FILE = join(REPOSITORY_ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
@@ -251,8 +252,9 @@ export function plantedPackageCatalog(
 }
 
 /**
- * The served catalog of the legacy records and the repository's provider packages under packages/<directory> for each
- * directory named, in order: each package's committed manifest (libredb-provider.json), admitted by the host's
+ * The served catalog of the legacy records and the bundled provider packages of each key named, in order, the key being
+ * the last segment of the package's name in the bundled set (scripts/bundled-set.mjs), such as `provider-postgres`:
+ * each package's committed manifest, admitted by the host's
  * validator, frozen as admission freezes it, with the grants it states as its register rows, composed as boot composes
  * the bundled packages. No package code is imported, so its record exports no function: a case reads only the engine's
  * record, its form and its catalog facts. The repository's own helper (tests/helpers/committed-package-catalog.ts) reads
@@ -260,8 +262,8 @@ export function plantedPackageCatalog(
  *
  * @throws {Error} Naming the package, for a manifest the validator refuses.
  */
-export function committedPackageCatalog(...directories: readonly string[]): ServerCatalog {
-  return committedPackageCatalogWith({}, ...directories);
+export function committedPackageCatalog(...keys: readonly string[]): ServerCatalog {
+  return committedPackageCatalogWith({}, ...keys);
 }
 
 /**
@@ -273,15 +275,13 @@ export function committedPackageCatalog(...directories: readonly string[]): Serv
  */
 export function committedPackageCatalogWith(
   functions: Readonly<Record<string, Readonly<Record<string, ProviderFunction>>>>,
-  ...directories: readonly string[]
+  ...keys: readonly string[]
 ): ServerCatalog {
   const validator = hostManifestValidator(readFileSync(SCHEMA_FILE));
   let register = STUDIO_GRANT_REGISTER;
-  const admitted = directories.map((directory) => {
-    const name = `@libredb/${directory}`;
-    const verdict = validator.validate(
-      JSON.parse(readFileSync(join(REPOSITORY_ROOT, "packages", directory, "libredb-provider.json"), "utf8")),
-    );
+  const admitted = keys.map((packageKey) => {
+    const { name, manifestFile } = bundledPackage(REPOSITORY_ROOT, packageKey);
+    const verdict = validator.validate(JSON.parse(readFileSync(manifestFile, "utf8")));
     if (!verdict.admitted) throw new Error(`the ${name} provider package's manifest is refused`);
     const manifest = deepFrozen(verdict.manifest);
     const key = {
@@ -292,7 +292,7 @@ export function committedPackageCatalogWith(
     register = withManifestGrants(register, key, manifest);
     return {
       ...key,
-      directory: join(REPOSITORY_ROOT, "never-read", directory),
+      directory: join(REPOSITORY_ROOT, "never-read", packageKey),
       bundled: true,
       manifest,
       record: {
@@ -315,24 +315,14 @@ export function committedPackageCatalogWith(
 }
 
 /**
- * The published catalog: {@link committedPackageCatalog} over every package distribution/bundled-providers.json lists,
- * in the list's order, the packages every channel bundles. Every engine is served by a provider package, so this is
- * the served engine set a case reads in place of a bundled list.
+ * The published catalog: {@link committedPackageCatalog} over every bundled package (`bundledPackages`,
+ * scripts/bundled-set.mjs), in the list's order, the packages every channel bundles. Every engine is served by a
+ * provider package, so this is the served engine set a case reads in place of a bundled list.
  *
- * @throws {Error} Naming the list, where it holds no packages array of package directories, or naming the package, for
- *   a manifest the validator refuses.
+ * @throws {Error} With the bundled set's refusal, or naming the package, for a manifest the validator refuses.
  */
 export function publishedPackageCatalog(): ServerCatalog {
-  const listFile = join(REPOSITORY_ROOT, "distribution", "bundled-providers.json");
-  const { packages } = JSON.parse(readFileSync(listFile, "utf8")) as { packages?: unknown };
-  if (
-    !Array.isArray(packages) ||
-    packages.length === 0 ||
-    !packages.every((entry) => typeof entry === "string" && entry.startsWith("packages/"))
-  ) {
-    throw new Error(`${listFile} holds no packages array of package directories`);
-  }
-  return committedPackageCatalog(...packages.map((entry: string) => entry.slice("packages/".length)));
+  return committedPackageCatalog(...bundledPackages(REPOSITORY_ROOT).map(({ key }) => key));
 }
 
 /**

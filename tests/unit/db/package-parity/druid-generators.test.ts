@@ -26,26 +26,25 @@ import { generateSelectQuery, generateTableQuery, quoteIdentifier, quoteObjectPa
 import type { ColumnSchema } from "@/lib/types";
 import { agentRailOfRecords } from "../../../helpers/bundled-agent-registry";
 import { composedCapabilities } from "../../../helpers/generator-engine";
+import { bundledPackage } from "../../../../scripts/bundled-set.mjs";
 import { admittedFor, VALIDATOR } from "../../../helpers/package-catalog";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
-const PACKAGE_DIRECTORY = path.join(ROOT, "packages", "provider-druid");
+const BUNDLED = bundledPackage(ROOT, "provider-druid");
 
 /**
  * Druid as the browser holds it, from a catalog composed over the package's manifest alone, and the capabilities
  * provider-meta answers for its record.
  */
 function servedDruid(): { readonly engine: ClientEngine; readonly capabilities: ProviderCapabilities } {
-  const verdict = VALIDATOR.validate(
-    JSON.parse(readFileSync(path.join(PACKAGE_DIRECTORY, "libredb-provider.json"), "utf8")),
-  );
+  const verdict = VALIDATOR.validate(JSON.parse(readFileSync(BUNDLED.manifestFile, "utf8")));
   if (!verdict.admitted) throw new Error(`the Druid manifest is refused: ${JSON.stringify(verdict.refusals)}`);
   const manifest: ProviderManifest = verdict.manifest;
-  const { name, version } = JSON.parse(readFileSync(path.join(PACKAGE_DIRECTORY, "package.json"), "utf8")) as {
-    name: string;
-    version: string;
-  };
-  const pkg = admittedFor(name, manifest, { version, bundled: true, directory: PACKAGE_DIRECTORY });
+  const pkg = admittedFor(BUNDLED.name, manifest, {
+    version: BUNDLED.version,
+    bundled: true,
+    directory: BUNDLED.directory,
+  });
   const server = composeServerCatalog(
     [pkg],
     [],
