@@ -84,9 +84,7 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       "tests/unit/db/register-package-row-census.test.ts",
       "tests/unit/document-citation-matcher.test.ts",
       "tests/unit/helpers/published-engines.test.ts",
-      "tests/unit/scripts/bundled-providers.test.ts",
       "tests/unit/scripts/check-build-output.test.ts",
-      "tests/unit/scripts/library-providers.test.ts",
       "tests/unit/scripts/providers-doc.test.ts",
       "tests/unit/security-check.test.ts",
       "tests/unit/shipped-engines.test.ts",
@@ -118,7 +116,6 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
       ".gitignore",
       "bun.lock",
       "database-compose.yml",
-      "distribution/bundled-providers.json",
       "eslint.config.mjs",
       "knip.json",
       "scripts/core-engine-prose.lists.json",
@@ -134,7 +131,6 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
   H: {
     reason: "the word names something else: the list's own key, or the showcase's group of package channels",
     files: [
-      "scripts/bundled-set.mjs",
       "scripts/generate-channel-showcase.mjs",
       "src/lib/distribution/channels.generated.ts",
       "src/lib/distribution/deploy-groups.ts",
@@ -222,9 +218,9 @@ const LIST_ENTRIES = /\.packages\b|\{\s*packages\s*\}/;
  */
 const LIST_ENTRY_READERS: Readonly<Record<string, string>> = {
   "scripts/bundled-set.mjs": "the module that reads the list and answers the bundled set",
-  "scripts/bundled-providers.ts":
-    "the bundled step, which packs the listed workspace directories: it moves to an installed set on its own",
-  "tests/unit/bundled-set.test.ts": "tests the module's reading of planted lists",
+  "scripts/bundled-providers.ts": "the bundled step, which installs the listed packages and places each by its name",
+  "tests/integration/bundled-install.test.ts":
+    "installs the committed list from the registry and holds every listed package placed at its listed version",
   "tests/unit/scripts/bundled-providers.test.ts": "tests the bundled step's reading of planted lists",
   "tests/unit/shipped-engines.test.ts":
     "holds the list's entries equal to the workspace's provider packages, the layout the set reads today",

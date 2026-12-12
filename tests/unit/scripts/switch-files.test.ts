@@ -41,6 +41,8 @@ const PLANTED = [
   "M\tDockerfile",
   "M\tDockerfile.alpine",
   "M\tdistribution/bundled-providers.json",
+  "M\tdistribution/bundled/package.json",
+  "M\tdistribution/bundled/bun.lock",
   "M\tpackage.json",
   "M\ttests/unit/lib/db/catalog.test.ts",
   "A\te2e/alpha.spec.ts",
@@ -75,7 +77,7 @@ describe("the classification", () => {
       ],
       "engine package": ["packages/provider-alpha/libredb-provider.json", "packages/provider-alpha/package.json"],
       "generated module": ["src/lib/db/engine-catalog/catalog.generated.ts"],
-      lockfile: ["bun.lock", "vscode-extension/package-lock.json"],
+      lockfile: ["bun.lock", "vscode-extension/package-lock.json", "distribution/bundled/bun.lock"],
       "generated test output": [
         "tests/unit/isolation-ratchet.baseline.json",
         "tests/unit/db/connection-form/golden/alpha.txt",
@@ -83,7 +85,13 @@ describe("the classification", () => {
       ],
     });
     expect(classified.counted).toEqual({
-      floor: ["Dockerfile", "Dockerfile.alpine", "distribution/bundled-providers.json", "package.json"],
+      floor: [
+        "Dockerfile",
+        "Dockerfile.alpine",
+        "distribution/bundled-providers.json",
+        "distribution/bundled/package.json",
+        "package.json",
+      ],
       // A file in a subdirectory of a golden directory is no generated output; the SDK package's tests are tests.
       tests: [
         "tests/unit/db/connection-form/golden/deeper/alpha.txt",
@@ -98,7 +106,7 @@ describe("the classification", () => {
       source: ["src/lib/db/catalog.ts", "src/lib/new-name.ts", "packages/provider-sdk/src/index.ts"],
       other: ["packages/provider-sdk/src/manifest/manifest.schema.json", ".github/workflows/ci.yml"],
     });
-    expect(classified.number).toBe(15);
+    expect(classified.number).toBe(16);
 
     // Every class is present, empty when no line falls in it.
     const empty = classifySwitch("M\tsrc/lib/x.ts\n", new Set());

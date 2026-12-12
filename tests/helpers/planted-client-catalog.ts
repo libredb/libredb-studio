@@ -215,7 +215,7 @@ export function withAgentRail(
 }
 
 /**
- * The published server catalog: the bundled engines, then each package `distribution/bundled-providers.json` lists,
+ * The published server catalog: the bundled engines, then each package `distribution/bundled/package.json` lists,
  * admitted from its committed manifest under the name, version and digest of its grant row
  * (`publishedPackageRegisterRows`, read from the manifest's own grants), and composed against Studio's register with
  * those rows added, as boot admission adds a bundled package's manifest grants. Only data is read: the manifests and

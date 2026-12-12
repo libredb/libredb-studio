@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * The library's providers steps: the published library `@libredb/studio` carries the provider packages
- * `distribution/bundled-providers.json` lists, composed into its build: its providers entry admits them from a module
+ * `distribution/bundled/package.json` lists, composed into its build: its providers entry admits them from a module
  * the build wrote (src/lib/provider-host/composed-admission.ts), each package's entry imported by a literal path under
  * its dist's `providers/`, and its browser catalog lists their engines as declared data composed at build time.
  * `build:lib` runs `stage` before tsup and `place` after it.
@@ -10,9 +10,10 @@
  * step writes and git ignores:
  * 1. removes `.lib-build/` if present and makes it again; it touches no other path of the repository;
  * 2. runs the bundled step (`buildBundledProviders`, scripts/bundled-providers.ts) into a new directory under the
- *    temporary root, since that step writes nothing inside the repository, keeping every declared native addon, since
- *    the published library runs on whatever platform installs it, copies the result to `.lib-build/providers` and
- *    removes the temporary directory;
+ *    temporary root, since that step writes nothing inside the repository, with its install fetching the native
+ *    packages of the targets `LIBRARY_INSTALL_TARGETS` names and keeping every declared native addon the install
+ *    holds, since the published library runs on whatever platform installs it, copies the result to
+ *    `.lib-build/providers` and removes the temporary directory;
  * 3. admits `.lib-build/providers` as a bundled providers directory through the server's own boot admission
  *    (`bootAdmission`, src/lib/provider-host/boot.ts), against Studio's grant register with each staged package's
  *    manifest grants and the module languages' MCP statement tools, so the build applies every set rule the server's boot applies;
@@ -43,8 +44,7 @@
  * packed tarball's copy is read back the same way by `bun run lib:lock` (scripts/check-lib-lock.ts).
  *
  * The command answers 0 when nothing was refused and 1 when anything was, every refusal printed on standard error; 2
- * for any command line but `stage` or `place`. It runs under Bun, since the bundled step's pack runs each package's
- * build with Bun.
+ * for any command line but `stage` or `place`. It runs under Bun, since the bundled step's install is Bun's.
  *
  * Run: bun scripts/library-providers.ts stage|place
  */
@@ -60,7 +60,7 @@ import { type AdmittedForCatalog, composeServerCatalog } from "../src/lib/db/ser
 import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "../src/lib/provider-host/boot";
 import { MANIFEST_FILE_NAME } from "../src/lib/provider-host/provider-artifact";
 import { readBundledProvidersLock } from "../src/lib/provider-host/providers-lock";
-import { buildBundledProviders } from "./bundled-providers";
+import { type BundledInstall, buildBundledProviders, bunInstall } from "./bundled-providers";
 
 /** The staging directory, relative to the repository's root. */
 export const STAGING_DIRECTORY = ".lib-build";
@@ -70,6 +70,14 @@ export const PACKAGE_ENGINES_MODULE = "library-package-engines.mjs";
 
 /** The module listing the packages the stage step admitted, which the stage step writes into the staging directory. */
 export const BUNDLED_PACKAGES_MODULE = "library-bundled-packages.mjs";
+
+/**
+ * The native targets whose native packages the library's bundled install fetches, whatever platform builds it: the
+ * Linux x64 glibc and musl targets, the ones a library built on a Linux x64 host shipped while the bundled step packed
+ * the workspace's packages, whose install held that host's native packages. A package whose one native package carries
+ * every platform ships every target with them.
+ */
+export const LIBRARY_INSTALL_TARGETS: readonly string[] = ["linux-x64-glibc", "linux-x64-musl"];
 
 /** The providers directory, in the staging directory and in `dist/` alike. */
 const PROVIDERS = "providers";
@@ -86,10 +94,12 @@ export interface StepResult {
 export interface StageOptions {
   /** The repository's real path: its list names the packages, and the staging directory is made at its root. */
   readonly repositoryRoot: string;
-  /** An existing directory outside the repository, where the bundled step writes and the pack step builds. */
+  /** An existing directory outside the repository, where the bundled step writes and installs. */
   readonly temporaryRoot: string;
-  /** The caller's environment, handed to the pack step. */
+  /** The caller's environment, handed to the bundled step. */
   readonly environment: Readonly<Record<string, string | undefined>>;
+  /** The bundled step's install; `bunInstall` but in a test. */
+  readonly install: BundledInstall;
 }
 
 /**
@@ -111,7 +121,7 @@ export function libraryPackageEnginesOf(
 /** The text of the data module exporting `engines` as `LIBRARY_PACKAGE_ENGINES`, deep-frozen. */
 export function libraryPackageEnginesText(engines: readonly ClientEngine[]): string {
   return [
-    "// Written by `bun scripts/library-providers.ts stage` from the packages distribution/bundled-providers.json lists,",
+    "// Written by `bun scripts/library-providers.ts stage` from the packages distribution/bundled/package.json lists,",
     "// composed by `libraryPackageEnginesOf`; the library's tsup build reads it (tsup.config.ts, `library-build-inputs`).",
     "// Never edit it: run the stage step.",
     "const deepFrozen = (value) => {",
@@ -192,6 +202,8 @@ async function stageInto(staging: string, options: StageOptions): Promise<readon
       out: bundled,
       temporaryRoot: options.temporaryRoot,
       environment: options.environment,
+      install: options.install,
+      installTargets: LIBRARY_INSTALL_TARGETS,
       nativeFiles: "all",
       withoutNative: [],
       variant: undefined,
@@ -283,6 +295,7 @@ export async function main(argv: readonly string[]): Promise<number> {
           repositoryRoot,
           temporaryRoot: fs.realpathSync.native(os.tmpdir()),
           environment: process.env,
+          install: bunInstall,
         })
       : placeLibraryProviders(repositoryRoot);
   for (const refusal of refusals) console.error(refusal);

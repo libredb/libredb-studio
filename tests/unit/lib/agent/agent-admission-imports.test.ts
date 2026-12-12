@@ -15,7 +15,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { shippedLanguageData } from "../../../helpers/declared-language-census";
 import { ACME_LANGUAGE_DATA } from "../../../helpers/package-catalog";
-import { BUNDLED_LIST } from "../../../../scripts/bundled-set.mjs";
+import { plantedBundledList } from "../../../helpers/planted-bundled-list";
 import { plantedRoot, removePlantedRoot } from "../../../helpers/planted-package";
 import { shippedEngines } from "../../../helpers/shipped-engines";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
@@ -110,7 +110,7 @@ describe("the agent admission's imports", () => {
       files: {
         "packages/provider-sdk/package.json": JSON.stringify({ name: "@libredb/provider-sdk" }),
         "packages/provider-alpha/package.json": JSON.stringify({ name: "@libredb/provider-alpha", version: "1.0.0" }),
-        [BUNDLED_LIST]: JSON.stringify({ packages: ["packages/provider-alpha"] }),
+        ...plantedBundledList(["@libredb/provider-alpha"]),
         "packages/provider-alpha/libredb-provider.json": JSON.stringify({
           engines: [{ id: "alpha", statementLanguageData: { ...ACME_LANGUAGE_DATA, name: "alpharead" } }],
         }),

@@ -5,7 +5,7 @@
  * `LOCK_FILE_NAME`, is the lock format's (`./providers-lock-format`).
  *
  * Studio's bundled providers directory has the same layout and holds the packages a distribution ships
- * (`distribution/bundled-providers.json`, packed and locked by `scripts/bundled-providers.ts`).
+ * (`distribution/bundled/package.json`, installed and locked by `scripts/bundled-providers.ts`).
  * `LIBREDB_BUNDLED_PROVIDERS_DIR` names it; it is Studio's own, set by the launcher of each channel to its payload's
  * `providers/`, not an operator setting (docs/DISTRIBUTION.md, "Bundled providers directory"). Boot admits its packages
  * before the operator's (`./boot`).

@@ -51,6 +51,10 @@
   ],
   "excludedPaths": [
     {
+      "paths": "^distribution/bundled/package\\.json$",
+      "reason": "the bundled list, the bundled install's manifest: a distribution fact naming each bundled provider package once by its npm name, which the install reads with its lockfile, so a new package adds its line here and nowhere in core"
+    },
+    {
       "paths": "\\.mdx?$|^docs/|(^|/)README[^/]*$",
       "reason": "a document: prose for a reader, where an engine is named as an example, and a per-engine fact lives in the generated docs/DATABASE_PROVIDERS.md or the provider package's own document"
     },

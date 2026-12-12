@@ -11,7 +11,7 @@
  * case reads the state the case before it left, in order. The planted packages are the session fixture's
  * (tests/helpers/package-session-fixture.ts), written into a scratch providers directory under the system's temporary
  * directory by its real path and admitted through boot admission, whose hooks each case sets. The census reads the
- * manifest of every package `distribution/bundled-providers.json` lists and pairs it with a recording implementation in
+ * manifest of every package `distribution/bundled/package.json` lists and pairs it with a recording implementation in
  * memory, so no engine is named here. The provider factory's caches are the process's too: each case removes what it
  * opened, and the census clears them before it installs its catalog. The SSH tunnel module is stood in for: a dial
  * answers a local end on the loopback address and records the far end, and each report to the tunnel pool is recorded,

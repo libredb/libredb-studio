@@ -6,7 +6,7 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { BUNDLED_LIST } from "../../../scripts/bundled-providers";
+import { plantedBundledList } from "../../helpers/planted-bundled-list";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import {
   publishedConnectableProductCount,
@@ -34,8 +34,8 @@ describe("the published engine set", () => {
       workspaces: false,
       linkNodeModules: false,
       files: {
-        [BUNDLED_LIST]: `${JSON.stringify({ packages: ["packages/provider-planted"] })}\n`,
-        "packages/provider-planted/package.json": `${JSON.stringify({ name: "@acme/provider-planted", version: "1.0.0" })}\n`,
+        ...plantedBundledList(["@libredb/provider-planted"]),
+        "packages/provider-planted/package.json": `${JSON.stringify({ name: "@libredb/provider-planted", version: "1.0.0" })}\n`,
         "packages/provider-planted/libredb-provider.json": `${JSON.stringify(compatibility === null ? { engines } : { engines, compatibility })}\n`,
       },
     });

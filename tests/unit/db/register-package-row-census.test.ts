@@ -6,7 +6,7 @@
  * the line its reviewer reads.
  *
  * For every provider package of the repository (`providerPackageDirectories` in scripts/workspace-packages.mjs:
- * `packages/provider-*` but the SDK, which holds every package `distribution/bundled-providers.json` lists, since the
+ * `packages/provider-*` but the SDK, which holds every package `distribution/bundled/package.json` lists, since the
  * list refuses any other entry), the census validates the manifest with the SDK's manifest validator, then, for each
  * engine that states `grants`:
  * - reads it as the grant register reads a row (`manifestGrantRows`, src/lib/provider-host/manifest-grants.ts, and
@@ -46,7 +46,8 @@ import {
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
-import { BUNDLED_LIST, bundledPackages } from "../../../scripts/bundled-set.mjs";
+import { bundledPackages } from "../../../scripts/bundled-set.mjs";
+import { plantedBundledList } from "../../helpers/planted-bundled-list";
 import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
 
 const REPOSITORY_ROOT = fs.realpathSync.native(path.resolve(import.meta.dir, "..", "..", ".."));
@@ -138,11 +139,6 @@ function packageJson(name: string): string {
   return `${JSON.stringify({ name, version: "1.0.0", private: true, type: "module" }, null, 2)}\n`;
 }
 
-/** The list text naming `packages`. */
-function list(packages: readonly string[]): string {
-  return `${JSON.stringify({ packages }, null, 2)}\n`;
-}
-
 /** The members of an engine a case edits, as a planted manifest holds them. */
 interface PlantedEngine {
   id: string;
@@ -193,8 +189,12 @@ describe("the first-party grant census", () => {
   test("each first-party engine's grant states the digests of its own grammar and language data", () => {
     const answered = firstPartyGrantCensus(REPOSITORY_ROOT);
     expect(answered.problems).toEqual([]);
-    // Every engine of every listed package states its grant, and the census held it.
-    const expected = bundledPackages(REPOSITORY_ROOT).flatMap(({ name, version, manifestFile }) => {
+    // Every engine of every listed package states its grant, and the census, which reads the workspace's packages,
+    // held it at the workspace package's version.
+    const expected = bundledPackages(REPOSITORY_ROOT).flatMap(({ name, directory, manifestFile }) => {
+      const { version } = JSON.parse(fs.readFileSync(path.join(directory, "package.json"), "utf8")) as {
+        readonly version: string;
+      };
       const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as {
         readonly engines: readonly { readonly id: string }[];
       };
@@ -212,7 +212,7 @@ describe("the first-party grant census", () => {
         "@libredb/provider-acmequiet",
         plantedManifest("acmequiet", false),
       ),
-      [BUNDLED_LIST]: list([PLANTED_DIRECTORY]),
+      ...plantedBundledList([PLANTED_NAME]),
     });
     // A grant stating its own digests passes; a package with no grant that the list does not name passes too.
     expect(firstPartyGrantCensus(planted)).toEqual({ held: [`${PLANTED_NAME} 1.0.0 ${PLANTED_ENGINE}`], problems: [] });
@@ -278,7 +278,7 @@ describe("the first-party grant census", () => {
         engines: [{ id: "acmebare" }],
         runtime: { entry: "dist/index.mjs" },
       }),
-      [BUNDLED_LIST]: list([]),
+      ...plantedBundledList([]),
     });
     const refused = firstPartyGrantCensus(bare).problems;
     expect(refused).toHaveLength(1);

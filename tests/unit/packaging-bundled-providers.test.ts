@@ -1,7 +1,7 @@
 /**
  * The payload builder's bundled providers directory (scripts/build-standalone-payload.sh): every payload holds
  * `providers/` beside `server.js`, written by the bundled step (scripts/bundled-providers.ts) from
- * the list `distribution/bundled-providers.json`, and the payload's `--smoke` boot names it with
+ * the list `distribution/bundled/package.json`, and the payload's `--smoke` boot names it with
  * `LIBREDB_BUNDLED_PROVIDERS_DIR`, so a release smoke boots through the shipped bundled lock, after the load probe
  * (scripts/lib/probe-native-addons.mjs) has held the extracted directory to the targets the payload states.
  *

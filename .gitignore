@@ -35,6 +35,8 @@ dist
 dist-rel/
 # the library build's staging directory, written by scripts/library-providers.ts
 /.lib-build/
+# a by-hand bundled install (bun install in distribution/bundled/); the bundled step installs elsewhere
+/distribution/bundled/node_modules/
 
 # misc
 .DS_Store

@@ -8,13 +8,14 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { BUNDLED_LIST, bundledProviderPackages } from "../../scripts/bundled-providers";
+import { bundledProviderPackages } from "../../scripts/bundled-providers";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
 import {
   publishedConnectableProductCount,
   publishedPackageEngineDeclarations,
   publishedWireCompatibleNames,
 } from "../helpers/published-engines";
+import { plantedBundledList } from "../helpers/planted-bundled-list";
 import { shippedEngineIds, shippedEngines } from "../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..");
@@ -44,10 +45,14 @@ describe("the shipped engines", () => {
     }
   });
 
-  test("the in-repo provider packages are the packages distribution/bundled-providers.json lists, engine for engine", () => {
+  test("the in-repo provider packages are the packages distribution/bundled/package.json lists, engine for engine", () => {
     const listed = bundledProviderPackages(ROOT);
     if (!listed.ok) throw new Error(listed.refusal);
-    expect<readonly string[]>(providerPackageDirectories(ROOT)).toEqual(listed.packages);
+    const workspaceNames = providerPackageDirectories(ROOT).map(
+      (directory: string) =>
+        (JSON.parse(readFileSync(path.join(ROOT, directory, "package.json"), "utf8")) as { name: string }).name,
+    );
+    expect(workspaceNames).toEqual(listed.packages.map(({ name }) => name));
     expect(publishedPackageEngineDeclarations().map(({ id }) => id)).toEqual(workspaceManifestIds());
   });
 
@@ -72,11 +77,13 @@ describe("the list refuses by name", () => {
     roots.push(root);
     const planted = path.join(root, "packages", "provider-planted");
     mkdirSync(planted, { recursive: true });
-    mkdirSync(path.join(root, "distribution"));
-    writeFileSync(path.join(root, BUNDLED_LIST), JSON.stringify({ packages: ["packages/provider-planted"] }));
+    for (const [file, text] of Object.entries(plantedBundledList(["@libredb/provider-planted"]))) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
+    }
     writeFileSync(
       path.join(planted, "package.json"),
-      JSON.stringify({ name: "@acme/provider-planted", version: "1.0.0" }),
+      JSON.stringify({ name: "@libredb/provider-planted", version: "1.0.0" }),
     );
     if (engines !== undefined) {
       writeFileSync(

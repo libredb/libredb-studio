@@ -1,6 +1,6 @@
 /**
  * The provider list generator: `scripts/providers-doc.ts` writes `docs/DATABASE_PROVIDERS.md` and one marked block in
- * README.md and each translation from the manifests of the packages `distribution/bundled-providers.json` lists, and its
+ * README.md and each translation from the manifests of the packages `distribution/bundled/package.json` lists, and its
  * check mode fails on any of those files that differs from what it would write.
  *
  * The command is a pure function over a planted `Io`, as the core engine prose guard is, so every case here plants a

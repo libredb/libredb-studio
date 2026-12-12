@@ -1,6 +1,6 @@
 // Writes the extension's bundled providers directory, dist/providers, with Studio's own bundled step
 // (scripts/bundled-providers.ts at the repository root; docs/DISTRIBUTION.md, "Bundled providers directory"): the
-// packages distribution/bundled-providers.json lists, each packed as <name>/<version>/, beside the lock the lock
+// packages distribution/bundled/package.json lists, each placed as <name>/<version>/, beside the lock the lock
 // command writes, as a server payload ships them but with no native addon: the step runs with --no-native-files, since
 // the VSIX is one platform-neutral package that carries none (scripts/check-vsix.mjs), so an engine whose package needs
 // one stays held back (src/backend/channel.ts). The host names this directory in LIBREDB_BUNDLED_PROVIDERS_DIR for the
