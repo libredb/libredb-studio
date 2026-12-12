@@ -94,7 +94,7 @@ Nothing in the governance source can switch it on or off.
 | `GOVERNANCE_POSTGRES_SCHEMA` | `bridge` | The schema of the contract, a lowercase identifier of at most 63 characters. |
 | `GOVERNANCE_REFRESH_MS` | `30000` | How often Studio reloads when no notification arrives, from 1000 to 600000 milliseconds. |
 | `GOVERNANCE_MAX_STALENESS_MS` | `120000` | How old the snapshot may grow while reloads fail, from `GOVERNANCE_REFRESH_MS` to 3600000 milliseconds. A refresh interval above 120000 needs this raised with it. |
-| `GOVERNANCE_ALLOWED_ENGINES` | none, so no row is admitted: a row that passes the checks before it is skipped as `ENGINE_NOT_ALLOWED` | The connection type ids Studio admits, separated by commas. |
+| `GOVERNANCE_ALLOWED_ENGINES` | none, so every engine an admitted provider package serves is admitted, as release 1.3.0 admitted the engines of its default list | The connection type ids Studio admits, separated by commas. |
 | `GOVERNANCE_INSTANCE_ID` | none, required | This instance's id, as the next section describes. |
 | `GOVERNANCE_PRIVATE_KEYS_FILE` | none, required | The path of the keyring file that holds Studio's private keys, as [keyring](#keyring) describes. |
 
@@ -122,7 +122,7 @@ It prints one banner that names every variable to fix and never prints a secret,
 - `LIBREDB_MCP_ENABLED` or `LIBREDB_AGENT_ENABLED` is set to anything but empty or a value that switches it off: `false`, `off` or `0`.
 - `GOVERNANCE_POSTGRES_URL`, `GOVERNANCE_INSTANCE_ID`, `GOVERNANCE_PRIVATE_KEYS_FILE` or `STORAGE_POSTGRES_SCHEMA` is missing.
 - The keyring file does not load, for one of the reasons [keyring](#keyring) lists.
-- A variable of the table above has an invalid value, `GOVERNANCE_SOURCE` included, or `GOVERNANCE_ALLOWED_ENGINES` names an engine no admitted provider package serves, which the banner names in the sentence Studio refuses such a connection type with, such as `No provider for the connection type "postgress" is installed in this LibreDB Studio.`
+- A variable of the table above has an invalid value, `GOVERNANCE_SOURCE` included, or `GOVERNANCE_ALLOWED_ENGINES`, when set, names an engine no admitted provider package serves, which the banner names in the sentence Studio refuses such a connection type with, such as `No provider for the connection type "postgress" is installed in this LibreDB Studio.`
 
 ### What governance mode switches off
 
@@ -561,7 +561,7 @@ A control plane reads `bridge.studio_instance` to show its Studio instances:
 Studio checks each `bridge.connections_v1` row in order and skips a row with a code instead of failing the whole snapshot:
 
 1. `connection_id` has the published format, and no id appears twice.
-2. The engine is served by an admitted provider package, opens no file on Studio's host and keeps no single handle per file (its record's `grants.opensLocalFile` and `grants.singleWriterFile`), and is in `GOVERNANCE_ALLOWED_ENGINES`, which lists none by default.
+2. The engine is served by an admitted provider package, opens no file on Studio's host and keeps no single handle per file (its record's `grants.opensLocalFile` and `grants.singleWriterFile`), and is in `GOVERNANCE_ALLOWED_ENGINES` where that variable is set; unset, it admits every engine an admitted package serves.
 3. A definition of an engine that reaches the whole server when the field that selects its database is empty (its record's `grants.serverLevelAtAdmission`) is skipped without that field, because a server-level connection opens sessions to every database the credential can reach.
    Where the record names no such field, every row of the engine is skipped.
 4. The definition holds only keys of the allowlist below, each with a value in its domain.

@@ -213,9 +213,11 @@ export function verifyGovernanceEnvAtBoot(): boolean {
  * while the package stays refused, and the server's log names the package and why.
  */
 function unknownEnginesProblem(): string | null {
+  const allowed = governanceAllowedEngines();
+  if (allowed === null) return null;
   const served = servedEngines();
   const unavailable = unavailableEngines();
-  const sentences = governanceAllowedEngines()
+  const sentences = allowed
     .filter((engine) => !served.has(engine) && !unavailable.has(engine))
     .map((engine) => unknownTypeSentence(engine));
   if (sentences.length === 0) return null;

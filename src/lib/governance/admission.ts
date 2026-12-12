@@ -66,8 +66,8 @@ type SkipCode = SkippedItem["code"];
 type Level = SecretBinding["level"];
 
 export interface AdmissionOptions {
-  /** The connection type ids `GOVERNANCE_ALLOWED_ENGINES` names. */
-  readonly allowedEngines: readonly string[];
+  /** The connection type ids `GOVERNANCE_ALLOWED_ENGINES` names, or `null` for every engine an admitted package serves. */
+  readonly allowedEngines: readonly string[] | null;
   /**
    * Opens an envelope for its binding and returns the credential set it carries: `openGovernedSecret` in the loader.
    * A SealedSecretError leaves that level unopenable. Any other error is no row's fault, such as a keyring that does
@@ -342,7 +342,9 @@ function admitRow(row: ConnectionRow, repeated: ReadonlySet<unknown>, options: A
   if (served.kind !== "served") return skipOf(id, { code: "PROVIDER_UNKNOWN" });
   const { id: engine, grants } = served.engine;
   if (grants.opensLocalFile || grants.singleWriterFile) return skipOf(id, { code: "ENGINE_UNSUPPORTED" });
-  if (!options.allowedEngines.includes(engine)) return skipOf(id, { code: "ENGINE_NOT_ALLOWED" });
+  if (options.allowedEngines !== null && !options.allowedEngines.includes(engine)) {
+    return skipOf(id, { code: "ENGINE_NOT_ALLOWED" });
+  }
   const definition = row.definition;
   if (!isPlainObject(definition)) return skipOf(id, { path: "definition", code: "DEFINITION_INVALID" });
   // An empty or absent value of the field the engine's server level names is the whole server.
