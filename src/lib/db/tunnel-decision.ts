@@ -47,13 +47,13 @@ function fieldRefusal(field: string, expected: string): DatabaseConfigError {
  * Decide a connection's SSH tunnel (FND-2 slice 5, docs/SECURITY.md control 3.46): the one place Studio decides
  * whether a tunnel is absent, refused or to be opened, so no provider decides any of it.
  *
- * WHERE IT RUNS. In `getOrCreateProvider`, `acquireExecutionProfileProvider`, a provider package's cached sessions
- * (`openPackageEntry`) and the one-shot tunnel scope (`withEngineOneShotTunnel`, which `withOneShotTunnel` runs) in
- * `./factory`, ahead of the cache key and of `createSSHTunnel`, each of which then dials exactly when
- * this answers `open: true`, with the tunnel, host and port it answers; and in the one ordered open check
- * (`assertOpenable` and `assertOpenableBeforeTunnel` in `./open-check`), for a record that offers a tunnel, which
- * `createDatabaseProvider`, `readProviderDeclarations` and every package open run before any provider or session is
- * built.
+ * WHERE IT RUNS. In a provider package's cached sessions (`openPackageEntry`) and in the one-shot tunnel scope
+ * (`withEngineOneShotTunnel`, which `withOneShotTunnel` runs) in `./factory`, ahead of the cache key and of
+ * `createSSHTunnel`, each of which then dials exactly when this answers `open: true`, with the tunnel, host and port
+ * it answers; and in the one ordered open check (`assertOpenable` and `assertOpenableBeforeTunnel` in `./open-check`),
+ * for a record whose grant takes a tunnel. The one open function (`openEngine` in
+ * src/lib/provider-host/open-engine.ts) runs that check before any session is opened, and a cached session runs it
+ * before its cache key.
  *
  * IN THIS ORDER, each refusal a `DatabaseConfigError` that names the field or the engine and never a value:
  *
@@ -140,18 +140,18 @@ function assertFarEndNotLinkLocal(host: string): void {
 }
 
 /**
- * Refuse to build a provider from `connection` unless its tunnel, as `decideTunnel` decides it, matches what core did
- * with it (FND-2 slice 5): run by the open check (`assertOpenable` in `./open-check`), which `createDatabaseProvider`
- * and `readProviderDeclarations` in `./factory` run before any provider is built.
+ * Refuse to open `connection` unless its tunnel, as `decideTunnel` decides it, matches what core did with it. The open
+ * check's tunnel step runs it (`assertOpenable` and `assertOpenableBeforeTunnel` in `./open-check`), before any
+ * session is opened.
  *
  * `TUNNEL_FAR_END` is the one sign that core opened the connection's tunnel: only `tunnelledConnection` in `./factory`
  * sets it, after `createSSHTunnel` answered, and a stored or parsed record can never carry a symbol key. So:
  *
  * - a tunnel that is on with no far end was not opened, and `host` and `port` are the database's own. When
- *   `requireOpened` is true, as for a check to connect (`createDatabaseProvider`, the only function that hands out a
- *   provider that can be connected), it is refused, so no provider anywhere can reach its server past the tunnel the
- *   connection asked for. A check to read declarations (`readProviderDeclarations`) passes false: it builds the
- *   provider to read its declarations and never hands it out.
+ *   `requireOpened` is true, as for `assertOpenable` with the purpose `"connect"`, it is refused, so no session can
+ *   reach its server past the tunnel the connection asked for. An open only to read what an engine declares (the
+ *   purpose `"declarations"`) passes false, since it never signs in. `assertOpenableBeforeTunnel` passes false too,
+ *   since its caller opens the tunnel next and the open's own check then requires it opened.
  * - a far end on a connection whose tunnel is not on is refused on every build: core never hands one over, so a
  *   provider built from it would seal an address its record does not name.
  *

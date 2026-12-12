@@ -1,7 +1,7 @@
 /**
  * Next.js boot hook. register() runs once per server worker, ONLY when this app
- * boots its own Next.js server (never when @libredb/studio is imported by
- * libredb-platform). On standalone boot, first install the uncaught-exception
+ * boots its own Next.js server (never when @libredb/studio is imported as a
+ * library). On standalone boot, first install the uncaught-exception
  * exit (docs/DISTRIBUTION.md#uncaught-errors-and-restarts), then the shutdown
  * handler (docs/DISTRIBUTION.md#stopping-the-server), then take Studio's
  * storage location (src/lib/data-dir.ts) and its providers directory

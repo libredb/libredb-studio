@@ -40,8 +40,8 @@
  * launcher makes a directory of its own for this run under the system's temporary directory
  * (`libredb-studio-bundled-providers-<random>`), since several servers of one checkout start at once under Playwright,
  * and runs `bun scripts/bundled-providers.ts --out <it>` with the caller's environment: Bun is found on PATH, with no
- * shell (bun.exe on Windows), since the pack step runs each package's build with Bun, so `bun dev` and `bun start`
- * need Bun on PATH. The step's standard output and standard error go to one file beside the directory,
+ * shell (bun.exe on Windows), since the step runs under Bun and installs the bundled list with Bun's frozen install,
+ * so `bun dev` and `bun start` need Bun on PATH. The step's standard output and standard error go to one file beside the directory,
  * `<directory>.log`, so the step may print any amount, and that file is removed once the step ends; a file already
  * there, or one that cannot be written, read or removed, is one sentence naming it, exit 1. The step's output is shown
  * only when it fails: a step that cannot start or exits other than 0 has its output printed on standard error with one
