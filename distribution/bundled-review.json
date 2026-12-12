@@ -1,0 +1,4547 @@
+{
+  "@libredb/provider-bigquery": {
+    "bigquery": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "service-account-key",
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": false,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": "BigQuery does not run through an SSH tunnel: every request goes over HTTPS to Google's API hosts, and a tunnel forwards one address of the several the provider reaches. Turn the tunnel off.",
+        "agentCredential": {
+          "form": "secret",
+          "supersededBy": []
+        },
+        "statementLanguage": null,
+        "agentReadings": [
+          "sessions",
+          "slow-queries",
+          "table-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": false,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "7980383c3a1fe2ac4b0593455a2674bc052f3fac7419cee8110ca1159adc5afa",
+        "languageSha256": null,
+        "connectionFieldClasses": [
+          {
+            "field": "location",
+            "class": "public"
+          }
+        ],
+        "metadataEndpoint": true
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-cassandra": {
+    "cassandra": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": "Apache Cassandra does not run through an SSH tunnel: the tunnel forwards one address, and the driver reaches every other node of the ring at the address that node advertises. Connect to the cluster directly, or turn the tunnel off.",
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "sessions",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "6077b7b2806c3a5302eeef3b6f6e68dd0e24cdac42aeaa5eceb52d78caca0091",
+        "languageSha256": null,
+        "connectionFieldClasses": [
+          {
+            "field": "localDataCenter",
+            "class": "public"
+          }
+        ],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-clickhouse": {
+    "clickhouse": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "sessions",
+          "slow-queries",
+          "table-stats",
+          "index-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "f8ca7cab7a94b752c4e0d6f01f570b46a00274a05fd80aada5c48937ba93a8b2",
+        "languageSha256": null,
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-couchbase": {
+    "couchbase": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": "Couchbase does not run through an SSH tunnel: the tunnel forwards one port, and queries go to the query service, on another port, at the address the cluster's node map advertises. Turn the tunnel off.",
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "sessions",
+          "slow-queries",
+          "table-stats",
+          "index-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "9f932fb5721eef5ad94b9db7d0030ca874a7314ac78faf6863410295120f6e5a",
+        "languageSha256": null,
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-databend": {
+    "databend": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": false,
+        "metadataReadChangesState": true,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": null,
+        "agentReadings": [
+          "sessions",
+          "slow-queries",
+          "table-stats",
+          "index-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": false,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "8ff6f941fb3ff5651adc52af75002a40706467e91e49d0885014eca5240ac7e1",
+        "languageSha256": null,
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [
+          {
+            "form": [
+              "REPLACE"
+            ],
+            "when": "ON"
+          }
+        ],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-db2": {
+    "db2": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "table-stats",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "8429210aae423fdb11fb3a568e213787516e390645627a586f349d4b43ca12cb",
+        "languageSha256": null,
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-druid": {
+    "druid": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": false,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "sessions",
+          "table-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "e2e805f8dc64e6dcb66944efd7d1dd199fa7a3bcbe26a1d71cdbbc87452d022c",
+        "languageSha256": null,
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-duckdb": {
+    "duckdb": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": true,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": true,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": true,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": "DuckDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
+        "agentCredential": null,
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "table-stats",
+          "index-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": "It keeps one read-write handle per database file, as its single-writer file grant records, so a second session would be a second handle on the file.",
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "59c5c0cafd13bf59dd370b3a961564be7e007732c1dd7704e31749c70b3a3e74",
+        "languageSha256": null,
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [
+          [
+            "INSERT",
+            "OR",
+            "REPLACE"
+          ],
+          [
+            "CREATE",
+            "OR",
+            "REPLACE",
+            "TABLE"
+          ],
+          [
+            "CREATE",
+            "OR",
+            "REPLACE",
+            "TEMP",
+            "TABLE"
+          ],
+          [
+            "CREATE",
+            "OR",
+            "REPLACE",
+            "TEMPORARY",
+            "TABLE"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-elasticsearch": {
+    "elasticsearch": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": [
+            "apiKeyId",
+            "apiKeySecret"
+          ]
+        },
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "table-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": true,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "975822fea30dcc6c4610e29eaf2508aebe2ab2e7ae19099c30d60cf7ecab3f03",
+        "languageSha256": null,
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    },
+    "opensearch": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "table-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": true,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "a5af1d86dcfd011a8623fc354fef281341e2458c9bed9bd17f73ac0cf2a486b4",
+        "languageSha256": null,
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-etcd": {
+    "etcd": {
+      "grants": {
+        "writeReach": "guarded",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "etcdctl",
+        "agentReadings": [
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "fe292e5c02fd6c6fd5124aef697ebc0df991437840862c3663ee839fd890b96c",
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [
+          "put",
+          "del",
+          "lease revoke"
+        ],
+        "reader": "package-function",
+        "function": "etcdConfirmation",
+        "decidesAlone": true,
+        "maxTextBytes": null,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-firebird": {
+    "firebird": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": false,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": null,
+        "statementLanguage": null,
+        "agentReadings": [],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": false,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "638d36212866ed80079753bd4d2d4e30bc8e833e116916b9bbe85cc91e109cc5",
+        "languageSha256": null,
+        "connectionFieldClasses": [
+          {
+            "field": "charset",
+            "class": "public"
+          }
+        ],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [
+          [
+            "RECREATE"
+          ],
+          [
+            "EXECUTE",
+            "BLOCK"
+          ],
+          [
+            "EXECUTE",
+            "PROCEDURE"
+          ],
+          [
+            "SET",
+            "GENERATOR"
+          ],
+          [
+            "SET",
+            "STATISTICS"
+          ],
+          [
+            "COMMENT",
+            "ON"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [
+          [
+            "GEN_ID"
+          ],
+          [
+            "NEXT",
+            "VALUE",
+            "FOR"
+          ]
+        ],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": {
+            "openers": [
+              [
+                "EXECUTE",
+                "BLOCK"
+              ],
+              [
+                "CREATE",
+                "PROCEDURE"
+              ],
+              [
+                "CREATE",
+                "FUNCTION"
+              ],
+              [
+                "CREATE",
+                "TRIGGER"
+              ],
+              [
+                "CREATE",
+                "PACKAGE"
+              ],
+              [
+                "CREATE",
+                "OR",
+                "ALTER",
+                "PROCEDURE"
+              ],
+              [
+                "CREATE",
+                "OR",
+                "ALTER",
+                "FUNCTION"
+              ],
+              [
+                "CREATE",
+                "OR",
+                "ALTER",
+                "TRIGGER"
+              ],
+              [
+                "CREATE",
+                "OR",
+                "ALTER",
+                "PACKAGE"
+              ],
+              [
+                "ALTER",
+                "PROCEDURE"
+              ],
+              [
+                "ALTER",
+                "FUNCTION"
+              ],
+              [
+                "ALTER",
+                "TRIGGER"
+              ],
+              [
+                "ALTER",
+                "PACKAGE"
+              ],
+              [
+                "RECREATE",
+                "PROCEDURE"
+              ],
+              [
+                "RECREATE",
+                "FUNCTION"
+              ],
+              [
+                "RECREATE",
+                "TRIGGER"
+              ],
+              [
+                "RECREATE",
+                "PACKAGE"
+              ]
+            ],
+            "bodyStart": [
+              "BEGIN"
+            ],
+            "declarationsAfter": "AS"
+          },
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-firestore": {
+    "firestore": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": false,
+        "statementRead": false,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": "Firestore does not run through an SSH tunnel: every request goes over TLS to Google's API hosts, and a tunnel forwards one address of the several the provider reaches. Turn the tunnel off.",
+        "agentCredential": null,
+        "statementLanguage": "fsquery",
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "2f031cd3e8fe49ea2ca87b8907eff4d8de302d5c8f805b3b6ce27d011011121f",
+        "connectionFieldClasses": [],
+        "metadataEndpoint": true
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "package-function",
+        "function": "fsqueryConfirmation",
+        "decidesAlone": true,
+        "maxTextBytes": 65536,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-influxdb": {
+    "influxdb": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": false,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "influxql",
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "a4805a1c353c5a15e37a54d3c2bc86d52bd9c3bd7808d315a76855d3a013bc9a",
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "package-function",
+        "function": "influxqlConfirmation",
+        "decidesAlone": true,
+        "maxTextBytes": 65536,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": null
+    },
+    "influxdb3": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "token",
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "secret",
+          "supersededBy": []
+        },
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "5dc186b00d7ec9853685df3a85df9334d867971d81d1c4d08149208aceaf3b18",
+        "languageSha256": null,
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-kafka": {
+    "kafka": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": "Kafka does not run through an SSH tunnel: the tunnel forwards one address, and a Kafka client reads from every broker the cluster advertises, at the address the broker advertises. Connect to the brokers directly.",
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "kafkaread",
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "767765733c66bc89926a2576908795917b673e11b2702e3e39af55f8f99a446d",
+        "connectionFieldClasses": [
+          {
+            "field": "saslMechanism",
+            "class": "identity"
+          }
+        ],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "names-no-operation",
+        "decidesAlone": true,
+        "safetyAnalysis": true,
+        "maxTextBytes": null
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-kubernetes": {
+    "kubernetes": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "token",
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "secret",
+          "supersededBy": []
+        },
+        "statementLanguage": "kubectl",
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "befb27dee89f4d037edce84e37a74562ab94757caec017681f9b1c850b922010",
+        "connectionFieldClasses": [
+          {
+            "field": "namespaces",
+            "class": "public"
+          },
+          {
+            "field": "tlsServerName",
+            "class": "identity"
+          }
+        ],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "package-function",
+        "function": "kubectlConfirmation",
+        "decidesAlone": true,
+        "maxTextBytes": 65536,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-libredb": {
+    "libredb": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": true,
+        "readRootsRequired": false,
+        "agentCredentialForm": "none",
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": true,
+        "agentCredentialRequired": false,
+        "opensLocalFile": true,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": "LibreDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
+        "agentCredential": null,
+        "statementLanguage": "libredbkv",
+        "agentReadings": [
+          "table-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": "It keeps one read-write handle per database file, as its single-writer file grant records, so a second session would be a second handle on the file.",
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "2ba1d15e6319faf9f0f2351a0dc647a05028c373b4eef70d7599ad9746901941",
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [
+          "delete"
+        ],
+        "reader": "package-function",
+        "function": "libredbConfirmation",
+        "decidesAlone": true,
+        "safetyAnalysis": true,
+        "maxTextBytes": null
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-libsql": {
+    "libsql": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "token",
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "secret",
+          "supersededBy": []
+        },
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "table-stats",
+          "index-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "02994fd360a30caaa808626f3e06686346951a712ee7e0e4838a88abebaa98a7",
+        "languageSha256": null,
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [
+          [
+            "REPLACE",
+            "INTO"
+          ],
+          [
+            "INSERT",
+            "OR",
+            "REPLACE"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "trigger-body",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-milvus": {
+    "milvus": {
+      "grants": {
+        "writeReach": "guarded",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "milvusrpc",
+        "agentReadings": [
+          "table-stats",
+          "index-stats",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "31ec7a2c5c550b58a84e3597ca53cedb165310325c2fc45edf20bff2d224daa3",
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "console-route",
+        "decidesAlone": true,
+        "maxTextBytes": 1048576,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": [
+        {
+          "method": "POST",
+          "template": "databases/list",
+          "op": "databases/list",
+          "class": "read",
+          "body": "optional"
+        },
+        {
+          "method": "POST",
+          "template": "databases/describe",
+          "op": "databases/describe",
+          "class": "read",
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "collections/list",
+          "op": "collections/list",
+          "class": "read",
+          "body": "optional"
+        },
+        {
+          "method": "POST",
+          "template": "collections/describe",
+          "op": "collections/describe",
+          "class": "read",
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "collections/get_stats",
+          "op": "collections/get_stats",
+          "class": "read",
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "collections/get_load_state",
+          "op": "collections/get_load_state",
+          "class": "read",
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "partitions/list",
+          "op": "partitions/list",
+          "class": "read",
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "indexes/list",
+          "op": "indexes/list",
+          "class": "read",
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "indexes/describe",
+          "op": "indexes/describe",
+          "class": "read",
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "aliases/list",
+          "op": "aliases/list",
+          "class": "read",
+          "body": "optional"
+        },
+        {
+          "method": "POST",
+          "template": "aliases/describe",
+          "op": "aliases/describe",
+          "class": "read",
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "entities/query",
+          "op": "entities/query",
+          "class": "read",
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "entities/get",
+          "op": "entities/get",
+          "class": "read",
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "entities/search",
+          "op": "entities/search",
+          "class": "read",
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "entities/hybrid_search",
+          "op": "entities/hybrid_search",
+          "class": "read",
+          "body": "required"
+        }
+      ]
+    }
+  },
+  "@libredb/provider-modbus": {
+    "modbus": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": {
+          "column": "^address$",
+          "reason": "The PDU register number this row answered for, not a postal address, so it is shown as it was read."
+        },
+        "exposable": false,
+        "statementRead": false,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": null,
+        "statementLanguage": "modbusread",
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": "Its tree is the connection's register map, so a second session would only dial a device that may serve one client at a time.",
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "67a2814128be7328f733cdd5f1de3e1ae8e36ba6ac2de1fea2a61997b29de75a",
+        "connectionFieldClasses": [
+          {
+            "field": "registerMap",
+            "class": "public"
+          }
+        ],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "names-no-operation",
+        "decidesAlone": true,
+        "maxTextBytes": null,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-mongodb": {
+    "mongodb": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "mongo",
+        "agentReadings": [
+          "sessions",
+          "slow-queries",
+          "table-stats",
+          "index-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "command",
+          "reader": "redactionReader"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "e2761f0d7eacfd5ba4efe77fd13cc15e2a347aedaab8296ebe904d4e55064cd8",
+        "connectionFieldClasses": [
+          {
+            "field": "authSource",
+            "class": "identity"
+          }
+        ],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [
+          "deleteOne",
+          "deleteMany",
+          "updateOne",
+          "updateMany",
+          "out",
+          "merge"
+        ],
+        "reader": "package-function",
+        "function": "mongoConfirmation",
+        "safetyAnalysis": true,
+        "maxTextBytes": null,
+        "decidesAlone": false
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-mqtt": {
+    "mqtt": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "mqttread",
+        "agentReadings": [],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": "Its tree reads nothing from the broker, so a second session would only cost one more broker read at its open.",
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "ae0c0d5699d00c7ac35f1db4752fb0745ef6aacdb016029a234a9c2246fa3b8f",
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "names-no-operation",
+        "decidesAlone": true,
+        "maxTextBytes": null,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-mssql": {
+    "mssql": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "sessions",
+          "slow-queries",
+          "table-stats",
+          "index-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": "["
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "a6b08df204d5a594610aedeb4f2fd475be2c40090669cd3a67616cef47a2deff",
+        "languageSha256": null,
+        "connectionFieldClasses": [
+          {
+            "field": "instanceName",
+            "class": "identity"
+          }
+        ],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": "GO",
+          "unit": "batch",
+          "terminatedStatements": [
+            "MERGE"
+          ]
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-mtconnect": {
+    "mtconnect": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": null,
+        "statementLanguage": "mtconnectread",
+        "agentReadings": [],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "2c1fdf42d04874e5a21c8c2be232db51b6fe0f07420e333c3790f640d8e928f0",
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "names-no-operation",
+        "decidesAlone": true,
+        "maxTextBytes": null,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": [
+        {
+          "method": "GET",
+          "template": "probe",
+          "op": "probe",
+          "class": "read",
+          "query": [
+            {
+              "name": "deviceType",
+              "kind": "text"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "{device}/probe",
+          "op": "probe",
+          "class": "read",
+          "params": [
+            {
+              "name": "device",
+              "kind": "name"
+            }
+          ],
+          "query": [
+            {
+              "name": "deviceType",
+              "kind": "text"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "current",
+          "op": "current",
+          "class": "read",
+          "query": [
+            {
+              "name": "path",
+              "kind": "text"
+            },
+            {
+              "name": "at",
+              "kind": "text"
+            },
+            {
+              "name": "deviceType",
+              "kind": "text"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "{device}/current",
+          "op": "current",
+          "class": "read",
+          "params": [
+            {
+              "name": "device",
+              "kind": "name"
+            }
+          ],
+          "query": [
+            {
+              "name": "path",
+              "kind": "text"
+            },
+            {
+              "name": "at",
+              "kind": "text"
+            },
+            {
+              "name": "deviceType",
+              "kind": "text"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "sample",
+          "op": "sample",
+          "class": "read",
+          "query": [
+            {
+              "name": "path",
+              "kind": "text"
+            },
+            {
+              "name": "from",
+              "kind": "text"
+            },
+            {
+              "name": "to",
+              "kind": "text"
+            },
+            {
+              "name": "count",
+              "kind": "text"
+            },
+            {
+              "name": "deviceType",
+              "kind": "text"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "{device}/sample",
+          "op": "sample",
+          "class": "read",
+          "params": [
+            {
+              "name": "device",
+              "kind": "name"
+            }
+          ],
+          "query": [
+            {
+              "name": "path",
+              "kind": "text"
+            },
+            {
+              "name": "from",
+              "kind": "text"
+            },
+            {
+              "name": "to",
+              "kind": "text"
+            },
+            {
+              "name": "count",
+              "kind": "text"
+            },
+            {
+              "name": "deviceType",
+              "kind": "text"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "assets",
+          "op": "assets",
+          "class": "read",
+          "query": [
+            {
+              "name": "type",
+              "kind": "text"
+            },
+            {
+              "name": "count",
+              "kind": "text"
+            },
+            {
+              "name": "removed",
+              "kind": "text"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "{device}/assets",
+          "op": "assets",
+          "class": "read",
+          "params": [
+            {
+              "name": "device",
+              "kind": "name"
+            }
+          ],
+          "query": [
+            {
+              "name": "type",
+              "kind": "text"
+            },
+            {
+              "name": "count",
+              "kind": "text"
+            },
+            {
+              "name": "removed",
+              "kind": "text"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "asset/{assetIds}",
+          "op": "asset",
+          "class": "read",
+          "params": [
+            {
+              "name": "assetIds",
+              "kind": "name"
+            }
+          ],
+          "body": "none"
+        }
+      ]
+    }
+  },
+  "@libredb/provider-mysql": {
+    "mysql": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "sessions",
+          "slow-queries",
+          "table-stats",
+          "index-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": "`"
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "5df8da22a5ec8838642f65c93ac602e2f2ccccf61f0ed8241aceb1608aec574c",
+        "languageSha256": null,
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [
+          [
+            "REPLACE"
+          ],
+          [
+            "INSERT",
+            "OVERWRITE"
+          ],
+          [
+            "CREATE",
+            "OR",
+            "REPLACE",
+            "TABLE"
+          ],
+          [
+            "CREATE",
+            "OR",
+            "REPLACE",
+            "TEMPORARY",
+            "TABLE"
+          ],
+          [
+            "CREATE",
+            "OR",
+            "REPLACE",
+            "DATABASE"
+          ],
+          [
+            "CREATE",
+            "OR",
+            "REPLACE",
+            "SCHEMA"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [
+          [
+            "ON",
+            "DUPLICATE",
+            "KEY",
+            "UPDATE"
+          ],
+          [
+            "REPLACE",
+            "INTO",
+            "TABLE"
+          ]
+        ],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-neo4j": {
+    "neo4j": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "cypher",
+        "agentReadings": [
+          "sessions",
+          "table-stats",
+          "index-stats",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "3d69e092baed8e471be9239e027218c711873f5abbdc414d281ea6f091cfaf51",
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "names-no-operation",
+        "decidesAlone": true,
+        "safetyAnalysis": true,
+        "maxTextBytes": null
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-netconf": {
+    "netconf": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": false,
+        "statementRead": false,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "netconfrpc",
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": "It holds one NETCONF session per provider, and a device may admit few sessions, none measured, so a second session could be refused where the editor's answers.",
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "eaea41ff90611d08738dbc10d116e41f24089ed6a5f56b19b67eb43821c9a9bc",
+        "connectionFieldClasses": [
+          {
+            "field": "hostKeyFingerprint",
+            "class": "identity"
+          }
+        ],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "names-no-operation",
+        "decidesAlone": true,
+        "maxTextBytes": null,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-opcua": {
+    "opcua": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": true,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [
+          "clientCertificatePath",
+          "clientPrivateKeyPath"
+        ],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "opcuaread",
+        "agentReadings": [],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": "Its tree lists no node, so a second session would only take one more of the server's sessions at its open.",
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "a3d51f480a64901d227eedb9ff36af38109e7a3dab565656f4bd5ea643c6283f",
+        "connectionFieldClasses": [
+          {
+            "field": "securityMode",
+            "class": "identity"
+          },
+          {
+            "field": "serverCertificateThumbprint",
+            "class": "identity"
+          },
+          {
+            "field": "securityPolicyUri",
+            "class": "identity"
+          },
+          {
+            "field": "clientCertificatePath",
+            "class": "identity"
+          },
+          {
+            "field": "clientPrivateKeyPath",
+            "class": "identity"
+          }
+        ],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "names-no-operation",
+        "decidesAlone": true,
+        "maxTextBytes": null,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-oracle": {
+    "oracle": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "sessions",
+          "slow-queries",
+          "table-stats",
+          "index-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": "\""
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "dbac7b0612238a8b497ac33b54a87b905061c0b213d10eb7a989f61dc0261e3f",
+        "languageSha256": null,
+        "connectionFieldClasses": [
+          {
+            "field": "serviceName",
+            "class": "identity"
+          }
+        ],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "pl-sql",
+          "separatorLine": "/",
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-oxia": {
+    "oxia": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": false,
+        "statementRead": false,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": null,
+        "statementLanguage": "oxiacli",
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "1d9bd54638a73945619c92b9e5c10c4be4fe82ec29fdc5cd8ccc40d54a21128b",
+        "connectionFieldClasses": [
+          {
+            "field": "dataServers",
+            "class": "identity"
+          }
+        ],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "package-function",
+        "function": "oxiaConfirmation",
+        "decidesAlone": true,
+        "maxTextBytes": 65536,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-postgres": {
+    "postgres": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": true,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "sessions",
+          "slow-queries",
+          "table-stats",
+          "index-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": "\""
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "05d2138379bc3f57c60fab6d7e5abfbf47a41c044288666a922dbe6c2c72455e",
+        "languageSha256": null,
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [
+          [
+            "REPACK"
+          ],
+          [
+            "CLUSTER"
+          ]
+        ],
+        "confirmFormsWhen": [
+          {
+            "form": [
+              "VACUUM"
+            ],
+            "when": "FULL"
+          }
+        ],
+        "confirmCodeForms": [
+          {
+            "wordThenBody": "DO"
+          },
+          [
+            "DO",
+            "LANGUAGE"
+          ]
+        ],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": {
+            "openers": [
+              [
+                "CREATE",
+                "FUNCTION"
+              ],
+              [
+                "CREATE",
+                "PROCEDURE"
+              ],
+              [
+                "CREATE",
+                "OR",
+                "REPLACE",
+                "FUNCTION"
+              ],
+              [
+                "CREATE",
+                "OR",
+                "REPLACE",
+                "PROCEDURE"
+              ]
+            ],
+            "bodyStart": [
+              "BEGIN",
+              "ATOMIC"
+            ]
+          },
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": true
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-prometheus": {
+    "prometheus": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": false,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "promql",
+        "agentReadings": [
+          "table-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "bfb97a9725e37c1751b814b4974c947ac6b336c66ddac7864d66fbbbbf8105c1",
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "names-no-operation",
+        "decidesAlone": true,
+        "safetyAnalysis": true,
+        "maxTextBytes": null
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-qdrant": {
+    "qdrant": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "token",
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "secret",
+          "supersededBy": []
+        },
+        "statementLanguage": "qdrantapi",
+        "agentReadings": [
+          "table-stats",
+          "index-stats",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "7ee6723aa1d8a1e3371af3d3c8f88da2499980725f0d021d1066ca89aba52eac",
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "console-route",
+        "decidesAlone": true,
+        "maxTextBytes": 1048576,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": [
+        {
+          "method": "GET",
+          "template": "",
+          "op": "root",
+          "class": "read",
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "collections",
+          "op": "get_collections",
+          "class": "read",
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "collections/{collection_name}",
+          "op": "get_collection",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection_name",
+              "kind": "name"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "collections/{collection_name}/exists",
+          "op": "collection_exists",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection_name",
+              "kind": "name"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "aliases",
+          "op": "get_collections_aliases",
+          "class": "read",
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "collections/{collection_name}/aliases",
+          "op": "get_collection_aliases",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection_name",
+              "kind": "name"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "POST",
+          "template": "collections/{collection_name}/points",
+          "op": "get_points",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection_name",
+              "kind": "name"
+            }
+          ],
+          "query": [
+            {
+              "name": "consistency",
+              "kind": "positive-int-or-words",
+              "words": [
+                "majority",
+                "quorum",
+                "all"
+              ]
+            },
+            {
+              "name": "timeout",
+              "kind": "positive-int"
+            }
+          ],
+          "body": "required"
+        },
+        {
+          "method": "GET",
+          "template": "collections/{collection_name}/points/{id}",
+          "op": "get_point",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection_name",
+              "kind": "name"
+            },
+            {
+              "name": "id",
+              "kind": "point-id"
+            }
+          ],
+          "query": [
+            {
+              "name": "consistency",
+              "kind": "positive-int-or-words",
+              "words": [
+                "majority",
+                "quorum",
+                "all"
+              ]
+            },
+            {
+              "name": "timeout",
+              "kind": "positive-int"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "POST",
+          "template": "collections/{collection_name}/points/scroll",
+          "op": "scroll_points",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection_name",
+              "kind": "name"
+            }
+          ],
+          "query": [
+            {
+              "name": "consistency",
+              "kind": "positive-int-or-words",
+              "words": [
+                "majority",
+                "quorum",
+                "all"
+              ]
+            },
+            {
+              "name": "timeout",
+              "kind": "positive-int"
+            }
+          ],
+          "body": "optional"
+        },
+        {
+          "method": "POST",
+          "template": "collections/{collection_name}/points/count",
+          "op": "count_points",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection_name",
+              "kind": "name"
+            }
+          ],
+          "query": [
+            {
+              "name": "consistency",
+              "kind": "positive-int-or-words",
+              "words": [
+                "majority",
+                "quorum",
+                "all"
+              ]
+            },
+            {
+              "name": "timeout",
+              "kind": "positive-int"
+            }
+          ],
+          "body": "optional"
+        },
+        {
+          "method": "POST",
+          "template": "collections/{collection_name}/facet",
+          "op": "facet",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection_name",
+              "kind": "name"
+            }
+          ],
+          "query": [
+            {
+              "name": "consistency",
+              "kind": "positive-int-or-words",
+              "words": [
+                "majority",
+                "quorum",
+                "all"
+              ]
+            },
+            {
+              "name": "timeout",
+              "kind": "positive-int"
+            }
+          ],
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "collections/{collection_name}/points/query",
+          "op": "query_points",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection_name",
+              "kind": "name"
+            }
+          ],
+          "query": [
+            {
+              "name": "consistency",
+              "kind": "positive-int-or-words",
+              "words": [
+                "majority",
+                "quorum",
+                "all"
+              ]
+            },
+            {
+              "name": "timeout",
+              "kind": "positive-int"
+            }
+          ],
+          "body": "optional"
+        },
+        {
+          "method": "POST",
+          "template": "collections/{collection_name}/points/query/batch",
+          "op": "query_batch_points",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection_name",
+              "kind": "name"
+            }
+          ],
+          "query": [
+            {
+              "name": "consistency",
+              "kind": "positive-int-or-words",
+              "words": [
+                "majority",
+                "quorum",
+                "all"
+              ]
+            },
+            {
+              "name": "timeout",
+              "kind": "positive-int"
+            }
+          ],
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "collections/{collection_name}/points/query/groups",
+          "op": "query_points_groups",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection_name",
+              "kind": "name"
+            }
+          ],
+          "query": [
+            {
+              "name": "consistency",
+              "kind": "positive-int-or-words",
+              "words": [
+                "majority",
+                "quorum",
+                "all"
+              ]
+            },
+            {
+              "name": "timeout",
+              "kind": "positive-int"
+            }
+          ],
+          "body": "required"
+        },
+        {
+          "method": "GET",
+          "template": "collections/{collection_name}/optimizations",
+          "op": "get_optimizations",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection_name",
+              "kind": "name"
+            }
+          ],
+          "query": [
+            {
+              "name": "with",
+              "kind": "word-list",
+              "words": [
+                "queued",
+                "completed",
+                "idle_segments"
+              ]
+            },
+            {
+              "name": "completed_limit",
+              "kind": "positive-int"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "collections/{collection_name}/snapshots",
+          "op": "list_snapshots",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection_name",
+              "kind": "name"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "collections/{collection_name}/cluster",
+          "op": "collection_cluster_info",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection_name",
+              "kind": "name"
+            }
+          ],
+          "body": "none"
+        }
+      ]
+    }
+  },
+  "@libredb/provider-rabbitmq": {
+    "rabbitmq": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": "RabbitMQ connections cannot use an SSH tunnel: one tunnel carries one port, and the management API and AMQP use two.",
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "rabbitread",
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "6e2f5566f133041562ec817e1545189e1122a841b80135871ee404c80cb7bb38",
+        "connectionFieldClasses": [
+          {
+            "field": "amqpPort",
+            "class": "identity"
+          }
+        ],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "names-no-operation",
+        "decidesAlone": true,
+        "maxTextBytes": null,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-redis": {
+    "redis": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "rediscli",
+        "agentReadings": [
+          "sessions",
+          "slow-queries",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "command",
+          "reader": "redactionReader"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "258f79cfe1192c44bba0cb19f2e2d5601be4fb25981d01ee24b6d1a99715ac70",
+        "connectionFieldClasses": [
+          {
+            "field": "topology",
+            "class": "public"
+          },
+          {
+            "field": "masterName",
+            "class": "identity"
+          },
+          {
+            "field": "sentinelNodes",
+            "class": "identity"
+          },
+          {
+            "field": "sentinelUser",
+            "class": "identity"
+          }
+        ],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [
+          "DEL",
+          "UNLINK",
+          "FLUSHALL",
+          "FLUSHDB",
+          "RENAME",
+          "RENAMENX",
+          "MOVE",
+          "COPY",
+          "SWAPDB",
+          "MIGRATE",
+          "RESTORE",
+          "EXPIRE",
+          "PEXPIRE",
+          "EXPIREAT",
+          "PEXPIREAT",
+          "SET",
+          "SETEX",
+          "PSETEX",
+          "MSET",
+          "GETSET",
+          "GETDEL",
+          "SETRANGE",
+          "SETBIT",
+          "BITOP",
+          "HSET",
+          "HMSET",
+          "HDEL",
+          "LPOP",
+          "RPOP",
+          "LMPOP",
+          "LSET",
+          "LREM",
+          "LTRIM",
+          "LMOVE",
+          "RPOPLPUSH",
+          "SPOP",
+          "SREM",
+          "SMOVE",
+          "SINTERSTORE",
+          "SUNIONSTORE",
+          "SDIFFSTORE",
+          "ZREM",
+          "ZREMRANGEBYSCORE",
+          "ZREMRANGEBYRANK",
+          "ZREMRANGEBYLEX",
+          "ZPOPMIN",
+          "ZPOPMAX",
+          "ZMPOP",
+          "ZUNIONSTORE",
+          "ZINTERSTORE",
+          "ZDIFFSTORE",
+          "ZRANGESTORE",
+          "XDEL",
+          "XTRIM",
+          "XGROUP DESTROY",
+          "XGROUP DELCONSUMER",
+          "EVAL",
+          "EVALSHA",
+          "FCALL",
+          "SCRIPT FLUSH",
+          "FUNCTION FLUSH",
+          "FUNCTION DELETE",
+          "FUNCTION RESTORE",
+          "SHUTDOWN",
+          "CONFIG SET",
+          "ACL SETUSER",
+          "ACL DELUSER",
+          "ACL LOAD",
+          "CLIENT KILL",
+          "REPLICAOF",
+          "SLAVEOF",
+          "FAILOVER",
+          "CLUSTER RESET",
+          "CLUSTER FORGET",
+          "CLUSTER SETSLOT"
+        ],
+        "reader": "package-function",
+        "function": "redisConfirmation",
+        "safetyAnalysis": true,
+        "maxTextBytes": null,
+        "decidesAlone": false
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-s3": {
+    "s3": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "dedicated-user",
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": true,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "dedicated-pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "s3api",
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "2cb98b611450341fdf8fc54e5184bff06ad1e8d9f7592e6750a2396f9f003e97",
+        "connectionFieldClasses": [
+          {
+            "field": "region",
+            "class": "public"
+          }
+        ],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "package-function",
+        "function": "s3Confirmation",
+        "decidesAlone": true,
+        "maxTextBytes": 65536,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-snmp": {
+    "snmp": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": "SNMP does not run through an SSH tunnel: the tunnel forwards TCP, and SNMP reads travel as UDP datagrams. Turn the tunnel off.",
+        "agentCredential": null,
+        "statementLanguage": "snmpget",
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": "Its tree is the bundled catalog, so a second session would only probe the agent once more at its open.",
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "a24c55052660f897a89fff968c766191fae5b789bb2bc0a3dd56c842cfe4c621",
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "names-no-operation",
+        "decidesAlone": true,
+        "maxTextBytes": null,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-snowflake": {
+    "snowflake": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": false,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": "Snowflake does not run through an SSH tunnel: the driver reaches the account's Snowflake hosts over HTTPS, and a tunnel forwards one address. Turn the tunnel off.",
+        "agentCredential": null,
+        "statementLanguage": null,
+        "agentReadings": [
+          "sessions",
+          "slow-queries",
+          "table-stats",
+          "index-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": false,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [
+          [
+            "ALTER",
+            "SESSION",
+            "SET"
+          ],
+          [
+            "ALTER",
+            "SESSION",
+            "UNSET"
+          ]
+        ],
+        "decidesAlone": false,
+        "grammarSha256": "ef4009ef7a241d0e9979323053f316a0fdfbfa9559acf03e5d6407ba06b5d5d1",
+        "languageSha256": null,
+        "connectionFieldClasses": [
+          {
+            "field": "authMethod",
+            "class": "public"
+          }
+        ],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [
+          [
+            "CREATE",
+            "OR",
+            "REPLACE"
+          ],
+          [
+            "CREATE",
+            "OR",
+            "ALTER"
+          ],
+          [
+            "INSERT",
+            "OVERWRITE"
+          ],
+          [
+            "COPY"
+          ],
+          [
+            "REMOVE"
+          ],
+          [
+            "RM"
+          ],
+          [
+            "EXECUTE",
+            "IMMEDIATE"
+          ],
+          [
+            "EXECUTE",
+            "TASK"
+          ],
+          [
+            "EXECUTE",
+            "ALERT"
+          ],
+          [
+            "EXECUTE",
+            "NOTEBOOK"
+          ],
+          [
+            "EXECUTE",
+            "JOB",
+            "SERVICE"
+          ],
+          [
+            "EXECUTE",
+            "DBT",
+            "PROJECT"
+          ],
+          [
+            "CALL"
+          ],
+          [
+            "CREATE",
+            "WAREHOUSE"
+          ],
+          [
+            "CREATE",
+            "TASK"
+          ],
+          [
+            "CREATE",
+            "USER"
+          ],
+          [
+            "CREATE",
+            "ROLE"
+          ],
+          [
+            "CREATE",
+            "NETWORK",
+            "POLICY"
+          ],
+          [
+            "CREATE",
+            "COMPUTE",
+            "POOL"
+          ],
+          [
+            "CREATE",
+            "SERVICE"
+          ],
+          [
+            "CREATE",
+            "DYNAMIC",
+            "TABLE"
+          ],
+          [
+            "CREATE",
+            "TRANSIENT",
+            "DYNAMIC",
+            "TABLE"
+          ],
+          [
+            "CREATE",
+            "ALERT"
+          ],
+          [
+            "CREATE",
+            "MATERIALIZED",
+            "VIEW"
+          ],
+          [
+            "CREATE",
+            "SECURE",
+            "MATERIALIZED",
+            "VIEW"
+          ],
+          [
+            "CREATE",
+            "PIPE"
+          ],
+          [
+            "CREATE",
+            "EXTERNAL",
+            "ACCESS",
+            "INTEGRATION"
+          ],
+          [
+            "CREATE",
+            "API",
+            "INTEGRATION"
+          ],
+          [
+            "CREATE",
+            "NETWORK",
+            "RULE"
+          ],
+          [
+            "CREATE",
+            "REPLICATION",
+            "GROUP"
+          ],
+          [
+            "CREATE",
+            "FAILOVER",
+            "GROUP"
+          ],
+          [
+            "CREATE",
+            "CORTEX",
+            "SEARCH",
+            "SERVICE"
+          ],
+          [
+            "CREATE",
+            "DYNAMIC",
+            "ICEBERG",
+            "TABLE"
+          ],
+          [
+            "CREATE",
+            "SECURITY",
+            "INTEGRATION"
+          ],
+          [
+            "CREATE",
+            "NOTIFICATION",
+            "INTEGRATION"
+          ],
+          [
+            "CREATE",
+            "STORAGE",
+            "INTEGRATION"
+          ],
+          [
+            "CREATE",
+            "ACCOUNT"
+          ],
+          [
+            "CREATE",
+            "MANAGED",
+            "ACCOUNT"
+          ],
+          [
+            "CREATE",
+            "SHARE"
+          ]
+        ],
+        "confirmFormsWhen": [
+          {
+            "form": [
+              "CREATE",
+              "STAGE"
+            ],
+            "when": "URL"
+          },
+          {
+            "form": [
+              "CREATE",
+              "TEMPORARY",
+              "STAGE"
+            ],
+            "when": "URL"
+          },
+          {
+            "form": [
+              "CREATE",
+              "TEMP",
+              "STAGE"
+            ],
+            "when": "URL"
+          }
+        ],
+        "confirmCodeForms": [
+          [
+            "AS",
+            "PROCEDURE"
+          ],
+          {
+            "prefix": "SYSTEM$"
+          }
+        ],
+        "confirmExemptForms": [
+          [
+            "ALTER",
+            "SESSION",
+            "SET"
+          ],
+          [
+            "ALTER",
+            "SESSION",
+            "UNSET"
+          ]
+        ],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-spark": {
+    "spark": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": false,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": null,
+        "statementLanguage": null,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": false,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "125c0f67c9cfdf1f1625d8bbce8f6dc89209fa19cc503c563312197aa68f49af",
+        "languageSha256": null,
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [
+          [
+            "CREATE",
+            "OR",
+            "REPLACE"
+          ],
+          [
+            "REPLACE",
+            "TABLE"
+          ],
+          [
+            "LOAD",
+            "DATA"
+          ],
+          [
+            "CALL"
+          ],
+          [
+            "EXECUTE",
+            "IMMEDIATE"
+          ],
+          [
+            "ADD"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [
+          [
+            "INSERT",
+            "OVERWRITE"
+          ],
+          [
+            "EVOLUTION",
+            "OVERWRITE"
+          ],
+          [
+            "REPLACE",
+            "WHERE"
+          ],
+          [
+            "REPLACE",
+            "ON"
+          ],
+          [
+            "REPLACE",
+            "USING"
+          ],
+          [
+            "USING",
+            "JAR"
+          ],
+          [
+            "USING",
+            "FILE"
+          ],
+          [
+            "USING",
+            "ARCHIVE"
+          ],
+          [
+            "DROP",
+            "PARTITIONS"
+          ],
+          [
+            "SYNC",
+            "PARTITIONS"
+          ],
+          {
+            "wordThenLiteral": "USING"
+          },
+          [
+            "REFLECT"
+          ],
+          [
+            "JAVA_METHOD"
+          ],
+          [
+            "TRY_REFLECT"
+          ],
+          {
+            "quotedCall": "REFLECT"
+          },
+          {
+            "quotedCall": "JAVA_METHOD"
+          },
+          {
+            "quotedCall": "TRY_REFLECT"
+          },
+          {
+            "computedCall": "IDENTIFIER"
+          },
+          {
+            "dollarQuoted": true
+          }
+        ],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": [
+          "spark.sql.variable.substitute",
+          "spark.sql.defaultCatalog",
+          "spark.sql.catalog."
+        ],
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-sparkplug": {
+    "sparkplug": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": null,
+        "statementLanguage": "sparkplugread",
+        "agentReadings": [],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": "Its tree is the session's own connect read, so a second session would answer another read's snapshot after a broker read of its own.",
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "b26e6fc5d5cb659cc5f0acd20617fa10194524a2b7927a4b4acd0b3b60897c71",
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "names-no-operation",
+        "decidesAlone": true,
+        "maxTextBytes": null,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-sqlite": {
+    "sqlite": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": true,
+        "deniedFileAccessRefusal": "SQLite connections require an administrator because this driver cannot confine statement-level file access",
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": true,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": "SQLite opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
+        "agentCredential": null,
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "table-stats",
+          "index-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "02994fd360a30caaa808626f3e06686346951a712ee7e0e4838a88abebaa98a7",
+        "languageSha256": null,
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [
+          [
+            "REPLACE",
+            "INTO"
+          ],
+          [
+            "INSERT",
+            "OR",
+            "REPLACE"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "trigger-body",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-trino": {
+    "trino": {
+      "grants": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": null,
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": false,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "statementLanguage": "sql",
+        "agentReadings": [
+          "sessions",
+          "slow-queries",
+          "table-stats",
+          "storage",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "readsSqlText": true,
+        "confirmExemptForms": [],
+        "decidesAlone": false,
+        "grammarSha256": "b7a9c55a8708fe4f38e90b2d140290b25e0620f48e3439abd238a2e602ba62a5",
+        "languageSha256": null,
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": null,
+      "consoleRoutes": null
+    }
+  },
+  "@libredb/provider-weaviate": {
+    "weaviate": {
+      "grants": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "token",
+        "maskingExemptColumns": null,
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false,
+        "opensLocalFile": false,
+        "hostPathFields": [],
+        "serverLevelWithoutDatabase": false,
+        "sshTunnel": null,
+        "agentCredential": {
+          "form": "secret",
+          "supersededBy": []
+        },
+        "statementLanguage": "weaviateapi",
+        "agentReadings": [
+          "table-stats",
+          "index-stats",
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "servesOneSession": null,
+        "agentExecution": true,
+        "ownWords": "scrubbed",
+        "redaction": {
+          "kind": "none"
+        },
+        "readsSqlText": false,
+        "confirmExemptForms": [],
+        "decidesAlone": true,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "languageSha256": "3f4d8912600ae81a05aceea2bf89900295c1b65a16c77059e674d4927c7b8f64",
+        "connectionFieldClasses": [],
+        "metadataEndpoint": false
+      },
+      "grammar": {
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "confirmCodeForms": [],
+        "confirmExemptForms": [],
+        "confirmConfigKeys": null,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "unit": "statement",
+          "terminatedStatements": []
+        },
+        "explainExecutesWithAnalyze": false
+      },
+      "confirmation": {
+        "operations": [],
+        "reader": "console-route",
+        "decidesAlone": true,
+        "maxTextBytes": 1048576,
+        "safetyAnalysis": false
+      },
+      "consoleRoutes": [
+        {
+          "method": "GET",
+          "template": "meta",
+          "op": "meta",
+          "class": "read",
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "schema",
+          "op": "schema",
+          "class": "read",
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "schema/{collection}",
+          "op": "collection",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection",
+              "kind": "name"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "schema/{collection}/shards",
+          "op": "shards",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection",
+              "kind": "name"
+            }
+          ],
+          "query": [
+            {
+              "name": "tenant",
+              "kind": "text"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "schema/{collection}/tenants",
+          "op": "tenants",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection",
+              "kind": "name"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "schema/{collection}/tenants/{tenant}",
+          "op": "tenant",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection",
+              "kind": "name"
+            },
+            {
+              "name": "tenant",
+              "kind": "name"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "aliases",
+          "op": "aliases",
+          "class": "read",
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "aliases/{alias}",
+          "op": "alias",
+          "class": "read",
+          "params": [
+            {
+              "name": "alias",
+              "kind": "name"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "nodes",
+          "op": "nodes",
+          "class": "read",
+          "query": [
+            {
+              "name": "output",
+              "kind": "word-list",
+              "words": [
+                "minimal",
+                "verbose"
+              ]
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "nodes/{collection}",
+          "op": "collection_nodes",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection",
+              "kind": "name"
+            }
+          ],
+          "query": [
+            {
+              "name": "output",
+              "kind": "word-list",
+              "words": [
+                "minimal",
+                "verbose"
+              ]
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "objects",
+          "op": "objects",
+          "class": "read",
+          "query": [
+            {
+              "name": "class",
+              "kind": "text"
+            },
+            {
+              "name": "limit",
+              "kind": "positive-int"
+            },
+            {
+              "name": "after",
+              "kind": "text"
+            },
+            {
+              "name": "offset",
+              "kind": "text"
+            },
+            {
+              "name": "include",
+              "kind": "word-list",
+              "words": [
+                "vector",
+                "classification",
+                "interpretation"
+              ]
+            },
+            {
+              "name": "sort",
+              "kind": "text"
+            },
+            {
+              "name": "order",
+              "kind": "word-list",
+              "words": [
+                "asc",
+                "desc"
+              ]
+            },
+            {
+              "name": "tenant",
+              "kind": "text"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "GET",
+          "template": "objects/{collection}/{id}",
+          "op": "object",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection",
+              "kind": "name"
+            },
+            {
+              "name": "id",
+              "kind": "name"
+            }
+          ],
+          "query": [
+            {
+              "name": "include",
+              "kind": "word-list",
+              "words": [
+                "vector",
+                "classification",
+                "interpretation"
+              ]
+            },
+            {
+              "name": "tenant",
+              "kind": "text"
+            }
+          ],
+          "body": "none"
+        },
+        {
+          "method": "POST",
+          "template": "search/{collection}/bm25",
+          "op": "search_bm25",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection",
+              "kind": "name"
+            }
+          ],
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "search/{collection}/hybrid",
+          "op": "search_hybrid",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection",
+              "kind": "name"
+            }
+          ],
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "search/{collection}/near-vector",
+          "op": "search_near_vector",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection",
+              "kind": "name"
+            }
+          ],
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "search/{collection}/near-object",
+          "op": "search_near_object",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection",
+              "kind": "name"
+            }
+          ],
+          "body": "required"
+        },
+        {
+          "method": "POST",
+          "template": "aggregate/{collection}",
+          "op": "aggregate",
+          "class": "read",
+          "params": [
+            {
+              "name": "collection",
+              "kind": "name"
+            }
+          ],
+          "body": "optional"
+        }
+      ]
+    }
+  }
+}
