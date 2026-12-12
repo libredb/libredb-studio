@@ -105,11 +105,11 @@ const PASSED_VARIABLES: ReadonlySet<string> = new Set([
 
 /** What the pack step needs. */
 export interface PackOptions {
-  /** The repository's real path: its provider packages are the default set, and nothing is written inside it. */
+  /** The repository's real path: nothing is written inside it, so the output and temporary directories lie outside. */
   readonly repositoryRoot: string;
   /** An existing directory outside the repository, where each artifact is placed as `<name>/<version>/`. */
   readonly out: string;
-  /** Absolute package directories; empty means every provider package of the repository. */
+  /** Absolute package directories, at least one; an empty list is refused by name. */
   readonly packageDirectories: readonly string[];
   /** An existing directory outside the repository, where each package's temporary directory is made. */
   readonly temporaryRoot: string;
