@@ -502,7 +502,7 @@ function statedBy(claims: readonly Claim[], read: (engine: EngineDeclaration) =>
 /** The schemes `engine`'s paste URL form lists; none where its paste states no URL form. */
 function urlFormSchemes(engine: EngineDeclaration): readonly string[] {
   const { paste } = composeStringEntry(engine.connection.connectionString);
-  return paste?.urlForm?.schemes.map(({ scheme }) => scheme) ?? [];
+  return paste !== null && "urlForm" in paste ? paste.urlForm.schemes.map(({ scheme }) => scheme) : [];
 }
 
 /**
@@ -513,7 +513,7 @@ function urlFormSchemes(engine: EngineDeclaration): readonly string[] {
 function claimedPrefixes(engine: EngineDeclaration): readonly string[] {
   const { paste } = composeStringEntry(engine.connection.connectionString);
   if (paste === null || paste.catchAll) return [];
-  return paste.claims ?? urlFormSchemes(engine).map((scheme) => `${scheme}://`);
+  return "urlForm" in paste ? paste.urlForm.schemes.map(({ scheme }) => `${scheme}://`) : paste.claims;
 }
 
 /**

@@ -151,14 +151,10 @@ function readingTool(declared: DeclaredReading, definition: AgentToolDefinition)
         });
         if (outcome.kind === "rows") return outcome.result;
         if (outcome.kind === "over-ceiling") throw new AgentCuratedReadError("READING_OVER_BUDGET", overCeiling);
-        const refusal = reading.refusals.find(({ code }) => code === outcome.code);
-        if (refusal === undefined) {
-          // The host core's answer check refuses a code the reading does not state before it reaches here.
-          throw new Error(
-            `The curated reading ${JSON.stringify(reading.id)} was answered a refusal it does not state: a host defect.`,
-          );
-        }
-        throw new AgentCuratedReadError(outcome.code as AgentDeclaredReadingDenyCode, fillAgentText(refusal.text, {}));
+        throw new AgentCuratedReadError(
+          outcome.code as AgentDeclaredReadingDenyCode,
+          fillAgentText(outcome.refusal.text, {}),
+        );
       },
     });
   };

@@ -1,21 +1,3 @@
 {
-  "accepted": [
-    {
-      "file": "src/lib/agent/languages/declared-execution.ts",
-      "lines": [
-        "throw new Error(",
-        "`The curated reading ${JSON.stringify(reading.id)} was answered a refusal it does not state: a host defect.`,"
-      ],
-      "reason": "The SDK's answer check (checkAgentReadingAnswer) refuses a refusal code the curated reading does not state before the code reaches this lookup.",
-      "until": "libredb/libredb-studio-plugins#53"
-    },
-    {
-      "file": "src/lib/db/connection-string/index.ts",
-      "lines": [
-        "throw new Error(`${type} states a paste that does not state exactly one reading, a named reader or a URL form.`);"
-      ],
-      "reason": "The manifest validator refuses a paste that states neither or both of a reader and a URL form (paste-reading-not-one).",
-      "until": "libredb/libredb-studio-plugins#53"
-    }
-  ]
+  "accepted": []
 }

@@ -59,7 +59,7 @@ Feature suggestions are welcome! Please provide:
 2. **Fork the repository** and create your branch from `main`.
 3. **Write the failing test first, then the fix.** Every change that adds or alters executable
    lines lands with its tests in the same PR. The CI gate is line coverage: every line of `src/`
-   runs, except a short list of lines no test can reach (`scripts/coverage-accepted-lines.json`),
+   runs, except the blocks `scripts/coverage-accepted-lines.json` names, each with its reason,
    and `scripts/check-coverage.mjs` fails the required `Unit & Integration Tests` job on any other,
    so a PR without tests cannot merge no matter how small the change.
 4. **Run the checks locally when your environment supports them.** They mirror the required CI checks:

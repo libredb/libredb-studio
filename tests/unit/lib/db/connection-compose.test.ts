@@ -11,7 +11,11 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { type AbsentReadingMember, absentReading } from "@libredb/provider-sdk/absent-readings";
-import type { ConnectionStringPaste, EngineDeclaration } from "@libredb/provider-sdk/manifest";
+import type {
+  ConnectionStringReaderPaste,
+  ConnectionStringUrlFormPaste,
+  EngineDeclaration,
+} from "@libredb/provider-sdk/manifest";
 import { composeConnection, composeFormEntry, composeStringEntry } from "@/lib/db/connection-compose";
 import type { ConnectionFormEntry } from "@/lib/db/engine-catalog/projection";
 import { sdkSmallestManifestFile } from "../../../helpers/sdk-files";
@@ -42,7 +46,7 @@ function formEntryOf(engine: EngineDeclaration): ConnectionFormEntry {
  * A paste that reads a URL form and states neither a reader, nor its catch-all flag, nor its form's query parameter,
  * nor its scheme's TLS mode.
  */
-const URL_FORM_PASTE: NonNullable<ConnectionStringPaste> = {
+const URL_FORM_PASTE: ConnectionStringUrlFormPaste = {
   formats: ["exampledb://host:port/database"],
   urlForm: { schemes: [{ scheme: "exampledb", defaultPort: 7000 }], user: true, database: true },
 };
@@ -68,9 +72,23 @@ function formEntryWithRangedRule(): ConnectionFormEntry {
   return { ...formEntryOf(smallestEngine()), fieldRules: [{ field: "host", charRange }] };
 }
 
+/** A paste a named reader reads, claiming its own scheme, that states no catch-all flag. */
+const READER_PASTE: ConnectionStringReaderPaste = {
+  reader: "pasteReader",
+  formats: ["exampledb://host:port/database"],
+  claims: ["exampledb://"],
+};
+
+/** `paste`'s URL form as `composeStringEntry` composes it; raises where it composes no URL form. */
+function composedUrlForm(paste: ConnectionStringUrlFormPaste) {
+  const composed = composeStringEntry({ paste }).paste;
+  if (composed === null || !("urlForm" in composed)) throw new Error("a URL form paste composed no URL form");
+  return composed.urlForm;
+}
+
 /** `URL_FORM_PASTE` with `member` of its URL form left out. */
-function pasteWithoutFormMember(member: "user" | "database"): NonNullable<ConnectionStringPaste> {
-  const urlForm = { ...(URL_FORM_PASTE.urlForm as NonNullable<typeof URL_FORM_PASTE.urlForm>) };
+function pasteWithoutFormMember(member: "user" | "database"): ConnectionStringUrlFormPaste {
+  const urlForm = { ...URL_FORM_PASTE.urlForm };
   delete urlForm[member];
   return { ...URL_FORM_PASTE, urlForm };
 }
@@ -129,19 +147,12 @@ const LEFT_OUT: readonly (readonly [AbsentReadingMember, () => unknown])[] = [
   [`${CONNECTION}.connectionString.scheme`, () => composeStringEntry({}).scheme],
   [`${CONNECTION}.connectionString.paste`, () => composeStringEntry({}).paste],
   [`${CONNECTION}.connectionString.seedCheck`, () => composeStringEntry({}).seedCheck],
-  [`${CONNECTION}.connectionString.paste.reader`, () => composeStringEntry({ paste: URL_FORM_PASTE }).paste?.reader],
-  [
-    `${CONNECTION}.connectionString.paste.urlForm.user`,
-    () => composeStringEntry({ paste: pasteWithoutFormMember("user") }).paste?.urlForm?.user,
-  ],
+  [`${CONNECTION}.connectionString.paste.urlForm.user`, () => composedUrlForm(pasteWithoutFormMember("user")).user],
   [
     `${CONNECTION}.connectionString.paste.urlForm.database`,
-    () => composeStringEntry({ paste: pasteWithoutFormMember("database") }).paste?.urlForm?.database,
+    () => composedUrlForm(pasteWithoutFormMember("database")).database,
   ],
-  [
-    `${CONNECTION}.connectionString.paste.urlForm.schemes[].tls`,
-    () => composeStringEntry({ paste: URL_FORM_PASTE }).paste?.urlForm?.schemes[0]?.tls,
-  ],
+  [`${CONNECTION}.connectionString.paste.urlForm.schemes[].tls`, () => composedUrlForm(URL_FORM_PASTE).schemes[0]?.tls],
 ];
 
 describe("composing an engine's connection", () => {
@@ -186,22 +197,36 @@ describe("composing an engine's connection", () => {
 
     const read = composeStringEntry({ scheme: "exampledb", paste: URL_FORM_PASTE });
     expect(read.paste?.catchAll).toBe(absentReading("engines[].connection.connectionString.paste.catchAll"));
-    expect(read.paste?.urlForm?.queryParameter).toBe(
+    const urlForm = composedUrlForm(URL_FORM_PASTE);
+    expect(urlForm.queryParameter).toBe(
       absentReading("engines[].connection.connectionString.paste.urlForm.queryParameter"),
     );
-    expect(read.paste?.reader).toBe(absentReading("engines[].connection.connectionString.paste.reader"));
-    expect(read.paste?.urlForm?.schemes[0]?.tls).toBe(
+    expect(urlForm.schemes[0]?.tls).toBe(
       absentReading("engines[].connection.connectionString.paste.urlForm.schemes[].tls"),
     );
     expect(read.paste?.formats).toEqual(URL_FORM_PASTE.formats);
     expect(Object.isFrozen(read.paste)).toBe(true);
-    expect(Object.isFrozen(read.paste?.urlForm)).toBe(true);
+    expect(Object.isFrozen(urlForm)).toBe(true);
   });
 
   test.each(LEFT_OUT)("a declaration that leaves out %s composes it at its absent reading", (member, composed) => {
     const value = composed();
     expect(value).not.toBeUndefined();
     expect(value).toEqual(absentReading(member));
+  });
+
+  test("a paste composes by its branch: a URL form states no reader and no claims, a named reader no URL form", () => {
+    const form = composeStringEntry({ paste: URL_FORM_PASTE }).paste;
+    expect(form === null ? [] : Object.keys(form).sort()).toEqual(["catchAll", "formats", "urlForm"]);
+
+    const reader = composeStringEntry({ paste: READER_PASTE }).paste;
+    expect(reader).toEqual({
+      ...READER_PASTE,
+      catchAll: absentReading("engines[].connection.connectionString.paste.catchAll"),
+    });
+    expect(Object.isFrozen(reader)).toBe(true);
+    // The control: a catch-all flag the reader's paste states is composed as it states it.
+    expect(composeStringEntry({ paste: { ...READER_PASTE, catchAll: true } }).paste?.catchAll).toBe(true);
   });
 
   test("a connection that leaves its connection string out accepts none, offers no URI and reads no paste", () => {
@@ -271,16 +296,14 @@ describe("composing an engine's connection", () => {
   });
 
   test("a member a declaration states is composed as it states it", () => {
-    const stated = composeStringEntry({
-      scheme: "exampledb",
-      paste: {
-        ...URL_FORM_PASTE,
-        catchAll: true,
-        urlForm: { ...(URL_FORM_PASTE.urlForm as NonNullable<typeof URL_FORM_PASTE.urlForm>), queryParameter: "key" },
-      },
-    });
+    const statedPaste: ConnectionStringUrlFormPaste = {
+      ...URL_FORM_PASTE,
+      catchAll: true,
+      urlForm: { ...URL_FORM_PASTE.urlForm, queryParameter: "key" },
+    };
+    const stated = composeStringEntry({ scheme: "exampledb", paste: statedPaste });
     expect(stated.paste?.catchAll).toBe(true);
-    expect(stated.paste?.urlForm?.queryParameter).toBe("key");
+    expect(composedUrlForm(statedPaste).queryParameter).toBe("key");
 
     const engine = smallestEngine();
     const shownWhen = [{ field: "database", when: { field: "host", equals: "local" } }];

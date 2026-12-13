@@ -73,9 +73,7 @@ function withheldSentences(engine: EngineRecord, reading: PasteReading): PasteRe
  */
 export function readServedPaste(engine: EngineRecord, input: string): ServedPasteRead {
   const { paste } = composeStringEntry(engine.declaration.connection.connectionString);
-  if (paste === null || paste.reader === null || paste.claims === undefined) {
-    return refused(400, NO_SERVER_PASTE);
-  }
+  if (paste === null || "urlForm" in paste) return refused(400, NO_SERVER_PASTE);
   if (utf8Bytes(input, CONNECTION_PASTE_TEXT_MAX_BYTES) > CONNECTION_PASTE_TEXT_MAX_BYTES) {
     return refused(413, CONNECTION_PASTE_TEXT_TOO_LARGE);
   }

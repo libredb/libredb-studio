@@ -7,7 +7,7 @@ describe("admitted", () => {
     const value = { shape: randomUUID() };
     expect(admitted(value, "object-key-scan-missing", "the engine acme")).toBe(value);
     expect(admitted(0, "discovery-without-default-port", "the engine acme")).toBe(0);
-    expect(admitted("", "paste-claims-missing", "the engine acme")).toBe("");
+    expect(admitted("", "agent-dialect-without-sql-writing", "the engine acme")).toBe("");
     expect(admitted(false, "mcp-read-past-not-one", "the engine acme")).toBe(false);
   });
 

@@ -21,7 +21,9 @@ import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type {
   AgentCredential,
   ConnectionDialog,
+  ConnectionStringReaderPaste,
   ConnectionStringUrlForm,
+  ConnectionStringUrlFormPaste,
   ConnectionStringUrlScheme,
   CredentialWarning,
   DeclaredConnectionField,
@@ -225,15 +227,22 @@ export interface ComposedUrlForm
   readonly queryParameter: string | null;
 }
 
-/**
- * A declared paste with its reader, null where the paste states a URL form, its catch-all flag, false where the paste
- * claims no generic transport scheme, and its URL form composed (`ComposedUrlForm`).
- */
-export interface ComposedPaste extends Omit<DeclaredPaste, "reader" | "catchAll" | "urlForm"> {
-  readonly reader: NonNullable<DeclaredPaste["reader"]> | null;
+/** A declared paste a named reader reads, with its catch-all flag composed, false where it claims no generic transport scheme. */
+export interface ComposedReaderPaste extends Omit<ConnectionStringReaderPaste, "catchAll"> {
   readonly catchAll: boolean;
-  readonly urlForm?: ComposedUrlForm;
 }
+
+/**
+ * A declared paste Studio's own URL reader reads by its URL form, with its catch-all flag, false where it claims no
+ * generic transport scheme, and its URL form composed (`ComposedUrlForm`).
+ */
+export interface ComposedUrlFormPaste extends Omit<ConnectionStringUrlFormPaste, "catchAll" | "urlForm"> {
+  readonly catchAll: boolean;
+  readonly urlForm: ComposedUrlForm;
+}
+
+/** A declared paste composed by its branch: a named reader's, or a URL form's (`"urlForm" in paste`). */
+export type ComposedPaste = ComposedReaderPaste | ComposedUrlFormPaste;
 
 /** `form`, a URL form a paste states, with each fact it may leave out composed at its none. Frozen. */
 function composeUrlForm(form: ConnectionStringUrlForm): ComposedUrlForm {
@@ -253,13 +262,9 @@ function composeUrlForm(form: ConnectionStringUrlForm): ComposedUrlForm {
 
 /** `paste`, a paste an engine declares, with each fact it may leave out composed at its none. Frozen. */
 function composePaste(paste: DeclaredPaste): ComposedPaste {
-  const { reader, catchAll, urlForm, ...stated } = paste;
-  return Object.freeze({
-    ...stated,
-    reader: reader ?? absentReading("engines[].connection.connectionString.paste.reader"),
-    catchAll: catchAll ?? absentReading("engines[].connection.connectionString.paste.catchAll"),
-    ...(urlForm === undefined ? {} : { urlForm: composeUrlForm(urlForm) }),
-  });
+  const catchAll = paste.catchAll ?? absentReading("engines[].connection.connectionString.paste.catchAll");
+  if ("urlForm" in paste) return Object.freeze({ ...paste, catchAll, urlForm: composeUrlForm(paste.urlForm) });
+  return Object.freeze({ ...paste, catchAll });
 }
 
 /**

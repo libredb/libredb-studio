@@ -94,15 +94,15 @@ function allFindings(): Finding[] {
 
 describe("plugins repository links follow Studio's pins", () => {
   const PINS = new Map([
-    [SDK_NAME, "0.3.0"],
+    [SDK_NAME, "9.8.7"],
     ["@libredb/provider-quokka", "1.2.3"],
   ]);
   const BASE = "https://github.com/libredb/libredb-studio-plugins";
 
   test("a link at the release tag of the pinned version passes, blob or tree", () => {
     const text = [
-      `See [the contract](${BASE}/blob/@libredb/provider-sdk@0.3.0/sdk/CONTRACT.md#9-errors).`,
-      `The SDK's source (${BASE}/tree/@libredb/provider-sdk@0.3.0/sdk) and the bare tag ${BASE}/tree/@libredb/provider-quokka@1.2.3`,
+      `See [the contract](${BASE}/blob/@libredb/provider-sdk@9.8.7/sdk/CONTRACT.md#9-errors).`,
+      `The SDK's source (${BASE}/tree/@libredb/provider-sdk@9.8.7/sdk) and the bare tag ${BASE}/tree/@libredb/provider-quokka@1.2.3`,
       `\`${BASE}/blob/@libredb/provider-quokka@1.2.3/providers/quokka/docs/quokka.md\``,
     ].join("\n");
     expect(pluginsLinkFindings("planted.md", text, PINS)).toEqual([]);

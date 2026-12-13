@@ -419,11 +419,12 @@ describe("check-coverage --every-line", () => {
 
   test("the repository's own list names blocks that are each in their file once", () => {
     // A report in which exactly the listed lines do not run passes only where every entry is well formed and its
-    // block is in the repository's source once, so a mistyped or moved entry fails here before any coverage run.
+    // block is in the repository's source once, so a mistyped or moved entry fails here before any coverage run. One
+    // line that runs keeps the report a report where the list is empty.
     const list = JSON.parse(readFileSync(path.join(REPOSITORY, ACCEPTED_LIST), "utf8")) as {
       accepted: AcceptedEntry[];
     };
-    let report = "";
+    let report = lcov("src/proxy.ts", [[1, 1]]);
     for (const { file, lines: block } of list.accepted) {
       const source = readFileSync(path.join(REPOSITORY, file), "utf8").split("\n");
       const start = source.findIndex((_, index) =>
