@@ -269,7 +269,7 @@ Notes on Db2 LUW:
 
 | Product | Versions | Tested |
 | :--- | :--- | :--- |
-| DuckDB | 1.5.5 | 1.5.5 |
+| DuckDB | 2.0.1 | 2.0.1 |
 
 ## Elasticsearch
 
@@ -340,7 +340,7 @@ Notes on Elasticsearch:
 
 Notes on Firebird:
 
-- Firebird 5.0.4, the firebirdsql/firebird image, through node-firebird 2.21.0 over the wire protocol.
+- Firebird 5.0.4, the firebirdsql/firebird image, through node-firebird 2.27.0 over the wire protocol.
 
 ## Firestore
 
