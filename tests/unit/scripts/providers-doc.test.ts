@@ -4,8 +4,8 @@
  * check mode fails on any of those files that differs from what it would write.
  *
  * The command is a pure function over a planted `Io`, as the core engine prose guard is, so every case here plants a
- * small tree in memory: manifests made from the SDK's smallest valid manifest, each package's package.json, and the
- * nine READMEs with their markers. The last case measures the working tree.
+ * small tree in memory: manifests made from the SDK's smallest valid manifest, each package's package.json and each
+ * engine's document, and the nine READMEs with their markers. The last case measures the working tree.
  */
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
@@ -33,7 +33,16 @@ interface PlantedEngine {
   readonly others?: readonly string[];
 }
 
-/** A planted package's manifest and package.json, made from the smallest valid manifest, one engine per entry. */
+/** The plugins repository as a package.json's `repository.url` states it. */
+const PLUGINS_REPOSITORY_URL = "git+https://github.com/libredb/libredb-studio-plugins.git";
+
+/** The plugins repository's web address, which an engine's document link starts with. */
+const PLUGINS_REPOSITORY = "https://github.com/libredb/libredb-studio-plugins";
+
+/**
+ * A planted package's manifest, package.json and one document per engine, made from the smallest valid manifest, one
+ * engine per entry; its package.json names the plugins repository and the directory `providers/<key>`.
+ */
 function plantPackage(directory: string, engines: readonly PlantedEngine[]): Files {
   const base = structuredClone(smallest) as unknown as ProviderManifest;
   const manifest: ProviderManifest = {
@@ -45,11 +54,21 @@ function plantPackage(directory: string, engines: readonly PlantedEngine[]): Fil
       ),
     ),
   };
+  const key = path.basename(directory).replace(/^provider-/, "");
+  const packageJson = {
+    name: `@planted/${path.basename(directory)}`,
+    version: PLANTED_VERSION,
+    repository: { type: "git", url: PLUGINS_REPOSITORY_URL, directory: `providers/${key}` },
+  };
   return {
     [`${directory}/libredb-provider.json`]: `${JSON.stringify(manifest, null, 2)}\n`,
-    [`${directory}/package.json`]: `${JSON.stringify({ name: `@planted/${path.basename(directory)}` })}\n`,
+    [`${directory}/package.json`]: `${JSON.stringify(packageJson)}\n`,
+    ...Object.fromEntries(engines.map(({ id }) => [`${directory}/docs/${id}.md`, `# ${id}\n`])),
   };
 }
+
+/** The version every planted package is bundled at. */
+const PLANTED_VERSION = "1.2.3";
 
 /** A README with an empty marked block between two paragraphs. */
 function readme(name: string): string {
@@ -70,11 +89,24 @@ const UNLISTED = plantPackage("planted/provider-dingo", [{ id: "dingo", displayN
 const LISTED = ["planted/provider-quokka", "planted/provider-echidna"];
 
 /**
- * The bundled package at `directory` as the bundled set answers it, its path repository-relative: its name, by default
- * the one its planted package.json states, and its manifest file.
+ * The bundled package at `directory` as the bundled set answers it, its paths repository-relative: its name, by default
+ * the one its planted package.json states, its version, its package.json and its manifest file.
  */
 function bundledAt(directory: string, name = `@planted/${path.basename(directory)}`) {
-  return { name, manifestFile: `${directory}/libredb-provider.json` };
+  return {
+    name,
+    version: PLANTED_VERSION,
+    packageFile: `${directory}/package.json`,
+    manifestFile: `${directory}/libredb-provider.json`,
+  };
+}
+
+/** `files` with the package.json of the planted package at `directory` rewritten by `change`. */
+function withPackageJson(files: Files, directory: string, change: (stated: Record<string, unknown>) => void): Files {
+  const file = `${directory}/package.json`;
+  const stated: Record<string, unknown> = JSON.parse(files[file]);
+  change(stated);
+  return { ...files, [file]: `${JSON.stringify(stated)}\n` };
 }
 
 /** A planted Io over `files`, the bundled packages at `packages`, recording every write, log and error. */
@@ -129,8 +161,8 @@ describe("the generated provider list", () => {
     expect(list).not.toContain("Dingo");
   });
 
-  test("a package is named as the bundled set names it, links to its npm page, and its package.json is not read", () => {
-    const run = planted({ ...QUOKKA, ...readmes(), "planted/provider-quokka/package.json": "not JSON" });
+  test("a package is named as the bundled set names it and links to its npm page", () => {
+    const run = planted({ ...QUOKKA, ...readmes() });
     const io: Io = {
       ...run.io,
       packages: () => ({ ok: true, packages: [bundledAt("planted/provider-quokka", "@set/provider-quokka")] }),
@@ -142,6 +174,68 @@ describe("the generated provider list", () => {
       "| Package | [`@set/provider-quokka`](https://www.npmjs.com/package/@set/provider-quokka) |",
     );
     expect(run.written[PROVIDERS_DOC]).not.toContain("](../");
+  });
+
+  test("each engine links its own document in the plugins repository at the bundled release's tag", () => {
+    const list = generated({ ...QUOKKA, ...ECHIDNA, ...readmes() })[PROVIDERS_DOC];
+    const tag = `@planted/provider-quokka@${PLANTED_VERSION}`;
+    expect(section(list, "Quokka Store")).toContain(
+      `| Document | [\`providers/quokka/docs/quokka.md\`](${PLUGINS_REPOSITORY}/blob/${tag}/providers/quokka/docs/quokka.md) |`,
+    );
+    expect(section(list, "Numbat")).toContain(
+      `| Document | [\`providers/quokka/docs/numbat.md\`](${PLUGINS_REPOSITORY}/blob/${tag}/providers/quokka/docs/numbat.md) |`,
+    );
+    expect(section(list, "Echidna")).toContain(
+      `(${PLUGINS_REPOSITORY}/blob/@planted/provider-echidna@${PLANTED_VERSION}/providers/echidna/docs/echidna.md)`,
+    );
+  });
+
+  test("an engine whose package holds no document of its own is refused by package and engine, and nothing is written", () => {
+    const engine = "numbat";
+    const files: Files = { ...QUOKKA, ...ECHIDNA, ...readmes() };
+    delete files[`planted/provider-quokka/docs/${engine}.md`];
+    const run = planted(files);
+    expect(main(["--write"], run.io)).toBe(1);
+    expect(run.written).toEqual({});
+    expect(run.errors).toEqual([
+      `planted/provider-quokka/docs/${engine}.md: the file is missing, so the engine "${engine}" of @planted/provider-quokka has no document to link; the package must ship docs/${engine}.md.`,
+    ]);
+  });
+
+  test("a package.json without a string repository directory is refused by package and engine, and nothing is written", () => {
+    const files = withPackageJson({ ...ECHIDNA, ...readmes() }, "planted/provider-echidna", (stated) => {
+      stated.repository = { type: "git", url: PLUGINS_REPOSITORY_URL };
+    });
+    const run = planted(files, ["planted/provider-echidna"]);
+    expect(main(["--write"], run.io)).toBe(1);
+    expect(run.written).toEqual({});
+    expect(run.errors).toEqual([
+      'planted/provider-echidna/package.json: @planted/provider-echidna does not state a string "repository.directory", so the document of its engine "echidna" has no link.',
+    ]);
+  });
+
+  test("a package.json naming another repository is refused by package and engine, and nothing is written", () => {
+    const foreign = (stated: Record<string, unknown>) => {
+      stated.repository = {
+        type: "git",
+        url: "git+https://github.com/example/fork.git",
+        directory: "providers/echidna",
+      };
+    };
+    for (const change of [
+      foreign,
+      (stated: Record<string, unknown>) => {
+        stated.repository = undefined;
+      },
+    ]) {
+      const files = withPackageJson({ ...ECHIDNA, ...readmes() }, "planted/provider-echidna", change);
+      const run = planted(files, ["planted/provider-echidna"]);
+      expect(main(["--write"], run.io)).toBe(1);
+      expect(run.written).toEqual({});
+      expect(run.errors).toEqual([
+        `planted/provider-echidna/package.json: @planted/provider-echidna does not state "repository.url" ${PLUGINS_REPOSITORY_URL}, so the document of its engine "echidna" has no link.`,
+      ]);
+    }
   });
 
   test("a member left out is rendered at its absent reading", () => {
