@@ -545,7 +545,10 @@ describe("readEngineLayout", () => {
   });
 
   test("refuses a root whose bundled list the bundled set refuses, with its refusal", () => {
-    expect(() => readEngineLayout(plant({ "README.md": "" }))).toThrow("distribution/bundled/package.json");
+    // The refusal names the list by its absolute path, in the platform's separators.
+    expect(() => readEngineLayout(plant({ "README.md": "" }))).toThrow(
+      path.join("distribution", "bundled", "package.json"),
+    );
   });
 
   test("refuses a bundled manifest that has no engines array of string ids, naming the file", () => {
@@ -556,7 +559,7 @@ describe("readEngineLayout", () => {
       });
 
       expect(() => readEngineLayout(root)).toThrow(
-        "distribution/bundled/node_modules/@libredb/provider-acme/libredb-provider.json",
+        path.join("distribution", "bundled", "node_modules", "@libredb", "provider-acme", "libredb-provider.json"),
       );
     }
   });
