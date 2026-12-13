@@ -34,7 +34,7 @@ The VS Code backend's entry, [`vscode-extension/src/backend/main.ts`](../vscode-
 ## Engines: the provider packages
 
 Studio holds no engine's code and branches on no engine id.
-Every engine is served by a provider package published from [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), written against `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/sdk)).
+Every engine is served by a provider package published from [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), written against `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/@libredb/provider-sdk@0.3.0/sdk)).
 A package's manifest, `libredb-provider.json`, states the engine as data: its connection form, its query language, its editor language, its object model, its SQL grammar and its claims.
 Studio's side, from the providers directories through the lock and admission to the session a call runs on, is [PROVIDER_HOST.md](PROVIDER_HOST.md).
 
@@ -45,6 +45,15 @@ A claim a manifest makes is granted as the more restrictive of the request and S
 [`tests/unit/lib/no-engine-branches.test.ts`](../tests/unit/lib/no-engine-branches.test.ts) fails on a branch on an engine id anywhere else.
 
 The browser reads the same catalog as data from `GET /api/engines` ([`src/lib/catalog/`](../src/lib/catalog/)), and never runs a package's code: SQL that a package's own function writes is asked of the server.
+
+## Studio and the plugins repository
+
+A change to the SDK or to a provider package is made, tested and released in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), which publishes the new version to npm.
+Studio never edits that code: it takes a release by bumping an exact pin, the SDK's in the root `package.json` or a provider's in the bundled set, [`distribution/bundled/package.json`](../distribution/bundled/package.json).
+The same change rewrites the lockfile of what moved and regenerates the bundled review, `distribution/bundled-review.json`, and the provider list, [DATABASE_PROVIDERS.md](DATABASE_PROVIDERS.md), so a changed grant or engine shows as a diff ([TOOLCHAIN.md](TOOLCHAIN.md#the-provider-sdk-and-the-bundled-set)).
+Links from Studio into the plugins repository name the release tag of the version Studio pins, and [`tests/unit/plugins-repository-links.test.ts`](../tests/unit/plugins-repository-links.test.ts) fails until they move with a bump.
+Every distribution ships the bundled set, installed afresh from that lockfile ([DISTRIBUTION.md](DISTRIBUTION.md#bundled-providers-directory)).
+An operator adds further packages without rebuilding Studio: a providers directory of their own, locked by the lock command, that the server admits at boot ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-a-package)).
 
 ## The browser application
 

@@ -1,7 +1,7 @@
 # RabbitMQ fixture
 
 The files the RabbitMQ services of the repository's `database-compose.yml` mount, and the broker's seed under `seed/`.
-The provider, its fixture and its tests are described in [`providers/rabbitmq/docs/rabbitmq.md`](https://github.com/libredb/libredb-studio-plugins/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/providers/rabbitmq/docs/rabbitmq.md) of libredb/libredb-studio-plugins.
+The provider, its fixture and its tests are described in [`providers/rabbitmq/docs/rabbitmq.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-rabbitmq@0.1.1/providers/rabbitmq/docs/rabbitmq.md) of libredb/libredb-studio-plugins.
 
 | File | Mounted by | What it does |
 |---|---|---|

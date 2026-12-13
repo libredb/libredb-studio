@@ -11,7 +11,7 @@
  * Eight checks, each of which a deliberate sabotage turns red:
  *
  *   1. RESOLVE  every markdown link in "Enforced in" and "Verified by" points at a real file, or at a file of the
- *               plugins repository's SDK pinned to a commit (`PLUGINS_SDK_EVIDENCE`); any other absolute URL is refused
+ *               plugins repository's SDK at a release tag of the SDK (`PLUGINS_SDK_EVIDENCE`); any other absolute URL is refused
  *   2. RUN      every linked path under tests/ or e2e/ is actually executed by a runner
  *   3. PROVE    every "Verified by" link is itself a test - a source file or a policy document
  *               does not count, no matter how real it is (0.4 and 0.5 shipped this exact gap); a pinned link to the
@@ -366,15 +366,18 @@ export function linkTargets(cell) {
 }
 
 /**
- * A file of the provider SDK in the plugins repository, pinned to a commit: the one absolute URL a control row may link
- * as evidence, since the SDK's source and tests live there and Studio installs the package it publishes. A branch name,
- * another repository, another host or another top directory of that repository is refused.
+ * A file of the provider SDK in the plugins repository at a release tag of the SDK, `@libredb/provider-sdk@<version>`:
+ * the one absolute URL a control row may link as evidence, since the SDK's source and tests live there and Studio
+ * installs the package it publishes. A branch name, a commit, another package's tag, another repository, another host
+ * or another top directory of that repository is refused. That the version is the one Studio pins is held for every
+ * tracked file by tests/unit/plugins-repository-links.test.ts.
  */
 export const PLUGINS_SDK_EVIDENCE =
-  /^https:\/\/github\.com\/libredb\/libredb-studio-plugins\/blob\/[0-9a-f]{40}\/sdk\/[^\s#?]+$/;
+  /^https:\/\/github\.com\/libredb\/libredb-studio-plugins\/blob\/@libredb\/provider-sdk@[0-9A-Za-z.+-]+\/sdk\/[^\s#?]+$/;
 
-/** A pinned SDK file that is one of the SDK's tests, the only pinned link a "Verified by" cell counts as a verifier. */
-const PLUGINS_SDK_TEST = /^https:\/\/github\.com\/libredb\/libredb-studio-plugins\/blob\/[0-9a-f]{40}\/sdk\/tests\//;
+/** An SDK file at a release tag that is one of the SDK's tests, the only such link a "Verified by" cell counts as a verifier. */
+const PLUGINS_SDK_TEST =
+  /^https:\/\/github\.com\/libredb\/libredb-studio-plugins\/blob\/@libredb\/provider-sdk@[0-9A-Za-z.+-]+\/sdk\/tests\//;
 
 /** Every absolute URL a markdown link in a cell names, its fragment dropped. */
 function linkUrls(cell) {
@@ -448,7 +451,7 @@ export function checkPosture({ posture, discoveredTests, playwrightConfig, exist
       for (const url of linkUrls(text)) {
         if (!PLUGINS_SDK_EVIDENCE.test(url)) {
           violations.push(
-            `${POSTURE}: control ${id} links ${url} in its ${cell} cell, an absolute URL that is not a file of the plugins repository's SDK pinned to a commit (https://github.com/libredb/libredb-studio-plugins/blob/<40 hex>/sdk/<path>)`,
+            `${POSTURE}: control ${id} links ${url} in its ${cell} cell, an absolute URL that is not a file under sdk/ of the plugins repository at a release tag of the SDK (\`@libredb/provider-sdk@<version>\`)`,
           );
         } else if (cell === "Verified by") {
           // PROVE for a pinned link: as a local "Verified by" link must be a test, a pinned one must be the SDK's.

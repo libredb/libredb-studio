@@ -198,9 +198,10 @@ describe("checkPosture", () => {
   });
 
   describe("a link to the plugins repository's SDK", () => {
+    const TAG = "@libredb/provider-sdk@0.2.0";
     const COMMIT = "3b19c8c1d3eddca958fbb396153101f1a6a1d76c";
-    const PINNED = `https://github.com/libredb/libredb-studio-plugins/blob/${COMMIT}/sdk/src/net/tls.ts`;
-    const PINNED_TEST = `https://github.com/libredb/libredb-studio-plugins/blob/${COMMIT}/sdk/tests/net/tls.test.ts`;
+    const PINNED = `https://github.com/libredb/libredb-studio-plugins/blob/${TAG}/sdk/src/net/tls.ts`;
+    const PINNED_TEST = `https://github.com/libredb/libredb-studio-plugins/blob/${TAG}/sdk/tests/net/tls.test.ts`;
 
     /** The clean page with control 0.1's cells replaced. */
     function withRow(enforced: string, verified: string) {
@@ -212,7 +213,7 @@ describe("checkPosture", () => {
       });
     }
 
-    test("pinned to a commit and under sdk/, it is evidence in either cell, and verifies a control alone", () => {
+    test("at a release tag of the SDK and under sdk/, it is evidence in either cell, and verifies a control alone", () => {
       expect(withRow(`[\`tls.ts\`](${PINNED})`, `[\`tls.test.ts\`](${PINNED_TEST})`)).toEqual([]);
     });
 
@@ -225,19 +226,27 @@ describe("checkPosture", () => {
 
     for (const [what, url] of [
       [
-        "a branch name instead of a commit",
+        "a branch name instead of a release tag",
         "https://github.com/libredb/libredb-studio-plugins/blob/main/sdk/src/net/tls.ts",
       ],
-      ["another repository", `https://github.com/libredb/libredb-studio/blob/${COMMIT}/sdk/src/net/tls.ts`],
+      [
+        "a commit instead of a release tag",
+        `https://github.com/libredb/libredb-studio-plugins/blob/${COMMIT}/sdk/src/net/tls.ts`,
+      ],
+      [
+        "another package's release tag",
+        "https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-redis@0.1.1/sdk/src/net/tls.ts",
+      ],
+      ["another repository", `https://github.com/libredb/libredb-studio/blob/${TAG}/sdk/src/net/tls.ts`],
       [
         "another top directory",
-        `https://github.com/libredb/libredb-studio-plugins/blob/${COMMIT}/providers/redis/src/index.ts`,
+        `https://github.com/libredb/libredb-studio-plugins/blob/${TAG}/providers/redis/src/index.ts`,
       ],
       ["another host", "https://example.com/sdk/src/net/tls.ts"],
     ]) {
       test(`${what} is refused by name, in either cell`, () => {
         const refusal = (cell: string) =>
-          `docs/SECURITY.md: control 0.1 links ${url} in its ${cell} cell, an absolute URL that is not a file of the plugins repository's SDK pinned to a commit (https://github.com/libredb/libredb-studio-plugins/blob/<40 hex>/sdk/<path>)`;
+          `docs/SECURITY.md: control 0.1 links ${url} in its ${cell} cell, an absolute URL that is not a file under sdk/ of the plugins repository at a release tag of the SDK (\`@libredb/provider-sdk@<version>\`)`;
         expect(withRow(`[\`x\`](${url})`, `[\`t\`](${PINNED_TEST})`)).toEqual([refusal("Enforced in")]);
         expect(withRow("[`src/proxy.ts`](../src/proxy.ts)", `[\`x\`](${url})`)).toEqual([
           refusal("Verified by"),
