@@ -368,13 +368,19 @@ describe("admitConnectionRows", () => {
       expect(itemsOf(admit(rows))).toEqual([skipItem("unnamed", "ENGINE_NOT_ALLOWED")]);
       expect(opened.map((binding) => binding.connectionId)).toEqual(["named"]);
 
-      // Every engine is left out while the allow list names none, the default.
+      // Every engine is left out of a set list that names none.
       opened.length = 0;
       expect(itemsOf(admit(rows, { allowedEngines: [] }))).toEqual([
         skipItem("unnamed", "ENGINE_NOT_ALLOWED"),
         skipItem("named", "ENGINE_NOT_ALLOWED"),
       ]);
       expect(opened).toEqual([]);
+
+      // With no list, the default, every engine an admitted package serves is admitted, as 1.3.0 admitted its default.
+      opened.length = 0;
+      const unset = admit(rows, { allowedEngines: null });
+      expect(itemsOf(unset)).toEqual([]);
+      expect(unset.admitted.map((connection) => connection.id)).toEqual(["unnamed", "named"]);
 
       // Admitted once the allow list names it.
       const named = admit(rows, { allowedEngines: [GOVERNED_ENGINE, UNNAMED_ENGINE] });
@@ -388,7 +394,7 @@ describe("admitConnectionRows", () => {
 
   test("a row whose engine names no provider is PROVIDER_UNKNOWN, never ENGINE_UNSUPPORTED, before any envelope is opened, whatever GOVERNANCE_ALLOWED_ENGINES names", () => {
     const rows: readonly (readonly [string, unknown])[] = [["a typo of a type id", "postgress"], ...OUTSIDE_THE_UNION];
-    const allowedEngines = [...OPTIONS.allowedEngines, "postgress", "acmefoo", "constructor"];
+    const allowedEngines = [...(OPTIONS.allowedEngines ?? []), "postgress", "acmefoo", "constructor"];
     for (const [label, engine] of rows) {
       opened.length = 0;
       const result = admit([connectionRow({ columns: { engine } })], { allowedEngines });
@@ -400,7 +406,7 @@ describe("admitConnectionRows", () => {
 
   test("a row whose engine no admitted package serves, or only a refused package names, is PROVIDER_UNKNOWN", async () => {
     const engines = [REFUSED_ENGINE, "acmeabsent", "postgres", "constructor"];
-    const allowedEngines = [...OPTIONS.allowedEngines, ...engines];
+    const allowedEngines = [...(OPTIONS.allowedEngines ?? []), ...engines];
     await governed(() => {
       for (const engine of engines) {
         const result = admit([connectionRow({ engine })], { allowedEngines });

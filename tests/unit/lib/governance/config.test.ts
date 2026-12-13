@@ -211,10 +211,10 @@ describe("GOVERNANCE_MAX_STALENESS_MS", () => {
 });
 
 describe("GOVERNANCE_ALLOWED_ENGINES", () => {
-  test("defaults to no engine: a governance install admits only the engines it names", () => {
-    expect(governanceAllowedEngines()).toEqual([]);
+  test("unset or blank names no list: every engine an admitted package serves is admitted, as 1.3.0 admitted its default", () => {
+    expect(governanceAllowedEngines()).toBeNull();
     process.env.GOVERNANCE_ALLOWED_ENGINES = "  ";
-    expect(governanceAllowedEngines()).toEqual([]);
+    expect(governanceAllowedEngines()).toBeNull();
   });
 
   test("a comma list is trimmed, drops empty entries and keeps each engine once, in order", () => {
