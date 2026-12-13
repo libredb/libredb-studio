@@ -189,8 +189,11 @@ describe("agentReadingCall", () => {
       call.settle().resolve(answer);
       return pending;
     };
+    // A declared refusal answered with the row the reading states for its code.
     const declared = { kind: "refused", code: "SAMPLER_OFFLINE" };
-    expect(await answerOf(declared)).toEqual({ kind: "answered", answer: declared } as never);
+    const refusal = acmereadReading().refusals.find(({ code }) => code === declared.code);
+    expect(refusal).toBeDefined();
+    expect(await answerOf(declared)).toEqual({ kind: "answered", answer: { ...declared, refusal } } as never);
     const over = await answerOf(
       { kind: "rows", columns: [{ name: "w" }], rows: [[1], [2]] },
       requestOf({ maxRows: 1 }),

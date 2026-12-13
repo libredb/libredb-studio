@@ -235,9 +235,14 @@ describe("runAgentReading", () => {
 
   test("a declared refusal and an over-ceiling are answered as outcomes, never as rows", async () => {
     const refusedSession = await readingSession(() => Promise.resolve({ kind: "refused", code: "SAMPLER_OFFLINE" }));
-    expect(await runAgentReading(refusedSession.agent, callOf().call)).toEqual({
+    const { call } = callOf();
+    const refusal = call.reading.refusals?.find(({ code }) => code === "SAMPLER_OFFLINE");
+    if (refusal === undefined) throw new Error("the planted reading states no SAMPLER_OFFLINE refusal");
+    // Answered with the row the reading states for its code, so a caller words it without looking the code up.
+    expect(await runAgentReading(refusedSession.agent, call)).toEqual({
       kind: "refused",
       code: "SAMPLER_OFFLINE",
+      refusal,
     });
     const declared = await readingSession(() => Promise.resolve({ kind: "over-ceiling" }));
     expect(await runAgentReading(declared.agent, callOf().call)).toEqual({ kind: "over-ceiling" });

@@ -1,23 +1,7 @@
-import { admitted } from "@/lib/db/admitted";
 import type { ConnectionStringEntry } from "@/lib/db/engine-catalog/projection";
 import { type ComposedPaste, composeStringEntry } from "@/lib/db/connection-compose";
-import type { ConnectionStringPaste, ConnectionStringPasteReader, ParsedConnection, ServerReadPaste } from "./types";
+import type { ConnectionStringPaste, ConnectionStringPasteReader, ServerReadPaste } from "./types";
 import { urlFormReader } from "./url-form";
-
-/**
- * The three operations of `paste`, engine `type`'s declared paste composed (`composeStringEntry` in
- * ../connection-compose), read in the browser: Studio's reader over its URL form (`urlFormReader`) where
- * it states one, and null where it names a reader, which its provider package exports and Studio's server runs
- * (`composeServerPaste`), since no package function runs in a browser.
- *
- * @throws {Error} Naming the engine, for a paste that states neither reading or both, which the manifest validator
- * refuses (`paste-reading-not-one`), so no admitted declaration reaches this.
- */
-function pasteReaderOf(type: ParsedConnection["type"], paste: ComposedPaste): ConnectionStringPasteReader | null {
-  if (paste.reader === null && paste.urlForm !== undefined) return urlFormReader(type, paste.urlForm);
-  if (paste.reader !== null && paste.urlForm === undefined) return null;
-  throw new Error(`${type} states a paste that does not state exactly one reading, a named reader or a URL form.`);
-}
 
 /** `paste`'s row: its composed catch-all flag, its formats, and `reader`'s three operations by identity, frozen. */
 function composedPaste(paste: ComposedPaste, reader: ConnectionStringPasteReader): ConnectionStringPaste {
@@ -70,19 +54,15 @@ export function bareHostUrl(text: string): string | null {
 
 /**
  * `engine`'s paste read in the browser, composed from its catalog entry: null where the entry reads no paste; Studio's
- * reader over its URL form where it states one; and null where it names a reader, since no package
- * function runs in a browser: `composeServerPaste` composes that row, read on
- * Studio's server. Frozen.
+ * reader over its URL form (`urlFormReader` in ./url-form) where it states one; and null where it names a reader, since
+ * no package function runs in a browser: `composeServerPaste` composes that row, read on Studio's server. Frozen.
  *
  * The served id is handed to the reader as the parsed connection's `type`, which the dialog reads as a served id.
- *
- * @throws {Error} As `pasteReaderOf` throws, for a paste that states neither reading or both.
  */
 export function composeServedPaste(engine: PasteSource): ConnectionStringPaste | null {
   const { paste } = composeStringEntry(engine.client.connectionString);
-  if (paste === null) return null;
-  const reader = pasteReaderOf(engine.id, paste);
-  return reader === null ? null : composedPaste(paste, reader);
+  if (paste === null || !("urlForm" in paste)) return null;
+  return composedPaste(paste, urlFormReader(engine.id, paste.urlForm));
 }
 
 /**
@@ -91,16 +71,11 @@ export function composeServedPaste(engine: PasteSource): ConnectionStringPaste |
  * catch-all flag (`composeStringEntry`), the declared formats, and a claim of the declared prefixes alone
  * (`claimsText`). It loads no package code.
  * Frozen.
- *
- * @throws {Error} Naming the engine, for a named reader that states no claims, which the manifest validator refuses
- * (`paste-claims-missing`, or `paste-reading-not-one` beside a URL form), so no admitted declaration reaches this.
  */
 export function composeServerPaste(engine: PasteSource): ServerReadPaste | null {
   const { paste } = composeStringEntry(engine.client.connectionString);
-  if (paste === null || paste.reader === null) return null;
-  // A reader beside a URL form is refused whatever it claims (paste-reading-not-one); a reader alone, for no claims.
-  const rule = paste.urlForm === undefined ? "paste-claims-missing" : "paste-reading-not-one";
-  const claims = admitted(paste.claims, rule, `${engine.id}'s paste reader`);
+  if (paste === null || "urlForm" in paste) return null;
+  const { claims } = paste;
   return Object.freeze({
     catchAll: paste.catchAll,
     claims: (text: string) => claimsText(claims, text),

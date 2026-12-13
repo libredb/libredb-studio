@@ -717,9 +717,11 @@ describe("a session opened on a provider package", () => {
     const ctx = callContext();
     expect(await granted.agentReading?.(request, ctx)).toBe(answer as never);
     expect(log.at(-1)).toEqual({ name: "reading", self: true, args: [handle, request, ctx] });
+    const refusal = readings[0]?.refusals.find(({ code }) => code === answer.code);
+    expect(refusal).toBeDefined();
     expect(await core.agentReadingCall(granted, { ...request }, callContext(), { late: onLate })).toEqual({
       kind: "answered",
-      answer,
+      answer: { ...answer, refusal },
     } as never);
 
     // Offered with no reading granted: bound, its readings none, every request refused as not stated.

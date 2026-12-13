@@ -12,9 +12,9 @@
  * fresh for each call.
  *
  * The call is waited for with `awaitWithin` until the context's signal. Its answer is read once with
- * `checkAgentReadingAnswer` against the request and the reading it names: rows by reference, a declared refusal by
- * reference, rows past the request's `maxRows` as Studio's own frozen `over-ceiling` before any row is read, and any
- * other form refused as a record, `called` true, each refusal naming its rule and its pointer, never a value. Past the
+ * `checkAgentReadingAnswer` against the request and the reading it names: rows by reference, a declared refusal with the
+ * row the reading states for its code, rows past the request's `maxRows` as Studio's own frozen `over-ceiling` before
+ * any row is read, and any other form refused as a record, `called` true, each refusal naming its rule and its pointer, never a value. Past the
  * check the answer is the session's own, by reference, read under operator trust, as the tree call reads its answer. A
  * wait the signal ends answers a stop, the signal's reason by reference, and `settled`, which resolves once the call
  * the host stopped waiting for has settled either way; a failure after the stop reaches `ports.late` once and a later
@@ -36,6 +36,7 @@ import {
   checkAgentReadingRequest,
   checkAgentReadingSession,
   checkCallStart,
+  type DeclaredAgentReadingAnswer,
   freezeContext,
   freezeData,
 } from "@libredb/provider-sdk/calls";
@@ -69,7 +70,7 @@ export interface AgentSession {
 export type AgentReadingRecord =
   | RefusedRecord
   | StoppedRecord
-  | { readonly kind: "answered"; readonly answer: AgentReadingAnswer };
+  | { readonly kind: "answered"; readonly answer: DeclaredAgentReadingAnswer };
 
 /** The session's reading; a host defect when the session offers it and holds no function for it. */
 function sessionReading(
