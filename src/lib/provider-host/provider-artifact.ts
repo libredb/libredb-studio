@@ -114,6 +114,13 @@ const READ_WITHOUT_WAITING = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK;
 /** The chunk a file is hashed in. */
 const CHUNK_BYTES = 1024 * 1024;
 
+/**
+ * The one buffer every walk of this module copy reads its files through (#3533). A walk is synchronous from its first
+ * read to its last digest, so two walks never hold it at once; a boot that digests every file of the bundled set, one
+ * package walk after another, then holds one buffer of `CHUNK_BYTES` and not one per file.
+ */
+const WALK_CHUNK = Buffer.alloc(CHUNK_BYTES);
+
 /** The codes that mean "nothing at this path", ENOTDIR for a path below a file included. */
 const NO_ENTRY: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
 
@@ -166,14 +173,16 @@ export function resolveArtifactDirectory(
   return { ok: true, directory };
 }
 
-/** The hex SHA-256 of the regular file at `file`, opened without waiting; null when it is not a regular file. */
-function hashRegularFile(file: string): { readonly sha256: string } | null {
+/**
+ * The hex SHA-256 of the regular file at `file`, opened without waiting and read through `chunk`, of which only the
+ * bytes each read answered are hashed; null when it is not a regular file.
+ */
+function hashRegularFile(file: string, chunk: Buffer): { readonly sha256: string } | null {
   const fd = fs.openSync(file, READ_WITHOUT_WAITING);
   try {
     const stat = fs.fstatSync(fd);
     if (!stat.isFile()) return null;
     const hash = createHash("sha256");
-    const chunk = Buffer.alloc(CHUNK_BYTES);
     for (
       let read = fs.readSync(fd, chunk, 0, CHUNK_BYTES, null);
       read > 0;
@@ -215,7 +224,7 @@ function walk(directory: string, limits: WalkLimits): Outcome<{ readonly files: 
       if (files.length === limits.files) {
         return { ok: false, fault: fault("PROVIDER_DIGEST_MISMATCH", "artifact-over-limit") };
       }
-      const hashed = hashRegularFile(absolute);
+      const hashed = hashRegularFile(absolute, WALK_CHUNK);
       if (hashed === null) return { ok: false, fault: fault("PROVIDER_PATH_OUTSIDE", "artifact-special-file") };
       files.push(Object.freeze({ path: relative, ...hashed }));
     }

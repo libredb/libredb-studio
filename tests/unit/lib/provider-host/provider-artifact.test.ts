@@ -70,6 +70,33 @@ const GOLDEN_TREE: Record<string, string> = {
 const GOLDEN_DIGEST = "sha256:8a396d8854cb7899aecac2bd870b58769ee33788ec70542cca31feefe4f42441";
 
 describe("the artifact digest", () => {
+  test("walks read every file through the module's one chunk buffer, so walks allocate none whatever their file count (#3533)", () => {
+    const first = freshDirectory();
+    const second = freshDirectory();
+    writeTree(first, { "a.txt": "one\n", "b.txt": "two\n", "c/d.txt": "three\n" });
+    writeTree(second, { "e.txt": "four\n" });
+    const allocations = spyOn(Buffer, "alloc");
+    try {
+      walked(first);
+      walked(second);
+      expect(allocations.mock.calls.filter(([size]) => size === 1024 * 1024)).toEqual([]);
+    } finally {
+      allocations.mockRestore();
+    }
+  });
+
+  test("files digested through the one buffer each keep their own digest: a long file before a short one leaves none of its bytes in the short one's", () => {
+    const directory = freshDirectory();
+    // The long file fills the buffer past the short one's length, so a stale tail would change the short one's digest.
+    const long = "x".repeat(1024 * 1024 + 17);
+    writeTree(directory, { "a-long.txt": long, "b-short.txt": "short\n", "c-empty.txt": "" });
+    expect(walked(directory).map(({ path: file, sha256: digest }) => [file, digest])).toEqual([
+      ["a-long.txt", sha256(long)],
+      ["b-short.txt", sha256("short\n")],
+      ["c-empty.txt", sha256("")],
+    ]);
+  });
+
   test("the digest is SHA-256 over each file's SHA-256 and path, one line each in path order", () => {
     const directory = freshDirectory();
     writeTree(directory, { "z.txt": "last\n", "a.b": "dot\n", "a/b": "slash\n", "a/c/d.txt": "deep\n" });
