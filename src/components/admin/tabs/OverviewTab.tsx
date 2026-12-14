@@ -201,7 +201,13 @@ export function OverviewTab({ user }: OverviewTabProps) {
   const [fleetHealth, setFleetHealth] = useState<FleetHealthItem[]>([]);
   const [fleetLoading, setFleetLoading] = useState(false);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
-  const [refreshCount, setRefreshCount] = useState(0);
+  // Each refresh with how it reads (#3534): the first load and the Refresh button open what is not open (`open`); the
+  // 60 s auto-refresh reads only sessions already open and leaves their idle clocks alone (`open-only`), so a page left
+  // open never keeps a session from the server's idle sweep.
+  const [refresh, setRefresh] = useState<{ readonly count: number; readonly mode: "open" | "open-only" }>({
+    count: 0,
+    mode: "open",
+  });
 
   // Read straight from the hook rather than mirroring it into local state: mirroring cost
   // an extra render in which `connections` was still stale and the empty state flashed.
@@ -216,16 +222,20 @@ export function OverviewTab({ user }: OverviewTabProps) {
   }, []);
 
   // Refreshing is an event, not an effect: it only asks for a new synchronization.
-  const refreshFleetHealth = useCallback(() => setRefreshCount((c) => c + 1), []);
+  const refreshFleetHealth = useCallback(() => setRefresh((r) => ({ count: r.count + 1, mode: "open" })), []);
+  const autoRefreshFleetHealth = useCallback(() => setRefresh((r) => ({ count: r.count + 1, mode: "open-only" })), []);
 
   // The descriptor bundles what to ask for with which request this is. Bundling matters:
   // a bare refresh token is never read inside the effect, so it cannot honestly be an
   // effect dependency — as part of the descriptor it is the value the effect synchronizes
   // against, and `targets` is what the effect actually sends.
-  const fleetRequest = useMemo(() => ({ connections, refreshCount }), [connections, refreshCount]);
+  const fleetRequest = useMemo(() => ({ connections, refresh }), [connections, refresh]);
 
   useEffect(() => {
-    const { connections: targets } = fleetRequest;
+    const {
+      connections: targets,
+      refresh: { mode },
+    } = fleetRequest;
     if (targets.length === 0) return;
     // A response that lost the race (unmount, a changed connection list, or a newer
     // refresh) must win nothing: it may neither overwrite the newer request's snapshot
@@ -239,7 +249,7 @@ export function OverviewTab({ user }: OverviewTabProps) {
         const res = await appFetch("/api/admin/fleet-health", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ connections: targets }),
+          body: JSON.stringify({ connections: targets, mode }),
         });
         const data = await res.json();
         if (!ignore && data.results) setFleetHealth(data.results);
@@ -260,9 +270,9 @@ export function OverviewTab({ user }: OverviewTabProps) {
   // refresh does not restart the countdown.
   useEffect(() => {
     if (connections.length === 0) return;
-    const interval = setInterval(refreshFleetHealth, 60000);
+    const interval = setInterval(autoRefreshFleetHealth, 60000);
     return () => clearInterval(interval);
-  }, [connections, refreshFleetHealth]);
+  }, [connections, autoRefreshFleetHealth]);
 
   const queryStats = useMemo(() => {
     const total = history.length;
@@ -290,7 +300,8 @@ export function OverviewTab({ user }: OverviewTabProps) {
     return { total, successful, failed, successRate, avgTime, byDay };
   }, [history, now]);
 
-  // A `not-checked` row was sent nothing (its provider resumes billed compute), so it is neither
+  // A `not-checked` row was sent nothing (its provider resumes billed compute, or an auto-refresh found no open
+  // session for it), so it is neither
   // healthy nor unhealthy and stays out of the score's denominator. A fleet of only such rows has
   // no score: null, read as N/A, since 0% would rate it critical.
   const healthScore = useMemo(() => {
@@ -821,7 +832,9 @@ function FleetHealthSection({
                       {item.status === "error"
                         ? "timeout"
                         : item.status === "not-checked"
-                          ? "not checked"
+                          ? item.reason === "no-open-session"
+                            ? "no open session"
+                            : "not checked"
                           : `${item.latencyMs}ms`}
                     </span>
                   ) : (

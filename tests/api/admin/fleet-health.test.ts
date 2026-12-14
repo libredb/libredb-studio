@@ -29,6 +29,11 @@ const mockGetOrCreateProvider = mock(async () => mockProvider);
 const mockGetOrCreateMetadataProvider = mock<(...args: unknown[]) => Promise<DatabaseProvider>>(
   async () => mockProvider,
 );
+/**
+ * The factory's lookup of a connection's open metadata session, which an auto-refresh reads instead of opening one
+ * (#3534): none by default, so an auto-refresh row finds no open session.
+ */
+const mockFindCachedMetadataEntry = mock<(...args: unknown[]) => Promise<unknown>>(async () => null);
 // The real factory is evaluated before its mock below replaces it: a module the route loads imports members of it the
 // mock does not list, and they bind to the real module's.
 await import("@/lib/db/factory");
@@ -80,6 +85,8 @@ mock.module("@/lib/db/factory", () => ({
   getOrCreateEditorSession: mock(async () => {
     throw new Error("getOrCreateEditorSession is not read by this route");
   }),
+  findCachedMetadataEntry: (connection: unknown, engine: unknown, execution: unknown) =>
+    mockFindCachedMetadataEntry(connection, engine, execution),
   getOrCreateMetadataSession: async (connection: unknown, engine: unknown, execution: unknown) =>
     packageEntryOf(
       slot,
@@ -444,6 +451,75 @@ describe("POST /api/admin/fleet-health", () => {
 // on any statement and is charged until it suspends again, so a fleet check every 60 s would keep
 // it awake for as long as the dashboard is open. The route reads the declaration off an unconnected
 // provider and answers that row `not-checked`, building no cached provider and sending nothing.
+describe("POST /api/admin/fleet-health auto-refresh (#3534)", () => {
+  beforeEach(() => {
+    clearRateLimitState();
+    mockGetOrCreateMetadataProvider.mockClear();
+    mockGetOrCreateMetadataProvider.mockImplementation(async () => mockProvider);
+    mockFindCachedMetadataEntry.mockReset();
+    mockFindCachedMetadataEntry.mockImplementation(async () => null);
+    (mockProvider.getHealth as ReturnType<typeof mock>).mockClear();
+  });
+
+  async function post(body: Record<string, unknown>) {
+    const res = await POST(createMockRequest("/api/admin/fleet-health", { method: "POST", body }));
+    return { res, data: await parseResponseJSON<{ results: Record<string, unknown>[]; error?: string }>(res) };
+  }
+
+  test("an auto-refresh row whose connection has no open session answers not-checked, no open session, and opens none", async () => {
+    const { res, data } = await post({ connections: [connections[0]], mode: "open-only" });
+
+    expect(res.status).toBe(200);
+    expect(data.results).toEqual([
+      {
+        connectionId: "conn-1",
+        connectionName: "Production DB",
+        type: "libredb",
+        status: "not-checked",
+        reason: "no-open-session",
+        latencyMs: 0,
+      },
+    ]);
+    expect(mockGetOrCreateMetadataProvider).not.toHaveBeenCalled();
+    expect(mockProvider.getHealth).not.toHaveBeenCalled();
+  });
+
+  test("an auto-refresh row whose connection has an open session reads its health there and leaves its idle clock where it was", async () => {
+    let entry: { lastUsed: number; running: number } | undefined;
+    mockFindCachedMetadataEntry.mockImplementation(async (connection, engine) => {
+      const found = await packageEntryOf(slot, mockProvider, connection as never, engine as never);
+      found.lastUsed = 12_345;
+      entry = found;
+      return found;
+    });
+
+    const { res, data } = await post({ connections: [connections[0]], mode: "open-only" });
+
+    expect(res.status).toBe(200);
+    expect(data.results[0]).toMatchObject({ connectionId: "conn-1", status: "healthy" });
+    expect(mockProvider.getHealth).toHaveBeenCalled();
+    expect(mockGetOrCreateMetadataProvider).not.toHaveBeenCalled();
+    expect(entry).toMatchObject({ lastUsed: 12_345, running: 0 });
+  });
+
+  test("a request that names no mode opens what is not open, as the first load and Refresh do", async () => {
+    const { res, data } = await post({ connections: [connections[0]] });
+
+    expect(res.status).toBe(200);
+    expect(data.results[0]).toMatchObject({ status: "healthy" });
+    expect(mockGetOrCreateMetadataProvider).toHaveBeenCalledTimes(1);
+    expect(mockFindCachedMetadataEntry).not.toHaveBeenCalled();
+  });
+
+  test("a mode other than open or open-only answers 400 and opens nothing", async () => {
+    const { res, data } = await post({ connections: [connections[0]], mode: "lazy" });
+
+    expect(res.status).toBe(400);
+    expect(data.error).toBe('mode must be "open" or "open-only"');
+    expect(mockGetOrCreateMetadataProvider).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST /api/admin/fleet-health billed compute", () => {
   const billed = {
     id: "conn-billed",

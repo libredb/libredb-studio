@@ -328,15 +328,16 @@ export interface ConsoleTarget extends SessionTarget<ConsoleSession> {
 /**
  * The marks of a call on `entry`: `running` counts the call from its start until it ended, or, when a stop ended it,
  * until the call it stopped waiting for has settled, so the idle sweep never closes a session under a call in flight;
- * `lastUsed` is the time the call ended.
+ * `lastUsed` is the time the call ended, unless `use` is false: a read that only looks at a session already open
+ * (`entryLookMonitoringTarget`) leaves its idle clock alone.
  */
-function entryMarks(entry: TargetEntry): Pick<SessionTarget<unknown>, "started" | "ended"> {
+function entryMarks(entry: TargetEntry, use = true): Pick<SessionTarget<unknown>, "started" | "ended"> {
   return {
     started: () => {
       entry.running += 1;
     },
     ended: (record) => {
-      entry.lastUsed = Date.now();
+      if (use) entry.lastUsed = Date.now();
       if (record?.kind === "stopped") {
         void record.settled.then(() => {
           entry.running -= 1;
@@ -892,13 +893,14 @@ function packageTarget<Session>(
   env: EnvReader,
   socketEgress: SocketEgress,
   connection: EngineConnection,
+  use = true,
 ): SessionTarget<Session> {
   return {
     session,
     env,
     socketEgress,
     timeout: () => connectionStatementTimeout(connection),
-    ...entryMarks(entry),
+    ...entryMarks(entry, use),
   };
 }
 
@@ -1002,10 +1004,23 @@ function recordingCatalogs<Target extends SessionTarget<ObjectsSession>>(
  * narrowed maintenance as the maintenance it accepts (`studioMaintenance` in src/lib/db/engine-facets/maintenance.ts).
  */
 export function entryMonitoringTarget(entry: TargetEntry, connection: EngineConnection): MonitoringTarget {
+  return monitoringTargetOf(entry, connection, true);
+}
+
+/**
+ * `entryMonitoringTarget`'s target for a reader that only looks at a session already open, fleet health's auto-refresh:
+ * its reads count as running, so the idle sweep never closes the session under one, and leave the session's idle clock
+ * alone, so looking never keeps it open (#3534).
+ */
+export function entryLookMonitoringTarget(entry: TargetEntry, connection: EngineConnection): MonitoringTarget {
+  return monitoringTargetOf(entry, connection, false);
+}
+
+function monitoringTargetOf(entry: TargetEntry, connection: EngineConnection, use: boolean): MonitoringTarget {
   const { opened } = entry;
   const { session } = opened;
   return {
-    ...packageTarget(entry, session, opened.env, opened.socketEgress, connection),
+    ...packageTarget(entry, session, opened.env, opened.socketEgress, connection, use),
     accepted: () => studioMaintenance(session),
   };
 }

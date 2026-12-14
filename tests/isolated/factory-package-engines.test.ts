@@ -35,6 +35,7 @@ import {
   editorCacheKey,
   evictIdleProviders,
   findCachedEditorEntry,
+  findCachedMetadataEntry,
   getExecutionProfileCacheStats,
   getOrCreateEditorSession,
   getOrCreateMetadataSession,
@@ -935,6 +936,43 @@ describe("the factory's metadata session of a provider package's engine", () => 
 
     // A legacy record's metadata session, the provider getOrCreateMetadataProvider answers, left with LibreDB's legacy
     // provider (#3182; backlog PP398).
+    await clearProviderCache();
+  });
+
+  test("the metadata lookup answers the session getOrCreateMetadataSession holds, opens none, leaves its idle clock alone, and so lets the sweep close it (#3534)", async () => {
+    await clearProviderCache();
+    hooks = packageHooks();
+    seen.length = 0;
+    const connection = packageConnection();
+    const engine = engineOf("acmecached");
+    expect(await findCachedMetadataEntry(connection, engine, ADMIN)).toBe(null);
+    expect(seen).toEqual([]);
+    // Refused as getOrCreateMetadataSession refuses it.
+    expect(await findCachedMetadataEntry({ ...connection, id: "" }, engine, ADMIN).catch(String)).toBe(
+      "DatabaseConfigError: Connection ID is required",
+    );
+
+    const opened = await getOrCreateMetadataSession(connection, engine, ADMIN);
+    opened.lastUsed = 1;
+    expect(await findCachedMetadataEntry(connection, engine, ADMIN)).toBe(opened);
+    expect(opened.lastUsed).toBe(1);
+    // A connection with another statement timeout would open a session of its own, so it finds none.
+    expect(await findCachedMetadataEntry({ ...connection, queryTimeout: 12_345 }, engine, ADMIN)).toBe(null);
+    expect(seen).toEqual(["open"]);
+
+    const info = spyOn(logger, "info").mockImplementation(() => undefined);
+    try {
+      expect(await evictIdleProviders(60_000)).toBe(1);
+    } finally {
+      info.mockRestore();
+    }
+    expect(seen).toEqual(["open", "close"]);
+    expect(await findCachedMetadataEntry(connection, engine, ADMIN)).toBe(null);
+
+    // A one-session package's metadata session is its editor session, found the same way.
+    const single = packageConnection("acmeone");
+    const editor = await getOrCreateEditorSession(single, engineOf("acmeone"), ADMIN);
+    expect(await findCachedMetadataEntry(single, engineOf("acmeone"), ADMIN)).toBe(editor);
     await clearProviderCache();
   });
 

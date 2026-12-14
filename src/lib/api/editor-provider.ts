@@ -10,6 +10,7 @@ import {
   type CachedSession,
   findCachedCatalogEntries,
   findCachedEditorEntry,
+  findCachedMetadataEntry,
   getOrCreateCatalogSession,
   getOrCreateEditorSession,
   getOrCreateMetadataSession,
@@ -27,6 +28,7 @@ import {
   entryAgentReadingTarget,
   entryComposedStatementsTarget,
   entryConsoleTarget,
+  entryLookMonitoringTarget,
   entryMonitoringTarget,
   entryReadOnlyTarget,
   entrySourceTarget,
@@ -367,6 +369,21 @@ export async function metadataMonitoringTarget(
     getOrCreateMetadataSession(connection, engine, execution),
   );
   return entryMonitoringTarget(routed.entry, routed.connection);
+}
+
+/**
+ * The monitoring target of `connection`'s metadata session of `engine` when that session is already open, as
+ * `metadataMonitoringTarget` would read it, or null: it opens nothing, and its reads leave the session's idle clock
+ * alone (`findCachedMetadataEntry`, `entryLookMonitoringTarget` in ./session-target). Fleet health's auto-refresh
+ * reads on it, so an admin page left open never keeps a session from the idle sweep (#3534).
+ */
+export async function openMetadataMonitoringTarget(
+  session: { role: string; idpSubject?: string },
+  connection: EngineConnection,
+  engine: EngineRecord,
+): Promise<MonitoringTarget | null> {
+  const entry = await findCachedMetadataEntry(connection, engine, editorExecutionContext(session, connection));
+  return entry === null ? null : entryLookMonitoringTarget(entry, connection);
 }
 
 /**

@@ -29,6 +29,9 @@ const openedMetadataSessions: {
   rest: unknown[];
 }[] = [];
 let metadataEntry: CachedSession;
+/** Every lookup of an open metadata session, as `findCachedMetadataEntry` receives it, and the entry it answers. */
+const metadataLookups: { connection: EngineConnection; engine: EngineRecord; context: unknown }[] = [];
+let foundMetadataEntry: CachedSession | null = null;
 /**
  * Every open of a catalog's session, as `getOrCreateCatalogSession` receives it, answering the entry the case sets. A
  * server-level connection's tree and source targets, rooted on its server session, are read over a planted package
@@ -60,6 +63,10 @@ mock.module("@/lib/db/factory", () => ({
   ) => {
     openedMetadataSessions.push({ connection, engine, context, rest });
     return metadataEntry;
+  },
+  findCachedMetadataEntry: async (connection: EngineConnection, engine: EngineRecord, context: unknown) => {
+    metadataLookups.push({ connection, engine, context });
+    return foundMetadataEntry;
   },
   findCachedEditorEntry: (connectionId: string, frame: string) => {
     lookups.push([connectionId, frame]);
@@ -103,6 +110,7 @@ const {
   metadataMaintenanceOpening,
   metadataMonitoringTarget,
   metadataTreeTarget,
+  openMetadataMonitoringTarget,
   readOnlyStatementSession,
 } = await import("@/lib/api/editor-provider");
 
@@ -466,6 +474,39 @@ describe("the monitoring openers", () => {
       [packageConnection, ["shop"]],
     ]);
     expect([openedMetadataSessions, openedEditor]).toEqual([[], []]);
+  });
+});
+
+describe("openMetadataMonitoringTarget (#3534)", () => {
+  const packageEngine = packageRecord("acmemon");
+  const packageConnection = { id: "p", name: "p", type: "acmemon", queryTimeout: 1234 } as unknown as EngineConnection;
+
+  test("answers null where the connection's metadata session is not open, and opens none", async () => {
+    metadataLookups.length = 0;
+    openedMetadataSessions.length = 0;
+    foundMetadataEntry = null;
+    expect(await openMetadataMonitoringTarget(session("admin"), packageConnection, packageEngine)).toBe(null);
+    expect(metadataLookups.map((lookup) => [lookup.connection, lookup.engine])).toEqual([
+      [packageConnection, packageEngine],
+    ]);
+    expect(openedMetadataSessions).toEqual([]);
+  });
+
+  test("reads an open session as the metadata target does, counting its call as running and leaving its idle clock alone", async () => {
+    const packageSession = { calls: { maintenance: { run: "not-offered" } }, marker: randomUUID() };
+    const env = { marker: randomUUID() };
+    const entry = { opened: { session: packageSession, env }, running: 0, lastUsed: 7 } as unknown as CachedSession;
+    foundMetadataEntry = entry;
+    openedMetadataSessions.length = 0;
+    const target = await openMetadataMonitoringTarget(session("admin"), packageConnection, packageEngine);
+    if (target === null) throw new Error("an open session answered no target");
+    expect([target.session as unknown, target.env as unknown, target.timeout()]).toEqual([packageSession, env, 1234]);
+
+    target.started();
+    expect([entry.running, entry.lastUsed]).toEqual([1, 7]);
+    target.ended(undefined);
+    expect([entry.running, entry.lastUsed]).toEqual([0, 7]);
+    expect(openedMetadataSessions).toEqual([]);
   });
 });
 
