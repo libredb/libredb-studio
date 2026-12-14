@@ -506,9 +506,16 @@ livenessProbe:
 resources:
   requests:
     cpu: 100m
-    memory: 256Mi
+    # What an idle server with 100 signed-in users holds (#3532).
+    memory: 384Mi
   limits:
     memory: 512Mi
+
+# V8's old-space limit in MiB, written into NODE_OPTIONS as --max-old-space-size.
+# Set it together with resources.limits.memory, from the table in
+# docs/HELM_CHART.md ("15. Heap limit"): the chart computes nothing from the limit.
+# 384 is the value for the default 512Mi limit.
+maxOldSpaceSizeMiB: 384
 
 # =============================================================================
 # Networking
