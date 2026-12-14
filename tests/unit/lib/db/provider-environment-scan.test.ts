@@ -385,6 +385,26 @@ describe("the providers directory is read by core alone, and no provider reaches
   });
 });
 
+// The provider install switch has one reader (#3539): src/lib/provider-install/install-mode.ts reads
+// LIBREDB_PROVIDER_INSTALL and the three variables read with it, so the boot preflight decides each once.
+const INSTALL_VARIABLES = [
+  "LIBREDB_PROVIDER_INSTALL",
+  "LIBREDB_PROVIDER_INSTALL_DIR",
+  "LIBREDB_PROVIDER_GRANTS_FILE",
+  "LIBREDB_PROVIDER_INSTALLER",
+];
+const INSTALL_READER = "src/lib/provider-install/install-mode.ts";
+
+describe("the provider install switch is read by one module (#3539)", () => {
+  test("src/lib/provider-install/install-mode.ts reads each of its variables, and no other source file under src/ or vscode-extension/src/ does", () => {
+    const source = readFileSync(join(process.cwd(), INSTALL_READER), "utf8");
+    for (const variable of INSTALL_VARIABLES) {
+      expect([variable, readsTheSetting(source, INSTALL_READER, variable)]).toEqual([variable, true]);
+      expect([variable, readersOtherThan(INSTALL_READER, variable)]).toEqual([variable, []]);
+    }
+  });
+});
+
 // The SSH tunnel is core's (FND-2 slice 5b, docs/SECURITY.md control 3.41): core decides and opens it, and builds every
 // provider from a copy of the connection without `sshTunnel`, the tunnel's local endpoint in `host` and `port`, its far
 // end under `TUNNEL_FAR_END`. So no provider module, and no shared module a provider

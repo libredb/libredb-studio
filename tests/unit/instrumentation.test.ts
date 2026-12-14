@@ -20,6 +20,8 @@ import * as boot from "@/lib/provider-host/boot";
 import * as declaredSamples from "@/lib/provider-host/declared-samples";
 import * as providersDir from "@/lib/provider-host/providers-dir";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
+import * as bootInstall from "@/lib/provider-install/boot-install";
+import * as replicaReport from "@/lib/provider-install/replica-report";
 import * as resealAtBoot from "@/lib/storage/reseal-at-boot";
 import { closeStorageProvider } from "@/lib/storage/factory";
 import { getPendingSeeds, getUnavailableSamples } from "@/lib/seed";
@@ -83,6 +85,10 @@ const ENV_KEYS = [
   "STORAGE_ENCRYPTION_RESEAL",
   "STORAGE_ENCRYPTION_REQUIRE_V2",
   "STORAGE_PROVIDER",
+  "LIBREDB_PROVIDER_INSTALL",
+  "LIBREDB_PROVIDER_INSTALL_DIR",
+  "LIBREDB_PROVIDER_GRANTS_FILE",
+  "LIBREDB_PROVIDER_INSTALLER",
 ];
 
 /** Sets NODE_ENV, or removes it for `undefined`; the env typings declare it read-only. */
@@ -649,6 +655,94 @@ describe("instrumentation register()", () => {
     }
     expect(hostInstalled()).toBe(false);
     expect(() => hostCore()).toThrow(HostCoreBootOrderError);
+  });
+
+  test("register() refuses an unknown LIBREDB_PROVIDER_INSTALL among the preflights, before the host core", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.JWT_SECRET = randomUUID();
+    process.env.LIBREDB_PROVIDER_INSTALL = "values";
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    const install = spyOn(bootInstall, "installStoredProviderSetAtBoot");
+    try {
+      const { exits } = await withSignalListeners(() => register());
+      expect(exits).toEqual([1]);
+      expect(errorSpy.mock.calls.flat().join("\n")).toContain("LIBREDB_PROVIDER_INSTALL is invalid");
+      expect(install).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+      install.mockRestore();
+    }
+    expect(hostInstalled()).toBe(false);
+  });
+
+  test("in store mode register() installs the stored set after the host core and before admission, and starts the replica reports after admission", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
+    process.env.JWT_SECRET = randomUUID();
+    const installDir = path.join(tmpDir, "install");
+    fs.mkdirSync(installDir);
+    const installer = path.join(tmpDir, "providers-install.mjs");
+    fs.writeFileSync(installer, "");
+    process.env.LIBREDB_PROVIDER_INSTALL = "store";
+    process.env.STORAGE_PROVIDER = "sqlite";
+    process.env.LIBREDB_PROVIDER_INSTALL_DIR = installDir;
+    process.env.LIBREDB_PROVIDER_INSTALLER = installer;
+    const events: string[] = [];
+    const handed: unknown[] = [];
+    const install = spyOn(bootInstall, "installStoredProviderSetAtBoot").mockImplementation(async (config) => {
+      handed.push(config);
+      events.push(`install, host core ${hostInstalled() ? "installed" : "absent"}`);
+    });
+    const original = boot.admitProvidersAtBoot;
+    const admit = spyOn(boot, "admitProvidersAtBoot").mockImplementation(async (moduleMcpTools) => {
+      events.push("admit");
+      return await original(moduleMcpTools);
+    });
+    const reports = spyOn(replicaReport, "startProviderReplicaReports").mockImplementation(async () => {
+      events.push(`reports, catalog ${serverCatalogInstalled() ? "installed" : "absent"}`);
+    });
+    const check = spyOn(governancePreflight, "verifyGovernanceCatalogAtBoot").mockImplementation(() => {
+      events.push("governance catalog check");
+      return true;
+    });
+    try {
+      await register();
+    } finally {
+      install.mockRestore();
+      admit.mockRestore();
+      reports.mockRestore();
+      check.mockRestore();
+      await closeStorageProvider();
+    }
+    expect(events).toEqual([
+      "install, host core installed",
+      "admit",
+      "reports, catalog installed",
+      "governance catalog check",
+    ]);
+    expect(handed).toEqual([{ directory: installDir, grantsFile: null, installer, bundledDirectory: bundledDir }]);
+  });
+
+  test("with the switch off register() runs neither the boot install nor the replica reports", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
+    process.env.JWT_SECRET = randomUUID();
+    const install = spyOn(bootInstall, "installStoredProviderSetAtBoot");
+    const reports = spyOn(replicaReport, "startProviderReplicaReports");
+    try {
+      await register();
+      expect(install).not.toHaveBeenCalled();
+      expect(reports).not.toHaveBeenCalled();
+    } finally {
+      install.mockRestore();
+      reports.mockRestore();
+    }
+    expect(serverCatalogInstalled()).toBe(true);
   });
 
   test("register() admits providers once, after the host core and before governance and the samples", async () => {
