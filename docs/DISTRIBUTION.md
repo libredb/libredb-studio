@@ -1777,6 +1777,32 @@ macOS, missing artifact) and prints a summary. Where each channel runs in CI:
 The samples are files of bundled provider packages ([Built-in sample assets](#built-in-sample-assets)), so each channel serves them from its bundled providers directory.
 The tarball channel, which has no launcher, sets `LIBREDB_BUNDLED_PROVIDERS_DIR` to the extracted `providers/` itself, as a user running `server.js` directly would ([Bundled providers directory](#bundled-providers-directory)); every other channel runs on the value its launcher or image sets, and a launcher that sets a wrong one, or none, fails its channel.
 
+### Rehearsing a release before the tag
+
+`release-artifacts.yml` refuses every commit but its tag, and its snap job publishes to the store before the release itself is published, so a package leg that fails only at the tag costs a patch version.
+These rehearsals run the same legs on the candidate commit first, and none of them publishes anything.
+The release skill, [`.claude/skills/cut-release/SKILL.md`](../.claude/skills/cut-release/SKILL.md), gives the commands for the workflows and the upgrade in its Phase 2.
+
+| Rehearsal | What it covers before the tag |
+|---|---|
+| [`package-rehearsal.yml`](../.github/workflows/package-rehearsal.yml) | The release's package jobs: both Linux tarballs, `.deb` and `.rpm`, the desktop AppImage and `.deb`, the snap, the Windows zip and the SBOM |
+| `package-rehearsal.yml`, its `chart` job | The chart installed with the image its `image_tag` input names, where the release installs `appVersion` |
+| [`payload-rehearsal.yml`](../.github/workflows/payload-rehearsal.yml) | The payload on all four tarball targets and the Windows zip, with the release's native file load checks |
+| [`flatpak-smoke.yml`](../.github/workflows/flatpak-smoke.yml) | The desktop AppImage and the Flatpak repacked from it |
+| [`npm-publish.yml`](../.github/workflows/npm-publish.yml) with `dry_run=true` | The npm package's validation and `npm publish --dry-run` under the release track's dist-tag |
+| [`azure-marketplace-package.yml`](../.github/workflows/azure-marketplace-package.yml) | The Azure Marketplace package pinned to the candidate image's `sha-<short sha>` tag |
+| The version bump in a worktree that is never pushed | `package.json`, `bun run chart:bump`, `make -C operator bundle` and the skill's validation list, then the packed npm launcher installed into a scratch prefix and started |
+| The candidate image, one container at a time | Each distinct deploy template contract of the image channels: environment, port, volume, health path and command |
+| `node scripts/operator-catalog-submission.mjs decide` | Whether each operator catalog takes the bundle, and which bundle it replaces |
+| [`tests/live/upgrade-from-release-live.ts`](../tests/live/upgrade-from-release-live.ts) | The upgrade from the previous release's data directory, below |
+
+The upgrade harness starts the previous release's payload on an empty data directory and seeds it through that server's own routes, then starts the candidate payload on the same directory and checks what it reads.
+Nothing may be dropped, every secret must read back, accounts keep their roles and factors, and the credential envelope moves as documented.
+It runs once per store, SQLite and PostgreSQL, and once per key source: `JWT_SECRET`, the zero-config bootstrap file, and a dedicated `STORAGE_ENCRYPTION_KEY`.
+Its docblock lists its variables; it is not part of `bun run test`.
+
+A red rehearsal is fixed before the tag, or the owner accepts it.
+
 ### First-release validation runbook
 
 All channels have now had their first live run (the Snap publish completed its first with
