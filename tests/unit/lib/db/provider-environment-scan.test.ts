@@ -231,6 +231,8 @@ const STATE_MEMBER_READERS: Readonly<Record<string, string>> = {
   "src/lib/db/provider-files.ts": "the database file admission reserves each served record's declared directory",
   "src/lib/db/server-catalog-compose.ts":
     "a package record holds its shipped manifest's declaration, and the set rule reads every declaration",
+  "src/lib/provider-install/catalog.ts":
+    "a provider catalog row states, as a boolean, whether the version declares one, so the installer can refuse it",
 };
 
 /** The tracked sources under `src/` and `vscode-extension/src/`, other than `reader`, that read `variable`. */
