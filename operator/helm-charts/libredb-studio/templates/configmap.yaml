@@ -61,6 +61,9 @@ data:
   {{- if .Values.config.oidcIssuer }}
   OIDC_ISSUER: {{ .Values.config.oidcIssuer | quote }}
   {{- end }}
+  {{- if .Values.config.oidcPublicUrl }}
+  OIDC_PUBLIC_URL: {{ .Values.config.oidcPublicUrl | quote }}
+  {{- end }}
   OIDC_SCOPE: {{ .Values.config.oidcScope | quote }}
   {{- if .Values.config.oidcRoleClaim }}
   OIDC_ROLE_CLAIM: {{ .Values.config.oidcRoleClaim | quote }}
