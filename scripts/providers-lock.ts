@@ -137,7 +137,7 @@ import {
  */
 export const USAGE = [
   "Usage: libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>]",
-  "       libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>]",
+  "       libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out]",
   "       (in a checkout of Studio: bun run providers:lock -- with the lock's arguments, or bun run providers:install -- with the install's)",
 ].join("\n");
 const PREFIX = "providers:lock";

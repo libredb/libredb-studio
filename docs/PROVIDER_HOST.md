@@ -113,6 +113,8 @@ Run `npx @libredb/studio providers install --set <absolute file> --out <absolute
 The npm launcher and the image name their own bundled providers directory and refuse a `LIBREDB_BUNDLED_PROVIDERS_DIR` the caller set, exit 1.
 `--grants <absolute file>` passes the operator's grants to the lock, read before anything is fetched, `--previous <absolute directory>` names the directory being replaced, and `--sigstore-trusted-root <absolute file>` replaces the pinned Sigstore trusted root with a newer one.
 `--out` must not exist; the installer writes it whole or not at all.
+`--owned-out` states that `--out` and its staging directories belong to this installer alone, such as an init container's emptyDir that no one else writes: an `--out` that exists and a staging directory an earlier run of that `--out` left are then removed before the run, each named on standard output, and the set is installed again.
+Use it only for a directory no one else writes; without it, an existing `--out` and a leftover staging directory are refused.
 
 It reads only `@libredb/provider-*` packages from `https://registry.npmjs.org`, and accepts a version only when every check passes ([`verify.ts`](../src/lib/provider-install/verify.ts)):
 

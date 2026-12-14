@@ -6,11 +6,15 @@
  *
  * A kill between two steps runs no cleanup; it is simulated by the staging directory it leaves, which the next run
  * refuses by name. Other failures are planted by a spy on node:fs at each step.
+ *
+ * `clearOwnedOutput` is the installer's `--owned-out`: for an `--out` no one else writes, whatever is at `--out` and
+ * every staging leftover of that `--out` is an earlier run's, so it is removed and named before the install.
  */
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
 import {
+  clearOwnedOutput,
   directorySyncs,
   stagingDirectory,
   type StagedPackage,
@@ -457,4 +461,113 @@ describe("the packages it is given", () => {
       expect(fs.readdirSync(parent)).toEqual([]);
     },
   );
+});
+
+describe("an owned --out cleared before the install", () => {
+  const LEFTOVER = ".providers-install.providers.4242.tmp";
+
+  test("a directory at --out and a leftover of this --out are removed, each named, and the install then writes", async () => {
+    const { parent, out } = freshOut();
+    fs.mkdirSync(path.join(out, "old"), { recursive: true });
+    fs.writeFileSync(path.join(out, "old", "file"), "");
+    fs.mkdirSync(path.join(parent, LEFTOVER));
+    fs.writeFileSync(path.join(parent, LEFTOVER, "half-written"), "");
+    expect(clearOwnedOutput(out)).toEqual([
+      { path: out, was: "out", kind: "directory" },
+      { path: path.join(parent, LEFTOVER), was: "leftover-staging", kind: "directory" },
+    ]);
+    expect(fs.readdirSync(parent)).toEqual([]);
+    expect(await writeProviderDirectory(out, PACKAGES, commit)).toEqual({ outcome: "written" });
+    expect(fs.readdirSync(parent)).toEqual(["providers"]);
+  });
+
+  test("a file at --out is removed and named as a file", () => {
+    const { parent, out } = freshOut();
+    fs.writeFileSync(out, "");
+    expect(clearOwnedOutput(out)).toEqual([{ path: out, was: "out", kind: "file" }]);
+    expect(fs.readdirSync(parent)).toEqual([]);
+  });
+
+  test("a link at --out is removed as a link, and what it points at is kept", () => {
+    const { parent, out } = freshOut();
+    const target = path.join(scratch, `link-target-${counter++}`);
+    fs.mkdirSync(target);
+    fs.writeFileSync(path.join(target, "kept"), "");
+    fs.symlinkSync(target, out);
+    expect(clearOwnedOutput(out)).toEqual([{ path: out, was: "out", kind: "link" }]);
+    expect(fs.readdirSync(parent)).toEqual([]);
+    expect(fs.readdirSync(target)).toEqual(["kept"]);
+  });
+
+  test("leftovers of every process are removed in name order", () => {
+    const { parent, out } = freshOut();
+    fs.mkdirSync(path.join(parent, ".providers-install.providers.7.tmp"));
+    fs.mkdirSync(path.join(parent, ".providers-install.providers.12.tmp"));
+    expect(clearOwnedOutput(out).map((removal) => path.basename(removal.path))).toEqual([
+      ".providers-install.providers.12.tmp",
+      ".providers-install.providers.7.tmp",
+    ]);
+    expect(fs.readdirSync(parent)).toEqual([]);
+  });
+
+  test("every other entry of the parent is left alone, another --out's leftover included", () => {
+    const { parent, out } = freshOut();
+    const others = [
+      ".providers-install.other.4242.tmp",
+      ".providers-install.providers.x.tmp",
+      "providers-old",
+      "set-other",
+    ];
+    for (const name of others) fs.mkdirSync(path.join(parent, name));
+    fs.mkdirSync(out);
+    expect(clearOwnedOutput(out)).toEqual([{ path: out, was: "out", kind: "directory" }]);
+    expect(fs.readdirSync(parent).sort()).toEqual([...others].sort());
+  });
+
+  test("nothing to clear answers no removal and changes nothing", () => {
+    const { parent, out } = freshOut();
+    expect(clearOwnedOutput(out)).toEqual([]);
+    expect(fs.readdirSync(parent)).toEqual([]);
+  });
+
+  test("a missing parent, or one that is not a directory, is left to the output check, which refuses it", () => {
+    expect(clearOwnedOutput(path.join(scratch, `missing-${counter++}`, "providers"))).toEqual([]);
+    const parent = path.join(scratch, `file-${counter++}`);
+    fs.writeFileSync(parent, "");
+    expect(clearOwnedOutput(path.join(parent, "providers"))).toEqual([]);
+  });
+
+  test("an error of the parent's check other than its absence is raised", () => {
+    const { out } = freshOut();
+    spies.push(
+      spyOn(fs, "statSync").mockImplementationOnce(() => {
+        throw errnoError("EIO");
+      }),
+    );
+    expect(() => clearOwnedOutput(out)).toThrow("planted EIO");
+  });
+
+  test("a removal that fails is raised, not swallowed", () => {
+    const { out } = freshOut();
+    fs.mkdirSync(out);
+    spies.push(
+      spyOn(fs, "rmSync").mockImplementationOnce(() => {
+        throw errnoError("EBUSY");
+      }),
+    );
+    expect(() => clearOwnedOutput(out)).toThrow("planted EBUSY");
+  });
+
+  test("a removal the parent's mode forbids is raised, where the mode binds this user", () => {
+    if (process.platform === "win32" || process.getuid?.() === 0) return;
+    const { parent, out } = freshOut();
+    fs.mkdirSync(out);
+    fs.chmodSync(parent, 0o555);
+    try {
+      expect(() => clearOwnedOutput(out)).toThrow();
+      expect(fs.readdirSync(parent)).toEqual(["providers"]);
+    } finally {
+      fs.chmodSync(parent, 0o755);
+    }
+  });
 });

@@ -8,8 +8,8 @@
  * 1. reads the command line, the Sigstore trusted root of `--sigstore-trusted-root` when given, the set, the grants
  *    file of `--grants` when given (the lock's own reader, so a file the lock would refuse is refused before anything
  *    is fetched), the bundled lock (static parse of `providers.lock.json` in `LIBREDB_BUNDLED_PROVIDERS_DIR`, the
- *    bundled providers directory each channel names), the lock of `--previous` when given, and checks `--out` and its
- *    parent;
+ *    bundled providers directory each channel names), the lock of `--previous` when given, removes an earlier run's
+ *    `--out` and staging leftovers of it when `--owned-out` is given, and checks `--out` and its parent;
  * 2. fetches the catalog package `@libredb/provider-catalog` at the version the set pins and at the registry's newest
  *    (`dist-tags.latest`), verifies each exactly as a provider package, and reads each `catalog.json` strictly
  *    (src/lib/provider-install/catalog.ts); a pinned catalog whose sequence is above the newest one's is a rollback;
@@ -48,7 +48,7 @@
  * file under Bun, the child admission being scripts/providers-admit.ts.
  *
  * Run: libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>]
- * [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] (npx @libredb/studio providers install
+ * [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out] (npx @libredb/studio providers install
  * ... from npm), or bun run providers:install -- with the same arguments in a checkout, with
  * LIBREDB_BUNDLED_PROVIDERS_DIR set to a bundled providers directory.
  */
@@ -85,6 +85,8 @@ import {
 } from "../src/lib/provider-install/package-rules";
 import { type ProviderSetPackage, readProviderSet } from "../src/lib/provider-install/set";
 import {
+  clearOwnedOutput,
+  type OwnedRemoval,
   outputRefusal,
   type OutputRefusal,
   type StagedPackage,
@@ -118,6 +120,13 @@ const BUNDLED_VARIABLE = "LIBREDB_BUNDLED_PROVIDERS_DIR";
 
 const FLAGS = ["--set", "--out", "--grants", "--previous", "--sigstore-trusted-root"] as const;
 
+/**
+ * The flag that states `--out` and its staging directories belong to this installer alone, such as the chart's init
+ * container on its pod's emptyDir: whatever is found there is an earlier run's, so it is removed, each removal printed,
+ * before the run, and a restarted run installs again. Without it an existing `--out` and a leftover are refused.
+ */
+const OWNED_OUT = "--owned-out";
+
 /** What the arguments name. */
 export interface InstallArguments {
   readonly set: string;
@@ -125,16 +134,24 @@ export interface InstallArguments {
   readonly grants: string | null;
   readonly previous: string | null;
   readonly trustedRoot: string | null;
+  readonly ownedOut: boolean;
 }
 
 /**
  * The paths the arguments name, or null when they are not one `--set` and one `--out` and at most one of each other
- * flag, each with an absolute value, as `--flag <value>` or `--flag=<value>`, in any order.
+ * flag, each with an absolute value, as `--flag <value>` or `--flag=<value>`, in any order, and at most one
+ * `--owned-out`, which takes no value.
  */
 export function installArguments(argv: readonly string[]): InstallArguments | null {
   const values = new Map<string, string>();
+  let ownedOut = false;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index] as string;
+    if (argument === OWNED_OUT) {
+      if (ownedOut) return null;
+      ownedOut = true;
+      continue;
+    }
     const flag = FLAGS.find((name) => argument === name || argument.startsWith(`${name}=`));
     if (flag === undefined || values.has(flag)) return null;
     let value: string | undefined;
@@ -149,7 +166,7 @@ export function installArguments(argv: readonly string[]): InstallArguments | nu
   }
   const [set, out, grants, previous, trustedRoot] = FLAGS.map((flag) => values.get(flag) ?? null);
   if (set === null || out === null) return null;
-  return { set, out, grants, previous, trustedRoot } as InstallArguments;
+  return { set, out, grants, previous, trustedRoot, ownedOut } as InstallArguments;
 }
 
 /** A registry read that failed: the URL and what went wrong. The run exits 3 on it, writing nothing. */
@@ -334,6 +351,12 @@ const OUTPUT_SENTENCES: Record<OutputRefusal["problem"], string> = {
 
 function outputLine(refusal: OutputRefusal): string {
   return `${refusal.rule}: ${refusal.path}: ${OUTPUT_SENTENCES[refusal.problem]}`;
+}
+
+/** The line of one removal `--owned-out` made. */
+function removalLine(removal: OwnedRemoval): string {
+  const was = removal.was === "out" ? "the --out of an earlier run" : "a staging directory an earlier run left";
+  return `${PREFIX}: ${OWNED_OUT} removed ${removal.path}, ${was} (${removal.kind})`;
 }
 
 /** The value with its keys sorted at every level: the form the set's digest is taken over. */
@@ -644,6 +667,9 @@ async function judgeSet(
         `install-downgrade: ${parsed.previous}: the lock of the directory it replaces cannot be read: ${sentence}`,
       );
     }
+  }
+  if (parsed.ownedOut) {
+    for (const removal of clearOwnedOutput(parsed.out)) console.log(removalLine(removal));
   }
   const output = outputRefusal(parsed.out);
   if (output !== null) lines.push(outputLine(output));

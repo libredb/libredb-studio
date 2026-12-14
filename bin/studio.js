@@ -137,10 +137,12 @@ Commands:
                     reads no cache and starts no server.
   providers install --set <absolute file> --out <absolute directory>
                     [--grants <absolute file>] [--previous <absolute directory>]
-                    [--sigstore-trusted-root <absolute file>]
+                    [--sigstore-trusted-root <absolute file>] [--owned-out]
                     Fetch the provider set's packages from the npm registry,
                     verify each, and write them with their lock into the new
                     directory --out, or write nothing. It starts no server.
+                    --owned-out removes an earlier run's --out and staging
+                    leftovers first, for a directory no one else writes.
 
 The server binds to 127.0.0.1 by default; exposing it on the network is an
 explicit opt-in (--host, LIBREDB_BIND, or a HOSTNAME that differs from this
