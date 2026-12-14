@@ -1,12 +1,12 @@
 /**
  * What the boot install of store mode decided for this process (./boot-install.ts): the set version it serves, if any,
- * and, when the desired set could not be installed, the explicit `install-failed` state: the digest that failed, each
- * rule and sentence, and what the replica serves instead, a lower set version found on disk or the bundled packages
- * alone. Never a silent state: every failure is logged once at error with all of it (`logInstallFailure`), and the
- * replica row says the same (./replica-report.ts).
+ * and, when the desired set could not be installed, the explicit `install-failed` state: the digest that failed and
+ * each rule and sentence, the replica then serving the bundled packages alone, since no set this boot did not install
+ * is trusted. Never a silent state: every failure is logged once at error with all of it (`logInstallFailure`), and
+ * the replica row says the same (./replica-report.ts).
  *
- * Boot admission refuses an adopted set whose lock it refuses as a whole as such a failure too (`refuseInstalledSet`,
- * read by src/lib/provider-host/boot.ts), and then admits the bundled directory alone.
+ * Boot admission refuses the installed set whose lock it refuses as a whole as such a failure too
+ * (`refuseInstalledSet`, read by src/lib/provider-host/boot.ts), and then admits the bundled directory alone.
  *
  * The outcome lives on `globalThis` under a registered symbol, since Next.js bundles the instrumentation apart from the
  * route handlers, which read it (`providerInstallOutcome`).
@@ -33,13 +33,23 @@ export interface ProviderInstallFailure {
   readonly refusals: readonly InstallRefusalLine[];
 }
 
-/** The boot install's outcome: the set served, null for the bundled packages alone, and the failure, if any. */
-export interface ProviderInstallOutcome {
-  /** When this process's boot install began, ISO-8601 UTC. */
-  readonly bootedAt: string;
-  readonly served: ServedProviderSet | null;
-  readonly failure: ProviderInstallFailure | null;
-}
+/**
+ * The boot install's outcome: the set served and no failure, or the bundled packages alone (`served` null) with the
+ * failure, if any. A failure never serves a set.
+ */
+export type ProviderInstallOutcome =
+  | {
+      /** When this process's boot install began, ISO-8601 UTC. */
+      readonly bootedAt: string;
+      readonly served: ServedProviderSet;
+      readonly failure: null;
+    }
+  | {
+      /** When this process's boot install began, ISO-8601 UTC. */
+      readonly bootedAt: string;
+      readonly served: null;
+      readonly failure: ProviderInstallFailure | null;
+    };
 
 const OUTCOME_KEY = Symbol.for("libredb-studio.provider-install-outcome");
 
@@ -60,49 +70,33 @@ export function forgetProviderInstallOutcome(): void {
   delete (globalThis as OutcomeHolder)[OUTCOME_KEY];
 }
 
-/** What a replica serves, in words: a set version or the bundled packages alone. */
-export function servedSentence(served: ServedProviderSet | null): string {
-  return served === null
-    ? "the bundled provider packages alone"
-    : `provider set version ${served.version} (${served.digest}) with the bundled provider packages`;
-}
-
-/** Logs `outcome`'s failure once at error: the digest that failed, each rule and sentence, and what is served instead. */
-export function logInstallFailure(
-  outcome: ProviderInstallOutcome & { readonly failure: ProviderInstallFailure },
-): void {
+/** Logs `failure` once at error: the digest that failed and each rule and sentence, the bundled packages served alone. */
+export function logInstallFailure(failure: ProviderInstallFailure): void {
   logger.error(
-    `The desired provider set could not be installed, so this replica serves ${servedSentence(outcome.served)}`,
+    "The desired provider set could not be installed, so this replica serves the bundled provider packages alone",
     undefined,
     {
       route: "provider-install",
-      failedDigest: outcome.failure.failedDigest,
-      refusals: outcome.failure.refusals.map(({ rule, sentence }) => `${rule}: ${sentence}`),
+      failedDigest: failure.failedDigest,
+      refusals: failure.refusals.map(({ rule, sentence }) => `${rule}: ${sentence}`),
     },
   );
 }
 
 /**
  * Boot admission refused the lock of `directory`, the operator directory, as a whole, with `sentence`. When `directory`
- * is the set this process adopted, records and logs that as `install-directory-refused`, the bundled packages served
+ * is the set this process installed and adopted, records and logs that as `install-directory-refused`, the bundled packages served
  * alone, and answers true, so admission goes on without it; otherwise answers false and changes nothing.
  */
 export function refuseInstalledSet(directory: string | null, sentence: string): boolean {
   const outcome = providerInstallOutcome();
   if (outcome === null || outcome.served === null || outcome.served.directory !== directory) return false;
-  const refused = {
-    bootedAt: outcome.bootedAt,
-    served: null,
-    // A fallback refused keeps the desired set's failure before it: the digest that failed first, and every refusal.
-    failure: {
-      failedDigest: outcome.failure === null ? outcome.served.digest : outcome.failure.failedDigest,
-      refusals: [
-        ...(outcome.failure?.refusals ?? []),
-        { rule: "install-directory-refused", sentence: `${directory}: ${sentence}` },
-      ],
-    },
+  const failure = {
+    failedDigest: outcome.served.digest,
+    refusals: [{ rule: "install-directory-refused", sentence: `${directory}: ${sentence}` }],
   };
+  const refused = { bootedAt: outcome.bootedAt, served: null, failure };
   recordProviderInstallOutcome(refused);
-  logInstallFailure(refused);
+  logInstallFailure(failure);
   return true;
 }

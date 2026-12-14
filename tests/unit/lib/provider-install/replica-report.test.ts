@@ -21,7 +21,6 @@ import { resetShutdownHooks, runShutdownHooks } from "@/lib/shutdown";
 import type { StoredReplica } from "@/lib/storage/types";
 
 const DIGEST = "a".repeat(64);
-const OLDER = "b".repeat(64);
 const BOOTED = "2026-12-15T10:00:00.000Z";
 
 let logs: { info: ReturnType<typeof spyOn>; warn: ReturnType<typeof spyOn>; error: ReturnType<typeof spyOn> };
@@ -93,22 +92,15 @@ describe("the row", () => {
     });
   });
 
-  test("install-failed: the detail names the failed digest, each rule and sentence, and what is served instead", () => {
+  test("install-failed: no set served, and the detail names the failed digest, each rule and sentence, and the bundled packages served", () => {
     const failure = { failedDigest: DIGEST, refusals: [{ rule: "install-timeout", sentence: "late" }] };
-    const fallback = replicaRow(
-      { bootedAt: BOOTED, served: { version: 2, digest: OLDER, directory: "/i/set-b" }, failure },
-      "h",
-      BOOTED,
-    );
-    expect([fallback.state, fallback.runningVersion, fallback.runningDigest]).toEqual(["install-failed", 2, OLDER]);
-    expect(JSON.parse(fallback.detail as string)).toEqual({
+    const row = replicaRow({ bootedAt: BOOTED, served: null, failure }, "h", BOOTED);
+    expect([row.state, row.runningVersion, row.runningDigest]).toEqual(["install-failed", null, null]);
+    expect(JSON.parse(row.detail as string)).toEqual({
       failedDigest: DIGEST,
       refusals: [{ rule: "install-timeout", sentence: "late" }],
-      serving: { version: 2, digest: OLDER },
+      serving: "bundled",
     });
-    const alone = replicaRow({ bootedAt: BOOTED, served: null, failure }, "h", BOOTED);
-    expect([alone.state, alone.runningVersion, alone.runningDigest]).toEqual(["install-failed", null, null]);
-    expect(JSON.parse(alone.detail as string).serving).toBeNull();
   });
 });
 

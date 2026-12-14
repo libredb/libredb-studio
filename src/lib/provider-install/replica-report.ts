@@ -7,7 +7,8 @@
  *   container id unless the runtime names its host. Two hosts that share a name write one row.
  * - The row (`replicaRow`): the set version and digest served, both null for the bundled packages alone; `state`
  *   `serving`, or `install-failed` with `detail` the JSON `{ failedDigest, refusals: [{ rule, sentence }], serving:
- *   { version, digest } | null }`; when this process booted; when it was last seen.
+ *   "bundled" }`, since a failed install serves the bundled packages alone; when this process booted; when it was last
+ *   seen.
  * - At boot the row is written and the rows not seen for 24 hours are pruned; a store that fails either is logged at
  *   error and the boot goes on.
  * - Every 60 s the row is written again with a new `seenAt`, read afresh from the outcome, on a timer that does not
@@ -67,7 +68,7 @@ export function replicaRow(outcome: ProviderInstallOutcome, replica: string, see
         : JSON.stringify({
             failedDigest: failure.failedDigest,
             refusals: failure.refusals,
-            serving: served === null ? null : { version: served.version, digest: served.digest },
+            serving: "bundled",
           }),
     bootedAt: outcome.bootedAt,
     seenAt,

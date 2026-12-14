@@ -3,49 +3,41 @@
  * screen"): register() (src/instrumentation.ts) runs `installStoredProviderSetAtBoot` once, after the preflights and the
  * host core and before boot admission, with what the preflight checked (./install-preflight.ts).
  *
- * 1. It takes the install directory for the life of the process, so it and every set in it are reserved against
- *    connection paths, and removes the `.boot-*` scratch directories an earlier boot left when it was killed, each
- *    named at warn.
- * 2. It reads the desired set version and the version history from the server store. A store that cannot be read is
- *    `install-store-unreadable`: the bundled packages are served alone and nothing on disk is removed.
+ * No directory this boot's installer did not write is trusted: package code runs as the server's user in the
+ * installer's child admission and could have rewritten any set an earlier boot left. So every boot installs afresh.
+ *
+ * 1. It takes the install directory for the life of the process, so it and everything in it are reserved against
+ *    connection paths. This replica's own directory is `<install directory>/<replica id>`, the host name, so replicas
+ *    sharing a volume never touch each other's; a replica id that is not one path segment is raised. Every entry an
+ *    earlier boot left in it is removed, each named at info.
+ * 2. It reads the desired set version from the server store. A store that cannot be read is `install-store-unreadable`.
  * 3. No set version, or one whose set names no package, installs nothing and adopts no operator directory.
  * 4. A stored set the strict reader refuses (./stored-set.ts) is never installed: each rule is the failure.
- * 5. The set's directory is `<install directory>/set-<digest>`, with `-<first 16 hex digits of the grants file's
- *    sha256>` after it when a grants file is set, since the grants are written into the lock, so a changed grants file
- *    installs again. A directory that exists is adopted as it is, with no registry read: the installer renames a whole
- *    directory into place or writes nothing, and boot admission verifies every file's digest.
- * 6. Otherwise the installer runs as a child (./installer-child.ts) in a new scratch directory `.boot-<random>` of the
- *    install directory: `install --set <scratch>/set.json --out <set directory> --owned-out --report
- *    <scratch>/report.json`, with `--grants` when a grants file is set and `--previous` naming the fallback below when
- *    it exists, so the downgrade rule is judged against the set this replica served last. `--owned-out` because no one
- *    else writes the install directory (one replica's), so the staging leftover of a boot killed mid-install is removed
- *    rather than refusing every later boot. Its environment is `installerEnvironment`'s, never the server's. The report
- *    decides: `written` for the stored set's digest is success; a report's refusals, a deadline (`install-timeout`), no
- *    readable report (`install-report-missing`) or a written report of another set (`install-report-mismatch`) is the
- *    failure. The child's output is logged at info on success and at error otherwise. The scratch directory is removed.
- * 7. A failure is the explicit `install-failed` state (./install-outcome.ts), never retried at boot: the replica serves
- *    the fallback, the highest lower set version in the history whose directory this install directory holds, or the
- *    bundled packages alone when none does, and logs the failed digest, every rule and sentence and what it serves at
- *    error.
- * 8. The set served is adopted as the operator providers directory (src/lib/provider-host/providers-dir.ts), and every
- *    `set-*` and `.providers-install.*` entry other than the set served and the fallback is removed, each named at
- *    info, so at most two sets stay on disk.
+ * 5. Otherwise the installer runs as a child (./installer-child.ts) in a new scratch directory `.boot-<random>` of this
+ *    replica's directory: `install --set <scratch>/set.json --out <replica directory>/set-<digest> --owned-out --report
+ *    <scratch>/report.json`, with `--grants` when a grants file is set. `--owned-out` because no one else writes this
+ *    replica's directory. Its environment is `installerEnvironment`'s, never the server's. The report decides: `written`
+ *    for the stored set's digest is success; a report's refusals, a deadline (`install-timeout`), no readable report
+ *    (`install-report-missing`) or a written report of another set (`install-report-mismatch`) is the failure. The
+ *    child's output is logged at info on success and at error otherwise. The scratch directory is removed.
+ * 6. A failure is the explicit `install-failed` state (./install-outcome.ts), never retried at boot: the replica serves
+ *    the bundled packages alone and logs the failed digest and every rule and sentence at error.
+ * 7. The set installed is adopted as the operator providers directory (src/lib/provider-host/providers-dir.ts).
  *
  * Only a defect, an error none of these names, is thrown.
  */
-import { createHash } from "node:crypto";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import path from "node:path";
 import { logger } from "@/lib/logger";
 import { adoptInstalledProvidersDirectory, takeProviderInstallDirectory } from "@/lib/provider-host/providers-dir";
 import { getStorageProvider } from "@/lib/storage/factory";
-import type { ProviderSetStore, ProviderSetVersion, ProviderSetVersionSummary } from "@/lib/storage/types";
+import type { ProviderSetStore, ProviderSetVersion } from "@/lib/storage/types";
 import {
   type InstallRefusalLine,
   logInstallFailure,
-  type ProviderInstallFailure,
+  type ProviderInstallOutcome,
   recordProviderInstallOutcome,
-  type ServedProviderSet,
 } from "./install-outcome";
 import {
   INSTALLER_DEADLINE_MS,
@@ -71,85 +63,82 @@ export interface ProviderInstallConfig {
 
 /** What the boot install reads and runs; register() passes `BOOT_INSTALL_DEPENDENCIES`, a test its stand-ins. */
 export interface BootInstallDependencies {
-  readonly store: () => Promise<Pick<ProviderSetStore, "readDesiredProviderSet" | "listProviderSetVersions">>;
+  readonly store: () => Promise<Pick<ProviderSetStore, "readDesiredProviderSet">>;
   readonly runInstaller: (request: InstallerChildRequest) => Promise<InstallerChildRun>;
   readonly now: () => Date;
+  /** This replica's id, the name of its own directory under the install directory. */
+  readonly replica: () => string;
 }
 
-/** The server store (the preflight refused store mode without one), the installer child and the clock. */
+/** The server store (the preflight refused store mode without one), the installer child, the clock and the host name. */
 export const BOOT_INSTALL_DEPENDENCIES: BootInstallDependencies = {
   // The preflight refused store mode with STORAGE_PROVIDER local, the only setting that has no server store.
   store: async () => (await getStorageProvider()) as ProviderSetStore,
   runInstaller: (request) => runInstallerChild(request),
   now: () => new Date(),
+  // The id the replica's row in the store has too (./replica-report.ts).
+  replica: () => os.hostname(),
 };
 
 const ROUTE = "provider-install";
 const SCRATCH_PREFIX = ".boot-";
 
-/** What the boot decided: the set served, the failure, and the set directories kept on disk, null to remove none. */
-interface Decision {
-  readonly served: ServedProviderSet | null;
-  readonly failure: ProviderInstallFailure | null;
-  readonly keep: readonly string[] | null;
-}
-
-/** Installs the stored provider set at boot and adopts the set served; see the module's docblock. */
+/** Installs the stored provider set at boot and adopts it; see the module's docblock. */
 export async function installStoredProviderSetAtBoot(
   config: ProviderInstallConfig,
   deps: BootInstallDependencies = BOOT_INSTALL_DEPENDENCIES,
 ): Promise<void> {
   const bootedAt = deps.now().toISOString();
   takeProviderInstallDirectory(config.directory);
-  removeEntries(
-    config.directory,
-    (name) => name.startsWith(SCRATCH_PREFIX),
-    (entry) => {
-      logger.warn("A boot install's scratch directory an earlier boot left is removed", { route: ROUTE, path: entry });
-    },
-  );
-  const decision = await decide(config, deps);
-  const outcome = { bootedAt, served: decision.served, failure: decision.failure };
+  const directory = replicaDirectory(config.directory, deps.replica());
+  fs.mkdirSync(directory, { recursive: true });
+  for (const name of fs.readdirSync(directory).sort()) {
+    const entry = path.join(directory, name);
+    logger.info("An entry an earlier boot left in this replica's install directory is removed", {
+      route: ROUTE,
+      path: entry,
+    });
+    fs.rmSync(entry, { recursive: true, force: true });
+  }
+  const outcome = await decide(config, directory, deps, bootedAt);
   recordProviderInstallOutcome(outcome);
-  if (outcome.failure !== null) logInstallFailure({ ...outcome, failure: outcome.failure });
+  if (outcome.failure !== null) logInstallFailure(outcome.failure);
   if (outcome.served !== null) adoptInstalledProvidersDirectory(outcome.served.directory);
-  const keep = decision.keep;
-  if (keep === null) return;
-  removeEntries(
-    config.directory,
-    (name) => (name.startsWith("set-") || name.startsWith(".providers-install.")) && !keep.includes(name),
-    (entry) =>
-      logger.info("A provider set directory this replica no longer serves is removed", { route: ROUTE, path: entry }),
-  );
 }
 
-/** Steps 2 to 7 of the module's docblock. */
-async function decide(config: ProviderInstallConfig, deps: BootInstallDependencies): Promise<Decision> {
+/** This replica's directory under `installDirectory`; a replica id that is not one path segment is raised. */
+function replicaDirectory(installDirectory: string, replica: string): string {
+  if (replica === "" || replica === "." || replica === ".." || /[/\\\0]/.test(replica)) {
+    throw new Error(
+      `The replica id ${JSON.stringify(replica)} is not one path segment, so it cannot name this replica's install directory`,
+    );
+  }
+  return path.join(installDirectory, replica);
+}
+
+/** Steps 2 to 6 of the module's docblock, into this replica's `directory`. */
+async function decide(
+  config: ProviderInstallConfig,
+  directory: string,
+  deps: BootInstallDependencies,
+  bootedAt: string,
+): Promise<ProviderInstallOutcome> {
   let desired: ProviderSetVersion | null;
-  let history: ProviderSetVersionSummary[];
   try {
-    const store = await deps.store();
-    [desired, history] = await Promise.all([store.readDesiredProviderSet(), store.listProviderSetVersions()]);
+    desired = await (await deps.store()).readDesiredProviderSet();
   } catch (error) {
     const sentence = `the server store could not be read: ${error instanceof Error ? error.message : String(error)}`;
     return {
+      bootedAt,
       served: null,
       failure: { failedDigest: null, refusals: [{ rule: "install-store-unreadable", sentence }] },
-      keep: null,
     };
   }
-  if (desired === null) return { served: null, failure: null, keep: [] };
-  const keyOf = setKey(config.grantsFile);
-  const below = desired.version;
-  const fallback =
-    history
-      .filter(({ version, digest }) => version < below && fs.existsSync(path.join(config.directory, keyOf(digest))))
-      .map(({ version, digest }) => ({ version, digest, directory: path.join(config.directory, keyOf(digest)) }))[0] ??
-    null;
-  const failed = (refusals: readonly InstallRefusalLine[]): Decision => ({
-    served: fallback,
+  if (desired === null) return { bootedAt, served: null, failure: null };
+  const failed = (refusals: readonly InstallRefusalLine[]): ProviderInstallOutcome => ({
+    bootedAt,
+    served: null,
     failure: { failedDigest: desired.digest, refusals },
-    keep: fallback === null ? [] : [path.basename(fallback.directory)],
   });
   const read = readStoredSet(desired);
   if (Array.isArray(read)) {
@@ -160,34 +149,22 @@ async function decide(config: ProviderInstallConfig, deps: BootInstallDependenci
       })),
     );
   }
-  if (read.set.packages.length === 0) return { served: null, failure: null, keep: [] };
-  const directory = path.join(config.directory, keyOf(read.digest));
-  if (!fs.existsSync(directory)) {
-    const refusals = await install(config, deps, desired, directory, fallback?.directory ?? null);
-    if (refusals !== null) return failed(refusals);
-  }
-  const keep = [path.basename(directory), ...(fallback === null ? [] : [path.basename(fallback.directory)])];
-  return { served: { version: desired.version, digest: read.digest, directory }, failure: null, keep };
+  if (read.set.packages.length === 0) return { bootedAt, served: null, failure: null };
+  const out = path.join(directory, `set-${read.digest}`);
+  const refusals = await install(config, directory, deps, desired, out);
+  if (refusals !== null) return failed(refusals);
+  return { bootedAt, served: { version: desired.version, digest: read.digest, directory: out }, failure: null };
 }
 
-/** The name of a set's directory: `set-<digest>`, and the grants file's digest prefix after it when one is set. */
-function setKey(grantsFile: string | null): (digest: string) => string {
-  const suffix =
-    grantsFile === null
-      ? ""
-      : `-${createHash("sha256").update(fs.readFileSync(grantsFile)).digest("hex").slice(0, 16)}`;
-  return (digest) => `set-${digest}${suffix}`;
-}
-
-/** Step 6: runs the installer for `desired` into `directory`; answers null when it wrote the set, else the refusals. */
+/** Step 5: runs the installer for `desired` into `out`; answers null when it wrote the set, else the refusals. */
 async function install(
   config: ProviderInstallConfig,
+  directory: string,
   deps: BootInstallDependencies,
   desired: ProviderSetVersion,
-  directory: string,
-  previous: string | null,
+  out: string,
 ): Promise<readonly InstallRefusalLine[] | null> {
-  const scratch = fs.mkdtempSync(path.join(config.directory, SCRATCH_PREFIX));
+  const scratch = fs.mkdtempSync(path.join(directory, SCRATCH_PREFIX));
   try {
     const setFile = path.join(scratch, "set.json");
     const reportFile = path.join(scratch, "report.json");
@@ -200,12 +177,11 @@ async function install(
         "--set",
         setFile,
         "--out",
-        directory,
+        out,
         "--owned-out",
         "--report",
         reportFile,
         ...(config.grantsFile === null ? [] : ["--grants", config.grantsFile]),
-        ...(previous === null ? [] : ["--previous", previous]),
       ],
       env: installerEnvironment(config.bundledDirectory, temporary),
     });
@@ -266,13 +242,4 @@ function judged(run: InstallerChildRun, reportFile: string, digest: string): rea
       sentence: `the installer reported ${report.outcome} for set ${report.setDigest}, not the stored set sha256:${digest}`,
     },
   ];
-}
-
-/** Removes each entry of `directory` whose name `chosen` picks, naming each to `named` first. */
-function removeEntries(directory: string, chosen: (name: string) => boolean, named: (entry: string) => void): void {
-  for (const name of fs.readdirSync(directory).filter(chosen).sort()) {
-    const entry = path.join(directory, name);
-    named(entry);
-    fs.rmSync(entry, { recursive: true, force: true });
-  }
 }

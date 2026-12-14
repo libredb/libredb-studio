@@ -1,11 +1,11 @@
 /**
  * The boot install of store mode (src/lib/provider-install/boot-install.ts), with an injected installer runner and a
- * fake store: which set a boot serves, when it runs the installer and with what, and each explicit `install-failed`
- * state with the set it serves instead. No case starts a child or reaches the registry; the runner stands in for the
- * child and writes the report the real installer would.
+ * fake store: every boot installs the desired set afresh into this replica's own directory, adopts only that run's
+ * output, removes everything an earlier boot left there, and on each explicit `install-failed` state serves the bundled
+ * packages alone. No case starts a child or reaches the registry; the runner stands in for the child and writes the
+ * report the real installer would.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import path from "node:path";
 import { logger } from "@/lib/logger";
@@ -111,7 +111,10 @@ function installingRunner() {
   });
 }
 
+const REPLICA = "studio-0";
+
 let root: string;
+let mine: string;
 let config: ProviderInstallConfig;
 let counter = 0;
 let logs: { info: ReturnType<typeof spyOn>; warn: ReturnType<typeof spyOn>; error: ReturnType<typeof spyOn> };
@@ -120,6 +123,7 @@ beforeEach(() => {
   counter += 1;
   root = path.join(scratch, `root-${counter}`);
   fs.mkdirSync(root);
+  mine = path.join(root, REPLICA);
   config = { directory: root, grantsFile: null, installer: "/opt/installer.mjs", bundledDirectory: "/app/providers" };
   forgetProvidersDirectory();
   forgetProviderInstallOutcome();
@@ -144,8 +148,13 @@ afterAll(() => {
 });
 
 /** The dependencies of a boot over `rows` with `runner`. */
-function deps(rows: readonly ProviderSetVersion[], runner: ReturnType<typeof recordingRunner>, fail?: Error) {
-  return { store: fakeStore(rows, fail), runInstaller: runner.runInstaller, now: () => NOW } as BootInstallDependencies;
+function deps(
+  rows: readonly ProviderSetVersion[],
+  runner: ReturnType<typeof recordingRunner>,
+  fail?: Error,
+  replica = REPLICA,
+): BootInstallDependencies {
+  return { store: fakeStore(rows, fail), runInstaller: runner.runInstaller, now: () => NOW, replica: () => replica };
 }
 
 describe("a store with no set to install", () => {
@@ -159,7 +168,7 @@ describe("a store with no set to install", () => {
   });
 
   test("a set of no package is no set: nothing runs and every set on disk is removed", async () => {
-    fs.mkdirSync(path.join(root, `set-${"1".repeat(64)}`));
+    fs.mkdirSync(path.join(mine, `set-${"1".repeat(64)}`), { recursive: true });
     const runner = installingRunner();
     await installStoredProviderSetAtBoot(
       config,
@@ -167,7 +176,7 @@ describe("a store with no set to install", () => {
     );
     expect(runner.requests).toEqual([]);
     expect(providerInstallOutcome()).toEqual({ bootedAt: NOW.toISOString(), served: null, failure: null });
-    expect(fs.readdirSync(root)).toEqual([]);
+    expect(fs.readdirSync(mine)).toEqual([]);
   });
 
   test("the install directory is reserved against connection paths whatever the store holds", async () => {
@@ -177,7 +186,7 @@ describe("a store with no set to install", () => {
 });
 
 describe("the desired set", () => {
-  test("absent on disk: the installer runs as a child with the stored document, --owned-out and a report, and its directory is adopted", async () => {
+  test("the installer runs as a child with the stored document, --owned-out and a report into this replica's directory, and its output is adopted", async () => {
     const document = setDocument(["redis"]);
     const desired = row(1, document);
     const runner = installingRunner();
@@ -187,12 +196,12 @@ describe("the desired set", () => {
       return inner(request);
     })(runner.runInstaller);
     await installStoredProviderSetAtBoot(config, deps([desired], runner));
-    const directory = path.join(root, `set-${desired.digest}`);
+    const directory = path.join(mine, `set-${desired.digest}`);
     expect(runner.requests.length).toBe(1);
     const [request] = runner.requests as [InstallerChildRequest];
     expect(request.installer).toBe("/opt/installer.mjs");
     const scratchDir = path.dirname(flag(request, "--set") as string);
-    expect(path.dirname(scratchDir)).toBe(root);
+    expect(path.dirname(scratchDir)).toBe(mine);
     expect(path.basename(scratchDir).startsWith(".boot-")).toBe(true);
     expect(request.args).toEqual([
       "--set",
@@ -220,55 +229,85 @@ describe("the desired set", () => {
     ]);
   });
 
-  test("present on disk, as on a persistent volume: adopted without running the installer", async () => {
+  test("a set directory of the same digest an earlier boot left is removed and installed again, never adopted", async () => {
     const desired = row(3, setDocument(["redis"]));
-    const directory = path.join(root, `set-${desired.digest}`);
-    fs.mkdirSync(directory);
+    const directory = path.join(mine, `set-${desired.digest}`);
+    fs.mkdirSync(directory, { recursive: true });
+    // What package code that ran as this user could have written into it.
+    fs.writeFileSync(path.join(directory, "rewritten.js"), "module.exports = 1;\n");
     const runner = installingRunner();
     await installStoredProviderSetAtBoot(config, deps([desired], runner));
-    expect(runner.requests).toEqual([]);
+    expect(runner.requests.length).toBe(1);
+    expect(fs.existsSync(path.join(directory, "rewritten.js"))).toBe(false);
     expect(providersDirectory()).toBe(directory);
     expect(providerInstallOutcome()?.served).toEqual({ version: 3, digest: desired.digest, directory });
+    expect(logs.info.mock.calls).toContainEqual([
+      "An entry an earlier boot left in this replica's install directory is removed",
+      { route: "provider-install", path: directory },
+    ]);
   });
 
-  test("with a grants file, the directory's name carries the grants' digest and the installer is handed --grants", async () => {
+  test("with a grants file, the installer is handed --grants", async () => {
     const grants = path.join(scratch, `grants-${counter}.json`);
     fs.writeFileSync(grants, '{"grants":[]}\n');
-    const suffix = createHash("sha256").update(fs.readFileSync(grants)).digest("hex").slice(0, 16);
     const desired = row(1, setDocument(["redis"]));
     const runner = installingRunner();
     await installStoredProviderSetAtBoot({ ...config, grantsFile: grants }, deps([desired], runner));
-    const directory = path.join(root, `set-${desired.digest}-${suffix}`);
+    const directory = path.join(mine, `set-${desired.digest}`);
     expect(flag(runner.requests[0] as InstallerChildRequest, "--grants")).toBe(grants);
     expect(flag(runner.requests[0] as InstallerChildRequest, "--out")).toBe(directory);
+    expect(flag(runner.requests[0] as InstallerChildRequest, "--previous")).toBeUndefined();
     expect(providersDirectory()).toBe(directory);
   });
 
-  test("the newest lower version on disk is handed as --previous, and every other set and leftover is pruned", async () => {
+  test("every entry an earlier boot left in this replica's directory is removed, and another replica's directory is left alone", async () => {
     const v1 = row(1, setDocument(["redis"], "0.1.1"));
     const v2 = row(2, setDocument(["redis"], "0.1.2"));
-    const v3 = row(3, setDocument(["redis"], "0.1.3"));
-    for (const version of [v1, v2]) fs.mkdirSync(path.join(root, `set-${version.digest}`));
-    fs.mkdirSync(path.join(root, `set-${"9".repeat(64)}`));
-    fs.mkdirSync(path.join(root, ".providers-install.set-x.1.tmp"));
-    fs.mkdirSync(path.join(root, ".boot-leftover"));
-    fs.writeFileSync(path.join(root, "operator-notes.txt"), "kept\n");
+    const other = path.join(root, "studio-1");
+    for (const name of [`set-${v1.digest}`, ".providers-install.set-x.1.tmp", ".boot-leftover"]) {
+      fs.mkdirSync(path.join(mine, name), { recursive: true });
+      fs.mkdirSync(path.join(other, name), { recursive: true });
+    }
+    fs.writeFileSync(path.join(mine, "notes.txt"), "an earlier boot's\n");
     const runner = installingRunner();
-    await installStoredProviderSetAtBoot(config, deps([v1, v2, v3], runner));
-    expect(flag(runner.requests[0] as InstallerChildRequest, "--previous")).toBe(path.join(root, `set-${v2.digest}`));
-    expect(fs.readdirSync(root).sort()).toEqual(["operator-notes.txt", `set-${v2.digest}`, `set-${v3.digest}`].sort());
-    expect(logs.warn.mock.calls).toContainEqual([
-      "A boot install's scratch directory an earlier boot left is removed",
-      { route: "provider-install", path: path.join(root, ".boot-leftover") },
+    await installStoredProviderSetAtBoot(config, deps([v1, v2], runner));
+    expect(fs.readdirSync(mine)).toEqual([`set-${v2.digest}`]);
+    expect(fs.readdirSync(other).sort()).toEqual([
+      ".boot-leftover",
+      ".providers-install.set-x.1.tmp",
+      `set-${v1.digest}`,
     ]);
-    expect(logs.info.mock.calls).toContainEqual([
-      "A provider set directory this replica no longer serves is removed",
-      { route: "provider-install", path: path.join(root, `set-${v1.digest}`) },
-    ]);
+    for (const name of [".boot-leftover", ".providers-install.set-x.1.tmp", "notes.txt", `set-${v1.digest}`]) {
+      expect(logs.info.mock.calls).toContainEqual([
+        "An entry an earlier boot left in this replica's install directory is removed",
+        { route: "provider-install", path: path.join(mine, name) },
+      ]);
+    }
+
+    // The other replica's boot, on the same volume, removes its own entries and installs into its own directory.
+    forgetProvidersDirectory();
+    await installStoredProviderSetAtBoot(config, deps([v1, v2], runner, undefined, "studio-1"));
+    expect(fs.readdirSync(other)).toEqual([`set-${v2.digest}`]);
+    expect(fs.readdirSync(mine)).toEqual([`set-${v2.digest}`]);
+    expect(providersDirectory()).toBe(path.join(other, `set-${v2.digest}`));
+  });
+
+  test("a replica id that is not one path segment is raised, and nothing is removed or run", async () => {
+    fs.writeFileSync(path.join(root, "kept.txt"), "kept\n");
+    for (const replica of ["", ".", "..", "a/b", "a\\b"]) {
+      const runner = installingRunner();
+      await expect(
+        installStoredProviderSetAtBoot(config, deps([row(1, setDocument(["redis"]))], runner, undefined, replica)),
+      ).rejects.toThrow(
+        `The replica id ${JSON.stringify(replica)} is not one path segment, so it cannot name this replica's install directory`,
+      );
+      expect(runner.requests).toEqual([]);
+    }
+    expect(fs.readdirSync(root)).toEqual(["kept.txt"]);
   });
 });
 
-describe("install-failed, explicit, with what the replica serves instead", () => {
+describe("install-failed, explicit, the bundled packages served alone", () => {
   const cases: [
     string,
     (request: InstallerChildRequest, digest: string) => Partial<InstallerChildRun>,
@@ -343,7 +382,7 @@ describe("install-failed, explicit, with what the replica serves instead", () =>
   ];
 
   for (const [label, answer, ended, refusals] of cases) {
-    test(`${label}: the bundled packages alone when no lower version is on disk, logged at error with the output`, async () => {
+    test(`${label}: the bundled packages alone, logged at error with the output`, async () => {
       const desired = row(1, setDocument(["redis"]));
       const runner = recordingRunner((request) => answer(request, desired.digest));
       await installStoredProviderSetAtBoot(config, deps([desired], runner));
@@ -368,40 +407,40 @@ describe("install-failed, explicit, with what the replica serves instead", () =>
     });
   }
 
-  test("the newest lower version on disk is served instead, and kept with the failed digest", async () => {
+  test("a set an earlier boot installed is never served in its place: it is removed, and the bundled packages are served alone", async () => {
     const v1 = row(1, setDocument(["redis"], "0.1.1"));
     const v2 = row(2, setDocument(["redis"], "0.1.2"));
-    const v3 = row(3, setDocument(["redis"], "0.1.3"));
-    for (const version of [v1, v2]) fs.mkdirSync(path.join(root, `set-${version.digest}`));
-    const runner = recordingRunner(() => ({ code: 3, timedOut: true }));
-    await installStoredProviderSetAtBoot(config, deps([v1, v2, v3], runner));
-    const fallback = path.join(root, `set-${v2.digest}`);
-    expect(providersDirectory()).toBe(fallback);
-    expect(providerInstallOutcome()?.served).toEqual({ version: 2, digest: v2.digest, directory: fallback });
-    expect(providerInstallOutcome()?.failure?.failedDigest).toBe(v3.digest);
-    expect(fs.readdirSync(root)).toEqual([`set-${v2.digest}`]);
+    fs.mkdirSync(path.join(mine, `set-${v1.digest}`), { recursive: true });
+    const runner = recordingRunner(() => ({ code: null, signal: "SIGKILL", timedOut: true }));
+    await installStoredProviderSetAtBoot(config, deps([v1, v2], runner));
+    expect(providersDirectory()).toBeNull();
+    expect(providerInstallOutcome()?.served).toBeNull();
+    expect(providerInstallOutcome()?.failure?.failedDigest).toBe(v2.digest);
+    expect(fs.readdirSync(mine)).toEqual([]);
     expect(logs.error.mock.calls.at(-1)?.[0]).toBe(
-      `The desired provider set could not be installed, so this replica serves provider set version 2 (${v2.digest}) with the bundled provider packages`,
+      "The desired provider set could not be installed, so this replica serves the bundled provider packages alone",
     );
   });
 
-  test("a stored set the strict reader refuses is never installed: its rules, and the fallback", async () => {
+  test("a stored set the strict reader refuses is never installed: its rules, and the bundled packages alone", async () => {
     const v1 = row(1, setDocument(["redis"], "0.1.1"));
-    fs.mkdirSync(path.join(root, `set-${v1.digest}`));
     const tampered = { ...row(2, setDocument(["redis"])), digest: "f".repeat(64) };
     const runner = installingRunner();
     await installStoredProviderSetAtBoot(config, deps([v1, tampered], runner));
     expect(runner.requests).toEqual([]);
-    expect(providerInstallOutcome()?.failure).toEqual({
-      failedDigest: "f".repeat(64),
-      refusals: [{ rule: "set-digest", sentence: "stored set version 2 at /: value-not-allowed" }],
+    expect(providerInstallOutcome()).toEqual({
+      bootedAt: NOW.toISOString(),
+      served: null,
+      failure: {
+        failedDigest: "f".repeat(64),
+        refusals: [{ rule: "set-digest", sentence: "stored set version 2 at /: value-not-allowed" }],
+      },
     });
-    expect(providerInstallOutcome()?.served?.version).toBe(1);
   });
 
-  test("a store that cannot be read: the bundled packages alone, no failed digest, and nothing on disk removed", async () => {
-    const kept = path.join(root, `set-${"1".repeat(64)}`);
-    fs.mkdirSync(kept);
+  test("a store that cannot be read: the bundled packages alone, no failed digest, and an earlier boot's set removed", async () => {
+    const earlier = path.join(mine, `set-${"1".repeat(64)}`);
+    fs.mkdirSync(earlier, { recursive: true });
     const runner = installingRunner();
     await installStoredProviderSetAtBoot(config, deps([], runner, new Error("connect ECONNREFUSED")));
     expect(runner.requests).toEqual([]);
@@ -415,6 +454,6 @@ describe("install-failed, explicit, with what the replica serves instead", () =>
         ],
       },
     });
-    expect(fs.existsSync(kept)).toBe(true);
+    expect(fs.existsSync(earlier)).toBe(false);
   });
 });

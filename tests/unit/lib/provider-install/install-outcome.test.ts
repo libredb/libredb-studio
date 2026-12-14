@@ -1,7 +1,7 @@
 /**
  * The boot install's outcome (src/lib/provider-install/install-outcome.ts): recorded once per process on globalThis, its
- * failure logged once at error with the digest, each rule and sentence and what is served instead, and an adopted set
- * whose lock admission refuses as a whole turned into an explicit `install-directory-refused` failure.
+ * failure logged once at error with the digest and each rule and sentence, the bundled packages served alone, and an
+ * installed set whose lock admission refuses as a whole turned into an explicit `install-directory-refused` failure.
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { logger } from "@/lib/logger";
@@ -11,11 +11,9 @@ import {
   providerInstallOutcome,
   recordProviderInstallOutcome,
   refuseInstalledSet,
-  servedSentence,
 } from "@/lib/provider-install/install-outcome";
 
 const DIGEST = "a".repeat(64);
-const OLDER = "b".repeat(64);
 let error: ReturnType<typeof spyOn>;
 
 beforeEach(() => {
@@ -42,25 +40,14 @@ describe("the outcome", () => {
     expect(providerInstallOutcome()).toBeNull();
   });
 
-  test("what a replica serves is named in words", () => {
-    expect(servedSentence(null)).toBe("the bundled provider packages alone");
-    expect(servedSentence({ version: 3, digest: DIGEST, directory: "/x" })).toBe(
-      `provider set version 3 (${DIGEST}) with the bundled provider packages`,
-    );
-  });
-
-  test("a failure is logged once at error with the failed digest, each rule and sentence and what is served", () => {
+  test("a failure is logged once at error with the failed digest, each rule and sentence, the bundled packages served alone", () => {
     logInstallFailure({
-      bootedAt: "2026-12-15T00:00:00.000Z",
-      served: { version: 2, digest: OLDER, directory: "/install/set-b" },
-      failure: {
-        failedDigest: DIGEST,
-        refusals: [{ rule: "install-registry", sentence: "the registry did not answer" }],
-      },
+      failedDigest: DIGEST,
+      refusals: [{ rule: "install-registry", sentence: "the registry did not answer" }],
     });
     expect(error.mock.calls).toEqual([
       [
-        `The desired provider set could not be installed, so this replica serves provider set version 2 (${OLDER}) with the bundled provider packages`,
+        "The desired provider set could not be installed, so this replica serves the bundled provider packages alone",
         undefined,
         {
           route: "provider-install",
@@ -72,7 +59,7 @@ describe("the outcome", () => {
   });
 });
 
-describe("an adopted set whose lock admission refuses as a whole", () => {
+describe("an installed set whose lock admission refuses as a whole", () => {
   test("is recorded and logged as install-directory-refused, the bundled packages served alone", () => {
     recordProviderInstallOutcome({
       bootedAt: "2026-12-15T00:00:00.000Z",
@@ -96,22 +83,6 @@ describe("an adopted set whose lock admission refuses as a whole", () => {
         },
       ],
     ]);
-  });
-
-  test("a refused fallback keeps the desired set's digest and refusals before its own", () => {
-    recordProviderInstallOutcome({
-      bootedAt: "2026-12-15T00:00:00.000Z",
-      served: { version: 2, digest: OLDER, directory: "/install/set-b" },
-      failure: { failedDigest: DIGEST, refusals: [{ rule: "install-timeout", sentence: "late" }] },
-    });
-    expect(refuseInstalledSet("/install/set-b", "a digest differs")).toBe(true);
-    expect(providerInstallOutcome()?.failure).toEqual({
-      failedDigest: DIGEST,
-      refusals: [
-        { rule: "install-timeout", sentence: "late" },
-        { rule: "install-directory-refused", sentence: "/install/set-b: a digest differs" },
-      ],
-    });
   });
 
   test("an operator directory that is no adopted set is not the install's: nothing changes", () => {

@@ -514,7 +514,7 @@ export interface StoredReplica {
   state: ReplicaState;
   /**
    * Text the store never reads: a failed install as JSON, the digest that failed, each refusal's rule and sentence and
-   * the version served instead (src/lib/provider-install/replica-report.ts).
+   * `serving: "bundled"` (src/lib/provider-install/replica-report.ts).
    */
   detail: string | null;
   bootedAt: string;

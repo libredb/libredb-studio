@@ -3,8 +3,8 @@
  * boot install running a real installer child (the stand-in tests/fixtures/provider-install-boot/copy-installer.mjs,
  * which copies the checkout's bundled @libredb/provider-prometheus, since the real installer reads
  * registry.npmjs.org), then real boot admission over an empty bundled directory and the adopted set, then the replica's
- * report. A second boot finds the set's directory and runs no child. The real installer is exercised against the
- * registry by the kind run on main only.
+ * report. A second boot of the same replica removes the set the first installed and installs it again with a new child,
+ * never adopting it. The real installer is exercised against the registry by the kind run on main only.
  *
  * Needs `bun run bundled:install`, as tests/integration/providers-admit-bundled.test.ts does.
  */
@@ -53,7 +53,7 @@ afterAll(async () => {
 });
 
 describe("store mode's boot over a real SQLite store and a real installer child", () => {
-  test("installs the applied set, admits its engine, reports the replica serving it, and a second boot reuses the directory", async () => {
+  test("installs the applied set, admits its engine, reports the replica serving it, and a second boot installs it again", async () => {
     const bundled = path.join(scratch, "bundled");
     const install = path.join(scratch, "install");
     fs.mkdirSync(bundled);
@@ -96,7 +96,7 @@ describe("store mode's boot over a real SQLite store and a real installer child"
     try {
       forgetProvidersDirectory();
       await installStoredProviderSetAtBoot(config);
-      const directory = path.join(install, `set-${digest}`);
+      const directory = path.join(install, os.hostname(), `set-${digest}`);
       expect(providerInstallOutcome()).toMatchObject({ served: { version: 1, digest, directory }, failure: null });
       expect(providersDirectory()).toBe(directory);
       expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
@@ -108,14 +108,17 @@ describe("store mode's boot over a real SQLite store and a real installer child"
       ).toEqual([[os.hostname(), "serving", 1, digest]]);
       await runShutdownHooks();
 
-      // A second boot of the same replica, as after a container restart on a persistent volume: no child runs.
+      // A second boot of the same replica, as after a container restart on a persistent volume: a new child installs
+      // the set again over the removed directory, and only that output is adopted.
+      fs.writeFileSync(path.join(directory, "rewritten.js"), "module.exports = 1;\n");
       forgetProvidersDirectory();
       forgetServerCatalog();
       forgetProviderInstallOutcome();
       await installStoredProviderSetAtBoot(config);
       expect(providersDirectory()).toBe(directory);
-      expect(fs.readFileSync(path.join(install, "runs.log"), "utf8")).toBe(`${directory}\n`);
-      expect(fs.readdirSync(install).sort()).toEqual(["runs.log", `set-${digest}`]);
+      expect(fs.existsSync(path.join(directory, "rewritten.js"))).toBe(false);
+      expect(fs.readFileSync(path.join(install, "runs.log"), "utf8")).toBe(`${directory}\n${directory}\n`);
+      expect(fs.readdirSync(path.join(install, os.hostname()))).toEqual([`set-${digest}`]);
     } finally {
       for (const spy of logs) spy.mockRestore();
     }
