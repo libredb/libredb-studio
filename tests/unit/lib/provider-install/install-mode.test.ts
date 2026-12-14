@@ -3,13 +3,18 @@
  * and the raw values of the three variables read with it in store mode.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { providerInstallSetting, providerInstallVariables } from "@/lib/provider-install/install-mode";
+import {
+  dataPersistenceSetting,
+  providerInstallSetting,
+  providerInstallVariables,
+} from "@/lib/provider-install/install-mode";
 
 const KEYS = [
   "LIBREDB_PROVIDER_INSTALL",
   "LIBREDB_PROVIDER_INSTALL_DIR",
   "LIBREDB_PROVIDER_GRANTS_FILE",
   "LIBREDB_PROVIDER_INSTALLER",
+  "LIBREDB_DATA_PERSISTENCE",
 ] as const;
 let saved: Record<string, string | undefined>;
 
@@ -60,5 +65,28 @@ describe("the variables read with it", () => {
       grantsFile: "/etc/grants.json",
       installer: "/usr/local/lib/libredb-studio/providers-install.mjs",
     });
+  });
+});
+
+describe("LIBREDB_DATA_PERSISTENCE", () => {
+  test("persistent and ephemeral, trimmed and in any letter case; unset, empty or blank is undeclared, never guessed", () => {
+    expect(dataPersistenceSetting()).toEqual({ value: "undeclared" });
+    for (const [raw, value] of [
+      ["", "undeclared"],
+      ["  ", "undeclared"],
+      ["persistent", "persistent"],
+      [" Persistent ", "persistent"],
+      ["EPHEMERAL", "ephemeral"],
+    ] as const) {
+      process.env.LIBREDB_DATA_PERSISTENCE = raw;
+      expect(dataPersistenceSetting()).toEqual({ value });
+    }
+  });
+
+  test("any other value is invalid and keeps the raw value", () => {
+    for (const raw of ["true", "pvc", "undeclared"]) {
+      process.env.LIBREDB_DATA_PERSISTENCE = raw;
+      expect(dataPersistenceSetting()).toEqual({ invalid: raw });
+    }
   });
 });

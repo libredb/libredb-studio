@@ -46,6 +46,9 @@
  *   true exactly when `reasons` is empty, each reason the installer's rule that would refuse that version here.
  * - `read` holds the catalog read and no refusal; every other outcome holds at least one refusal.
  *
+ * A package's `lockDigest` and `ungrantedEngines` are null together, and one stated with a lock digest states its
+ * manifest too, refused at `/packages/<i>/lockDigest` or `/packages/<i>/manifest` otherwise.
+ *
  * Every object is closed and every member required. Every refusal is collected and answered as `report-shape` with its
  * JSON pointer and problem, never the value; the agreement of an outcome with its members is checked only once the
  * shape holds, and refused at `/outcome` (or at a row's `installable`). A report the reader admits is frozen at every
@@ -362,9 +365,20 @@ function installOutcomeAgrees(report: InstallReport): boolean {
  * in document order, each frozen.
  */
 export function readInstallReport(bytes: Uint8Array): InstallReport | ReportRefusal[] {
-  return readReport<InstallReport>(bytes, INSTALL_REPORT, (report) =>
-    installOutcomeAgrees(report) ? [] : [documentRefusal("report-shape", "/outcome", "value-not-allowed")],
-  );
+  return readReport<InstallReport>(bytes, INSTALL_REPORT, (report) => {
+    const refusals = installOutcomeAgrees(report)
+      ? []
+      : [documentRefusal("report-shape", "/outcome", "value-not-allowed")];
+    report.packages.forEach((pkg, index) => {
+      // Both come from the lock the installer wrote, which it writes only once every package's tarball was verified.
+      if ((pkg.lockDigest === null) !== (pkg.ungrantedEngines === null)) {
+        refusals.push(documentRefusal("report-shape", `/packages/${index}/lockDigest`, "value-not-allowed"));
+      } else if (pkg.lockDigest !== null && pkg.manifest === null) {
+        refusals.push(documentRefusal("report-shape", `/packages/${index}/manifest`, "value-not-allowed"));
+      }
+    });
+    return refusals;
+  });
 }
 
 /**

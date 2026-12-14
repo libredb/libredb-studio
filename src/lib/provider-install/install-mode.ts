@@ -10,6 +10,10 @@
  * - `LIBREDB_PROVIDER_INSTALL_DIR`: the directory the boot installs each set into, as `set-<digest>/`.
  * - `LIBREDB_PROVIDER_GRANTS_FILE`: the operator's grants file, passed to the installer as `--grants`.
  * - `LIBREDB_PROVIDER_INSTALLER`: the built installer module, set by Studio's launchers, never by an operator.
+ * - `LIBREDB_DATA_PERSISTENCE`: whether the data directory, which holds the auth bootstrap file, outlives a container:
+ *   `persistent` or `ephemeral`, trimmed and in any letter case; unset, empty or blank is `undeclared`, which the admin
+ *   screen's restart cost shows as such, never guessed (./restart-cost.ts). The chart writes it from its persistence
+ *   value. Any other value is invalid, and the boot preflight refuses it in store mode.
  *
  * The three are answered raw; the preflight checks them in store mode and hands the boot step what it checked.
  * The module reads nothing but the environment.
@@ -46,4 +50,16 @@ export function providerInstallVariables(): ProviderInstallVariables {
     grantsFile: process.env.LIBREDB_PROVIDER_GRANTS_FILE,
     installer: process.env.LIBREDB_PROVIDER_INSTALLER,
   };
+}
+
+/** Whether the data directory outlives a container, as declared. */
+export type DataPersistence = "persistent" | "ephemeral" | "undeclared";
+
+/** `LIBREDB_DATA_PERSISTENCE` as the module's docblock spells it: a value, or the raw value no spelling matches. */
+export function dataPersistenceSetting(): { readonly value: DataPersistence } | { readonly invalid: string } {
+  const raw = process.env.LIBREDB_DATA_PERSISTENCE;
+  const value = (raw ?? "").trim().toLowerCase();
+  if (value === "") return { value: "undeclared" };
+  if (value === "persistent" || value === "ephemeral") return { value };
+  return { invalid: raw as string };
 }

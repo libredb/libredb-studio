@@ -237,6 +237,18 @@ describe("the install report", () => {
     expect(installRefusals(empty)).toEqual([refusal("/packages/0/manifest", "pattern-mismatch")]);
   });
 
+  test("a package's lock digest goes with its ungranted engines, both stated once a lock was written, and needs its manifest", () => {
+    const noDigest = installReport();
+    noDigest.packages[0].lockDigest = null;
+    expect(installRefusals(noDigest)).toEqual([refusal("/packages/0/lockDigest", "value-not-allowed")]);
+    const noEngines = installReport();
+    noEngines.packages[0].ungrantedEngines = null;
+    expect(installRefusals(noEngines)).toEqual([refusal("/packages/0/lockDigest", "value-not-allowed")]);
+    const noManifest = installReport();
+    noManifest.packages[0].manifest = null;
+    expect(installRefusals(noManifest)).toEqual([refusal("/packages/0/manifest", "value-not-allowed")]);
+  });
+
   test("lists and objects of the wrong type are refused at their pointer", () => {
     const value = installReport();
     value.packages = {};
