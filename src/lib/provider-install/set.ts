@@ -17,8 +17,11 @@
  *   package refused for one of its own values takes no part in the order. `JSON.parse` keeps the last of two equal
  *   keys, so a duplicate key cannot be told apart; the set is the operator's own file.
  *
+ * - The set's digest (`providerSetDigest`) is the lowercase hex sha256 over the document's JSON with its keys sorted at
+ *   every level and no whitespace: the one digest the installer prints and the store records with each set version.
  * Pure: it reads no file, fetches nothing and runs nothing.
  */
+import { createHash } from "node:crypto";
 import { decodeJson } from "@/lib/provider-host/provider-artifact";
 import { LOCK_ENTRY_CAP } from "@/lib/provider-host/providers-lock-format";
 import {
@@ -185,4 +188,23 @@ export function readProviderSet(bytes: Uint8Array): ProviderSet | SetRefusal[] {
   const packages = Object.hasOwn(document, "packages") ? readPackages(document.packages, refusals) : undefined;
   if (catalog === undefined || packages === undefined || refusals.length > 0) return refusals;
   return Object.freeze({ catalog, packages: Object.freeze(packages) });
+}
+
+/** The value with its keys sorted at every level: the form the set's digest is taken over. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (typeof value !== "object" || value === null) return value;
+  const record = value as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.keys(record)
+      .sort()
+      .map((key) => [key, canonical(record[key])]),
+  );
+}
+
+/** The set's digest: the lowercase hex sha256 of `JSON.stringify` over the decoded document's canonical form. */
+export function providerSetDigest(document: unknown): string {
+  return createHash("sha256")
+    .update(JSON.stringify(canonical(document)))
+    .digest("hex");
 }

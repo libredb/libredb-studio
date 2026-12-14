@@ -31,8 +31,8 @@
  *    `install-admission-tampered`, since the child runs package code;
  * 8. syncs every file and directory and renames the staging directory to `--out`.
  *
- * Exit codes: 0 written, printing the set's digest (sha256 over the set's JSON with its keys sorted at every level and
- * no whitespace), `--out` and one line per package; 1 refused, nothing written; 2 a command line that is not the usage,
+ * Exit codes: 0 written, printing the set's digest (`providerSetDigest`: sha256 over the set's JSON with its keys sorted
+ * at every level and no whitespace), `--out` and one line per package; 1 refused, nothing written; 2 a command line that is not the usage,
  * a bundled providers directory not named, or a set or trusted root file that cannot be read; 3 a registry read failed,
  * naming the URL, with no retry and nothing written. Any other error is raised with its stack.
  *
@@ -53,7 +53,6 @@
  * LIBREDB_BUNDLED_PROVIDERS_DIR set to a bundled providers directory.
  */
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
@@ -83,7 +82,7 @@ import {
   rowRefusals,
   type VersionedCatalog,
 } from "../src/lib/provider-install/package-rules";
-import { type ProviderSetPackage, readProviderSet } from "../src/lib/provider-install/set";
+import { type ProviderSetPackage, providerSetDigest, readProviderSet } from "../src/lib/provider-install/set";
 import {
   clearOwnedOutput,
   type OwnedRemoval,
@@ -357,18 +356,6 @@ function outputLine(refusal: OutputRefusal): string {
 function removalLine(removal: OwnedRemoval): string {
   const was = removal.was === "out" ? "the --out of an earlier run" : "a staging directory an earlier run left";
   return `${PREFIX}: ${OWNED_OUT} removed ${removal.path}, ${was} (${removal.kind})`;
-}
-
-/** The value with its keys sorted at every level: the form the set's digest is taken over. */
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (typeof value !== "object" || value === null) return value;
-  const record = value as Record<string, unknown>;
-  return Object.fromEntries(
-    Object.keys(record)
-      .sort()
-      .map((key) => [key, canonical(record[key])]),
-  );
 }
 
 function encoded(name: string): string {
@@ -763,9 +750,7 @@ export async function install(argv: readonly string[], channel: InstallChannel):
     const { staged, sources, document } = judged;
     const code = await writeSet(parsed, channel, bundledDirectory, staged, sources);
     if (code !== 0) return code;
-    const digest = createHash("sha256")
-      .update(JSON.stringify(canonical(document)))
-      .digest("hex");
+    const digest = providerSetDigest(document);
     console.log(`Set digest sha256:${digest}`);
     console.log(`Wrote ${parsed.out}`);
     for (const source of sources) console.log(`${source.name} ${source.version} ${source.integrity}`);
