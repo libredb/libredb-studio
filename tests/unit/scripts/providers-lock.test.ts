@@ -339,7 +339,9 @@ describe("the lock command", () => {
       expect([args, run.exitCode, run.stdout, run.stderr]).toEqual([args, 2, "", `${USAGE}\n`]);
     }
     expect(fs.existsSync(path.join(providers, LOCK_FILE_NAME))).toBe(false);
-  });
+    // Thirteen spawns: 2.3 s alone; 7.7 s with four copies on one core (taskset -c 0) in a built checkout, where the
+    // default 5 s timed out the full gate (measured 2026-12-14).
+  }, 60_000);
 
   test("the command writes nothing and exits 1 when an artifact is refused, printing every refusal", () => {
     const providers = freshProviders();
