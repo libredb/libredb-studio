@@ -1,0 +1,226 @@
+/**
+ * The staging writer of the provider installer: the packages a tarball read gave are written into a staging directory
+ * beside `--out`, the caller finishes it, and only then is it renamed to `--out`, so `--out` either does not exist or
+ * holds the whole result.
+ *
+ * - The staging directory is `<parent>/.providers-install.<basename of out>.<pid>.tmp`, created by a `mkdir` that
+ *   fails on an existing directory, so two runs never share one. Each package is written under
+ *   `<staging>/<name>/<version>/`, the providers directory's layout, files `0644` and directories `0755` under the
+ *   process umask, every file opened with `wx` so none is written twice.
+ * - Then `finish(staging)` runs: the caller writes the lock and admits the directory in a throwaway child, and answers
+ *   `"commit"` or `"discard"`. On commit every file and directory of the staging tree is synced, `--out` is checked
+ *   absent right before the rename, the staging directory is renamed to `--out` (one file system, so atomic), and the
+ *   parent is synced.
+ * - `install-output` refusals, each naming the path: `out-exists` for an `--out` that exists before the run, appears
+ *   while `finish` runs, or appears between the check and the rename (`EEXIST` or `ENOTEMPTY` from the rename, never an
+ *   overwrite); `parent-missing` and `parent-not-a-directory` for the parent; `parent-unwritable` for an `EACCES`,
+ *   `EPERM` or `EROFS` from the staging directory's creation; `leftover-staging` for a staging directory of this
+ *   `--out` an earlier run left (killed before its cleanup), refused by name before anything is created, or one that
+ *   appears between that check and the creation. A leftover is kept: this run did not create it, so the operator
+ *   removes it once no install is writing the parent.
+ * - Any other error is raised, since it is not the operator's input. Every failure after the staging directory was
+ *   created, a refusal, a discard, an error of a step or of `finish`, removes it first, and a failed removal is raised.
+ *
+ * A rename onto an empty directory succeeds on POSIX, so an empty `--out` created after the check and before the
+ * rename is replaced; Node.js offers no rename that refuses an existing target, and the window is the two calls.
+ */
+import * as fs from "node:fs";
+import path from "node:path";
+import { PACKAGE_NAME_FORM, PACKAGE_VERSION_FORM } from "@/lib/provider-host/providers-lock-format";
+import type { TarEntry } from "./tarball";
+
+const FILE_MODE = 0o644;
+const DIRECTORY_MODE = 0o755;
+const STAGING_PREFIX = ".providers-install.";
+const STAGING_SUFFIX = ".tmp";
+
+/** The codes of a parent this user may not write. */
+const UNWRITABLE_CODES: ReadonlySet<string | undefined> = new Set(["EACCES", "EPERM", "EROFS"]);
+
+/** The codes of a rename whose target exists and is not an empty directory. */
+const TARGET_TAKEN_CODES: ReadonlySet<string | undefined> = new Set(["EEXIST", "ENOTEMPTY"]);
+
+/** One package to write: its name and exact version, and its tarball's entries. */
+export interface StagedPackage {
+  readonly name: string;
+  readonly version: string;
+  readonly entries: readonly TarEntry[];
+}
+
+export type OutputProblem =
+  | "out-exists"
+  | "parent-missing"
+  | "parent-not-a-directory"
+  | "parent-unwritable"
+  | "leftover-staging";
+
+/** A refusal of the output: its problem and the path it is about. */
+export interface OutputRefusal {
+  readonly rule: "install-output";
+  readonly problem: OutputProblem;
+  readonly path: string;
+}
+
+export type StagingResult =
+  | { readonly outcome: "written" }
+  | { readonly outcome: "discarded" }
+  | { readonly outcome: "refused"; readonly refusal: OutputRefusal };
+
+/** What the caller answers once the staging directory holds the packages. */
+export type FinishAnswer = "commit" | "discard";
+
+/** The staging directory of `out` for this process. */
+export function stagingDirectory(out: string): string {
+  return path.join(path.dirname(out), `${STAGING_PREFIX}${path.basename(out)}.${process.pid}${STAGING_SUFFIX}`);
+}
+
+function refused(problem: OutputProblem, at: string): StagingResult {
+  return { outcome: "refused", refusal: { rule: "install-output", problem, path: at } };
+}
+
+function errorCode(error: unknown): string | undefined {
+  return (error as NodeJS.ErrnoException).code;
+}
+
+function matches(form: { readonly pattern: RegExp; readonly maxLength: number }, value: string): boolean {
+  return value.length <= form.maxLength && form.pattern.test(value);
+}
+
+/** Whether a path exists, by `lstat`, so a dangling link exists; any error but its absence is raised. */
+function exists(target: string): boolean {
+  try {
+    fs.lstatSync(target);
+    return true;
+  } catch (error) {
+    if (errorCode(error) !== "ENOENT") throw error;
+    return false;
+  }
+}
+
+/** Whether `name` in the parent is a staging directory of an `--out` named `base`, of any process. */
+function isStagingOf(name: string, base: string): boolean {
+  const prefix = `${STAGING_PREFIX}${base}.`;
+  if (!name.startsWith(prefix) || !name.endsWith(STAGING_SUFFIX)) return false;
+  return /^[0-9]+$/.test(name.slice(prefix.length, -STAGING_SUFFIX.length));
+}
+
+/** The refusal of `out`'s parent and of `out` before anything is created, or null when the run may start. */
+function outputRefusal(out: string): StagingResult | null {
+  const parent = path.dirname(out);
+  let stats: fs.Stats;
+  try {
+    stats = fs.statSync(parent);
+  } catch (error) {
+    if (errorCode(error) !== "ENOENT") throw error;
+    return refused("parent-missing", parent);
+  }
+  if (!stats.isDirectory()) return refused("parent-not-a-directory", parent);
+  if (exists(out)) return refused("out-exists", out);
+  const leftover = fs.readdirSync(parent).find((name) => isStagingOf(name, path.basename(out)));
+  return leftover === undefined ? null : refused("leftover-staging", path.join(parent, leftover));
+}
+
+/** Writes `bytes` to a new file at `target`, which must not exist. */
+function writeNewFile(target: string, bytes: Uint8Array): void {
+  fs.mkdirSync(path.dirname(target), { recursive: true, mode: DIRECTORY_MODE });
+  const descriptor = fs.openSync(target, "wx", FILE_MODE);
+  try {
+    let written = 0;
+    while (written < bytes.length) written += fs.writeSync(descriptor, bytes, written);
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
+/** Writes each package under `<staging>/<name>/<version>/`. */
+function writePackages(staging: string, packages: readonly StagedPackage[]): void {
+  for (const pkg of packages) {
+    const root = path.join(staging, ...pkg.name.split("/"), pkg.version);
+    fs.mkdirSync(root, { recursive: true, mode: DIRECTORY_MODE });
+    for (const entry of pkg.entries) {
+      const target = path.join(root, ...entry.path.split("/"));
+      if (entry.kind === "directory") fs.mkdirSync(target, { recursive: true, mode: DIRECTORY_MODE });
+      else writeNewFile(target, entry.bytes);
+    }
+  }
+}
+
+/** Syncs the file or directory at `target` to its storage. */
+function syncPath(target: string): void {
+  const descriptor = fs.openSync(target, "r");
+  try {
+    fs.fsyncSync(descriptor);
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
+/** Syncs every file of the staging tree, then every directory, the deepest first, then the staging directory. */
+function syncTree(staging: string): void {
+  const entries = fs.readdirSync(staging, { recursive: true, withFileTypes: true });
+  const full = (entry: fs.Dirent) => path.join(entry.parentPath, entry.name);
+  for (const entry of entries) if (!entry.isDirectory()) syncPath(full(entry));
+  const directories = entries.filter((entry) => entry.isDirectory()).map(full);
+  for (const directory of directories.sort((a, b) => b.length - a.length)) syncPath(directory);
+  syncPath(staging);
+}
+
+/** Fills, finishes and renames the staging directory; leaves its removal to the caller. */
+async function fillAndCommit(
+  out: string,
+  staging: string,
+  packages: readonly StagedPackage[],
+  finish: (staging: string) => Promise<FinishAnswer>,
+): Promise<StagingResult> {
+  writePackages(staging, packages);
+  if ((await finish(staging)) === "discard") return { outcome: "discarded" };
+  syncTree(staging);
+  if (exists(out)) return refused("out-exists", out);
+  try {
+    fs.renameSync(staging, out);
+  } catch (error) {
+    if (!TARGET_TAKEN_CODES.has(errorCode(error))) throw error;
+    return refused("out-exists", out);
+  }
+  syncPath(path.dirname(out));
+  return { outcome: "written" };
+}
+
+/**
+ * Writes `packages` into `out` through a staging directory beside it, renamed to `out` only once `finish` answers
+ * `"commit"`; or refuses, or discards, with nothing written. Any error not the operator's input is raised, after the
+ * staging directory this run created is removed. `packages` come from the set reader and the tar reader, so each name
+ * and version is in its npm form and each entry's path is below the package; a name or version outside its form is
+ * raised before anything is created.
+ */
+export async function writeProviderDirectory(
+  out: string,
+  packages: readonly StagedPackage[],
+  finish: (staging: string) => Promise<FinishAnswer>,
+): Promise<StagingResult> {
+  for (const pkg of packages) {
+    if (!matches(PACKAGE_NAME_FORM, pkg.name) || !matches(PACKAGE_VERSION_FORM, pkg.version)) {
+      throw new Error(`${pkg.name}@${pkg.version} is not a package name and an exact version`);
+    }
+  }
+  const refusal = outputRefusal(out);
+  if (refusal !== null) return refusal;
+  const staging = stagingDirectory(out);
+  try {
+    fs.mkdirSync(staging, { mode: DIRECTORY_MODE });
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "EEXIST") return refused("leftover-staging", staging);
+    if (!UNWRITABLE_CODES.has(code)) throw error;
+    return refused("parent-unwritable", path.dirname(out));
+  }
+  let result: StagingResult;
+  try {
+    result = await fillAndCommit(out, staging, packages, finish);
+  } catch (error) {
+    fs.rmSync(staging, { recursive: true, force: true });
+    throw error;
+  }
+  if (result.outcome !== "written") fs.rmSync(staging, { recursive: true, force: true });
+  return result;
+}

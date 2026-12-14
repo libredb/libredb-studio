@@ -1,6 +1,7 @@
 # Recorded npm registry responses for the provider installer's verifier
 
 The verifier's unit tests (`tests/unit/lib/provider-install/verify.test.ts`) read these files offline.
+The strict tar reader's tests (`tests/unit/lib/provider-install/tarball.test.ts`) read `provider-redis-0.1.4.tgz` as a real published tarball.
 Every file except the two `tampered-` files and the three packuments is a registry response recorded byte for byte on 2026-12-14 with a read-only GET.
 The packuments are recorded the same way, then cut down to what the verifier reads (below).
 
