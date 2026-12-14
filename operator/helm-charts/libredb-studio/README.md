@@ -41,7 +41,7 @@ helm install libredb libredb/libredb-studio \
 
 ```bash
 helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
-  --version 0.1.124 \
+  --version 0.1.125 \
   --set secrets.jwtSecret=$(openssl rand -base64 32) \
   --set secrets.adminPassword=MyAdmin123
 ```
@@ -195,6 +195,8 @@ helm install libredb libredb/libredb-studio \
 `secrets.adminPassword` is not part of an OIDC install: the issuer authenticates every user, and the app still signs its own session cookie with `secrets.jwtSecret`. Strict mode (`config.authBootstrap=off`) therefore requires only the JWT secret here.
 
 The optional single sign-on settings have typed values, each written only when set: `config.oidcUserRoles` (`OIDC_USER_ROLES`), `config.oidcPrompt` (`OIDC_PROMPT`, such as `omit` for silent single sign-on), `config.oidcAutoRedirect` and `config.oidcLogoutHint` (`true` writes the variable), and `config.sessionTtlSeconds` (`AUTH_SESSION_TTL_SECONDS`, 300 to 86400).
+
+Behind a reverse proxy or TLS terminator, set `config.oidcPublicUrl` (`OIDC_PUBLIC_URL`) to the URL people open Studio at, with `config.basePath` as its path, so the sign-in callback and logout return URL do not depend on forwarded headers ([docs/REVERSE_PROXY.md](https://github.com/libredb/libredb-studio/blob/main/docs/REVERSE_PROXY.md)).
 
 ### Rancher Manager as the identity provider
 
@@ -854,6 +856,7 @@ helm uninstall libredb
 | `config.bindAddress` | Container bind address (`HOSTNAME`): empty lets the image resolve one, preferring a verified dual-stack `::`; `::` forces it; `0.0.0.0` pins IPv4 | `""` |
 | `config.storageProvider` | Storage: local, sqlite, postgres | `local` |
 | `config.storagePostgresSchema` | Schema of the PostgreSQL storage tables (`STORAGE_POSTGRES_SCHEMA`); empty writes nothing. Studio never creates it. Required under governance | `""` |
+| `config.oidcPublicUrl` | Browser-facing URL with `config.basePath` as its path (`OIDC_PUBLIC_URL`), written only under `authProvider=oidc`; empty writes nothing and the origin comes from the request | `""` |
 | `config.oidcUserRoles` | Role values that make a user (`OIDC_USER_ROLES`); empty writes nothing. Required under governance | `""` |
 | `config.oidcPrompt` | Prompt sent on sign-in (`OIDC_PROMPT`): `login`, `omit`, `consent` or `select_account`; empty writes nothing | `""` |
 | `config.oidcAutoRedirect` | `true` writes `OIDC_AUTO_REDIRECT=true`, sending a signed-out visitor of `/login` to the identity provider | `false` |
@@ -976,7 +979,7 @@ A typical OpenShift install, with the Route, the cluster's trusted CA bundle and
 
 ```bash
 helm install studio libredb/libredb-studio \
-  --version 0.1.124 \
+  --version 0.1.125 \
   --set openshiftRoute.enabled=true \
   --set openshift.trustedCABundle.enabled=true \
   --set openshift.topology.partOf=libredb \
@@ -1017,7 +1020,7 @@ openshift:
 ```
 
 ```bash
-helm install studio libredb/libredb-studio --version 0.1.124 --namespace data -f openshift-values.yaml
+helm install studio libredb/libredb-studio --version 0.1.125 --namespace data -f openshift-values.yaml
 ```
 
 The chart annotates the ServiceAccount with `serviceaccounts.openshift.io/oauth-redirectreference.first`, naming the Route, and `serviceaccounts.openshift.io/oauth-redirecturi.first`, the callback path under `config.basePath`, so the OAuth server accepts that one callback.

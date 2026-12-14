@@ -211,6 +211,10 @@
           "type": "string",
           "description": "OIDC issuer URL"
         },
+        "oidcPublicUrl": {
+          "type": "string",
+          "description": "OIDC_PUBLIC_URL: the browser-facing http(s) URL with config.basePath as its path and no credentials, query or fragment; empty writes nothing and the origin comes from the request"
+        },
         "oidcScope": {
           "type": "string",
           "description": "OIDC scopes"

@@ -222,6 +222,13 @@ config:
   llmModelEffort: ""
   # -- OIDC issuer URL (required when authProvider=oidc)
   oidcIssuer: ""
+  # -- The URL people open Studio at, written as OIDC_PUBLIC_URL under authProvider=oidc. It
+  # sets the origin of the sign-in callback, the code exchange and the logout return URL. Give
+  # an http or https URL whose path is config.basePath, with no credentials, query or fragment:
+  # https://studio.example.com, or https://studio.example.com/tools when config.basePath is
+  # /tools. Studio refuses any other value at sign-in (/login?error=oidc_config). Empty writes
+  # nothing, and the origin comes from the request.
+  oidcPublicUrl: ""
   # -- OIDC scopes (space-separated)
   oidcScope: "openid profile email"
   # -- OIDC claim path for role extraction
