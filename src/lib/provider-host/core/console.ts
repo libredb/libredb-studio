@@ -65,7 +65,7 @@
  * A wait the signal ends answers a stop, the signal's reason by reference: a call is stopped exactly when its signal
  * aborted and the rejection is that signal's reason, so a provider that throws its own signal's reason is stopped too.
  * A stopped execute sends the run's cancel, when the session offers `console.cancel` and the request names a run, under
- * a cleanup context of its own (`cleanupContext`), and a cancel that fails or is cut reaches `ports.cancelFailed`. The
+ * a cleanup context of its own (`cleanupCallContext`), and a cancel that fails or is cut reaches `ports.cancelFailed`. The
  * run it stopped waiting for keeps its handler: a later failure reaches `ports.late` once, and a later answer has
  * already closed what it held and given back its slot. Every stop's record carries `settled`, which resolves once the
  * call it stopped waiting for has settled either way, so a caller can tell when that call can no longer change the
@@ -95,7 +95,6 @@ import {
   checkReadOnlyRequest,
   checkTransactionAnswer,
   checkTransactionStatement,
-  cleanupContext,
   type EndScopeAnswer,
   type EndScopeRequest,
   type ExecuteAnswer,
@@ -113,6 +112,7 @@ import {
 } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
 import type { ComposedCalls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
+import { cleanupCallContext } from "./call-deadline";
 import { callRefusalRecord } from "./call-refusal-record";
 import { type PageBudget, type PageHold, withLargePageSlot } from "./page-budget";
 import { withTurns } from "./turns";
@@ -564,13 +564,16 @@ function cancelStoppedRun(
   ports: HostCallPorts,
 ): void {
   if (request.runId === undefined || checkConsoleFacet(session.calls, "cancel").length > 0) return;
-  const cleanup = freezeContext(cleanupContext(ctx.env, ctx.socketEgress, ctx.studioVersion));
+  const { context, release } = cleanupCallContext(ctx.env, ctx.socketEgress, ctx.studioVersion);
+  const cleanup = freezeContext(context);
   const cancelRequest = freezeData({ runId: request.runId });
   awaitWithin(
     startCall(() => sessionCancel(session, cancelRequest, cleanup)),
     cleanup.signal,
     lateFailure(cleanup, ports.cancelFailed),
-  ).catch(ports.cancelFailed);
+  )
+    .finally(release)
+    .catch(ports.cancelFailed);
 }
 
 /**

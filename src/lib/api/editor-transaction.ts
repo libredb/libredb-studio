@@ -2,7 +2,7 @@ import type { ExecuteRequest, TransactionAction, TransactionRequest } from "@lib
 import { CLEANUP_DEADLINE_MS, checkConsoleFacet } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
 import {
-  callContext,
+  withCallContext,
   type EditorQueryBody,
   EXECUTE_SLACK_MS,
   executeDeadlineFor,
@@ -183,11 +183,8 @@ function transactionOn(
 ): Promise<TransactionRecord> {
   const core = hostCore();
   return markedCall(target, () =>
-    core.transactionCall(
-      target.session,
-      request,
-      callContext(deadline, signal, target.env, target.socketEgress),
-      hostPorts(route),
+    withCallContext(deadline, signal, target, (ctx) =>
+      core.transactionCall(target.session, request, ctx, hostPorts(route)),
     ),
   );
 }
@@ -358,12 +355,8 @@ export async function runInTransaction(
   let record: ExecuteRecord | undefined;
   try {
     try {
-      record = await core.executeCall(
-        form.session,
-        request,
-        callContext(executeDeadlineFor(target.timeout(), now), caller.signal, target.env, target.socketEgress),
-        form.pumpLimits,
-        hostPorts(caller.route),
+      record = await withCallContext(executeDeadlineFor(target.timeout(), now), caller.signal, target, (ctx) =>
+        core.executeCall(form.session, request, ctx, form.pumpLimits, hostPorts(caller.route)),
       );
     } catch (error) {
       // An error that names the bound Studio wrote says so; a statement sent as written gets no note.

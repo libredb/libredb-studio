@@ -4,7 +4,7 @@ import type {
   MaintenanceRunAnswer,
   MaintenanceRunRequest,
 } from "@libredb/provider-sdk/calls";
-import { callContext, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
+import { withCallContext, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
 import type { PackageAnswers } from "@/lib/api/package-errors";
 import { type MaintenanceTarget, markedCall } from "@/lib/api/session-target";
 import { errorCode, errorKind } from "@/lib/db/error-record";
@@ -129,7 +129,7 @@ export function providerMaintenance(
     return {
       session,
       view,
-      ctx: callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env, target.socketEgress),
+      deadline: executeDeadlineFor(target.timeout(), clock()),
       after: maintenanceLate(route, facet),
     };
   }
@@ -152,10 +152,14 @@ export function providerMaintenance(
         if (!(error instanceof Error)) throw error;
         return { kind: "not-sent", error };
       }
-      const { session, view, ctx, after } = built;
+      const { session, view, deadline, after } = built;
       let record: MaintenanceRunRecord;
       try {
-        record = await markedCall(target, () => core.maintenanceRunCall(session, request, ctx, { late: after.late }));
+        record = await markedCall(target, () =>
+          withCallContext(deadline, caller, target, (ctx) =>
+            core.maintenanceRunCall(session, request, ctx, { late: after.late }),
+          ),
+        );
       } catch (error) {
         throw answers.answer("maintenance run", error);
       }
@@ -176,10 +180,12 @@ export function providerMaintenance(
     preview: async (operation, path) => {
       const core = hostCore();
       const request: MaintenancePreviewRequest = { operation, path: [...path] };
-      const { session, view, ctx, after } = callOf("preview");
+      const { session, view, deadline, after } = callOf("preview");
       try {
         const record = await markedCall(target, () =>
-          core.maintenancePreviewCall(session, request, ctx, { late: after.late }),
+          withCallContext(deadline, caller, target, (ctx) =>
+            core.maintenancePreviewCall(session, request, ctx, { late: after.late }),
+          ),
         );
         if (record.kind === "refused") throw refusalError(record, view);
         if (record.kind === "stopped") throw stopError(record.reason, view);

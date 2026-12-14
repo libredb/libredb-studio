@@ -530,7 +530,7 @@ describe("objectTree", () => {
 });
 
 describe("grantedObjectTree", () => {
-  test("each granted read is one host core tree call on the walk's one session, a fresh request, and a fresh context on the grant's one deadline and one signal, of deadline, signal, env and the session's socket egress alone", async () => {
+  test("each granted read is one host core tree call on the walk's one session, a fresh request, and a fresh context on the grant's one deadline with a signal of its own, released once the read settled, of deadline, signal, env and the session's socket egress alone", async () => {
     const provider = providerOf();
     const seen: { session: unknown; request: TreeRequest; ctx: CallContext }[] = [];
     const container = ["app"];
@@ -562,7 +562,7 @@ describe("grantedObjectTree", () => {
     ]);
     expect(new Set(seen.map(({ session }) => session)).size).toBe(1);
     expect(new Set(seen.map(({ ctx }) => ctx)).size).toBe(seen.length);
-    expect(new Set(seen.map(({ ctx }) => ctx.signal)).size).toBe(1);
+    expect(new Set(seen.map(({ ctx }) => ctx.signal)).size).toBe(seen.length);
     for (const { ctx } of seen) {
       expect(Object.keys(ctx).sort()).toEqual(["deadline", "env", "signal", "socketEgress"]);
       expect(ctx.deadline).toBe(grant.deadline);
@@ -700,7 +700,7 @@ const WITHIN_READS: readonly {
 ];
 
 describe("objectTreeWithinCall", () => {
-  test("each read is one host core tree call on the tree's one session, a fresh request, and a fresh context on the call's one deadline and one signal, of deadline, signal, env and the session's socket egress alone", async () => {
+  test("each read is one host core tree call on the tree's one session, a fresh request, and a fresh context on the call's one deadline with a signal of its own, released once the read settled, of deadline, signal, env and the session's socket egress alone", async () => {
     const provider = providerOf();
     const seen: { session: unknown; request: TreeRequest; ctx: CallContext }[] = [];
     const parent = ["app"];
@@ -732,7 +732,7 @@ describe("objectTreeWithinCall", () => {
     ]);
     expect(new Set(seen.map(({ session }) => session)).size).toBe(1);
     expect(new Set(seen.map(({ ctx }) => ctx)).size).toBe(seen.length);
-    expect(new Set(seen.map(({ ctx }) => ctx.signal)).size).toBe(1);
+    expect(new Set(seen.map(({ ctx }) => ctx.signal)).size).toBe(seen.length);
     for (const { ctx } of seen) {
       expect(Object.keys(ctx).sort()).toEqual(["deadline", "env", "signal", "socketEgress"]);
       expect(ctx.deadline).toBe(call.deadline);
@@ -743,10 +743,10 @@ describe("objectTreeWithinCall", () => {
     expect(requests[1]?.parent).not.toBe(parent);
     expect(requests[2]?.container).not.toBe(parent);
     expect(requests[3]?.path).not.toBe(path);
-    const reason = new DOMException(marker(), "AbortError");
-    caller.abort(reason);
-    expect(seen[0]?.ctx.signal.aborted).toBe(true);
-    expect(seen[0]?.ctx.signal.reason).toBe(reason);
+    // Each read's deadline was released once it settled (#3531), so a caller that leaves afterwards ends none; one that
+    // leaves while a read is pending is the case below.
+    caller.abort(new DOMException(marker(), "AbortError"));
+    expect(seen.map(({ ctx }) => ctx.signal.aborted)).toEqual(seen.map(() => false));
   });
 
   test("it answers the provider's answer by reference, states its session's object model, and reads a listing that says the inventory needs configuration as no container", async () => {

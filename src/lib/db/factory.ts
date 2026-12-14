@@ -25,7 +25,6 @@
  */
 
 import type { EditorExecutionContext, ProviderExecutionContext } from "./types";
-import { deadlineSignal } from "@libredb/provider-sdk/calls";
 import type { ServerLevel } from "@libredb/provider-sdk/manifest";
 import {
   buildPhase,
@@ -89,6 +88,7 @@ import {
   type OpenWait,
 } from "@/lib/provider-host/core/open-once";
 import { settleWithin, TEARDOWN_CLOSE_MS } from "@/lib/provider-host/core/teardown";
+import { callDeadline } from "@/lib/provider-host/core/call-deadline";
 import * as path from "path";
 
 // ============================================================================
@@ -443,7 +443,7 @@ function openExpired(flight: Flight<OpenMeta>): StudioTimeoutRefusal {
  * (`openCachedSession`).
  */
 const OPEN_DEADLINE: OpenDeadline<OpenMeta> = {
-  signal: (meta) => deadlineSignal(Date.now() + meta.budget),
+  arm: (meta) => callDeadline(Date.now() + meta.budget),
   expired: openExpired,
 };
 

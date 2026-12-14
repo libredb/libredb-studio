@@ -159,8 +159,10 @@ describe("openProfileReads: the composed reads", () => {
     expect(Reflect.ownKeys(execute?.ctx ?? {}).sort()).toEqual(["deadline", "env", "signal", "socketEgress"]);
     expect(execute?.ctx.deadline).toBe(start + STATEMENT_TIMEOUT_MS + EXECUTE_SLACK_MS);
     expect(execute?.ctx.signal.aborted).toBe(false);
+    // The read's deadline was released once it settled (#3531): a request that leaves afterwards ends nothing, and one
+    // that leaves while the read runs is "a composed read whose request leaves answers the cancel at once".
     caller.abort();
-    expect(execute?.ctx.signal.aborted).toBe(true);
+    expect(execute?.ctx.signal.aborted).toBe(false);
   });
 
   test("each composed read takes a deadline of its own from its start", async () => {
@@ -369,8 +371,9 @@ describe("openProfileReads: the sample", () => {
     expect(Reflect.ownKeys(execute?.request ?? {}).sort()).toEqual(["page", "statement"]);
     expect(Reflect.ownKeys(execute?.ctx ?? {}).sort()).toEqual(["deadline", "env", "signal", "socketEgress"]);
     expect(execute?.ctx.deadline).toBe(start + STATEMENT_TIMEOUT_MS + EXECUTE_SLACK_MS);
+    // Released once the read settled (#3531), so a request that leaves afterwards ends nothing.
     caller.abort();
-    expect(execute?.ctx.signal.aborted).toBe(true);
+    expect(execute?.ctx.signal.aborted).toBe(false);
     expect(prepareQuery).not.toHaveBeenCalled();
     expect(query.mock.calls[0]?.[0]).toBe(`${statement} LIMIT 6`);
     expect(rows).toEqual(six.slice(0, 5));

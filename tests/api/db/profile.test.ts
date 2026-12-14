@@ -804,8 +804,10 @@ describe("POST /api/db/profile on the host core", () => {
       expect(ctx.signal.aborted).toBe(false);
     }
     expect(new Set(record.executes.map((execute) => execute.ctx.signal)).size).toBe(3);
+    // Each read's deadline was released once it settled (#3531), so a request that leaves afterwards ends none of them;
+    // one that leaves while a read runs is the next case.
     controller.abort();
-    expect(record.executes.map((execute) => execute.ctx.signal.aborted)).toEqual([true, true, true]);
+    expect(record.executes.map((execute) => execute.ctx.signal.aborted)).toEqual([false, false, false]);
   });
 
   test("a read its deadline stops ends the profile with Studio's 504, and no further read is sent", async () => {

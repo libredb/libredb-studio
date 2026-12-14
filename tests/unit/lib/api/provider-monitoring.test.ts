@@ -389,8 +389,10 @@ describe("the health and overview reads", () => {
     expect(starts).toHaveLength(1);
     expect(contexts[0]?.deadline).toBe((starts[0] as number) + 2_000 + EXECUTE_SLACK_MS);
     expect(contexts[0]?.signal.aborted).toBe(false);
+    // Released once the read settled (#3531), so a caller that leaves afterwards ends nothing; one that leaves while
+    // the read runs is "a health read whose caller leaves".
     caller.abort(new DOMException("The request went away.", "AbortError"));
-    expect(contexts[0]?.signal.aborted).toBe(true);
+    expect(contexts[0]?.signal.aborted).toBe(false);
   });
 
   test("a health read's provider error reaches the caller as the same object", async () => {
@@ -523,8 +525,10 @@ describe("the health and overview reads", () => {
     expect(panels[0]?.ctx.deadline).toBe((starts[0] as number) + 2_000 + EXECUTE_SLACK_MS);
     expect(starts).toHaveLength(1);
     expect(mockOf(provider.getOverview).mock.calls).toEqual([[]]);
+    // Released once the read settled (#3531), so a caller that leaves afterwards ends nothing; one that leaves while a
+    // read runs is "a pool statistics read whose caller leaves", on the same read path.
     caller.abort(new DOMException("The request went away.", "AbortError"));
-    expect(panels[0]?.ctx.signal.aborted).toBe(true);
+    expect(panels[0]?.ctx.signal.aborted).toBe(false);
   });
 
   test("a single panel read answers the panel's member, and a panel the session does not offer is refused before the call", async () => {

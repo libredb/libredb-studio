@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import {
   BATCH_MAX_BYTES,
   type CallContext,
@@ -11,7 +11,7 @@ import {
 import { randomUUID } from "node:crypto";
 import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import {
-  callContext,
+  type CallTarget,
   cancelEditorRun,
   checkEditorQuery,
   contextOn,
@@ -20,6 +20,7 @@ import {
   executeDeadlineFor,
   openWithinBudget,
   runEditorQuery,
+  withCallContext,
 } from "@/lib/api/editor-query";
 import { databaseErrorBody } from "@/lib/api/error-body";
 import { type ConsoleTarget, entryConsoleTarget } from "@/lib/api/session-target";
@@ -269,6 +270,36 @@ describe("checkEditorQuery", () => {
       status: 400,
       error: "options.limit must be a non-negative integer",
     });
+  });
+});
+
+describe("a settled call's deadlines (#3531)", () => {
+  test("1000 settled runs, each ending its scope, leave no deadline timer behind", async () => {
+    const provider = fake(resultOf(rowsOf(1)), { endOpenQueryTransaction: mock(async () => "none") });
+    const target = await targetOf(provider);
+    jest.useFakeTimers();
+    try {
+      for (let n = 0; n < 1000; n++) await runEditorQuery(target, runOf());
+      expect(callsOf(provider.endOpenQueryTransaction)).toHaveLength(1000);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("an open answered within its budget leaves no deadline timer behind", async () => {
+    jest.useFakeTimers();
+    try {
+      expect(await openWithinBudget(new AbortController().signal, 70_000, async () => "opened")).toBe("opened");
+      await expect(
+        openWithinBudget(new AbortController().signal, 70_000, async () => {
+          throw new Error("refused");
+        }),
+      ).rejects.toThrow("refused");
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 
@@ -1424,46 +1455,92 @@ describe("the editor call's open wait", () => {
 });
 
 describe("the call's context", () => {
-  test("contextOn carries the caller's own signal and deadline, and callContext is contextOn on a deadline signal of its own", () => {
+  const NO_ENV = envReader([], () => undefined);
+  /** The context `withCallContext` hands its call, read once the call settled. */
+  async function contextOf(caller: AbortSignal, target: CallTarget = { env: NO_ENV }): Promise<CallContext> {
+    let seen: CallContext | undefined;
+    await withCallContext(Date.now() + 60_000, caller, target, async (ctx) => {
+      seen = ctx;
+    });
+    return seen as CallContext;
+  }
+
+  test("contextOn carries the caller's own signal and deadline, and withCallContext hands its call contextOn on a deadline signal of its own", async () => {
     const deadline = Date.now() + 60_000;
     const held = new AbortController();
     const on = contextOn(deadline, held.signal);
     const caller = new AbortController();
-    const called = callContext(deadline, caller.signal);
+    const reason = new Error(crypto.randomUUID());
+    let called: CallContext | undefined;
+    let abortedInCall: unknown;
+    await withCallContext(deadline, caller.signal, { env: on.env }, async (ctx) => {
+      called = ctx;
+      expect(ctx.signal.aborted).toBe(false);
+      caller.abort(reason);
+      abortedInCall = ctx.signal.reason;
+    });
 
     expect(Object.keys(on).sort()).toEqual(["deadline", "env", "signal"]);
     expect(on.deadline).toBe(deadline);
     expect(on.signal).toBe(held.signal);
     expect(() => on.env.get("ANY")).toThrow();
-    expect(Object.keys(called).sort()).toEqual(["deadline", "env", "signal"]);
-    expect(called.deadline).toBe(deadline);
-    expect(called.signal).not.toBe(caller.signal);
-    expect(called.env).toBe(on.env);
-    expect(called.signal.aborted).toBe(false);
-    const reason = new Error(crypto.randomUUID());
-    caller.abort(reason);
-    expect(called.signal.aborted).toBe(true);
-    expect(called.signal.reason).toBe(reason);
+    expect(Object.keys(called as CallContext).sort()).toEqual(["deadline", "env", "signal"]);
+    expect(called?.deadline).toBe(deadline);
+    expect(called?.signal).not.toBe(caller.signal);
+    expect(called?.env).toBe(on.env);
+    expect(abortedInCall).toBe(reason);
 
     // A package session's socket egress service is carried by reference where it is given, and no key where it is not.
     const socketEgress: SocketEgress = { lookup: () => () => undefined };
-    const env = envReader([], () => undefined);
-    expect(contextOn(deadline, held.signal, env, socketEgress).socketEgress).toBe(socketEgress);
-    expect(callContext(deadline, caller.signal, env, socketEgress).socketEgress).toBe(socketEgress);
+    expect(contextOn(deadline, held.signal, NO_ENV, socketEgress).socketEgress).toBe(socketEgress);
+    expect((await contextOf(new AbortController().signal, { env: NO_ENV, socketEgress })).socketEgress).toBe(
+      socketEgress,
+    );
   });
 
-  test("contextOn and callContext carry Studio's version where the build reports one, read when the context is built, and no key where it reports none", async () => {
+  test("withCallContext answers its call's answer and raises its error by reference", async () => {
+    const answer = { rows: [] };
+    const error = new Error("refused");
+    const caller = new AbortController().signal;
+    expect(await withCallContext(Date.now() + 1000, caller, { env: NO_ENV }, async () => answer)).toBe(answer);
+    await expect(
+      withCallContext(Date.now() + 1000, caller, { env: NO_ENV }, async () => {
+        throw error;
+      }),
+    ).rejects.toBe(error);
+  });
+
+  test("withCallContext releases the deadline once its call settled: no timer is left, and the signal aborts neither at the deadline nor when the caller leaves", async () => {
+    jest.useFakeTimers();
+    try {
+      const caller = new AbortController();
+      const ctx = await contextOf(caller.signal);
+      await expect(
+        withCallContext(Date.now() + 60_000, caller.signal, { env: NO_ENV }, async () => {
+          throw new Error("refused");
+        }),
+      ).rejects.toThrow("refused");
+      expect(jest.getTimerCount()).toBe(0);
+      jest.advanceTimersByTime(60_000);
+      caller.abort(new Error("gone"));
+      expect(ctx.signal.aborted).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("contextOn and withCallContext carry Studio's version where the build reports one, read when the context is built, and no key where it reports none", async () => {
     const deadline = Date.now() + 60_000;
     const signal = new AbortController().signal;
     const version = randomUUID();
 
-    const reported = await withStudioVersion(version, () => [
+    const reported = await withStudioVersion(version, async () => [
       contextOn(deadline, signal),
-      callContext(deadline, signal),
+      await contextOf(signal),
     ]);
-    const unreported = await withStudioVersion(undefined, () => [
+    const unreported = await withStudioVersion(undefined, async () => [
       contextOn(deadline, signal),
-      callContext(deadline, signal),
+      await contextOf(signal),
     ]);
 
     expect(reported.map((ctx) => ctx.studioVersion)).toEqual([version, version]);

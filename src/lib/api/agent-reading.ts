@@ -1,6 +1,6 @@
-import { type AgentReadingRequest, type DeclaredAgentReadingAnswer, deadlineSignal } from "@libredb/provider-sdk/calls";
+import type { AgentReadingRequest, DeclaredAgentReadingAnswer } from "@libredb/provider-sdk/calls";
 import type { AgentCuratedReading } from "@libredb/provider-sdk/manifest";
-import { contextOn, hostPorts } from "@/lib/api/editor-query";
+import { hostPorts, withCallContext } from "@/lib/api/editor-query";
 import { isPackageFailure, packageStatementFailure } from "@/lib/api/package-errors";
 import { packageRows } from "@/lib/api/package-rows";
 import { packageColumnChannels } from "@/lib/api/package-result-columns";
@@ -132,15 +132,17 @@ export async function runAgentReading(
   let record: AgentReadingRecord;
   try {
     record = await markedCall(target, () =>
-      core.agentReadingCall(
-        session,
-        request,
-        {
-          ...contextOn(deadline, deadlineSignal(deadline, call.caller), target.env, target.socketEgress),
-          // The run's or the call's ledger, the one a read-only execute is handed in its budget, as a host service.
-          ...(budget.readAllowance !== undefined && { readAllowance: packageReadAllowance(budget.readAllowance) }),
-        },
-        hostPorts(call.route),
+      withCallContext(deadline, call.caller, target, (ctx) =>
+        core.agentReadingCall(
+          session,
+          request,
+          {
+            ...ctx,
+            // The run's or the call's ledger, the one a read-only execute is handed in its budget, as a host service.
+            ...(budget.readAllowance !== undefined && { readAllowance: packageReadAllowance(budget.readAllowance) }),
+          },
+          hostPorts(call.route),
+        ),
       ),
     );
   } catch (error) {

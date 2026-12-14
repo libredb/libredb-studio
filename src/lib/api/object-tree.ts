@@ -1,12 +1,12 @@
 import {
+  type CallContext,
   checkObjectsFacet,
-  deadlineSignal,
   type TreeAnswerOf,
   type TreeContainersAnswer,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import type { ComposedObjectModel } from "@libredb/provider-sdk/manifest";
-import { callContext, contextOn, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
+import { EXECUTE_SLACK_MS, executeDeadlineFor, withCallContext } from "@/lib/api/editor-query";
 import { type BudgetGrant, budgetGrantEnd } from "@/lib/api/provider-monitoring";
 import { type CatalogRoute, catalogAddress, markedCall, type TreeTarget } from "@/lib/api/session-target";
 import type { ContainerSource } from "@/lib/db/container-walk";
@@ -80,8 +80,8 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
  * (`walkObjectInventory` in src/lib/agent/tools.ts). The walk holds ONE deadline, the time its call was granted, and
  * not one per read as the editor's walks do: the run granted the walk that time, so no read of it may outlast it. The
  * walk reads one target's session, whose bridged session its caller built handed the run's billed-read allowance by
- * reference (`providerTreeTarget`'s second input), and the facade builds one deadline signal, so the walk keeps one
- * timer however many reads it makes; each read takes a fresh context on both. Its caller signal is the drive's, which
+ * reference (`providerTreeTarget`'s second input), and each read takes a fresh context of that one deadline, its signal's
+ * timer released once the read settled, so a walk that has ended holds no timer (#3531). Its caller signal is the drive's, which
  * never aborts (`driveCaller`), so a read the deadline stopped, or one refused at its start because the deadline
  * passed between reads, answers the grant's own time refusal (`budgetGrantEnd`), the stopped read's settlement handed
  * to the grant's hold first, so the run counts the read in flight until it settles; the walk sends no further read.
@@ -212,7 +212,7 @@ async function markedTreeCall<R extends TreeRequest>(
   core: HostCore,
   target: TreeTarget,
   request: R,
-  ctx: ReturnType<typeof contextOn>,
+  ctx: CallContext,
   route: string,
 ): Promise<TreeRecord<TreeAnswerOf<R["action"]>>> {
   // The run's ledger, where the target is a grounding walk's on a package's session, as the host's service over it.
@@ -256,8 +256,9 @@ function targetReads(target: TreeTarget, caller: AbortSignal, route: string, clo
   return async <R extends TreeRequest>(request: R): Promise<TreeAnswerOf<R["action"]>> => {
     const core = hostCore();
     const view: CallerView = { caller, deadlineSentence: sentenceOf(request.action) };
-    const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env, target.socketEgress);
-    const record = await markedTreeCall(core, target, request, ctx, route);
+    const record = await withCallContext(executeDeadlineFor(target.timeout(), clock()), caller, target, (ctx) =>
+      markedTreeCall(core, target, request, ctx, route),
+    );
     if (record.kind === "refused") throw refusalError(record, view);
     if (record.kind === "stopped") throw stopError(record.reason, view);
     return record.answer;
@@ -363,23 +364,24 @@ function treeOf(objectModel: ComposedObjectModel, read: TreeRead): ObjectTree {
 type TreeEnd = (record: RefusedRecord | StoppedRecord) => Error;
 
 /**
- * One host core tree call per read on `target`, each a fresh context of `deadline`, `signal` and the target's
- * environment, counted on the target's entry, a later failure logged under `route`; a record the core did not answer
- * throws `end`'s error for it.
+ * One host core tree call per read on `target`, each a fresh context of the one `deadline`, a signal that aborts at it
+ * or when `caller` aborts first, released once the read settled (`withCallContext`), and the target's environment,
+ * counted on the target's entry, a later failure logged under `route`; a record the core did not answer throws `end`'s
+ * error for it.
  */
 function sessionReads(
   core: HostCore,
   target: TreeTarget,
-  { deadline, signal, route }: { readonly deadline: number; readonly signal: AbortSignal; readonly route: string },
+  {
+    deadline,
+    caller,
+    route,
+  }: { readonly deadline: number; readonly caller: AbortSignal | undefined; readonly route: string },
   end: TreeEnd,
 ): TreeRead {
   return async (request) => {
-    const record = await markedTreeCall(
-      core,
-      target,
-      request,
-      contextOn(deadline, signal, target.env, target.socketEgress),
-      route,
+    const record = await withCallContext(deadline, caller, target, (ctx) =>
+      markedTreeCall(core, target, request, ctx, route),
     );
     if (record.kind !== "answered") throw end(record);
     return record.answer;
@@ -399,9 +401,9 @@ interface TreeCallWithin {
 }
 
 /**
- * The object tree of `target`'s session within one MCP call: one signal that aborts at `call.deadline`
- * or when `call.caller` does, built when this is called. Each read is one host core tree call with a fresh request and
- * a fresh context of the call's deadline, that one signal and the target's environment. A read the caller left throws
+ * The object tree of `target`'s session within one MCP call. Each read is one host core tree call with a fresh request
+ * and a fresh context of the call's one deadline, a signal that aborts at it or when `call.caller` does, released once
+ * the read settled, and the target's environment. A read the caller left throws
  * `QueryCancelledError`; one the deadline ended, or refused at its start because the deadline passed, throws
  * `call.timeRefusal()`; a later failure is logged under `call.route` by action, kind and code.
  *
@@ -412,9 +414,11 @@ export function objectTreeWithinCall(target: TreeTarget, call: TreeCallWithin): 
   const core = hostCore();
   const view: BudgetView = { caller: call.caller, timeRefusal: call.timeRefusal };
   const objectModel = offeredModel(target, (record) => budgetRefusalError(record, view));
-  const signal = deadlineSignal(call.deadline, call.caller);
-  const read = sessionReads(core, target, { deadline: call.deadline, signal, route: call.route }, (record) =>
-    record.kind === "refused" ? budgetRefusalError(record, view) : budgetStopError(record.reason, view),
+  const read = sessionReads(
+    core,
+    target,
+    { deadline: call.deadline, caller: call.caller, route: call.route },
+    (record) => (record.kind === "refused" ? budgetRefusalError(record, view) : budgetStopError(record.reason, view)),
   );
   return treeOf(objectModel, read);
 }
@@ -433,9 +437,9 @@ export interface GrantedObjectTree {
 /**
  * The object tree of `target`'s session for the agent's grounding walk, under `grant`: one session for
  * the whole walk, the target's, whose bridged session the caller built with the run's read allowance where the walk
- * has one (`providerTreeTarget` in src/lib/api/session-target.ts), and one deadline signal, built when this is called.
- * Each read is one host core tree call with a fresh request and a fresh context of the grant's deadline, that one
- * signal and the target's environment. A read that did not answer throws `budgetGrantEnd`'s error, the grant's own
+ * has one (`providerTreeTarget` in src/lib/api/session-target.ts). Each read is one host core tree call with a fresh
+ * request and a fresh context of the grant's one deadline, a signal that aborts at it, released once the read settled,
+ * and the target's environment. A read that did not answer throws `budgetGrantEnd`'s error, the grant's own
  * time refusal at the deadline, after a stopped read's settlement is handed to the grant's hold; a later failure is
  * logged under the grant's route and the action by kind and code.
  *
@@ -445,9 +449,11 @@ export interface GrantedObjectTree {
 export function grantedObjectTree(target: TreeTarget, grant: BudgetGrant): GrantedObjectTree {
   const core = hostCore();
   offeredModel(target, (record) => budgetGrantEnd(record, grant));
-  const signal = deadlineSignal(grant.deadline);
-  const read = sessionReads(core, target, { deadline: grant.deadline, signal, route: grant.route }, (record) =>
-    budgetGrantEnd(record, grant),
+  const read = sessionReads(
+    core,
+    target,
+    { deadline: grant.deadline, caller: undefined, route: grant.route },
+    (record) => budgetGrantEnd(record, grant),
   );
 
   const { containers, countObjects, listObjects, describeObjects } = treeReads(read);

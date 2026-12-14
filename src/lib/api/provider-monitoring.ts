@@ -3,14 +3,13 @@ import {
   type CallContext,
   checkMonitoringFacet,
   type DatabaseOverview,
-  deadlineSignal,
   type HealthInfo,
   type MonitoringFacet,
   type MonitoringPanelAnswer,
   type MonitoringPanelRequest,
   type PoolStats,
 } from "@libredb/provider-sdk/calls";
-import { callContext, contextOn, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
+import { EXECUTE_SLACK_MS, executeDeadlineFor, withCallContext } from "@/lib/api/editor-query";
 import type { PackageAnswers } from "@/lib/api/package-errors";
 import { markedCall, type MonitoringTarget } from "@/lib/api/session-target";
 import { memberOf, type PanelMember, readDeclaredPanels } from "@/lib/db/engine-facets/monitoring";
@@ -211,9 +210,11 @@ export function providerMonitoring(
     ) => Promise<RefusedRecord | StoppedRecord | { readonly kind: "answered"; readonly answer: Answer }>,
     member: (answer: Answer) => Member,
   ): Promise<Member> {
-    const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env, target.socketEgress);
+    const deadline = executeDeadlineFor(target.timeout(), clock());
     try {
-      return member(answerOf(await markedCall(target, () => call(ctx)), viewOf(read)));
+      return member(
+        answerOf(await markedCall(target, () => withCallContext(deadline, caller, target, call)), viewOf(read)),
+      );
     } catch (error) {
       throw answers.answer(noun, error);
     }
@@ -325,11 +326,6 @@ export type GrantedPanel<P extends MonitoringPanelRequest["panel"]> =
   | { readonly kind: "answered"; readonly member: PanelMember<P> }
   | { readonly kind: "not-offered" };
 
-/** A granted read's context: the grant's deadline, a signal that aborts at it alone, and the target's environment. */
-function grantedContext(grant: GrantedRead, target: MonitoringTarget) {
-  return contextOn(grant.deadline, deadlineSignal(grant.deadline), target.env, target.socketEgress);
-}
-
 /**
  * The caller signal of one call the agent's drive makes, a granted read or a statement (`runReadOnlyExecute`): a signal
  * that never aborts, made for that call. The agent's drive has no signal of its own, since its cancellation is the
@@ -385,8 +381,8 @@ function panelNotOffered(record: RefusedRecord): boolean {
 
 /**
  * One panel read of `target`'s session for the agent, on a fresh copy of `request`, within `grant`: one host core panel
- * call on it, its context the grant's deadline, that deadline's signal alone and the target's environment, counted on
- * the target's entry while it runs.
+ * call on it, its context the grant's deadline, that deadline's signal alone, released once the call settled, and the
+ * target's environment, counted on the target's entry while it runs.
  *
  * @throws {HostCoreBootOrderError} Synchronously, before the host core is installed.
  * @returns A promise of the panel's member by reference, or `not-offered` with no call where the session does not
@@ -401,8 +397,11 @@ export function readGrantedPanel<R extends MonitoringPanelRequest>(
   const core = hostCore();
   const ownRequest: R = { ...request };
   const late = monitoringLate(grant.route, "panel", request.panel);
-  const ctx = grantedContext(grant, target);
-  return markedCall(target, () => core.panelCall(target.session, ownRequest, ctx, { late })).then((record) => {
+  return markedCall(target, () =>
+    withCallContext(grant.deadline, undefined, target, (ctx) =>
+      core.panelCall(target.session, ownRequest, ctx, { late }),
+    ),
+  ).then((record) => {
     if (record.kind === "refused" && panelNotOffered(record)) return { kind: "not-offered" };
     return { kind: "answered", member: memberOf(request, grantedAnswer(record, grant)) };
   });
@@ -410,8 +409,8 @@ export function readGrantedPanel<R extends MonitoringPanelRequest>(
 
 /**
  * One health read of `target`'s session for the agent within `grant`: one host core health call on it, its context the
- * grant's deadline, that deadline's signal alone and the target's environment, counted on the target's entry while it
- * runs.
+ * grant's deadline, that deadline's signal alone, released once the call settled, and the target's environment, counted
+ * on the target's entry while it runs.
  *
  * @throws {HostCoreBootOrderError} Synchronously, before the host core is installed.
  * @returns A promise of the provider's health by reference; it rejects as `readGrantedPanel`'s does.
@@ -419,10 +418,9 @@ export function readGrantedPanel<R extends MonitoringPanelRequest>(
 export function readGrantedHealth(target: MonitoringTarget, grant: GrantedRead): Promise<HealthInfo> {
   const core = hostCore();
   const late = monitoringLate(grant.route, "health");
-  const ctx = grantedContext(grant, target);
-  return markedCall(target, () => core.healthCall(target.session, ctx, { late })).then((record) =>
-    grantedAnswer(record, grant),
-  );
+  return markedCall(target, () =>
+    withCallContext(grant.deadline, undefined, target, (ctx) => core.healthCall(target.session, ctx, { late })),
+  ).then((record) => grantedAnswer(record, grant));
 }
 
 /** The list each monitoring limit option bounds, whose `ANSWER_LIST_MAX` bound is the most that limit may be. */

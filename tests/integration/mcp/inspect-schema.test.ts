@@ -1237,11 +1237,11 @@ describe("the host core", () => {
           expect(ctx.studioVersion).toBe(APP_VERSION);
           expect(ctx.deadline).toBe(frozen + 5_000);
         }
-        expect(new Set(calls.map(({ ctx }) => ctx.signal)).size).toBe(1);
-        const [{ ctx }] = calls;
-        expect(ctx.signal.aborted).toBe(false);
+        // A signal of its own per read, each released once its read settled (#3531), so a client that leaves after the
+        // call ends none of them.
+        expect(new Set(calls.map(({ ctx }) => ctx.signal)).size).toBe(calls.length);
         request.abort(new DOMException("The client left.", "AbortError"));
-        expect(ctx.signal.aborted).toBe(true);
+        expect(calls.map(({ ctx }) => ctx.signal.aborted)).toEqual(calls.map(() => false));
       });
     } finally {
       setSystemTime();
