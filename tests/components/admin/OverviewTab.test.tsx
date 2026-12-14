@@ -1042,6 +1042,60 @@ describe("OverviewTab", () => {
     });
   }
 
+  test("the first load and Refresh open what is not open, and the 60 s auto-refresh reads only open sessions (#3534)", async () => {
+    const modes: unknown[] = [];
+    fetchMock = mockGlobalFetch({
+      "/api/admin/audit": { json: { events: [] } },
+      "/api/admin/fleet-health": async (request: Request) => {
+        modes.push(((await request.json()) as { mode?: unknown }).mode);
+        return {
+          json: {
+            results: [
+              {
+                connectionId: "c1",
+                connectionName: "Idle DB",
+                type: "postgres",
+                status: "not-checked",
+                reason: "no-open-session",
+                latencyMs: 0,
+              },
+            ],
+          },
+        };
+      },
+    });
+    const { captured, restore } = captureAutoRefresh();
+    try {
+      let renderResult: ReturnType<typeof render>;
+      await act(async () => {
+        renderResult = render(<OverviewTab user={{ username: "admin", role: "admin" }} />);
+      });
+      const { getByText, queryByText } = renderResult!;
+      await waitFor(() => {
+        expect(modes).toEqual(["open"]);
+      });
+      await waitFor(() => {
+        expect(queryByText("no open session")).not.toBeNull();
+      });
+
+      await act(async () => {
+        captured.fire!();
+      });
+      await waitFor(() => {
+        expect(modes).toEqual(["open", "open-only"]);
+      });
+
+      await act(async () => {
+        fireEvent.click(getByText("Refresh"));
+      });
+      await waitFor(() => {
+        expect(modes).toEqual(["open", "open-only", "open"]);
+      });
+    } finally {
+      restore();
+    }
+  });
+
   test("a fleet-health response that lost the race does not overwrite the newer snapshot", async () => {
     const gates = heldFleetHealth([staleSnapshot, freshSnapshot]);
     const { captured, restore } = captureAutoRefresh();
