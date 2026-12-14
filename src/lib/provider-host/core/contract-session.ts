@@ -76,7 +76,6 @@ import {
   OBJECTS_FACETS,
   checkOpenCautions,
   checkRefinement,
-  cleanupContext,
   type EngineMaintenance,
   type EnvReader,
   type TestConnectionCheckAnswer,
@@ -101,6 +100,7 @@ import type {
   ComposedObjectModel,
   MonitoringPanels,
 } from "@libredb/provider-sdk/manifest";
+import { withCleanupContext } from "./call-deadline";
 import {
   type ConsoleSession,
   type RefusedRecord,
@@ -382,9 +382,10 @@ async function closeUnadmitted(
   ctx: OpenContext,
   late: (error: unknown) => void,
 ): Promise<void> {
-  const cleanup = freezeContext(cleanupContext(ctx.env, ctx.socketEgress, ctx.studioVersion));
   const settled = await settleWithin(
-    startCall(() => impl.close(handle, cleanup)),
+    withCleanupContext(ctx.env, ctx.socketEgress, ctx.studioVersion, (cleanup) =>
+      impl.close(handle, freezeContext(cleanup)),
+    ),
     CLEANUP_DEADLINE_MS,
   );
   if (settled.state === "failed") late(settled.error);
@@ -490,5 +491,8 @@ export function teardownContractSession(
   studioVersion: string | undefined,
   deadlines: TeardownDeadlines = { rollbackMs: TEARDOWN_ROLLBACK_MS, closeMs: TEARDOWN_CLOSE_MS },
 ): Promise<TeardownOutcome> {
-  return teardownWithin({ close: () => session.close(cleanupContext(env, socketEgress, studioVersion)) }, deadlines);
+  return teardownWithin(
+    { close: () => withCleanupContext(env, socketEgress, studioVersion, (cleanup) => session.close(cleanup)) },
+    deadlines,
+  );
 }

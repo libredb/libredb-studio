@@ -6,7 +6,7 @@ import type {
   EditPlanAnswer,
   EditRequest,
 } from "@libredb/provider-sdk/calls";
-import { callContext, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
+import { withCallContext, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
 import { catalogAddress, type SessionTarget, type SourceTarget } from "@/lib/api/session-target";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { errorCode, errorKind } from "@/lib/db/error-record";
@@ -170,11 +170,13 @@ export function packageEdit(
       deadlineSentence: `The ${noun} did not answer within the statement timeout of ${waitedSeconds(on.timeout())} and ${waitedSeconds(EXECUTE_SLACK_MS)} more for the engine's own answer, so Studio stopped waiting for it.`,
     };
     const core = hostCore();
-    const ctx = callContext(executeDeadlineFor(on.timeout(), clock()), signal, on.env, on.socketEgress);
+    const deadline = executeDeadlineFor(on.timeout(), clock());
     on.started();
     let record: EditRecord<EditAnswerOf<R["action"]>> | undefined;
     try {
-      record = await core.editCall(on.session, request, ctx, { late: editLate(route, request.action) });
+      record = await withCallContext(deadline, signal, on, (ctx) =>
+        core.editCall(on.session, request, ctx, { late: editLate(route, request.action) }),
+      );
     } finally {
       on.ended(record);
     }

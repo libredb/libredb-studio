@@ -595,7 +595,25 @@ describe("statementTargetWithinCall", () => {
     return new Promise((resolve) => signal.addEventListener("abort", () => resolve(signal.reason), { once: true }));
   }
 
-  test("hands the open the call's wait, ended by the request leaving or the call's deadline", async () => {
+  test("hands the open the call's wait, ended by the request leaving or the call's deadline while the open runs", async () => {
+    const reasons: Promise<unknown>[] = [];
+    const pending = mock((_listed: ManagedConnection, wait: OpenWait) => {
+      const reason = abortOf(wait.signal);
+      reasons.push(reason);
+      return reason.then((stopped) => Promise.reject(stopped));
+    });
+    const request = new AbortController();
+    const leaving = statementTargetWithinCall(callWith(pending, request.signal), listed, soon());
+    const reason = new Error("the client left");
+    request.abort(reason);
+    expect(await leaving).toEqual({ kind: "cancelled" });
+    expect(await reasons[0]).toBe(reason);
+
+    expect(await statementTargetWithinCall(callWith(pending), listed, Date.now() + 30)).toEqual({ kind: "timeout" });
+    expect(((await reasons[1]) as Error).name).toBe("TimeoutError");
+  });
+
+  test("releases the open's wait once the open settled, so a request that leaves afterwards ends nothing (#3531)", async () => {
     const waits: OpenWait[] = [];
     const open = mock(async (_listed: ManagedConnection, wait: OpenWait) => {
       waits.push(wait);
@@ -608,14 +626,8 @@ describe("statementTargetWithinCall", () => {
     expect(answered).toEqual({ kind: "settled", value: target });
     expect(answered.kind === "settled" && answered.value).toBe(target);
     expect(open.mock.calls.map(([opened]) => opened)).toEqual([listed]);
+    request.abort(new Error("the client left"));
     expect(waits[0].signal.aborted).toBe(false);
-    const reason = new Error("the client left");
-    request.abort(reason);
-    expect(await abortOf(waits[0].signal)).toBe(reason);
-
-    await statementTargetWithinCall(callWith(open), listed, Date.now() + 30);
-    const ended = (await abortOf(waits[1].signal)) as Error;
-    expect(ended.name).toBe("TimeoutError");
   });
 
   test("answers cancelled or timeout without opening when the request has left or the deadline has passed", async () => {

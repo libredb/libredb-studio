@@ -5,7 +5,7 @@ import {
   type ExecuteRequest,
 } from "@libredb/provider-sdk/calls";
 import {
-  callContext,
+  withCallContext,
   endEditorScope,
   executeDeadlineFor,
   executeViewsFor,
@@ -239,14 +239,8 @@ async function runScriptUnit<T>(
   };
   const timeout = target.timeout();
   const views = executeViewsFor(timeout, script.signal);
-  const call = await callUnit(
-    core,
-    form,
-    target,
-    request,
-    callContext(executeDeadlineFor(timeout, now), script.signal, target.env, target.socketEgress),
-    hostPorts(route, form.cancelSent),
-    build,
+  const call = await withCallContext(executeDeadlineFor(timeout, now), script.signal, target, (ctx) =>
+    callUnit(core, form, target, request, ctx, hostPorts(route, form.cancelSent), build),
   );
   progress.called ||= call.kind !== "refused" || call.called;
   if (call.kind === "refused") return { kind: "failed", error: refusalError(call, views.view) };
@@ -346,14 +340,8 @@ async function runTransactionUnit<T>(
   };
   const timeout = target.timeout();
   const views = executeViewsFor(timeout, run.signal);
-  const call = await callUnit(
-    core,
-    form,
-    target,
-    request,
-    callContext(executeDeadlineFor(timeout, now), run.signal, target.env, target.socketEgress),
-    hostPorts(run.route),
-    build,
+  const call = await withCallContext(executeDeadlineFor(timeout, now), run.signal, target, (ctx) =>
+    callUnit(core, form, target, request, ctx, hostPorts(run.route), build),
   );
   if (call.kind === "refused") {
     const error = refusalError(call, views.view);

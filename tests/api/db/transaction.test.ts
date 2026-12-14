@@ -355,9 +355,10 @@ describe("POST /api/db/transaction", () => {
     expect(data.error).toContain("Authentication required");
   });
 
-  test("without governance a transaction records no query event and arms no timer", async () => {
+  test("without governance a transaction records no query event and leaves no timer armed once its actions answered", async () => {
     recordedEvents.length = 0;
     const timers = spyOn(globalThis, "setTimeout");
+    const clears = spyOn(globalThis, "clearTimeout");
     try {
       for (const body of [
         { action: "begin" },
@@ -376,9 +377,12 @@ describe("POST /api/db/transaction", () => {
         expect(res.status).toBe(200);
       }
       expect(recordedEvents).toEqual([]);
-      expect(timers).not.toHaveBeenCalled();
+      // Each call's deadline is a timer released once the call settled (#3531); no other timer is armed.
+      const cleared = new Set<unknown>(clears.mock.calls.map(([timer]) => timer));
+      expect(timers.mock.results.filter(({ value }) => !cleared.has(value))).toEqual([]);
     } finally {
       timers.mockRestore();
+      clears.mockRestore();
     }
   });
 

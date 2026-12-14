@@ -1,5 +1,5 @@
 import type { ExecuteRequest } from "@libredb/provider-sdk/calls";
-import { callContext, executeDeadlineFor, executeViewsFor, hostPorts } from "@/lib/api/editor-query";
+import { withCallContext, executeDeadlineFor, executeViewsFor, hostPorts } from "@/lib/api/editor-query";
 import { type ConsoleTarget, markedCall, type TargetReadForm } from "@/lib/api/session-target";
 import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { refusalError, stopError } from "@/lib/provider-host/access";
@@ -79,11 +79,13 @@ export function openProfileReads(
     answered: (result: QueryResult, record: PageRecord) => Answer,
   ): Promise<Answer> => {
     const sent: ExecuteRequest = { statement: form.statement, page: form.page };
-    const context = callContext(executeDeadlineFor(target.timeout(), now()), caller, target.env, target.socketEgress);
+    const deadline = executeDeadlineFor(target.timeout(), now());
     let record: Awaited<ReturnType<typeof core.executeCall>>;
     try {
       record = await markedCall(target, () =>
-        core.executeCall(form.session, sent, context, form.pumpLimits, hostPorts(route)),
+        withCallContext(deadline, caller, target, (context) =>
+          core.executeCall(form.session, sent, context, form.pumpLimits, hostPorts(route)),
+        ),
       );
     } catch (error) {
       throw request.answer(error);

@@ -1,4 +1,4 @@
-import { deadlineSignal } from "@libredb/provider-sdk/calls";
+import { callDeadline } from "@/lib/provider-host/core/call-deadline";
 import type { ErrorKind } from "@libredb/provider-sdk/errors";
 import { type ObjectTree, objectTreeWithinCall } from "@/lib/api/object-tree";
 import type { ReadOnlyStatementTarget, TreeTarget } from "@/lib/api/session-target";
@@ -275,8 +275,8 @@ export async function raceDeadline<T>(
 
 /**
  * An open of the call's connection, `open`, waited for within the call: it is handed a wait whose signal aborts when the
- * request's signal does or at `deadline` (`deadlineSignal`), so the host's open releases this call with that reason, and
- * it is raced against the same signal and deadline (`raceDeadline`), so the call's one deadline also bounds every step
+ * request's signal does or at `deadline` (`callDeadline`), released once the open settled, so the host's open releases
+ * this call with that reason, and it is raced against the same signal and deadline (`raceDeadline`), so the call's one deadline also bounds every step
  * of the open the wait does not reach, and nothing starts late. A failure that is the wait's own reason, by reference,
  * is that wait ending: `cancelled` when the request left, `timeout` otherwise, never a failure of the open.
  */
@@ -288,9 +288,14 @@ async function openWithinCall<T>(
   // The wait is built only once the step starts, so a step `raceDeadline` never starts arms no deadline timer.
   const handed: { wait?: OpenWait } = {};
   const raced = await raceDeadline(
-    () => {
-      handed.wait = { signal: deadlineSignal(deadline, tool.signal) };
-      return open(handed.wait);
+    async () => {
+      const wait = callDeadline(deadline, tool.signal);
+      handed.wait = { signal: wait.signal };
+      try {
+        return await open(handed.wait);
+      } finally {
+        wait.release();
+      }
     },
     tool.signal,
     deadline,

@@ -1,11 +1,5 @@
-import {
-  type Column,
-  deadlineSignal,
-  type ExecuteAnswer,
-  type ExecuteRequest,
-  type PumpLimits,
-} from "@libredb/provider-sdk/calls";
-import { contextOn, hostPorts } from "@/lib/api/editor-query";
+import { type Column, type ExecuteAnswer, type ExecuteRequest, type PumpLimits } from "@libredb/provider-sdk/calls";
+import { hostPorts, withCallContext } from "@/lib/api/editor-query";
 import { packageStatementFailure } from "@/lib/api/package-errors";
 import { type BudgetGrant, budgetGrantEnd } from "@/lib/api/provider-monitoring";
 import { type ComposedStatementsTarget, markedCall, readOnlyPageResult } from "@/lib/api/session-target";
@@ -80,12 +74,8 @@ export async function runComposedSessionStatement(
   let record: Awaited<ReturnType<HostCore["executeCall"]>>;
   try {
     record = await markedCall(consoleTarget, () =>
-      core.executeCall(
-        form.session,
-        request,
-        contextOn(call.deadline, deadlineSignal(call.deadline), consoleTarget.env, consoleTarget.socketEgress),
-        pumpLimits,
-        hostPorts(call.route),
+      withCallContext(call.deadline, undefined, consoleTarget, (ctx) =>
+        core.executeCall(form.session, request, ctx, pumpLimits, hostPorts(call.route)),
       ),
     );
   } catch (error) {

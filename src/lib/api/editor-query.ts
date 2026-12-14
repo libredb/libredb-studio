@@ -3,8 +3,6 @@ import {
   type CallContext,
   type Column,
   checkConsoleFacet,
-  cleanupContext,
-  deadlineSignal,
   type EndScopeAnswer,
   type EnvReader,
   type SocketEgress,
@@ -20,6 +18,7 @@ import { packageColumnChannels } from "@/lib/api/package-result-columns";
 import type { ConsoleTarget } from "@/lib/api/session-target";
 import { pageOptionError } from "@/lib/api/page-probe";
 import { openDeadlineSentence } from "@/lib/db/connect-budget";
+import { callDeadline, withCleanupContext } from "@/lib/provider-host/core/call-deadline";
 import { consoleTextOverLimit, rowTextByteLimit } from "@/lib/db/statement-language-row";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -211,7 +210,8 @@ export async function openWithinBudget<T>(
   open: (wait: OpenWait) => Promise<T>,
   now: number = Date.now(),
 ): Promise<T> {
-  const wait: OpenWait = { signal: deadlineSignal(now + budget, caller) };
+  const deadline = callDeadline(now + budget, caller);
+  const wait: OpenWait = { signal: deadline.signal };
   try {
     return await open(wait);
   } catch (error) {
@@ -219,6 +219,8 @@ export async function openWithinBudget<T>(
       throw openStopError(error, { caller, deadlineSentence: openDeadlineSentence(budget) });
     }
     throw error;
+  } finally {
+    deadline.release();
   }
 }
 
@@ -276,16 +278,31 @@ export function contextOn(
 }
 
 /**
- * A call's context: `deadline`, and a signal that aborts at it or when `caller` aborts first; `env`, `socketEgress` and
- * `studioVersion` as `contextOn`.
+ * What a call's context reads from the target it runs on: the environment its calls are given, and its socket egress
+ * service where it has one.
  */
-export function callContext(
+export interface CallTarget {
+  readonly env: EnvReader;
+  readonly socketEgress?: SocketEgress | undefined;
+}
+
+/**
+ * Runs `call` under a context of its own: `deadline`, a signal that aborts at it or, where there is a caller, when
+ * `caller` aborts first (`callDeadline`), and `target`'s environment and socket egress service, with `studioVersion`, as `contextOn` builds
+ * it. The deadline is released once `call` settled, so a settled call leaves no timer that holds its request (#3531).
+ */
+export async function withCallContext<T>(
   deadline: number,
-  caller: AbortSignal,
-  env: EnvReader = NO_ENVIRONMENT,
-  socketEgress?: SocketEgress,
-): CallContext {
-  return contextOn(deadline, deadlineSignal(deadline, caller), env, socketEgress);
+  caller: AbortSignal | undefined,
+  target: CallTarget,
+  call: (ctx: CallContext) => Promise<T>,
+): Promise<T> {
+  const { signal, release } = callDeadline(deadline, caller);
+  try {
+    return await call(contextOn(deadline, signal, target.env, target.socketEgress));
+  } finally {
+    release();
+  }
 }
 
 /*
@@ -404,7 +421,7 @@ export function lateScopeEnd(route: string): (failure: unknown) => void {
 /**
  * Ends `scope` on `session` through the host core's endScope call, under a cleanup context of its own with `env`, the
  * environment the session's calls are given, `socketEgress`, its socket egress service where it has one, and Studio's
- * version where the build reports one.
+ * version where the build reports one. The cleanup deadline is released once the call's wait ended.
  */
 function endScopeRecord(
   core: HostCore,
@@ -414,9 +431,9 @@ function endScopeRecord(
   env: EnvReader = NO_ENVIRONMENT,
   socketEgress?: SocketEgress,
 ): Promise<EndScopeRecord> {
-  return core.endScopeCall(session, { scope }, cleanupContext(env, socketEgress, callStudioVersion()), {
-    late: lateScopeEnd(route),
-  });
+  return withCleanupContext(env, socketEgress, callStudioVersion(), (ctx) =>
+    core.endScopeCall(session, { scope }, ctx, { late: lateScopeEnd(route) }),
+  );
 }
 
 /**
@@ -601,12 +618,8 @@ export async function runEditorQuery(target: ConsoleTarget, run: EditorQueryRun)
   let record: ExecuteRecord | undefined;
   try {
     try {
-      record = await core.executeCall(
-        form.session,
-        request,
-        callContext(deadline, run.signal, target.env, target.socketEgress),
-        form.pumpLimits,
-        hostPorts(run.route, form.cancelSent),
+      record = await withCallContext(deadline, run.signal, target, (ctx) =>
+        core.executeCall(form.session, request, ctx, form.pumpLimits, hostPorts(run.route, form.cancelSent)),
       );
     } catch (error) {
       await end();
@@ -658,11 +671,8 @@ export async function cancelEditorRun(
   target.started();
   let record: CancelRecord | undefined;
   try {
-    record = await core.cancelCall(
-      target.session,
-      { runId: queryId },
-      callContext(Date.now() + CLEANUP_DEADLINE_MS, caller, target.env, target.socketEgress),
-      hostPorts(route),
+    record = await withCallContext(Date.now() + CLEANUP_DEADLINE_MS, caller, target, (ctx) =>
+      core.cancelCall(target.session, { runId: queryId }, ctx, hostPorts(route)),
     );
   } finally {
     target.ended(record);

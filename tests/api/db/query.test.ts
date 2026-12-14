@@ -2069,25 +2069,28 @@ describe("POST /api/db/query: the request's abort", () => {
 
   test("the provider opens under the request's own open wait", async () => {
     const provider = createMockProvider();
-    const waits: { signal: AbortSignal }[] = [];
+    const controller = new AbortController();
+    const reason = new Error(`left ${crypto.randomUUID()}`);
+    const seen: { before: boolean; after: boolean; reason: unknown }[] = [];
     mockGetOrCreateEditorSession.mockImplementation((async (...args: unknown[]) => {
-      waits.push(args[3] as { signal: AbortSignal });
+      const wait = args[3] as { signal: AbortSignal };
+      // Read while the open runs, before its wait is released (#3531): the request leaving ends the open's wait.
+      const before = wait.signal.aborted;
+      controller.abort(reason);
+      seen.push({ before, after: wait.signal.aborted, reason: wait.signal.reason });
       return entryOf(provider);
     }) as never);
-    const controller = new AbortController();
     const request = abortableRequest(
       { connection: validConnection, sql: "SELECT 1", queryId: "q-9-wait" },
       controller.signal,
     );
 
     const res = await POST(request as never);
-    const reason = new Error(`left ${crypto.randomUUID()}`);
-    controller.abort(reason);
 
-    expect(res.status).toBe(200);
-    expect(waits).toHaveLength(1);
-    expect(waits[0]?.signal.aborted).toBe(true);
-    expect(waits[0]?.signal.reason).toBe(request.signal.reason);
+    // The open answered despite its wait, so it is answered as it is, and the run of a request gone answers 499.
+    expect(res.status).toBe(499);
+    expect(seen).toEqual([{ before: false, after: true, reason: request.signal.reason }]);
+    expect(provider.query).not.toHaveBeenCalled();
   });
 
   test("a request that leaves while its connection opens answers 499 not-sent and runs nothing", async () => {

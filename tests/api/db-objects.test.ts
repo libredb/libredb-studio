@@ -2770,14 +2770,20 @@ describe("POST /api/db/objects/source", () => {
     activeProvider = objectProvider({ objectKinds: [TABLE_KIND, FUNCTION_KIND], readObjectSource: read });
     const seen: { session: { calls: { objects: { source: string } } }; ctx: CallContext }[] = [];
     const caller = new AbortController();
+    const followed: boolean[] = [];
     const real = hostCore();
     forgetHostCore();
     installHostCore(
       {
         ...real,
-        sourceCall: (session, request, ctx, ports) => {
+        sourceCall: async (session, request, ctx, ports) => {
           seen.push({ session, ctx });
-          return real.sourceCall(session, request, ctx, ports);
+          const record = await real.sourceCall(session, request, ctx, ports);
+          // Read before the call's deadline is released (#3531): a request that leaves ends the call's wait.
+          followed.push(ctx.signal.aborted);
+          caller.abort(new DOMException("The request went away.", "AbortError"));
+          followed.push(ctx.signal.aborted);
+          return record;
         },
       },
       "test",
@@ -2802,9 +2808,7 @@ describe("POST /api/db/objects/source", () => {
     expect(seen[0]?.session.calls.objects.source).toBe("offered");
     expect(read).toHaveBeenCalledTimes(1);
     // The call's signal follows the request's: a request that leaves ends the wait.
-    expect(seen[0]?.ctx.signal.aborted).toBe(false);
-    caller.abort(new DOMException("The request went away.", "AbortError"));
-    expect(seen[0]?.ctx.signal.aborted).toBe(true);
+    expect(followed).toEqual([false, true]);
   });
 
   test("a source path deeper than the connection's object model admits is refused before any provider call, outcome not-sent, in Studio's words", async () => {
