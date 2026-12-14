@@ -15,6 +15,11 @@
  * itself. Any other argument prints the usage, which lists both, on stderr, exit 2, and runs nothing. It never starts
  * the server.
  *
+ * Only the image names its bundled providers directory: each Dockerfile's ENV sets LIBREDB_BUNDLED_PROVIDERS_DIR to
+ * /app/providers, and `providers install` refuses any other value, none and the empty one included, exit 1, before the
+ * installer runs, as the npm launcher refuses a value its caller set (bin/studio.js), so a `-e` naming another directory
+ * never decides which bundled names and engine ids an installed package is checked against.
+ *
  * Each Dockerfile copies it next to the modules, root-owned, makes it executable and links it as
  * /usr/local/bin/libredb-studio. Node.js runs a main module reached through a link by its real path,
  * so the imports below resolve beside this file. Like bind-address.mjs it lives outside the standalone
@@ -22,12 +27,23 @@
  */
 import { main as lock, USAGE } from "./providers-lock.mjs";
 
+/** The variable that names Studio's bundled providers directory, and the image's own value of it. */
+const BUNDLED_PROVIDERS_VARIABLE = "LIBREDB_BUNDLED_PROVIDERS_DIR";
+const IMAGE_BUNDLED_PROVIDERS = "/app/providers";
+
 const [command, subcommand, ...rest] = process.argv.slice(2);
 if (command === "providers" && subcommand === "lock") {
   process.exitCode = lock(rest);
 } else if (command === "providers" && subcommand === "install") {
-  const { main: install } = await import("./providers-install.mjs");
-  process.exitCode = await install(rest);
+  if (process.env[BUNDLED_PROVIDERS_VARIABLE] === IMAGE_BUNDLED_PROVIDERS) {
+    const { main: install } = await import("./providers-install.mjs");
+    process.exitCode = await install(rest);
+  } else {
+    console.error(
+      `libredb-studio: ${BUNDLED_PROVIDERS_VARIABLE} is not ${IMAGE_BUNDLED_PROVIDERS} in this container, and only the image sets it: start the container without setting it (docs/DISTRIBUTION.md#bundled-providers-directory).`,
+    );
+    process.exitCode = 1;
+  }
 } else {
   console.error(USAGE);
   process.exitCode = 2;

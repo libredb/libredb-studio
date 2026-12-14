@@ -250,6 +250,8 @@ function matrixVariants(): { variant: string; dockerfile: string; suffix: string
 }
 
 const STUB_USAGE = "Usage: stub lock usage";
+/** The bundled providers directory every variant's ENV names, which the image wrapper requires (docker/libredb-studio.mjs). */
+const IMAGE_BUNDLED = "/app/providers";
 const wrapperScratches: string[] = [];
 
 afterAll(() => {
@@ -414,11 +416,17 @@ describe("published image variants", () => {
         "",
       ].join("\n"),
     );
-    // The node on PATH, with a bounded heap and a timeout; a child's lines end with CRLF on Windows.
-    const run = (...args: string[]) => {
+    // The node on PATH, with a bounded heap and a timeout, in the image's environment, where the Dockerfile's ENV names
+    // the bundled providers directory unless `bundled` says otherwise; a child's lines end with CRLF on Windows.
+    const run = (...args: string[]) => runWith(IMAGE_BUNDLED, ...args);
+    const runWith = (bundled: string | undefined, ...args: string[]) => {
+      const env: NodeJS.ProcessEnv = { ...process.env };
+      delete env.LIBREDB_BUNDLED_PROVIDERS_DIR;
+      if (bundled !== undefined) env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
       const result = spawnSync("node", ["--max-old-space-size=256", join(directory, "libredb-studio.mjs"), ...args], {
         encoding: "utf8",
         timeout: 60_000,
+        env,
       });
       if (result.error) throw result.error;
       const lines = (text: string) => text.split(/\r?\n/).filter(Boolean);
@@ -442,6 +450,21 @@ describe("published image variants", () => {
       err: [],
     });
     expect(run("providers", "install", "--stub-fails").code).toBe(1);
+    // Only the image names its bundled providers directory: a value the container was started with, the empty one
+    // included, or none, is refused before the installer runs, so it is never checked against another directory.
+    for (const bundled of [undefined, "", join(directory, "empty"), "/app/providers/"]) {
+      expect([bundled, runWith(bundled, "providers", "install", "--set", "/s.json", "--out", target)]).toEqual([
+        bundled,
+        {
+          code: 1,
+          out: [],
+          err: [
+            `libredb-studio: LIBREDB_BUNDLED_PROVIDERS_DIR is not ${IMAGE_BUNDLED} in this container, and only the image sets it: start the container without setting it (docs/DISTRIBUTION.md#bundled-providers-directory).`,
+          ],
+        },
+      ]);
+    }
+    expect(runWith(join(directory, "empty"), "providers", "lock", "--dir", target).code).toBe(0);
     for (const args of [[], ["start"], ["--help"], ["providers"], ["providers", "key"], ["lock", "providers"]]) {
       expect([args, run(...args)]).toEqual([args, { code: 2, out: [], err: [STUB_USAGE] }]);
     }
