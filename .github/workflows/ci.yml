@@ -546,6 +546,9 @@ jobs:
             exit 1
           fi
           bun tests/live/passkey-store-postgres.ts
+          # The provider set store contract on the same server, in a throwaway database: eight applies of one base at once
+          # from eight pools, exactly one of which may win.
+          bun tests/live/provider-set-store-postgres.ts
           # STORAGE_POSTGRES_SCHEMA on the same server: a throwaway database and a role that owns only schema
           # studio and has no CREATE on public, so one unqualified table, foreign key or index fails the step.
           bun tests/live/storage-schema-postgres.ts

@@ -10,7 +10,7 @@
  * As the superuser in the URL, the script creates a throwaway database and a login role that owns
  * only schema `studio` in it, with PUBLIC's privileges on `public` revoked. It then opens a
  * `PostgresStorageProvider` as that role with STORAGE_POSTGRES_SCHEMA=studio, writes and reads a row
- * of each of the five storage tables, and checks that each table exists in `studio` and none in
+ * of each storage table, and checks that each table exists in `studio` and none in
  * `public`. It prints one line per table and exits non-zero on the first failure, and it drops the
  * database and the role again either way. A schema that does not exist must fail initialize() with
  * the CREATE SCHEMA hint, which the script checks first.
@@ -54,6 +54,9 @@ const TABLES = [
   "passkey_users",
   "passkey_credentials",
   "passkey_spent_challenges",
+  "provider_set_versions",
+  "provider_set_plans",
+  "provider_replicas",
 ];
 
 function superuserUrl(): string {
@@ -188,6 +191,35 @@ async function exerciseTables(url: string, superuser: string): Promise<void> {
         (error: unknown) => (error as { reason?: string }).reason ?? String(error),
       );
     reads.passkey_spent_challenges = respent === "challenge_spent";
+
+    // The provider set tables: a plan, its apply (which writes a version and deletes the plan), and a replica row.
+    const plan = {
+      id: "5c".repeat(16),
+      baseVersion: 0,
+      document: '{"schema":"libredb.provider-set/1"}',
+      digest: "a".repeat(64),
+      action: "install" as const,
+      subject: "schema-check",
+      report: "{}",
+      author: email,
+      createdAt: now,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+    await provider.writeProviderPlan(plan, now);
+    reads.provider_set_plans = (await provider.readProviderPlan(plan.id))?.subject === "schema-check";
+    await provider.applyProviderPlan({ id: plan.id, author: email, now });
+    reads.provider_set_versions = (await provider.readDesiredProviderSet())?.version === 1;
+    reads.provider_set_plans = reads.provider_set_plans && (await provider.readProviderPlan(plan.id)) === null;
+    await provider.reportReplica({
+      replica: "schema-check",
+      runningVersion: 1,
+      runningDigest: plan.digest,
+      state: "serving",
+      detail: null,
+      bootedAt: now,
+      seenAt: now,
+    });
+    reads.provider_replicas = (await provider.listReplicas())[0]?.runningVersion === 1;
 
     const placed = await asSuperuser(superuser, async (client) => {
       const { rows } = await client.query(
@@ -608,6 +640,9 @@ async function exerciseReseal(url: string, superuser: string): Promise<void> {
     "passkey_users",
     "passkey_credentials",
     "passkey_spent_challenges",
+    "provider_set_versions",
+    "provider_set_plans",
+    "provider_replicas",
   ];
   const restorer = new Client({ connectionString: url });
   await restorer.connect();

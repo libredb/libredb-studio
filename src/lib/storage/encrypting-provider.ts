@@ -13,14 +13,20 @@ import type {
   PasskeyRegistrationWrite,
   PasskeyRemovalWrite,
   PasskeySignInWrite,
+  ProviderPlanApply,
+  ProviderSetVersion,
+  ProviderSetVersionSummary,
   SealableStorageProvider,
   ServerStorageProvider,
   StorageCollection,
   StorageData,
   StoredAccount,
+  StoredConnectionEngines,
   StoredCredentialRewrite,
   StoredCredentialRewriteResult,
   StoredPasskey,
+  StoredProviderPlan,
+  StoredReplica,
 } from "./types";
 import type { DatabaseConnection } from "@/lib/types";
 
@@ -351,6 +357,49 @@ class CredentialEncryptingProvider implements ServerStorageProvider {
 
   deletePasskey(write: PasskeyRemovalWrite): Promise<void> {
     return this.inner.deletePasskey(write);
+  }
+
+  // The provider set tables hold no credential: each method is the inner store's, unchanged.
+
+  readDesiredProviderSet(): Promise<ProviderSetVersion | null> {
+    return this.inner.readDesiredProviderSet();
+  }
+
+  listProviderSetVersions(): Promise<ProviderSetVersionSummary[]> {
+    return this.inner.listProviderSetVersions();
+  }
+
+  readProviderSetVersion(version: number): Promise<ProviderSetVersion | null> {
+    return this.inner.readProviderSetVersion(version);
+  }
+
+  writeProviderPlan(plan: StoredProviderPlan, purgeExpiredBefore: string): Promise<void> {
+    return this.inner.writeProviderPlan(plan, purgeExpiredBefore);
+  }
+
+  readProviderPlan(id: string): Promise<StoredProviderPlan | null> {
+    return this.inner.readProviderPlan(id);
+  }
+
+  applyProviderPlan(apply: ProviderPlanApply): Promise<ProviderSetVersion> {
+    return this.inner.applyProviderPlan(apply);
+  }
+
+  reportReplica(row: StoredReplica): Promise<void> {
+    return this.inner.reportReplica(row);
+  }
+
+  listReplicas(): Promise<StoredReplica[]> {
+    return this.inner.listReplicas();
+  }
+
+  pruneReplicas(seenBefore: string): Promise<number> {
+    return this.inner.pruneReplicas(seenBefore);
+  }
+
+  /** The owner, id, name and type of every stored connection, read by the inner store; nothing is opened. */
+  listConnectionEngines(): Promise<StoredConnectionEngines> {
+    return this.inner.listConnectionEngines();
   }
 }
 
