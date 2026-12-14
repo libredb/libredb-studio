@@ -1013,6 +1013,139 @@ jobs:
             exit 1
           fi
 
+  # The chart's providers.install end to end (#3538, acceptance criterion 1): a
+  # chart install with two first-party packages not in the image serves them,
+  # with readOnlyRootFilesystem kept. The shipped image bundles every provider
+  # package, so the job derives a test-only image from the one this commit
+  # builds, less two packages, in e2e/fixtures/kind-provider-install/; neither
+  # image is pushed. The init container installs the two from the npm registry.
+  kind-provider-install:
+    name: Kind Provider Install
+    # Main only (see the note at the top of this file).
+    if: github.event_name != 'pull_request'
+    needs: [lint-and-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      BASE_IMAGE: libredb-studio-kind-base:ci
+      TEST_IMAGE: libredb-studio-kind-test:provider-install
+      CLUSTER: provider-install
+      RELEASE: studio
+      DEPLOYMENT: studio-libredb-studio
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The repository's Dockerfile with the build arguments docker-build-push.yml
+      # passes, for the runner's platform alone, loaded into the local daemon and
+      # never pushed. It reads the debian image's layer cache and writes none.
+      - name: Build the image from this commit
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          load: true
+          tags: ${{ env.BASE_IMAGE }}
+          cache-from: type=gha,scope=debian
+          build-args: |
+            JWT_SECRET_BUILD=build-time-placeholder-secret-32ch
+            ADMIN_PASSWORD_BUILD=build
+            USER_PASSWORD_BUILD=build
+
+      # On the daemon's own builder, which reads the image the step above loaded.
+      - name: Build the test-only image without two bundled packages
+        run: docker buildx build --builder default --build-arg "BASE_IMAGE=$BASE_IMAGE" -t "$TEST_IMAGE" e2e/fixtures/kind-provider-install
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.1.3
+
+      - name: Build chart dependencies
+        run: |
+          helm repo add bitnami https://charts.bitnami.com/bitnami --timeout 5m
+          helm dependency build charts/libredb-studio --skip-refresh
+
+      - name: Create Kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: ${{ env.CLUSTER }}
+
+      - name: Load the test-only image into the cluster
+        run: kind load docker-image "$TEST_IMAGE" --name "$CLUSTER"
+
+      - name: Install the chart with the two packages in providers.install
+        run: |
+          set -euo pipefail
+          admin_password="$(openssl rand -hex 16)"
+          echo "::add-mask::$admin_password"
+          echo "ADMIN_PASSWORD=$admin_password" >> "$GITHUB_ENV"
+          helm install "$RELEASE" charts/libredb-studio \
+            -f e2e/fixtures/kind-provider-install/values.yaml \
+            --set "secrets.jwtSecret=$(openssl rand -hex 32)" \
+            --set "secrets.adminPassword=$admin_password" \
+            --wait --timeout 8m
+          kubectl rollout status "deployment/$DEPLOYMENT" --timeout=2m
+
+      - name: The init container exited 0 and installed both packages
+        run: |
+          set -euo pipefail
+          pod="$(kubectl get pods -l "app.kubernetes.io/instance=$RELEASE" -o jsonpath='{.items[0].metadata.name}')"
+          echo "POD=$pod" >> "$GITHUB_ENV"
+          code="$(kubectl get pod "$pod" -o jsonpath='{.status.initContainerStatuses[?(@.name=="install-providers")].state.terminated.exitCode}')"
+          echo "install-providers exit code: $code"
+          test "$code" = "0"
+          kubectl logs "$pod" -c install-providers | tee install-providers.log
+          grep -F '@libredb/provider-libsql' install-providers.log
+          grep -F '@libredb/provider-prometheus' install-providers.log
+
+      - name: The server admitted both packages from the registry
+        run: |
+          set -euo pipefail
+          kubectl port-forward "svc/$DEPLOYMENT" 18080:80 > port-forward.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -sf -o /dev/null http://127.0.0.1:18080/api/db/health; then break; fi
+            sleep 2
+          done
+          curl -sf -o /dev/null http://127.0.0.1:18080/api/db/health
+          curl -sf -o /dev/null -D login-headers.txt -X POST http://127.0.0.1:18080/api/auth/login \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"admin@libredb.org\",\"password\":\"$ADMIN_PASSWORD\"}"
+          cookie="$(grep -i '^set-cookie:' login-headers.txt | sed -E 's/^[Ss]et-[Cc]ookie: *([^;]*).*/\1/' | paste -sd ';' -)"
+          test -n "$cookie"
+          curl -sf -H "Cookie: $cookie" http://127.0.0.1:18080/api/admin/providers > providers.json
+          jq '[.packages[] | select(.name == "@libredb/provider-libsql" or .name == "@libredb/provider-prometheus")]' providers.json
+          jq -e '[.packages[] | select(.name == "@libredb/provider-libsql" or .name == "@libredb/provider-prometheus")]
+            | length == 2
+              and all(.[]; .directory == "operator" and .state == "admitted" and .source == "registry" and .version == "0.1.3")
+              and ([.[].engines[]] | sort) == ["libsql", "prometheus"]' providers.json
+
+      - name: The server's root filesystem and the providers volume are read-only
+        run: |
+          set -euo pipefail
+          kubectl get pod "$POD" -o jsonpath='{.spec.containers[?(@.name=="libredb-studio")].securityContext.readOnlyRootFilesystem}' | grep -x true
+          for path in /x /providers/x; do
+            if kubectl exec "$POD" -c libredb-studio -- touch "$path" 2> touch.err; then
+              echo "::error::touch $path succeeded in the server container"
+              exit 1
+            fi
+            cat touch.err
+            grep -F 'Read-only file system' touch.err
+          done
+
+      - name: Dump the pod on failure
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pods -l "app.kubernetes.io/instance=$RELEASE" || true
+          kubectl logs -l "app.kubernetes.io/instance=$RELEASE" -c install-providers --tail=-1 || true
+          kubectl logs -l "app.kubernetes.io/instance=$RELEASE" -c libredb-studio --tail=-1 || true
+          kubectl get events --sort-by=.lastTimestamp || true
+
   sonarcloud:
     name: SonarCloud Analysis
     needs: [test]
