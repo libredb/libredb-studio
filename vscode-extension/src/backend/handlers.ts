@@ -60,7 +60,6 @@ import type {
   getOrCreateMetadataSession,
   getOrCreateServerSession,
 } from "@/lib/db/factory";
-import { findKind, kindHasColumns } from "@/lib/db/object-kinds";
 import type {
   Container,
   DatabaseObject,
@@ -80,7 +79,7 @@ import { GeneratorRefusedError, requestWrittenOnServer } from "@/lib/db/query-ge
 import { generateTableQuery } from "@/lib/query-generators";
 import { type SqlSpanGrammar, spanGrammarOf } from "@/lib/sql/spans";
 import { type RunTarget, runnableTarget } from "@/lib/sql/run-target";
-import type { ColumnSchema, DatabaseConnection } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 import {
   type BackendErrorCode,
   type BackendErrorData,
@@ -175,8 +174,8 @@ export function openAnswerSpanGrammar(engine: EngineRecord): SqlSpanGrammar | nu
  * Where `editorEntry`, the connection's editor session the caller just opened, is handed, the capabilities carry that
  * session's own run controls (`sessionRunControls`), its cancel offer, its blocking claim and the plan its open
  * stated, laid over the record's (`withSessionRunControls`), as provider-meta answers them once the session is open.
- * connection/open hands it; runTarget and selectStatement do not, since they read only the statement terminator, the
- * editor language and the preview projection.
+ * connection/open hands it; runTarget and selectStatement do not, since they read only the statement terminator and
+ * the editor language.
  */
 function declarationsOf(
   connection: DatabaseConnection,
@@ -795,16 +794,13 @@ export function createHandlers(
       return { parsed, label: parsed === null ? null : servedEngineRecord(parsed.type).client.displayName };
     },
 
-    // What the web's tree click writes (handleTableClick), with the columns read only where the engine declares a
-    // projection for a kind that has them (part 3, "Backend additions" 1), through the host core's tree call under the
-    // request's cancellation. A package engine whose dialect row or SQL statement facts name request functions is
-    // written by its package's function in this process (writePackageRequest), as the web's server writes it, from the
-    // object's path, an empty list of columns, the object's readable pieces as sent and the open connection's read-only
-    // mode: the backend holds no columns for the object, and the read above that would describe them runs only under a
-    // previewProjection, which no provider manifest states, so a function that projects columns writes its no-columns
-    // form here. The function's decline is answered as POST /api/db/objects/request answers it: 422
-    // with Studio's fixed sentence.
-    async selectStatement(params, token) {
+    // What the web's tree click writes (handleTableClick), from the object's path alone and with no call to the
+    // connection. A package engine whose dialect row or SQL statement facts name request functions is written by its
+    // package's function in this process (writePackageRequest), as the web's server writes it, from the object's path,
+    // an empty list of columns, the object's readable pieces as sent and the open connection's read-only mode: the
+    // backend holds no columns for the object, so a function that projects columns writes its no-columns form here.
+    // The function's decline is answered as POST /api/db/objects/request answers it: 422 with Studio's fixed sentence.
+    async selectStatement(params) {
       const connectionId = connectionIdOf(params);
       const object = databaseObjectOf(fieldOf(params, "object"));
       const record = openRecord(connectionId);
@@ -837,25 +833,12 @@ export function createHandlers(
           throw refusal(500, "INTERNAL_ERROR", (error as Error).message);
         }
       };
-      return await underCancellation(token, (signal) =>
-        answeringFor(record.connection, async () => {
-          const engine = engineOf(record);
-          if (requestWrittenOnServer(engine)) return packageStatementOf(engine);
-          const target = await openTreeTarget(record, METHODS.selectStatement);
-          const { capabilities } = declarationsOf(record.connection, engine);
-          let columns: readonly ColumnSchema[] | undefined;
-          if (capabilities.previewProjection !== undefined && kindHasColumns(findKind(capabilities, object.kind))) {
-            columns = await readTree(
-              record,
-              target,
-              signal,
-              METHODS.selectStatement,
-              async (tree) => (await tree.describeObject(object.path, object.kind)).columns,
-            );
-          }
-          return statementOf(() => generateTableQuery(object.path, engine, capabilities, columns));
-        }),
-      );
+      return await answeringFor(record.connection, async () => {
+        const engine = engineOf(record);
+        if (requestWrittenOnServer(engine)) return packageStatementOf(engine);
+        const { capabilities } = declarationsOf(record.connection, engine);
+        return statementOf(() => generateTableQuery(object.path, engine, capabilities));
+      });
     },
 
     // The web editor's run target rule on the offsets the host's editor reports, through runnableTarget: a target with

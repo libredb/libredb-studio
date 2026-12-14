@@ -131,16 +131,6 @@ function syntheticDeclarations(): Record<string, Declaration> {
         examples: ["SELECT {column} FROM {table}", "-- a $& {table}\nnext"],
       },
     } as Partial<ProviderCapabilities>);
-    add(`sql port=${port} projection`, {
-      previewProjection: {
-        rules: [
-          { type: "^geometry$", expression: "ST_AsText({column})" },
-          { type: "^float", expression: null },
-        ],
-        unprojectedNote: "no columns",
-        omittedNote: "they cannot be read",
-      },
-    } as Partial<ProviderCapabilities>);
     add(`sql port=${port} no-terminator no-constant`, {
       statementTerminator: "none",
       supportsConstantPredicate: false,
