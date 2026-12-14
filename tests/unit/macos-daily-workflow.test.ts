@@ -146,15 +146,13 @@ describe("the reusable workflows", () => {
     expect(job?.strategy?.matrix?.os).toBe("${{ fromJSON(inputs.os) }}");
   });
 
-  test("vscode-extension.yml smokes on macOS and Windows unless the caller narrows it", () => {
+  test("vscode-extension.yml takes its smoke operating systems from the caller, with no default", () => {
     const input = inputsOf(read("vscode-extension.yml"))["smoke-os"];
-    expect(input?.type).toBe("string");
-    expect(JSON.parse(input?.default ?? "[]")).toEqual(["macos-latest", "windows-latest"]);
+    expect([input?.type, input?.required, input?.default]).toEqual(["string", true, undefined]);
   });
 
-  test("the extension release still smokes on macOS and Windows", () => {
-    expect(read("vscode-extension-release.yml").jobs.gates?.with).toBeUndefined();
+  test("the extension release smokes on Windows only, as main's push does, and leaves macOS to the daily run", () => {
     const started = startedJobs("vscode-extension-release.yml");
-    expect(started["vscode-extension.yml:vscode-extension-smoke"]).toEqual(["macos-latest", "windows-latest"]);
+    expect(started["vscode-extension.yml:vscode-extension-smoke"]).toEqual(["windows-latest"]);
   });
 });
