@@ -6,6 +6,7 @@
  * No directory this boot's installer did not write is trusted: package code runs as the server's user in the
  * installer's child admission and could have rewritten any set an earlier boot left. So every boot installs afresh.
  *
+ * 0. It records the config the preflight checked (./install-outcome.ts), which the admin routes read.
  * 1. It takes the install directory for the life of the process, so it and everything in it are reserved against
  *    connection paths. This replica's own directory is `<install directory>/<replica id>`, the host name, so replicas
  *    sharing a volume never touch each other's; a replica id that is not one path segment is raised. Every entry an
@@ -37,6 +38,7 @@ import {
   type InstallRefusalLine,
   logInstallFailure,
   type ProviderInstallOutcome,
+  recordProviderInstallConfig,
   recordProviderInstallOutcome,
 } from "./install-outcome";
 import {
@@ -94,6 +96,7 @@ export async function installStoredProviderSetAtBoot(
   deps: BootInstallDependencies = BOOT_INSTALL_DEPENDENCIES,
 ): Promise<void> {
   const bootedAt = deps.now().toISOString();
+  recordProviderInstallConfig(config);
   takeProviderInstallDirectory(config.directory);
   const directory = replicaDirectory(config.directory, deps.replica());
   fs.mkdirSync(directory, { recursive: true });
@@ -178,6 +181,7 @@ async function install(
     fs.mkdirSync(temporary);
     const run = await deps.runInstaller({
       installer: config.installer,
+      command: "install",
       args: [
         "--set",
         setFile,

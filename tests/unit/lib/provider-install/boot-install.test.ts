@@ -19,7 +19,12 @@ import {
   installStoredProviderSetAtBoot,
   type ProviderInstallConfig,
 } from "@/lib/provider-install/boot-install";
-import { forgetProviderInstallOutcome, providerInstallOutcome } from "@/lib/provider-install/install-outcome";
+import {
+  forgetProviderInstallConfig,
+  forgetProviderInstallOutcome,
+  providerInstallConfig,
+  providerInstallOutcome,
+} from "@/lib/provider-install/install-outcome";
 import type { InstallerChildRequest, InstallerChildRun } from "@/lib/provider-install/installer-child";
 import { INSTALL_REPORT_SCHEMA } from "@/lib/provider-install/report";
 import { providerSetDigest } from "@/lib/provider-install/set";
@@ -141,6 +146,7 @@ afterEach(() => {
   logs.error.mockRestore();
   forgetProvidersDirectory();
   forgetProviderInstallOutcome();
+  forgetProviderInstallConfig();
 });
 
 afterAll(() => {
@@ -158,6 +164,17 @@ function deps(
 }
 
 describe("a store with no set to install", () => {
+  test("records the config the preflight checked, for the admin routes, which run apart from the boot", async () => {
+    await installStoredProviderSetAtBoot(
+      config,
+      deps(
+        [],
+        recordingRunner(() => ({})),
+      ),
+    );
+    expect(providerInstallConfig()).toEqual(config);
+  });
+
   test("no row: nothing runs, no operator directory, the bundled packages served and no failure", async () => {
     const runner = installingRunner();
     await installStoredProviderSetAtBoot(config, deps([], runner));
@@ -200,6 +217,7 @@ describe("the desired set", () => {
     expect(runner.requests.length).toBe(1);
     const [request] = runner.requests as [InstallerChildRequest];
     expect(request.installer).toBe("/opt/installer.mjs");
+    expect(request.command).toBe("install");
     const scratchDir = path.dirname(flag(request, "--set") as string);
     expect(path.dirname(scratchDir)).toBe(mine);
     expect(path.basename(scratchDir).startsWith(".boot-")).toBe(true);

@@ -4,7 +4,8 @@
  * process holds no installer, Sigstore or tarball code, and the child admission the installer runs, which runs package
  * code, is a grandchild of the server.
  *
- * - The command is `<runtime> --max-old-space-size=256 <module> install <arguments>`, the runtime the server's own
+ * - The command is `<runtime> --max-old-space-size=256 <module> <command> <arguments>`, the command `install` (the boot
+ *   install and the admin screen's trial) or `catalog` (the admin screen's catalog read), the runtime the server's own
  *   (`process.execPath`).
  * - The environment is the one the caller names, built by `installerEnvironment`: `PATH`, the proxy and CA variables that
  *   are set, the server's bundled providers directory and a `TMPDIR`; never the server's own, so `JWT_SECRET`, the
@@ -15,8 +16,9 @@
  *   gone (`ESRCH`) is no error: an installer that ended while a descendant it put in a group of its own still holds its
  *   output. Any other refusal of the kill is raised. A run the deadline ended is answered once the installer exits,
  *   never waiting on output a descendant may hold open; any other run once its output streams close.
- * - The server's shutdown kills a run still going the same way, through a shutdown hook (src/lib/shutdown.ts) that
- *   signals nothing once the run was answered, so a process group id the system reused is never killed.
+ * - The server's shutdown kills a run still going the same way, through a shutdown hook (src/lib/shutdown.ts) of the
+ *   run's own, so runs at once each keep theirs, removed once the run is answered, so a process group id the system
+ *   reused is never killed.
  * - A runtime that cannot be started is raised.
  *
  * The limits are measured (docs/PROVIDER_HOST.md, "Installing from the admin screen"): over the 38 installable packages of
@@ -52,8 +54,11 @@ const PASSED_VARIABLES = [
   "NODE_USE_ENV_PROXY",
 ];
 
-/** The name of the shutdown hook that kills a run still going. */
+/** The prefix of the name of each run's shutdown hook, which kills the run while it is still going. */
 const SHUTDOWN_HOOK = "provider-installer-child";
+
+/** How many runs this process started, which numbers each run's shutdown hook. */
+let runs = 0;
 
 /**
  * The installer's environment: each of `PASSED_VARIABLES` that `source` holds under that exact name,
@@ -82,9 +87,10 @@ export function installerEnvironment(
   return env;
 }
 
-/** One run to make: the installer module, the arguments after `install`, and the whole environment. */
+/** One run to make: the installer module, its command, the arguments after it, and the whole environment. */
 export interface InstallerChildRequest {
   readonly installer: string;
+  readonly command: "install" | "catalog";
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string>>;
 }
@@ -129,7 +135,7 @@ export function runInstallerChild(
     // reads the comment before the call's first argument.
     const child: ChildProcessByStdio<null, Readable, Readable> = spawn(
       /* turbopackIgnore: true */ runtime,
-      [`--max-old-space-size=${INSTALLER_HEAP_MIB}`, request.installer, "install", ...request.args],
+      [`--max-old-space-size=${INSTALLER_HEAP_MIB}`, request.installer, request.command, ...request.args],
       { env, stdio: ["ignore", "pipe", "pipe"], detached: platform !== "win32" },
     );
     let stdout = "";
@@ -148,6 +154,7 @@ export function runInstallerChild(
       if (answered) return;
       answered = true;
       clearTimeout(timer);
+      removeHook();
       child.stdout.destroy();
       child.stderr.destroy();
       resolve({ code, signal, timedOut, stdout, stderr });
@@ -161,12 +168,15 @@ export function runInstallerChild(
       timedOut = true;
       kill();
     }, deadlineMs);
-    onShutdown(SHUTDOWN_HOOK, async () => {
-      if (!answered) kill();
+    runs += 1;
+    // Removed once the run is answered, so it runs only for a run still going.
+    const removeHook = onShutdown(`${SHUTDOWN_HOOK}-${runs}`, async () => {
+      kill();
     });
     child.on("error", (error) => {
       answered = true;
       clearTimeout(timer);
+      removeHook();
       reject(error);
     });
     child.on("exit", (code, signal) => {

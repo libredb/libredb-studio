@@ -67,9 +67,16 @@ function registry(): ShutdownRegistry {
   return holder[REGISTRY_KEY];
 }
 
-/** Registers `hook` to run at shutdown under `name`, in place of a hook registered under that name before. */
-export function onShutdown(name: string, hook: ShutdownHook): void {
-  registry().hooks.set(name, hook);
+/**
+ * Registers `hook` to run at shutdown under `name`, in place of a hook registered under that name before; the function
+ * returned removes it again, and removes nothing once another hook was registered under that name.
+ */
+export function onShutdown(name: string, hook: ShutdownHook): () => void {
+  const { hooks } = registry();
+  hooks.set(name, hook);
+  return () => {
+    if (hooks.get(name) === hook) hooks.delete(name);
+  };
 }
 
 /** Registers the close of one factory copy's provider caches; the function returned removes it again. */

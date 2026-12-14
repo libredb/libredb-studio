@@ -11,7 +11,7 @@ process.on("uncaughtException", (error: NodeJS.ErrnoException) => {
 const [installer, deadline, ...args] = process.argv.slice(2);
 const started = Date.now();
 const run = await runInstallerChild(
-  { installer: installer as string, args, env: {} },
+  { installer: installer as string, command: "install", args, env: {} },
   { deadlineMs: Number(deadline) },
 );
 console.log(`RESOLVED ${JSON.stringify({ ...run, elapsedMs: Date.now() - started })}`);
