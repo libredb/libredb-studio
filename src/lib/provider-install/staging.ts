@@ -80,8 +80,12 @@ export function stagingDirectory(out: string): string {
   return path.join(path.dirname(out), `${STAGING_PREFIX}${path.basename(out)}.${process.pid}${STAGING_SUFFIX}`);
 }
 
+function outputProblem(problem: OutputProblem, at: string): OutputRefusal {
+  return { rule: "install-output", problem, path: at };
+}
+
 function refused(problem: OutputProblem, at: string): StagingResult {
-  return { outcome: "refused", refusal: { rule: "install-output", problem, path: at } };
+  return { outcome: "refused", refusal: outputProblem(problem, at) };
 }
 
 function errorCode(error: unknown): string | undefined {
@@ -110,20 +114,23 @@ function isStagingOf(name: string, base: string): boolean {
   return /^[0-9]+$/.test(name.slice(prefix.length, -STAGING_SUFFIX.length));
 }
 
-/** The refusal of `out`'s parent and of `out` before anything is created, or null when the run may start. */
-function outputRefusal(out: string): StagingResult | null {
+/**
+ * The refusal of `out`'s parent and of `out` before anything is created, or null when the run may start; the
+ * installer also asks it before it fetches anything, so a run that cannot write says so with its other refusals.
+ */
+export function outputRefusal(out: string): OutputRefusal | null {
   const parent = path.dirname(out);
   let stats: fs.Stats;
   try {
     stats = fs.statSync(parent);
   } catch (error) {
     if (errorCode(error) !== "ENOENT") throw error;
-    return refused("parent-missing", parent);
+    return outputProblem("parent-missing", parent);
   }
-  if (!stats.isDirectory()) return refused("parent-not-a-directory", parent);
-  if (exists(out)) return refused("out-exists", out);
+  if (!stats.isDirectory()) return outputProblem("parent-not-a-directory", parent);
+  if (exists(out)) return outputProblem("out-exists", out);
   const leftover = fs.readdirSync(parent).find((name) => isStagingOf(name, path.basename(out)));
-  return leftover === undefined ? null : refused("leftover-staging", path.join(parent, leftover));
+  return leftover === undefined ? null : outputProblem("leftover-staging", path.join(parent, leftover));
 }
 
 /** Writes `bytes` to a new file at `target`, which must not exist. */
@@ -224,7 +231,7 @@ export async function writeProviderDirectory(
     }
   }
   const refusal = outputRefusal(out);
-  if (refusal !== null) return refusal;
+  if (refusal !== null) return { outcome: "refused", refusal };
   const staging = stagingDirectory(out);
   try {
     fs.mkdirSync(staging, { mode: DIRECTORY_MODE });

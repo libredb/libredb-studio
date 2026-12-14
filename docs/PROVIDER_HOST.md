@@ -96,6 +96,47 @@ An exception nobody catches ends the server with exit code 70 and one line that 
 
 ## Installing a package
 
+### From the npm registry, verified
+
+The installer writes a new operator providers directory from a provider set, a JSON file that names what a deployment runs:
+
+```json
+{
+  "schema": "libredb.provider-set/1",
+  "catalog": { "version": "<catalog version>", "integrity": "sha512-..." },
+  "packages": [{ "name": "@libredb/provider-<name>", "version": "<exact version>", "integrity": "sha512-..." }]
+}
+```
+
+Packages are sorted by name, each name once; `"downgrade": true` on a package confirms a version below the one it replaces.
+Run `npx @libredb/studio providers install --set <absolute file> --out <absolute directory>`, or the image's `libredb-studio providers install` with the same arguments, or `bun run providers:install --` with them in a checkout of Studio, where `LIBREDB_BUNDLED_PROVIDERS_DIR` must name a bundled providers directory.
+The npm launcher and the image name their own bundled providers directory and refuse a `LIBREDB_BUNDLED_PROVIDERS_DIR` the caller set, exit 1.
+`--grants <absolute file>` passes the operator's grants to the lock, read before anything is fetched, `--previous <absolute directory>` names the directory being replaced, and `--sigstore-trusted-root <absolute file>` replaces the pinned Sigstore trusted root with a newer one.
+`--out` must not exist; the installer writes it whole or not at all.
+
+It reads only `@libredb/provider-*` packages from `https://registry.npmjs.org`, and accepts a version only when every check passes ([`verify.ts`](../src/lib/provider-install/verify.ts)):
+
+- the tarball's sha512 is the set's integrity and the registry's;
+- the registry's signature verifies with a pinned npm registry key;
+- exactly one SLSA v1 provenance, verified against the pinned Sigstore trusted root, names the plugins repository's `release.yml` on `refs/heads/main` and the same digest;
+- the registry names GitHub as the version's trusted publisher.
+
+The catalog package, `@libredb/provider-catalog`, is checked the same way at the version the set pins and at the registry's newest, and every set package must have a row in the pinned catalog with the same integrity that neither catalog withdraws.
+A pinned catalog older than the registry's newest is accepted; one whose sequence is above the newest is refused as a rollback.
+
+Each package is then refused, by a named rule, when its own files state dependencies or lifecycle scripts, another contract than `0.1`, a native addon or a state directory, when the bundled directory holds its name or one of its engine ids, when its tarball is over 8 MiB or unpacks past 32 MiB or holds anything but plain files and directories under `package/`, and when its version is below the one `--previous` holds without `"downgrade": true` ([`package-rules.ts`](../src/lib/provider-install/package-rules.ts)).
+No package code runs until every check passed: the installer extracts the packages into a staging directory beside `--out`, writes its lock with each package as a `registry` entry and the integrity it verified, admits it in a throwaway child process with the server's own boot admission, and only then renames it to `--out`.
+The child is killed after 30 seconds (`install-admission-timeout`), and a staging directory it changed in any way is refused (`install-admission-tampered`).
+Without `--grants` the lock holds no grant, so each package runs with every claim at its restrictive value.
+
+Exit codes: 0 written, printing the set's digest, `--out` and one line per package; 1 refused, every refusal printed as `<rule>: <package or path>: <reason>` and nothing written; 2 a command line it cannot read, a set or trusted root file it cannot read, a trusted root file that is not a Sigstore trusted root, or no bundled providers directory named; 3 a registry read failed, the URL named, with no retry and nothing written.
+A run needs the registry, so an image that installs at start fails to start while the registry is unreachable; installing at image build time, or once into a volume, needs no registry at start.
+Measured on 2026-12-14 under Node.js 24.24, with a bundled directory holding none of the set, the installer's peak resident memory was 152 MiB for 2 packages, 188 MiB for 10 and 248 MiB for 38, and its child admission's stayed below it in each run.
+
+Set `LIBREDB_PROVIDERS_DIR` to `--out` and restart the server.
+
+### From an artifact you have
+
 1. Put the package's built artifact in the operator's providers directory as `<name>/<version>/`, with its `package.json` and its manifest, `libredb-provider.json`, at its root.
 2. Write the lock: `npx @libredb/studio providers lock --dir <absolute directory>`, adding `--grants <absolute file>` for the claims you grant.
 3. Set `LIBREDB_PROVIDERS_DIR` to the directory and restart the server.
@@ -108,4 +149,5 @@ A package cannot replace an engine or a package name the bundled directory serve
 
 - `bun run providers:pack` packs the provider package directories it is given into artifacts ([TOOLCHAIN.md](TOOLCHAIN.md#the-provider-pack-step-providerspack)).
 - `bun run providers:lock -- --dir <absolute directory>` writes a lock, the same bytes as the shipped command.
+- `bun run providers:install -- --set <absolute file> --out <absolute directory>` installs a provider set, as the shipped command does.
 - `bun run providers:key -- --dir <absolute artifact directory>` prints a package's grant keys.

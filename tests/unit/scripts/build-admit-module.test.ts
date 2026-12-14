@@ -13,8 +13,8 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import path from "node:path";
-import { moduleSpecifiers } from "../../../scripts/check-lib-load.mjs";
-import { ADMIT_BUNDLED_PACKAGES, buildAdmitModule } from "../../../scripts/build-admit-module.mjs";
+import { computedImportFailures, moduleSpecifiers } from "../../../scripts/check-lib-load.mjs";
+import { ADMIT_BUNDLED_PACKAGES, ADMIT_MODULE_FILE, buildAdmitModule } from "../../../scripts/build-admit-module.mjs";
 import { USAGE } from "../../../scripts/providers-admit";
 import { main as lockMain } from "../../../scripts/providers-lock";
 import { type SessionPackage, sessionPackageFiles } from "../../helpers/package-session-fixture";
@@ -91,9 +91,10 @@ function plantedRoot(label: string, name: string, files: Record<string, string>)
 describe("the child admission's module", () => {
   test("the built module imports only node: built-ins, bundles only its allowlist's packages and holds the child admission", () => {
     const text = fs.readFileSync(built.outfile, "utf8");
-    const { specifiers, computed } = moduleSpecifiers(text, "providers-admit.mjs");
-    // The loader imports a package's entry by its file URL, a computed specifier.
-    expect(computed).toBe(1);
+    const { specifiers, computed } = moduleSpecifiers(text, ADMIT_MODULE_FILE);
+    // The loader imports a package's entry by its file URL, a computed specifier, the one lib:load names.
+    expect(computed).toHaveLength(1);
+    expect(computedImportFailures(ADMIT_MODULE_FILE, computed)).toEqual([]);
     expect(specifiers.every((specifier) => specifier.startsWith("node:"))).toBe(true);
     expect(built.imports.every((specifier) => specifier.startsWith("node:"))).toBe(true);
     expect(built.packages.length).toBeGreaterThan(0);

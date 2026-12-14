@@ -475,7 +475,7 @@ picks its own bind address at startup and prefers `::`, so it is reachable over 
 without a flag; add `-e HOSTNAME=0.0.0.0` to pin it to IPv4 - see
 [Network exposure](#network-exposure-bind-address).
 
-Every image carries the lock command for a providers directory as `libredb-studio`, which serves only `providers lock`:
+Every image carries the lock command for a providers directory as `libredb-studio`, which serves only `providers lock` and `providers install` ([PROVIDER_HOST.md](PROVIDER_HOST.md#from-the-npm-registry-verified)):
 
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" -v "<absolute directory>:/providers" \

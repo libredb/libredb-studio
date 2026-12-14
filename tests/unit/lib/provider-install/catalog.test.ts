@@ -61,7 +61,7 @@ describe("a catalog the reader admits", () => {
       engines: ["redis"],
       native: false,
       stateDirectory: false,
-      unpackedSize: 393264,
+      unpackedSize: 477909,
       withdrawn: null,
       review: null,
     });

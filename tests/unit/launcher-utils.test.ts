@@ -1789,16 +1789,19 @@ describe("launcher signal forwarding", () => {
 });
 
 /**
- * The `providers lock` subcommand (docs/DISTRIBUTION.md, "Locking a providers directory"): the launcher hands it to the
- * lock command's module in the package's dist before any download, cache or payload step.
+ * The `providers lock` and `providers install` subcommands (docs/DISTRIBUTION.md, "Locking a providers directory";
+ * docs/PROVIDER_HOST.md, "Installing a package"): the launcher hands each to its module in the package's dist before
+ * any download, cache or payload step, the installer with the package's own dist/providers as the bundled directory.
  *
  * Each case runs the real launcher with the node on PATH from a planted package root: copies of bin/studio.js,
  * bin/lib/launcher-utils.mjs and bin/package.json, a package.json with the repository's version, and a stub
- * dist/providers-lock.mjs whose `main` prints its arguments as one JSON line and answers 1 when they hold a marker, 0
- * otherwise. HOME and USERPROFILE (which Windows reads) point at an empty directory, which must still be empty after the
- * run; PORT and LIBREDB_STUDIO_ARCHIVE are removed, since the launcher reads both. Lines are split on CRLF or LF.
+ * dist/providers-lock.mjs and dist/providers-install.mjs whose `main` prints its arguments as one JSON line (the
+ * installer's with the bundled directory it was given) and answers 1 when they hold a marker, 0 otherwise. HOME and
+ * USERPROFILE (which Windows reads) point at an empty directory, which must still be empty after the run; PORT,
+ * LIBREDB_STUDIO_ARCHIVE and LIBREDB_BUNDLED_PROVIDERS_DIR are removed, since the launcher reads them. Lines are split
+ * on CRLF or LF.
  */
-describe("launcher providers lock", () => {
+describe("launcher providers lock and providers install", () => {
   const STUB_USAGE = "Usage: stub lock usage";
   const MARKER = "--stub-fails";
 
@@ -1823,11 +1826,23 @@ describe("launcher providers lock", () => {
         "",
       ].join("\n"),
     );
+    fs.writeFileSync(
+      path.join(planted, "dist", "providers-install.mjs"),
+      [
+        `export const USAGE = ${JSON.stringify(STUB_USAGE)};`,
+        "export async function main(argv) {",
+        "  console.log(JSON.stringify({ argv, bundled: process.env.LIBREDB_BUNDLED_PROVIDERS_DIR }));",
+        `  return argv.includes(${JSON.stringify(MARKER)}) ? 1 : 0;`,
+        "}",
+        "",
+      ].join("\n"),
+    );
     const home = path.join(planted, "home");
     fs.mkdirSync(home);
     const env: Record<string, string | undefined> = { ...process.env, HOME: home, USERPROFILE: home };
     delete env.PORT;
     delete env.LIBREDB_STUDIO_ARCHIVE;
+    delete env.LIBREDB_BUNDLED_PROVIDERS_DIR;
     const node = Bun.which("node");
     expect(node).not.toBeNull();
     const runWith = (nodeArgs: string[], ...args: string[]) => {
@@ -1844,8 +1859,31 @@ describe("launcher providers lock", () => {
       };
     };
     const run = (...args: string[]) => runWith([], ...args);
-    return { planted, home, run, runWith };
+    return { planted, home, run, runWith, env };
   }
+
+  test("the launcher dispatches providers install before any download, naming the package's own bundled providers directory", () => {
+    const { planted, home, run } = plantedLauncher();
+    const args = ["--set", path.join(planted, "set.json"), "--out", path.join(planted, "out")];
+    const bundled = path.join(fs.realpathSync(planted), "dist", "providers");
+    const installed = run("providers", "install", ...args);
+    expect(installed).toEqual({ code: 0, out: [JSON.stringify({ argv: args, bundled })], err: [] });
+    const refused = run("providers", "install", ...args, MARKER);
+    expect(refused).toEqual({ code: 1, out: [JSON.stringify({ argv: [...args, MARKER], bundled })], err: [] });
+    expect(fs.readdirSync(home)).toEqual([]);
+  });
+
+  test("the launcher refuses providers install when the caller set the bundled providers directory, before the module loads", () => {
+    const { planted, env } = plantedLauncher();
+    const node = Bun.which("node") as string;
+    const result = Bun.spawnSync(
+      [node, path.join(planted, "bin", "studio.js"), "providers", "install", "--set", "/s.json", "--out", "/o"],
+      { env: { ...env, LIBREDB_BUNDLED_PROVIDERS_DIR: "/elsewhere" }, stdout: "pipe", stderr: "pipe", timeout: 60_000 },
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout.toString()).toBe("");
+    expect(result.stderr.toString().split(/\r?\n/).filter(Boolean)).toEqual([BUNDLED_PROVIDERS_REFUSAL]);
+  });
 
   test("the launcher dispatches providers lock before any download", () => {
     const { planted, home, run } = plantedLauncher();
@@ -1899,6 +1937,9 @@ describe("launcher providers lock", () => {
     const text = help.out.join("\n");
     expect(text).toContain("Usage: npx @libredb/studio [options]");
     expect(text).toContain("       npx @libredb/studio providers lock --dir <absolute directory>");
+    expect(text).toContain(
+      "       npx @libredb/studio providers install --set <absolute file> --out <absolute directory>",
+    );
     for (const option of [
       "--port <n>",
       "--host <addr>",
@@ -1907,6 +1948,7 @@ describe("launcher providers lock", () => {
       "--verify-cache",
       "--help, -h",
       "providers lock --dir <absolute directory>",
+      "providers install --set <absolute file> --out <absolute directory>",
     ]) {
       expect([option, help.out.some((line) => line.trimStart().startsWith(option))]).toEqual([option, true]);
     }

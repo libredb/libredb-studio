@@ -130,10 +130,15 @@ import {
   type StringForm,
 } from "../src/lib/provider-host/providers-lock-format";
 
-/** The usage every channel prints: the command an operator runs, and the form a checkout of Studio runs. */
+/**
+ * The usage every channel prints, for both `providers` subcommands, the lock and the installer
+ * (scripts/providers-install.ts, which prints the same text): the commands an operator runs, and the form a checkout of
+ * Studio runs.
+ */
 export const USAGE = [
   "Usage: libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>]",
-  "       (in a checkout of Studio: bun run providers:lock -- --dir <absolute directory> [--grants <absolute file>])",
+  "       libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>]",
+  "       (in a checkout of Studio: bun run providers:lock -- with the lock's arguments, or bun run providers:install -- with the install's)",
 ].join("\n");
 const PREFIX = "providers:lock";
 
@@ -743,6 +748,16 @@ function readGrantsFile(
     );
   }
   return { rows: parseGrantRegister(value, []).packageRows() };
+}
+
+/**
+ * The refusals of the operator's grants file `file` on its own, each a line naming the file, none when it reads: the
+ * provider installer checks the file before it fetches anything, and the lock reads it again when it is written, where
+ * its rows are matched against the directory.
+ */
+export function grantsFileRefusals(file: string): readonly string[] {
+  const read = readGrantsFile(file);
+  return "refusals" in read ? read.refusals : [];
 }
 
 /**

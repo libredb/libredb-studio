@@ -158,6 +158,10 @@ Around tsup, [`scripts/library-providers.ts`](../scripts/library-providers.ts) s
 `attw` resolves types and `lib:closure` reads the built text, and both pass a `dist` that cannot load.
 `bun run lib:load` ([`scripts/check-lib-load.mjs`](../scripts/check-lib-load.mjs)) packs the package as it is published, extracts it where a consumer's install puts it, and fails by name on each of these: a bare specifier in `dist` that is not a declared dependency, a Node.js builtin or a `bun:` module, a computed `import()` or `require()`, and a module of the entry closures that does not load under Node.js.
 It also loads the providers entry, admits the packages the build composed, and opens each admitted engine against a closed local port, so a composed package that cannot reach its own open fails here.
+One program is named as the exception to the computed-import rule: `dist/providers-admit.mjs`, the file [`scripts/build-admit-module.mjs`](../scripts/build-admit-module.mjs) writes, which `npx @libredb/studio providers install` runs as a throwaway child to import each staged provider package's entry by its path.
+That import is the provider loader's `import(pathToFileURL(entry).href)`, which cannot be a literal, since the entry is a package the operator installs; the installer has verified those bytes before the child runs and checks the tree again after it.
+The file must hold exactly one computed import with that argument, so any other count or argument fails by name, and the same import in any other file fails as every computed import does.
+Neither the admission program nor the installer is reached from the library's entries, so the closure load never loads them.
 
 ### The lock command module (`lib:lock`)
 

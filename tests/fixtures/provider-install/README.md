@@ -2,7 +2,7 @@
 
 The verifier's unit tests (`tests/unit/lib/provider-install/verify.test.ts`) read these files offline.
 The strict tar reader's tests (`tests/unit/lib/provider-install/tarball.test.ts`) read `provider-redis-0.1.4.tgz` as a real published tarball.
-Every file except the two `tampered-` files and the three packuments is a registry response recorded byte for byte on 2026-12-14 with a read-only GET.
+Every file except the two `tampered-` files, the three packuments and the catalog and set documents is a registry response recorded byte for byte on 2026-12-14 with a read-only GET.
 The packuments are recorded the same way, then cut down to what the verifier reads (below).
 
 | File | What it is |
@@ -13,6 +13,7 @@ The packuments are recorded the same way, then cut down to what the verifier rea
 | `attestations-sigstore-verify-4.1.5.json` | The attestations document of `@sigstore/verify` 4.1.5: a valid provenance whose signer is another repository's release workflow |
 | `tampered-provider-redis-0.1.4.tgz` | The redis 0.1.4 tarball with byte 100 flipped by XOR 1 |
 | `tampered-attestations-provider-redis-0.1.4.json` | The redis 0.1.4 attestations document with byte 10 of the SLSA statement's decoded payload flipped by XOR 1 |
+| `catalog-1.3.0.json`, `catalog-1.3.1.json` | Two versions of a provider catalog, `catalog.json` of `@libredb/provider-catalog`, written by hand, not recorded: the catalog package is not published yet |
 
 A served packument also holds each package's readme, with links into the plugins repository at `main` that `tests/unit/plugins-repository-links.test.ts` refuses in a tracked file, and each publisher's email; neither is read by the verifier, so neither is kept.
 
@@ -62,3 +63,10 @@ The tests verify with the pins in `src/lib/provider-install/`, not with a copy h
 `sigstore-trusted-root.json` is Sigstore's TUF target `trusted_root.json`, sha256 `6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66`, 6,787 bytes.
 Its hash was read from TUF metadata that `@sigstore/tuf` 5.0.2 verified from its embedded root (`getTrustedRoot({ cachePath })`, targets version 14), and its bytes were fetched with `curl -sSf -o sigstore-trusted-root.json https://tuf-repo-cdn.sigstore.dev/targets/6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66.trusted_root.json`.
 `tests/live/provider-install-pins-live.ts` compares both pins with what the registry and the TUF repository serve today, and fails on drift.
+
+## The catalog documents
+
+The installer's tests (`tests/unit/scripts/providers-install.test.ts`) pack each catalog document into a catalog package with `tests/helpers/provider-install-registry.ts`, which signs its packument with a key it generates.
+Both hold a row for redis 0.1.4, 0.1.1 and 0.1.0, opcua 0.1.4 and db2 0.1.4, each with the integrity and `unpackedSize` its recorded packument states and the engines, `native` and `stateDirectory` its tarball's own files state.
+`catalog-1.3.0.json` is sequence 14 and withdraws nothing; `catalog-1.3.1.json` is sequence 15 and withdraws redis 0.1.1.
+The redis 0.0.0-stage placeholder has no row in either.

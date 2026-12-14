@@ -34,15 +34,22 @@
  * server on Bun refuses as `true` (docs/DISTRIBUTION.md, "Stopping the
  * server").
  *
- * One subcommand runs before all of that: `providers lock --dir <absolute
+ * Two subcommands run before all of that. `providers lock --dir <absolute
  * directory> [--grants <absolute file>]` writes the lock of a providers
  * directory, with an operator's grants when given (docs/DISTRIBUTION.md,
  * "Locking a providers directory"). It imports the lock command's module,
  * dist/providers-lock.mjs, which `build:lib` builds into the package
  * (scripts/build-lock-module.mjs), and runs its `main`, so it needs no
- * download, cache or payload and never starts a server. Any other
- * `providers` command prints that module's usage and exits 2. The rest of
- * the arguments go to `parseLauncherArgs` unchanged.
+ * download, cache or payload and never starts a server. `providers install
+ * --set <absolute file> --out <absolute directory> ...` installs a provider
+ * set from the npm registry into a new providers directory
+ * (docs/PROVIDER_HOST.md, "Installing a package"): it imports the installer's
+ * module, dist/providers-install.mjs (scripts/build-install-module.mjs), and
+ * runs its `main` with LIBREDB_BUNDLED_PROVIDERS_DIR set to the package's own
+ * dist/providers, the bundled packages the installed ones are checked
+ * against; a value the caller set is refused, as for the server. Any other
+ * `providers` command prints the lock module's usage, which lists both, and
+ * exits 2. The rest of the arguments go to `parseLauncherArgs` unchanged.
  */
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -90,6 +97,7 @@ const USAGE = `LibreDB Studio ${pkg.version} launcher
 
 Usage: npx @libredb/studio [options]
        npx @libredb/studio providers lock --dir <absolute directory> [--grants <absolute file>]
+       npx @libredb/studio providers install --set <absolute file> --out <absolute directory> [...]
 
 Starts the LibreDB Studio standalone server. On first run the launcher
 downloads the release archive for this platform (tar.gz; zip on Windows)
@@ -127,6 +135,12 @@ Commands:
                     grants a file of grant register package rows holds
                     into its packages' entries. It downloads nothing,
                     reads no cache and starts no server.
+  providers install --set <absolute file> --out <absolute directory>
+                    [--grants <absolute file>] [--previous <absolute directory>]
+                    [--sigstore-trusted-root <absolute file>]
+                    Fetch the provider set's packages from the npm registry,
+                    verify each, and write them with their lock into the new
+                    directory --out, or write nothing. It starts no server.
 
 The server binds to 127.0.0.1 by default; exposing it on the network is an
 explicit opt-in (--host, LIBREDB_BIND, or a HOSTNAME that differs from this
@@ -427,9 +441,11 @@ function startServer(payloadDir, port, host) {
 
 /**
  * Runs `providers <argv>`: `lock` runs the lock command's `main` with the rest of
- * the arguments and exits with its code; anything else prints its usage, exit 2.
- * The exit code is set, not forced with process.exit, so a piped stdout is
- * written out before the process ends.
+ * the arguments and exits with its code; `install` runs the installer's `main`
+ * the same way, with the package's dist/providers as the bundled providers
+ * directory; anything else prints the lock module's usage, exit 2. The exit
+ * code is set, not forced with process.exit, so a piped stdout is written out
+ * before the process ends.
  * @param {string[]} argv the arguments after `providers`
  */
 async function providersCommand(argv) {
@@ -437,6 +453,18 @@ async function providersCommand(argv) {
   // download, cache or payload step.
   const runtime = assessNodeRuntime(process.versions.node);
   if (runtime.action === "fail") fail(runtime.message);
+  if (argv[0] === "install") {
+    // Only Studio names its bundled providers directory, here the package's own, which the library build placed.
+    if (process.env[BUNDLED_PROVIDERS_VARIABLE] !== undefined) fail(BUNDLED_PROVIDERS_REFUSAL);
+    const installCommand = await import("../dist/providers-install.mjs");
+    process.env[BUNDLED_PROVIDERS_VARIABLE] = path.join(
+      fs.realpathSync(new URL("..", import.meta.url)),
+      "dist",
+      "providers",
+    );
+    process.exitCode = await installCommand.main(argv.slice(1));
+    return;
+  }
   const lockCommand = await import("../dist/providers-lock.mjs");
   if (argv[0] === "lock") {
     process.exitCode = lockCommand.main(argv.slice(1));
