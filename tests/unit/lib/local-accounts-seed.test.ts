@@ -18,6 +18,13 @@ function restore(keys: string[]) {
   }
 }
 
+/** A provider set method the seed never calls: it fails by name if it ever does. */
+function unmodelled(method: string): () => Promise<never> {
+  return async () => {
+    throw new Error(`the seed stub does not model the provider set (${method})`);
+  };
+}
+
 function stub(overrides: Partial<ServerStorageProvider>): ServerStorageProvider {
   return {
     initialize: async () => {},
@@ -42,6 +49,16 @@ function stub(overrides: Partial<ServerStorageProvider>): ServerStorageProvider 
     deletePasskey: async () => {},
     readEnvelopeState: async () => "v1-retired",
     rewriteStoredCredentials: async () => ({ kind: "already-retired" }),
+    readDesiredProviderSet: unmodelled("readDesiredProviderSet"),
+    listProviderSetVersions: unmodelled("listProviderSetVersions"),
+    readProviderSetVersion: unmodelled("readProviderSetVersion"),
+    writeProviderPlan: unmodelled("writeProviderPlan"),
+    readProviderPlan: unmodelled("readProviderPlan"),
+    applyProviderPlan: unmodelled("applyProviderPlan"),
+    reportReplica: unmodelled("reportReplica"),
+    listReplicas: unmodelled("listReplicas"),
+    pruneReplicas: unmodelled("pruneReplicas"),
+    listConnectionEngines: unmodelled("listConnectionEngines"),
     ...overrides,
   };
 }
