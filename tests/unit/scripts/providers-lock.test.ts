@@ -31,7 +31,7 @@ import {
 } from "../../helpers/provider-artifacts";
 import { packageRow } from "../../helpers/package-catalog";
 import { describeIf } from "../../helpers/posix-tools";
-import { main, moduleImports } from "../../../scripts/providers-lock";
+import { main, moduleImports, parsedModule } from "../../../scripts/providers-lock";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const USAGE = [
@@ -1075,6 +1075,42 @@ function mainInProcess(directory: string): { code: number; err: string[] } {
   platforms. Each spy hands every call it does not plant to the function captured before the spy, never to the
   namespace, which would reach the spy itself.
 */
+describe("a module file is read a second time only where a top-level await can change its tree (#3536)", () => {
+  /** The count of readings `parsedModule` keeps of `text`, and whether two kept readings differ. */
+  function readings(text: string): { count: number; differ: boolean } {
+    const parsed = parsedModule(Buffer.from(text));
+    if (parsed === null) throw new Error(`${text} does not parse`);
+    const [first, second] = parsed.programs.map((program) => JSON.stringify(program));
+    return { count: parsed.programs.length, differ: second !== undefined && first !== second };
+  }
+
+  test.each([
+    "import a from 'a'; async function f() { await a(); }",
+    "const f = async () => await g();",
+    "function f() { return await; }",
+    "var await = 1;",
+    "class A { x = await; }",
+    "aw\\u0061it (x);",
+    "({ await: 1 }); x.await(1);",
+  ])("%p has no await outside a function, so one reading serves for both", (text) => {
+    expect(readings(text)).toEqual({ count: 1, differ: false });
+  });
+
+  test.each(["await (load);", "if (a) await (b);", "label: { await (x) }"])(
+    "%p reads as an await and as a call of a function named await, so both readings are kept",
+    (text) => {
+      expect(readings(text)).toEqual({ count: 2, differ: true });
+    },
+  );
+
+  test.each(["await load();", "for await (const a of b) {}", "var await = 1; await;"])(
+    "%p parses one way only, and that one reading is kept",
+    (text) => {
+      expect(readings(text)).toEqual({ count: 1, differ: false });
+    },
+  );
+});
+
 describe("an unwritable providers directory", () => {
   describeIf(NO_UNWRITABLE_DIRECTORY, "a directory of mode 0o555", () => {
     test("an unwritable providers directory is named by one sentence, writing nothing, exit 1", async () => {
