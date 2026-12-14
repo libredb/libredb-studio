@@ -131,7 +131,7 @@
   "scripts": {
     "dev": "node scripts/copy-monaco.mjs && node scripts/next-with-seed-assets.mjs dev",
     "build": "node scripts/copy-monaco.mjs && next build",
-    "build:lib": "bun scripts/library-providers.ts stage && tsup && bun scripts/build-lib-declarations.ts && node scripts/copy-theme.mjs && node scripts/build-lock-module.mjs && bun scripts/library-providers.ts place",
+    "build:lib": "bun scripts/library-providers.ts stage && tsup && bun scripts/build-lib-declarations.ts && node scripts/copy-theme.mjs && node scripts/build-lock-module.mjs && node scripts/build-admit-module.mjs && node scripts/build-install-module.mjs && bun scripts/library-providers.ts place",
     "attw": "rm -rf .attw && bun pm pack --quiet --destination .attw && attw .attw/*.tgz --profile node16 --exclude-entrypoints styles.css",
     "lib:closure": "node scripts/check-lib-closure.mjs",
     "lib:load": "node scripts/check-lib-load.mjs",
@@ -177,6 +177,7 @@
     "isolation:baseline": "bun scripts/isolation-ratchet.ts --write",
     "prose:baseline": "bun scripts/core-engine-prose.ts --write",
     "providers:lock": "bun scripts/providers-lock.ts",
+    "providers:install": "bun scripts/providers-install.ts",
     "providers:key": "bun scripts/providers-key.ts",
     "providers:pack": "bun scripts/providers-pack.ts",
     "security:check": "node scripts/security-check.mjs",

@@ -130,10 +130,15 @@ import {
   type StringForm,
 } from "../src/lib/provider-host/providers-lock-format";
 
-/** The usage every channel prints: the command an operator runs, and the form a checkout of Studio runs. */
+/**
+ * The usage every channel prints, for both `providers` subcommands, the lock and the installer
+ * (scripts/providers-install.ts, which prints the same text): the commands an operator runs, and the form a checkout of
+ * Studio runs.
+ */
 export const USAGE = [
   "Usage: libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>]",
-  "       (in a checkout of Studio: bun run providers:lock -- --dir <absolute directory> [--grants <absolute file>])",
+  "       libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>]",
+  "       (in a checkout of Studio: bun run providers:lock -- with the lock's arguments, or bun run providers:install -- with the install's)",
 ].join("\n");
 const PREFIX = "providers:lock";
 
