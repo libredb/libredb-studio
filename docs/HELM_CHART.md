@@ -194,7 +194,7 @@ Most non-sensitive configuration flows through a ConfigMap (the seed-connection 
 | `PORT` | `service.targetPort` | Always |
 | `HOSTNAME` | `config.bindAddress` - empty by default, which is the "let the image resolve it" sentinel; `extraEnv` overrides it | Always |
 | `NEXT_TELEMETRY_DISABLED` | Fixed `1` | Always |
-| `NODE_OPTIONS` | Fixed `--max-old-space-size=384` | Always |
+| `NODE_OPTIONS` | `--max-old-space-size` from `maxOldSpaceSizeMiB` ([section 15](#15-heap-limit)) and a fixed `--max-semi-space-size=8` | Always |
 | `NEXT_PUBLIC_AUTH_PROVIDER` | `authProvider` | Always |
 | `LOG_LEVEL` | `config.logLevel` | Always |
 | `AUTH_BOOTSTRAP` | `config.authBootstrap` | When non-empty (chart default: `""` - omitted) |
@@ -378,6 +378,25 @@ A hook Job that patches `consoles.operator.openshift.io` would need a hook Servi
 Turning the plugin on is a one-time cluster-admin act that changes every console session, so a cluster admin does it on the console's Console plugins page or with the guarded patch the install notes print, and the operator path offers the install form's toggle.
 
 `tests/unit/helm-chart-openshift-plugin.test.ts` pins these rules.
+
+### 15. Heap limit
+
+The ConfigMap writes `NODE_OPTIONS` as `--max-old-space-size=<maxOldSpaceSizeMiB> --max-semi-space-size=8`.
+`maxOldSpaceSizeMiB` is V8's old-space limit, one explicit value set together with `resources.limits.memory` from the table below.
+The chart computes nothing from the memory limit, so the rendered value is always the one in the values.
+`--max-semi-space-size=8` is fixed: without it V8 grows the young generation to 64 MB or more at start-up and after bursts of requests and keeps it resident, and with it the server is ready at about 190 MB instead of about 240 MB (#3532).
+
+| `resources.limits.memory` | `maxOldSpaceSizeMiB` |
+| --- | --- |
+| `512Mi` (default) | `384` (default) |
+| `1Gi` | `640` |
+
+Each row was measured with 42 bundled packages: 200 requests a second for 150 s over Postgres, MongoDB, Redis and SQLite, under that memory limit, answered every request, at a peak of about 260 MB.
+That load leaves the live heap near 106 MB, so it shows each pair runs, not where the old-space limit binds.
+A limit not in the table has not been measured.
+
+The default memory request, `384Mi`, is what an idle server with 100 signed-in users holds.
+`tests/unit/helm-chart-heap.test.ts` pins the rendered value and the request.
 
 ## Release Pipeline
 

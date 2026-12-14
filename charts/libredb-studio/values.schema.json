@@ -42,6 +42,11 @@
       "minimum": 1,
       "description": "Number of replicas"
     },
+    "maxOldSpaceSizeMiB": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "V8's old-space limit in MiB (--max-old-space-size), set with resources.limits.memory from docs/HELM_CHART.md, \"15. Heap limit\""
+    },
     "image": {
       "type": "object",
       "properties": {

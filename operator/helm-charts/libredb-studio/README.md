@@ -41,7 +41,7 @@ helm install libredb libredb/libredb-studio \
 
 ```bash
 helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
-  --version 0.1.125 \
+  --version 0.1.126 \
   --set secrets.jwtSecret=$(openssl rand -base64 32) \
   --set secrets.adminPassword=MyAdmin123
 ```
@@ -838,6 +838,8 @@ helm uninstall libredb
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `replicaCount` | Number of replicas | `1` |
+| `resources` | The server container's requests and limits | requests `100m` CPU and `384Mi` memory, limit `512Mi` memory |
+| `maxOldSpaceSizeMiB` | V8's old-space limit in MiB, written into `NODE_OPTIONS` beside the fixed `--max-semi-space-size=8`; set it together with `resources.limits.memory` from the [heap limit table](https://github.com/libredb/libredb-studio/blob/main/docs/HELM_CHART.md#15-heap-limit), since the chart computes nothing from the limit | `384` |
 | `image.repository` | Container image | `ghcr.io/libredb/libredb-studio` |
 | `image.tag` | Image tag | `""` (Chart appVersion) |
 | `image.pullPolicy` | Pull policy | `IfNotPresent` |
@@ -979,7 +981,7 @@ A typical OpenShift install, with the Route, the cluster's trusted CA bundle and
 
 ```bash
 helm install studio libredb/libredb-studio \
-  --version 0.1.125 \
+  --version 0.1.126 \
   --set openshiftRoute.enabled=true \
   --set openshift.trustedCABundle.enabled=true \
   --set openshift.topology.partOf=libredb \
@@ -1020,7 +1022,7 @@ openshift:
 ```
 
 ```bash
-helm install studio libredb/libredb-studio --version 0.1.125 --namespace data -f openshift-values.yaml
+helm install studio libredb/libredb-studio --version 0.1.126 --namespace data -f openshift-values.yaml
 ```
 
 The chart annotates the ServiceAccount with `serviceaccounts.openshift.io/oauth-redirectreference.first`, naming the Route, and `serviceaccounts.openshift.io/oauth-redirecturi.first`, the callback path under `config.basePath`, so the OAuth server accepts that one callback.
