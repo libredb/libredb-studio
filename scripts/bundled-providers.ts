@@ -16,7 +16,8 @@
  * `buildBundledProviders(options)`:
  * 1. reads the list and the variants (`bundledList`); a refused list, and a variant `options.variant` names that the
  *    variants file does not hold, each write nothing;
- * 2. holds the output directory to exist, be a directory, be empty and lie outside the repository's real path, each
+ * 2. holds the output directory to exist, be a directory, be empty and lie outside the repository's real path or inside
+ *    its `node_modules/.cache/`, which git ignores and where scripts/next-with-seed-assets.mjs keeps a checkout's, each
  *    failure one sentence, and nothing written;
  * 3. installs the list into a new directory under `options.temporaryRoot`: it copies the list and its lockfile there,
  *    a missing lockfile being one sentence, and runs `options.install`, the frozen install of the lockfile
@@ -80,7 +81,8 @@
  * for the targets it states, and with none stated runs the plain install, the running platform's.
  * It runs under Bun, since the install is Bun's. Callers: scripts/build-standalone-payload.sh, into the payload's
  * `providers/`, scripts/build-desktop-appimage.sh, into the glibc-only directory the AppImage stages in place of the
- * payload's, scripts/next-with-seed-assets.mjs, into a directory of its own per checkout run, the bundled-providers
+ * payload's, scripts/next-with-seed-assets.mjs, into a directory per input digest under the checkout's
+ * `node_modules/.cache/`, the bundled-providers
  * stage of each image's Dockerfile, which the runner stage copies to `/app/providers`, and the published library's
  * stage step (`stageLibraryProviders` in scripts/library-providers.ts), which copies it into the library's staging
  * directory. The payload, AppImage and image callers state their targets, so step 7 requires their files; the checkout
@@ -164,7 +166,10 @@ export const bunInstall: BundledInstall = (directory, flags, environment) => {
 export interface BundledOptions {
   /** The repository's real path: its list names the packages, and nothing is written inside it. */
   readonly repositoryRoot: string;
-  /** An existing empty directory outside the repository: the bundled providers directory to write. */
+  /**
+   * An existing empty directory outside the repository, or inside its node_modules/.cache: the bundled providers
+   * directory to write.
+   */
   readonly out: string;
   /** An existing directory outside the repository, where the step makes its install directory. */
   readonly temporaryRoot: string;
@@ -423,7 +428,10 @@ function liesInside(inner: string, outer: string): boolean {
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
 }
 
-/** The real path of the output directory `out`, which must exist, be an empty directory and lie outside the repository. */
+/**
+ * The real path of the output directory `out`, which must exist, be an empty directory and lie outside the repository
+ * or inside its `node_modules/.cache/`.
+ */
 function outputDirectory(out: string, repositoryRoot: string): { real: string } | string {
   const refuse = (why: string): string => `${PREFIX}: ${out}: the output directory ${why}`;
   let real: string;
@@ -435,7 +443,10 @@ function outputDirectory(out: string, repositoryRoot: string): { real: string } 
   }
   if (!fs.statSync(real).isDirectory()) return refuse("is not a directory");
   if (fs.readdirSync(real).length > 0) return refuse("is not empty");
-  if (liesInside(real, repositoryRoot)) return refuse(`lies inside the repository ${repositoryRoot}`);
+  const cache = path.join(repositoryRoot, "node_modules", ".cache");
+  if (liesInside(real, repositoryRoot) && !(real !== cache && liesInside(real, cache))) {
+    return refuse(`lies inside the repository ${repositoryRoot}`);
+  }
   return { real };
 }
 

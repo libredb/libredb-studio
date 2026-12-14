@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The launcher of `bun dev` and `bun start` (package.json `dev` and `start`): runs the Next.js CLI with the bundled
- * providers directory it writes for the run and, under `start`, NEXT_MANUAL_SIG_HANDLE=true on Node.js and glibc's fixed
+ * providers directory it stages for the checkout's inputs and, under `start`, NEXT_MANUAL_SIG_HANDLE=true on Node.js and glibc's fixed
  * mmap threshold on Linux, each as a paragraph below says.
  *
  * Next.js reads the process environment before any .env file and skips a key already there, so this launcher has to
@@ -34,25 +34,41 @@
  * caller's own NODE_OPTIONS when set and non-empty, as the npx launcher gives its server (youngGenerationEnv says why),
  * so a caller's own value of the flag still wins; `dev` and `build` pass the caller's NODE_OPTIONS on as given.
  *
- * Every run also writes Studio's bundled providers directory and names it to the Next.js CLI with
- * LIBREDB_BUNDLED_PROVIDERS_DIR, so a checkout's server admits the packages distribution/bundled/package.json lists,
- * as a payload's does (docs/DISTRIBUTION.md, "Bundled providers directory"). The variable is Studio's own, never a
- * caller's: one set in the caller's environment, or in a .env file Next.js loads for the command, stops this launcher
- * with exit code 1 before anything is written, the refusal naming the environment or each file that sets it. Then the
- * launcher makes a directory of its own for this run under the system's temporary directory
- * (`libredb-studio-bundled-providers-<random>`), since several servers of one checkout start at once under Playwright,
- * and runs `bun scripts/bundled-providers.ts --out <it>` with the caller's environment: Bun is found on PATH, with no
- * shell (bun.exe on Windows), since the step runs under Bun and installs the bundled list with Bun's frozen install,
- * so `bun dev` and `bun start` need Bun on PATH. The step's standard output and standard error go to one file beside the directory,
- * `<directory>.log`, so the step may print any amount, and that file is removed once the step ends; a file already
- * there, or one that cannot be written, read or removed, is one sentence naming it, exit 1. The step's output is shown
- * only when it fails: a step that cannot start or exits other than 0 has its output printed on standard error with one
- * sentence of its own (no bun found on PATH, any other error starting it, or the exit code or signal it ended with),
- * its directory removed and this launcher exits with 1 before the Next.js CLI runs. Once the CLI exits, the directory
- * is removed before this launcher exits; a removal that fails is one sentence naming the directory, exit 1. A signal
- * that ends this launcher before the CLI exists, while the step runs included, leaves the directory and its output file
- * behind in the temporary directory, and so does a launcher killed by SIGKILL at any point, as Playwright stops the
- * servers it started: such leftovers are `libredb-studio-bundled-providers-*` entries under the OS temporary directory.
+ * Every run also names Studio's bundled providers directory to the Next.js CLI with LIBREDB_BUNDLED_PROVIDERS_DIR, so a
+ * checkout's server admits the packages distribution/bundled/package.json lists, as a payload's does
+ * (docs/DISTRIBUTION.md, "Bundled providers directory"). The variable is Studio's own, never a caller's: one set in the
+ * caller's environment, or in a .env file Next.js loads for the command, stops this launcher with exit code 1 before
+ * anything is written, the refusal naming the environment or each file that sets it.
+ *
+ * The directory is staged once per input digest, in the checkout's own
+ * `node_modules/.cache/libredb-studio/bundled-providers/<digest>/`. The digest is the sha256 over, in this order and
+ * each framed by its name and its byte length so no two inputs share one: distribution/bundled/package.json,
+ * distribution/bundled/bun.lock, distribution/bundled-providers.json, process.platform, process.arch, and the step's own
+ * source, BUNDLED_STEP_SOURCES (scripts/bundled-providers.ts and every repository file it imports statically,
+ * transitively). An input that cannot be read is one sentence naming it, exit 1. A directory of that digest that
+ * exists is named to the server as it is and the step does not run; the server's boot verifies every file's digest, so
+ * a damaged one is refused there.
+ *
+ * Otherwise the launcher runs `bun scripts/bundled-providers.ts --out <it>` into a temporary sibling,
+ * `<digest>.tmp-<pid>-<random>`, with the caller's environment: Bun is found on PATH, with no shell (bun.exe on Windows),
+ * since the step runs under Bun and installs the bundled list with Bun's frozen install, so `bun dev` and `bun start`
+ * need Bun on PATH. The step's standard output and standard error go to one file beside the temporary directory,
+ * `<it>.log`, so the step may print any amount, and that file is removed once the step ends; a file already there, or
+ * one that cannot be written, read or removed, is one sentence naming it, exit 1. The step's output is shown only when
+ * it fails: a step that cannot start or exits other than 0 has its output printed on standard error with one sentence
+ * of its own (no bun found on PATH, any other error starting it, or the exit code or signal it ended with), its
+ * temporary directory removed and this launcher exits with 1 before the Next.js CLI runs. A step that succeeds has its
+ * temporary directory renamed to `<digest>`. When that rename fails because `<digest>` now exists, a launcher of the
+ * same checkout started at the same time having renamed its own first, as several servers of one checkout start at
+ * once under Playwright, the temporary directory is removed and the existing one is named to the server; any other
+ * rename failure is one sentence naming both, exit 1.
+ *
+ * What stays: the staged directory outlives the CLI, so the next start reuses it. At every start, before staging, each
+ * `<digest>.tmp-<pid>-*` entry whose pid names no running process is removed, the directory and the output file a
+ * launcher left when a signal or SIGKILL ended it while its step ran; one whose pid runs is kept, since that launcher
+ * may still be staging. After writing a new `<digest>`, the launcher removes every other digest's directory of this
+ * checkout, those of older inputs, so a server of the same checkout still running on an older digest loses its
+ * directory. A removal that fails is one sentence naming the entry, exit 1.
  *
  * Every argument is passed to the Next.js CLI unchanged. The CLI is the `next` binary named by the `bin` field of the
  * checkout's own node_modules/next/package.json, run with this Node.js, so no shell, no PATH lookup and no package
@@ -80,9 +96,19 @@
  * Tested by tests/unit/next-with-seed-assets.test.ts, which spawns it.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { createRequire } from "node:module";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -99,6 +125,34 @@ const NEXT_MANIFEST = path.join(NODE_MODULES, "next", "package.json");
 const FORWARDED_SIGNALS = ["SIGINT", "SIGTERM"];
 const BUNDLED_VARIABLE = "LIBREDB_BUNDLED_PROVIDERS_DIR";
 const BUNDLED_STEP = path.join(CHECKOUT, "scripts", "bundled-providers.ts");
+/** Where a checkout's bundled providers directories are staged, each named by the digest of its inputs. */
+const BUNDLED_ROOT = path.join(NODE_MODULES, ".cache", "libredb-studio", "bundled-providers");
+/** A staged directory's name: its input digest. */
+const STAGED_DIGEST = /^[0-9a-f]{64}$/;
+/** A temporary sibling a launcher stages into, or the step's output file beside it, with the launcher's pid. */
+const STAGING_TEMPORARY = /^[0-9a-f]{64}\.tmp-(\d+)-/;
+/** The bundled step's data inputs, read for the input digest before the step's own source. */
+const BUNDLED_DATA_INPUTS = [
+  "distribution/bundled/package.json",
+  "distribution/bundled/bun.lock",
+  "distribution/bundled-providers.json",
+];
+/**
+ * The bundled step's own source: scripts/bundled-providers.ts and every repository file it imports statically,
+ * transitively, sorted; tests/unit/next-with-seed-assets.test.ts holds it to the real import closure.
+ */
+const BUNDLED_STEP_SOURCES = [
+  "scripts/bundled-providers.ts",
+  "scripts/bundled-set.mjs",
+  "scripts/providers-lock.ts",
+  "src/lib/grant-register/parse.ts",
+  "src/lib/grant-register/register.schema.json",
+  "src/lib/grant-register/schema-subset.ts",
+  "src/lib/one-line-quote.ts",
+  "src/lib/provider-host/lock-refusals.ts",
+  "src/lib/provider-host/provider-artifact.ts",
+  "src/lib/provider-host/providers-lock-format.ts",
+];
 const BUNDLED_RULE =
   "and it is Studio's own: in a checkout of Studio this launcher sets it to the bundled providers directory it writes";
 
@@ -181,54 +235,131 @@ if (combinedEnv[BUNDLED_VARIABLE] !== undefined) {
   process.exit(1);
 }
 
-const bundled = mkdtempSync(path.join(os.tmpdir(), "libredb-studio-bundled-providers-"));
-/** Removes this run's bundled providers directory; a removal that fails stops this launcher with exit 1. */
-function removeBundled() {
+/** The sha256 of the step's inputs, each part framed by its name and its length; a missing input stops the launcher. */
+function inputDigest() {
+  const hash = createHash("sha256");
+  const part = (name, bytes) => {
+    hash.update(`${name}\0${bytes.length}\0`);
+    hash.update(bytes);
+  };
+  for (const input of BUNDLED_DATA_INPUTS) part(input, readInput(input));
+  part("process.platform", Buffer.from(process.platform));
+  part("process.arch", Buffer.from(process.arch));
+  for (const input of BUNDLED_STEP_SOURCES) part(input, readInput(input));
+  return hash.digest("hex");
+}
+/** The bytes of the checkout's `input`, a repository path in POSIX form; one that cannot be read stops the launcher. */
+function readInput(input) {
+  const file = path.join(CHECKOUT, ...input.split("/"));
   try {
-    rmSync(bundled, { recursive: true, force: true });
+    return readFileSync(file);
   } catch (error) {
     console.error(
-      `Could not remove the bundled providers directory ${bundled}: ${error instanceof Error ? error.message : String(error)}`,
+      `Could not read ${file}, an input of the bundled providers directory: ${error instanceof Error ? error.message : String(error)}`,
     );
     process.exit(1);
   }
 }
-// The step's output goes to a file beside the directory, never to a pipe, so its size has no cap; "wx" refuses a file
-// already there.
-const stepOutput = `${bundled}.log`;
-let step;
-let printed;
-try {
-  const output = openSync(stepOutput, "wx");
+
+/** Whether the process `pid` runs: signal 0 tests it, ESRCH says none does, EPERM that one runs as another user. */
+function running(pid) {
   try {
-    step = spawnSync("bun", [BUNDLED_STEP, "--out", bundled], { env: callerEnv, stdio: ["ignore", output, output] });
-  } finally {
-    closeSync(output);
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error.code === "ESRCH") return false;
+    if (error.code === "EPERM") return true;
+    throw error;
   }
-  printed = readFileSync(stepOutput);
-  rmSync(stepOutput);
-} catch (error) {
-  console.error(
-    `The bundled providers step's output file ${stepOutput} could not be written, read or removed: ${error instanceof Error ? error.message : String(error)}`,
-  );
-  removeBundled();
-  process.exit(1);
 }
-if (step.error !== undefined || step.status !== 0) {
-  // Awaited: a write to a pipe may still be pending when process.exit runs, which would cut the output short.
-  await new Promise((resolve, reject) => {
-    process.stderr.write(printed, (error) => (error ? reject(error) : resolve()));
-  });
-  console.error(
-    step.error?.code === "ENOENT"
-      ? "Could not find bun on PATH to run the bundled providers step (bun scripts/bundled-providers.ts): bun dev and bun start need Bun on PATH."
-      : step.error !== undefined
-        ? `Could not run the bundled providers step (bun scripts/bundled-providers.ts): ${step.error.message}.`
-        : `The bundled providers step (bun scripts/bundled-providers.ts) exited with ${step.status ?? step.signal}, so no server is started.`,
-  );
-  removeBundled();
-  process.exit(1);
+
+/** Removes the staging entry `name`, a directory or a step's output file; a removal that fails stops the launcher. */
+function removeStaged(name) {
+  const entry = path.join(BUNDLED_ROOT, name);
+  try {
+    rmSync(entry, { recursive: true, force: true });
+  } catch (error) {
+    console.error(
+      `Could not remove ${entry} from the bundled providers staging directory: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exit(1);
+  }
 }
+
+/**
+ * Runs the bundled step into a temporary sibling of `bundled` and renames it into place, then removes the directories of
+ * every other digest; a concurrent launcher that renamed its own first wins, and this one's is removed.
+ */
+async function stageBundled() {
+  const temporary = `${bundled}.tmp-${process.pid}-${randomBytes(8).toString("hex")}`;
+  mkdirSync(temporary);
+  // The step's output goes to a file beside the directory, never to a pipe, so its size has no cap; "wx" refuses a
+  // file already there.
+  const stepOutput = `${temporary}.log`;
+  let step;
+  let printed;
+  try {
+    const output = openSync(stepOutput, "wx");
+    try {
+      step = spawnSync("bun", [BUNDLED_STEP, "--out", temporary], {
+        env: callerEnv,
+        stdio: ["ignore", output, output],
+      });
+    } finally {
+      closeSync(output);
+    }
+    printed = readFileSync(stepOutput);
+    rmSync(stepOutput);
+  } catch (error) {
+    console.error(
+      `The bundled providers step's output file ${stepOutput} could not be written, read or removed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    removeStaged(path.basename(temporary));
+    process.exit(1);
+  }
+  if (step.error !== undefined || step.status !== 0) {
+    // Awaited: a write to a pipe may still be pending when process.exit runs, which would cut the output short.
+    await new Promise((resolve, reject) => {
+      process.stderr.write(printed, (error) => (error ? reject(error) : resolve()));
+    });
+    console.error(
+      step.error?.code === "ENOENT"
+        ? "Could not find bun on PATH to run the bundled providers step (bun scripts/bundled-providers.ts): bun dev and bun start need Bun on PATH."
+        : step.error !== undefined
+          ? `Could not run the bundled providers step (bun scripts/bundled-providers.ts): ${step.error.message}.`
+          : `The bundled providers step (bun scripts/bundled-providers.ts) exited with ${step.status ?? step.signal}, so no server is started.`,
+    );
+    removeStaged(path.basename(temporary));
+    process.exit(1);
+  }
+  try {
+    renameSync(temporary, bundled);
+  } catch (error) {
+    // POSIX refuses a rename onto a directory that holds files with ENOTEMPTY or EEXIST, Windows with EPERM.
+    if (!["ENOTEMPTY", "EEXIST", "EPERM"].includes(error.code) || !existsSync(bundled)) {
+      console.error(
+        `Could not rename the bundled providers directory ${temporary} to ${bundled}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      removeStaged(path.basename(temporary));
+      process.exit(1);
+    }
+    removeStaged(path.basename(temporary));
+    return;
+  }
+  for (const name of readdirSync(BUNDLED_ROOT)) {
+    if (name !== digest && STAGED_DIGEST.test(name)) removeStaged(name);
+  }
+}
+
+const digest = inputDigest();
+const bundled = path.join(BUNDLED_ROOT, digest);
+mkdirSync(BUNDLED_ROOT, { recursive: true });
+// A launcher that ended while its step ran left its temporary directory and the step's output file beside it.
+for (const name of readdirSync(BUNDLED_ROOT)) {
+  const pid = STAGING_TEMPORARY.exec(name)?.[1];
+  if (pid !== undefined && !running(Number(pid))) removeStaged(name);
+}
+if (!existsSync(bundled)) await stageBundled();
 
 const env = {
   ...callerEnv,
@@ -244,12 +375,10 @@ for (const signal of FORWARDED_SIGNALS) process.on(signal, forward);
 const child = spawn(process.execPath, [cli, ...process.argv.slice(2)], { env, stdio: "inherit" });
 child.on("error", (error) => {
   console.error(`Could not start the Next.js CLI: ${error.message}`);
-  removeBundled();
   process.exit(1);
 });
 // Node.js reports exactly one of the two.
 child.on("exit", (code, signal) => {
-  removeBundled();
   if (signal === null) process.exit(code);
   // End with the same signal, so whatever started this process sees what ended the Next.js CLI; with the forwarding
   // listeners gone, the signal takes its default action.

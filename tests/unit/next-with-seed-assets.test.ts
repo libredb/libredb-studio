@@ -29,7 +29,7 @@ afterAll(() => fs.rmSync(tempDir, { recursive: true, force: true }));
 
 /**
  * The stub Next.js CLI. With no mode it prints `{ manualSignalHandling, mallocTunables, nodeOptions, bundledProviders,
- * bundledLock, runtime, argv, cwd, keys }`, where
+ * bundledLock, bundledStamp, runtime, argv, cwd, keys }`, where
  * runtime is `bun` or `node` and keys are its environment's names. `exit <code>` exits with that code;
  * `die <signal>` ends itself with that signal; `wait` prints `ready` once its SIGINT and SIGTERM handlers are
  * installed and exits 130 or 143 on them; `sleep` installs no handler, so either signal ends it. Each mode that waits
@@ -52,20 +52,35 @@ if (mode === "exit") {
 } else {
   const bundledProviders = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR ?? null;
   const bundledLock = bundledProviders !== null && require("node:fs").existsSync(require("node:path").join(bundledProviders, "providers.lock.json"));
-  console.log(JSON.stringify({ manualSignalHandling: process.env.NEXT_MANUAL_SIG_HANDLE ?? null, mallocTunables: process.env.GLIBC_TUNABLES ?? null, nodeOptions: process.env.NODE_OPTIONS ?? null, bundledProviders, bundledLock, runtime: typeof process.versions.bun === "string" ? "bun" : "node", argv: process.argv.slice(2), cwd: process.cwd(), keys: Object.keys(process.env) }));
+  const stampFile = bundledProviders === null ? null : require("node:path").join(bundledProviders, "stamp");
+  const bundledStamp = stampFile !== null && require("node:fs").existsSync(stampFile) ? require("node:fs").readFileSync(stampFile, "utf8") : null;
+  console.log(JSON.stringify({ manualSignalHandling: process.env.NEXT_MANUAL_SIG_HANDLE ?? null, mallocTunables: process.env.GLIBC_TUNABLES ?? null, nodeOptions: process.env.NODE_OPTIONS ?? null, bundledProviders, bundledLock, bundledStamp, runtime: typeof process.versions.bun === "string" ? "bun" : "node", argv: process.argv.slice(2), cwd: process.cwd(), keys: Object.keys(process.env) }));
 }
 `;
 
 /**
  * The stub bundled step, run as `bun scripts/bundled-providers.ts --out <directory>`: it appends its arguments to
- * `bundled-step.log` at the fixture checkout's root and writes an empty lock into the directory.
+ * `bundled-step.log` at the fixture checkout's root and writes an empty lock and a `stamp` of its own into the
+ * directory. STUB_STEP_MODE picks a mode: `hang` writes nothing more and exits by itself after three seconds, so a case
+ * can end the launcher while the step runs; `barrier` waits, for at most five seconds, until two runs have logged, so
+ * two launchers' steps overlap.
  */
 const STEP_STUB = `
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 const argv = process.argv.slice(2);
-appendFileSync(path.join(import.meta.dir, "..", "bundled-step.log"), JSON.stringify(argv) + "\\n");
+const log = path.join(import.meta.dir, "..", "bundled-step.log");
+appendFileSync(log, JSON.stringify(argv) + "\\n");
+if (process.env.STUB_STEP_MODE === "hang") {
+  await Bun.sleep(3000);
+  process.exit(0);
+}
+if (process.env.STUB_STEP_MODE === "barrier") {
+  const until = Date.now() + 5000;
+  while (readFileSync(log, "utf8").trim().split("\\n").length < 2 && Date.now() < until) await Bun.sleep(20);
+}
 writeFileSync(path.join(argv[1], "providers.lock.json"), '{ "lockVersion": 1, "entries": [] }\\n');
+writeFileSync(path.join(argv[1], "stamp"), crypto.randomUUID());
 `;
 
 /** A stub bundled step that records its arguments, prints a refusal on each stream and exits 3. */
@@ -77,6 +92,35 @@ console.log("stub step output");
 console.error("stub step refusal");
 process.exit(3);
 `;
+
+/**
+ * The repository files the launcher's input digest reads as the bundled step's source, from its BUNDLED_STEP_SOURCES
+ * constant, which is a list of double-quoted strings.
+ */
+function launcherStepSources(): string[] {
+  const text = fs.readFileSync(path.join(ROOT, LAUNCHER), "utf8");
+  const found = /const BUNDLED_STEP_SOURCES = (\[[^\]]*\]);/.exec(text);
+  if (found?.[1] === undefined) throw new Error(`${LAUNCHER} declares no BUNDLED_STEP_SOURCES list`);
+  return JSON.parse(found[1].replace(/,\s*\]$/, "]")) as string[];
+}
+
+/** The bundled step's data inputs the launcher's digest reads besides its source. */
+const BUNDLED_DATA_INPUTS = [
+  "distribution/bundled/package.json",
+  "distribution/bundled/bun.lock",
+  "distribution/bundled-providers.json",
+];
+
+/** The directory under a fixture checkout `root` that holds its staged bundled providers directories. */
+function stagingRoot(root: string): string {
+  return path.join(root, "node_modules", ".cache", "libredb-studio", "bundled-providers");
+}
+
+/** The entries of a fixture checkout's staging directory, sorted; none when it does not exist. */
+function staged(root: string): string[] {
+  const directory = stagingRoot(root);
+  return fs.existsSync(directory) ? fs.readdirSync(directory).sort() : [];
+}
 
 /** The arguments each bundled step run of the fixture checkout `root` was given, in order. */
 function stepRuns(root: string): string[][] {
@@ -126,6 +170,11 @@ function checkout({
   fs.mkdirSync(path.join(root, "scripts"));
   fs.mkdirSync(path.join(root, "bin", "lib"), { recursive: true });
   fs.copyFileSync(path.join(ROOT, LAUNCHER), path.join(root, LAUNCHER));
+  // Every file the launcher's input digest reads; the step's own source is the stub, the others placeholders.
+  for (const file of [...BUNDLED_DATA_INPUTS, ...launcherStepSources()]) {
+    fs.mkdirSync(path.join(root, path.dirname(file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), `placeholder ${file}\n`);
+  }
   fs.writeFileSync(path.join(root, "scripts", "bundled-providers.ts"), bundledStep);
   fs.copyFileSync(
     path.join(ROOT, "bin", "lib", "launcher-utils.mjs"),
@@ -222,6 +271,7 @@ function report(result: ReturnType<typeof run>): {
   nodeOptions: string | null;
   bundledProviders: string | null;
   bundledLock: boolean;
+  bundledStamp: string | null;
   runtime: "bun" | "node";
   argv: string[];
   cwd: string;
@@ -262,23 +312,131 @@ describe("bun dev and bun start run Next.js through scripts/next-with-seed-asset
 });
 
 describe("scripts/next-with-seed-assets.mjs on a checkout fixture with a stub Next.js CLI", () => {
-  test("a checkout run packs the listed packages outside the checkout and names them to the server", () => {
+  test("a checkout run stages the listed packages under the checkout's node_modules/.cache by input digest and names them to the server", () => {
     for (const command of ["dev", "start"]) {
       const root = checkout();
       const reported = report(run(root, [command]));
       const bundled = reported.bundledProviders as string;
       expect([command, path.isAbsolute(bundled ?? "")]).toEqual([command, true]);
-      // A directory of its own under the system's temporary directory, outside the checkout.
-      expect(real(path.dirname(bundled))).toBe(real(os.tmpdir()));
-      expect(path.basename(bundled).startsWith("libredb-studio-bundled-providers-")).toBe(true);
-      expect(path.relative(root, bundled).startsWith("..")).toBe(true);
-      // The bundled step wrote it, its lock was there while the server ran, and it is removed once the server exits.
-      expect(stepRuns(root)).toEqual([["--out", bundled]]);
+      // The directory named by its input digest in the checkout's own staging directory.
+      expect(path.dirname(bundled)).toBe(stagingRoot(root));
+      expect(path.basename(bundled)).toMatch(/^[0-9a-f]{64}$/);
+      // The step wrote a temporary sibling, renamed into place; its lock was there while the server ran.
+      const [[flag, out] = []] = stepRuns(root);
+      expect([stepRuns(root).length, flag]).toEqual([1, "--out"]);
+      expect(path.dirname(out as string)).toBe(stagingRoot(root));
+      expect(path.basename(out as string)).toMatch(new RegExp(`^${path.basename(bundled)}\\.tmp-\\d+-[0-9a-f]+$`));
       expect(reported.bundledLock).toBe(true);
-      expect(fs.existsSync(bundled)).toBe(false);
-      // The step's output file beside it is removed once the step ends.
-      expect(fs.existsSync(`${bundled}.log`)).toBe(false);
+      // It is kept once the server exits, and the step's output file beside the temporary one is removed.
+      expect(staged(root)).toEqual([path.basename(bundled)]);
     }
+  });
+
+  test("a second start with unchanged inputs names the same directory and does not run the step", () => {
+    const root = checkout();
+    const first = report(run(root, ["start"]));
+    const second = report(run(root, ["dev"]));
+    expect(second.bundledProviders).toBe(first.bundledProviders);
+    expect(second.bundledStamp).toBe(first.bundledStamp);
+    expect(stepRuns(root).length).toBe(1);
+  });
+
+  test.each([...BUNDLED_DATA_INPUTS, "scripts/bundled-providers.ts", "src/lib/provider-host/provider-artifact.ts"])(
+    "a changed %s stages a new directory and removes the older one",
+    (input) => {
+      const root = checkout();
+      const first = report(run(root, ["dev"])).bundledProviders as string;
+      fs.appendFileSync(path.join(root, input), "\n// changed\n");
+      const second = report(run(root, ["dev"])).bundledProviders as string;
+      expect(second).not.toBe(first);
+      expect(stepRuns(root).length).toBe(2);
+      expect(staged(root)).toEqual([path.basename(second)]);
+    },
+  );
+
+  test("a missing digest input stops the launcher with exit 1 by name and runs no step", () => {
+    const root = checkout();
+    fs.rmSync(path.join(root, "distribution", "bundled", "bun.lock"));
+    const result = run(root, ["dev"]);
+    expect([result.exitCode, result.stdout]).toEqual([1, ""]);
+    expect(result.stderr).toContain(path.join(root, "distribution", "bundled", "bun.lock"));
+    expect(stepRuns(root)).toEqual([]);
+    expect(staged(root)).toEqual([]);
+  });
+
+  test("the step's source list in the launcher is the static import closure of scripts/bundled-providers.ts", () => {
+    const transpiler = new Bun.Transpiler({ loader: "tsx" });
+    const closure = new Set<string>();
+    const queue = ["scripts/bundled-providers.ts"];
+    for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
+      if (closure.has(file)) continue;
+      closure.add(file);
+      if (!/\.(?:[cm]?[jt]sx?)$/.test(file)) continue;
+      const source = fs.readFileSync(path.join(ROOT, file), "utf8").replace(/^#!.*/, "");
+      for (const { path: specifier } of transpiler.scanImports(source)) {
+        // A repository file: a relative path, or the tsconfig alias @/ for src/; a package or a builtin is not.
+        const base = specifier.startsWith(".")
+          ? path.resolve(ROOT, path.dirname(file), specifier)
+          : specifier.startsWith("@/")
+            ? path.join(ROOT, "src", specifier.slice(2))
+            : undefined;
+        if (base === undefined) continue;
+        const candidates = ["", ".ts", ".tsx", ".mjs", ".js", "/index.ts"].map((suffix) => base + suffix);
+        const found = candidates.find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
+        if (found === undefined) throw new Error(`${file} imports ${specifier}, which resolves to no file`);
+        queue.push(path.relative(ROOT, found).split(path.sep).join("/"));
+      }
+    }
+    expect(launcherStepSources()).toEqual([...closure].sort());
+  });
+
+  testIf(
+    process.platform === "win32" ? "POSIX signals: SIGKILL of a spawned process" : null,
+    "a launcher killed with SIGKILL while the step runs leaves a temporary directory the next start removes",
+    async () => {
+      const root = checkout();
+      const proc = Bun.spawn([node(), path.join(root, LAUNCHER), "dev"], {
+        cwd: tempDir,
+        env: envWith({ STUB_STEP_MODE: "hang" }),
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const until = Date.now() + 10_000;
+      while (stepRuns(root).length === 0 && Date.now() < until) await Bun.sleep(20);
+      proc.kill("SIGKILL");
+      await proc.exited;
+      const [[, out] = []] = stepRuns(root);
+      expect(staged(root)).toEqual([path.basename(out as string), `${path.basename(out as string)}.log`].sort());
+
+      const reported = report(run(root, ["dev"]));
+      expect(staged(root)).toEqual([path.basename(reported.bundledProviders as string)]);
+    },
+  );
+
+  test("two launchers of one checkout started together both start, and one step's output is renamed into place", async () => {
+    const root = checkout();
+    const start = () =>
+      Bun.spawn([node(), path.join(root, LAUNCHER), "dev"], {
+        cwd: tempDir,
+        env: envWith({ STUB_STEP_MODE: "barrier" }),
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+    const launched = [start(), start()];
+    const results = await Promise.all(
+      launched.map(async (proc) => ({
+        exitCode: await proc.exited,
+        signalCode: proc.signalCode ?? null,
+        stdout: await new Response(proc.stdout).text(),
+        stderr: await new Response(proc.stderr).text(),
+      })),
+    );
+    const [one, two] = results.map(report);
+    // Both steps ran together, and both servers read the one directory the first rename placed.
+    expect(stepRuns(root).length).toBe(2);
+    expect(two?.bundledProviders).toBe(one?.bundledProviders as string);
+    expect(two?.bundledStamp).toBe(one?.bundledStamp as string);
+    expect(staged(root)).toEqual([path.basename(one?.bundledProviders as string)]);
   });
 
   test("a bundled step that fails stops the launcher with exit 1 and starts no server", () => {
