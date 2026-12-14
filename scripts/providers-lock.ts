@@ -4,6 +4,8 @@
  * one entry for every package the directory holds as `<name>/<version>/` or `@<scope>/<name>/<version>/`, each with
  * its name and version (from its path, checked against its package.json), its engine ids and entry (from its manifest,
  * libredb-provider.json), the digest of its files and its import record, its source, `local`, and the import record.
+ * The provider installer writes the same lock through `writeLockWithSources`, which records a package it fetched from
+ * the npm registry as the source `registry` with the integrity it verified; the command itself writes `local` alone.
  *
  * The import record holds every static import of every module file of the package: each regular file
  * whose name ends in `.js`, `.mjs` or `.cjs` in any letter case, reached by the entry or not. A file of any other
@@ -110,6 +112,7 @@ import type { ArtifactFault, PackageName } from "../src/lib/provider-host/provid
 import {
   IMPORT_FROM_FORM,
   IMPORT_SPECIFIER_FORM,
+  INTEGRITY_FORM,
   LOCAL_SOURCE,
   LOCK_BYTE_CAP,
   LOCK_ENTRY_CAP,
@@ -121,6 +124,7 @@ import {
   type ModuleImport,
   PACKAGE_NAME_FORM,
   PACKAGE_VERSION_FORM,
+  REGISTRY_SOURCE,
   serializeProvidersLock,
   sortImports,
   type StringForm,
@@ -783,8 +787,70 @@ function grantedEntries(
   };
 }
 
+/** A package of the directory the provider installer fetched from the npm registry, and the integrity it verified. */
+export interface RegistrySource {
+  readonly name: string;
+  readonly version: string;
+  /** The npm `sha512-` integrity of the tarball it verified (`INTEGRITY_FORM`). */
+  readonly integrity: string;
+}
+
+/**
+ * `entries` with the source of each package `sources` names, `registry` with its integrity; or a sentence for each
+ * source that names no package of the directory, another version of one, a package an earlier source named, or an
+ * integrity outside `INTEGRITY_FORM`, by its index.
+ */
+function sourcedEntries(
+  entries: readonly LockEntry[],
+  sources: readonly RegistrySource[],
+): { readonly entries: LockEntry[] } | { readonly refusals: string[] } {
+  const refusals: string[] = [];
+  const integrities = new Map<string, string>();
+  sources.forEach(({ name, version, integrity }, index) => {
+    const source = `source ${index}`;
+    const entry = entries.find((candidate) => candidate.name === name);
+    const refusal =
+      entry === undefined
+        ? `${source} names ${name} ${version}, a package the directory does not hold`
+        : entry.version !== version
+          ? `${source} names ${name} ${version}, and the directory holds ${name} at version ${entry.version}`
+          : integrities.has(name)
+            ? `${source} names ${name} ${version} a second time`
+            : inForm(integrity, INTEGRITY_FORM)
+              ? null
+              : `${source} of ${name} ${version} has an integrity that is not sha512- and the base64 of 64 bytes`;
+    if (refusal !== null) {
+      refusals.push(`${PREFIX}: ${refusal}`);
+      return;
+    }
+    integrities.set(name, integrity);
+  });
+  if (refusals.length > 0) return { refusals };
+  return {
+    entries: entries.map((entry) => {
+      const integrity = integrities.get(entry.name);
+      return integrity === undefined ? entry : { ...entry, source: REGISTRY_SOURCE, integrity };
+    }),
+  };
+}
+
 /** Writes the lock of `directory`, with the grants of the grants file `grantsFile` when it is not null; the exit code. */
 function writeLock(directory: string, grantsFile: string | null): number {
+  return writeLockWithSources(directory, grantsFile, []);
+}
+
+/**
+ * Writes the lock of `directory` as the command does, with the grants of the grants file `grantsFile` when it is not
+ * null, and each package `sources` names as a `registry` entry with its integrity, every other package `local`; the
+ * exit code. The provider installer calls it over the directory it extracted; the command passes no source, so it
+ * writes `local` entries alone. A source is matched only against a directory read whole, after the grants file, and
+ * any source refused writes nothing.
+ */
+export function writeLockWithSources(
+  directory: string,
+  grantsFile: string | null,
+  sources: readonly RegistrySource[],
+): number {
   let root: string;
   try {
     root = fs.realpathSync.native(directory);
@@ -820,6 +886,11 @@ function writeLock(directory: string, grantsFile: string | null): number {
       if ("refusals" in granted) refusals.push(...granted.refusals);
       else entries = granted.entries;
     }
+  }
+  if (refusals.length === 0) {
+    const sourced = sourcedEntries(entries, sources);
+    if ("refusals" in sourced) refusals.push(...sourced.refusals);
+    else entries = sourced.entries;
   }
   if (refusals.length > 0) {
     for (const refusal of refusals) console.error(refusal);

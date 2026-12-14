@@ -18,6 +18,7 @@ const ADMITTED: ProviderPackageState = {
   digest: `sha256-${"0".repeat(64)}`,
   state: "admitted",
   refusal: null,
+  source: "local",
   grantSource: "manifest",
   loosenedClaims: [{ engine: "acmestates", claims: ["agentExecution"] }],
   nativeAddon: false,

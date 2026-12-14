@@ -69,7 +69,8 @@
  *
  * Every refused package is logged once, by its refusal's one-line sentence: at warn, or at error with the value the
  * entry threw as the logged error for `import-threw`, so the thrown value is never in the sentence. An admitted package
- * is logged at info with its name, version, engine ids and the directory it came from, `bundled` or `operator`. An
+ * is logged at info with its name, version, engine ids, the directory it came from, `bundled` or `operator`, and its
+ * lock entry's source, `local` or `registry`. An
  * import that settles after its deadline is logged at warn by its package and stays refused. A synchronous hang at
  * import blocks the boot. For each package of the operator's directory the set rules keep, each claim its lock
  * grants loosen (`loosenedClaims` in src/lib/db/server-catalog-compose.ts) is logged once at warn, `An operator grant
@@ -302,7 +303,7 @@ export async function bootAdmission(
       refuse(directory, pkg, refusal);
       continue;
     }
-    logAdmitted(ROUTE, answer, answer.engines, directory);
+    logAdmitted(ROUTE, answer, answer.engines, { directory, source: pkg.source });
     const admittedPkg = forCatalog(directory, pkg, answer);
     // Each engine its lock entry names, whose grants loosen a claim: a bundled package's by its manifest's grants, an
     // operator package's by its lock entry's.
@@ -355,6 +356,7 @@ function packageState(
     digest: pkg.verified ? pkg.digest : null,
     state: refusal === null ? "admitted" : "refused",
     refusal,
+    source: pkg.source,
     grantSource: directory === "bundled" ? "manifest" : "lock",
     loosenedClaims: loosened,
     nativeAddon: pkg.verified ? pkg.files.some((file) => admission.isNativeAddonFile(file.path)) : null,

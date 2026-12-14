@@ -18,6 +18,12 @@ const DIRECTORY_LABELS: Record<ProviderPackageState["directory"], string> = {
   operator: "Operator",
 };
 
+/** The directory a package came from, and the registry source of one the provider installer fetched. */
+function directoryText(pkg: ProviderPackageState): string {
+  const directory = DIRECTORY_LABELS[pkg.directory];
+  return pkg.source === "registry" ? `${directory} (registry)` : directory;
+}
+
 const GRANT_SOURCE_LABELS: Record<ProviderPackageState["grantSource"], string> = {
   manifest: "Manifest",
   lock: "Lock entry",
@@ -45,7 +51,8 @@ function nativeText(nativeAddon: boolean | null): string {
 type Read = { readonly packages: readonly ProviderPackageState[] } | { readonly failure: string } | null;
 
 /**
- * The provider packages the server's boot admitted or refused (GET /api/admin/providers): per package its directory,
+ * The provider packages the server's boot admitted or refused (GET /api/admin/providers): per package its directory
+ * with the registry source of one the provider installer fetched,
  * its lock entry's name, version and engine ids, its digest, its state, the code and rule of its refusal, its grant
  * source with the grant members its grants loosen, and whether it holds a native addon. Read once: boot decides them
  * once per process. A failed read is shown with its status, never as an empty list.
@@ -117,7 +124,9 @@ export function ProviderPackagesTab() {
               <TableRow key={`${pkg.directory}:${pkg.name}`} data-testid="provider-package-row">
                 <TableCell className="font-mono text-xs">{pkg.name}</TableCell>
                 <TableCell className="font-mono text-xs">{pkg.version}</TableCell>
-                <TableCell className="text-xs">{DIRECTORY_LABELS[pkg.directory]}</TableCell>
+                <TableCell data-testid="provider-package-directory" className="text-xs">
+                  {directoryText(pkg)}
+                </TableCell>
                 <TableCell className="font-mono text-xs">{pkg.engines.join(", ")}</TableCell>
                 <TableCell>
                   <Badge className={pkg.state === "admitted" ? SUCCESS : DANGER}>

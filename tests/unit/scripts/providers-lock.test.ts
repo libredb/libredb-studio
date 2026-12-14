@@ -31,7 +31,7 @@ import {
 } from "../../helpers/provider-artifacts";
 import { packageRow } from "../../helpers/package-catalog";
 import { describeIf } from "../../helpers/posix-tools";
-import { main, moduleImports, parsedModule } from "../../../scripts/providers-lock";
+import { main, moduleImports, parsedModule, writeLockWithSources } from "../../../scripts/providers-lock";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const USAGE = [
@@ -978,6 +978,94 @@ describe("the lock command", () => {
         `providers:lock: ${refusedFile}: ${sentence}\nproviders:lock wrote nothing\n`,
       ]);
       expect(fs.readdirSync(providers).sort()).toEqual(["@acme", "acme-foo"]);
+    }
+  });
+
+  test("writeLockWithSources writes a registry source with its integrity for each package it names, and refuses a source naming no package of the directory", () => {
+    const providers = freshProviders();
+    writeArtifact(providers, FOO);
+    writeArtifact(providers, BAR);
+    const foo = lockEntryOf(providers, FOO);
+    const integrity = `sha512-${Buffer.alloc(64, 0x5a).toString("base64")}`;
+    const lock = path.join(providers, LOCK_FILE_NAME);
+    const grants = grantsFile([packageRow(foo, "acmefoob", { exposable: true })]);
+    const run = (sources: Parameters<typeof writeLockWithSources>[2], grantsPath: string | null = null) => {
+      const out: string[] = [];
+      const err: string[] = [];
+      const log = spyOn(console, "log").mockImplementation((line: string) => {
+        out.push(line);
+      });
+      const error = spyOn(console, "error").mockImplementation((line: string) => {
+        err.push(line);
+      });
+      try {
+        return { code: writeLockWithSources(providers, grantsPath, sources), out, err };
+      } finally {
+        log.mockRestore();
+        error.mockRestore();
+      }
+    };
+
+    // The package a source names is a registry entry with its integrity; the other stays local, and the grants file
+    // is read as the command reads it.
+    expect(run([{ name: FOO.name, version: FOO.version, integrity }], grants)).toEqual({
+      code: 0,
+      out: [
+        `Wrote ${lock}`,
+        `@acme/bar ${BAR.version} ${lockEntryOf(providers, BAR).digest}`,
+        `acme-foo 1.0.0 ${foo.digest}`,
+      ],
+      err: [],
+    });
+    const read = readProvidersLock(providers, []);
+    if (!read.read) throw new Error(read.refusal.sentence);
+    expect(read.packages.map((pkg) => [pkg.name, pkg.verified, pkg.source])).toEqual([
+      ["@acme/bar", true, "local"],
+      ["acme-foo", true, "registry"],
+    ]);
+    const written = JSON.parse(fs.readFileSync(lock, "utf8"));
+    expect(
+      written.entries.map((entry: Record<string, unknown>) => [entry.integrity, Object.hasOwn(entry, "grants")]),
+    ).toEqual([
+      [undefined, false],
+      [integrity, true],
+    ]);
+    // With no source it writes what the command writes.
+    const bytes = fs.readFileSync(lock, "utf8");
+    expect(run([], grants).code).toBe(0);
+    expect(fs.readFileSync(lock, "utf8")).toBe(
+      bytes.replace(`"source": "registry",\n      "integrity": "${integrity}",`, '"source": "local",'),
+    );
+    fs.rmSync(lock);
+
+    const refusals: readonly [Parameters<typeof writeLockWithSources>[2], string][] = [
+      [
+        [{ name: "acme-absent", version: "1.0.0", integrity }],
+        "source 0 names acme-absent 1.0.0, a package the directory does not hold",
+      ],
+      [
+        [{ name: FOO.name, version: "1.0.1", integrity }],
+        "source 0 names acme-foo 1.0.1, and the directory holds acme-foo at version 1.0.0",
+      ],
+      [
+        [
+          { name: FOO.name, version: FOO.version, integrity },
+          { name: FOO.name, version: FOO.version, integrity },
+        ],
+        "source 1 names acme-foo 1.0.0 a second time",
+      ],
+      [
+        [{ name: FOO.name, version: FOO.version, integrity: `sha256-${integrity.slice("sha512-".length)}` }],
+        "source 0 of acme-foo 1.0.0 has an integrity that is not sha512- and the base64 of 64 bytes",
+      ],
+    ];
+    for (const [sources, sentence] of refusals) {
+      expect(run(sources)).toEqual({
+        code: 1,
+        out: [],
+        err: [`providers:lock: ${sentence}`, "providers:lock wrote nothing"],
+      });
+      expect(fs.existsSync(lock)).toBe(false);
     }
   });
 
