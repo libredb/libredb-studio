@@ -265,11 +265,42 @@ function reading(text: string, awaitOperator: boolean): { program: AnyNode; comm
   }
 }
 
+/** The node types whose body is a function's own scope, where top-level `await` reads the same under both readings. */
+const FUNCTION_NODE_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
+
 /**
- * The text of the module file `bytes` and the tree of every reading of it that parses, or null when they are not
- * UTF-8 or the parser reads them neither way: a syntax error, an HTML-like comment, `new.target` outside a function, or
- * nesting past the runtime's stack, which acorn reports as a syntax error. The lock's one parse of a module file: the
- * import record reads it here, and so does the runtime-load rule (`runtimeLoads`).
+ * Whether `program`, read with top-level `await` an operator, holds an `await` outside every function: an await
+ * expression, a `for await` loop or an `await using` declaration. Only there do the two readings differ: acorn consults
+ * `allowAwaitOutsideFunction` only where no function encloses the `await` (its `canAwait`), and a class field's
+ * initializer or static block reads `await` the same way under both. So a program without one is also the tree of the
+ * other reading, or that reading does not parse.
+ */
+function awaitsOutsideFunctions(program: AnyNode): boolean {
+  const pending: AnyNode[] = [program];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === "AwaitExpression") return true;
+    if (node.type === "ForOfStatement" && node.await === true) return true;
+    if (node.type === "VariableDeclaration" && node.kind === "await using") return true;
+    if (FUNCTION_NODE_TYPES.has(node.type)) continue;
+    for (const value of Object.values(node)) {
+      if (Array.isArray(value)) {
+        for (const item of value) if (isNode(item)) pending.push(item);
+      } else if (isNode(value)) {
+        pending.push(value);
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * The text of the module file `bytes` and the tree of every distinct reading of it that parses, or null when they
+ * are not UTF-8 or the parser reads them neither way: a syntax error, an HTML-like comment, `new.target` outside a
+ * function, or nesting past the runtime's stack, which acorn reports as a syntax error. The reading with top-level
+ * `await` an identifier is parsed only when the other does not parse or awaits outside a function
+ * (`awaitsOutsideFunctions`), since otherwise it is the same tree: one parse of most module files instead of two,
+ * which halves the lock's scan time and its peak memory (#3536). The lock's one parse of a module file: the import
+ * record reads it here, and so does the runtime-load rule (`runtimeLoads`).
  */
 export function parsedModule(bytes: Buffer): { text: string; programs: AnyNode[] } | null {
   let text: string;
@@ -279,7 +310,10 @@ export function parsedModule(bytes: Buffer): { text: string; programs: AnyNode[]
     if (!(error instanceof TypeError)) throw error;
     return null;
   }
-  const readings = [reading(text, true), reading(text, false)].filter((read) => read !== null);
+  const operator = reading(text, true);
+  const readings = (
+    operator === null || awaitsOutsideFunctions(operator.program) ? [operator, reading(text, false)] : [operator]
+  ).filter((read) => read !== null);
   if (readings.length === 0) return null;
   if (
     readings.some((read) =>
