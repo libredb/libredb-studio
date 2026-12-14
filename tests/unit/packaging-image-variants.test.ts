@@ -388,7 +388,7 @@ describe("published image variants", () => {
     },
   );
 
-  test("the image wrapper runs the lock module's main for providers lock, the installer's for providers install, and answers anything else with the usage, exit 2", () => {
+  test("the image wrapper runs the lock module's main for providers lock, the installer's main and catalog for providers install and catalog, and answers anything else with the usage, exit 2", () => {
     const source = join(ROOT, "docker", "libredb-studio.mjs");
     expect(existsSync(source)).toBe(true);
     expect(readFileSync(source, "utf8").split("\n")[0]).toBe("#!/usr/bin/env node");
@@ -411,6 +411,10 @@ describe("published image variants", () => {
         `export const USAGE = ${JSON.stringify(STUB_USAGE)};`,
         "export async function main(argv) {",
         '  console.log(JSON.stringify(["install", ...argv]));',
+        '  return argv.includes("--stub-fails") ? 1 : 0;',
+        "}",
+        "export async function catalog(argv) {",
+        '  console.log(JSON.stringify(["catalog", ...argv]));',
         '  return argv.includes("--stub-fails") ? 1 : 0;',
         "}",
         "",
@@ -450,19 +454,31 @@ describe("published image variants", () => {
       err: [],
     });
     expect(run("providers", "install", "--stub-fails").code).toBe(1);
+    expect(run("providers", "catalog", "--report", "/r.json")).toEqual({
+      code: 0,
+      out: [JSON.stringify(["catalog", "--report", "/r.json"])],
+      err: [],
+    });
+    expect(run("providers", "catalog", "--stub-fails").code).toBe(1);
     // Only the image names its bundled providers directory: a value the container was started with, the empty one
     // included, or none, is refused before the installer runs, so it is never checked against another directory.
     for (const bundled of [undefined, "", join(directory, "empty"), "/app/providers/"]) {
-      expect([bundled, runWith(bundled, "providers", "install", "--set", "/s.json", "--out", target)]).toEqual([
-        bundled,
-        {
-          code: 1,
-          out: [],
-          err: [
-            `libredb-studio: LIBREDB_BUNDLED_PROVIDERS_DIR is not ${IMAGE_BUNDLED} in this container, and only the image sets it: start the container without setting it (docs/DISTRIBUTION.md#bundled-providers-directory).`,
-          ],
-        },
-      ]);
+      for (const args of [
+        ["providers", "install", "--set", "/s.json", "--out", target],
+        ["providers", "catalog", "--report", "/r.json"],
+      ]) {
+        expect([bundled, args, runWith(bundled, ...args)]).toEqual([
+          bundled,
+          args,
+          {
+            code: 1,
+            out: [],
+            err: [
+              `libredb-studio: LIBREDB_BUNDLED_PROVIDERS_DIR is not ${IMAGE_BUNDLED} in this container, and only the image sets it: start the container without setting it (docs/DISTRIBUTION.md#bundled-providers-directory).`,
+            ],
+          },
+        ]);
+      }
     }
     expect(runWith(join(directory, "empty"), "providers", "lock", "--dir", target).code).toBe(0);
     for (const args of [[], ["start"], ["--help"], ["providers"], ["providers", "key"], ["lock", "providers"]]) {

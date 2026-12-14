@@ -154,12 +154,28 @@ describe("the installer's module", () => {
     expect(fs.existsSync(outfile)).toBe(false);
   });
 
-  test("imported under Node.js, the module exports main and USAGE alone, prints the usage with exit 2 and stops without a bundled directory", () => {
+  test("imported under Node.js, the module exports main, catalog and USAGE alone, prints the usage with exit 2 and stops without a bundled directory", () => {
     const url = pathToFileURL(built.outfile).href;
     const imported = runNode(
       `const m = await import(${JSON.stringify(url)}); console.log(JSON.stringify(Object.keys(m).sort()));`,
     );
-    expect(imported).toEqual({ status: 0, out: ['["USAGE","main"]'], err: [] });
+    expect(imported).toEqual({ status: 0, out: ['["USAGE","catalog","main"]'], err: [] });
+    const catalogUsage = runNode(
+      `const { catalog } = await import(${JSON.stringify(url)}); process.exitCode = await catalog(["--bogus"]);`,
+    );
+    expect(catalogUsage).toEqual({ status: 2, out: [], err: USAGE.split("\n") });
+    const report = path.join(scratch, "catalog-report.json");
+    const catalogUnset = runNode(
+      `const { catalog } = await import(${JSON.stringify(url)}); process.exitCode = await catalog(["--report", ${JSON.stringify(report)}]);`,
+    );
+    expect(catalogUnset).toEqual({
+      status: 2,
+      out: [],
+      err: [
+        "providers:catalog: LIBREDB_BUNDLED_PROVIDERS_DIR does not name an absolute directory; it names Studio's bundled providers directory, which the installed packages are checked against",
+      ],
+    });
+    expect(JSON.parse(fs.readFileSync(report, "utf8")).outcome).toBe("invocation-failed");
     const usage = runNode(
       `const { main } = await import(${JSON.stringify(url)}); process.exitCode = await main(["--bogus"]);`,
     );

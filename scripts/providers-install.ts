@@ -18,12 +18,13 @@
  *    catalog and its withdrawal in either; then, once the four checks passed, its own files read by the strict tar
  *    reader and judged by the package rules (src/lib/provider-install/package-rules.ts), against its catalog row, the
  *    bundled lock and the replaced directory's lock;
- * 4. prints every refusal, `<rule-id>: <subject>: <sentence>` with the subject a package version or a path, and exits
- *    1 when there is any;
+ * 4. prints every refusal, `<rule-id>: <subject>: <sentence>` with the subject a package version or a path (a grants
+ *    file the lock would refuse is `install-grants`), and exits 1 when there is any;
  * 5. extracts every package into a staging directory beside `--out` (src/lib/provider-install/staging.ts);
  * 6. writes its lock through the lock command's `writeLockWithSources`, each package a `registry` entry with the
  *    integrity it verified, with the operator's `--grants` when given (no grant otherwise, so every claim reads at its
- *    restrictive value): a static parse, nothing runs;
+ *    restrictive value): a static parse, nothing runs; a lock it refuses is `install-lock`, with the lock command's
+ *    line;
  * 7. admits the staging directory in a throwaway child (`providers-admit`, scripts/providers-admit.ts) beside the
  *    bundled directory, the server's own boot admission; a refusal of the operator directory is `install-admission`, a
  *    child still running after `ADMISSION_TIMEOUT_MS` is killed and is `install-admission-timeout`, and a staging tree
@@ -31,10 +32,26 @@
  *    `install-admission-tampered`, since the child runs package code;
  * 8. syncs every file and directory and renames the staging directory to `--out`.
  *
- * Exit codes: 0 written, printing the set's digest (`providerSetDigest`: sha256 over the set's JSON with its keys sorted
- * at every level and no whitespace), `--out` and one line per package; 1 refused, nothing written; 2 a command line that is not the usage,
- * a bundled providers directory not named, or a set or trusted root file that cannot be read; 3 a registry read failed,
- * naming the URL, with no retry and nothing written. Any other error is raised with its stack.
+ * `--trial` runs steps 1 to 7 alike, the child admission and its tamper check included, and then removes the staging
+ * directory instead of step 8, so it writes nothing; `--out` names where the set would go and is checked as for an
+ * install, and `--owned-out` clears it as for an install.
+ *
+ * Exit codes: 0 written, or for a trial every step passed, printing the set's digest (`providerSetDigest`: sha256 over
+ * the set's JSON with its keys sorted at every level and no whitespace), `--out` and one line per package; 1 refused, nothing written; 2 a
+ * command line that is not the usage, a report file that exists or whose parent is not a directory, a bundled providers
+ * directory not named, or a set or trusted root file that cannot be read; 3 a registry read failed, naming the URL,
+ * with no retry and nothing written. Any other error is raised with its stack.
+ *
+ * `--report <file>` writes the install report, `libredb.provider-install-report/1`
+ * (src/lib/provider-install/report.ts), for every run past the command line and the report file's own check, whatever
+ * its exit code: the set's digest, the catalog versions read, each package with what its files state and its outcome,
+ * every refusal as printed, and the run's timing. The file must not exist and its parent must be a directory, checked
+ * before anything else is read; the report is read back by the server's own reader and written whole into a new file
+ * (a temporary file linked to it), and a report that cannot be written is raised, never ignored.
+ *
+ * The catalog command, `catalog`, fetches the registry's newest catalog and verifies it with the install's own
+ * functions, then writes the catalog report, `libredb.provider-catalog-report/1`, each row with the install rules that
+ * would refuse it here: exit 0 read, 1 refused, 2 usage, 3 a registry read failed.
  *
  * Fetching goes through one function of the channel (`InstallChannel.fetch`), `registryFetch` on every channel, so the
  * tests run offline on recorded responses. Each package is read at three fixed URLs of https://registry.npmjs.org,
@@ -48,9 +65,10 @@
  * file under Bun, the child admission being scripts/providers-admit.ts.
  *
  * Run: libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>]
- * [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out] (npx @libredb/studio providers install
- * ... from npm), or bun run providers:install -- with the same arguments in a checkout, with
- * LIBREDB_BUNDLED_PROVIDERS_DIR set to a bundled providers directory.
+ * [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out] [--trial] [--report
+ * <absolute file>], or libredb-studio providers catalog --report <absolute file> [--sigstore-trusted-root <absolute
+ * file>] (npx @libredb/studio providers ... from npm), or bun run providers:install -- and bun run providers:catalog --
+ * with the same arguments in a checkout, with LIBREDB_BUNDLED_PROVIDERS_DIR set to a bundled providers directory.
  */
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
@@ -69,19 +87,34 @@ import {
   LOCK_FILE_NAME,
   type LockEntry,
 } from "../src/lib/provider-host/providers-lock-format";
-import { type ProviderCatalog, readProviderCatalog } from "../src/lib/provider-install/catalog";
+import { type CatalogRow, type ProviderCatalog, readProviderCatalog } from "../src/lib/provider-install/catalog";
 import {
   bundledRefusals,
   CATALOG_PACKAGE,
   catalogRefusals,
   downgradeRefusal,
-  formatRefusal,
   type InstallRefusal,
   type LockedPackage,
+  type PackageFacts,
   packageFacts,
   rowRefusals,
   type VersionedCatalog,
 } from "../src/lib/provider-install/package-rules";
+import {
+  CATALOG_REPORT_SCHEMA,
+  type CatalogOutcome,
+  type CatalogReport,
+  type CatalogReportRow,
+  type CatalogVersionRead,
+  INSTALL_REPORT_SCHEMA,
+  type InstallOutcome,
+  type InstallReport,
+  type InstallReportPackage,
+  type ReportRefusal,
+  type RunRefusal,
+  readCatalogReport,
+  readInstallReport,
+} from "../src/lib/provider-install/report";
 import { type ProviderSetPackage, providerSetDigest, readProviderSet } from "../src/lib/provider-install/set";
 import {
   clearOwnedOutput,
@@ -102,11 +135,12 @@ import {
   verifyRegistrySignature,
   verifyTrustedPublisher,
 } from "../src/lib/provider-install/verify";
-import { grantsFileRefusals, type RegistrySource, USAGE, writeLockWithSources } from "./providers-lock";
+import { grantsFileProblems, type RegistrySource, USAGE, writeLockWithSources } from "./providers-lock";
 
 export { USAGE };
 
 const PREFIX = "providers:install";
+const CATALOG_PREFIX = "providers:catalog";
 
 /** The one registry the installer reads. */
 export const REGISTRY = "https://registry.npmjs.org";
@@ -117,7 +151,10 @@ export const DOCUMENT_BYTE_CAP = 32 * 1024 * 1024;
 /** The variable that names Studio's bundled providers directory (src/lib/provider-host/providers-dir.ts). */
 const BUNDLED_VARIABLE = "LIBREDB_BUNDLED_PROVIDERS_DIR";
 
-const FLAGS = ["--set", "--out", "--grants", "--previous", "--sigstore-trusted-root"] as const;
+const BUNDLED_PURPOSE =
+  "it names Studio's bundled providers directory, which the installed packages are checked against";
+
+const FLAGS = ["--set", "--out", "--grants", "--previous", "--sigstore-trusted-root", "--report"] as const;
 
 /**
  * The flag that states `--out` and its staging directories belong to this installer alone, such as the chart's init
@@ -125,6 +162,16 @@ const FLAGS = ["--set", "--out", "--grants", "--previous", "--sigstore-trusted-r
  * before the run, and a restarted run installs again. Without it an existing `--out` and a leftover are refused.
  */
 const OWNED_OUT = "--owned-out";
+
+/**
+ * The flag of a trial: every step up to and including the child admission and its tamper check runs into the staging
+ * directory, which is then removed, so nothing is written but the report; `--out` names where the set would go and is
+ * checked as for an install.
+ */
+const TRIAL = "--trial";
+
+/** The flags that take no value, each at most once. */
+const SWITCHES = [OWNED_OUT, TRIAL] as const;
 
 /** What the arguments name. */
 export interface InstallArguments {
@@ -134,24 +181,31 @@ export interface InstallArguments {
   readonly previous: string | null;
   readonly trustedRoot: string | null;
   readonly ownedOut: boolean;
+  readonly trial: boolean;
+  /** The report file of `--report`, written once the run ends, or null. */
+  readonly report: string | null;
 }
 
 /**
- * The paths the arguments name, or null when they are not one `--set` and one `--out` and at most one of each other
- * flag, each with an absolute value, as `--flag <value>` or `--flag=<value>`, in any order, and at most one
- * `--owned-out`, which takes no value.
+ * The values of `flags` and the switches of `switches` the arguments name, or null when they name a flag of neither,
+ * one twice, or a flag without an absolute value, as `--flag <value>` or `--flag=<value>`, in any order; a switch takes
+ * no value.
  */
-export function installArguments(argv: readonly string[]): InstallArguments | null {
+function flagValues(
+  argv: readonly string[],
+  flags: readonly string[],
+  switches: readonly string[],
+): { readonly values: ReadonlyMap<string, string>; readonly switched: ReadonlySet<string> } | null {
   const values = new Map<string, string>();
-  let ownedOut = false;
+  const switched = new Set<string>();
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index] as string;
-    if (argument === OWNED_OUT) {
-      if (ownedOut) return null;
-      ownedOut = true;
+    if (switches.includes(argument)) {
+      if (switched.has(argument)) return null;
+      switched.add(argument);
       continue;
     }
-    const flag = FLAGS.find((name) => argument === name || argument.startsWith(`${name}=`));
+    const flag = flags.find((name) => argument === name || argument.startsWith(`${name}=`));
     if (flag === undefined || values.has(flag)) return null;
     let value: string | undefined;
     if (argument === flag) {
@@ -163,9 +217,39 @@ export function installArguments(argv: readonly string[]): InstallArguments | nu
     if (value === undefined || !path.isAbsolute(value)) return null;
     values.set(flag, value);
   }
-  const [set, out, grants, previous, trustedRoot] = FLAGS.map((flag) => values.get(flag) ?? null);
+  return { values, switched };
+}
+
+/**
+ * The paths the arguments name, or null when they are not one `--set` and one `--out` and at most one of each other
+ * flag, each with an absolute value, as `--flag <value>` or `--flag=<value>`, in any order, and at most one
+ * `--owned-out` and one `--trial`, which take no value.
+ */
+export function installArguments(argv: readonly string[]): InstallArguments | null {
+  const read = flagValues(argv, FLAGS, SWITCHES);
+  if (read === null) return null;
+  const [set, out, grants, previous, trustedRoot, report] = FLAGS.map((flag) => read.values.get(flag) ?? null);
   if (set === null || out === null) return null;
-  return { set, out, grants, previous, trustedRoot, ownedOut } as InstallArguments;
+  const ownedOut = read.switched.has(OWNED_OUT);
+  const trial = read.switched.has(TRIAL);
+  return { set, out, grants, previous, trustedRoot, ownedOut, trial, report } as InstallArguments;
+}
+
+/** What the catalog command's arguments name. */
+export interface CatalogArguments {
+  readonly report: string;
+  readonly trustedRoot: string | null;
+}
+
+/**
+ * The paths the catalog command's arguments name, or null when they are not one absolute `--report` and at most one
+ * absolute `--sigstore-trusted-root`, in either order, each as `--flag <value>` or `--flag=<value>`.
+ */
+export function catalogArguments(argv: readonly string[]): CatalogArguments | null {
+  const read = flagValues(argv, ["--report", "--sigstore-trusted-root"], []);
+  const report = read?.values.get("--report");
+  if (read === null || report === undefined) return null;
+  return { report, trustedRoot: read.values.get("--sigstore-trusted-root") ?? null };
 }
 
 /** A registry read that failed: the URL and what went wrong. The run exits 3 on it, writing nothing. */
@@ -259,8 +343,23 @@ export function defaultChannel(admitProgram: string): InstallChannel {
  */
 export const ADMISSION_TIMEOUT_MS = 30_000;
 
-/** A usage-level stop: one sentence, exit 2. */
-class InvocationError extends Error {}
+/**
+ * A usage-level stop, exit 2: its subject, the file or variable it is about, and one sentence. It prints as
+ * `<command>: <subject>: <sentence>` unless `printed` gives the text after `<command>: `.
+ */
+class InvocationError extends Error {
+  constructor(
+    readonly subject: string,
+    readonly sentence: string,
+    private readonly printed: string = `${subject}: ${sentence}`,
+  ) {
+    super(`${subject}: ${sentence}`);
+  }
+
+  printedLine(prefix: string): string {
+    return `${prefix}: ${this.printed}`;
+  }
+}
 
 function errnoOf(error: unknown): string {
   const code = (error as NodeJS.ErrnoException).code;
@@ -268,12 +367,25 @@ function errnoOf(error: unknown): string {
   return code;
 }
 
+/** The channel's bundled providers directory, or an `InvocationError` when it names no absolute directory. */
+function namedBundledDirectory(channel: InstallChannel): string {
+  const directory = channel.bundled;
+  if (directory === undefined || !path.isAbsolute(directory)) {
+    throw new InvocationError(
+      BUNDLED_VARIABLE,
+      `it does not name an absolute directory; ${BUNDLED_PURPOSE}`,
+      `${BUNDLED_VARIABLE} does not name an absolute directory; ${BUNDLED_PURPOSE}`,
+    );
+  }
+  return directory;
+}
+
 /** The bytes of a file the command line names, or an `InvocationError` naming it. */
 function readNamedFile(file: string, what: string): Buffer {
   try {
     return fs.readFileSync(file);
   } catch (error) {
-    throw new InvocationError(`${PREFIX}: ${file}: ${what} cannot be read (${errnoOf(error)})`);
+    throw new InvocationError(file, `${what} cannot be read (${errnoOf(error)})`);
   }
 }
 
@@ -315,11 +427,9 @@ function trustedRootProblem(value: unknown): string | null {
 function trustMaterial(file: string | null): TrustMaterial {
   if (file === null) return pinnedTrustMaterial();
   const decoded = decodeJson(readNamedFile(file, "the Sigstore trusted root"));
-  if (decoded === undefined) throw new InvocationError(`${PREFIX}: ${file}: the Sigstore trusted root is not JSON`);
+  if (decoded === undefined) throw new InvocationError(file, "the Sigstore trusted root is not JSON");
   const problem = trustedRootProblem(decoded.value);
-  if (problem !== null) {
-    throw new InvocationError(`${PREFIX}: ${file}: the Sigstore trusted root is refused: ${problem}`);
-  }
+  if (problem !== null) throw new InvocationError(file, `the Sigstore trusted root is refused: ${problem}`);
   return toTrustMaterial(TrustedRoot.fromJSON(decoded.value));
 }
 
@@ -348,8 +458,18 @@ const OUTPUT_SENTENCES: Record<OutputRefusal["problem"], string> = {
     "an earlier run left this staging directory of --out; remove it once no install is writing the parent",
 };
 
-function outputLine(refusal: OutputRefusal): string {
-  return `${refusal.rule}: ${refusal.path}: ${OUTPUT_SENTENCES[refusal.problem]}`;
+function outputRefusalOf(refusal: OutputRefusal): RunRefusal {
+  return { rule: refusal.rule, subject: refusal.path, sentence: OUTPUT_SENTENCES[refusal.problem] };
+}
+
+/** `<rule>: <subject>: <sentence>`, the line the installer prints for a refusal. */
+function refusalLine(refusal: RunRefusal): string {
+  return `${refusal.rule}: ${refusal.subject}: ${refusal.sentence}`;
+}
+
+/** A refusal of a package version, its subject `<name>@<version>`. */
+function packageRefusal(refusal: InstallRefusal): RunRefusal {
+  return { rule: refusal.rule, subject: `${refusal.name}@${refusal.version}`, sentence: refusal.reason };
 }
 
 /** The line of one removal `--owned-out` made. */
@@ -463,6 +583,26 @@ async function fetchCatalog(
   return { catalog: { version: id.version, catalog: read as ProviderCatalog } };
 }
 
+/** The sentence of a catalog packument that names no latest version. */
+const NO_LATEST_SENTENCE =
+  "the registry names no latest version of the catalog, so its newest withdrawals cannot be read";
+
+/**
+ * The registry's newest catalog version, `dist-tags.latest` of the catalog's packument, and the integrity its packument
+ * states for it (empty when it states none of the sha512 form, which the integrity check then refuses); or null when
+ * the packument names no latest version.
+ */
+async function latestCatalog(
+  registry: Registry,
+): Promise<{ readonly version: string; readonly integrity: string } | null> {
+  const packument = await registry.packument(CATALOG_PACKAGE);
+  const latest = (packument as { "dist-tags"?: { latest?: unknown } } | null)?.["dist-tags"]?.latest;
+  if (typeof latest !== "string") return null;
+  const stated = versionDist(packument, latest)?.integrity;
+  const integrity = typeof stated === "string" && INTEGRITY_FORM.pattern.test(stated) ? stated : "";
+  return { version: latest, integrity };
+}
+
 /** The pinned catalog and the registry's newest, each verified, or the refusals that keep either from being read. */
 async function readCatalogs(
   registry: Registry,
@@ -477,24 +617,20 @@ async function readCatalogs(
   const pinnedId = { name: CATALOG_PACKAGE, version: pin.version };
   const pinned = await fetchCatalog(registry, pinnedId, pin.integrity, channel, trust);
   if ("refusals" in pinned) return { pinned: null, newest: null, refusals: pinned.refusals };
-  const packument = await registry.packument(CATALOG_PACKAGE);
-  const latest = (packument as { "dist-tags"?: { latest?: unknown } } | null)?.["dist-tags"]?.latest;
-  if (typeof latest !== "string") {
-    const reason = "the registry names no latest version of the catalog, so its newest withdrawals cannot be read";
+  const latest = await latestCatalog(registry);
+  if (latest === null) {
     return {
       pinned: pinned.catalog,
       newest: null,
-      refusals: [{ rule: "install-catalog-rollback", ...pinnedId, reason }],
+      refusals: [{ rule: "install-catalog-rollback", ...pinnedId, reason: NO_LATEST_SENTENCE }],
     };
   }
-  if (latest === pin.version) return { pinned: pinned.catalog, newest: pinned.catalog, refusals: [] };
-  const latestId = { name: CATALOG_PACKAGE, version: latest };
-  const stated = versionDist(packument, latest)?.integrity;
-  const integrity = typeof stated === "string" && INTEGRITY_FORM.pattern.test(stated) ? stated : "";
-  const newest = await fetchCatalog(registry, latestId, integrity, channel, trust);
+  if (latest.version === pin.version) return { pinned: pinned.catalog, newest: pinned.catalog, refusals: [] };
+  const latestId = { name: CATALOG_PACKAGE, version: latest.version };
+  const newest = await fetchCatalog(registry, latestId, latest.integrity, channel, trust);
   if ("refusals" in newest) return { pinned: pinned.catalog, newest: null, refusals: newest.refusals };
   const above = pinned.catalog.catalog.sequence > newest.catalog.catalog.sequence;
-  const reason = `its sequence ${pinned.catalog.catalog.sequence} is above the sequence ${newest.catalog.catalog.sequence} of the registry's newest catalog ${latest}`;
+  const reason = `its sequence ${pinned.catalog.catalog.sequence} is above the sequence ${newest.catalog.catalog.sequence} of the registry's newest catalog ${latest.version}`;
   return {
     pinned: pinned.catalog,
     newest: newest.catalog,
@@ -502,7 +638,17 @@ async function readCatalogs(
   };
 }
 
-/** Every refusal of one set package, and its entries when it has none. */
+/** What judging one set package found: its refusals, its staged files when it has none, and what its files state. */
+interface JudgedPackage {
+  readonly refusals: InstallRefusal[];
+  readonly staged: StagedPackage | null;
+  /** What its own files state, null when they were not read or its manifest could not be. */
+  readonly facts: PackageFacts | null;
+  /** The bytes of its files, null when they were not read. */
+  readonly unpackedSize: number | null;
+}
+
+/** Every refusal of one set package, its entries when it has none, and what its files state. */
 async function judgePackage(
   registry: Registry,
   pkg: ProviderSetPackage,
@@ -513,7 +659,7 @@ async function judgePackage(
     readonly bundled: readonly LockEntry[];
     readonly previous: readonly LockedPackage[];
   },
-): Promise<{ readonly refusals: InstallRefusal[]; readonly staged: StagedPackage | null }> {
+): Promise<JudgedPackage> {
   const refusals: InstallRefusal[] = [];
   const downgrade = downgradeRefusal(pkg, context.previous);
   if (downgrade !== null) refusals.push(downgrade);
@@ -521,15 +667,22 @@ async function judgePackage(
   const judged = pinned === null || newest === null ? null : catalogRefusals(pkg, pinned, newest);
   if (judged !== null) refusals.push(...judged.refusals);
   const fetched = await fetchVerified(registry, pkg, pkg.integrity, context.channel, context.trust);
-  if ("refusals" in fetched) return { refusals: [...refusals, ...fetched.refusals], staged: null };
+  if ("refusals" in fetched) {
+    return { refusals: [...refusals, ...fetched.refusals], staged: null, facts: null, unpackedSize: null };
+  }
+  const unpackedSize = fetched.entries.reduce(
+    (total, entry) => total + (entry.kind === "file" ? entry.bytes.length : 0),
+    0,
+  );
   const { refusals: own, facts } = packageFacts(pkg, fetched.entries);
   refusals.push(...own);
   if (facts !== null && judged !== null && judged.row !== null && pinned !== null) {
     refusals.push(...rowRefusals(pkg, facts, judged.row, pinned.version));
   }
   refusals.push(...bundledRefusals(pkg, facts?.engines ?? null, context.bundled));
-  if (refusals.length > 0 || judged === null) return { refusals, staged: null };
-  return { refusals, staged: { name: pkg.name, version: pkg.version, entries: fetched.entries } };
+  if (refusals.length > 0 || judged === null) return { refusals, staged: null, facts, unpackedSize };
+  const staged = { name: pkg.name, version: pkg.version, entries: fetched.entries };
+  return { refusals, staged, facts, unpackedSize };
 }
 
 /** The child admission's result document (scripts/providers-admit.ts, `AdmissionResult`). */
@@ -573,19 +726,23 @@ function runChild(program: string, args: readonly string[], timeoutMs: number): 
 }
 
 /**
- * Runs the child admission over `bundled` and `operator`; answers the refusal lines of the operator directory, none
- * when it is admitted, and an `install-admission-timeout` line when it ran past `timeoutMs`. A spawn failure, an exit
+ * Runs the child admission over `bundled` and `operator`; answers the refusals of the operator directory, none when
+ * it is admitted, and an `install-admission-timeout` refusal when it ran past `timeoutMs`. A spawn failure, an exit
  * other than 0 or 3, and an exit that does not agree with its result (0 with a result that refuses, 3 with one that
  * admits) are raised.
  */
-async function admit(program: string, bundled: string, operator: string, timeoutMs: number): Promise<string[]> {
+async function admit(program: string, bundled: string, operator: string, timeoutMs: number): Promise<RunRefusal[]> {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "libredb-providers-install-"));
   try {
     const result = path.join(scratch, "admission.json");
     const code = await runChild(program, ["--bundled", bundled, "--operator", operator, "--result", result], timeoutMs);
     if (code === "timeout") {
       return [
-        `install-admission-timeout: ${program}: the child admission did not end within ${timeoutMs} ms, so it was killed`,
+        {
+          rule: "install-admission-timeout",
+          subject: program,
+          sentence: `the child admission did not end within ${timeoutMs} ms, so it was killed`,
+        },
       ];
     }
     if (code !== ADMITTED_EXIT && code !== REFUSED_EXIT) {
@@ -602,70 +759,126 @@ async function admit(program: string, bundled: string, operator: string, timeout
     if (read.lock !== null) {
       const directory = read.lock.directory === "bundled" ? bundled : operator;
       return [
-        `install-admission: ${directory}: the child admission refused the ${read.lock.directory} lock as ${read.lock.code} (${read.lock.rule})`,
+        {
+          rule: "install-admission",
+          subject: directory,
+          sentence: `the child admission refused the ${read.lock.directory} lock as ${read.lock.code} (${read.lock.rule})`,
+        },
       ];
     }
     return read.refusals
       .filter((refusal) => refusal.directory === "operator")
-      .map(
-        (refusal) =>
-          `install-admission: ${refusal.name}@${refusal.version}: the child admission refused it as ${refusal.code} (${refusal.rule})`,
-      );
+      .map((refusal) => ({
+        rule: "install-admission",
+        subject: `${refusal.name}@${refusal.version}`,
+        sentence: `the child admission refused it as ${refusal.code} (${refusal.rule})`,
+      }));
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
 }
 
-/** Prints `lines` and the run's last line on standard error; exit 1. */
-function refuse(lines: readonly string[]): number {
-  for (const line of lines) console.error(line);
-  console.error(`${PREFIX} wrote nothing`);
-  return 1;
+/** One package of the set, as the run finds it. */
+interface PackageRecord {
+  readonly name: string;
+  readonly version: string;
+  readonly integrity: string;
+  judged: boolean;
+  facts: PackageFacts | null;
+  unpackedSize: number | null;
+  ungrantedEngines: readonly string[] | null;
 }
 
-/** Steps 1 to 4: every refusal of the set, or the packages to stage. */
+/** What a run has found so far: the report's members, filled as each step runs. */
+interface RunRecord {
+  setDigest: string | null;
+  pinned: CatalogVersionRead | null;
+  newest: CatalogVersionRead | null;
+  packages: PackageRecord[];
+  /** The refusals of the catalogs, the packages, the lock and the admission, in the order found. */
+  readonly refusals: RunRefusal[];
+  /** The refusals of `--previous` and `--out`, printed after the others. */
+  readonly early: RunRefusal[];
+  admissionMs: number | null;
+}
+
+/** Every refusal of the run, in the order the installer prints them. */
+function runRefusals(record: RunRecord): RunRefusal[] {
+  return [...record.refusals, ...record.early];
+}
+
+/** Prints `refusals` and `<command> <last>` on standard error. */
+function printRefusals(refusals: readonly RunRefusal[], last: string): void {
+  for (const refusal of refusals) console.error(refusalLine(refusal));
+  console.error(last);
+}
+
+/** The set's digest: `sha256:` and the hex SHA-256 of its JSON with its keys sorted at every level and no whitespace. */
+function setDigest(bytes: Uint8Array): string {
+  return `sha256:${providerSetDigest((decodeJson(bytes) as { value: unknown }).value)}`;
+}
+
+function versionRead(catalog: VersionedCatalog | null): CatalogVersionRead | null {
+  return catalog === null ? null : { version: catalog.version, sequence: catalog.catalog.sequence };
+}
+
+/** Steps 1 to 4: fills `record` with every refusal of the set; answers the packages to stage, or null when refused. */
 async function judgeSet(
   parsed: InstallArguments,
   channel: InstallChannel,
   bundledDirectory: string,
   trust: TrustMaterial,
-): Promise<
-  | { readonly lines: string[] }
-  | { readonly staged: StagedPackage[]; readonly sources: RegistrySource[]; readonly document: unknown }
-> {
+  record: RunRecord,
+): Promise<{ readonly staged: StagedPackage[]; readonly sources: RegistrySource[] } | null> {
   const bytes = readNamedFile(parsed.set, "the set file");
   const set = readProviderSet(bytes);
   if (Array.isArray(set)) {
-    return { lines: set.map(({ rule, pointer, problem }) => `${rule}: ${parsed.set}: ${pointer} is ${problem}`) };
+    for (const { rule, pointer, problem } of set) {
+      record.refusals.push({ rule, subject: parsed.set, sentence: `${pointer} is ${problem}` });
+    }
+    return null;
   }
-  const grants = parsed.grants === null ? [] : grantsFileRefusals(parsed.grants);
-  if (grants.length > 0) return { lines: [...grants] };
+  record.setDigest = setDigest(bytes);
+  record.packages = set.packages.map(({ name, version, integrity }) => ({
+    name,
+    version,
+    integrity,
+    judged: false,
+    facts: null,
+    unpackedSize: null,
+    ungrantedEngines: null,
+  }));
+  const grants = parsed.grants === null ? [] : grantsFileProblems(parsed.grants);
+  if (grants.length > 0) {
+    const file = parsed.grants as string;
+    for (const sentence of grants) record.refusals.push({ rule: "install-grants", subject: file, sentence });
+    return null;
+  }
   const bundled = lockEntries(bundledDirectory);
   if (!Array.isArray(bundled))
     throw new Error(`the bundled providers directory's lock is refused: ${(bundled as LockRefusal).sentence}`);
-  const lines: string[] = [];
   let previous: readonly LockedPackage[] = [];
   if (parsed.previous !== null) {
     const read = lockEntries(parsed.previous);
     if (Array.isArray(read)) previous = read;
     else {
-      const sentence = (read as LockRefusal).sentence;
-      lines.push(
-        `install-downgrade: ${parsed.previous}: the lock of the directory it replaces cannot be read: ${sentence}`,
-      );
+      const sentence = `the lock of the directory it replaces cannot be read: ${(read as LockRefusal).sentence}`;
+      record.early.push({ rule: "install-downgrade", subject: parsed.previous, sentence });
     }
   }
   if (parsed.ownedOut) {
     for (const removal of clearOwnedOutput(parsed.out)) console.log(removalLine(removal));
   }
   const output = outputRefusal(parsed.out);
-  if (output !== null) lines.push(outputLine(output));
+  if (output !== null) record.early.push(outputRefusalOf(output));
   const registry = new Registry(channel.fetch);
   const catalogs = await readCatalogs(registry, set.catalog, channel, trust);
-  const refusals = [...catalogs.refusals];
+  record.pinned = versionRead(catalogs.pinned);
+  record.newest = versionRead(catalogs.newest);
+  record.refusals.push(...catalogs.refusals.map(packageRefusal));
   const staged: StagedPackage[] = [];
   const sources: RegistrySource[] = [];
-  for (const pkg of set.packages) {
+  for (const [index, pkg] of set.packages.entries()) {
     // oxlint-disable-next-line no-await-in-loop -- one package at a time, so only one tarball is read at once.
     const judged = await judgePackage(registry, pkg, {
       channel,
@@ -674,15 +887,17 @@ async function judgeSet(
       bundled: bundled as readonly LockEntry[],
       previous,
     });
-    refusals.push(...judged.refusals);
+    const found = record.packages[index] as PackageRecord;
+    found.judged = true;
+    found.facts = judged.facts;
+    found.unpackedSize = judged.unpackedSize;
+    record.refusals.push(...judged.refusals.map(packageRefusal));
     if (judged.staged !== null) {
       staged.push(judged.staged);
       sources.push({ name: pkg.name, version: pkg.version, integrity: pkg.integrity });
     }
   }
-  const all = [...refusals.map(formatRefusal), ...lines];
-  if (all.length > 0) return { lines: all };
-  return { staged, sources, document: (decodeJson(bytes) as { value: unknown }).value };
+  return runRefusals(record).length > 0 ? null : { staged, sources };
 }
 
 /**
@@ -702,71 +917,327 @@ function stagingState(staging: string): string | null {
   return `${artifactDigest(walked.files, [])}\n${directories.join("\n")}`;
 }
 
-/** Steps 5 to 8: extract, lock, admit and rename; the exit code. */
+/**
+ * Each package's engine ids the lock of `staging` holds no grant for, in `record`: every claim of each is read at its
+ * restrictive value. The installer wrote that lock, so a lock it cannot read is raised.
+ */
+function recordUngrantedEngines(staging: string, record: RunRecord): void {
+  const entries = lockEntries(staging);
+  if (!Array.isArray(entries)) {
+    throw new Error(`the lock the installer wrote cannot be read: ${(entries as LockRefusal).sentence}`);
+  }
+  for (const found of record.packages) {
+    const entry = (entries as readonly LockEntry[]).find((candidate) => candidate.name === found.name);
+    if (entry === undefined) throw new Error(`the lock the installer wrote holds no entry for ${found.name}`);
+    found.ungrantedEngines = entry.engines.filter((engine) => !entry.grants?.some((grant) => grant.engine === engine));
+  }
+}
+
+/**
+ * Steps 5 to 8: extract, lock, admit and, unless a trial, rename; every refusal in `record`. A trial discards the
+ * staging directory that passed every step. The exit code.
+ */
 async function writeSet(
   parsed: InstallArguments,
   channel: InstallChannel,
   bundledDirectory: string,
   staged: readonly StagedPackage[],
   sources: readonly RegistrySource[],
+  record: RunRecord,
 ): Promise<number> {
-  let lines: string[] = [];
   const result = await writeProviderDirectory(parsed.out, staged, async (staging) => {
-    if (writeLockWithSources(staging, parsed.grants, sources) !== 0) return "discard";
+    const lockLines: string[] = [];
+    if (writeLockWithSources(staging, parsed.grants, sources, (lines) => lockLines.push(...lines)) !== 0) {
+      for (const sentence of lockLines) record.refusals.push({ rule: "install-lock", subject: staging, sentence });
+      return "discard";
+    }
+    recordUngrantedEngines(staging, record);
     // The child runs package code, which could write the tree it is admitting: it is renamed into --out only when it is
     // still exactly what the installer wrote.
     const written = stagingState(staging);
     if (written === null) throw new Error(`the staging directory ${staging} the installer wrote cannot be walked`);
-    lines = await admit(channel.admitProgram, bundledDirectory, staging, channel.admissionTimeoutMs);
+    const admissionStarted = performance.now();
+    const refusals = await admit(channel.admitProgram, bundledDirectory, staging, channel.admissionTimeoutMs);
+    record.admissionMs = Math.round(performance.now() - admissionStarted);
     if (stagingState(staging) !== written) {
-      lines.push(
-        `install-admission-tampered: ${staging}: the child admission changed the staging directory, which holds only what the installer wrote before it ran`,
-      );
+      refusals.push({
+        rule: "install-admission-tampered",
+        subject: staging,
+        sentence:
+          "the child admission changed the staging directory, which holds only what the installer wrote before it ran",
+      });
     }
-    return lines.length === 0 ? "commit" : "discard";
+    record.refusals.push(...refusals);
+    return refusals.length === 0 && !parsed.trial ? "commit" : "discard";
   });
-  if (result.outcome === "refused") return refuse([outputLine(result.refusal)]);
-  if (result.outcome === "discarded") return refuse(lines);
-  return 0;
+  if (result.outcome === "refused") record.refusals.push(outputRefusalOf(result.refusal));
+  return runRefusals(record).length === 0 ? 0 : 1;
 }
 
-/** Installs the set the arguments name over `channel`; the exit code. */
+/** The package records of `record` as the report states them. */
+function reportPackages(record: RunRecord): InstallReportPackage[] {
+  const refused = new Set(runRefusals(record).map((refusal) => refusal.subject));
+  return record.packages.map((found) => ({
+    name: found.name,
+    version: found.version,
+    integrity: found.integrity,
+    outcome: refused.has(`${found.name}@${found.version}`) ? "refused" : found.judged ? "passed" : "not-judged",
+    engines: found.facts?.engines ?? null,
+    unpackedSize: found.unpackedSize,
+    native: found.facts?.native ?? null,
+    stateDirectory: found.facts?.stateDirectory ?? null,
+    ungrantedEngines: found.ungrantedEngines,
+  }));
+}
+
+/**
+ * Why `file` cannot take a report, or null: it must not exist (a dangling link exists), and its parent must be a
+ * directory. Any error but an absence is raised.
+ */
+function reportFileProblem(file: string): string | null {
+  try {
+    fs.lstatSync(file);
+    return "the report file exists, and the installer writes only a report that does not";
+  } catch (error) {
+    if (errnoOf(error) !== "ENOENT") throw error;
+  }
+  try {
+    if (fs.statSync(path.dirname(file)).isDirectory()) return null;
+  } catch (error) {
+    if (errnoOf(error) !== "ENOENT") throw error;
+  }
+  return "the parent of the report file is not a directory";
+}
+
+/**
+ * Writes `document` to the new file `file` whole or not at all: into a temporary file beside it, opened to create it
+ * (`wx`), synced, then linked to `file`, which fails on a file that exists, and the temporary file removed. The
+ * document is first read back by `read`, the server's own reader, and one it refuses is raised, as is any failure to
+ * write, so a report is never lost silently.
+ */
+function writeReportFile(
+  file: string,
+  document: InstallReport | CatalogReport,
+  read: (bytes: Uint8Array) => unknown,
+): void {
+  const bytes = Buffer.from(`${JSON.stringify(document, null, 2)}\n`);
+  const refusals = read(bytes);
+  if (Array.isArray(refusals)) {
+    throw new Error(
+      `the report the installer built is refused by its reader: ${JSON.stringify(refusals as ReportRefusal[])}`,
+    );
+  }
+  const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
+  const descriptor = fs.openSync(temporary, "wx", 0o644);
+  try {
+    try {
+      let written = 0;
+      while (written < bytes.length) written += fs.writeSync(descriptor, bytes, written);
+      fs.fsyncSync(descriptor);
+    } finally {
+      fs.closeSync(descriptor);
+    }
+    fs.linkSync(temporary, file);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+}
+
+/** The run's length in milliseconds since `started`, a `performance.now()` reading. */
+function since(started: number): number {
+  return Math.round(performance.now() - started);
+}
+
+/** Installs, or with `--trial` tries, the set the arguments name over `channel`; the exit code. */
 export async function install(argv: readonly string[], channel: InstallChannel): Promise<number> {
   const parsed = installArguments(argv);
   if (parsed === null) {
     console.error(USAGE);
     return 2;
   }
+  const startedAt = new Date().toISOString();
+  const started = performance.now();
+  const reportProblem = parsed.report === null ? null : reportFileProblem(parsed.report);
+  if (reportProblem !== null) {
+    console.error(`${PREFIX}: ${parsed.report}: ${reportProblem}`);
+    return 2;
+  }
+  const record: RunRecord = {
+    setDigest: null,
+    pinned: null,
+    newest: null,
+    packages: [],
+    refusals: [],
+    early: [],
+    admissionMs: null,
+  };
+  let outcome: InstallOutcome;
+  let code: number;
   try {
-    const bundledDirectory = channel.bundled;
-    if (bundledDirectory === undefined || !path.isAbsolute(bundledDirectory)) {
-      throw new InvocationError(
-        `${PREFIX}: ${BUNDLED_VARIABLE} does not name an absolute directory; it names Studio's bundled providers directory, which the installed packages are checked against`,
-      );
-    }
+    const bundledDirectory = namedBundledDirectory(channel);
     const trust = trustMaterial(parsed.trustedRoot);
-    const judged = await judgeSet(parsed, channel, bundledDirectory, trust);
-    if ("lines" in judged) return refuse(judged.lines);
-    const { staged, sources, document } = judged;
-    const code = await writeSet(parsed, channel, bundledDirectory, staged, sources);
-    if (code !== 0) return code;
-    const digest = providerSetDigest(document);
-    console.log(`Set digest sha256:${digest}`);
-    console.log(`Wrote ${parsed.out}`);
-    for (const source of sources) console.log(`${source.name} ${source.version} ${source.integrity}`);
-    return 0;
+    const judged = await judgeSet(parsed, channel, bundledDirectory, trust, record);
+    code =
+      judged === null ? 1 : await writeSet(parsed, channel, bundledDirectory, judged.staged, judged.sources, record);
+    outcome = code === 1 ? "refused" : parsed.trial ? "would-write" : "written";
   } catch (error) {
     if (error instanceof InvocationError) {
-      console.error(error.message);
-      return 2;
-    }
-    if (error instanceof RegistryReadError) {
+      console.error(error.printedLine(PREFIX));
+      record.refusals.push({ rule: "install-invocation", subject: error.subject, sentence: error.sentence });
+      outcome = "invocation-failed";
+      code = 2;
+    } else if (error instanceof RegistryReadError) {
       console.error(`${PREFIX}: ${error.message}`);
       console.error(`${PREFIX} wrote nothing`);
-      return 3;
+      record.refusals.push({ rule: "install-registry", subject: error.url, sentence: error.reason });
+      outcome = "registry-failed";
+      code = 3;
+    } else {
+      throw error;
     }
-    throw error;
   }
+  if (parsed.report !== null) {
+    const report: InstallReport = {
+      schema: INSTALL_REPORT_SCHEMA,
+      mode: parsed.trial ? "trial" : "install",
+      outcome,
+      set: parsed.set,
+      out: parsed.out,
+      setDigest: record.setDigest,
+      catalog: { pinned: record.pinned, newest: record.newest },
+      packages: reportPackages(record),
+      refusals: runRefusals(record),
+      timing: { startedAt, durationMs: since(started), admissionMs: record.admissionMs },
+    };
+    writeReportFile(parsed.report, report, readInstallReport);
+  }
+  if (code === 1) printRefusals(runRefusals(record), `${PREFIX} wrote nothing`);
+  if (code !== 0) return code;
+  console.log(`Set digest ${record.setDigest}`);
+  console.log(parsed.trial ? `Trial passed: --out ${parsed.out} would be written` : `Wrote ${parsed.out}`);
+  for (const found of record.packages) console.log(`${found.name} ${found.version} ${found.integrity}`);
+  return 0;
+}
+
+/**
+ * The reasons a catalog row is not installable here, each the installer's rule that would refuse that version: its
+ * contract and its withdrawal (`catalogRefusals`, the newest catalog standing for the pinned one), its native addon and
+ * its state directory (`rowRefusals`, the row's engines standing for the manifest's, which only an install reads), and
+ * a name or engine id the bundled lock holds (`bundledRefusals`).
+ */
+function rowReasons(
+  name: string,
+  version: string,
+  newest: VersionedCatalog,
+  bundled: readonly LockEntry[],
+): { readonly rule: string; readonly sentence: string }[] {
+  const row = newest.catalog.packages[name]?.[version] as CatalogRow;
+  const pkg = { name, version, integrity: row.integrity, downgrade: false };
+  const facts = { engines: row.engines, native: false, stateDirectory: false };
+  return [
+    ...catalogRefusals(pkg, newest, newest).refusals,
+    ...rowRefusals(pkg, facts, row, newest.version),
+    ...bundledRefusals(pkg, row.engines, bundled),
+  ].map(({ rule, reason }) => ({ rule, sentence: reason }));
+}
+
+/** Reads the newest catalog over `channel`, every check an install makes on it, into `found`; the exit code. */
+async function readNewestCatalog(
+  parsed: CatalogArguments,
+  channel: InstallChannel,
+  found: { catalog: CatalogVersionRead | null; rows: CatalogReportRow[]; refusals: RunRefusal[] },
+): Promise<number> {
+  const bundledDirectory = namedBundledDirectory(channel);
+  const trust = trustMaterial(parsed.trustedRoot);
+  const bundled = lockEntries(bundledDirectory);
+  if (!Array.isArray(bundled))
+    throw new Error(`the bundled providers directory's lock is refused: ${(bundled as LockRefusal).sentence}`);
+  const registry = new Registry(channel.fetch);
+  const latest = await latestCatalog(registry);
+  if (latest === null) {
+    found.refusals.push({ rule: "install-catalog-rollback", subject: CATALOG_PACKAGE, sentence: NO_LATEST_SENTENCE });
+    return 1;
+  }
+  const id = { name: CATALOG_PACKAGE, version: latest.version };
+  const read = await fetchCatalog(registry, id, latest.integrity, channel, trust);
+  if ("refusals" in read) {
+    found.refusals.push(...read.refusals.map(packageRefusal));
+    return 1;
+  }
+  found.catalog = versionRead(read.catalog);
+  for (const [name, versions] of Object.entries(read.catalog.catalog.packages)) {
+    for (const [version, row] of Object.entries(versions)) {
+      const reasons = rowReasons(name, version, read.catalog, bundled as readonly LockEntry[]);
+      found.rows.push({ name, version, row, installable: reasons.length === 0, reasons });
+    }
+  }
+  return 0;
+}
+
+/**
+ * The catalog command, `providers catalog --report <file>`: fetches the registry's newest catalog and verifies it as an
+ * install does, then writes the catalog report (src/lib/provider-install/report.ts), each row with whether this Studio
+ * could install it and, if not, the rules that would refuse it. Exit codes: 0 read, 1 the catalog refused, 2 a command
+ * line it cannot read or no bundled providers directory named, 3 a registry read failed; the report is written for each
+ * but a command line it cannot read.
+ */
+export async function catalog(argv: readonly string[], channel: InstallChannel): Promise<number> {
+  const parsed = catalogArguments(argv);
+  if (parsed === null) {
+    console.error(USAGE);
+    return 2;
+  }
+  const startedAt = new Date().toISOString();
+  const started = performance.now();
+  const reportProblem = reportFileProblem(parsed.report);
+  if (reportProblem !== null) {
+    console.error(`${CATALOG_PREFIX}: ${parsed.report}: ${reportProblem}`);
+    return 2;
+  }
+  const found: { catalog: CatalogVersionRead | null; rows: CatalogReportRow[]; refusals: RunRefusal[] } = {
+    catalog: null,
+    rows: [],
+    refusals: [],
+  };
+  let outcome: CatalogOutcome;
+  let code: number;
+  try {
+    code = await readNewestCatalog(parsed, channel, found);
+    outcome = code === 0 ? "read" : "refused";
+  } catch (error) {
+    if (error instanceof InvocationError) {
+      console.error(error.printedLine(CATALOG_PREFIX));
+      found.refusals.push({ rule: "install-invocation", subject: error.subject, sentence: error.sentence });
+      outcome = "invocation-failed";
+      code = 2;
+    } else if (error instanceof RegistryReadError) {
+      console.error(`${CATALOG_PREFIX}: ${error.message}`);
+      console.error(`${CATALOG_PREFIX} read no catalog`);
+      found.refusals.push({ rule: "install-registry", subject: error.url, sentence: error.reason });
+      outcome = "registry-failed";
+      code = 3;
+    } else {
+      throw error;
+    }
+  }
+  const report: CatalogReport = {
+    schema: CATALOG_REPORT_SCHEMA,
+    outcome,
+    catalog: found.catalog,
+    rows: found.rows,
+    refusals: found.refusals,
+    timing: { startedAt, durationMs: since(started) },
+  };
+  writeReportFile(parsed.report, report, readCatalogReport);
+  if (code === 1) printRefusals(found.refusals, `${CATALOG_PREFIX} read no catalog`);
+  if (code !== 0) return code;
+  console.log(`Catalog ${CATALOG_PACKAGE}@${found.catalog?.version} sequence ${found.catalog?.sequence}`);
+  for (const row of found.rows) {
+    const reasons = row.reasons.map((reason) => reason.rule).join(", ");
+    console.log(`${row.name} ${row.version} ${row.installable ? "installable" : `not installable: ${reasons}`}`);
+  }
+  console.log(`Wrote ${parsed.report}`);
+  return 0;
 }
 
 /** Runs the installer with the environment's channel, the child admission being `admitProgram`; the exit code. */
@@ -777,4 +1248,12 @@ export function main(
   return install(argv, defaultChannel(admitProgram));
 }
 
-if (import.meta.main) process.exit(await main(process.argv.slice(2)));
+/** Runs the catalog command with the environment's channel, which admits nothing; the exit code. */
+export function catalogMain(argv: readonly string[]): Promise<number> {
+  return catalog(argv, defaultChannel(fileURLToPath(new URL("./providers-admit.ts", import.meta.url))));
+}
+
+if (import.meta.main) {
+  const argv = process.argv.slice(2);
+  process.exit(await (argv[0] === "catalog" ? catalogMain(argv.slice(1)) : main(argv)));
+}

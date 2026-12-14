@@ -6,13 +6,14 @@
  * command's module (scripts/build-lock-module.mjs). Its child admission is `providers-admit.mjs` beside it
  * (scripts/build-admit-module.mjs), so every place that carries this module carries that one too.
  *
- * It makes one esbuild call: the entry is esbuild's `stdin` entry, which exports `USAGE` and a `main` that runs the
- * installer with the child admission beside the module, so the script's `#!/usr/bin/env bun` line stays out of the
- * module. It bundles every module the installer reaches, `@/` imports through tsconfig.json's `paths`, for
- * `platform: "node"`, `format: "esm"` and `target: "node24"`, the package's `engines.node` floor, with no minification
- * and no source map, so the shipped text is the text read. The `@sigstore` packages are CommonJS and call `require`
- * for built-ins by their bare names, so a plugin resolves each bare built-in name to its `node:` form, and an ES module
- * has no `require` binding, so the module defines one with `createRequire(import.meta.url)` after its leading comment.
+ * It makes one esbuild call: the entry is esbuild's `stdin` entry, which exports `USAGE`, a `main` that runs the
+ * installer with the child admission beside the module and a `catalog` that runs its catalog command, so the script's
+ * `#!/usr/bin/env bun` line stays out of the module. It bundles every module the installer reaches, `@/` imports
+ * through tsconfig.json's `paths`, for `platform: "node"`, `format: "esm"` and `target: "node24"`, the package's
+ * `engines.node` floor, with no minification and no source map, so the shipped text is the text read. The `@sigstore`
+ * packages are CommonJS and call `require` for built-ins by their bare names, so a plugin resolves each bare built-in
+ * name to its `node:` form, and an ES module has no `require` binding, so the module defines one with
+ * `createRequire(import.meta.url)` after its leading comment.
  *
  * Each package it bundles must be one `INSTALL_BUNDLED_PACKAGES` names: acorn through the lock command, and the four
  * `@sigstore` packages the verifier runs (src/lib/provider-install/verify.ts). Each license asks that its notice travel
@@ -42,13 +43,19 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { inputPackage } from "./build-lock-module.mjs";
 
-/** The entry of the module: `USAGE`, and a `main` whose child admission is `providers-admit.mjs` beside the module. */
+/**
+ * The entry of the module: `USAGE`, a `main` whose child admission is `providers-admit.mjs` beside the module, and the
+ * catalog command's `catalog`, which admits nothing.
+ */
 export const INSTALL_MODULE_ENTRY = [
   'import { fileURLToPath } from "node:url";',
-  'import { main as install, USAGE } from "./scripts/providers-install.ts";',
+  'import { catalog as readCatalog, defaultChannel, main as install, USAGE } from "./scripts/providers-install.ts";',
   "export { USAGE };",
   "export function main(argv) {",
   '  return install(argv, fileURLToPath(new URL("./providers-admit.mjs", import.meta.url)));',
+  "}",
+  "export function catalog(argv) {",
+  '  return readCatalog(argv, defaultChannel(fileURLToPath(new URL("./providers-admit.mjs", import.meta.url))));',
   "}",
   "",
 ].join("\n");

@@ -178,6 +178,7 @@
     "prose:baseline": "bun scripts/core-engine-prose.ts --write",
     "providers:lock": "bun scripts/providers-lock.ts",
     "providers:install": "bun scripts/providers-install.ts",
+    "providers:catalog": "bun scripts/providers-install.ts catalog",
     "providers:key": "bun scripts/providers-key.ts",
     "providers:pack": "bun scripts/providers-pack.ts",
     "security:check": "node scripts/security-check.mjs",
