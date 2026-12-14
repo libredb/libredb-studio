@@ -14,6 +14,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
+import { logAdmitted } from "@/lib/provider-host/admission-log";
 import {
   MISSING_POSIX_FILE_MODES,
   describeIf,
@@ -306,6 +307,30 @@ function mebibytesToKib(quantity: unknown): number {
 }
 
 describe("the engine smoke", () => {
+  test("expects each bundled package's admission line as the server's logger writes it", () => {
+    // The smoke runs on main only, so a change to the line that its expectation missed turned main red (#3562).
+    const lines: string[] = [];
+    const info = console.info;
+    console.info = (line: string) => lines.push(line);
+    try {
+      logAdmitted("provider-boot", { name: "@libredb/provider-acme", version: "1.2.3" }, ["acme", "acmecloud"], {
+        directory: "bundled",
+        source: "local",
+      });
+    } finally {
+      console.info = info;
+    }
+    const written = (lines[0] ?? "").slice((lines[0] ?? "").indexOf("package="));
+    const text = readFileSync(join(ROOT, "scripts/engine-smoke.sh"), "utf8");
+    const template = /`\$\{e\.name\} \$\{e\.version\}\\t(package=[^`]*)`/.exec(text)?.[1];
+    const expected = template
+      ?.replaceAll("${e.name}", "@libredb/provider-acme")
+      .replaceAll("${e.version}", "1.2.3")
+      .replaceAll('${e.engines.join(",")}', "acme,acmecloud")
+      .replaceAll("${e.source}", "local");
+    expect(expected).toBe(written);
+  });
+
   test("reads the idle memory after the admission check and before the first login", () => {
     const text = readFileSync(join(ROOT, "scripts/engine-smoke.sh"), "utf8");
     const call = '"$ROOT_DIR/scripts/lib/read-idle-memory.sh" "$PORT"';
