@@ -147,6 +147,9 @@ docs/superpowers/
 # attw packaging scratch (type-resolution check)
 .attw/
 *.tgz
+# but the provider installer's verifier tests read recorded registry tarballs
+# (tests/fixtures/provider-install/README.md)
+!tests/fixtures/provider-install/*.tgz
 
 # Snap build scratch (payload staged for snap/snapcraft.yaml) and outputs
 snap-payload/

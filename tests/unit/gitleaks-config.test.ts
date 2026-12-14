@@ -53,12 +53,25 @@ describe(".gitleaks.toml", () => {
     expect(config.extend?.useDefault).toBe(true);
   });
 
-  test("carries no allowlists today - the 24 known findings are fingerprints in .gitleaksignore", () => {
-    // Not a requirement that this file must stay empty forever - a record of
-    // the current, expected state, so a reader knows the loops below are
-    // vacuous by design rather than by accident (the same pattern
-    // tests/unit/trivyignore-policy.test.ts uses for its own empty file).
-    expect(allowlists).toHaveLength(0);
+  test("carries one allowlist today, the npm registry's public signing keys; the 24 known findings are fingerprints in .gitleaksignore", () => {
+    // A record of the current, expected state rather than a limit: the
+    // provider installer pins the npm registry's two public ECDSA keys and
+    // names one by its key id (src/lib/provider-install/npm-keys.json), which
+    // generic-api-key reads by shape. Each value is published at
+    // https://registry.npmjs.org/-/npm/v1/keys, so it is exempted by its
+    // exact, anchored value, which no other value matches, and a squashed
+    // merge commit carries no fingerprint known before it exists.
+    expect(allowlists.map(({ targetRules, regexes, regexTarget }) => ({ targetRules, regexes, regexTarget }))).toEqual([
+      {
+        targetRules: ["generic-api-key"],
+        regexes: [
+          "^MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1Olb3zMAFFxXKHiIkQO5cJ3Yhl5i6UPp\\+IhuteBJbuHcA5UogKo0EWtlWwW6KSaKoTNEYL7JlCQiVnkhBktUgg==$",
+          "^MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEY6Ya7W\\+\\+7aUPzvMTrezH6Ycx3c\\+HOKYCcNGybJZSCJq/fd7Qa8uuAKtdIkUQtQiEKERhAmE5lMMJhP8OkDOa2g==$",
+          "^DhQ8wR5APBvFHLF/\\+Tc\\+AYvPOdTpcIDqOhxsBHRwC7U$",
+        ],
+        regexTarget: "secret",
+      },
+    ]);
   });
 
   test("every allowlist is scoped to named rules", () => {
