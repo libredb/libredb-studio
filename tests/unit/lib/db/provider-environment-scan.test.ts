@@ -149,6 +149,11 @@ describe("a setting core owns has one reader, and no provider imports it (FND-2 
 const CA_VARIABLE = "NODE_EXTRA_CA_CERTS";
 const TRUST_READER = "src/lib/db/trust-material.ts";
 const TOKEN_TRUST_READER = "src/lib/openshift-auth/http.ts";
+/**
+ * The boot install's child runner, which hands NODE_EXTRA_CA_CERTS on to the installer it starts, whose Node.js reads
+ * the file; it reads no certificate itself.
+ */
+const INSTALLER_CHILD = "src/lib/provider-install/installer-child.ts";
 const CA_PREFLIGHT = "src/lib/config/ca-bundle-preflight.ts";
 // The package open context hands the material to a package's `open` when the engine's declaration reads it,
 // as the legacy adapter's open hands it to a bundled engine, so it imports the reader.
@@ -172,13 +177,13 @@ describe("the operator's CA bundle is read by core alone, and no provider reache
     expect(readsTheSetting("const a = process.env.NODE_EXTRA_CA_CERTS;")).toBe(false);
   });
 
-  test("the modules under src/ and vscode-extension/src/ that read NODE_EXTRA_CA_CERTS are src/lib/db/trust-material.ts and src/lib/openshift-auth/http.ts", () => {
+  test("the modules under src/ and vscode-extension/src/ that read NODE_EXTRA_CA_CERTS are src/lib/db/trust-material.ts and src/lib/openshift-auth/http.ts, and the installer child runner, which hands it on", () => {
     // Each read shape spells the name, so only a file whose text names the variable is parsed.
     const readers = trackedSources("src", "vscode-extension/src").filter((name) => {
       const source = readFileSync(join(process.cwd(), name), "utf8");
       return source.includes(CA_VARIABLE) && readsTheSetting(source, name, CA_VARIABLE);
     });
-    expect(readers.sort()).toEqual([TRUST_READER, TOKEN_TRUST_READER].sort());
+    expect(readers.sort()).toEqual([TRUST_READER, TOKEN_TRUST_READER, INSTALLER_CHILD].sort());
   });
 
   test("src/lib/db/trust-material.ts reads it", () => {
@@ -368,10 +373,11 @@ describe("the providers directory is read by core alone, and no provider reaches
     expect(readsTheSetting(source, PROVIDERS_READER, PROVIDERS_VARIABLE)).toBe(true);
   });
 
-  test("no source file under src/ or vscode-extension/src/ other than src/lib/provider-host/providers-dir.ts and the VS Code channel's launcher reads LIBREDB_BUNDLED_PROVIDERS_DIR", () => {
-    // The VS Code channel's launcher, which sets it for its child and refuses an inherited one; it reads no directory
+  test("no source file under src/ or vscode-extension/src/ other than src/lib/provider-host/providers-dir.ts, the installer child runner and the VS Code channel's launcher reads LIBREDB_BUNDLED_PROVIDERS_DIR", () => {
+    // The VS Code channel's launcher, which sets it for its child and refuses an inherited one, and the boot install's
+    // child runner, which sets it for the installer to the directory providers-dir.ts read; neither reads a directory
     // from it.
-    expect(readersOtherThan(PROVIDERS_READER, BUNDLED_PROVIDERS_VARIABLE)).toEqual([BUNDLED_LAUNCHER]);
+    expect(readersOtherThan(PROVIDERS_READER, BUNDLED_PROVIDERS_VARIABLE)).toEqual([INSTALLER_CHILD, BUNDLED_LAUNCHER]);
   });
 
   test("src/lib/provider-host/providers-dir.ts reads LIBREDB_BUNDLED_PROVIDERS_DIR", () => {
