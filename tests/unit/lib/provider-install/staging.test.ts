@@ -10,7 +10,12 @@
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
-import { stagingDirectory, type StagedPackage, writeProviderDirectory } from "@/lib/provider-install/staging";
+import {
+  directorySyncs,
+  stagingDirectory,
+  type StagedPackage,
+  writeProviderDirectory,
+} from "@/lib/provider-install/staging";
 import type { TarEntry } from "@/lib/provider-install/tarball";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 
@@ -124,8 +129,19 @@ describe("a directory written", () => {
       fs.rmSync(String(from), { recursive: true });
     });
     await writeProviderDirectory(out, PACKAGES, commit);
-    // Three files, then the ten directories of the staging tree with its root, the rename, then the parent.
-    expect(order).toEqual([...Array(3 + 10).fill("fsync"), "rename", "fsync"]);
+    // Three files, then the ten directories of the staging tree with its root, the rename, then the parent; Windows
+    // syncs the three files alone, since it opens no directory for a sync.
+    expect(order).toEqual(
+      directorySyncs(process.platform)
+        ? [...Array(3 + 10).fill("fsync"), "rename", "fsync"]
+        : [...Array(3).fill("fsync"), "rename"],
+    );
+  });
+
+  test("a directory is synced on every platform but Windows, which refuses to open one for a sync (EPERM)", () => {
+    expect(
+      ["linux", "darwin", "freebsd", "win32"].map((platform) => directorySyncs(platform as NodeJS.Platform)),
+    ).toEqual([true, true, true, false]);
   });
 
   test("a set of no packages writes an empty --out", async () => {
@@ -334,7 +350,12 @@ describe("a failure at any step removes the staging directory and is raised", ()
     throw errnoError(code);
   }
 
-  test.each(steps)("%s", async (_, plant) => {
+  // Windows syncs no directory, so it has no directory sync to fail.
+  const platformSteps = steps.filter(
+    ([name]) => directorySyncs(process.platform) || name !== "the sync of a directory",
+  );
+
+  test.each(platformSteps)("%s", async (_, plant) => {
     const { parent, out } = freshOut();
     plant();
     await expect(writeProviderDirectory(out, PACKAGES, commit)).rejects.toThrow(/^planted /);

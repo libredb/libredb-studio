@@ -10,7 +10,8 @@
  * - Then `finish(staging)` runs: the caller writes the lock and admits the directory in a throwaway child, and answers
  *   `"commit"` or `"discard"`. On commit every file and directory of the staging tree is synced, `--out` is checked
  *   absent right before the rename, the staging directory is renamed to `--out` (one file system, so atomic), and the
- *   parent is synced.
+ *   parent is synced. Windows opens no directory for a sync (`EPERM`), so there the files alone are synced
+ *   (`directorySyncs`).
  * - `install-output` refusals, each naming the path: `out-exists` for an `--out` that exists before the run, appears
  *   while `finish` runs, or appears between the check and the rename (`EEXIST` or `ENOTEMPTY` from the rename, never an
  *   overwrite); `parent-missing` and `parent-not-a-directory` for the parent; `parent-unwritable` for an `EACCES`,
@@ -155,14 +156,25 @@ function syncPath(target: string): void {
   }
 }
 
-/** Syncs every file of the staging tree, then every directory, the deepest first, then the staging directory. */
+/**
+ * Whether a directory is synced on `platform`: on every one but Windows, which opens no directory for a sync and
+ * refuses it with `EPERM`.
+ */
+export function directorySyncs(platform: NodeJS.Platform): boolean {
+  return platform !== "win32";
+}
+
+/**
+ * Syncs every file of the staging tree, then, where `directorySyncs` holds, every directory, the deepest first, then
+ * the staging directory.
+ */
 function syncTree(staging: string): void {
   const entries = fs.readdirSync(staging, { recursive: true, withFileTypes: true });
   const full = (entry: fs.Dirent) => path.join(entry.parentPath, entry.name);
   for (const entry of entries) if (!entry.isDirectory()) syncPath(full(entry));
   const directories = entries.filter((entry) => entry.isDirectory()).map(full);
-  for (const directory of directories.sort((a, b) => b.length - a.length)) syncPath(directory);
-  syncPath(staging);
+  const synced = directorySyncs(process.platform) ? [...directories.sort((a, b) => b.length - a.length), staging] : [];
+  for (const directory of synced) syncPath(directory);
 }
 
 /** Fills, finishes and renames the staging directory; leaves its removal to the caller. */
@@ -182,7 +194,7 @@ async function fillAndCommit(
     if (!TARGET_TAKEN_CODES.has(errorCode(error))) throw error;
     return refused("out-exists", out);
   }
-  syncPath(path.dirname(out));
+  if (directorySyncs(process.platform)) syncPath(path.dirname(out));
   return { outcome: "written" };
 }
 
