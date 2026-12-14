@@ -131,14 +131,15 @@ import {
 } from "../src/lib/provider-host/providers-lock-format";
 
 /**
- * The usage every channel prints, for both `providers` subcommands, the lock and the installer
- * (scripts/providers-install.ts, which prints the same text): the commands an operator runs, and the form a checkout of
- * Studio runs.
+ * The usage every channel prints, for the three `providers` subcommands, the lock, the installer and its catalog
+ * command (scripts/providers-install.ts, which prints the same text): the commands an operator runs, and the form a
+ * checkout of Studio runs.
  */
 export const USAGE = [
   "Usage: libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>]",
-  "       libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out]",
-  "       (in a checkout of Studio: bun run providers:lock -- with the lock's arguments, or bun run providers:install -- with the install's)",
+  "       libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out] [--trial] [--report <absolute file>]",
+  "       libredb-studio providers catalog --report <absolute file> [--sigstore-trusted-root <absolute file>]",
+  "       (in a checkout of Studio: bun run providers:lock -- with the lock's arguments, bun run providers:install -- with the install's, or bun run providers:catalog -- with the catalog's)",
 ].join("\n");
 const PREFIX = "providers:lock";
 
@@ -657,29 +658,27 @@ function lockEntryOf(root: string, pkg: FoundPackage): LockEntry | string[] {
 const UNWRITABLE_CODES: ReadonlySet<string | undefined> = new Set(["EACCES", "EPERM", "EROFS"]);
 
 /**
- * Names a providers directory this user may not write and answers 1, when `error` carries one of
- * `UNWRITABLE_CODES`; raises `error` otherwise, since any other failure is not the operator's input.
+ * The line naming a providers directory this user may not write, when `error` carries one of `UNWRITABLE_CODES`;
+ * raises `error` otherwise, since any other failure is not the operator's input.
  */
-function refuseUnwritable(directory: string, error: unknown): number {
+function unwritableLine(directory: string, error: unknown): string {
   const code = (error as NodeJS.ErrnoException).code;
   if (!UNWRITABLE_CODES.has(code)) throw error;
-  console.error(
-    `${PREFIX}: ${directory}: the providers directory is not writable by this user (${code}), so no lock was written; run the command as a user who may write it.`,
-  );
-  console.error(`${PREFIX} wrote nothing`);
-  return 1;
+  return `${PREFIX}: ${directory}: the providers directory is not writable by this user (${code}), so no lock was written; run the command as a user who may write it.`;
 }
 
 /**
- * Names the temporary file `temporary` that another lock run created after this run read the directory, and answers
- * 1. The file is not this run's, so it is neither removed nor overwritten.
+ * The line naming the temporary file `temporary` that another lock run created after this run read the directory. The
+ * file is not this run's, so it is neither removed nor overwritten.
  */
-function refuseTemporaryExists(temporary: string): number {
-  console.error(
-    `${PREFIX}: ${temporary}: the lock's temporary file already exists (EEXIST), so another lock run in this directory has not finished and no lock was written; once no lock run is writing the directory, remove the file and run the command again.`,
-  );
+function temporaryExistsLine(temporary: string): string {
+  return `${PREFIX}: ${temporary}: the lock's temporary file already exists (EEXIST), so another lock run in this directory has not finished and no lock was written; once no lock run is writing the directory, remove the file and run the command again.`;
+}
+
+/** What the lock command does with the lines of a refused lock: prints each, then that it wrote nothing. */
+function printRefusal(lines: readonly string[]): void {
+  for (const line of lines) console.error(line);
   console.error(`${PREFIX} wrote nothing`);
-  return 1;
 }
 
 /** Whether `value` is a JSON object, not an array. */
@@ -688,18 +687,16 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * The package rows of the operator's grants file `file`, or the sentences of its refusal, each naming the file: one
- * that does not exist, is over the lock's byte cap, is not UTF-8 or is not JSON; a legacy row, each by its index, before
- * the register's reader runs, so the sentence is about the file rather than about Studio's legacy adapter; then every
- * refusal of the register's reader (`registerRefusals`, with no legacy engine served), by rule and pointer. The file is
- * read up to one byte past the cap, never whole.
+ * The package rows of the operator's grants file `file`, or the sentences of its refusal, which the caller names the
+ * file in: one that does not exist, is over the lock's byte cap, is not UTF-8 or is not JSON; a legacy row, each by its
+ * index, before the register's reader runs, so the sentence is about the file rather than about Studio's legacy
+ * adapter; then every refusal of the register's reader (`registerRefusals`, with no legacy engine served), by rule and
+ * pointer. The file is read up to one byte past the cap, never whole.
  */
 function readGrantsFile(
   file: string,
-): { readonly rows: readonly RegisterPackageRow[] } | { readonly refusals: string[] } {
-  const refuse = (sentences: readonly string[]) => ({
-    refusals: sentences.map((sentence) => `${PREFIX}: ${file}: ${sentence}`),
-  });
+): { readonly rows: readonly RegisterPackageRow[] } | { readonly sentences: readonly string[] } {
+  const refuse = (sentences: readonly string[]) => ({ sentences });
   let descriptor: number;
   try {
     descriptor = fs.openSync(file, "r");
@@ -751,13 +748,13 @@ function readGrantsFile(
 }
 
 /**
- * The refusals of the operator's grants file `file` on its own, each a line naming the file, none when it reads: the
- * provider installer checks the file before it fetches anything, and the lock reads it again when it is written, where
- * its rows are matched against the directory.
+ * The sentences of the refusal of the operator's grants file `file` on its own, none when it reads: the provider
+ * installer checks the file before it fetches anything, naming the file itself, and the lock reads it again when it is
+ * written, where its rows are matched against the directory.
  */
-export function grantsFileRefusals(file: string): readonly string[] {
+export function grantsFileProblems(file: string): readonly string[] {
   const read = readGrantsFile(file);
-  return "refusals" in read ? read.refusals : [];
+  return "sentences" in read ? read.sentences : [];
 }
 
 /**
@@ -859,26 +856,28 @@ function writeLock(directory: string, grantsFile: string | null): number {
  * null, and each package `sources` names as a `registry` entry with its integrity, every other package `local`; the
  * exit code. The provider installer calls it over the directory it extracted; the command passes no source, so it
  * writes `local` entries alone. A source is matched only against a directory read whole, after the grants file, and
- * any source refused writes nothing.
+ * any source refused writes nothing. The lines of a refusal go to `refused`, which prints them by default; the
+ * installer takes them into its own refusals instead.
  */
 export function writeLockWithSources(
   directory: string,
   grantsFile: string | null,
   sources: readonly RegistrySource[],
+  refused: (lines: readonly string[]) => void = printRefusal,
 ): number {
+  const refuse = (lines: readonly string[]) => {
+    refused(lines);
+    return 1;
+  };
   let root: string;
   try {
     root = fs.realpathSync.native(directory);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    console.error(`${PREFIX}: ${directory}: the providers directory does not exist`);
-    console.error(`${PREFIX} wrote nothing`);
-    return 1;
+    return refuse([`${PREFIX}: ${directory}: the providers directory does not exist`]);
   }
   if (!isDirectory(root)) {
-    console.error(`${PREFIX}: ${directory}: the providers directory is not a directory`);
-    console.error(`${PREFIX} wrote nothing`);
-    return 1;
+    return refuse([`${PREFIX}: ${directory}: the providers directory is not a directory`]);
   }
   const { packages, refusals, packageDirectories } = enumerate(root);
   if (packageDirectories > LOCK_ENTRY_CAP) {
@@ -895,7 +894,8 @@ export function writeLockWithSources(
   if (grantsFile !== null) {
     // The grants file's refusals follow the directory's; its rows are matched only against a directory read whole.
     const read = readGrantsFile(grantsFile);
-    if ("refusals" in read) refusals.push(...read.refusals);
+    if ("sentences" in read)
+      refusals.push(...read.sentences.map((sentence) => `${PREFIX}: ${grantsFile}: ${sentence}`));
     else if (refusals.length === 0) {
       const granted = grantedEntries(grantsFile, entries, read.rows);
       if ("refusals" in granted) refusals.push(...granted.refusals);
@@ -907,16 +907,10 @@ export function writeLockWithSources(
     if ("refusals" in sourced) refusals.push(...sourced.refusals);
     else entries = sourced.entries;
   }
-  if (refusals.length > 0) {
-    for (const refusal of refusals) console.error(refusal);
-    console.error(`${PREFIX} wrote nothing`);
-    return 1;
-  }
+  if (refusals.length > 0) return refuse(refusals);
   const text = serializeProvidersLock(entries);
   if (Buffer.byteLength(text) > LOCK_BYTE_CAP) {
-    console.error(`${PREFIX}: the lock would be over its byte limit of ${LOCK_BYTE_CAP} bytes`);
-    console.error(`${PREFIX} wrote nothing`);
-    return 1;
+    return refuse([`${PREFIX}: the lock would be over its byte limit of ${LOCK_BYTE_CAP} bytes`]);
   }
   const lock = path.join(root, LOCK_FILE_NAME);
   const temporary = path.join(root, `.${LOCK_FILE_NAME}.${process.pid}.tmp`);
@@ -924,8 +918,8 @@ export function writeLockWithSources(
   try {
     descriptor = fs.openSync(temporary, "wx");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return refuseTemporaryExists(temporary);
-    return refuseUnwritable(directory, error);
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return refuse([temporaryExistsLine(temporary)]);
+    return refuse([unwritableLine(directory, error)]);
   }
   try {
     try {
@@ -941,7 +935,7 @@ export function writeLockWithSources(
     fs.renameSync(temporary, lock);
   } catch (error) {
     fs.unlinkSync(temporary);
-    return refuseUnwritable(directory, error);
+    return refuse([unwritableLine(directory, error)]);
   }
   console.log(`Wrote ${lock}`);
   for (const entry of [...entries].sort((a, b) => (a.name < b.name ? -1 : 1))) {

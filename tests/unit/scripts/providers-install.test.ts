@@ -18,11 +18,18 @@ import http from "node:http";
 import path from "node:path";
 import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { CATALOG_PACKAGE } from "@/lib/provider-install/package-rules";
+import {
+  type CatalogReport,
+  type InstallReport,
+  readCatalogReport,
+  readInstallReport,
+} from "@/lib/provider-install/report";
 import { stagingDirectory } from "@/lib/provider-install/staging";
 import { PINNED_NPM_KEYS, verifyProvenance } from "@/lib/provider-install/verify";
 import { main as lockMain } from "../../../scripts/providers-lock";
 import {
   ADMISSION_TIMEOUT_MS,
+  catalog,
   defaultChannel,
   type InstallChannel,
   install,
@@ -31,6 +38,7 @@ import {
   registryFetch,
   USAGE,
 } from "../../../scripts/providers-install";
+import { packageRow } from "../../helpers/package-catalog";
 import { type SessionPackage, sessionPackageFiles } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import {
@@ -191,6 +199,8 @@ describe("the command line", () => {
       previous: null,
       trustedRoot: null,
       ownedOut: false,
+      trial: false,
+      report: null,
     });
     expect(
       installArguments([
@@ -204,8 +214,19 @@ describe("the command line", () => {
         "--set",
         set,
         "--owned-out",
+        "--trial",
+        "--report=/r.json",
       ]),
-    ).toEqual({ set, out: "/o", grants: "/g", previous: "/p", trustedRoot: "/t", ownedOut: true });
+    ).toEqual({
+      set,
+      out: "/o",
+      grants: "/g",
+      previous: "/p",
+      trustedRoot: "/t",
+      ownedOut: true,
+      trial: true,
+      report: "/r.json",
+    });
     for (const argv of [
       [],
       ["--set", set],
@@ -216,6 +237,10 @@ describe("the command line", () => {
       ["--set", set, "--out", "/o", "--dir", "/d"],
       ["--set", set, "--out", "/o", "--owned-out", "--owned-out"],
       ["--set", set, "--out", "/o", "--owned-out=/o"],
+      ["--set", set, "--out", "/o", "--trial", "--trial"],
+      ["--set", set, "--out", "/o", "--trial=yes"],
+      ["--set", set, "--out", "/o", "--report", "r.json"],
+      ["--set", set, "--out", "/o", "--report"],
     ]) {
       expect([argv, installArguments(argv)]).toEqual([argv, null]);
     }
@@ -236,9 +261,13 @@ describe("the command line", () => {
   test("the usage lists both subcommands of every channel", () => {
     expect(USAGE).toContain("libredb-studio providers lock --dir <absolute directory>");
     expect(USAGE).toContain(
-      "libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out]",
+      "libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out] [--trial] [--report <absolute file>]",
+    );
+    expect(USAGE).toContain(
+      "libredb-studio providers catalog --report <absolute file> [--sigstore-trusted-root <absolute file>]",
     );
     expect(USAGE).toContain("bun run providers:install --");
+    expect(USAGE).toContain("bun run providers:catalog --");
   });
 
   test("an unset or relative bundled providers directory, a set file it cannot read and a trusted root that is not JSON stop with exit 2", async () => {
@@ -314,7 +343,7 @@ describe("the command line", () => {
       expect(result).toEqual({
         code: 1,
         out: [],
-        err: [`providers:lock: ${grants}: ${sentence}`, "providers:install wrote nothing"],
+        err: [`install-grants: ${grants}: ${sentence}`, "providers:install wrote nothing"],
       });
       expect(over.reads).toEqual([]);
       expect(fs.existsSync(out)).toBe(false);
@@ -954,3 +983,416 @@ describe("the registry", () => {
 function packumentOf(name: string): string {
   return `https://registry.npmjs.org/${name.replace("/", "%2f")}`;
 }
+
+/** The install report at `file`, read by the server's own reader; fails when the reader refuses it. */
+function installReportAt(file: string): InstallReport {
+  const read = readInstallReport(fs.readFileSync(file));
+  if (Array.isArray(read)) throw new Error(`the reader refused the report: ${JSON.stringify(read)}`);
+  return read;
+}
+
+/** The catalog report at `file`, read by the server's own reader; fails when the reader refuses it. */
+function catalogReportAt(file: string): CatalogReport {
+  const read = readCatalogReport(fs.readFileSync(file));
+  if (Array.isArray(read)) throw new Error(`the reader refused the report: ${JSON.stringify(read)}`);
+  return read;
+}
+
+/** The refusal lines a report holds, as the installer prints them. */
+function lines(refusals: readonly { rule: string; subject: string; sentence: string }[]): string[] {
+  return refusals.map(({ rule, subject, sentence }) => `${rule}: ${subject}: ${sentence}`);
+}
+
+/** The bytes of every file below `directory`. */
+function fileBytes(directory: string): number {
+  return fs
+    .readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .reduce((total, entry) => total + fs.statSync(path.join(entry.parentPath, entry.name)).size, 0);
+}
+
+describe("a trial, --trial", () => {
+  test("a set that passes every step is staged, locked and admitted, then removed: exit 0 and nothing written", async () => {
+    const set = writeSet([{ name: REDIS, version: "0.1.4" }]);
+    const parent = fresh("trial");
+    fs.mkdirSync(parent);
+    const out = path.join(parent, "set-a");
+    const report = path.join(parent, "report.json");
+    const result = await run(["--set", set, "--out", out, "--trial", "--report", report]);
+    expect(result.err).toEqual([]);
+    expect(result.code).toBe(0);
+    const canonical = JSON.stringify(canonicalSet(JSON.parse(fs.readFileSync(set, "utf8"))));
+    const digest = createHash("sha256").update(canonical).digest("hex");
+    expect(result.out.slice(-3)).toEqual([
+      `Set digest sha256:${digest}`,
+      `Trial passed: --out ${out} would be written`,
+      `${REDIS} 0.1.4 ${recordedIntegrity("redis", "0.1.4")}`,
+    ]);
+    expect(fs.readdirSync(parent)).toEqual(["report.json"]);
+    const read = installReportAt(report);
+    expect({ ...read, timing: null }).toEqual({
+      schema: "libredb.provider-install-report/1",
+      mode: "trial",
+      outcome: "would-write",
+      set,
+      out,
+      setDigest: `sha256:${digest}`,
+      catalog: { pinned: { version: "1.3.0", sequence: 14 }, newest: { version: "1.3.0", sequence: 14 } },
+      packages: [
+        {
+          name: REDIS,
+          version: "0.1.4",
+          integrity: recordedIntegrity("redis", "0.1.4"),
+          outcome: "passed",
+          engines: ["redis"],
+          unpackedSize: read.packages[0]?.unpackedSize ?? -1,
+          native: false,
+          stateDirectory: false,
+          ungrantedEngines: ["redis"],
+        },
+      ],
+      refusals: [],
+      timing: null,
+    });
+    expect(read.timing.durationMs).toBeGreaterThanOrEqual(read.timing.admissionMs ?? Number.POSITIVE_INFINITY);
+    expect(Date.parse(read.timing.startedAt)).toBeLessThanOrEqual(Date.now());
+    // The unpacked size is the bytes of the package's files, as an install writes them.
+    const installed = fresh("out");
+    expect((await run(["--set", set, "--out", installed])).code).toBe(0);
+    expect(read.packages[0]?.unpackedSize).toBe(fileBytes(path.join(installed, ...REDIS.split("/"), "0.1.4")));
+  });
+
+  test("--out is checked as for an install: one that exists is refused, and --owned-out removes it as before", async () => {
+    const set = writeSet([{ name: REDIS, version: "0.1.4" }]);
+    const parent = fresh("trial");
+    const out = path.join(parent, "set-a");
+    fs.mkdirSync(out, { recursive: true });
+    const refused = await run(["--set", set, "--out", out, "--trial"]);
+    expect(refused).toEqual({
+      code: 1,
+      out: [],
+      err: [
+        `install-output: ${out}: --out exists, and the installer writes only a directory that does not`,
+        "providers:install wrote nothing",
+      ],
+    });
+    const owned = await run(["--set", set, "--out", out, "--trial", "--owned-out"]);
+    expect(owned.code).toBe(0);
+    expect(owned.out[0]).toBe(`providers:install: --owned-out removed ${out}, the --out of an earlier run (directory)`);
+    expect(fs.readdirSync(parent)).toEqual([]);
+  });
+
+  test("a trial the rules refuse exits 1 and its report holds every refusal, each package's outcome and the facts read", async () => {
+    const set = writeSet([
+      { name: "@libredb/provider-db2", version: "0.1.4" },
+      { name: REDIS, version: "0.1.4" },
+    ]);
+    const report = `${fresh("report")}.json`;
+    const result = await run(["--set", set, "--out", fresh("out"), "--trial", "--report", report]);
+    expect(result.code).toBe(1);
+    const read = installReportAt(report);
+    expect([read.mode, read.outcome, read.timing.admissionMs]).toEqual(["trial", "refused", null]);
+    expect(lines(read.refusals)).toEqual(result.err.slice(0, -1));
+    expect(read.refusals.map((refusal) => refusal.rule)).toEqual([
+      "install-dependencies",
+      "install-native",
+      "install-native",
+    ]);
+    expect(read.packages.map((pkg) => [pkg.name, pkg.outcome, pkg.engines, pkg.native, pkg.ungrantedEngines])).toEqual([
+      ["@libredb/provider-db2", "refused", ["db2"], true, null],
+      [REDIS, "passed", ["redis"], false, null],
+    ]);
+  });
+});
+
+describe("the report, --report", () => {
+  test("an install writes its report: written, each package's engines left ungranted without --grants, and none with a grant", async () => {
+    const report = `${fresh("report")}.json`;
+    const out = fresh("out");
+    const set = writeSet([{ name: REDIS, version: "0.1.4" }]);
+    const result = await run(["--set", set, "--out", out, "--report", report]);
+    expect(result.code).toBe(0);
+    const read = installReportAt(report);
+    expect([read.mode, read.outcome, read.packages[0]?.ungrantedEngines]).toEqual(["install", "written", ["redis"]]);
+    const lock = JSON.parse(fs.readFileSync(path.join(out, "providers.lock.json"), "utf8"));
+    const grants = `${fresh("grants")}.json`;
+    fs.writeFileSync(grants, JSON.stringify([packageRow(lock.entries[0], "redis")]));
+    const granted = `${fresh("report")}.json`;
+    const second = await run(["--set", set, "--out", fresh("out"), "--grants", grants, "--report", granted]);
+    expect(second.code).toBe(0);
+    expect(installReportAt(granted).packages[0]?.ungrantedEngines).toEqual([]);
+  });
+
+  test("a grant the written lock refuses is refused as install-lock in the report, with the lock command's reason", async () => {
+    const grants = `${fresh("grants")}.json`;
+    const digest = `sha256:${"0".repeat(64)}`;
+    fs.writeFileSync(grants, JSON.stringify([packageRow({ name: REDIS, version: "0.1.4", digest }, "redis")]));
+    const report = `${fresh("report")}.json`;
+    const out = fresh("out");
+    const result = await run([
+      "--set",
+      writeSet([{ name: REDIS, version: "0.1.4" }]),
+      "--out",
+      out,
+      "--grants",
+      grants,
+      "--report",
+      report,
+    ]);
+    expect(result.code).toBe(1);
+    const read = installReportAt(report);
+    expect(read.outcome).toBe("refused");
+    expect(read.refusals).toHaveLength(1);
+    expect(read.refusals[0]?.rule).toBe("install-lock");
+    expect(read.refusals[0]?.subject).toBe(stagingDirectory(out));
+    // The sentence is the lock command's own line, which names the grants file.
+    expect(read.refusals[0]?.sentence).toStartWith(
+      `providers:lock: ${grants}: row 0 grants redis of ${REDIS} 0.1.4 under the digest ${digest}`,
+    );
+    expect(result.err.at(-1)).toBe("providers:install wrote nothing");
+    expect(fs.existsSync(out)).toBe(false);
+  });
+
+  test("a refusal of the child admission names its package in the report", async () => {
+    const program = `${fresh("admit")}.mjs`;
+    const result = {
+      schema: "libredb.provider-admission/1",
+      admitted: false,
+      lock: null,
+      refusals: [{ directory: "operator", name: REDIS, version: "0.1.4", code: "C", rule: "r" }],
+    };
+    fs.writeFileSync(
+      program,
+      `import fs from "node:fs";\nfs.writeFileSync(process.argv[process.argv.indexOf("--result") + 1], ${JSON.stringify(JSON.stringify(result))});\nprocess.exit(3);\n`,
+    );
+    const report = `${fresh("report")}.json`;
+    const refused = await run(
+      ["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", fresh("out"), "--trial", "--report", report],
+      channel({ admitProgram: program }),
+    );
+    expect(refused.code).toBe(1);
+    const read = installReportAt(report);
+    expect(lines(read.refusals)).toEqual([
+      `install-admission: ${REDIS}@0.1.4: the child admission refused it as C (r)`,
+    ]);
+    expect(read.packages[0]?.outcome).toBe("refused");
+    expect(read.timing.admissionMs).not.toBeNull();
+  });
+
+  test("a registry failure writes its report, exit 3, the URL its subject and the packages not judged", async () => {
+    const url = tarballUrl(REDIS, "0.1.4");
+    const report = `${fresh("report")}.json`;
+    const result = await run(
+      ["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", fresh("out"), "--report", report],
+      channel({ failing: url }),
+    );
+    expect(result.code).toBe(3);
+    const read = installReportAt(report);
+    expect([read.outcome, lines(read.refusals), read.packages[0]?.outcome]).toEqual([
+      "registry-failed",
+      [`install-registry: ${url}: the connection was reset`],
+      "not-judged",
+    ]);
+    expect(read.catalog.pinned).toEqual({ version: "1.3.0", sequence: 14 });
+  });
+
+  test("a stop of exit 2 after the command line was read writes its report as invocation-failed", async () => {
+    const report = `${fresh("report")}.json`;
+    const result = await run(
+      ["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", fresh("out"), "--report", report],
+      channel({ bundled: undefined }),
+    );
+    expect(result.code).toBe(2);
+    const read = installReportAt(report);
+    expect([read.outcome, read.setDigest, read.packages]).toEqual(["invocation-failed", null, []]);
+    expect(lines(read.refusals)).toEqual([
+      "install-invocation: LIBREDB_BUNDLED_PROVIDERS_DIR: it does not name an absolute directory; it names Studio's bundled providers directory, which the installed packages are checked against",
+    ]);
+    const missing = path.join(scratch, "no-such-set.json");
+    const unread = `${fresh("report")}.json`;
+    expect((await run(["--set", missing, "--out", fresh("out"), "--report", unread])).code).toBe(2);
+    expect(lines(installReportAt(unread).refusals)).toEqual([
+      `install-invocation: ${missing}: the set file cannot be read (ENOENT)`,
+    ]);
+  });
+
+  test("a report file that exists, or whose parent does not, stops with exit 2 before anything is read or fetched", async () => {
+    const existing = `${fresh("report")}.json`;
+    fs.writeFileSync(existing, "kept");
+    const over = channel();
+    const out = fresh("out");
+    const set = writeSet([{ name: REDIS, version: "0.1.4" }]);
+    expect(await run(["--set", set, "--out", out, "--report", existing], over)).toEqual({
+      code: 2,
+      out: [],
+      err: [
+        `providers:install: ${existing}: the report file exists, and the installer writes only a report that does not`,
+      ],
+    });
+    expect(fs.readFileSync(existing, "utf8")).toBe("kept");
+    const orphan = path.join(scratch, "no-parent", "report.json");
+    expect((await run(["--set", set, "--out", out, "--report", orphan], over)).err).toEqual([
+      `providers:install: ${orphan}: the parent of the report file is not a directory`,
+    ]);
+    expect(over.reads).toEqual([]);
+  });
+
+  test("a report that cannot be written is raised, never ignored, and leaves no temporary file", async () => {
+    const parent = fresh("report");
+    fs.mkdirSync(parent);
+    const report = path.join(parent, "report.json");
+    const link = spyOn(fs, "linkSync").mockImplementationOnce(() => {
+      throw Object.assign(new Error("planted EXDEV"), { code: "EXDEV" });
+    });
+    try {
+      await expect(
+        run(["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", fresh("out"), "--report", report]),
+      ).rejects.toThrow("planted EXDEV");
+    } finally {
+      link.mockRestore();
+    }
+    expect(fs.readdirSync(parent)).toEqual([]);
+  });
+});
+
+describe("the catalog command, providers catalog", () => {
+  /** Runs the catalog command; answers its exit code and every line it printed. */
+  async function catalogRun(
+    argv: readonly string[],
+    over: InstallChannel = channel(),
+  ): Promise<{ code: number; out: string[]; err: string[] }> {
+    const out: string[] = [];
+    const err: string[] = [];
+    const spies = [
+      spyOn(console, "log").mockImplementation((line: unknown) => {
+        out.push(String(line));
+      }),
+      spyOn(console, "error").mockImplementation((line: unknown) => {
+        err.push(String(line));
+      }),
+    ];
+    try {
+      return { code: await catalog(argv, over), out, err };
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  }
+
+  test("the newest catalog is verified and each row reported installable here or not, with the rule that would refuse it", async () => {
+    const report = `${fresh("report")}.json`;
+    const bundled = lockedDirectory([{ name: "@libredb/provider-keyvalue", engine: "redis" }]);
+    const over = channel({ responses: registryResponses([CATALOG_1_3_0, CATALOG_1_3_1], "1.3.1"), bundled });
+    const result = await catalogRun(["--report", report], over);
+    expect(result.err).toEqual([]);
+    expect(result.code).toBe(0);
+    const read = catalogReportAt(report);
+    expect([read.outcome, read.catalog, read.refusals]).toEqual(["read", { version: "1.3.1", sequence: 15 }, []]);
+    expect(read.rows.map((row) => [row.name, row.version, row.installable, row.reasons.map((r) => r.rule)])).toEqual([
+      ["@libredb/provider-db2", "0.1.4", false, ["install-native"]],
+      ["@libredb/provider-opcua", "0.1.4", false, ["install-state-directory"]],
+      [REDIS, "0.1.4", false, ["install-bundled-engine"]],
+      [REDIS, "0.1.1", false, ["install-withdrawn", "install-bundled-engine"]],
+      [REDIS, "0.1.0", false, ["install-bundled-engine"]],
+    ]);
+    expect(read.rows[3]?.reasons[0]?.sentence).toBe(
+      "the catalog @libredb/provider-catalog@1.3.1 withdraws this version: superseded by 0.1.4 (advisory none)",
+    );
+    expect(read.rows[0]?.row.unpackedSize).toBe(334923);
+    expect(result.out).toEqual([
+      `Catalog ${CATALOG_PACKAGE}@1.3.1 sequence 15`,
+      "@libredb/provider-db2 0.1.4 not installable: install-native",
+      "@libredb/provider-opcua 0.1.4 not installable: install-state-directory",
+      `${REDIS} 0.1.4 not installable: install-bundled-engine`,
+      `${REDIS} 0.1.1 not installable: install-withdrawn, install-bundled-engine`,
+      `${REDIS} 0.1.0 not installable: install-bundled-engine`,
+      `Wrote ${report}`,
+    ]);
+    // Only the newest catalog is read: its packument and its tarball.
+    expect(over.reads).toEqual([packumentOf(CATALOG_PACKAGE), tarballUrl(CATALOG_PACKAGE, "1.3.1")]);
+  });
+
+  test("a row is installable when no rule refuses it, and a bundled name and a contract are named", async () => {
+    const report = `${fresh("report")}.json`;
+    const text = fs.readFileSync(path.join(FIXTURES, "catalog-1.3.0.json"), "utf8");
+    const document = JSON.parse(text);
+    document.packages[REDIS]["0.1.0"].contract = "0.2";
+    const changed = catalogVersion("1.3.0", JSON.stringify(document));
+    const bundled = lockedDirectory([{ name: "@libredb/provider-opcua", engine: "acmeopcua" }]);
+    const over = channel({ responses: registryResponses([changed], "1.3.0"), bundled });
+    expect((await catalogRun([`--report=${report}`], over)).code).toBe(0);
+    const rows = catalogReportAt(report).rows.map((row) => [
+      row.version,
+      row.installable,
+      row.reasons.map((r) => r.rule),
+    ]);
+    expect(rows).toEqual([
+      ["0.1.4", false, ["install-native"]],
+      ["0.1.4", false, ["install-state-directory", "install-bundled-name"]],
+      ["0.1.4", true, []],
+      ["0.1.1", true, []],
+      ["0.1.0", false, ["install-contract"]],
+    ]);
+  });
+
+  test("a newest catalog that fails a check is refused, exit 1, with its refusals in the report and no rows", async () => {
+    const responses = registryResponses([CATALOG_1_3_0, CATALOG_1_3_1], "1.3.1");
+    const packument = JSON.parse(new TextDecoder().decode(responses.get(packumentOf(CATALOG_PACKAGE))));
+    packument.versions["1.3.1"].dist.signatures = [];
+    responses.set(packumentOf(CATALOG_PACKAGE), new TextEncoder().encode(JSON.stringify(packument)));
+    const report = `${fresh("report")}.json`;
+    const result = await catalogRun(["--report", report], channel({ responses }));
+    expect(result.code).toBe(1);
+    const read = catalogReportAt(report);
+    expect([read.outcome, read.catalog, read.rows]).toEqual(["refused", null, []]);
+    expect(read.refusals[0]?.rule).toBe("install-registry-signature");
+    expect(result.err).toEqual([...lines(read.refusals), "providers:catalog read no catalog"]);
+    const untagged = registryResponses([CATALOG_1_3_0], "1.3.0");
+    const tagless = JSON.parse(new TextDecoder().decode(untagged.get(packumentOf(CATALOG_PACKAGE))));
+    tagless["dist-tags"] = {};
+    untagged.set(packumentOf(CATALOG_PACKAGE), new TextEncoder().encode(JSON.stringify(tagless)));
+    const latest = `${fresh("report")}.json`;
+    expect((await catalogRun(["--report", latest], channel({ responses: untagged }))).code).toBe(1);
+    expect(lines(catalogReportAt(latest).refusals)).toEqual([
+      `install-catalog-rollback: ${CATALOG_PACKAGE}: the registry names no latest version of the catalog, so its newest withdrawals cannot be read`,
+    ]);
+  });
+
+  test("a registry failure exits 3 and a missing bundled directory 2, each with its report; a bad command line is the usage", async () => {
+    const failing = `${fresh("report")}.json`;
+    const failed = await catalogRun(["--report", failing], channel({ failing: packumentOf(CATALOG_PACKAGE) }));
+    expect(failed.code).toBe(3);
+    expect(failed.err).toEqual([
+      `providers:catalog: ${packumentOf(CATALOG_PACKAGE)}: the connection was reset`,
+      "providers:catalog read no catalog",
+    ]);
+    expect(catalogReportAt(failing).outcome).toBe("registry-failed");
+    const unset = `${fresh("report")}.json`;
+    expect((await catalogRun(["--report", unset], channel({ bundled: "relative" }))).code).toBe(2);
+    expect(catalogReportAt(unset).outcome).toBe("invocation-failed");
+    for (const argv of [
+      [],
+      ["--report"],
+      ["--report", "r.json"],
+      ["--report", "/r", "--report", "/r"],
+      ["--out", "/o"],
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      expect([argv, await catalogRun(argv)]).toEqual([argv, { code: 2, out: [], err: [USAGE] }]);
+    }
+    const existing = `${fresh("report")}.json`;
+    fs.writeFileSync(existing, "");
+    expect((await catalogRun(["--report", existing])).err).toEqual([
+      `providers:catalog: ${existing}: the report file exists, and the installer writes only a report that does not`,
+    ]);
+  });
+
+  test("a checkout runs the catalog command as bun run providers:catalog, which prints the usage for any other command line", () => {
+    const run = Bun.spawnSync([process.execPath, "run", "--silent", "providers:catalog", "--", "--bogus"], {
+      cwd: REPOSITORY_ROOT,
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 60_000,
+    });
+    expect([run.exitCode, run.stdout.toString(), run.stderr.toString()]).toEqual([2, "", `${USAGE}\n`]);
+  });
+});

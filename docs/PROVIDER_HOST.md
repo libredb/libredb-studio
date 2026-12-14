@@ -131,11 +131,36 @@ No package code runs until every check passed: the installer extracts the packag
 The child is killed after 30 seconds (`install-admission-timeout`), and a staging directory it changed in any way is refused (`install-admission-tampered`).
 Without `--grants` the lock holds no grant, so each package runs with every claim at its restrictive value.
 
-Exit codes: 0 written, printing the set's digest, `--out` and one line per package; 1 refused, every refusal printed as `<rule>: <package or path>: <reason>` and nothing written; 2 a command line it cannot read, a set or trusted root file it cannot read, a trusted root file that is not a Sigstore trusted root, or no bundled providers directory named; 3 a registry read failed, the URL named, with no retry and nothing written.
+Exit codes: 0 written, printing the set's digest, `--out` and one line per package; 1 refused, every refusal printed as `<rule>: <package or path>: <reason>` and nothing written; 2 a command line it cannot read, a report file that exists, a set or trusted root file it cannot read, a trusted root file that is not a Sigstore trusted root, or no bundled providers directory named; 3 a registry read failed, the URL named, with no retry and nothing written.
 A run needs the registry, so an image that installs at start fails to start while the registry is unreachable; installing at image build time, or once into a volume, needs no registry at start.
 Measured on 2026-12-14 under Node.js 24.24, with a bundled directory holding none of the set, the installer's peak resident memory was 152 MiB for 2 packages, 188 MiB for 10 and 248 MiB for 38, and its child admission's stayed below it in each run.
 
 Set `LIBREDB_PROVIDERS_DIR` to `--out` and restart the server.
+
+### Trying a set, and the reports
+
+`--trial` runs every step above, the child admission and its tamper check included, into the staging directory and then removes it, so nothing is written.
+`--out` still names where the set would go and is checked as for an install, and `--owned-out` clears it as for an install.
+Its exit codes are the install's, 0 meaning the set would be written.
+
+`--report <absolute file>` writes one JSON report of the run, `libredb.provider-install-report/1`, for a trial or an install, written or refused, and for a registry failure or a stop of exit 2 once the command line was read.
+It holds the set's digest, the pinned and newest catalog versions read, each package with its integrity, engines, unpacked size, native and state directory facts, the engines its lock grants nothing (every claim of each at its restrictive value) and its outcome, every refusal as `rule`, `subject` and `sentence`, and the run's start, length and child admission time ([`report.ts`](../src/lib/provider-install/report.ts) is the schema and its strict reader).
+The file must not exist and its parent must be a directory, checked before anything is fetched; the report is written whole into a new file or the run raises.
+
+`providers catalog --report <absolute file> [--sigstore-trusted-root <absolute file>]` fetches the registry's newest `@libredb/provider-catalog`, verifies it with the installer's four checks, and writes `libredb.provider-catalog-report/1`: each package version's catalog row, and whether this Studio could install it, and if not the rules that would refuse it (`install-bundled-name`, `install-bundled-engine`, `install-native`, `install-state-directory`, `install-withdrawn`, `install-contract`).
+It runs on the same channels as `providers install` (`npx @libredb/studio providers catalog`, the image's `libredb-studio providers catalog`, `bun run providers:catalog --` in a checkout); exit 0 read, 1 the catalog refused, 2 usage, 3 a registry read failed.
+
+Measured on 2026-12-15 under Node.js 24.24, three trials of each set with the built module (`dist/providers-install.mjs`) against the public registry and catalog 1.1.0, a bundled directory holding no package, each run under `HEAVY_RUN_MEMORY_MAX=1G heavy /usr/bin/time -v`.
+The sets were the first 1, 2 and 10 installable packages of the catalog by name at their newest versions (`bigquery` to `firestore`).
+Peak memory is GNU time's maximum resident set size, the largest process of the run, which is the installer itself, its child admission included as a waited child; the admission time is the report's `admissionMs`.
+
+| Packages | Peak resident memory (MiB) | Wall time (s) | Child admission (s) |
+| --- | --- | --- | --- |
+| 1 | 138, 136, 138 | 1.13, 1.05, 1.10 | 0.29, 0.29, 0.29 |
+| 2 | 155, 154, 152 | 2.43, 1.48, 1.45 | 0.29, 0.30, 0.30 |
+| 10 | 183, 183, 189 | 8.48, 4.10, 4.05 | 0.37, 0.37, 0.37 |
+
+The first run of each set was the slowest, the registry's responses not yet cached on the way.
 
 ### From an artifact you have
 
@@ -152,4 +177,5 @@ A package cannot replace an engine or a package name the bundled directory serve
 - `bun run providers:pack` packs the provider package directories it is given into artifacts ([TOOLCHAIN.md](TOOLCHAIN.md#the-provider-pack-step-providerspack)).
 - `bun run providers:lock -- --dir <absolute directory>` writes a lock, the same bytes as the shipped command.
 - `bun run providers:install -- --set <absolute file> --out <absolute directory>` installs a provider set, as the shipped command does.
+- `bun run providers:catalog -- --report <absolute file>` writes the catalog report, as the shipped command does.
 - `bun run providers:key -- --dir <absolute artifact directory>` prints a package's grant keys.

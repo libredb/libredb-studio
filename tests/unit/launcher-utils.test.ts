@@ -1834,6 +1834,10 @@ describe("launcher providers lock and providers install", () => {
         "  console.log(JSON.stringify({ argv, bundled: process.env.LIBREDB_BUNDLED_PROVIDERS_DIR }));",
         `  return argv.includes(${JSON.stringify(MARKER)}) ? 1 : 0;`,
         "}",
+        "export async function catalog(argv) {",
+        "  console.log(JSON.stringify({ catalog: argv, bundled: process.env.LIBREDB_BUNDLED_PROVIDERS_DIR }));",
+        `  return argv.includes(${JSON.stringify(MARKER)}) ? 1 : 0;`,
+        "}",
         "",
       ].join("\n"),
     );
@@ -1871,6 +1875,31 @@ describe("launcher providers lock and providers install", () => {
     const refused = run("providers", "install", ...args, MARKER);
     expect(refused).toEqual({ code: 1, out: [JSON.stringify({ argv: [...args, MARKER], bundled })], err: [] });
     expect(fs.readdirSync(home)).toEqual([]);
+  });
+
+  test("the launcher dispatches providers catalog before any download, naming the package's own bundled providers directory", () => {
+    const { planted, home, run } = plantedLauncher();
+    const args = ["--report", path.join(planted, "catalog.json")];
+    const bundled = path.join(fs.realpathSync(planted), "dist", "providers");
+    expect(run("providers", "catalog", ...args)).toEqual({
+      code: 0,
+      out: [JSON.stringify({ catalog: args, bundled })],
+      err: [],
+    });
+    expect(run("providers", "catalog", ...args, MARKER).code).toBe(1);
+    expect(fs.readdirSync(home)).toEqual([]);
+  });
+
+  test("the launcher refuses providers catalog when the caller set the bundled providers directory, before the module loads", () => {
+    const { planted, env } = plantedLauncher();
+    const node = Bun.which("node") as string;
+    const result = Bun.spawnSync(
+      [node, path.join(planted, "bin", "studio.js"), "providers", "catalog", "--report", "/r.json"],
+      { env: { ...env, LIBREDB_BUNDLED_PROVIDERS_DIR: "/elsewhere" }, stdout: "pipe", stderr: "pipe", timeout: 60_000 },
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout.toString()).toBe("");
+    expect(result.stderr.toString().split(/\r?\n/).filter(Boolean)).toEqual([BUNDLED_PROVIDERS_REFUSAL]);
   });
 
   test("the launcher refuses providers install when the caller set the bundled providers directory, before the module loads", () => {
@@ -1940,6 +1969,7 @@ describe("launcher providers lock and providers install", () => {
     expect(text).toContain(
       "       npx @libredb/studio providers install --set <absolute file> --out <absolute directory>",
     );
+    expect(text).toContain("       npx @libredb/studio providers catalog --report <absolute file>");
     for (const option of [
       "--port <n>",
       "--host <addr>",
@@ -1949,6 +1979,7 @@ describe("launcher providers lock and providers install", () => {
       "--help, -h",
       "providers lock --dir <absolute directory>",
       "providers install --set <absolute file> --out <absolute directory>",
+      "providers catalog --report <absolute file>",
     ]) {
       expect([option, help.out.some((line) => line.trimStart().startsWith(option))]).toEqual([option, true]);
     }
