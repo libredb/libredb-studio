@@ -51,6 +51,8 @@ export const ROUTES_WITHOUT_A_PROVIDER: Record<string, string> = {
     "reads the CapRover discovery status for the admin Overview card: an export file on disk, plus a bare TCP reachability probe for built-image candidates, and never a database or LLM provider (GET, no POST export). It still calls guardRoute with the query bucket and answers 403 to a non-admin (tests/api/admin/discovery.test.ts)",
   "admin/governance":
     "reads the governance status for the admin Overview card: the in-process governance state, the process environment and the keyring file, and never a database or LLM provider or the governance source itself (GET, no POST export). It still calls guardRoute with the query bucket and answers 403 to a non-admin (tests/api/admin/governance.test.ts)",
+  "admin/providers":
+    "reads the provider package states the server's boot recorded in this process for the admin tab Provider packages, and never a database or LLM provider nor any package code (GET, no POST export). It still calls guardRoute with the query bucket and answers 403 to a non-admin (tests/api/admin/providers.test.ts)",
   "admin/seed-sources":
     "reads the operator seed sources' status for the admin Overview card: seed files on disk and the process environment, and never a database or LLM provider (GET, no POST export). It still calls guardRoute with the query bucket and answers 403 to a non-admin (tests/api/admin/seed-sources.test.ts)",
   "agent/config":

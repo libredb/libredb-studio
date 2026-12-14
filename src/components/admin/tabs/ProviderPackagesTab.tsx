@@ -1,0 +1,160 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import type { ProviderPackagesResponse } from "@/app/api/admin/providers/route";
+import { appFetch } from "@/lib/config/base-path";
+import type { ProviderPackageState } from "@/lib/provider-host/package-states";
+
+const SUCCESS = "bg-success-tint/10 text-success border border-success-tint/20 text-xs";
+const DANGER = "bg-danger-tint/10 text-danger border border-danger-tint/20 text-xs";
+
+/** What a package the lock's read refused shows where only a verified package has a value. */
+const NOT_VERIFIED = "Not verified";
+
+const DIRECTORY_LABELS: Record<ProviderPackageState["directory"], string> = {
+  bundled: "Bundled",
+  operator: "Operator",
+};
+
+const GRANT_SOURCE_LABELS: Record<ProviderPackageState["grantSource"], string> = {
+  manifest: "Manifest",
+  lock: "Lock entry",
+};
+
+/** The grant source and how many grant members its engines' grants loosen, or that none is loosened. */
+function grantsSummary(pkg: ProviderPackageState): string {
+  const loosened = pkg.loosenedClaims.reduce((count, { claims }) => count + claims.length, 0);
+  return `${GRANT_SOURCE_LABELS[pkg.grantSource]}, ${loosened === 0 ? "none" : loosened} loosened`;
+}
+
+/** The characters of a digest the table shows: its algorithm and first 12 hex digits; the whole one is its title. */
+const SHOWN_DIGEST_LENGTH = "sha256:".length + 12;
+
+function shortDigest(digest: string): string {
+  return digest.length > SHOWN_DIGEST_LENGTH ? `${digest.slice(0, SHOWN_DIGEST_LENGTH)}\u2026` : digest;
+}
+
+function nativeText(nativeAddon: boolean | null): string {
+  if (nativeAddon === null) return NOT_VERIFIED;
+  return nativeAddon ? "Yes" : "No";
+}
+
+/** The answer of a read: the packages, or why the read failed. */
+type Read = { readonly packages: readonly ProviderPackageState[] } | { readonly failure: string } | null;
+
+/**
+ * The provider packages the server's boot admitted or refused (GET /api/admin/providers): per package its directory,
+ * its lock entry's name, version and engine ids, its digest, its state, the code and rule of its refusal, its grant
+ * source with the grant members its grants loosen, and whether it holds a native addon. Read once: boot decides them
+ * once per process. A failed read is shown with its status, never as an empty list.
+ */
+export function ProviderPackagesTab() {
+  const [read, setRead] = useState<Read>(null);
+
+  // An answer that lands after unmount sets nothing.
+  useEffect(() => {
+    let ignore = false;
+
+    async function load() {
+      let next: Read;
+      try {
+        const res = await appFetch("/api/admin/providers");
+        next = res.ok
+          ? { packages: ((await res.json()) as ProviderPackagesResponse).packages }
+          : { failure: `HTTP ${res.status}` };
+      } catch (error) {
+        next = { failure: error instanceof Error ? error.message : String(error) };
+      }
+      if (!ignore) setRead(next);
+    }
+
+    void load();
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  if (read === null) return null;
+
+  if ("failure" in read) {
+    return (
+      <p data-testid="provider-packages-error" className="text-sm text-danger">
+        {`The provider packages could not be read (${read.failure}).`}
+      </p>
+    );
+  }
+
+  const admitted = read.packages.filter(({ state }) => state === "admitted").length;
+  return (
+    <section aria-labelledby="provider-packages-heading" className="space-y-4">
+      <div className="space-y-1">
+        <h2 id="provider-packages-heading" className="text-lg font-semibold text-fg">
+          Provider packages
+        </h2>
+        <p data-testid="provider-packages-summary" className="text-xs text-fg-muted">
+          {`${admitted} admitted, ${read.packages.length - admitted} refused`}
+        </p>
+      </div>
+      <div className="rounded-xl border border-hairline bg-panel overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Package</TableHead>
+              <TableHead>Version</TableHead>
+              <TableHead>Directory</TableHead>
+              <TableHead>Engines</TableHead>
+              <TableHead>State</TableHead>
+              <TableHead>Refusal</TableHead>
+              <TableHead>Grants</TableHead>
+              <TableHead>Native addon</TableHead>
+              <TableHead>Digest</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {read.packages.map((pkg) => (
+              <TableRow key={`${pkg.directory}:${pkg.name}`} data-testid="provider-package-row">
+                <TableCell className="font-mono text-xs">{pkg.name}</TableCell>
+                <TableCell className="font-mono text-xs">{pkg.version}</TableCell>
+                <TableCell className="text-xs">{DIRECTORY_LABELS[pkg.directory]}</TableCell>
+                <TableCell className="font-mono text-xs">{pkg.engines.join(", ")}</TableCell>
+                <TableCell>
+                  <Badge className={pkg.state === "admitted" ? SUCCESS : DANGER}>
+                    {pkg.state === "admitted" ? "Admitted" : "Refused"}
+                  </Badge>
+                </TableCell>
+                <TableCell data-testid="provider-package-refusal" className="font-mono text-xs">
+                  {pkg.refusal === null ? "" : `${pkg.refusal.code} (${pkg.refusal.rule})`}
+                </TableCell>
+                <TableCell className="text-xs whitespace-normal align-top">
+                  <span data-testid="provider-package-grants-summary">{grantsSummary(pkg)}</span>
+                  {pkg.loosenedClaims.length > 0 && (
+                    <details data-testid="provider-package-grants-detail" className="mt-1">
+                      <summary className="cursor-pointer text-fg-muted">Loosened members</summary>
+                      <ul className="mt-1 space-y-1">
+                        {pkg.loosenedClaims.map(({ engine, claims }) => (
+                          <li key={engine} className="font-mono">{`${engine}: ${claims.join(", ")}`}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </TableCell>
+                <TableCell data-testid="provider-package-native" className="text-xs">
+                  {nativeText(pkg.nativeAddon)}
+                </TableCell>
+                <TableCell
+                  data-testid="provider-package-digest"
+                  className="font-mono text-xs whitespace-nowrap"
+                  title={pkg.digest ?? undefined}
+                >
+                  {pkg.digest === null ? NOT_VERIFIED : shortDigest(pkg.digest)}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </section>
+  );
+}

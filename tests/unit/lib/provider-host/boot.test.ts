@@ -47,6 +47,7 @@ import {
 } from "@/lib/provider-host/boot";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { forgetPackageDirectories, packagesInStack } from "@/lib/provider-host/package-directories";
+import { type ProviderPackageState, providerPackageStates } from "@/lib/provider-host/package-states";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import * as providersLock from "@/lib/provider-host/providers-lock";
 import {
@@ -699,6 +700,84 @@ describe("boot admission of the bundled and the operator's providers directories
     // An operator package's manifest grant is not read, so it keeps the refusal a package no lock grants keeps.
     expect(tunnel(unread)).toEqual([false, UNGRANTED_SSH_TUNNEL_SENTENCE]);
     expect(tunnel(plain)).toEqual([false, UNGRANTED_SSH_TUNNEL_SENTENCE]);
+  });
+
+  test("boot records each package's state by its lock entry: directory, digest, refusal code and rule, grant source, loosened claims and native addon", async () => {
+    // An empty file named `.node`: no step before the import reads it, and the entry does not load it.
+    const native: Spec = {
+      manifest: (manifest) => {
+        (manifest.runtime as Record<string, unknown>).native = [
+          {
+            package: "acme-native",
+            version: "1.0.0",
+            targets: [{ os: "linux", cpu: "x64", libc: "glibc", file: "dist/acme.node" }],
+            nodeApi: 8,
+          },
+        ];
+      },
+      files: { "dist/acme.node": "" },
+    };
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const [shipped, nativeShipped] = writePackages(bundled, [{ manifestGrants: { agentExecution: true } }, native]) as [
+      Written,
+      Written,
+    ];
+    const [granted, taker, nativeOwn] = writePackages(operator, [
+      { grants: { agentExecution: true } },
+      { id: shipped.id },
+      native,
+    ]) as [Written, Written, Written];
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+    } finally {
+      logs.restore();
+    }
+    const loosened = ["agentExecution", "serverLevelAtAdmission"];
+    const state = (
+      directory: "bundled" | "operator",
+      pkg: Written,
+      fields: Partial<ProviderPackageState>,
+    ): ProviderPackageState => ({
+      directory,
+      name: pkg.name,
+      version: "1.0.0",
+      engines: [pkg.id],
+      digest: pkg.digest,
+      state: "admitted",
+      refusal: null,
+      grantSource: directory === "bundled" ? "manifest" : "lock",
+      loosenedClaims: [],
+      nativeAddon: false,
+      ...fields,
+    });
+    // Each directory's packages in package-name order, the order its lock's read answers; the bundled directory's first.
+    const byName = (a: ProviderPackageState, b: ProviderPackageState) => (a.name < b.name ? -1 : 1);
+    expect(providerPackageStates()).toEqual([
+      ...[
+        state("bundled", shipped, { loosenedClaims: [{ engine: shipped.id, claims: loosened }] }),
+        state("bundled", nativeShipped, { nativeAddon: true }),
+      ].sort(byName),
+      ...[
+        state("operator", granted, { loosenedClaims: [{ engine: granted.id, claims: loosened }] }),
+        // Refused by its lock's read: no digest and no listing were verified.
+        state("operator", taker, {
+          engines: [shipped.id],
+          digest: null,
+          state: "refused",
+          refusal: { code: "PROVIDER_ID_COLLISION", rule: "bundled-package" },
+          nativeAddon: null,
+        }),
+        state("operator", nativeOwn, {
+          state: "refused",
+          refusal: { code: "PROVIDER_NATIVE_UNSUPPORTED", rule: "native-file" },
+          nativeAddon: true,
+        }),
+      ].sort(byName),
+    ]);
   });
 
   test("a lock grant whose key the handed register already holds is thrown as duplicate-key", async () => {

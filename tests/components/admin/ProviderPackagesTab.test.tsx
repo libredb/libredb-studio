@@ -1,0 +1,118 @@
+import "../../setup-dom";
+import "../../helpers/mock-navigation";
+
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
+import React from "react";
+import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
+import type { ProviderPackagesResponse } from "@/app/api/admin/providers/route";
+import type { ProviderPackageState } from "@/lib/provider-host/package-states";
+import { ProviderPackagesTab } from "@/components/admin/tabs/ProviderPackagesTab";
+
+const DIGEST = `sha256-${"a".repeat(64)}`;
+
+const ADMITTED: ProviderPackageState = {
+  directory: "bundled",
+  name: "@libredb/provider-acme",
+  version: "0.1.3",
+  engines: ["acme", "acmecloud"],
+  digest: DIGEST,
+  state: "admitted",
+  refusal: null,
+  grantSource: "manifest",
+  loosenedClaims: [{ engine: "acme", claims: ["agentExecution", "sshTunnel"] }],
+  nativeAddon: true,
+};
+
+const REFUSED_AT_LOCK: ProviderPackageState = {
+  directory: "operator",
+  name: "acme-operator",
+  version: "2.0.0",
+  engines: ["acme"],
+  digest: null,
+  state: "refused",
+  refusal: { code: "PROVIDER_ID_COLLISION", rule: "bundled-package" },
+  grantSource: "lock",
+  loosenedClaims: [],
+  nativeAddon: null,
+};
+
+async function renderTab() {
+  let result!: ReturnType<typeof render>;
+  await act(async () => {
+    result = render(<ProviderPackagesTab />);
+  });
+  return result;
+}
+
+describe("ProviderPackagesTab", () => {
+  afterEach(() => {
+    cleanup();
+    restoreGlobalFetch();
+  });
+
+  test("lists each package with its fields and counts the admitted and the refused", async () => {
+    const body: ProviderPackagesResponse = { packages: [ADMITTED, REFUSED_AT_LOCK] };
+    const fetchMock = mockGlobalFetch({ "/api/admin/providers": { json: body } });
+    const { findAllByTestId, getByTestId } = await renderTab();
+
+    const rows = await findAllByTestId("provider-package-row");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(getByTestId("provider-packages-summary").textContent).toBe("1 admitted, 1 refused");
+    expect(rows).toHaveLength(2);
+
+    const admitted = within(rows[0] as HTMLElement);
+    expect(admitted.getByText("@libredb/provider-acme")).not.toBeNull();
+    expect(admitted.getByText("0.1.3")).not.toBeNull();
+    expect(admitted.getByText("Bundled")).not.toBeNull();
+    expect(admitted.getByText("acme, acmecloud")).not.toBeNull();
+    expect(admitted.getByText("Admitted")).not.toBeNull();
+    // The digest shows its first 12 hex digits, the whole one in its title.
+    const digest = admitted.getByTestId("provider-package-digest");
+    expect(digest.textContent).toBe(`${DIGEST.slice(0, 19)}\u2026`);
+    expect(digest.getAttribute("title")).toBe(DIGEST);
+    // The grants show their source and a count; the members, per engine, sit in a closed disclosure.
+    expect(admitted.getByTestId("provider-package-grants-summary").textContent).toBe("Manifest, 2 loosened");
+    const detail = admitted.getByTestId("provider-package-grants-detail");
+    expect(detail.tagName).toBe("DETAILS");
+    expect(detail.hasAttribute("open")).toBe(false);
+    expect(within(detail).getByText("acme: agentExecution, sshTunnel")).not.toBeNull();
+    expect(admitted.getByTestId("provider-package-native").textContent).toBe("Yes");
+
+    const refused = within(rows[1] as HTMLElement);
+    expect(refused.getByText("Operator")).not.toBeNull();
+    expect(refused.getByText("Refused")).not.toBeNull();
+    expect(refused.getByTestId("provider-package-refusal").textContent).toBe("PROVIDER_ID_COLLISION (bundled-package)");
+    expect(refused.getByTestId("provider-package-digest").textContent).toBe("Not verified");
+    expect(refused.getByTestId("provider-package-grants-summary").textContent).toBe("Lock entry, none loosened");
+    expect(refused.queryByTestId("provider-package-grants-detail")).toBeNull();
+    expect(refused.getByTestId("provider-package-native").textContent).toBe("Not verified");
+  });
+
+  test("a failed read shows its status, never an empty list", async () => {
+    mockGlobalFetch({ "/api/admin/providers": { status: 500, json: { error: "Internal server error" } } });
+    const { getByTestId, queryAllByTestId } = await renderTab();
+
+    await waitFor(() => {
+      expect(getByTestId("provider-packages-error").textContent).toBe(
+        "The provider packages could not be read (HTTP 500).",
+      );
+    });
+    expect(queryAllByTestId("provider-package-row")).toHaveLength(0);
+  });
+
+  test("a request that fails shows the failure", async () => {
+    mockGlobalFetch({
+      "/api/admin/providers": () => {
+        throw new Error("network down");
+      },
+    });
+    const { getByTestId } = await renderTab();
+
+    await waitFor(() => {
+      expect(getByTestId("provider-packages-error").textContent).toBe(
+        "The provider packages could not be read (network down).",
+      );
+    });
+  });
+});
