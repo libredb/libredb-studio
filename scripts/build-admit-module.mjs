@@ -37,6 +37,12 @@ import { inputPackage } from "./build-lock-module.mjs";
 export const ADMIT_MODULE_ENTRY =
   'import { main } from "./scripts/providers-admit.ts";\nprocess.exit(await main(process.argv.slice(2)));\n';
 
+/**
+ * The module's file name in the dist, which scripts/check-lib-load.mjs names as the one file allowed its one computed
+ * import, the provider loader's import of a staged package's entry.
+ */
+export const ADMIT_MODULE_FILE = "providers-admit.mjs";
+
 /** The packages the module may bundle: what boot admission reaches, reviewed with each addition. */
 export const ADMIT_BUNDLED_PACKAGES = Object.freeze([
   "@libredb/provider-loader",
@@ -90,7 +96,7 @@ export function licenseNotices(root, packages) {
  */
 export async function buildAdmitModule({
   root = REPOSITORY_ROOT,
-  outfile = path.join(root, "dist", "providers-admit.mjs"),
+  outfile = path.join(root, "dist", ADMIT_MODULE_FILE),
   entry = ADMIT_MODULE_ENTRY,
 } = {}) {
   const result = await build({
