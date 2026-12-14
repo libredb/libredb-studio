@@ -164,6 +164,7 @@ describe("what a pull request runs", () => {
     "shutdown-signal-live",
     "host-core-live",
     "channel-e2e",
+    "kind-provider-install",
     "sonarcloud",
   ];
   const PULL_REQUEST = [
