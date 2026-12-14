@@ -83,6 +83,11 @@ export const BOOT_INSTALL_DEPENDENCIES: BootInstallDependencies = {
 const ROUTE = "provider-install";
 const SCRATCH_PREFIX = ".boot-";
 
+// Every path below is under the operator's install directory, never a file of the build's project, so each `path.join`
+// carries `turbopackIgnore`: unmarked, Turbopack's file tracing copies the project files its pattern matches (the
+// `set-<digest>` join matched the charts' provider-set-configmap.yaml) into .next/standalone; storageLocation
+// (src/lib/data-dir.ts) says why that is refused.
+
 /** Installs the stored provider set at boot and adopts it; see the module's docblock. */
 export async function installStoredProviderSetAtBoot(
   config: ProviderInstallConfig,
@@ -93,7 +98,7 @@ export async function installStoredProviderSetAtBoot(
   const directory = replicaDirectory(config.directory, deps.replica());
   fs.mkdirSync(directory, { recursive: true });
   for (const name of fs.readdirSync(directory).sort()) {
-    const entry = path.join(directory, name);
+    const entry = path.join(/* turbopackIgnore: true */ directory, name);
     logger.info("An entry an earlier boot left in this replica's install directory is removed", {
       route: ROUTE,
       path: entry,
@@ -113,7 +118,7 @@ function replicaDirectory(installDirectory: string, replica: string): string {
       `The replica id ${JSON.stringify(replica)} is not one path segment, so it cannot name this replica's install directory`,
     );
   }
-  return path.join(installDirectory, replica);
+  return path.join(/* turbopackIgnore: true */ installDirectory, replica);
 }
 
 /** Steps 2 to 6 of the module's docblock, into this replica's `directory`. */
@@ -150,7 +155,7 @@ async function decide(
     );
   }
   if (read.set.packages.length === 0) return { bootedAt, served: null, failure: null };
-  const out = path.join(directory, `set-${read.digest}`);
+  const out = path.join(/* turbopackIgnore: true */ directory, `set-${read.digest}`);
   const refusals = await install(config, directory, deps, desired, out);
   if (refusals !== null) return failed(refusals);
   return { bootedAt, served: { version: desired.version, digest: read.digest, directory: out }, failure: null };
@@ -164,11 +169,11 @@ async function install(
   desired: ProviderSetVersion,
   out: string,
 ): Promise<readonly InstallRefusalLine[] | null> {
-  const scratch = fs.mkdtempSync(path.join(directory, SCRATCH_PREFIX));
+  const scratch = fs.mkdtempSync(path.join(/* turbopackIgnore: true */ directory, SCRATCH_PREFIX));
   try {
-    const setFile = path.join(scratch, "set.json");
-    const reportFile = path.join(scratch, "report.json");
-    const temporary = path.join(scratch, "tmp");
+    const setFile = path.join(/* turbopackIgnore: true */ scratch, "set.json");
+    const reportFile = path.join(/* turbopackIgnore: true */ scratch, "report.json");
+    const temporary = path.join(/* turbopackIgnore: true */ scratch, "tmp");
     fs.writeFileSync(setFile, desired.document);
     fs.mkdirSync(temporary);
     const run = await deps.runInstaller({

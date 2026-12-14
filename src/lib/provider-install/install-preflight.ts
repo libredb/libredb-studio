@@ -51,7 +51,8 @@ function directoryProblem(raw: string | undefined): string | null {
     return `LIBREDB_PROVIDER_INSTALL_DIR ${JSON.stringify(raw)} does not exist or is not a directory.`;
   }
   try {
-    fs.rmdirSync(fs.mkdtempSync(path.join(raw, ".probe-")));
+    // turbopackIgnore: an operator's directory, not a project file; storageLocation (src/lib/data-dir.ts) says why.
+    fs.rmdirSync(fs.mkdtempSync(path.join(/* turbopackIgnore: true */ raw, ".probe-")));
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? "";
     if (!UNWRITABLE.has(code)) throw error;
