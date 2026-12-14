@@ -119,6 +119,12 @@ func resolveLocalAppData(environ []string) string {
 //     7.5 remove a variable set to the empty string, so an empty one
 //     arrives only from a parent that keeps it, such as PowerShell 7.5 or
 //     later.
+//   - NODE_OPTIONS starts with --max-semi-space-size=8, which caps V8's
+//     young generation that V8 otherwise grows to 64 MB or more at start-up
+//     and after bursts of requests and keeps resident (#3532). An operator's
+//     own NODE_OPTIONS, in any letter case and when non-empty, follows it,
+//     so their other options are kept and their own value of the flag wins:
+//     inside NODE_OPTIONS the last value wins.
 func launcherEnv(environ []string, bundledProviders string) []string {
 	env := append([]string(nil), environ...)
 
@@ -146,5 +152,11 @@ func launcherEnv(environ []string, bundledProviders string) []string {
 	if _, ok := envValue(environ, "NEXT_MANUAL_SIG_HANDLE"); !ok {
 		env = append(env, "NEXT_MANUAL_SIG_HANDLE=true")
 	}
+
+	nodeOptions := "--max-semi-space-size=8"
+	if value, ok := envValue(environ, "NODE_OPTIONS"); ok && value != "" {
+		nodeOptions += " " + value
+	}
+	env = append(env, "NODE_OPTIONS="+nodeOptions)
 	return env
 }

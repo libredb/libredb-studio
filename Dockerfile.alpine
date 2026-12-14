@@ -181,7 +181,10 @@ ENV NEXT_TELEMETRY_DISABLED=1
 
 # Memory optimization for low-memory environments (Render free tier)
 # V8 heap limit to prevent OOM on 512MB instances
-ENV NODE_OPTIONS="--max-old-space-size=384"
+# --max-semi-space-size=8 caps the young generation, which V8 otherwise grows
+# to 64 MB of semi-space at boot and after request bursts and keeps resident:
+# the standalone server is ready at 191 MB instead of 243 MB (#3532).
+ENV NODE_OPTIONS="--max-old-space-size=384 --max-semi-space-size=8"
 
 # Where the agent's durable ledger lives, and half of what decides whether the
 # agent is available at all (docs/AGENT.md). The workflow SDK's own default is

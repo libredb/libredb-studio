@@ -37,6 +37,7 @@ import {
   resolvePathVariables,
   SAMPLE_PATH_VARIABLE_FORM as LAUNCHER_SAMPLE_PATH_VARIABLE_FORM,
   sha256File,
+  youngGenerationEnv,
   STORAGE_FILE_NAME,
   STORAGE_PATH_VARIABLE,
   storagePathEnv,
@@ -847,6 +848,26 @@ describe("mallocTunablesEnv", () => {
   });
 });
 
+describe("youngGenerationEnv (#3532)", () => {
+  test.each([undefined, ""])(
+    "caps V8's young generation at 8 MB semi-spaces when the operator's NODE_OPTIONS is %p",
+    (current) => {
+      expect(youngGenerationEnv(current)).toEqual({ NODE_OPTIONS: "--max-semi-space-size=8" });
+    },
+  );
+
+  test.each([
+    ["--inspect", "--max-semi-space-size=8 --inspect"],
+    ["--max-semi-space-size=16", "--max-semi-space-size=8 --max-semi-space-size=16"],
+    ["--max-old-space-size=512 --trace-gc", "--max-semi-space-size=8 --max-old-space-size=512 --trace-gc"],
+  ])(
+    "puts the flag before an operator's NODE_OPTIONS %p, so their own options win and are kept",
+    (current, expected) => {
+      expect(youngGenerationEnv(current)).toEqual({ NODE_OPTIONS: expected });
+    },
+  );
+});
+
 describe("resolveBindAddress (issue #813)", () => {
   /*
     Named rather than numbered, because the rows move: the pair carrying the issue
@@ -1118,6 +1139,52 @@ describe("launcher MCP URL", () => {
   test("leaves an operator's own LIBREDB_MCP_URL untouched", () => {
     const own = "https://studio.example.com/tools/libredb/api/mcp";
     expect(launch(["--port", "4123"], { LIBREDB_MCP_URL: own })).toContain(`MCP_URL=${own}\n`);
+  });
+});
+
+/**
+ * The NODE_OPTIONS the launcher hands the server (#3532), read back from a real launcher process, on the harness of
+ * `launcher MCP URL` above: the stub payload prints what it was given.
+ */
+describe("launcher NODE_OPTIONS", () => {
+  function launch(overrides: Record<string, string>): string {
+    const node = Bun.which("node");
+    expect(node).not.toBeNull();
+    const ambient = Bun.spawnSync([node!, "-p", "process.versions.node"]).stdout.toString().trim();
+    expect(assessNodeRuntime(ambient).message).toBeNull();
+
+    const home = fs.mkdtempSync(path.join(tempDir, "node-options-"));
+    const root = path.resolve(import.meta.dir, "../..");
+    const version = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
+    const payload = path.join(home, ".libredb-studio", version, "payload");
+    fs.mkdirSync(payload, { recursive: true });
+    fs.writeFileSync(path.join(payload, "server.js"), 'console.log("NODE_OPTIONS=" + process.env.NODE_OPTIONS);');
+    const preload = path.join(home, "home-fixture.mjs");
+    fs.writeFileSync(
+      preload,
+      'import os from "node:os"; import { syncBuiltinESMExports } from "node:module"; ' +
+        `os.homedir = () => ${JSON.stringify(home)}; syncBuiltinESMExports();`,
+    );
+    const env = { ...process.env };
+    for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME", "NODE_OPTIONS"]) delete env[name];
+    Object.assign(env, overrides);
+    const run = Bun.spawnSync([node!, "--import", pathToFileURL(preload).href, path.join(root, "bin/studio.js")], {
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(run.exitCode, `launcher stderr: ${run.stderr.toString()}`).toBe(0);
+    return run.stdout.toString();
+  }
+
+  test("caps V8's young generation in the server when the operator set no NODE_OPTIONS", () => {
+    expect(launch({})).toContain("NODE_OPTIONS=--max-semi-space-size=8\n");
+  });
+
+  test("keeps the operator's NODE_OPTIONS after the flag, so their own value wins", () => {
+    expect(launch({ NODE_OPTIONS: "--max-semi-space-size=16 --no-warnings" })).toContain(
+      "NODE_OPTIONS=--max-semi-space-size=8 --max-semi-space-size=16 --no-warnings\n",
+    );
   });
 });
 

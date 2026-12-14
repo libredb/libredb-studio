@@ -44,7 +44,8 @@ const LOG_TAIL_LINES: usize = 200;
 /// reads the password the server persisted in `auth-bootstrap.json`, which only
 /// happens when the server generates it itself (`src/lib/auth-bootstrap.ts`).
 /// The storage vars are cleared so a developer's `.envrc` cannot silently point
-/// the desktop app at a Postgres storage backend.
+/// the desktop app at a Postgres storage backend. `NODE_OPTIONS` is not listed:
+/// [`sidecar_env`] sets it, which replaces an inherited value.
 pub const CLEARED_VARS: &[&str] = &[
     "ADMIN_PASSWORD",
     "ADMIN_EMAIL",
@@ -53,7 +54,6 @@ pub const CLEARED_VARS: &[&str] = &[
     "USER_PASSWORD",
     "USER_EMAIL",
     "STORAGE_POSTGRES_URL",
-    "NODE_OPTIONS",
 ];
 
 /// The environment the sidecar is started with.
@@ -88,6 +88,11 @@ pub fn sidecar_env(
         // The sidecar runs on the bundled Node.js, so Studio's shutdown handler
         // ends it (docs/DISTRIBUTION.md, "Stopping the server").
         ("NEXT_MANUAL_SIG_HANDLE".to_string(), "true".to_string()),
+        // V8's young generation capped at 8 MB semi-spaces: V8 otherwise grows
+        // it to 64 MB or more at start-up and after bursts of requests and
+        // keeps it resident (#3532). The value replaces any NODE_OPTIONS the
+        // shell inherited, so a developer's own options never reach the sidecar.
+        ("NODE_OPTIONS".to_string(), "--max-semi-space-size=8".to_string()),
     ]
 }
 
@@ -310,6 +315,17 @@ mod tests {
                 .map(|(_, value)| value.as_str())
         };
         assert_eq!(lookup("NEXT_MANUAL_SIG_HANDLE"), Some("true"));
+    }
+
+    #[test]
+    fn command_caps_the_young_generation_and_drops_inherited_node_options() {
+        let command = build_command(&layout(), 3210, Path::new("/data/libredb-storage.db"));
+        let node_options: Vec<_> = command
+            .get_envs()
+            .filter(|(name, _)| *name == OsStr::new("NODE_OPTIONS"))
+            .map(|(_, value)| value)
+            .collect();
+        assert_eq!(node_options, vec![Some(OsStr::new("--max-semi-space-size=8"))]);
     }
 
     #[test]
