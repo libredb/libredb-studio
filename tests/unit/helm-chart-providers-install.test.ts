@@ -149,7 +149,7 @@ describe("an enabled render", () => {
     expect(sha256(data["set.json"])).toBe(DIGEST);
   });
 
-  test("runs the image's install command into the digest-named directory, with no other argument", () => {
+  test("runs the image's install command into the digest-named directory it owns, so a restart installs again", () => {
     expect(installer?.image).toBe(rendered.main.image);
     expect(installer?.imagePullPolicy).toBe(rendered.main.imagePullPolicy);
     expect(installer?.command).toEqual([
@@ -160,6 +160,7 @@ describe("an enabled render", () => {
       "/etc/libredb-providers/set.json",
       "--out",
       OUT,
+      "--owned-out",
     ]);
     expect(installer?.args).toBeUndefined();
   });
@@ -178,8 +179,8 @@ describe("an enabled render", () => {
     });
   });
 
-  test("states its memory request and a limit 1.5 times the largest measured peak, rounded up to 64Mi", () => {
-    expect(installer?.resources).toEqual({ requests: { cpu: "100m", memory: "256Mi" }, limits: { memory: "384Mi" } });
+  test("requests the 10-package cgroup peak and limits at 1.5 times the 38-package one, each rounded up to 64Mi", () => {
+    expect(installer?.resources).toEqual({ requests: { cpu: "100m", memory: "320Mi" }, limits: { memory: "640Mi" } });
   });
 
   test("mounts the emptyDir read-write and the set read-only", () => {
@@ -220,11 +221,11 @@ describe("an enabled render", () => {
       "--set",
       "providers.install.sizeLimit=1Gi",
       "--set",
-      "providers.install.resources.limits.memory=512Mi",
+      "providers.install.resources.limits.memory=768Mi",
     ]);
     expect(tuned.volumes).toContainEqual({ name: "providers", emptyDir: { sizeLimit: "1Gi" } });
     const tunedInstaller = tuned.initContainers.find((container) => container.name === "install-providers");
-    expect(tunedInstaller?.resources?.limits).toEqual({ memory: "512Mi" });
+    expect(tunedInstaller?.resources?.limits).toEqual({ memory: "768Mi" });
   });
 
   test("runs after the permission fix when both are on", () => {
@@ -256,7 +257,7 @@ describe("an enabled render with grants", () => {
   });
 
   test("passes the grants file to the installer", () => {
-    expect(installer?.command?.slice(-2)).toEqual(["--grants", "/etc/libredb-providers/grants.json"]);
+    expect(installer?.command?.slice(-3)).toEqual(["--grants", "/etc/libredb-providers/grants.json", "--owned-out"]);
   });
 
   test("keeps the directory's digest the set's alone", () => {

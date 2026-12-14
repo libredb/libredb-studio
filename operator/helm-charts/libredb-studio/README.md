@@ -911,7 +911,7 @@ helm uninstall libredb
 | `providers.install.set` | The provider set, a `libredb.provider-set/1` document; the render fails when it names no package | `{}` |
 | `providers.install.grants` | The operator's grant rows, passed as `--grants`; empty grants nothing | `[]` |
 | `providers.install.sizeLimit` | Size limit of the emptyDir the set is installed into | `128Mi` |
-| `providers.install.resources` | The init container's requests and limits; a set above 38 packages needs a measured raise | requests `100m` CPU and `256Mi` memory, limit `384Mi` memory |
+| `providers.install.resources` | The init container's requests and limits; a set above 38 packages needs a measured raise | requests `100m` CPU and `320Mi` memory, limit `640Mi` memory |
 | `persistence.enabled` | Enable PVC | `false` |
 | `persistence.size` | PVC size | `1Gi` |
 | `persistence.emptyDirSizeLimit` | Cap the `/app/data` emptyDir used when persistence is off (e.g. `512Mi`); empty means unlimited | `""` |

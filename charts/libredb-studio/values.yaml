@@ -442,15 +442,16 @@ providers:
     # -- Size limit of the emptyDir the set is installed into. The 42 published provider
     # packages take 26 MiB installed.
     sizeLimit: 128Mi
-    # -- The init container's resources. The limit is the largest measured peak, 248 MiB for
-    # 38 packages, times 1.5, rounded up to 64Mi; a larger set needs a measured raise
+    # -- The init container's resources, from the measured memory.peak of the installer's whole
+    # process tree: the request is the 10-package peak, 319 MiB, and the limit the 38-package
+    # peak, 419 MiB, times 1.5, each rounded up to 64Mi; a larger set needs a measured raise
     # (docs/HELM_CHART.md, "16. Provider install").
     resources:
       requests:
         cpu: 100m
-        memory: 256Mi
+        memory: 320Mi
       limits:
-        memory: 384Mi
+        memory: 640Mi
 
 # =============================================================================
 # Persistence — PVC for SQLite storage mode

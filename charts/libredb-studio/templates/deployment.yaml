@@ -209,9 +209,11 @@ spec:
              `libredb-studio providers install`, in place of the entrypoint, which a non-root start
              would only exec through. It takes none of the server's environment, so the image's own
              LIBREDB_BUNDLED_PROVIDERS_DIR, the only value the wrapper accepts, stands; TMPDIR is the
-             emptyDir, the one writable path under the read-only root. The installer writes the
-             whole directory or nothing, and exits 3 when a registry read fails, so the pod does not
-             start without its set. */}}
+             emptyDir, the one writable path under the read-only root. --owned-out, because no one
+             else writes the emptyDir: a restarted init container (an OOM kill, a recreated pod
+             sandbox) finds an earlier run's directory or staging leftover there, which it removes
+             and installs again. The installer writes the whole directory or nothing, and exits 3
+             when a registry read fails, so the pod does not start without its set. */}}
       {{- if $installProviders }}
       {{- $install := .Values.providers.install }}
         - name: install-providers
@@ -229,6 +231,7 @@ spec:
             - --grants
             - /etc/libredb-providers/grants.json
             {{- end }}
+            - --owned-out
           env:
             - name: TMPDIR
               value: /providers

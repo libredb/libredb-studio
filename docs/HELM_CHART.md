@@ -407,26 +407,28 @@ It is off by default, and a default render has no init container, volume, Config
 **Objects.** Enabled, the chart renders:
 
 - the ConfigMap `<fullname>-provider-set`, with `set.json`, the set written with `toJson`, and `grants.json` when `providers.install.grants` is not empty;
-- the init container `install-providers`, from Studio's own image, whose command is the image's `libredb-studio providers install --set /etc/libredb-providers/set.json --out /providers/set-<digest>`, with `--grants /etc/libredb-providers/grants.json` when there are grants;
+- the init container `install-providers`, from Studio's own image, whose command is the image's `libredb-studio providers install --set /etc/libredb-providers/set.json --out /providers/set-<digest> --owned-out`, with `--grants /etc/libredb-providers/grants.json` when there are grants;
 - the emptyDir `providers`, `providers.install.sizeLimit` (`128Mi`; the 42 published provider packages take 26 MiB installed), read-write in the init container and read-only in Studio's container at `/providers`;
 - `LIBREDB_PROVIDERS_DIR=/providers/set-<digest>` in Studio's container, and the pod annotation `checksum/provider-set`, so a set change rolls the pods.
 
 The digest is the installer's own, sha256 over the set's JSON with its keys sorted at every level and no whitespace, which is also the sha256 of `set.json`.
 The init container runs non-root, with `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false` and every capability dropped, and `TMPDIR` on the emptyDir.
 It takes none of Studio's environment, so the image's own `LIBREDB_BUNDLED_PROVIDERS_DIR`, the only value its `libredb-studio` wrapper accepts, stands.
+A restarted init container, after an OOM kill or a recreated pod sandbox, finds the emptyDir as the earlier run left it; `--owned-out` removes that run's directory and staging leftover, each named in its log, and installs again from the registry.
 
 **Render guards.** `providersInstallGuards` in `_helpers.tpl` fails the render, naming the value, for a set that names no package, an `extraEnv` entry `LIBREDB_PROVIDERS_DIR`, and an image tag at or below 2.0.0, the last release whose image has no `providers install`; a tag that is not a semver is accepted, as in openshift mode.
 
-**Init container memory.** The default limit is the largest measured peak times 1.5, rounded up to a multiple of 64 Mi: `384Mi`, with a request of `256Mi` memory and `100m` CPU.
-The installer's peak resident memory, measured on 2026-12-14 under Node.js 24.24 with a bundled directory holding none of the set:
+**Init container memory.** The default request is the 10-package peak and the limit the 38-package peak times 1.5, each rounded up to a multiple of 64 Mi: a request of `320Mi` memory and `100m` CPU, and a limit of `640Mi`.
+Each peak is the `memory.peak` of a cgroup holding the installer's whole process tree, the installer and its child admission, so it counts both processes at once and the page cache they fill:
 
-| Packages in the set | Peak |
-| --- | --- |
-| 2 | 152 MiB |
-| 10 | 188 MiB |
-| 38 | 248 MiB |
+| Packages in the set | `memory.peak` | Installer's own peak resident memory |
+| --- | --- | --- |
+| 2 | 253 MiB | 152 MiB |
+| 10 | 319 MiB | 191 MiB |
+| 38 | 419 MiB | 247 MiB |
 
-The child admission's peak stayed below the installer's in each run.
+Measured on 2026-12-15 under Node.js 24.24: the installer module and child admission module built by the image's module builders, the installer's entry serving the catalog package, not published yet, from a locally signed copy, run with `--owned-out` against registry.npmjs.org for every provider package in a `systemd-run --user --scope -p MemoryMax=1G` scope, with a bundled directory holding none of the set, each value the highest of three runs.
+Before each run the page cache of a fresh copy of the `node` binary and of both modules was dropped, as in a pod whose node has not read the image yet; with them already cached the peaks were 191, 254 and 354 MiB.
 A set larger than 38 packages needs a measured raise of `providers.install.resources.limits.memory`.
 
 **Registry outage.** The installer reads the registry at every pod start and has no cached fallback.
