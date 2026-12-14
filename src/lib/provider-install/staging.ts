@@ -13,8 +13,8 @@
  *   parent is synced. A file is synced through a descriptor opened for writing, which Windows needs; a directory opens
  *   for reading alone, which Windows refuses to flush (`EPERM`), so there the files alone are synced (`directorySyncs`).
  * - `install-output` refusals, each naming the path: `out-exists` for an `--out` that exists before the run, appears
- *   while `finish` runs, or appears between the check and the rename (`EEXIST` or `ENOTEMPTY` from the rename, never an
- *   overwrite); `parent-missing` and `parent-not-a-directory` for the parent; `parent-unwritable` for an `EACCES`,
+ *   while `finish` runs, or appears between the check and the rename (`EEXIST` or `ENOTEMPTY` from the rename, or
+ *   Windows' `EPERM` with `--out` present, never an overwrite); `parent-missing` and `parent-not-a-directory` for the parent; `parent-unwritable` for an `EACCES`,
  *   `EPERM` or `EROFS` from the staging directory's creation; `leftover-staging` for a staging directory of this
  *   `--out` an earlier run left (killed before its cleanup), refused by name before anything is created, or one that
  *   appears between that check and the creation. A leftover is kept: this run did not create it, so the operator
@@ -40,6 +40,11 @@ const UNWRITABLE_CODES: ReadonlySet<string | undefined> = new Set(["EACCES", "EP
 
 /** The codes of a rename whose target exists and is not an empty directory. */
 const TARGET_TAKEN_CODES: ReadonlySet<string | undefined> = new Set(["EEXIST", "ENOTEMPTY"]);
+
+/** Whether a failed rename's error says its target was taken: one of those codes, or Windows' EPERM with it present. */
+function targetTaken(error: unknown, out: string): boolean {
+  return TARGET_TAKEN_CODES.has(errorCode(error)) || (errorCode(error) === "EPERM" && exists(out));
+}
 
 /** One package to write: its name and exact version, and its tarball's entries. */
 export interface StagedPackage {
@@ -194,7 +199,7 @@ async function fillAndCommit(
   try {
     fs.renameSync(staging, out);
   } catch (error) {
-    if (!TARGET_TAKEN_CODES.has(errorCode(error))) throw error;
+    if (!targetTaken(error, out)) throw error;
     return refused("out-exists", out);
   }
   if (directorySyncs(process.platform)) syncPath(path.dirname(out), "r");

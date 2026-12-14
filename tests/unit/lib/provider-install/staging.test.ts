@@ -54,8 +54,11 @@ const PACKAGES: readonly StagedPackage[] = [
 ];
 
 /** Every path under `directory`, relative, sorted. */
+/** Every path below `directory`, `/`-separated on every platform, sorted. */
 function tree(directory: string): string[] {
-  return (fs.readdirSync(directory, { recursive: true }) as string[]).sort();
+  return (fs.readdirSync(directory, { recursive: true }) as string[])
+    .map((entry) => entry.split(path.sep).join("/"))
+    .sort();
 }
 
 const commit = async () => "commit" as const;
@@ -86,13 +89,19 @@ describe("a directory written", () => {
     expect(fs.readFileSync(path.join(out, "@libredb/provider-redis/0.1.4/dist/chunks/a.mjs"), "utf8")).toBe("a\n");
   });
 
-  test("files are written 0644 and directories 0755 under the process umask", async () => {
-    const { out } = freshOut();
-    await writeProviderDirectory(out, PACKAGES, commit);
-    const umask = process.umask();
-    expect(fs.statSync(path.join(out, "@libredb/provider-redis/0.1.4/package.json")).mode & 0o777).toBe(0o644 & ~umask);
-    expect(fs.statSync(path.join(out, "@libredb/provider-redis/0.1.4/docs")).mode & 0o777).toBe(0o755 & ~umask);
-  });
+  // Windows keeps no POSIX mode: a file reads 0666 or 0444 by its read-only attribute alone.
+  test.skipIf(process.platform === "win32")(
+    "files are written 0644 and directories 0755 under the process umask",
+    async () => {
+      const { out } = freshOut();
+      await writeProviderDirectory(out, PACKAGES, commit);
+      const umask = process.umask();
+      expect(fs.statSync(path.join(out, "@libredb/provider-redis/0.1.4/package.json")).mode & 0o777).toBe(
+        0o644 & ~umask,
+      );
+      expect(fs.statSync(path.join(out, "@libredb/provider-redis/0.1.4/docs")).mode & 0o777).toBe(0o755 & ~umask);
+    },
+  );
 
   test("finish sees the whole staging directory beside --out while --out does not exist yet", async () => {
     const { parent, out } = freshOut();
@@ -288,7 +297,8 @@ describe("install-output refusals, nothing written", () => {
     expect(fs.readdirSync(out)).toEqual(["theirs"]);
   });
 
-  test.each([["ENOTEMPTY"], ["EEXIST"]])(
+  // Windows answers a rename onto a directory that is not empty with EPERM.
+  test.each([["ENOTEMPTY"], ["EEXIST"], ["EPERM"]])(
     "an --out that appears after the check fails the rename with %s: refused, never overwritten",
     async (code) => {
       const { parent, out } = freshOut();
@@ -418,6 +428,13 @@ describe("a failure at any step removes the staging directory and is raised", ()
     const { parent, out } = freshOut();
     spies.push(spyOn(fs, "renameSync").mockImplementationOnce(() => failure("EACCES")));
     await expect(writeProviderDirectory(out, PACKAGES, commit)).rejects.toThrow("planted EACCES");
+    expect(fs.readdirSync(parent)).toEqual([]);
+  });
+
+  test("an EPERM of the rename while --out is absent is raised, not read as a taken --out", async () => {
+    const { parent, out } = freshOut();
+    spies.push(spyOn(fs, "renameSync").mockImplementationOnce(() => failure("EPERM")));
+    await expect(writeProviderDirectory(out, PACKAGES, commit)).rejects.toThrow("planted EPERM");
     expect(fs.readdirSync(parent)).toEqual([]);
   });
 
