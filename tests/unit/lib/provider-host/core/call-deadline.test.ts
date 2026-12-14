@@ -57,6 +57,23 @@ describe("callDeadline", () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  test("a caller already aborted is the call's signal itself, so its reason is read when the call reads it, never when the deadline is made", () => {
+    // Bun can answer a request's signal aborted while its reason still reads undefined, and the reason the request
+    // aborted with a moment later (measured under load, #3546): a copy of the reason made then would be a default
+    // AbortError, which no caller's own reason equals.
+    const caller = new AbortController();
+    const reason = new DOMException("The request went away.", "AbortError");
+    caller.abort(reason);
+    let readable = false;
+    Object.defineProperty(caller.signal, "reason", { get: () => (readable ? reason : undefined) });
+
+    const deadline = callDeadline(Date.now() + 1000, caller.signal);
+    readable = true;
+
+    expect(deadline.signal).toBe(caller.signal);
+    expect(deadline.signal.reason).toBe(reason);
+  });
+
   test("release leaves no timer, and the signal then aborts neither at the deadline nor when the caller aborts", () => {
     jest.useFakeTimers();
     const caller = new AbortController();

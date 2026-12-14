@@ -34,6 +34,11 @@ const NOTHING_TO_RELEASE = (): void => {};
  * deadline already past answers a signal already aborted, and a caller already aborted answers its reason, ahead of a
  * past deadline. Its timer never holds the process open, as `AbortSignal.timeout`'s does not.
  *
+ * A caller already aborted is answered as the signal itself, with nothing to release, so its reason is read only when
+ * the call reads it: Bun can answer a request's signal aborted while its reason still reads undefined, and a moment
+ * later the reason the request aborted with (measured under load), so a copy made here would be a default AbortError
+ * that no caller's own reason equals.
+ *
  * @throws {RangeError} For a deadline that is not a finite number, or one further ahead than a timer waits, both host
  * defects, before any timer is armed.
  */
@@ -47,12 +52,9 @@ export function callDeadline(deadline: number, caller?: AbortSignal): CallDeadli
       `The call deadline must be at most ${TIMER_MAX_MS} milliseconds ahead, the longest a timer waits.`,
     );
   }
+  if (caller?.aborted === true) return { deadline, signal: caller, release: NOTHING_TO_RELEASE };
   const controller = new AbortController();
   const settledAt = { deadline, signal: controller.signal, release: NOTHING_TO_RELEASE };
-  if (caller?.aborted === true) {
-    controller.abort(caller.reason);
-    return settledAt;
-  }
   if (remaining <= 0) {
     controller.abort(new DOMException("The call's deadline has passed.", "TimeoutError"));
     return settledAt;
