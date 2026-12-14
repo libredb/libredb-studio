@@ -201,6 +201,16 @@ function readRow(value: unknown, pointer: string, refusals: Refusals): CatalogRo
   return Object.freeze({ integrity, contract, engines, native, stateDirectory, unpackedSize, withdrawn, review: null });
 }
 
+/**
+ * The refusals of one catalog row at `pointer`, none when the catalog would read it: the row reader the catalog itself
+ * uses, for a document that carries a row it read (the installer's catalog report, ./report).
+ */
+export function catalogRowRefusals(value: unknown, pointer: string): readonly CatalogRefusal[] {
+  const refusals = new Refusals();
+  readRow(value, pointer, refusals);
+  return refusals.list;
+}
+
 /** The versions of one package at `pointer`, or `undefined` with their refusals. */
 function readVersions(
   value: unknown,

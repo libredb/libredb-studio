@@ -1,6 +1,6 @@
 /**
- * The forms the provider installer's two documents share, the provider set (`./set`) and the provider catalog
- * (`./catalog`): a refusal named by its rule, the JSON pointer of the value and a problem from one closed list, never
+ * The forms the provider installer's documents share, the provider set (`./set`), the provider catalog (`./catalog`)
+ * and the installer's reports (`./report`): a refusal named by its rule, the JSON pointer of the value and a problem from one closed list, never
  * by the value; the key check of an object; and the forms of a provider
  * package name, an exact version and a sha512 integrity.
  *
