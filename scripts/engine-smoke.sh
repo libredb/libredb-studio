@@ -141,7 +141,8 @@ echo "PASS: health 200 on Node $(node --version)"
 # provider host's admission line for each lock entry: `logger.info("A provider
 # package was admitted", ...)` in src/lib/provider-host/boot.ts, its context
 # printed by src/lib/logger.ts as `{route=..., package=<name> <version>,
-# engines=<ids joined by ",">, directory=bundled}` before the message. A
+# engines=<ids joined by ",">, directory=bundled, source=<the entry's source>}`
+# before the message, the source read from the same lock entry. A
 # payload without the lock fails here by name, before any count is compared.
 LOCK_PATH=$(tar -tzf "$TARBALL" | grep '^[^/]*/providers/providers\.lock\.json$' || true)
 if [ -z "$LOCK_PATH" ]; then
@@ -160,7 +161,7 @@ fi
 BOOT_LOG=$(cat "$LOG")
 while IFS=$'\t' read -r PACKAGE ADMITTED; do
   check "boot admits the bundled package ${PACKAGE}" "$BOOT_LOG" "$ADMITTED"
-done < <(printf '%s' "$LOCK_JSON" | node -e 'let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => { for (const e of JSON.parse(s).entries) console.log(`${e.name} ${e.version}\tpackage=${e.name} ${e.version}, engines=${e.engines.join(",")}, directory=bundled} A provider package was admitted`); });')
+done < <(printf '%s' "$LOCK_JSON" | node -e 'let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => { for (const e of JSON.parse(s).entries) console.log(`${e.name} ${e.version}\tpackage=${e.name} ${e.version}, engines=${e.engines.join(",")}, directory=bundled, source=${e.source}} A provider package was admitted`); });')
 
 # The idle memory of the server this boot runs, read before any request beyond
 # health, so it is the memory of an idle server with every package admitted.
