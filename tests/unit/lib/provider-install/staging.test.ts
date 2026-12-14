@@ -10,7 +10,12 @@
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
-import { stagingDirectory, type StagedPackage, writeProviderDirectory } from "@/lib/provider-install/staging";
+import {
+  directorySyncs,
+  stagingDirectory,
+  type StagedPackage,
+  writeProviderDirectory,
+} from "@/lib/provider-install/staging";
 import type { TarEntry } from "@/lib/provider-install/tarball";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 
@@ -49,8 +54,11 @@ const PACKAGES: readonly StagedPackage[] = [
 ];
 
 /** Every path under `directory`, relative, sorted. */
+/** Every path below `directory`, `/`-separated on every platform, sorted. */
 function tree(directory: string): string[] {
-  return (fs.readdirSync(directory, { recursive: true }) as string[]).sort();
+  return (fs.readdirSync(directory, { recursive: true }) as string[])
+    .map((entry) => entry.split(path.sep).join("/"))
+    .sort();
 }
 
 const commit = async () => "commit" as const;
@@ -81,13 +89,19 @@ describe("a directory written", () => {
     expect(fs.readFileSync(path.join(out, "@libredb/provider-redis/0.1.4/dist/chunks/a.mjs"), "utf8")).toBe("a\n");
   });
 
-  test("files are written 0644 and directories 0755 under the process umask", async () => {
-    const { out } = freshOut();
-    await writeProviderDirectory(out, PACKAGES, commit);
-    const umask = process.umask();
-    expect(fs.statSync(path.join(out, "@libredb/provider-redis/0.1.4/package.json")).mode & 0o777).toBe(0o644 & ~umask);
-    expect(fs.statSync(path.join(out, "@libredb/provider-redis/0.1.4/docs")).mode & 0o777).toBe(0o755 & ~umask);
-  });
+  // Windows keeps no POSIX mode: a file reads 0666 or 0444 by its read-only attribute alone.
+  test.skipIf(process.platform === "win32")(
+    "files are written 0644 and directories 0755 under the process umask",
+    async () => {
+      const { out } = freshOut();
+      await writeProviderDirectory(out, PACKAGES, commit);
+      const umask = process.umask();
+      expect(fs.statSync(path.join(out, "@libredb/provider-redis/0.1.4/package.json")).mode & 0o777).toBe(
+        0o644 & ~umask,
+      );
+      expect(fs.statSync(path.join(out, "@libredb/provider-redis/0.1.4/docs")).mode & 0o777).toBe(0o755 & ~umask);
+    },
+  );
 
   test("finish sees the whole staging directory beside --out while --out does not exist yet", async () => {
     const { parent, out } = freshOut();
@@ -124,8 +138,36 @@ describe("a directory written", () => {
       fs.rmSync(String(from), { recursive: true });
     });
     await writeProviderDirectory(out, PACKAGES, commit);
-    // Three files, then the ten directories of the staging tree with its root, the rename, then the parent.
-    expect(order).toEqual([...Array(3 + 10).fill("fsync"), "rename", "fsync"]);
+    // Three files, then the ten directories of the staging tree with its root, the rename, then the parent; Windows
+    // syncs the three files alone, since it opens no directory for a sync.
+    expect(order).toEqual(
+      directorySyncs(process.platform)
+        ? [...Array(3 + 10).fill("fsync"), "rename", "fsync"]
+        : [...Array(3).fill("fsync"), "rename"],
+    );
+  });
+
+  test("a file is synced through a descriptor opened for writing, which Windows needs to flush it", async () => {
+    const { out } = freshOut();
+    const syncOpens: string[] = [];
+    const real = fs.openSync;
+    const open = spyOn(fs, "openSync");
+    spies.push(open);
+    open.mockImplementation(((target: fs.PathLike, flags: fs.OpenMode, mode?: fs.Mode) => {
+      if (flags !== "wx") syncOpens.push(`${fs.statSync(target).isDirectory() ? "directory" : "file"} ${flags}`);
+      return real(target, flags, mode);
+    }) as typeof fs.openSync);
+    await writeProviderDirectory(out, PACKAGES, commit);
+    expect(syncOpens.filter((open) => open.startsWith("file"))).toEqual(["file r+", "file r+", "file r+"]);
+    expect(new Set(syncOpens.filter((open) => open.startsWith("directory")))).toEqual(
+      new Set(directorySyncs(process.platform) ? ["directory r"] : []),
+    );
+  });
+
+  test("a directory is synced on every platform but Windows, which flushes no directory Node.js can open (EPERM)", () => {
+    expect(
+      ["linux", "darwin", "freebsd", "win32"].map((platform) => directorySyncs(platform as NodeJS.Platform)),
+    ).toEqual([true, true, true, false]);
   });
 
   test("a set of no packages writes an empty --out", async () => {
@@ -255,7 +297,8 @@ describe("install-output refusals, nothing written", () => {
     expect(fs.readdirSync(out)).toEqual(["theirs"]);
   });
 
-  test.each([["ENOTEMPTY"], ["EEXIST"]])(
+  // Windows answers a rename onto a directory that is not empty with EPERM.
+  test.each([["ENOTEMPTY"], ["EEXIST"], ["EPERM"]])(
     "an --out that appears after the check fails the rename with %s: refused, never overwritten",
     async (code) => {
       const { parent, out } = freshOut();
@@ -334,7 +377,12 @@ describe("a failure at any step removes the staging directory and is raised", ()
     throw errnoError(code);
   }
 
-  test.each(steps)("%s", async (_, plant) => {
+  // Windows syncs no directory, so it has no directory sync to fail.
+  const platformSteps = steps.filter(
+    ([name]) => directorySyncs(process.platform) || name !== "the sync of a directory",
+  );
+
+  test.each(platformSteps)("%s", async (_, plant) => {
     const { parent, out } = freshOut();
     plant();
     await expect(writeProviderDirectory(out, PACKAGES, commit)).rejects.toThrow(/^planted /);
@@ -380,6 +428,13 @@ describe("a failure at any step removes the staging directory and is raised", ()
     const { parent, out } = freshOut();
     spies.push(spyOn(fs, "renameSync").mockImplementationOnce(() => failure("EACCES")));
     await expect(writeProviderDirectory(out, PACKAGES, commit)).rejects.toThrow("planted EACCES");
+    expect(fs.readdirSync(parent)).toEqual([]);
+  });
+
+  test("an EPERM of the rename while --out is absent is raised, not read as a taken --out", async () => {
+    const { parent, out } = freshOut();
+    spies.push(spyOn(fs, "renameSync").mockImplementationOnce(() => failure("EPERM")));
+    await expect(writeProviderDirectory(out, PACKAGES, commit)).rejects.toThrow("planted EPERM");
     expect(fs.readdirSync(parent)).toEqual([]);
   });
 
