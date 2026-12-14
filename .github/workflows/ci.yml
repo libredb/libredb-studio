@@ -398,7 +398,7 @@ jobs:
   # line coverage floor, both integration runtimes, the e2e leg, the VSIX,
   # and a Windows smoke subset. The steps live in the reusable workflow, which
   # vscode-extension-release.yml calls too on a vscode-extension-* tag, so the
-  # gates cannot drift; the release smokes on macOS too, and macos-daily.yml
+  # gates cannot drift; the release smokes on Windows too, and macos-daily.yml
   # runs the macOS smoke once a day (#3368).
   # Not a required check until the owner adds it to main's branch protection.
   vscode-extension:
