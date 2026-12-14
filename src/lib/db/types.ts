@@ -259,30 +259,6 @@ export interface MaintenancePreview {
   readonly note?: string;
 }
 
-/** One rule of a `PreviewProjection`: which declared types it reads, and how. */
-export interface PreviewProjectionRule {
-  /**
-   * A regular expression, as source text so the declaration stays plain data, tested against
-   * `ColumnSchema.type`. The author anchors it.
-   */
-  readonly type: string;
-  /**
-   * The expression the column is read through, `{column}` standing for the quoted column name,
-   * or null to leave the column out of the preview.
-   */
-  readonly expression: string | null;
-}
-
-/** How a preview reads its columns (see `ProviderCapabilities.previewProjection`). */
-export interface PreviewProjection {
-  /** Tested in order; the first match wins, and a column no rule matches is read as it is. */
-  readonly rules: readonly PreviewProjectionRule[];
-  /** Why a left-out column is not read, written after the list of them in the comment. */
-  readonly omittedNote: string;
-  /** The comment above a preview whose column list was not loaded, so nothing could be projected. */
-  readonly unprojectedNote: string;
-}
-
 /**
  * A preview that reads a recent window, newest first (see `ProviderCapabilities.previewTimeWindow`):
  * `SELECT * FROM <table> WHERE <column> >= <since> ORDER BY <column> DESC`, under `note`.
@@ -1626,18 +1602,6 @@ export interface ProviderCapabilities {
    * (`sqlStatementMembers` in src/lib/db/client-capabilities.ts), read by `generateCountQuery`, never by a type-id.
    */
   countExpression?: string;
-  /**
-   * How a preview reads each column, for an engine whose driver misreads some column types
-   * when they are selected as they are (#786).
-   *
-   * Absent means a preview is `SELECT *`, which is every engine today. Present, the object
-   * browser's preview names every column and reads each through the first rule whose `type`
-   * matches its declared type, so a column the driver would misread arrives as text it reads
-   * correctly, and a column it cannot read at all is left out and named in a comment above the
-   * statement. A preview whose column list is not loaded yet still reads `SELECT *`, under the
-   * `unprojectedNote` comment, because no list exists to project.
-   */
-  previewProjection?: PreviewProjection;
   /**
    * A preview that reads a recent window, newest first (a time-series engine's spec 6.6, I20), for an engine
    * where an unwindowed `SELECT *` reads the oldest rows first or past a file limit.

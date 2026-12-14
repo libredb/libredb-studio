@@ -23,7 +23,7 @@ import {
   type ServerRowActionWriter,
 } from "@/hooks/use-tab-manager";
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
-import type { DatabaseConnection, QueryTab } from "@/lib/types";
+import type { ColumnSchema, DatabaseConnection, QueryTab } from "@/lib/types";
 
 type QueryTabType = QueryTab["type"];
 import type { DetailedObject } from "@/lib/db/detailed-object";
@@ -1181,80 +1181,35 @@ describe("useTabManager addresses an object by its path", () => {
   });
 
   /**
-   * The tree click's columns, on a planted SQL package engine stating no forms of its own, whose capabilities declare a
-   * preview projection: the one SQL tree click that reads its columns, so its statement names each column it was
-   * handed. No engine is named: the rules below are the hook's, over any generator that reads columns.
+   * The key browser's mark counts only where it changes the statement. A planted SQL package engine stating no forms of
+   * its own writes no text that reads it, so the marked activation shares the tree click's tab, records no mark, and a
+   * third activation focuses that tab again.
    */
-  describe("the tree click hands its generator the columns", () => {
+  test("a marked activation the mark does not change shares one tab with the tree click", () => {
     const { catalog, shared } = plantedSqlEngines();
-    const projected: ProviderMetadata = {
-      capabilities: {
-        ...shared.capabilities,
-        previewProjection: {
-          rules: [],
-          omittedNote: "Not projected.",
-          unprojectedNote: "The columns are not loaded.",
-        },
-      },
-      labels: defaultMetadata.labels,
-    };
-    const openOn = (schema: DetailedObject[]) =>
-      renderHook(
-        () =>
-          useTabManager({
-            activeConnection: makeConnection({ type: shared.engine.id as DatabaseConnection["type"] }),
-            metadata: projected,
-            schema,
-          }),
-        { catalog },
-      );
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: shared.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: shared.capabilities, labels: defaultMetadata.labels },
+          schema: twoSchemas,
+        }),
+      { catalog },
+    );
 
-    test("from the columns the caller supplies, for an object the schema does not hold", () => {
-      const { result } = openOn(twoSchemas);
-
-      act(() => {
-        result.current.handleTableClick(["app", "orders"], () => {}, [
-          { name: "handed_in", type: "int", nullable: false, isPrimary: false },
-        ]);
-      });
-
-      expect(result.current.tabs[1].query).toBe("SELECT handed_in FROM app.orders;");
+    act(() => {
+      result.current.handleTableClick(["app", "customers"], () => {});
+    });
+    act(() => {
+      result.current.handleTableClick(["app", "customers"], () => {}, undefined, undefined, true);
+    });
+    act(() => {
+      result.current.handleTableClick(["app", "customers"], () => {});
     });
 
-    test("from the columns of the object at the clicked path, never a same-named one", () => {
-      const { result } = openOn(twoSchemas);
-
-      act(() => {
-        result.current.handleTableClick(["app", "customers"], () => {});
-      });
-
-      expect(result.current.tabs[1].query).toBe("SELECT app_only FROM app.customers;");
-    });
-
-    /**
-     * The key browser's mark counts only where it changes the statement. No generator here reads it, so the marked
-     * activation shares the tree click's tab, records no mark, and a third activation focuses that tab again.
-     */
-    test("and shares one tab with a marked activation the mark does not change", () => {
-      const { result } = openOn(twoSchemas);
-
-      act(() => {
-        result.current.handleTableClick(["app", "customers"], () => {});
-      });
-      act(() => {
-        result.current.handleTableClick(["app", "customers"], () => {}, undefined, undefined, true);
-      });
-      act(() => {
-        result.current.handleTableClick(["app", "customers"], () => {});
-      });
-
-      expect(result.current.tabs.map((tab) => tab.query)).toEqual([
-        expect.any(String),
-        "SELECT app_only FROM app.customers;",
-      ]);
-      expect(result.current.tabs[1].origin?.namesKey).toBeUndefined();
-      expect(result.current.activeTabId).toBe(result.current.tabs[1].id);
-    });
+    expect(result.current.tabs.map((tab) => tab.query)).toEqual([expect.any(String), "SELECT * FROM app.customers;"]);
+    expect(result.current.tabs[1].origin?.namesKey).toBeUndefined();
+    expect(result.current.activeTabId).toBe(result.current.tabs[1].id);
   });
 
   test("without capabilities the fallback statement is qualified too", () => {
@@ -2558,6 +2513,54 @@ describe("a package engine whose requests its package writes on the server", () 
     expect(writer).toHaveBeenCalledTimes(1);
     expect(result.current.tabs).toHaveLength(2);
     expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The tree click hands the writer the columns its package's function reads: the ones the caller supplies, else those
+   * of the object at the clicked path, never those of a same-named object in another container.
+   */
+  describe("the tree click hands the writer the columns", () => {
+    const sameNamed: DetailedObject[] = [
+      {
+        name: "customers",
+        kind: "table",
+        path: ["dbo", "customers"],
+        columns: [{ name: "dbo_only", type: "int", nullable: false, isPrimary: true }],
+        indexes: [],
+      },
+      {
+        name: "customers",
+        kind: "table",
+        path: ["app", "customers"],
+        columns: [{ name: "app_only", type: "int", nullable: false, isPrimary: true }],
+        indexes: [],
+      },
+    ];
+    const clickOn = (path: string[], handed?: ColumnSchema[]) => {
+      const planted = requestEngine();
+      const { writer } = pendingWriter();
+      const { result } = renderHook(
+        () =>
+          useTabManager({
+            activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+            metadata: { capabilities: planted.capabilities },
+            schema: sameNamed,
+            writeServerRequest: writer,
+          }),
+        { catalog: planted.catalog },
+      );
+      act(() => result.current.handleTableClick(path, () => {}, handed));
+      return writer.mock.calls;
+    };
+
+    test("the columns the caller supplies, for an object the schema does not hold", () => {
+      const handed = [{ name: "handed_in", type: "int", nullable: false, isPrimary: false }];
+      expect(clickOn(["app", "orders"], handed)).toEqual([["table", ["app", "orders"], handed, NO_KEY]]);
+    });
+
+    test("the columns of the object at the clicked path, never a same-named one", () => {
+      expect(clickOn(["app", "customers"])).toEqual([["table", ["app", "customers"], sameNamed[1].columns, NO_KEY]]);
+    });
   });
 
   test("a second click while the first request is in flight asks nothing and opens one tab", async () => {

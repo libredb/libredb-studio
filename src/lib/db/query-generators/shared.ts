@@ -24,24 +24,6 @@ export function objectSegment(path: readonly string[]): string {
 }
 
 /**
- * Render a schema-tree node name for a `#` comment line. A node name is a real
- * key/collection name taken from the server, and a key-value engine's key is an arbitrary
- * byte string - so a name containing a newline used to END the header comment
- * and turn its own remainder into the first RUNNABLE line of the cheatsheet,
- * which the provider then executed (`a\nDEL user:1 x` ran `DEL user:1`). The
- * per-argument defence never engaged, because the injection travelled through
- * the comment rather than through a command.
- *
- * JSON quoting is the fix: it escapes CR, LF and the quote character in one
- * lossless step, and for an ordinary name it renders exactly the `"name"` the
- * headers already wrote by hand. Any name entering a comment line must go
- * through this (#427), a metrics engine's metric name included (#1085).
- */
-export function commentName(name: string): string {
-  return JSON.stringify(name);
-}
-
-/**
  * Escape a key-value engine's glob metacharacters. Applied ONLY to the prefix half of a MATCH
  * pattern, never to a key argument: a real key `a[b:1` groups to `a[b:*`, and an
  * unescaped `[` opens a glob class that matches the wrong set. Escaping a key
