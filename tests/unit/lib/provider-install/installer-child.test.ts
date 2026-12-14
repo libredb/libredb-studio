@@ -5,7 +5,7 @@
  * (tests/fixtures/provider-install-boot/stub-installer.mjs), never the real one, so nothing reaches the registry; the
  * hanging stub runs under a deadline of its own, never in this process.
  */
-import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
 import {
@@ -14,6 +14,7 @@ import {
   INSTALLER_OUTPUT_CAP,
   type InstallerChildRun,
   installerEnvironment,
+  killInstaller,
   runInstallerChild,
 } from "@/lib/provider-install/installer-child";
 import { logger } from "@/lib/logger";
@@ -47,71 +48,90 @@ describe("the limits", () => {
 });
 
 describe("the installer's environment", () => {
-  const KEYS = [
-    "PATH",
-    "NODE_EXTRA_CA_CERTS",
-    "HTTPS_PROXY",
-    "HTTP_PROXY",
-    "NO_PROXY",
-    "https_proxy",
-    "http_proxy",
-    "no_proxy",
-    "NODE_USE_ENV_PROXY",
-    "JWT_SECRET",
-  ];
-
   test("holds PATH, the proxy and CA variables that are set, the bundled directory and TMPDIR, and nothing else", () => {
-    const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+    const source = {
+      PATH: "/usr/bin",
+      HTTPS_PROXY: "http://proxy:3128",
+      NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
+      JWT_SECRET: "a-secret-the-child-must-not-see",
+      HOME: "/home/studio",
+    };
+    expect(installerEnvironment("/app/providers", "/install/.boot-x", source, "linux")).toEqual({
+      PATH: "/usr/bin",
+      NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
+      HTTPS_PROXY: "http://proxy:3128",
+      LIBREDB_BUNDLED_PROVIDERS_DIR: "/app/providers",
+      TMPDIR: "/install/.boot-x",
+    });
+  });
+
+  test("each variable passes under the exact name the source holds, the lowercase proxy spellings as their own", () => {
+    const source = {
+      PATH: "/usr/bin",
+      HTTPS_PROXY: "http://upper:3128",
+      HTTP_PROXY: "http://upper:1",
+      NO_PROXY: "localhost",
+      https_proxy: "http://lower:3128",
+      http_proxy: "http://lower:1",
+      no_proxy: "internal",
+      NODE_USE_ENV_PROXY: "1",
+      Https_Proxy: "a spelling no tool reads",
+      Path: "a second search path only Windows would read",
+      UNSET: undefined,
+    };
+    expect(installerEnvironment("/b", "/t", source, "linux")).toEqual({
+      PATH: "/usr/bin",
+      HTTPS_PROXY: "http://upper:3128",
+      HTTP_PROXY: "http://upper:1",
+      NO_PROXY: "localhost",
+      https_proxy: "http://lower:3128",
+      http_proxy: "http://lower:1",
+      no_proxy: "internal",
+      NODE_USE_ENV_PROXY: "1",
+      LIBREDB_BUNDLED_PROVIDERS_DIR: "/b",
+      TMPDIR: "/t",
+    });
+  });
+
+  test("on Windows the search path passes under the spelling the source holds, such as Path, and a proxy once", () => {
+    // A Windows environment holds each name once, in one letter case; its own spelling of the search path is Path.
+    const source = { Path: "C:\\Windows\\system32", HTTPS_PROXY: "http://proxy:3128", SystemRoot: "C:\\Windows" };
+    expect(installerEnvironment("C:\\b", "C:\\t", source, "win32")).toEqual({
+      Path: "C:\\Windows\\system32",
+      HTTPS_PROXY: "http://proxy:3128",
+      LIBREDB_BUNDLED_PROVIDERS_DIR: "C:\\b",
+      TMPDIR: "C:\\t",
+    });
+  });
+
+  test("reads the server's own environment by default", () => {
+    const saved = process.env.NODE_USE_ENV_PROXY;
     try {
-      for (const key of KEYS) delete process.env[key];
-      process.env.PATH = "/usr/bin";
-      process.env.HTTPS_PROXY = "http://proxy:3128";
-      process.env.NODE_EXTRA_CA_CERTS = "/etc/ca.pem";
-      process.env.JWT_SECRET = "a-secret-the-child-must-not-see";
-      expect(installerEnvironment("/app/providers", "/install/.boot-x")).toEqual({
-        PATH: "/usr/bin",
-        NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
-        HTTPS_PROXY: "http://proxy:3128",
-        LIBREDB_BUNDLED_PROVIDERS_DIR: "/app/providers",
-        TMPDIR: "/install/.boot-x",
-      });
-      process.env.HTTP_PROXY = "http://p:1";
-      process.env.NO_PROXY = "localhost";
       process.env.NODE_USE_ENV_PROXY = "1";
-      // The lowercase spellings, which curl and many proxies' documentation use, pass as the uppercase ones do.
-      process.env.https_proxy = "http://lower:3128";
-      process.env.http_proxy = "http://lower:1";
-      process.env.no_proxy = "internal";
-      expect(Object.keys(installerEnvironment("/b", "/t")).sort()).toEqual([
-        "HTTPS_PROXY",
-        "HTTP_PROXY",
-        "LIBREDB_BUNDLED_PROVIDERS_DIR",
-        "NODE_EXTRA_CA_CERTS",
-        "NODE_USE_ENV_PROXY",
-        "NO_PROXY",
-        "PATH",
-        "TMPDIR",
-        "http_proxy",
-        "https_proxy",
-        "no_proxy",
-      ]);
+      expect(installerEnvironment("/b", "/t").NODE_USE_ENV_PROXY).toBe("1");
     } finally {
-      for (const key of KEYS) {
-        if (saved[key] === undefined) delete process.env[key];
-        else process.env[key] = saved[key];
-      }
+      if (saved === undefined) delete process.env.NODE_USE_ENV_PROXY;
+      else process.env.NODE_USE_ENV_PROXY = saved;
     }
   });
 });
 
 describe("a run", () => {
   test("runs `<runtime> --max-old-space-size=256 <module> install <arguments>` with exactly the environment given, and answers its exit code and output", async () => {
-    const run = await runInstallerChild({ installer: STUB, args: ["echo", "3"], env: { ONLY: "this" } });
+    process.env.LIBREDB_INSTALLER_CHILD_TEST_MARKER = "the server's";
+    let run: InstallerChildRun;
+    try {
+      run = await runInstallerChild({ installer: STUB, args: ["echo", "3"], env: { ONLY: "this" } });
+    } finally {
+      delete process.env.LIBREDB_INSTALLER_CHILD_TEST_MARKER;
+    }
     expect([run.code, run.signal, run.timedOut]).toEqual([3, null, false]);
     const echoed = JSON.parse(run.stdout) as { argv: string[]; env: Record<string, string>; execArgv: string[] };
     expect(echoed.argv).toEqual(["install", "echo", "3"]);
     expect(echoed.env.ONLY).toBe("this");
-    expect(echoed.env.PATH).toBeUndefined();
+    // None of the server's own environment, which this marker stands for; a runtime may add variables of its own, as
+    // bun's spawn adds PATH on Windows.
+    expect(echoed.env.LIBREDB_INSTALLER_CHILD_TEST_MARKER).toBeUndefined();
     expect(echoed.execArgv).toContain(`--max-old-space-size=${INSTALLER_HEAP_MIB}`);
     expect(run.stderr).toBe("stub: a line on stderr\n");
   });
@@ -198,24 +218,52 @@ describe("the server's shutdown", () => {
     }
   });
 
-  test("a kill refused for a reason other than a gone group is raised, never swallowed", async () => {
-    const pidFile = path.join(scratch, "refused-grandchild.pid");
-    const run = runInstallerChild({ installer: STUB, args: ["hang", pidFile], env: {} }, { deadlineMs: 30_000 });
-    const until = Date.now() + 5000;
-    while (!fs.existsSync(pidFile) && Date.now() < until) await Bun.sleep(20);
+  test("a kill the platform refuses for a reason other than a gone group fails the hook, never swallowed", async () => {
     const error = spyOn(logger, "error").mockImplementation(() => {});
-    const kill = spyOn(process, "kill").mockImplementation(() => {
+    const killProcess = mock(() => {
       throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
     });
     try {
+      // A child that ends by itself, so the refused kill leaves nothing running.
+      const run = runInstallerChild(
+        { installer: STUB, args: ["wait", "1500"], env: {} },
+        { deadlineMs: 30_000, platform: "linux", killProcess },
+      );
+      await Bun.sleep(300);
       expect(await runShutdownHooks()).toEqual({ cut: [], failed: ["provider-installer-child"] });
       expect(error.mock.calls[0]?.[0]).toBe("Shutdown hook failed");
+      expect(killProcess).toHaveBeenCalledTimes(1);
+      expect((await run).code).toBe(0);
     } finally {
-      kill.mockRestore();
       error.mockRestore();
     }
-    // The installer leads its process group, so killing that group ends it and its grandchild with the test.
-    process.kill(-Number(fs.readFileSync(`${pidFile}.installer`, "utf8")), "SIGKILL");
-    expect((await run).signal).toBe("SIGKILL");
-  }, 40_000);
+  });
+});
+
+describe("killing an installer, per platform", () => {
+  const gone = () => {
+    throw Object.assign(new Error("kill ESRCH"), { code: "ESRCH" });
+  };
+
+  test("on POSIX its process group is killed, a group already gone is no error, and any other refusal is raised", () => {
+    const child = { pid: 4321, kill: mock((_signal?: NodeJS.Signals | number) => true) };
+    const killProcess = mock((_pid: number, _signal: NodeJS.Signals) => {});
+    killInstaller(child, "linux", killProcess);
+    expect(killProcess.mock.calls).toEqual([[-4321, "SIGKILL"]]);
+    expect(child.kill).not.toHaveBeenCalled();
+    expect(() => killInstaller(child, "darwin", gone)).not.toThrow();
+    expect(() =>
+      killInstaller(child, "linux", () => {
+        throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+      }),
+    ).toThrow("kill EPERM");
+  });
+
+  test("on Windows, where the child leads no group, the child alone is killed and no process kill is made", () => {
+    const child = { pid: 4321, kill: mock((_signal?: NodeJS.Signals | number) => true) };
+    const killProcess = mock((_pid: number, _signal: NodeJS.Signals) => {});
+    killInstaller(child, "win32", killProcess);
+    expect(child.kill.mock.calls).toEqual([["SIGKILL"]]);
+    expect(killProcess).not.toHaveBeenCalled();
+  });
 });

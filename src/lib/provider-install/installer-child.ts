@@ -56,15 +56,26 @@ const PASSED_VARIABLES = [
 const SHUTDOWN_HOOK = "provider-installer-child";
 
 /**
- * The installer's environment: each of `PASSED_VARIABLES` that is set, `LIBREDB_BUNDLED_PROVIDERS_DIR` as
- * `bundledDirectory`, the server's own, so a set is checked against the packages this server admits, and `TMPDIR` as
- * `temporaryDirectory`.
+ * The installer's environment: each of `PASSED_VARIABLES` that `source` holds under that exact name,
+ * `LIBREDB_BUNDLED_PROVIDERS_DIR` as `bundledDirectory`, the server's own, so a set is checked against the packages this
+ * server admits, and `TMPDIR` as `temporaryDirectory`.
+ *
+ * The source's own keys are walked rather than each name looked up: on Windows `process.env` answers a lookup in any
+ * letter case, so a lookup of `https_proxy` would hand the child `HTTPS_PROXY`'s value under a second name. A Windows
+ * environment holds each name once, in one letter case, and spells its search path `Path`, so on `win32` the search
+ * path passes under the spelling the source holds, whatever its letter case; every other name, and the search path on
+ * every other platform, passes only under its exact name.
  */
-export function installerEnvironment(bundledDirectory: string, temporaryDirectory: string): Record<string, string> {
+export function installerEnvironment(
+  bundledDirectory: string,
+  temporaryDirectory: string,
+  source: Readonly<Record<string, string | undefined>> = process.env,
+  platform: NodeJS.Platform = process.platform,
+): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const name of PASSED_VARIABLES) {
-    const value = process.env[name];
-    if (value !== undefined) env[name] = value;
+  for (const [name, value] of Object.entries(source)) {
+    const searchPath = platform === "win32" && name.toUpperCase() === "PATH";
+    if (value !== undefined && (searchPath || PASSED_VARIABLES.includes(name))) env[name] = value;
   }
   env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundledDirectory;
   env.TMPDIR = temporaryDirectory;
@@ -87,20 +98,39 @@ export interface InstallerChildRun {
   readonly stderr: string;
 }
 
-/** Runs one installer child; see the module's docblock. `options` is the test seam for the deadline and runtime. */
+/** How `killInstaller` signals a process group: `process.kill`'s shape. */
+type KillProcess = (pid: number, signal: NodeJS.Signals) => void;
+
+/**
+ * Runs one installer child; see the module's docblock. `options` is the test seam for the deadline, the runtime, the
+ * platform (which decides whether the child leads a process group of its own and how it is killed) and the process kill.
+ */
 export function runInstallerChild(
   request: InstallerChildRequest,
-  options: { readonly deadlineMs?: number; readonly runtime?: string } = {},
+  options: {
+    readonly deadlineMs?: number;
+    readonly runtime?: string;
+    readonly platform?: NodeJS.Platform;
+    readonly killProcess?: KillProcess;
+  } = {},
 ): Promise<InstallerChildRun> {
-  const { deadlineMs = INSTALLER_DEADLINE_MS, runtime = process.execPath } = options;
+  const {
+    deadlineMs = INSTALLER_DEADLINE_MS,
+    runtime = process.execPath,
+    platform = process.platform,
+    killProcess = (pid, signal) => process.kill(pid, signal),
+  } = options;
   return new Promise((resolve, reject) => {
     // Next.js declares NODE_ENV a required member of ProcessEnv, and the child's environment holds only the allowlist
     // above, so the type is asserted rather than a NODE_ENV the installer does not read being added.
     const env = { ...request.env } as NodeJS.ProcessEnv;
+    // `turbopackIgnore` keeps Turbopack's file tracing off this spawn, whose installer path is an absolute path the
+    // launcher names and never a file of the build's project; storageLocation (src/lib/data-dir.ts) says why. Turbopack
+    // reads the comment before the call's first argument.
     const child: ChildProcessByStdio<null, Readable, Readable> = spawn(
-      runtime,
+      /* turbopackIgnore: true */ runtime,
       [`--max-old-space-size=${INSTALLER_HEAP_MIB}`, request.installer, "install", ...request.args],
-      { env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" },
+      { env, stdio: ["ignore", "pipe", "pipe"], detached: platform !== "win32" },
     );
     let stdout = "";
     let stderr = "";
@@ -124,7 +154,7 @@ export function runInstallerChild(
     };
     const kill = () => {
       killed = true;
-      killGroup(child);
+      killInstaller(child, platform, killProcess);
       if (exited !== null) answer(exited.code, exited.signal);
     };
     const timer = setTimeout(() => {
@@ -149,16 +179,22 @@ export function runInstallerChild(
   });
 }
 
-/** Kills `child` with SIGKILL: its process group on POSIX, where a group already gone is no error; the child alone on Windows. */
-function killGroup(child: ChildProcess): void {
-  if (process.platform === "win32") child.kill("SIGKILL");
-  else killPosixGroup(child.pid as number);
-}
-
-/** Kills the process group `pid` leads; `ESRCH`, the group already gone, is no error, and any other refusal is raised. */
-function killPosixGroup(pid: number): void {
+/**
+ * Kills an installer child with SIGKILL, per platform. On POSIX the child leads a process group of its own, which is
+ * killed whole so the child admission dies with it; a group already gone (`ESRCH`) is no error, and any other refusal
+ * is raised. On Windows the child leads no group and the child alone is killed.
+ */
+export function killInstaller(
+  child: Pick<ChildProcess, "pid" | "kill">,
+  platform: NodeJS.Platform,
+  killProcess: KillProcess,
+): void {
+  if (platform === "win32") {
+    child.kill("SIGKILL");
+    return;
+  }
   try {
-    process.kill(-pid, "SIGKILL");
+    killProcess(-(child.pid as number), "SIGKILL");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
   }

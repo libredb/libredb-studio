@@ -5,6 +5,7 @@
 // - `flood <bytes>`: writes that many bytes of numbered lines on stdout, then exits 0.
 // - `hang <pid file>`: starts a grandchild that sleeps, writes the grandchild's pid into the file and its own into
 //   `<pid file>.installer`, and never ends.
+// - `wait <milliseconds>`: stays that long, then exits 0.
 // - `escape <seconds>`: starts a descendant in a process group of its own that holds this process's stdout open for that
 //   many seconds and then ends, and exits 0 at once, so the run's streams stay open after the installer itself ended.
 import { spawn } from "node:child_process";
@@ -33,6 +34,8 @@ if (mode === "echo") {
   writeFileSync(`${argument}.installer`, String(process.pid));
   writeFileSync(argument, String(grandchild.pid));
   setInterval(() => {}, 1000);
+} else if (mode === "wait") {
+  setTimeout(() => process.exit(0), Number(argument));
 } else if (mode === "escape") {
   spawn(process.execPath, ["-e", `setTimeout(() => {}, ${Number(argument) * 1000})`], {
     stdio: ["ignore", "inherit", "inherit"],
