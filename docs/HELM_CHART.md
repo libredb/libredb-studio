@@ -33,6 +33,7 @@ charts/libredb-studio/
     ├── configmap.yaml         # Non-sensitive env vars (PORT, storage, LLM, OIDC)
     ├── seed-configmap.yaml    # Optional seed-connections config (rendered when enabled)
     ├── agent-tuning-configmap.yaml # Inline agent model-tuning document (agent.modelTuning.document)
+    ├── provider-set-configmap.yaml # Provider set and grants for the install-providers init container (providers.install, default off)
     ├── trusted-ca-configmap.yaml # OpenShift trusted CA bundle ConfigMap, filled by the cluster
     ├── secret.yaml            # Sensitive env vars (JWT, passwords, API keys)
     ├── serviceaccount.yaml    # SA with IRSA/Workload Identity annotations
@@ -397,6 +398,50 @@ A limit not in the table has not been measured.
 
 The default memory request, `384Mi`, is what an idle server with 100 signed-in users holds.
 `tests/unit/helm-chart-heap.test.ts` pins the rendered value and the request.
+
+### 16. Provider install
+
+`providers.install` installs a provider set from the npm registry at every pod start, so the server runs provider packages its image does not bundle ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-a-package)).
+It is off by default, and a default render has no init container, volume, ConfigMap, annotation or variable of it.
+
+**Objects.** Enabled, the chart renders:
+
+- the ConfigMap `<fullname>-provider-set`, with `set.json`, the set written with `toJson`, and `grants.json` when `providers.install.grants` is not empty;
+- the init container `install-providers`, from Studio's own image, whose command is the image's `libredb-studio providers install --set /etc/libredb-providers/set.json --out /providers/set-<digest>`, with `--grants /etc/libredb-providers/grants.json` when there are grants;
+- the emptyDir `providers`, `providers.install.sizeLimit` (`128Mi`; the 42 published provider packages take 26 MiB installed), read-write in the init container and read-only in Studio's container at `/providers`;
+- `LIBREDB_PROVIDERS_DIR=/providers/set-<digest>` in Studio's container, and the pod annotation `checksum/provider-set`, so a set change rolls the pods.
+
+The digest is the installer's own, sha256 over the set's JSON with its keys sorted at every level and no whitespace, which is also the sha256 of `set.json`.
+The init container runs non-root, with `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false` and every capability dropped, and `TMPDIR` on the emptyDir.
+It takes none of Studio's environment, so the image's own `LIBREDB_BUNDLED_PROVIDERS_DIR`, the only value its `libredb-studio` wrapper accepts, stands.
+
+**Render guards.** `providersInstallGuards` in `_helpers.tpl` fails the render, naming the value, for a set that names no package, an `extraEnv` entry `LIBREDB_PROVIDERS_DIR`, and an image tag at or below 2.0.0, the last release whose image has no `providers install`; a tag that is not a semver is accepted, as in openshift mode.
+
+**Init container memory.** The default limit is the largest measured peak times 1.5, rounded up to a multiple of 64 Mi: `384Mi`, with a request of `256Mi` memory and `100m` CPU.
+The installer's peak resident memory, measured on 2026-12-14 under Node.js 24.24 with a bundled directory holding none of the set:
+
+| Packages in the set | Peak |
+| --- | --- |
+| 2 | 152 MiB |
+| 10 | 188 MiB |
+| 38 | 248 MiB |
+
+The child admission's peak stayed below the installer's in each run.
+A set larger than 38 packages needs a measured raise of `providers.install.resources.limits.memory`.
+
+**Registry outage.** The installer reads the registry at every pod start and has no cached fallback.
+When a registry read fails it exits 3 and names the URL, and writes nothing.
+The pod then shows `Init:Error`, then `Init:CrashLoopBackOff`, and Studio's container does not start.
+In a rolling update the old pods keep serving, less the `maxUnavailable` share the update may stop (none with one replica), because the new pods never become ready.
+With one replica on a volume claim the Deployment stops the old pod first (`maxSurge: 0`, section 7), so nothing serves until the registry answers.
+A fresh install serves nothing until then.
+A derived image or a volume installed once needs no registry at start ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-a-package)).
+
+**NetworkPolicy.** The init container reads `https://registry.npmjs.org` on TCP 443.
+With `networkPolicy.enabled` the chart's policy already allows TCP 443 to every address, so it needs no `additionalEgress` entry.
+A cluster whose own policies narrow egress further must allow TCP 443 from Studio's pods to the registry.
+
+`tests/unit/helm-chart-providers-install.test.ts` pins these rules.
 
 ## Release Pipeline
 

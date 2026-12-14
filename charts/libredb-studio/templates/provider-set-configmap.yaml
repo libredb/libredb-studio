@@ -1,0 +1,20 @@
+{{- /*
+The provider set, and the operator's grants when there are any, that the install-providers init
+container reads (#3538). set.json is written with `toJson`, so its bytes are the form the installer
+takes the set's digest over and its sha256 is the digest in the directory's name; quoted, so no
+trailing newline is added.
+*/}}
+{{- if include "libredb-studio.providersInstallEnabled" . }}
+{{- $install := .Values.providers.install }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "libredb-studio.fullname" . }}-provider-set
+  labels:
+    {{- include "libredb-studio.labels" . | nindent 4 }}
+data:
+  set.json: {{ $install.set | toJson | quote }}
+  {{- with $install.grants }}
+  grants.json: {{ . | toJson | quote }}
+  {{- end }}
+{{- end }}

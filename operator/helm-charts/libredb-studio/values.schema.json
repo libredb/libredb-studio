@@ -340,6 +340,40 @@
         }
       }
     },
+    "providers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "install": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Install the provider set into an emptyDir from an init container before the server starts; false (default) renders nothing of this block"
+            },
+            "set": {
+              "type": "object",
+              "description": "The provider set, a libredb.provider-set/1 document; the render fails when enabled and it names no package"
+            },
+            "grants": {
+              "type": "array",
+              "items": { "type": "object" },
+              "description": "The operator's grant rows, passed to the installer as --grants; empty grants nothing"
+            },
+            "sizeLimit": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Size limit of the emptyDir the set is installed into"
+            },
+            "resources": {
+              "type": "object",
+              "description": "The install-providers init container's resources"
+            }
+          }
+        }
+      }
+    },
     "persistence": {
       "type": "object",
       "properties": {

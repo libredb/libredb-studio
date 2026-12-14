@@ -412,6 +412,47 @@ mcp:
   tokenTtlDays: 30
 
 # =============================================================================
+# Provider packages installed at pod start (#3538)
+# =============================================================================
+providers:
+  install:
+    # -- Install a provider set from the npm registry before the server starts. false (the
+    # default) renders nothing of this block. true renders an init container, install-providers,
+    # from Studio's own image that runs `libredb-studio providers install` into an emptyDir, and
+    # sets LIBREDB_PROVIDERS_DIR on the server to the directory it wrote, which the server mounts
+    # read-only. Needs an image after 2.0.0 and the registry reachable on TCP 443 at every pod
+    # start: with the registry down the init container exits 3 and the pod does not start
+    # (docs/HELM_CHART.md, "16. Provider install").
+    enabled: false
+    # -- The provider set, a libredb.provider-set/1 document (docs/PROVIDER_HOST.md,
+    # "Installing a package"), written here as YAML. The render fails when it names no package.
+    set: {}
+    #   schema: libredb.provider-set/1
+    #   catalog:
+    #     version: "<catalog version>"
+    #     integrity: "sha512-..."
+    #   packages:
+    #     - name: "@libredb/provider-<name>"
+    #       version: "<exact version>"
+    #       integrity: "sha512-..."
+    # -- The operator's grants, a list of grant rows passed to the installer as --grants
+    # (docs/PROVIDER_HOST.md, "Claims and grants"). Empty grants nothing, so every claim reads
+    # at its restrictive value.
+    grants: []
+    # -- Size limit of the emptyDir the set is installed into. The 42 published provider
+    # packages take 26 MiB installed.
+    sizeLimit: 128Mi
+    # -- The init container's resources. The limit is the largest measured peak, 248 MiB for
+    # 38 packages, times 1.5, rounded up to 64Mi; a larger set needs a measured raise
+    # (docs/HELM_CHART.md, "16. Provider install").
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 384Mi
+
+# =============================================================================
 # Persistence — PVC for SQLite storage mode
 # =============================================================================
 persistence:
