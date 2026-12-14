@@ -427,7 +427,7 @@ Each peak is the `memory.peak` of a cgroup holding the installer's whole process
 | 10 | 319 MiB | 191 MiB |
 | 38 | 419 MiB | 247 MiB |
 
-Measured on 2026-12-15 under Node.js 24.24: the installer module and child admission module built by the image's module builders, the installer's entry serving the catalog package, not published yet, from a locally signed copy, run with `--owned-out` against registry.npmjs.org for every provider package in a `systemd-run --user --scope -p MemoryMax=1G` scope, with a bundled directory holding none of the set, each value the highest of three runs.
+Measured on 2026-12-15 under Node.js 24.24: the installer module and child admission module built by the image's module builders, the installer's entry serving the catalog package from a locally signed copy of the same size, run with `--owned-out` against registry.npmjs.org for every provider package in a `systemd-run --user --scope -p MemoryMax=1G` scope, with a bundled directory holding none of the set, each value the highest of three runs.
 Before each run the page cache of a fresh copy of the `node` binary and of both modules was dropped, as in a pod whose node has not read the image yet; with them already cached the peaks were 191, 254 and 354 MiB.
 A set larger than 38 packages needs a measured raise of `providers.install.resources.limits.memory`.
 
