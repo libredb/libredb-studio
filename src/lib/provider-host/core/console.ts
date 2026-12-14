@@ -17,7 +17,8 @@
  * result source throws from its own copy of the SDK, is read by its record (`callRefusalRecord`) and answered as a
  * refused record, `called` true, only where every refusal it holds is of a rule a page reading names
  * (`PAGE_REFUSAL_RULES`); any other is thrown as it is, the package's own error, so no refusal a source throws after
- * execute answered reads as a call refused before it was sent. When the run sees the signal aborted after execute answered, it closes every
+ * execute answered reads as a call refused before it was sent; a value whose record is malformed ends the call with the
+ * SDK's `TypeError` naming the member. When the run sees the signal aborted after execute answered, it closes every
  * source and pumps nothing. Every path that closes results, a refused answer's, an aborted run's and a page's other
  * results, closes them through `closeResults`: only an element of the list held as an object by its own data
  * descriptor is closed, walked by index up to the first hole, so an element that is an accessor is never read and one

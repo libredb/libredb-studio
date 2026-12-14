@@ -10,6 +10,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   BATCH_MAX_BYTES,
+  CALL_REFUSAL_KEY,
   type CallContext,
   type CallRefusal,
   CallRefusalError,
@@ -117,6 +118,15 @@ describe("a refusal a provider package throws from its own copy of the SDK", () 
     const { source, seen } = throwingSource(new PackageCallRefusalError([DEADLINE_PASSED], { cause }));
     const record = await run(source);
     expect(record).toEqual({ kind: "refused", called: true, refusals: [DEADLINE_PASSED], cause });
+    expect(seen.closes).toBe(1);
+  });
+
+  test("a page whose result source throws a malformed record ends the call with the SDK's TypeError", async () => {
+    const thrown = Object.defineProperty(new Error("refused"), CALL_REFUSAL_KEY, { value: { refusals: "none" } });
+    const { source, seen } = throwingSource(thrown);
+    const ended = await run(source).catch((error: unknown) => error);
+    expect(ended).toBeInstanceOf(TypeError);
+    expect(ended).toHaveProperty("message", "The call refusal record's refusals is not an array.");
     expect(seen.closes).toBe(1);
   });
 
