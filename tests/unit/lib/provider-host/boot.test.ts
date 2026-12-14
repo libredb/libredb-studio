@@ -50,6 +50,7 @@ import { forgetPackageDirectories, packagesInStack } from "@/lib/provider-host/p
 import { type ProviderPackageState, providerPackageStates } from "@/lib/provider-host/package-states";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import * as providersLock from "@/lib/provider-host/providers-lock";
+import type { LockEntry } from "@/lib/provider-host/providers-lock-format";
 import {
   lockEntryOf,
   removeScratch,
@@ -126,7 +127,12 @@ interface Spec {
   readonly manifestGrants?: Partial<RegisterGrants>;
   /** Files the package holds besides its manifest and entry, by package-relative path. */
   readonly files?: Readonly<Record<string, string>>;
+  /** The integrity its lock entry holds as a `registry` entry; a `local` entry where left out. */
+  readonly integrity?: string;
 }
+
+/** A sha512 integrity in npm's form, for a `registry` lock entry. */
+const INTEGRITY = `sha512-${Buffer.alloc(64, 0x3c).toString("base64")}`;
 
 /** A package of the case's own name and engine id, and the digest its lock entry pins. */
 interface Written {
@@ -179,10 +185,11 @@ function writePackages(providers: string, specs: readonly Spec[]): Written[] {
       },
     };
     writeArtifact(providers, pkg);
-    return { name, id, pkg, grants: spec.grants };
+    return { name, id, pkg, grants: spec.grants, integrity: spec.integrity };
   });
-  const entries = written.map(({ id, pkg, grants }) => {
-    const entry = lockEntryOf(providers, pkg);
+  const entries = written.map(({ id, pkg, grants, integrity }): LockEntry => {
+    const local = lockEntryOf(providers, pkg);
+    const entry: LockEntry = integrity === undefined ? local : { ...local, source: "registry", integrity };
     return grants === undefined
       ? entry
       : { ...entry, grants: [{ engine: id, grants: packageRow(entry, id, grants).grants }] };
@@ -226,7 +233,8 @@ describe("boot admission of the bundled and the operator's providers directories
     const bundled = freshProviders();
     const operator = freshProviders();
     const [shipped] = writePackages(bundled, [{}]) as [Written];
-    const [own, taker] = writePackages(operator, [{}, { id: shipped.id }]) as [Written, Written];
+    // The operator's own package is one the provider installer fetched: its log line names the registry source.
+    const [own, taker] = writePackages(operator, [{ integrity: INTEGRITY }, { id: shipped.id }]) as [Written, Written];
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
     process.env.LIBREDB_PROVIDERS_DIR = operator;
     const logs = spyLogs();
@@ -235,11 +243,23 @@ describe("boot admission of the bundled and the operator's providers directories
       expect(logs.info.mock.calls.filter(([message]) => message === "A provider package was admitted")).toEqual([
         [
           "A provider package was admitted",
-          { route: "provider-boot", package: `${shipped.name} 1.0.0`, engines: shipped.id, directory: "bundled" },
+          {
+            route: "provider-boot",
+            package: `${shipped.name} 1.0.0`,
+            engines: shipped.id,
+            directory: "bundled",
+            source: "local",
+          },
         ],
         [
           "A provider package was admitted",
-          { route: "provider-boot", package: `${own.name} 1.0.0`, engines: own.id, directory: "operator" },
+          {
+            route: "provider-boot",
+            package: `${own.name} 1.0.0`,
+            engines: own.id,
+            directory: "operator",
+            source: "registry",
+          },
         ],
       ]);
       expect(logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes(taker.name))).toEqual([
@@ -328,7 +348,13 @@ describe("boot admission of the bundled and the operator's providers directories
       expect(logs.info.mock.calls.filter(([message]) => message === "A provider package was admitted")).toEqual([
         [
           "A provider package was admitted",
-          { route: "provider-boot", package: `${shipped.name} 1.0.0`, engines: shipped.id, directory: "bundled" },
+          {
+            route: "provider-boot",
+            package: `${shipped.name} 1.0.0`,
+            engines: shipped.id,
+            directory: "bundled",
+            source: "local",
+          },
         ],
       ]);
       // Once installed, a second boot reads nothing.
@@ -724,8 +750,8 @@ describe("boot admission of the bundled and the operator's providers directories
       Written,
     ];
     const [granted, taker, nativeOwn] = writePackages(operator, [
-      { grants: { agentExecution: true } },
-      { id: shipped.id },
+      { grants: { agentExecution: true }, integrity: INTEGRITY },
+      { id: shipped.id, integrity: INTEGRITY },
       native,
     ]) as [Written, Written, Written];
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
@@ -749,6 +775,7 @@ describe("boot admission of the bundled and the operator's providers directories
       digest: pkg.digest,
       state: "admitted",
       refusal: null,
+      source: "local",
       grantSource: directory === "bundled" ? "manifest" : "lock",
       loosenedClaims: [],
       nativeAddon: false,
@@ -762,9 +789,10 @@ describe("boot admission of the bundled and the operator's providers directories
         state("bundled", nativeShipped, { nativeAddon: true }),
       ].sort(byName),
       ...[
-        state("operator", granted, { loosenedClaims: [{ engine: granted.id, claims: loosened }] }),
-        // Refused by its lock's read: no digest and no listing were verified.
+        state("operator", granted, { loosenedClaims: [{ engine: granted.id, claims: loosened }], source: "registry" }),
+        // Refused by its lock's read: no digest and no listing were verified, and its source is its lock entry's.
         state("operator", taker, {
+          source: "registry",
           engines: [shipped.id],
           digest: null,
           state: "refused",
@@ -820,7 +848,13 @@ describe("boot admission", () => {
       expect(logs.info.mock.calls.filter(([message]) => message === "A provider package was admitted")).toEqual([
         [
           "A provider package was admitted",
-          { route: "provider-boot", package: `${good.name} 1.0.0`, engines: good.id, directory: "operator" },
+          {
+            route: "provider-boot",
+            package: `${good.name} 1.0.0`,
+            engines: good.id,
+            directory: "operator",
+            source: "local",
+          },
         ],
       ]);
     } finally {

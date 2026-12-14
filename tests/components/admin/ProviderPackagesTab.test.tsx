@@ -19,6 +19,7 @@ const ADMITTED: ProviderPackageState = {
   digest: DIGEST,
   state: "admitted",
   refusal: null,
+  source: "local",
   grantSource: "manifest",
   loosenedClaims: [{ engine: "acme", claims: ["agentExecution", "sshTunnel"] }],
   nativeAddon: true,
@@ -32,6 +33,7 @@ const REFUSED_AT_LOCK: ProviderPackageState = {
   digest: null,
   state: "refused",
   refusal: { code: "PROVIDER_ID_COLLISION", rule: "bundled-package" },
+  source: "registry",
   grantSource: "lock",
   loosenedClaims: [],
   nativeAddon: null,
@@ -64,7 +66,8 @@ describe("ProviderPackagesTab", () => {
     const admitted = within(rows[0] as HTMLElement);
     expect(admitted.getByText("@libredb/provider-acme")).not.toBeNull();
     expect(admitted.getByText("0.1.3")).not.toBeNull();
-    expect(admitted.getByText("Bundled")).not.toBeNull();
+    // A package its lock entry names as `local` shows its directory alone.
+    expect(admitted.getByTestId("provider-package-directory").textContent).toBe("Bundled");
     expect(admitted.getByText("acme, acmecloud")).not.toBeNull();
     expect(admitted.getByText("Admitted")).not.toBeNull();
     // The digest shows its first 12 hex digits, the whole one in its title.
@@ -80,7 +83,8 @@ describe("ProviderPackagesTab", () => {
     expect(admitted.getByTestId("provider-package-native").textContent).toBe("Yes");
 
     const refused = within(rows[1] as HTMLElement);
-    expect(refused.getByText("Operator")).not.toBeNull();
+    // A package the provider installer fetched shows its registry source beside its directory.
+    expect(refused.getByTestId("provider-package-directory").textContent).toBe("Operator (registry)");
     expect(refused.getByText("Refused")).not.toBeNull();
     expect(refused.getByTestId("provider-package-refusal").textContent).toBe("PROVIDER_ID_COLLISION (bundled-package)");
     expect(refused.getByTestId("provider-package-digest").textContent).toBe("Not verified");

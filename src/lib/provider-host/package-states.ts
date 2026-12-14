@@ -2,8 +2,8 @@
  * The state of each provider package boot admission read, admitted or refused, as an administrator reads it
  * (`GET /api/admin/providers`). Boot (./boot) records it once it installed the server's engine catalog.
  *
- * A state names the package only by what its lock entry gives: its name, version and engine ids, and the digest its
- * lock entry pins. Every other member is Studio's own: the directory, the state, the refusal's code and rule, both
+ * A state names the package only by what its lock entry gives: its name, version and engine ids, the digest its
+ * lock entry pins and its lock entry's source, `local` or `registry`. Every other member is Studio's own: the directory, the state, the refusal's code and rule, both
  * members of Studio's closed lists (./provider-refusals), never the refusal's sentence or any other text of it, the
  * grant source boot's one grant rule decides by the directory, the names of the grant members a package engine's
  * grants loosen, never a value, and whether the package's verified listing holds a native addon, never a path. So no
@@ -35,6 +35,8 @@ export interface ProviderPackageState {
   readonly state: "admitted" | "refused";
   /** The code and rule it was refused with; null for an admitted package. */
   readonly refusal: { readonly code: string; readonly rule: string } | null;
+  /** Its lock entry's source: `local`, or `registry` for a package the provider installer fetched and verified. */
+  readonly source: "local" | "registry";
   /** Where its engines' grants come from: a bundled package's manifest, or an operator package's lock entry. */
   readonly grantSource: "manifest" | "lock";
   /** Each engine of an admitted package whose grants loosen a claim, with the members they loosen; empty otherwise. */

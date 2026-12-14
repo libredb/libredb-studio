@@ -168,6 +168,9 @@ function lockOf(providers: string, value: unknown): string {
   return writeLockText(providers, JSON.stringify(value));
 }
 
+/** A sha512 integrity in npm's form: `sha512-` and the base64 of 64 bytes. */
+const REGISTRY_INTEGRITY = `sha512-${Buffer.alloc(64, 0xab).toString("base64")}`;
+
 /** A valid lock entry as a plain value, for the shape cases to break. */
 const VALID_ENTRY = { ...entry("acme-shape", ["acmeshape"]) };
 
@@ -770,7 +773,7 @@ describe("the lock's format", () => {
         { rule: "pattern-mismatch", pointer: "/entries/0/digest" },
       ],
       [
-        "a source other than local",
+        "a source other than local in a version-1 lock",
         JSON.stringify({ lockVersion: 1, entries: [{ ...VALID_ENTRY, source: "registry" }] }),
         { rule: "value-not-allowed", pointer: "/entries/0/source" },
       ],
@@ -846,6 +849,69 @@ describe("the lock's format", () => {
     expect(lockRefusal(providers)).toEqual({ rule: "unknown-key", pointer: "/entries/0", key: "grants" });
     const refused = readProvidersLock(providers, []);
     expect(refused.read === false && refused.refusal.sentence.includes(marker)).toBe(false);
+  });
+
+  test("a registry entry carries its sha512 integrity, and only a version-2 lock holds one", () => {
+    const pkg = fixture("@acme/fetched", ["acmefetched"]);
+    const providers = freshProviders();
+    writeArtifact(providers, pkg);
+    const locked = lockEntryOf(providers, pkg);
+    const integrity = REGISTRY_INTEGRITY;
+    const fetched = { ...locked, source: "registry" as const, integrity };
+
+    // Written after its source, read back as the serializer wrote it; the digest is the artifact's, the integrity no
+    // part of it.
+    writeLock(providers, [fetched]);
+    const written = JSON.parse(fs.readFileSync(path.join(providers, LOCK_FILE_NAME), "utf8"));
+    expect(Object.keys(written.entries[0])).toEqual([
+      "name",
+      "version",
+      "engines",
+      "entry",
+      "digest",
+      "source",
+      "integrity",
+      "imports",
+    ]);
+    const [read] = readPackages(providers);
+    expect(read?.verified && [read.source, read.digest]).toEqual(["registry", locked.digest]);
+    // A local entry is written without one.
+    expect(Object.hasOwn(JSON.parse(serializeProvidersLock([locked])).entries[0], "integrity")).toBe(false);
+
+    const shape = (lockVersion: number, value: Record<string, unknown>) => {
+      lockOf(providers, { lockVersion, entries: [value] });
+      return lockRefusal(providers);
+    };
+    const withoutIntegrity: Record<string, unknown> = { ...fetched };
+    delete withoutIntegrity.integrity;
+    expect(shape(2, withoutIntegrity)).toEqual({ rule: "missing-key", pointer: "/entries/0", key: "integrity" });
+    expect(shape(2, { ...locked, integrity })).toEqual({
+      rule: "unknown-key",
+      pointer: "/entries/0",
+      key: "integrity",
+    });
+    expect(shape(2, { ...fetched, source: "git" })).toEqual({
+      rule: "value-not-allowed",
+      pointer: "/entries/0/source",
+    });
+    expect(shape(2, { ...fetched, integrity: 7 })).toEqual({ rule: "wrong-type", pointer: "/entries/0/integrity" });
+    expect(shape(2, { ...fetched, integrity: `${integrity}=` })).toEqual({
+      rule: "out-of-range",
+      pointer: "/entries/0/integrity",
+    });
+    for (const other of [
+      `sha256-${integrity.slice("sha512-".length)}`,
+      `${integrity.slice(0, -3)}B==`,
+      `${integrity.slice(0, -2)}AA`,
+    ]) {
+      expect([other, shape(2, { ...fetched, integrity: other })]).toEqual([
+        other,
+        { rule: "pattern-mismatch", pointer: "/entries/0/integrity" },
+      ]);
+    }
+    // Version 1 never held a registry entry: its integrity is an unknown key, and without one its source is refused.
+    expect(shape(1, fetched)).toEqual({ rule: "unknown-key", pointer: "/entries/0", key: "integrity" });
+    expect(shape(1, withoutIntegrity)).toEqual({ rule: "value-not-allowed", pointer: "/entries/0/source" });
   });
 
   test("the bundled providers directory's lock is refused by pointer where an entry holds a grant, and an operator's lock with one is read", () => {
@@ -1351,7 +1417,7 @@ describe("what a refusal carries", () => {
     }
   });
 
-  test("a refused package carries its lock entry's engine ids", () => {
+  test("a refused package carries its lock entry's engine ids and source", () => {
     const providers = freshProviders();
     writeLock(providers, [
       entry("acme-engines-missing", ["acmeenginesb", "acmeenginesa"]),
@@ -1371,6 +1437,14 @@ describe("what a refusal carries", () => {
     for (const pkg of readPackages(providers)) {
       if (!pkg.verified) expect(Object.isFrozen(pkg.engines)).toBe(true);
     }
+    writeLock(providers, [
+      { ...entry("acme-source-local", ["acmesourcelocal"]) },
+      { ...entry("acme-source-registry", ["acmesourceregistry"]), source: "registry", integrity: REGISTRY_INTEGRITY },
+    ]);
+    expect(readPackages(providers).map((pkg) => [pkg.name, pkg.verified, pkg.source])).toEqual([
+      ["acme-source-local", false, "local"],
+      ["acme-source-registry", false, "registry"],
+    ]);
   });
 
   test("a verified package answers its real directory, its entry file and its listing, frozen", () => {
