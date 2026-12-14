@@ -29,6 +29,11 @@ const WORDS = [
   "eleven",
   "twelve",
   "thirteen",
+  "fourteen",
+  "fifteen",
+  "sixteen",
+  "seventeen",
+  "eighteen",
 ];
 
 function walk(dir: string): string[] {

@@ -144,4 +144,8 @@ describe("readMemoryLimit", () => {
     fs.writeFileSync(file, "lots\n");
     expect(() => readMemoryLimit(file)).toThrow(`${file} holds neither a byte count nor max`);
   });
+
+  test("an error reading it other than absence or permission is raised, never read as unknown", () => {
+    expect(() => readMemoryLimit(scratch)).toThrow("EISDIR");
+  });
 });

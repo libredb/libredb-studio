@@ -1,0 +1,113 @@
+/**
+ * GET /api/admin/providers/rollout: the desired set version, every replica's report with whether it was seen in the
+ * last ten minutes, whether a restart is still required, and the set's history for revert (#3539).
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import path from "node:path";
+import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { forgetProviderInstallConfig, recordProviderInstallConfig } from "@/lib/provider-install/install-outcome";
+import type { StoredReplica } from "@/lib/storage/types";
+import {
+  FakeProviderSetStore,
+  integrity,
+  mockScreenRoute,
+  REDIS,
+  screenDependencies,
+  setVersion,
+} from "../../helpers/provider-install-screen";
+import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+
+const harness = mockScreenRoute();
+const { GET } = await import("@/app/api/admin/providers/rollout/route");
+
+const scratch = scratchDirectory("libredb-providers-rollout-route-");
+let store: FakeProviderSetStore;
+
+beforeEach(() => {
+  clearRateLimitState();
+  harness.session = { role: "admin", username: "admin" };
+  store = new FakeProviderSetStore();
+  harness.deps = screenDependencies(store).deps;
+  const directory = fs.mkdtempSync(path.join(scratch, "install-"));
+  recordProviderInstallConfig({ directory, grantsFile: null, installer: "/opt/i.mjs", bundledDirectory: "/app/p" });
+});
+
+afterEach(() => {
+  forgetProviderInstallConfig();
+});
+
+afterAll(() => {
+  removeScratch(scratch);
+});
+
+function replica(name: string, digest: string | null, seenAt: string): StoredReplica {
+  return {
+    replica: name,
+    runningVersion: digest === null ? null : 1,
+    runningDigest: digest,
+    state: "serving",
+    detail: null,
+    bootedAt: "2026-12-15T09:00:00.000Z",
+    seenAt,
+  };
+}
+
+const request = () => new Request("http://localhost:3000/api/admin/providers/rollout");
+
+describe("GET /api/admin/providers/rollout", () => {
+  test("names every replica, recent or not, and requires a restart while a recent one runs another digest", async () => {
+    const one = setVersion(1, [{ name: REDIS, version: "0.1.1", integrity: integrity("Q") }]);
+    const two = setVersion(2, [{ name: REDIS, version: "0.1.4", integrity: integrity("R") }], "upgrade");
+    store.versions.push(one, two);
+    await store.reportReplica(replica("studio-0", two.digest, "2026-12-15T09:59:00.000Z"));
+    await store.reportReplica(replica("studio-1", one.digest, "2026-12-15T09:55:00.000Z"));
+    await store.reportReplica(replica("studio-old", null, "2026-12-15T09:00:00.000Z"));
+    const res = await GET(request());
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.desired).toEqual({
+      version: 2,
+      digest: two.digest,
+      author: "alice",
+      action: "upgrade",
+      subject: `${REDIS}@0.1.4`,
+      createdAt: "2026-12-15T09:00:00.000Z",
+    });
+    expect(body.replicas.map((row: Record<string, unknown>) => [row.replica, row.recent])).toEqual([
+      ["studio-0", true],
+      ["studio-1", true],
+      ["studio-old", false],
+    ]);
+    expect(body.restartRequired).toBe(true);
+    expect(body.versions.map((row: Record<string, unknown>) => row.version)).toEqual([2, 1]);
+    expect(body.versions[0]).not.toHaveProperty("document");
+    await store.reportReplica(replica("studio-1", two.digest, "2026-12-15T09:58:00.000Z"));
+    expect((await (await GET(request())).json()).restartRequired).toBe(false);
+  });
+
+  test("a set of no package and no set at all are served as no installed set", async () => {
+    await store.reportReplica(replica("studio-0", null, "2026-12-15T09:59:00.000Z"));
+    const none = await (await GET(request())).json();
+    expect([none.desired, none.restartRequired, none.versions]).toEqual([null, false, []]);
+    store.versions.push(setVersion(1, [], "remove"));
+    expect((await (await GET(request())).json()).restartRequired).toBe(false);
+  });
+
+  test("a desired version the strict reader refuses is raised as a 500", async () => {
+    store.versions.push({ ...setVersion(1, []), digest: "0".repeat(64) });
+    const error = (await import("bun:test")).spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await GET(request())).status).toBe(500);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("off mode is 409; a user is 403", async () => {
+    forgetProviderInstallConfig();
+    expect((await GET(request())).status).toBe(409);
+    harness.session = { role: "user", username: "bob" };
+    expect((await GET(request())).status).toBe(403);
+  });
+});

@@ -166,7 +166,7 @@ The first run of each set was the slowest, the registry's responses not yet cach
 
 `LIBREDB_PROVIDER_INSTALL=store` keeps the deployment's provider set in the server store, where the admin screen writes it, and installs it at every boot.
 Unset, empty, `off`, `false` and `0` are off, where the set, if any, comes from values (the chart's `providers.install`, a derived image or a mounted directory); any other value stops the boot by name.
-[`install-mode.ts`](../src/lib/provider-install/install-mode.ts) is the only reader of the switch and of the three variables read with it.
+[`install-mode.ts`](../src/lib/provider-install/install-mode.ts) is the only reader of the switch and of the four variables read with it.
 
 Store mode stops the boot, naming every problem at once, when the storage provider is not `sqlite` or `postgres`, when `GOVERNANCE_SOURCE` is set, when `LIBREDB_PROVIDERS_DIR` is set, when `LIBREDB_PROVIDER_INSTALL_DIR` is unset, not absolute, missing or not writable by the server, when `LIBREDB_PROVIDER_GRANTS_FILE` is set and is not an absolute path to a file, when the distribution ships no installer, and when the server has no bundled providers directory (`LIBREDB_BUNDLED_PROVIDERS_DIR`, which every launcher sets), since the installer checks a set against the bundled packages.
 `LIBREDB_PROVIDER_INSTALLER` names the installer module, and only Studio's launchers set it: the images, `npx @libredb/studio` and `bun dev` and `bun start` in a checkout ([DISTRIBUTION.md](DISTRIBUTION.md#provider-installer)).
@@ -196,6 +196,26 @@ Measured on 2026-12-15 under Node.js 24.24 with the built module against the pub
 | 38 | 75.4, 70.8, 76.4 | 105.2, 104.9, 105.4 | 33.04, 17.20, 14.52 | 248, 248, 251 |
 
 The heap bound covers the installer process alone; its child admission is a process of its own.
+
+The admin screen's routes are listed in [API_DOCS.md](API_DOCS.md); off mode answers each with 409 and the reason the screen is read-only: `install-governance`, `install-local-storage` or `install-switch-off`.
+The catalog route runs the installer's `catalog` command as a child, as the boot runs `install`, and keeps a verified read for five minutes per replica; concurrent readers share one run.
+Its report pins the catalog by version, sequence and integrity, and each row says whether this Studio could install it, with the installer's reasons where not.
+
+A plan takes the desired set, changes one package, sorts it by name and pins it to the newest verified catalog, removals and reverts too.
+A version below the desired one needs `confirmDowngrade`, and the plan marks that package `downgrade`.
+The plans route then tries the set with `install --trial` in a child, in a scratch directory of the replica's own directory that is removed afterwards, with `--grants` when a grants file is set.
+The trial's report states each passed package's lock digest and its verified manifest, so the route answers each ungranted engine's stated claims and the grant row the operator would add, read as data by the SDK's manifest validator and never run.
+A trial that ran to its end, passed or refused, is stored as a plan for 15 minutes; one that did not is answered and not stored.
+
+The request waits for the trial: measured above at about 4 to 8 seconds for ten packages and up to 33 seconds for 38, within the child's 120 second deadline, so a proxy in front of Studio must allow a request that long.
+One trial runs at a time per replica, and a second while it runs is answered 409 `trial-running`.
+The trial's child adds its own memory beside the server, at most the peak resident memory measured above.
+
+Applying a plan writes the next set version only when the desired version is still the plan's base, so two admins never overwrite each other; a removal is applied only by `DELETE` with its plan.
+Studio never restarts itself: the plan answers what the restart costs here, from facts the process holds.
+Those are where `JWT_SECRET` and `ADMIN_PASSWORD` came from, `LIBREDB_DATA_PERSISTENCE` (`persistent`, `ephemeral`, or unset, shown as undeclared), OpenShift sign-in, the storage provider, a local agent ledger, the replicas seen in the last ten minutes, the trial's install time, and the boot heap the added packages take against the container's limit from cgroup `memory.max`, shown as unknown where it cannot be read.
+A removal plan also names the stored and seeded connections of the package's engines, by owner, id and name.
+Each plan and each apply is a `provider_set` audit event naming its subject, never a report, a manifest or a connection.
 
 ### From an artifact you have
 

@@ -21,7 +21,7 @@ import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import type { RegisterPackageRow } from "@/lib/grant-register";
 import { manifestEngineGrants, manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { decodeJson } from "@/lib/provider-host/provider-artifact";
-import type { InstallReport } from "./report";
+import type { InstallReportPackage } from "./report";
 
 /** One claim a manifest's grant states, with its composed value. */
 export interface StatedClaim {
@@ -52,7 +52,7 @@ function manifestValidator(): ManifestValidator {
 }
 
 /** The claims of every package of `report` with an engine its lock left ungranted; see the module's docblock. */
-export function reportClaims(report: Pick<InstallReport, "packages">): PackageClaims[] {
+export function reportClaims(report: { readonly packages: readonly InstallReportPackage[] }): PackageClaims[] {
   return report.packages.flatMap((pkg) => {
     if (pkg.ungrantedEngines === null || pkg.ungrantedEngines.length === 0) return [];
     // The report reader holds a package with ungranted engines to a lock digest and a manifest.

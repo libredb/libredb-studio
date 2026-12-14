@@ -41,7 +41,7 @@ const INSTALLER_PEAKS: readonly { readonly upTo: number; readonly mib: number }[
 export const RECENT_REPLICA_MS = 10 * 60 * 1000;
 
 /** The cgroup v2 file holding the container's memory limit. */
-export const CGROUP_MEMORY_MAX = "/sys/fs/cgroup/memory.max";
+const CGROUP_MEMORY_MAX = "/sys/fs/cgroup/memory.max";
 
 /** The container's memory limit: bytes, none, or unknown where the cgroup file cannot be read. */
 export type MemoryLimit =

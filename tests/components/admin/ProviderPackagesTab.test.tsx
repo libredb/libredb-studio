@@ -54,7 +54,10 @@ describe("ProviderPackagesTab", () => {
   });
 
   test("lists each package with its fields and counts the admitted and the refused", async () => {
-    const body: ProviderPackagesResponse = { packages: [ADMITTED, REFUSED_AT_LOCK] };
+    const body: ProviderPackagesResponse = {
+      packages: [ADMITTED, REFUSED_AT_LOCK],
+      install: { mode: "off", unavailable: "install-switch-off" },
+    };
     const fetchMock = mockGlobalFetch({ "/api/admin/providers": { json: body } });
     const { findAllByTestId, getByTestId } = await renderTab();
 

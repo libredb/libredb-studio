@@ -7,7 +7,12 @@
 import { describe, expect, test } from "bun:test";
 import { candidateSet, readPlanRequest } from "@/lib/provider-install/plan-set";
 import type { CatalogReport } from "@/lib/provider-install/report";
-import { providerSetDigest, type ProviderSet, readProviderSet } from "@/lib/provider-install/set";
+import {
+  providerSetDigest,
+  type ProviderSet,
+  type ProviderSetPackage,
+  readProviderSet,
+} from "@/lib/provider-install/set";
 
 const INT = (c: string) => `sha512-${c.repeat(85)}A==`;
 const REDIS = "@libredb/provider-redis";
@@ -50,7 +55,7 @@ const CATALOG = {
 } as unknown as CatalogReport & { readonly catalog: typeof CATALOG_PIN };
 
 /** A desired set holding `packages`, pinned to an older catalog. */
-function desired(packages: ProviderSet["packages"]): { version: number; set: ProviderSet } {
+function desired(packages: readonly ProviderSetPackage[]): { version: number; set: ProviderSet } {
   return { version: 4, set: { catalog: { version: "1.3.0", integrity: INT("O") }, packages } };
 }
 
