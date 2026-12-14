@@ -10,8 +10,8 @@
  * - Then `finish(staging)` runs: the caller writes the lock and admits the directory in a throwaway child, and answers
  *   `"commit"` or `"discard"`. On commit every file and directory of the staging tree is synced, `--out` is checked
  *   absent right before the rename, the staging directory is renamed to `--out` (one file system, so atomic), and the
- *   parent is synced. Windows opens no directory for a sync (`EPERM`), so there the files alone are synced
- *   (`directorySyncs`).
+ *   parent is synced. A file is synced through a descriptor opened for writing, which Windows needs; a directory opens
+ *   for reading alone, which Windows refuses to flush (`EPERM`), so there the files alone are synced (`directorySyncs`).
  * - `install-output` refusals, each naming the path: `out-exists` for an `--out` that exists before the run, appears
  *   while `finish` runs, or appears between the check and the rename (`EEXIST` or `ENOTEMPTY` from the rename, never an
  *   overwrite); `parent-missing` and `parent-not-a-directory` for the parent; `parent-unwritable` for an `EACCES`,
@@ -146,9 +146,12 @@ function writePackages(staging: string, packages: readonly StagedPackage[]): voi
   }
 }
 
-/** Syncs the file or directory at `target` to its storage. */
-function syncPath(target: string): void {
-  const descriptor = fs.openSync(target, "r");
+/**
+ * Syncs the file or directory at `target` to its storage, through a descriptor opened with `flags`: `r+` for a file,
+ * since Windows flushes no file opened for reading alone (`EPERM`), and `r` for a directory, which opens no other way.
+ */
+function syncPath(target: string, flags: "r" | "r+"): void {
+  const descriptor = fs.openSync(target, flags);
   try {
     fs.fsyncSync(descriptor);
   } finally {
@@ -157,8 +160,8 @@ function syncPath(target: string): void {
 }
 
 /**
- * Whether a directory is synced on `platform`: on every one but Windows, which opens no directory for a sync and
- * refuses it with `EPERM`.
+ * Whether a directory is synced on `platform`: on every one but Windows, which flushes no handle opened for reading
+ * alone (`EPERM`), the only way Node.js opens a directory.
  */
 export function directorySyncs(platform: NodeJS.Platform): boolean {
   return platform !== "win32";
@@ -171,10 +174,10 @@ export function directorySyncs(platform: NodeJS.Platform): boolean {
 function syncTree(staging: string): void {
   const entries = fs.readdirSync(staging, { recursive: true, withFileTypes: true });
   const full = (entry: fs.Dirent) => path.join(entry.parentPath, entry.name);
-  for (const entry of entries) if (!entry.isDirectory()) syncPath(full(entry));
+  for (const entry of entries) if (!entry.isDirectory()) syncPath(full(entry), "r+");
   const directories = entries.filter((entry) => entry.isDirectory()).map(full);
   const synced = directorySyncs(process.platform) ? [...directories.sort((a, b) => b.length - a.length), staging] : [];
-  for (const directory of synced) syncPath(directory);
+  for (const directory of synced) syncPath(directory, "r");
 }
 
 /** Fills, finishes and renames the staging directory; leaves its removal to the caller. */
@@ -194,7 +197,7 @@ async function fillAndCommit(
     if (!TARGET_TAKEN_CODES.has(errorCode(error))) throw error;
     return refused("out-exists", out);
   }
-  if (directorySyncs(process.platform)) syncPath(path.dirname(out));
+  if (directorySyncs(process.platform)) syncPath(path.dirname(out), "r");
   return { outcome: "written" };
 }
 

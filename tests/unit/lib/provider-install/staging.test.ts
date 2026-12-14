@@ -138,7 +138,24 @@ describe("a directory written", () => {
     );
   });
 
-  test("a directory is synced on every platform but Windows, which refuses to open one for a sync (EPERM)", () => {
+  test("a file is synced through a descriptor opened for writing, which Windows needs to flush it", async () => {
+    const { out } = freshOut();
+    const syncOpens: string[] = [];
+    const real = fs.openSync;
+    const open = spyOn(fs, "openSync");
+    spies.push(open);
+    open.mockImplementation(((target: fs.PathLike, flags: fs.OpenMode, mode?: fs.Mode) => {
+      if (flags !== "wx") syncOpens.push(`${fs.statSync(target).isDirectory() ? "directory" : "file"} ${flags}`);
+      return real(target, flags, mode);
+    }) as typeof fs.openSync);
+    await writeProviderDirectory(out, PACKAGES, commit);
+    expect(syncOpens.filter((open) => open.startsWith("file"))).toEqual(["file r+", "file r+", "file r+"]);
+    expect(new Set(syncOpens.filter((open) => open.startsWith("directory")))).toEqual(
+      new Set(directorySyncs(process.platform) ? ["directory r"] : []),
+    );
+  });
+
+  test("a directory is synced on every platform but Windows, which flushes no directory Node.js can open (EPERM)", () => {
     expect(
       ["linux", "darwin", "freebsd", "win32"].map((platform) => directorySyncs(platform as NodeJS.Platform)),
     ).toEqual([true, true, true, false]);
