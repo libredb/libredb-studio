@@ -81,6 +81,7 @@ import {
   sha256File,
   STORAGE_PATH_VARIABLE,
   storagePathEnv,
+  youngGenerationEnv,
 } from "./lib/launcher-utils.mjs";
 
 const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -403,6 +404,9 @@ function startServer(payloadDir, port, host) {
   // glibc's mmap threshold stays fixed in the server on Linux, which keeps its idle memory low and steady
   // (mallocTunablesEnv); an operator's GLIBC_TUNABLES, read from process.env as above, is passed on as given.
   Object.assign(env, mallocTunablesEnv(process.platform, process.env[MALLOC_TUNABLES_VARIABLE]));
+  // V8's young generation stays at 8 MB semi-spaces in the server (youngGenerationEnv); an operator's NODE_OPTIONS,
+  // read from process.env as above, follows the flag, so their own options are kept and their own value wins.
+  Object.assign(env, youngGenerationEnv(process.env.NODE_OPTIONS));
   // The MCP endpoint's canonical address (#246), which every token is bound to: derived from the
   // address and port this server is about to take, unless the operator set one, such as a public
   // address behind a reverse proxy.

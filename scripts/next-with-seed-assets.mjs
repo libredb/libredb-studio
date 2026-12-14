@@ -30,7 +30,9 @@
  * GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072 on Linux when its caller set no GLIBC_TUNABLES, as the npx launcher
  * gives its server (mallocTunablesEnv in bin/lib/launcher-utils.mjs says why); a value the caller set, the empty one
  * included, is passed on as given. glibc reads the variable only when a process starts, so a .env file cannot set it
- * and none is consulted for it.
+ * and none is consulted for it. It also gets NODE_OPTIONS with `--max-semi-space-size=8` first, followed by the
+ * caller's own NODE_OPTIONS when set and non-empty, as the npx launcher gives its server (youngGenerationEnv says why),
+ * so a caller's own value of the flag still wins; `dev` and `build` pass the caller's NODE_OPTIONS on as given.
  *
  * Every run also writes Studio's bundled providers directory and names it to the Next.js CLI with
  * LIBREDB_BUNDLED_PROVIDERS_DIR, so a checkout's server admits the packages distribution/bundled/package.json lists,
@@ -88,6 +90,7 @@ import {
   MANUAL_SIGNAL_HANDLING_VARIABLE,
   mallocTunablesEnv,
   manualSignalHandlingEnv,
+  youngGenerationEnv,
 } from "../bin/lib/launcher-utils.mjs";
 
 const CHECKOUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -231,6 +234,7 @@ const env = {
   ...callerEnv,
   ...(start ? manualSignalHandlingEnv(process.versions, callerManualSignalHandling) : {}),
   ...(start ? mallocTunablesEnv(process.platform, callerEnv[MALLOC_TUNABLES_VARIABLE]) : {}),
+  ...(start ? youngGenerationEnv(callerEnv.NODE_OPTIONS) : {}),
   [BUNDLED_VARIABLE]: bundled,
 };
 // Installed before the spawn, so no signal falls between the server existing and its forwarding; the listener cannot

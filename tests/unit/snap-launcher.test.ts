@@ -50,6 +50,14 @@ const MANUAL_SIGNAL_HANDLING = "NEXT_MANUAL_SIG_HANDLE";
 const MALLOC_TUNABLES = "GLIBC_TUNABLES";
 const FIXED_MMAP_THRESHOLD = "glibc.malloc.mmap_threshold=131072";
 
+/**
+ * V8's options, which the launcher starts with --max-semi-space-size=8 followed by the operator's own value (#3532).
+ * Not a defaulted key: the flag is added to an empty value too, and an operator's value is kept after it. The helper
+ * below removes it unless a case sets it.
+ */
+const NODE_OPTIONS = "NODE_OPTIONS";
+const YOUNG_GENERATION_CAP = "--max-semi-space-size=8";
+
 const SYSTEMD_INVOCATION_ID = "e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2";
 /** Looks like what Docker exports as HOSTNAME for every container process. */
 const CONTAINER_ID = "3f9a1c2b4d5e";
@@ -64,7 +72,7 @@ describe("snap/snapcraft.yaml app environment (#807)", () => {
     expect(app.command).toBe("bin/libredb-studio-launch");
   });
 
-  test.each([...DEFAULTED_KEYS, MANUAL_SIGNAL_HANDLING, MALLOC_TUNABLES])(
+  test.each([...DEFAULTED_KEYS, MANUAL_SIGNAL_HANDLING, MALLOC_TUNABLES, NODE_OPTIONS])(
     "does not set %s, which would shadow a systemd override",
     (key) => {
       expect(Object.keys(app.environment ?? {})).not.toContain(key);
@@ -90,7 +98,8 @@ describeIf(CANNOT_RUN, "snap/local/launch.sh defaults (#807)", () => {
       stubNode,
       `#!/bin/sh\n${DEFAULTED_KEYS.map((k) => `echo "${k}=$${k}"`).join("\n")}\n` +
         `echo "${MANUAL_SIGNAL_HANDLING}=\${${MANUAL_SIGNAL_HANDLING}-<unset>}"\n` +
-        `echo "${MALLOC_TUNABLES}=\${${MALLOC_TUNABLES}-<unset>}"\n`,
+        `echo "${MALLOC_TUNABLES}=\${${MALLOC_TUNABLES}-<unset>}"\n` +
+        `echo "${NODE_OPTIONS}=\${${NODE_OPTIONS}-<unset>}"\n`,
     );
     chmodSync(stubNode, 0o755);
     writeFileSync(join(snap, "server.js"), "");
@@ -105,6 +114,7 @@ describeIf(CANNOT_RUN, "snap/local/launch.sh defaults (#807)", () => {
     };
     if (!Object.hasOwn(env, MANUAL_SIGNAL_HANDLING)) delete childEnv[MANUAL_SIGNAL_HANDLING];
     if (!Object.hasOwn(env, MALLOC_TUNABLES)) delete childEnv[MALLOC_TUNABLES];
+    if (!Object.hasOwn(env, NODE_OPTIONS)) delete childEnv[NODE_OPTIONS];
     const result = Bun.spawnSync([SHELL!, LAUNCHER], {
       env: childEnv,
       stdout: "pipe",
@@ -135,6 +145,7 @@ describeIf(CANNOT_RUN, "snap/local/launch.sh defaults (#807)", () => {
       HOSTNAME: "127.0.0.1",
       NEXT_MANUAL_SIG_HANDLE: "true",
       GLIBC_TUNABLES: FIXED_MMAP_THRESHOLD,
+      NODE_OPTIONS: YOUNG_GENERATION_CAP,
     });
   });
 
@@ -148,8 +159,12 @@ describeIf(CANNOT_RUN, "snap/local/launch.sh defaults (#807)", () => {
       HOSTNAME: "0.0.0.0",
       NEXT_MANUAL_SIG_HANDLE: "",
       GLIBC_TUNABLES: "",
+      NODE_OPTIONS: "--no-warnings",
     };
-    expect(runLauncher({ INVOCATION_ID: SYSTEMD_INVOCATION_ID, ...overrides }).env).toEqual(overrides);
+    expect(runLauncher({ INVOCATION_ID: SYSTEMD_INVOCATION_ID, ...overrides }).env).toEqual({
+      ...overrides,
+      NODE_OPTIONS: `${YOUNG_GENERATION_CAP} --no-warnings`,
+    });
   });
 
   test("forces loopback on a direct run that inherits HOSTNAME (e.g. Docker container ID)", () => {
@@ -173,5 +188,18 @@ describeIf(CANNOT_RUN, "snap/local/launch.sh defaults (#807)", () => {
       "glibc.malloc.arena_max=2",
     );
     expect(runLauncher({ INVOCATION_ID: SYSTEMD_INVOCATION_ID, GLIBC_TUNABLES: "" }).env.GLIBC_TUNABLES).toBe("");
+  });
+
+  test("caps V8's young generation when the operator set no NODE_OPTIONS, or an empty one", () => {
+    expect(runLauncher().env.NODE_OPTIONS).toBe(YOUNG_GENERATION_CAP);
+    expect(runLauncher({ INVOCATION_ID: SYSTEMD_INVOCATION_ID, NODE_OPTIONS: "" }).env.NODE_OPTIONS).toBe(
+      YOUNG_GENERATION_CAP,
+    );
+  });
+
+  test("keeps the operator's NODE_OPTIONS after the flag, so their own value wins", () => {
+    expect(
+      runLauncher({ INVOCATION_ID: SYSTEMD_INVOCATION_ID, NODE_OPTIONS: "--max-semi-space-size=16" }).env.NODE_OPTIONS,
+    ).toBe(`${YOUNG_GENERATION_CAP} --max-semi-space-size=16`);
   });
 });

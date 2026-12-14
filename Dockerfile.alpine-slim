@@ -210,7 +210,8 @@ RUN set -eux; \
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
-ENV NODE_OPTIONS="--max-old-space-size=384"
+# --max-semi-space-size=8 caps V8's young generation (see Dockerfile, #3532).
+ENV NODE_OPTIONS="--max-old-space-size=384 --max-semi-space-size=8"
 ENV WORKFLOW_LOCAL_DATA_DIR=/app/data/workflow
 
 # Studio's shutdown handler owns the exit on SIGTERM and SIGINT: it closes the

@@ -320,6 +320,23 @@ export function mallocTunablesEnv(platform, current) {
 }
 
 /**
+ * The environment a launcher sets so that V8 caps the server's young generation at 8 MB semi-spaces:
+ * NODE_OPTIONS with `--max-semi-space-size=8` first, followed by the operator's own NODE_OPTIONS when it is set and
+ * non-empty. At boot and after request bursts V8 grows the young generation to 64 MB (Node 26) or 128 MB (Node 24) of
+ * semi-space and keeps it resident; with the flag the standalone server is ready at 191 MB RSS instead of 243 MB
+ * (#3532). Inside NODE_OPTIONS the last occurrence of a flag wins, so an operator's own `--max-semi-space-size` still
+ * decides and their other options are kept; the flag is never put on the node argv, where it would beat theirs. Bun
+ * accepts the flag and ignores it. Pure.
+ *
+ * @param {string | undefined} current NODE_OPTIONS in the launcher's environment, read from process.env
+ * @returns {{ NODE_OPTIONS: string }}
+ */
+export function youngGenerationEnv(current) {
+  const flag = "--max-semi-space-size=8";
+  return { NODE_OPTIONS: current ? `${flag} ${current}` : flag };
+}
+
+/**
  * Platform/arch pairs the release workflow builds standalone payloads for
  * (must mirror the build jobs in .github/workflows/release-artifacts.yml).
  */

@@ -664,6 +664,20 @@ describe("published image variants", () => {
     }
   });
 
+  test.each(VARIANTS)(
+    "%s caps V8's young generation at 8 MB semi-spaces beside its old-space limit in its runner stage",
+    (variant) => {
+      // At boot and after request bursts V8 grows the young generation to 64 MB (Node 26) or 128 MB (Node 24) of
+      // semi-space and keeps it resident; with --max-semi-space-size=8 the standalone server is ready at 191 MB
+      // instead of 243 MB (#3532). Only the runner stage runs the server, so no other stage sets it.
+      const [before, runner] = readRepoFile(variant).split(/^FROM .* AS runner$/m);
+      const settings = (text: string) => instructions(text ?? "").filter((line) => /^ENV\s+NODE_OPTIONS\b/.test(line));
+
+      expect(settings(runner)).toEqual(['ENV NODE_OPTIONS="--max-old-space-size=384 --max-semi-space-size=8"']);
+      expect(settings(before)).toEqual([]);
+    },
+  );
+
   test("the musl variants set no GLIBC_TUNABLES", () => {
     // musl never reads the variable, so a line there would be a setting with no effect.
     const muslVariants = VARIANTS.filter(runsOnMusl);
