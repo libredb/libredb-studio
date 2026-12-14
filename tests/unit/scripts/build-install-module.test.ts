@@ -2,7 +2,8 @@
  * The installer's module (scripts/build-install-module.mjs): the provider installer (scripts/providers-install.ts)
  * built into one Node.js ES module that imports only `node:` built-ins, bundles only acorn and the four `@sigstore`
  * packages, carries each one's license text in its leading comment (the vendored text for `@sigstore/verify`, which
- * publishes no license file), exports `main` and `USAGE` alone and runs nothing when it is imported.
+ * publishes no license file), exports `main`, `catalog` and `USAGE` alone, runs nothing when it is imported, and run as a
+ * program runs `install` or `catalog` with the arguments after it.
  *
  * Each case builds into its own temporary directory with the function the build runs, never into the repository's
  * dist/. The Node.js cases spawn the node on PATH synchronously, with a bounded heap and a timeout. No case reaches the
@@ -200,6 +201,34 @@ describe("the installer's module", () => {
       status: 2,
       out: [],
       err: [`providers:install: ${set}: the set file cannot be read (ENOENT)`],
+    });
+  });
+
+  test("run as a program, the module runs install or catalog with the arguments after it, and any other command prints the usage with exit 2", () => {
+    const program = (args: string[]) => {
+      const childEnv: NodeJS.ProcessEnv = { ...process.env };
+      delete childEnv.LIBREDB_BUNDLED_PROVIDERS_DIR;
+      const run = spawnSync("node", ["--max-old-space-size=256", built.outfile, ...args], {
+        encoding: "utf8",
+        timeout: 60_000,
+        env: childEnv,
+      });
+      if (run.error) throw run.error;
+      const lines = (text: string) => text.split(/\r?\n/).filter(Boolean);
+      return { status: run.status, out: lines(run.stdout), err: lines(run.stderr) };
+    };
+    expect(program(["install", "--bogus"])).toEqual({ status: 2, out: [], err: USAGE.split("\n") });
+    expect(program(["catalog", "--bogus"])).toEqual({ status: 2, out: [], err: USAGE.split("\n") });
+    expect(program(["lock"])).toEqual({ status: 2, out: [], err: USAGE.split("\n") });
+    expect(program([])).toEqual({ status: 2, out: [], err: USAGE.split("\n") });
+    const set = path.join(scratch, "program-set.json");
+    const out = path.join(scratch, "program-out");
+    expect(program(["install", "--set", set, "--out", out])).toEqual({
+      status: 2,
+      out: [],
+      err: [
+        "providers:install: LIBREDB_BUNDLED_PROVIDERS_DIR does not name an absolute directory; it names Studio's bundled providers directory, which the installed packages are checked against",
+      ],
     });
   });
 });
