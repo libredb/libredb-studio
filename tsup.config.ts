@@ -113,8 +113,6 @@ export default defineConfig({
     "@tanstack/react-table",
     "@tanstack/react-virtual",
     "react-resizable-panels",
-    "react-hook-form",
-    "embla-carousel-react",
     "input-otp",
     "sonner",
     "vaul",
