@@ -1,0 +1,20 @@
+{
+  "schema": "libredb.provider-set/1",
+  "catalog": {
+    "version": "1.3.0",
+    "integrity": "sha512-olMvqRN9BDfp5p2s+5IeHbWShmRJRPcm/78y6UGQBQuSSHQysQ21bTMEaXgjlXimD792Cy5jN0uSujXxZfnEEg=="
+  },
+  "packages": [
+    {
+      "name": "@libredb/provider-opcua",
+      "version": "0.1.4",
+      "integrity": "sha512-FXRPIg8ma0k5LpgbW7hv2SvGPIYmFaxwCSU62d+EuaRb93IEoMJdV32GY6yddr4eqycK9RhRl9mbq5LpKf6ucQ=="
+    },
+    {
+      "name": "@libredb/provider-redis",
+      "version": "0.1.4",
+      "integrity": "sha512-uAPbAwkaqywIXKRWAt0Sc19uD4XETAhfxUMpvkXb5S20HwW2xguVxXwyp/uFlO68ZxtzA54UFoCe8b7BfSFkpw==",
+      "downgrade": true
+    }
+  ]
+}
