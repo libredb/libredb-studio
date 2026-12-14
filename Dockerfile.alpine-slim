@@ -240,6 +240,10 @@ COPY --chown=nextjs:nodejs --from=builder /usr/src/app/node_modules/better-sqlit
 # "Bundled providers directory").
 COPY --chown=nextjs:nodejs --from=bundled-providers /usr/src/bundled-providers ./providers
 ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers
+# The provider installer module the runner copies below; the server's boot install
+# runs it as a child in provider install store mode (docs/DISTRIBUTION.md,
+# "Provider installer").
+ENV LIBREDB_PROVIDER_INSTALLER=/usr/local/lib/libredb-studio/providers-install.mjs
 # The notices of code a provider package's native addon links, which the
 # addon's npm tarball does not carry (keep scripts/build-standalone-payload.sh
 # in sync).

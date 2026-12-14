@@ -40,6 +40,11 @@
  * caller's environment, or in a .env file Next.js loads for the command, stops this launcher with exit code 1 before
  * anything is written, the refusal naming the environment or each file that sets it.
  *
+ * Every run also names the checkout's built provider installer, `dist/providers-install.mjs`
+ * (`node scripts/build-install-module.mjs` writes it), with LIBREDB_PROVIDER_INSTALLER, which the server runs as a child
+ * in provider install store mode (docs/DISTRIBUTION.md, "Provider installer"); it is Studio's own too, and one the
+ * caller or a .env file Next.js loads sets stops this launcher the same way.
+ *
  * The directory is staged once per input digest, in the checkout's own
  * `node_modules/.cache/libredb-studio/bundled-providers/<digest>/`. The digest is the sha256 over, in this order and
  * each framed by its name and its byte length so no two inputs share one: distribution/bundled/package.json,
@@ -155,6 +160,9 @@ const BUNDLED_STEP_SOURCES = [
 ];
 const BUNDLED_RULE =
   "and it is Studio's own: in a checkout of Studio this launcher sets it to the bundled providers directory it writes";
+const INSTALLER_VARIABLE = "LIBREDB_PROVIDER_INSTALLER";
+const INSTALLER_RULE =
+  "and it is Studio's own: in a checkout of Studio this launcher sets it to the checkout's dist/providers-install.mjs";
 
 /** The Next.js CLI this checkout installs; throws when next is not installed or declares no `next` binary. */
 function nextCli() {
@@ -201,6 +209,7 @@ const callerEnv = { ...process.env };
 // Read from process.env, which is case-insensitive on Windows, before the loader below writes the .env files into it.
 const callerManualSignalHandling = process.env[MANUAL_SIGNAL_HANDLING_VARIABLE];
 const callerBundled = process.env[BUNDLED_VARIABLE];
+const callerInstaller = process.env[INSTALLER_VARIABLE];
 const command = process.argv[2];
 const silent = { info() {}, error() {} };
 const { combinedEnv, loadedEnvFiles } = loadEnvConfig(process.cwd(), command === "dev", silent);
@@ -231,6 +240,20 @@ if (combinedEnv[BUNDLED_VARIABLE] !== undefined) {
   console.error(
     `${BUNDLED_VARIABLE} is set in a .env file Next.js loads (${settersOf(BUNDLED_VARIABLE).join(", ")}), ` +
       `${BUNDLED_RULE}, so remove it from the file (docs/DISTRIBUTION.md#bundled-providers-directory).`,
+  );
+  process.exit(1);
+}
+if (callerInstaller !== undefined) {
+  console.error(
+    `${INSTALLER_VARIABLE} is set in the environment this launcher runs in, ${INSTALLER_RULE}, so unset it ` +
+      "(docs/DISTRIBUTION.md#provider-installer).",
+  );
+  process.exit(1);
+}
+if (combinedEnv[INSTALLER_VARIABLE] !== undefined) {
+  console.error(
+    `${INSTALLER_VARIABLE} is set in a .env file Next.js loads (${settersOf(INSTALLER_VARIABLE).join(", ")}), ` +
+      `${INSTALLER_RULE}, so remove it from the file (docs/DISTRIBUTION.md#provider-installer).`,
   );
   process.exit(1);
 }
@@ -367,6 +390,7 @@ const env = {
   ...(start ? mallocTunablesEnv(process.platform, callerEnv[MALLOC_TUNABLES_VARIABLE]) : {}),
   ...(start ? youngGenerationEnv(callerEnv.NODE_OPTIONS) : {}),
   [BUNDLED_VARIABLE]: bundled,
+  [INSTALLER_VARIABLE]: path.join(CHECKOUT, "dist", "providers-install.mjs"),
 };
 // Installed before the spawn, so no signal falls between the server existing and its forwarding; the listener cannot
 // run before `child` is set, since Node.js and Bun run it only from the event loop, after this synchronous step.

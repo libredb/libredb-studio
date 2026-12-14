@@ -273,6 +273,10 @@ COPY --chown=nextjs:nodejs --from=builder /usr/src/app/LICENSE /usr/src/app/READ
 # "Bundled providers directory").
 COPY --chown=nextjs:nodejs --from=bundled-providers /usr/src/bundled-providers ./providers
 ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers
+# The provider installer module the runner copies below; the server's boot install
+# runs it as a child in provider install store mode (docs/DISTRIBUTION.md,
+# "Provider installer").
+ENV LIBREDB_PROVIDER_INSTALLER=/usr/local/lib/libredb-studio/providers-install.mjs
 
 # Every addon the bundled-providers stage kept for this platform loads under
 # this runtime, with the libraries it links from beside it: the load probe
