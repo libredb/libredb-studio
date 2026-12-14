@@ -1132,3 +1132,50 @@ and for a namespace that does not exist yet, so the guard is skipped there.
 {{- fail (printf "fullnameOverride or the release name makes Studio's objects %s, the console plugin server's name, so choose another fullnameOverride or release name" $server) }}
 {{- end }}
 {{- end }}
+
+{{- /*
+providers.install (#3538): "true" when the init container installs a provider set, "" otherwise. Read
+through `default dict`, so a values set that predates the block, as an upgrade with --reuse-values
+carries, renders as before.
+*/}}
+{{- define "libredb-studio.providersInstallEnabled" -}}
+{{- if dig "install" "enabled" false (.Values.providers | default dict) }}true{{- end }}
+{{- end }}
+
+{{- /*
+The directory the installer writes and the server reads: /providers/set-<digest>, the digest being
+the installer's own, sha256 over the set's JSON with its keys sorted at every level and no
+whitespace, which `toJson` writes (Go sorts map keys). A set change is a new directory, and the
+set's ConfigMap checksum rolls the pods into it.
+*/}}
+{{- define "libredb-studio.providerSetDir" -}}
+{{- printf "/providers/set-%s" (dig "install" "set" dict (.Values.providers | default dict) | toJson | sha256sum) }}
+{{- end }}
+
+{{- /*
+The values providers.install cannot work with, each named: a set that names no package, which the
+installer has nothing to install from; an extraEnv LIBREDB_PROVIDERS_DIR, which would point the
+server away from the directory the init container wrote (an extraEnvFrom source carrying the name
+is a blind spot, as in effectiveBindAddress); and an image whose `libredb-studio` wrapper has no
+`providers install`, release 2.0.0 and earlier, by the same tag rule as the openshift guard: a tag
+that is not a semver (latest, a branch, a digest) cannot be compared and is accepted.
+*/}}
+{{- define "libredb-studio.providersInstallGuards" -}}
+{{- if include "libredb-studio.providersInstallEnabled" . }}
+{{- $set := dig "install" "set" dict .Values.providers }}
+{{- if not $set.packages }}
+{{- fail "providers.install.enabled is true but providers.install.set names no package: set it to a libredb.provider-set/1 document (docs/PROVIDER_HOST.md, \"Installing a package\"), or turn providers.install.enabled off" }}
+{{- end }}
+{{- range .Values.extraEnv }}
+{{- if eq (.name | default "" | toString) "LIBREDB_PROVIDERS_DIR" }}
+{{- fail "providers.install.enabled sets LIBREDB_PROVIDERS_DIR to the directory its init container writes, and extraEnv sets it too: remove the extraEnv entry, or turn providers.install.enabled off to name a providers directory of your own" }}
+{{- end }}
+{{- end }}
+{{- $tag := default .Chart.AppVersion .Values.image.tag | toString }}
+{{- if regexMatch `^v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]*)?$` $tag }}
+{{- if semverCompare "<=2.0.0" (regexReplaceAll "[-+].*$" (trimPrefix "v" $tag) "") }}
+{{- fail (printf "providers.install.enabled needs an application image after 2.0.0, and image.tag is %s: release 2.0.0 and earlier have no libredb-studio providers install, so the init container would exit 2; set image.tag to a later release" $tag) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

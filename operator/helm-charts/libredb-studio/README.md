@@ -41,7 +41,7 @@ helm install libredb libredb/libredb-studio \
 
 ```bash
 helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
-  --version 0.1.126 \
+  --version 0.1.127 \
   --set secrets.jwtSecret=$(openssl rand -base64 32) \
   --set secrets.adminPassword=MyAdmin123
 ```
@@ -565,6 +565,30 @@ An `extraEnv` entry whose name the chart also writes renders a second entry of t
 Helm 3, Helm 4 with `--server-side=false` and the OLM operator apply it that way.
 Helm 4 installs and upgrades with server-side apply by default, and the API server refuses a container `env` with a repeated name (`duplicate entries for key [name="..."]`), so with Helm 4 pass `--server-side=false` when `extraEnv` overrides one of the chart's variables, or set the chart's own value where one exists.
 
+## Provider packages from the registry
+
+`providers.install` runs Studio's own `libredb-studio providers install` in an init container at every pod start, which installs a provider set, verified, from the npm registry into an emptyDir that Studio reads read-only ([installing a package](https://github.com/libredb/libredb-studio/blob/main/docs/PROVIDER_HOST.md#installing-a-package)):
+
+```yaml
+image:
+  tag: "<a release after 2.0.0>"
+providers:
+  install:
+    enabled: true
+    set:
+      schema: libredb.provider-set/1
+      catalog:
+        version: "<catalog version>"
+        integrity: "sha512-..."
+      packages:
+        - name: "@libredb/provider-<name>"
+          version: "<exact version>"
+          integrity: "sha512-..."
+```
+
+The pods need `https://registry.npmjs.org` on every start: while it is unreachable the init container exits 3 and the new pod does not start, and there is no cached fallback.
+Init container limits, the NetworkPolicy and the outage behaviour: [HELM_CHART.md](https://github.com/libredb/libredb-studio/blob/main/docs/HELM_CHART.md#16-provider-install).
+
 ## Production Setup (Ingress + HA)
 
 ```bash
@@ -883,6 +907,11 @@ helm uninstall libredb
 | `mcp.url` | The address MCP clients use, which every token is bound to: an absolute http(s) URL ending in `/api/mcp`, with `config.basePath` when one is set | `""` |
 | `mcp.tokenLabel` | Any non-empty value; changing it revokes every MCP token at once, which is the only revocation | `""` |
 | `mcp.tokenTtlDays` | Days a minted MCP token stays valid, 1 to 365 | `30` |
+| `providers.install.enabled` | Install `providers.install.set` from the npm registry in the init container `install-providers` at every pod start, and point `LIBREDB_PROVIDERS_DIR` at it ([Provider packages from the registry](#provider-packages-from-the-registry)). Needs an image after 2.0.0 | `false` |
+| `providers.install.set` | The provider set, a `libredb.provider-set/1` document; the render fails when it names no package | `{}` |
+| `providers.install.grants` | The operator's grant rows, passed as `--grants`; empty grants nothing | `[]` |
+| `providers.install.sizeLimit` | Size limit of the emptyDir the set is installed into | `128Mi` |
+| `providers.install.resources` | The init container's requests and limits; a set above 38 packages needs a measured raise | requests `100m` CPU and `320Mi` memory, limit `640Mi` memory |
 | `persistence.enabled` | Enable PVC | `false` |
 | `persistence.size` | PVC size | `1Gi` |
 | `persistence.emptyDirSizeLimit` | Cap the `/app/data` emptyDir used when persistence is off (e.g. `512Mi`); empty means unlimited | `""` |
@@ -981,7 +1010,7 @@ A typical OpenShift install, with the Route, the cluster's trusted CA bundle and
 
 ```bash
 helm install studio libredb/libredb-studio \
-  --version 0.1.126 \
+  --version 0.1.127 \
   --set openshiftRoute.enabled=true \
   --set openshift.trustedCABundle.enabled=true \
   --set openshift.topology.partOf=libredb \
@@ -1022,7 +1051,7 @@ openshift:
 ```
 
 ```bash
-helm install studio libredb/libredb-studio --version 0.1.126 --namespace data -f openshift-values.yaml
+helm install studio libredb/libredb-studio --version 0.1.127 --namespace data -f openshift-values.yaml
 ```
 
 The chart annotates the ServiceAccount with `serviceaccounts.openshift.io/oauth-redirectreference.first`, naming the Route, and `serviceaccounts.openshift.io/oauth-redirecturi.first`, the callback path under `config.basePath`, so the OAuth server accepts that one callback.

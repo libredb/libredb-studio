@@ -18,7 +18,8 @@
  *   `EPERM` or `EROFS` from the staging directory's creation; `leftover-staging` for a staging directory of this
  *   `--out` an earlier run left (killed before its cleanup), refused by name before anything is created, or one that
  *   appears between that check and the creation. A leftover is kept: this run did not create it, so the operator
- *   removes it once no install is writing the parent.
+ *   removes it once no install is writing the parent. With the installer's `--owned-out` (`clearOwnedOutput`), an
+ *   `--out` and the leftovers of it are removed before the run instead, since no one else writes there.
  * - Any other error is raised, since it is not the operator's input. Every failure after the staging directory was
  *   created, a refusal, a discard, an error of a step or of `finish`, removes it first, and a failed removal is raised.
  *
@@ -131,6 +132,47 @@ export function outputRefusal(out: string): OutputRefusal | null {
   if (exists(out)) return outputProblem("out-exists", out);
   const leftover = fs.readdirSync(parent).find((name) => isStagingOf(name, path.basename(out)));
   return leftover === undefined ? null : outputProblem("leftover-staging", path.join(parent, leftover));
+}
+
+/** What an owned `--out`'s clearing removed: the path, whether it was `--out` or a leftover, and its kind. */
+export interface OwnedRemoval {
+  readonly path: string;
+  readonly was: "out" | "leftover-staging";
+  /** `other` is anything neither a link nor a directory: a file, or a special file. */
+  readonly kind: "directory" | "link" | "other";
+}
+
+/**
+ * The installer's `--owned-out`: `out` and its staging directories belong to this installer alone (the chart's init
+ * container on the pod's emptyDir), so whatever is at `out` and every staging leftover of `out`, of any process, is an
+ * earlier run's. Each is removed, `out` first and then the leftovers in name order, a link as the link itself, and
+ * named in the answer; no other entry of the parent is read or touched. A missing parent, or one that is not a
+ * directory, answers no removal, so the output check refuses it as before; a failed removal is raised.
+ */
+export function clearOwnedOutput(out: string): readonly OwnedRemoval[] {
+  const parent = path.dirname(out);
+  let stats: fs.Stats;
+  try {
+    stats = fs.statSync(parent);
+  } catch (error) {
+    if (errorCode(error) !== "ENOENT") throw error;
+    return [];
+  }
+  if (!stats.isDirectory()) return [];
+  const leftovers = fs
+    .readdirSync(parent)
+    .filter((name) => isStagingOf(name, path.basename(out)))
+    .sort()
+    .map((name) => ({ target: path.join(parent, name), was: "leftover-staging" as const }));
+  const removals: OwnedRemoval[] = [];
+  for (const { target, was } of [{ target: out, was: "out" as const }, ...leftovers]) {
+    if (!exists(target)) continue;
+    const found = fs.lstatSync(target);
+    const kind = found.isSymbolicLink() ? "link" : found.isDirectory() ? "directory" : "other";
+    fs.rmSync(target, { recursive: true });
+    removals.push({ path: target, was, kind });
+  }
+  return removals;
 }
 
 /** Writes `bytes` to a new file at `target`, which must not exist. */

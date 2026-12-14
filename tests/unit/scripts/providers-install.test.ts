@@ -190,6 +190,7 @@ describe("the command line", () => {
       grants: null,
       previous: null,
       trustedRoot: null,
+      ownedOut: false,
     });
     expect(
       installArguments([
@@ -202,8 +203,9 @@ describe("the command line", () => {
         "/o",
         "--set",
         set,
+        "--owned-out",
       ]),
-    ).toEqual({ set, out: "/o", grants: "/g", previous: "/p", trustedRoot: "/t" });
+    ).toEqual({ set, out: "/o", grants: "/g", previous: "/p", trustedRoot: "/t", ownedOut: true });
     for (const argv of [
       [],
       ["--set", set],
@@ -212,6 +214,8 @@ describe("the command line", () => {
       ["--set", set, "--out", "/o", "--set", set],
       ["--set", set, "--out"],
       ["--set", set, "--out", "/o", "--dir", "/d"],
+      ["--set", set, "--out", "/o", "--owned-out", "--owned-out"],
+      ["--set", set, "--out", "/o", "--owned-out=/o"],
     ]) {
       expect([argv, installArguments(argv)]).toEqual([argv, null]);
     }
@@ -232,7 +236,7 @@ describe("the command line", () => {
   test("the usage lists both subcommands of every channel", () => {
     expect(USAGE).toContain("libredb-studio providers lock --dir <absolute directory>");
     expect(USAGE).toContain(
-      "libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>]",
+      "libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out]",
     );
     expect(USAGE).toContain("bun run providers:install --");
   });
@@ -415,6 +419,68 @@ function canonicalSet(value: unknown): unknown {
       .map((key) => [key, canonicalSet((value as Record<string, unknown>)[key])]),
   );
 }
+
+describe("an owned --out, which only this installer writes", () => {
+  test("with --owned-out an earlier run's --out and its staging leftover are removed, each named, and the set is installed in their place", async () => {
+    const parent = fresh("owned");
+    const out = path.join(parent, "set-a");
+    fs.mkdirSync(path.join(out, "stale"), { recursive: true });
+    fs.writeFileSync(path.join(out, "stale", "file"), "");
+    const leftover = path.join(parent, ".providers-install.set-a.4242.tmp");
+    fs.mkdirSync(leftover);
+    const neighbours = [".providers-install.set-b.4242.tmp", "set-b"];
+    for (const name of neighbours) fs.mkdirSync(path.join(parent, name));
+    const result = await run(["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", out, "--owned-out"]);
+    expect(result.err).toEqual([]);
+    expect(result.code).toBe(0);
+    expect(result.out.slice(0, 2)).toEqual([
+      `providers:install: --owned-out removed ${out}, the --out of an earlier run (directory)`,
+      `providers:install: --owned-out removed ${leftover}, a staging directory an earlier run left (directory)`,
+    ]);
+    expect(fs.existsSync(path.join(out, "stale"))).toBe(false);
+    expect(fs.existsSync(path.join(out, "providers.lock.json"))).toBe(true);
+    expect(fs.readdirSync(parent).sort()).toEqual([...neighbours, "set-a"].sort());
+  });
+
+  test("without --owned-out the same --out and leftover are each refused, and both are kept", async () => {
+    const parent = fresh("owned");
+    const out = path.join(parent, "set-a");
+    fs.mkdirSync(out, { recursive: true });
+    const kept = await run(["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", out]);
+    expect(kept.err).toEqual([
+      `install-output: ${out}: --out exists, and the installer writes only a directory that does not`,
+      "providers:install wrote nothing",
+    ]);
+    fs.rmdirSync(out);
+    const leftover = path.join(parent, ".providers-install.set-a.4242.tmp");
+    fs.mkdirSync(leftover);
+    const refused = await run(["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", out]);
+    expect(refused.err).toEqual([
+      `install-output: ${leftover}: an earlier run left this staging directory of --out; remove it once no install is writing the parent`,
+      "providers:install wrote nothing",
+    ]);
+    expect(fs.readdirSync(parent)).toEqual([".providers-install.set-a.4242.tmp"]);
+  });
+
+  test("a removal that fails is raised, and nothing is fetched", async () => {
+    const parent = fresh("owned");
+    const out = path.join(parent, "set-a");
+    fs.mkdirSync(out, { recursive: true });
+    const over = channel();
+    const rm = spyOn(fs, "rmSync").mockImplementationOnce(() => {
+      throw Object.assign(new Error("planted EBUSY"), { code: "EBUSY" });
+    });
+    try {
+      await expect(
+        run(["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", out, "--owned-out"], over),
+      ).rejects.toThrow("planted EBUSY");
+    } finally {
+      rm.mockRestore();
+    }
+    expect(over.reads).toEqual([]);
+    expect(fs.readdirSync(parent)).toEqual(["set-a"]);
+  });
+});
 
 describe("a set that is refused writes nothing", () => {
   test("a native package, a state directory and a placeholder version are each refused by their named rules, together", async () => {
