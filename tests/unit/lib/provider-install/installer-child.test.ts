@@ -41,6 +41,32 @@ function running(pid: number): boolean {
   }
 }
 
+/**
+ * Ends what a `hang` run of the stub started, whatever the test's outcome: the installer's process group and the
+ * grandchild by pid, a process already gone no error, and asserts the grandchild is gone, so no test leaves it running.
+ */
+async function endHang(pidFile: string): Promise<void> {
+  const end = (pid: number) => {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    }
+  };
+  const installer = `${pidFile}.installer`;
+  if (fs.existsSync(installer)) {
+    const leader = Number(fs.readFileSync(installer, "utf8"));
+    if (process.platform === "win32") end(leader);
+    else end(-leader);
+  }
+  if (!fs.existsSync(pidFile)) return;
+  const grandchild = Number(fs.readFileSync(pidFile, "utf8"));
+  end(grandchild);
+  const deadline = Date.now() + 2000;
+  while (running(grandchild) && Date.now() < deadline) await Bun.sleep(20);
+  expect(running(grandchild)).toBe(false);
+}
+
 describe("the limits", () => {
   test("are the measured ones: a 256 MiB heap, a 120 s deadline and 256 KiB of each stream kept", () => {
     expect([INSTALLER_HEAP_MIB, INSTALLER_DEADLINE_MS, INSTALLER_OUTPUT_CAP]).toEqual([256, 120_000, 256 * 1024]);
@@ -146,14 +172,18 @@ describe("a run", () => {
 
   test("a run past its deadline is killed with its process group, its grandchild included, and answered as timed out", async () => {
     const pidFile = path.join(scratch, "grandchild.pid");
-    const started = Date.now();
-    const run = await runInstallerChild({ installer: STUB, args: ["hang", pidFile], env: {} }, { deadlineMs: 1000 });
-    expect(Date.now() - started).toBeLessThan(4000);
-    expect([run.code, run.signal, run.timedOut]).toEqual([null, "SIGKILL", true]);
-    const grandchild = Number(fs.readFileSync(pidFile, "utf8"));
-    const deadline = Date.now() + 2000;
-    while (running(grandchild) && Date.now() < deadline) await Bun.sleep(20);
-    expect(running(grandchild)).toBe(false);
+    try {
+      const started = Date.now();
+      const run = await runInstallerChild({ installer: STUB, args: ["hang", pidFile], env: {} }, { deadlineMs: 1000 });
+      expect(Date.now() - started).toBeLessThan(4000);
+      expect([run.code, run.signal, run.timedOut]).toEqual([null, "SIGKILL", true]);
+      const grandchild = Number(fs.readFileSync(pidFile, "utf8"));
+      const deadline = Date.now() + 2000;
+      while (running(grandchild) && Date.now() < deadline) await Bun.sleep(20);
+      expect(running(grandchild)).toBe(false);
+    } finally {
+      await endHang(pidFile);
+    }
   });
 
   test("an installer that exits while a descendant in a group of its own holds its output is answered as timed out at the deadline, and the gone group is no error", () => {
@@ -193,18 +223,22 @@ describe("the server's shutdown", () => {
 
   test("kills a running installer with its process group, its grandchild included", async () => {
     const pidFile = path.join(scratch, "shutdown-grandchild.pid");
-    const pending = runInstallerChild({ installer: STUB, args: ["hang", pidFile], env: {} }, { deadlineMs: 30_000 });
-    const until = Date.now() + 5000;
-    while (!fs.existsSync(pidFile) && Date.now() < until) await Bun.sleep(20);
-    const grandchild = Number(fs.readFileSync(pidFile, "utf8"));
-    const started = Date.now();
-    expect(await runShutdownHooks()).toEqual({ cut: [], failed: [] });
-    const run = await pending;
-    expect(Date.now() - started).toBeLessThan(4000);
-    expect([run.code, run.signal, run.timedOut]).toEqual([null, "SIGKILL", false]);
-    const deadline = Date.now() + 2000;
-    while (running(grandchild) && Date.now() < deadline) await Bun.sleep(20);
-    expect(running(grandchild)).toBe(false);
+    try {
+      const pending = runInstallerChild({ installer: STUB, args: ["hang", pidFile], env: {} }, { deadlineMs: 30_000 });
+      const until = Date.now() + 5000;
+      while (!fs.existsSync(pidFile) && Date.now() < until) await Bun.sleep(20);
+      const grandchild = Number(fs.readFileSync(pidFile, "utf8"));
+      const started = Date.now();
+      expect(await runShutdownHooks()).toEqual({ cut: [], failed: [] });
+      const run = await pending;
+      expect(Date.now() - started).toBeLessThan(4000);
+      expect([run.code, run.signal, run.timedOut]).toEqual([null, "SIGKILL", false]);
+      const deadline = Date.now() + 2000;
+      while (running(grandchild) && Date.now() < deadline) await Bun.sleep(20);
+      expect(running(grandchild)).toBe(false);
+    } finally {
+      await endHang(pidFile);
+    }
   });
 
   test("signals nothing once the run has ended, so a reused process group id is never killed", async () => {
