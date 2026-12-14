@@ -5,19 +5,24 @@
  * (tests/fixtures/provider-install-boot/stub-installer.mjs), never the real one, so nothing reaches the registry; the
  * hanging stub runs under a deadline of its own, never in this process.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
 import {
   INSTALLER_DEADLINE_MS,
   INSTALLER_HEAP_MIB,
   INSTALLER_OUTPUT_CAP,
+  type InstallerChildRun,
   installerEnvironment,
   runInstallerChild,
 } from "@/lib/provider-install/installer-child";
+import { logger } from "@/lib/logger";
+import { resetShutdownHooks, runShutdownHooks } from "@/lib/shutdown";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 
-const STUB = path.resolve(import.meta.dir, "..", "..", "..", "fixtures", "provider-install-boot", "stub-installer.mjs");
+const FIXTURES = path.resolve(import.meta.dir, "..", "..", "..", "fixtures", "provider-install-boot");
+const STUB = path.join(FIXTURES, "stub-installer.mjs");
+const RUNNER = path.join(FIXTURES, "run-installer-child.ts");
 const scratch = scratchDirectory("libredb-installer-child-");
 
 afterAll(() => {
@@ -48,6 +53,9 @@ describe("the installer's environment", () => {
     "HTTPS_PROXY",
     "HTTP_PROXY",
     "NO_PROXY",
+    "https_proxy",
+    "http_proxy",
+    "no_proxy",
     "NODE_USE_ENV_PROXY",
     "JWT_SECRET",
   ];
@@ -70,6 +78,10 @@ describe("the installer's environment", () => {
       process.env.HTTP_PROXY = "http://p:1";
       process.env.NO_PROXY = "localhost";
       process.env.NODE_USE_ENV_PROXY = "1";
+      // The lowercase spellings, which curl and many proxies' documentation use, pass as the uppercase ones do.
+      process.env.https_proxy = "http://lower:3128";
+      process.env.http_proxy = "http://lower:1";
+      process.env.no_proxy = "internal";
       expect(Object.keys(installerEnvironment("/b", "/t")).sort()).toEqual([
         "HTTPS_PROXY",
         "HTTP_PROXY",
@@ -79,6 +91,9 @@ describe("the installer's environment", () => {
         "NO_PROXY",
         "PATH",
         "TMPDIR",
+        "http_proxy",
+        "https_proxy",
+        "no_proxy",
       ]);
     } finally {
       for (const key of KEYS) {
@@ -121,6 +136,22 @@ describe("a run", () => {
     expect(running(grandchild)).toBe(false);
   });
 
+  test("an installer that exits while a descendant in a group of its own holds its output is answered as timed out at the deadline, and the gone group is no error", () => {
+    // In a process of its own under a timeout: before the fix the deadline's group kill threw ESRCH from the timer.
+    const probe = Bun.spawnSync([process.execPath, RUNNER, STUB, "1000", "escape", "3"], {
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 15_000,
+    });
+    const output = probe.stdout.toString();
+    expect(output, probe.stderr.toString()).toStartWith("RESOLVED ");
+    expect(probe.exitCode).toBe(0);
+    const run = JSON.parse(output.slice("RESOLVED ".length)) as InstallerChildRun & { elapsedMs: number };
+    expect([run.code, run.signal, run.timedOut]).toEqual([0, null, true]);
+    // Answered at the deadline, not once the descendant let the output go three seconds in.
+    expect(run.elapsedMs).toBeLessThan(2500);
+  });
+
   test("a runtime that cannot be started is raised", async () => {
     await expect(
       runInstallerChild(
@@ -129,4 +160,62 @@ describe("a run", () => {
       ),
     ).rejects.toThrow("ENOENT");
   });
+});
+
+describe("the server's shutdown", () => {
+  beforeEach(() => {
+    resetShutdownHooks();
+  });
+
+  afterEach(() => {
+    resetShutdownHooks();
+  });
+
+  test("kills a running installer with its process group, its grandchild included", async () => {
+    const pidFile = path.join(scratch, "shutdown-grandchild.pid");
+    const pending = runInstallerChild({ installer: STUB, args: ["hang", pidFile], env: {} }, { deadlineMs: 30_000 });
+    const until = Date.now() + 5000;
+    while (!fs.existsSync(pidFile) && Date.now() < until) await Bun.sleep(20);
+    const grandchild = Number(fs.readFileSync(pidFile, "utf8"));
+    const started = Date.now();
+    expect(await runShutdownHooks()).toEqual({ cut: [], failed: [] });
+    const run = await pending;
+    expect(Date.now() - started).toBeLessThan(4000);
+    expect([run.code, run.signal, run.timedOut]).toEqual([null, "SIGKILL", false]);
+    const deadline = Date.now() + 2000;
+    while (running(grandchild) && Date.now() < deadline) await Bun.sleep(20);
+    expect(running(grandchild)).toBe(false);
+  });
+
+  test("signals nothing once the run has ended, so a reused process group id is never killed", async () => {
+    await runInstallerChild({ installer: STUB, args: ["echo", "0"], env: {} });
+    const kill = spyOn(process, "kill");
+    try {
+      expect(await runShutdownHooks()).toEqual({ cut: [], failed: [] });
+      expect(kill).not.toHaveBeenCalled();
+    } finally {
+      kill.mockRestore();
+    }
+  });
+
+  test("a kill refused for a reason other than a gone group is raised, never swallowed", async () => {
+    const pidFile = path.join(scratch, "refused-grandchild.pid");
+    const run = runInstallerChild({ installer: STUB, args: ["hang", pidFile], env: {} }, { deadlineMs: 30_000 });
+    const until = Date.now() + 5000;
+    while (!fs.existsSync(pidFile) && Date.now() < until) await Bun.sleep(20);
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    const kill = spyOn(process, "kill").mockImplementation(() => {
+      throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+    });
+    try {
+      expect(await runShutdownHooks()).toEqual({ cut: [], failed: ["provider-installer-child"] });
+      expect(error.mock.calls[0]?.[0]).toBe("Shutdown hook failed");
+    } finally {
+      kill.mockRestore();
+      error.mockRestore();
+    }
+    // The installer leads its process group, so killing that group ends it and its grandchild with the test.
+    process.kill(-Number(fs.readFileSync(`${pidFile}.installer`, "utf8")), "SIGKILL");
+    expect((await run).signal).toBe("SIGKILL");
+  }, 40_000);
 });

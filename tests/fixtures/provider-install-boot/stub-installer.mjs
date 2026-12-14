@@ -3,7 +3,10 @@
 // - `echo <exit code>`: prints its arguments, its environment and its heap flag as JSON on stdout, a line on stderr,
 //   and exits with the code.
 // - `flood <bytes>`: writes that many bytes of numbered lines on stdout, then exits 0.
-// - `hang <pid file>`: starts a grandchild that sleeps, writes the grandchild's pid into the file, and never ends.
+// - `hang <pid file>`: starts a grandchild that sleeps, writes the grandchild's pid into the file and its own into
+//   `<pid file>.installer`, and never ends.
+// - `escape <seconds>`: starts a descendant in a process group of its own that holds this process's stdout open for that
+//   many seconds and then ends, and exits 0 at once, so the run's streams stay open after the installer itself ended.
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 
@@ -27,8 +30,15 @@ if (mode === "echo") {
   process.stdout.write(chunks.join(""), () => process.exit(0));
 } else if (mode === "hang") {
   const grandchild = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  writeFileSync(`${argument}.installer`, String(process.pid));
   writeFileSync(argument, String(grandchild.pid));
   setInterval(() => {}, 1000);
+} else if (mode === "escape") {
+  spawn(process.execPath, ["-e", `setTimeout(() => {}, ${Number(argument) * 1000})`], {
+    stdio: ["ignore", "inherit", "inherit"],
+    detached: true,
+  }).unref();
+  process.exit(0);
 } else {
   process.exit(65);
 }
