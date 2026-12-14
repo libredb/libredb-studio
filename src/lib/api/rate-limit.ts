@@ -214,6 +214,9 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
   // governance source: it reads the in-process governance state, and shares the bucket for the same
   // reason.
   //
+  // The provider packages status (`/api/admin/providers`) reads only the package states boot recorded in
+  // this process, and shares the bucket for the same reason.
+  //
   // The storage family joined when AU1 moved it onto the shared 401 (2026-08-22), and that gave it
   // a limiter it never had. It belongs here rather than in a bucket of its own: under
   // STORAGE_PROVIDER=sqlite or postgres these routes read and write a real database, which is what

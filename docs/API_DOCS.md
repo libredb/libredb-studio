@@ -75,6 +75,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/admin/discovery` | GET | admin | The status of each platform discovery source. |
 | `/api/admin/fleet-health` | POST | admin | Checks the health of many connections at once, up to a bound. |
 | `/api/admin/governance` | GET | admin | The governance status. |
+| `/api/admin/providers` | GET | admin | The provider packages the server's boot admitted or refused, named only by their lock entries. |
 | `/api/admin/seed-sources` | GET | admin | The operator's seed sources and what each loaded ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md)). |
 | `/api/engines` | GET | session | The engine catalog the browser reads: every engine the server serves, with its declared data. |
 | `/api/connections/managed` | GET | session | The connections the operator seeded that this user may use. |

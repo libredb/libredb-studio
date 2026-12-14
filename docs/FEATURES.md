@@ -70,7 +70,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 
 ## Administration
 
-- **Admin dashboard:** Overview, Operations, Monitoring, Security, Accounts and Audit tabs, for the admin role only.
+- **Admin dashboard:** Overview, Operations, Monitoring, Security, Accounts, Audit and Provider packages tabs, for the admin role only.
 - **Monitoring:** Overview, Performance, Queries, Sessions, Tables, Storage and Pool panels, each drawn where the engine reports it and named where it does not.
 - **Trends and thresholds:** live metric charts with healthy, warning and critical colours and a refresh interval from 5 to 60 seconds.
 - **Maintenance:** the maintenance operations the engine declares, each confirmed before it runs.

@@ -9,7 +9,15 @@ import {
 
 describe("admin-sections", () => {
   test("lists the canonical sections", () => {
-    expect([...ADMIN_SECTIONS]).toEqual(["overview", "operations", "monitoring", "security", "accounts", "audit"]);
+    expect([...ADMIN_SECTIONS]).toEqual([
+      "overview",
+      "operations",
+      "monitoring",
+      "security",
+      "accounts",
+      "audit",
+      "providers",
+    ]);
   });
 
   test("isAdminSection validates known ids", () => {
