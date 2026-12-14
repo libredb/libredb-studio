@@ -751,6 +751,16 @@ function readGrantsFile(
 }
 
 /**
+ * The refusals of the operator's grants file `file` on its own, each a line naming the file, none when it reads: the
+ * provider installer checks the file before it fetches anything, and the lock reads it again when it is written, where
+ * its rows are matched against the directory.
+ */
+export function grantsFileRefusals(file: string): readonly string[] {
+  const read = readGrantsFile(file);
+  return "refusals" in read ? read.refusals : [];
+}
+
+/**
  * `entries` with the grants of `rows`, read from the grants file `file`, each in the entry of its package; or a sentence
  * for each row that names no package of the directory, another version or digest of one, or an engine its entry does
  * not serve, by its index, package, version and engine.

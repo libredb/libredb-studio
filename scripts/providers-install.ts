@@ -5,9 +5,11 @@
  * providers directory (`LIBREDB_PROVIDERS_DIR`). It writes the whole directory or nothing.
  *
  * The order of work, so no package code runs before the child admission:
- * 1. reads the command line, the set, the bundled lock (static parse of `providers.lock.json` in
- *    `LIBREDB_BUNDLED_PROVIDERS_DIR`, the bundled providers directory each channel names), the lock of `--previous`
- *    when given, and checks `--out` and its parent;
+ * 1. reads the command line, the Sigstore trusted root of `--sigstore-trusted-root` when given, the set, the grants
+ *    file of `--grants` when given (the lock's own reader, so a file the lock would refuse is refused before anything
+ *    is fetched), the bundled lock (static parse of `providers.lock.json` in `LIBREDB_BUNDLED_PROVIDERS_DIR`, the
+ *    bundled providers directory each channel names), the lock of `--previous` when given, and checks `--out` and its
+ *    parent;
  * 2. fetches the catalog package `@libredb/provider-catalog` at the version the set pins and at the registry's newest
  *    (`dist-tags.latest`), verifies each exactly as a provider package, and reads each `catalog.json` strictly
  *    (src/lib/provider-install/catalog.ts); a pinned catalog whose sequence is above the newest one's is a rollback;
@@ -23,7 +25,10 @@
  *    integrity it verified, with the operator's `--grants` when given (no grant otherwise, so every claim reads at its
  *    restrictive value): a static parse, nothing runs;
  * 7. admits the staging directory in a throwaway child (`providers-admit`, scripts/providers-admit.ts) beside the
- *    bundled directory, the server's own boot admission; a refusal of the operator directory is `install-admission`;
+ *    bundled directory, the server's own boot admission; a refusal of the operator directory is `install-admission`, a
+ *    child still running after `ADMISSION_TIMEOUT_MS` is killed and is `install-admission-timeout`, and a staging tree
+ *    the child changed (any file's bytes, a file or directory added or removed, the lock included) is
+ *    `install-admission-tampered`, since the child runs package code;
  * 8. syncs every file and directory and renames the staging directory to `--out`.
  *
  * Exit codes: 0 written, printing the set's digest (sha256 over the set's JSON with its keys sorted at every level and
@@ -56,7 +61,7 @@ import { fileURLToPath } from "node:url";
 import { TrustedRoot } from "@sigstore/protobuf-specs";
 import { type TrustMaterial, toTrustMaterial } from "@sigstore/verify";
 import { lockRefusal } from "../src/lib/provider-host/lock-refusals";
-import { decodeJson, readBoundedFile } from "../src/lib/provider-host/provider-artifact";
+import { artifactDigest, decodeJson, readBoundedFile, walkArtifact } from "../src/lib/provider-host/provider-artifact";
 import type { LockRefusal } from "../src/lib/provider-host/provider-refusals";
 import {
   checkProvidersLock,
@@ -96,7 +101,7 @@ import {
   verifyRegistrySignature,
   verifyTrustedPublisher,
 } from "../src/lib/provider-install/verify";
-import { type RegistrySource, USAGE, writeLockWithSources } from "./providers-lock";
+import { grantsFileRefusals, type RegistrySource, USAGE, writeLockWithSources } from "./providers-lock";
 
 export { USAGE };
 
@@ -210,6 +215,8 @@ export interface InstallChannel {
   readonly bundled: string | undefined;
   /** The absolute path of the child admission program, run with this process's runtime. */
   readonly admitProgram: string;
+  /** How long the child admission may run before it is killed, in milliseconds. */
+  readonly admissionTimeoutMs: number;
   readonly fetch: RegistryFetch;
   readonly keys: readonly NpmRegistryKey[];
   readonly provenance: ProvenanceCheck;
@@ -220,11 +227,21 @@ export function defaultChannel(admitProgram: string): InstallChannel {
   return {
     bundled: process.env[BUNDLED_VARIABLE],
     admitProgram,
+    admissionTimeoutMs: ADMISSION_TIMEOUT_MS,
     fetch: registryFetch,
     keys: PINNED_NPM_KEYS,
     provenance: verifyProvenance,
   };
 }
+
+/**
+ * How long the child admission may run before it is killed, in milliseconds: 30 s. Measured on 2026-12-14, the child
+ * admitted the 38 bundled packages the installer can admit (every one but the three native packages and the one with a
+ * state directory) in 0.63 s to 0.70 s under Node.js and 0.69 s under Bun, so the bound is about 40 times that, for a
+ * slower machine or a container given a fraction of a CPU. It is what ends a package top level that never yields, which
+ * the admission's own per-import deadline cannot interrupt.
+ */
+export const ADMISSION_TIMEOUT_MS = 30_000;
 
 /** A usage-level stop: one sentence, exit 2. */
 class InvocationError extends Error {}
@@ -244,11 +261,49 @@ function readNamedFile(file: string, what: string): Buffer {
   }
 }
 
+/** The media type of the Sigstore trusted root document the verifier reads. */
+const TRUSTED_ROOT_MEDIA_TYPE = "application/vnd.dev.sigstore.trustedroot+json;version=0.1";
+
+/** The trusted root's lists a verification needs, each with at least one authority. */
+const TRUSTED_ROOT_AUTHORITIES = ["tlogs", "certificateAuthorities", "ctlogs"] as const;
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isObjectList(value: unknown): boolean {
+  return Array.isArray(value) && value.every(isObject);
+}
+
+/**
+ * Why `value` is not a Sigstore trusted root document, or null when it is one: a JSON object of the trusted root media
+ * type, its Rekor logs, certificate authorities and certificate transparency logs each a list of at least one object,
+ * and its timestamp authorities, when stated, a list of objects. The protobuf reader reads anything else as an empty
+ * root, under which every provenance would fail as if the packages were at fault.
+ */
+function trustedRootProblem(value: unknown): string | null {
+  if (!isObject(value)) return "it is not a JSON object";
+  if (value.mediaType !== TRUSTED_ROOT_MEDIA_TYPE) return `its mediaType is not ${TRUSTED_ROOT_MEDIA_TYPE}`;
+  for (const key of TRUSTED_ROOT_AUTHORITIES) {
+    const list = value[key];
+    if (!isObjectList(list) || (list as unknown[]).length === 0)
+      return `its ${key} is not a list of at least one object`;
+  }
+  if (value.timestampAuthorities !== undefined && !isObjectList(value.timestampAuthorities)) {
+    return "its timestampAuthorities is not a list of objects";
+  }
+  return null;
+}
+
 /** The Sigstore trust material of `--sigstore-trusted-root`, or the pinned one. */
 function trustMaterial(file: string | null): TrustMaterial {
   if (file === null) return pinnedTrustMaterial();
   const decoded = decodeJson(readNamedFile(file, "the Sigstore trusted root"));
   if (decoded === undefined) throw new InvocationError(`${PREFIX}: ${file}: the Sigstore trusted root is not JSON`);
+  const problem = trustedRootProblem(decoded.value);
+  if (problem !== null) {
+    throw new InvocationError(`${PREFIX}: ${file}: the Sigstore trusted root is refused: ${problem}`);
+  }
   return toTrustMaterial(TrustedRoot.fromJSON(decoded.value));
 }
 
@@ -480,22 +535,59 @@ interface AdmissionResult {
   }[];
 }
 
+/** The exit code of each answer of the child admission (scripts/providers-admit.ts). */
+const ADMITTED_EXIT = 0;
+const REFUSED_EXIT = 3;
+
+/**
+ * Runs `program` with `args` under this process's runtime; answers its exit code, or "timeout" when it ran longer than
+ * `timeoutMs` and was killed (SIGKILL, so a top level that never yields ends too), answered only once it has exited.
+ */
+function runChild(program: string, args: readonly string[], timeoutMs: number): Promise<number | null | "timeout"> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [program, ...args], { stdio: "inherit" });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, timeoutMs);
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("exit", (exitCode) => {
+      clearTimeout(timer);
+      resolve(timedOut ? "timeout" : exitCode);
+    });
+  });
+}
+
 /**
  * Runs the child admission over `bundled` and `operator`; answers the refusal lines of the operator directory, none
- * when it is admitted. An exit other than 0 or 3, or a spawn failure, is raised.
+ * when it is admitted, and an `install-admission-timeout` line when it ran past `timeoutMs`. A spawn failure, an exit
+ * other than 0 or 3, and an exit that does not agree with its result (0 with a result that refuses, 3 with one that
+ * admits) are raised.
  */
-async function admit(program: string, bundled: string, operator: string): Promise<string[]> {
+async function admit(program: string, bundled: string, operator: string, timeoutMs: number): Promise<string[]> {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "libredb-providers-install-"));
   try {
     const result = path.join(scratch, "admission.json");
-    const args = [program, "--bundled", bundled, "--operator", operator, "--result", result];
-    const code = await new Promise<number | null>((resolve, reject) => {
-      const child = spawn(process.execPath, args, { stdio: "inherit" });
-      child.on("error", reject);
-      child.on("exit", (exitCode) => resolve(exitCode));
-    });
-    if (code !== 0 && code !== 3) throw new Error(`the child admission ${program} ended with exit code ${code}`);
+    const code = await runChild(program, ["--bundled", bundled, "--operator", operator, "--result", result], timeoutMs);
+    if (code === "timeout") {
+      return [
+        `install-admission-timeout: ${program}: the child admission did not end within ${timeoutMs} ms, so it was killed`,
+      ];
+    }
+    if (code !== ADMITTED_EXIT && code !== REFUSED_EXIT) {
+      throw new Error(`the child admission ${program} ended with exit code ${code}`);
+    }
     const read = JSON.parse(fs.readFileSync(result, "utf8")) as AdmissionResult;
+    if (read.admitted !== (code === ADMITTED_EXIT)) {
+      const says = read.admitted ? "admits" : "refuses";
+      throw new Error(
+        `the child admission ${program} ended with exit code ${code} and a result that ${says} the operator directory`,
+      );
+    }
     if (read.admitted) return [];
     if (read.lock !== null) {
       const directory = read.lock.directory === "bundled" ? bundled : operator;
@@ -536,6 +628,8 @@ async function judgeSet(
   if (Array.isArray(set)) {
     return { lines: set.map(({ rule, pointer, problem }) => `${rule}: ${parsed.set}: ${pointer} is ${problem}`) };
   }
+  const grants = parsed.grants === null ? [] : grantsFileRefusals(parsed.grants);
+  if (grants.length > 0) return { lines: [...grants] };
   const bundled = lockEntries(bundledDirectory);
   if (!Array.isArray(bundled))
     throw new Error(`the bundled providers directory's lock is refused: ${(bundled as LockRefusal).sentence}`);
@@ -578,6 +672,23 @@ async function judgeSet(
   return { staged, sources, document: (decodeJson(bytes) as { value: unknown }).value };
 }
 
+/**
+ * The state of the staging tree: the artifact digest (src/lib/provider-host/provider-artifact.ts) of every regular file
+ * below it, the lock and each package's files alike, by path and SHA-256 of its bytes, and the path of every directory;
+ * or null when the walk refuses the tree (a link, a special file, a name outside the artifact form, a file it cannot
+ * read).
+ */
+function stagingState(staging: string): string | null {
+  const walked = walkArtifact(staging);
+  if (!walked.ok) return null;
+  const directories = fs
+    .readdirSync(staging, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => path.relative(staging, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
+    .sort();
+  return `${artifactDigest(walked.files, [])}\n${directories.join("\n")}`;
+}
+
 /** Steps 5 to 8: extract, lock, admit and rename; the exit code. */
 async function writeSet(
   parsed: InstallArguments,
@@ -589,7 +700,16 @@ async function writeSet(
   let lines: string[] = [];
   const result = await writeProviderDirectory(parsed.out, staged, async (staging) => {
     if (writeLockWithSources(staging, parsed.grants, sources) !== 0) return "discard";
-    lines = await admit(channel.admitProgram, bundledDirectory, staging);
+    // The child runs package code, which could write the tree it is admitting: it is renamed into --out only when it is
+    // still exactly what the installer wrote.
+    const written = stagingState(staging);
+    if (written === null) throw new Error(`the staging directory ${staging} the installer wrote cannot be walked`);
+    lines = await admit(channel.admitProgram, bundledDirectory, staging, channel.admissionTimeoutMs);
+    if (stagingState(staging) !== written) {
+      lines.push(
+        `install-admission-tampered: ${staging}: the child admission changed the staging directory, which holds only what the installer wrote before it ran`,
+      );
+    }
     return lines.length === 0 ? "commit" : "discard";
   });
   if (result.outcome === "refused") return refuse([outputLine(result.refusal)]);

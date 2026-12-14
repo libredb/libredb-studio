@@ -18,9 +18,12 @@ import http from "node:http";
 import path from "node:path";
 import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { CATALOG_PACKAGE } from "@/lib/provider-install/package-rules";
+import { stagingDirectory } from "@/lib/provider-install/staging";
 import { PINNED_NPM_KEYS, verifyProvenance } from "@/lib/provider-install/verify";
 import { main as lockMain } from "../../../scripts/providers-lock";
 import {
+  ADMISSION_TIMEOUT_MS,
+  defaultChannel,
   type InstallChannel,
   install,
   installArguments,
@@ -121,18 +124,26 @@ function channel(
     responses?: Map<string, Uint8Array>;
     bundled?: string | undefined;
     admitProgram?: string;
+    admissionTimeoutMs?: number;
     failing?: string;
+    verifiedCatalogs?: readonly string[];
   } = {},
 ): InstallChannel & { readonly reads: string[] } {
   const responses = options.responses ?? registryResponses([CATALOG_1_3_0, CATALOG_1_3_1], "1.3.0");
   const reads: string[] = [];
+  const verifiedCatalogs = options.verifiedCatalogs ?? [];
   return {
     reads,
     bundled: "bundled" in options ? options.bundled : BUNDLED,
     admitProgram: options.admitProgram ?? ADMIT_PROGRAM,
+    admissionTimeoutMs: options.admissionTimeoutMs ?? ADMISSION_TIMEOUT_MS,
     keys: [...PINNED_NPM_KEYS, TEST_REGISTRY_KEY],
+    // The catalog package is not published yet, so no provenance is recorded for it: its check passes unless the case
+    // names the version in `verifiedCatalogs`, whose provenance is then checked for real and refused.
     provenance: (id, integrity, attestations, trust) =>
-      id.name === CATALOG_PACKAGE ? null : verifyProvenance(id, integrity, attestations, trust),
+      id.name === CATALOG_PACKAGE && !verifiedCatalogs.includes(id.version)
+        ? null
+        : verifyProvenance(id, integrity, attestations, trust),
     fetch: async (url, byteLimit) => {
       reads.push(url);
       if (url === options.failing) throw new RegistryReadError(url, "the connection was reset");
@@ -251,6 +262,60 @@ describe("the command line", () => {
     });
     const absent = await run(["--set", set, "--out", out, "--sigstore-trusted-root", missing]);
     expect(absent.err).toEqual([`providers:install: ${missing}: the Sigstore trusted root cannot be read (ENOENT)`]);
+  });
+
+  test("a trusted root that is not a trusted root document stops with exit 2 naming the file, before anything is fetched", async () => {
+    const set = writeSet([{ name: REDIS, version: "0.1.4" }]);
+    const pinned = JSON.parse(fs.readFileSync(TRUSTED_ROOT, "utf8"));
+    const cases: [unknown, string][] = [
+      [[], "it is not a JSON object"],
+      ["x", "it is not a JSON object"],
+      [{}, `its mediaType is not ${pinned.mediaType}`],
+      [{ tlogs: 5 }, `its mediaType is not ${pinned.mediaType}`],
+      [{ ...pinned, tlogs: 5 }, "its tlogs is not a list of at least one object"],
+      [{ ...pinned, ctlogs: [] }, "its ctlogs is not a list of at least one object"],
+      [{ ...pinned, certificateAuthorities: ["x"] }, "its certificateAuthorities is not a list of at least one object"],
+      [{ ...pinned, timestampAuthorities: {} }, "its timestampAuthorities is not a list of objects"],
+    ];
+    for (const [document, reason] of cases) {
+      const root = `${fresh("root")}.json`;
+      fs.writeFileSync(root, JSON.stringify(document));
+      const over = channel();
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      const result = await run(["--set", set, "--out", fresh("out"), "--sigstore-trusted-root", root], over);
+      expect([document, result]).toEqual([
+        document,
+        { code: 2, out: [], err: [`providers:install: ${root}: the Sigstore trusted root is refused: ${reason}`] },
+      ]);
+      expect(over.reads).toEqual([]);
+    }
+  });
+
+  test("a grants file the lock would refuse is refused before anything is fetched, and nothing is written", async () => {
+    const set = writeSet([{ name: REDIS, version: "0.1.4" }]);
+    const missing = path.join(scratch, "no-such-grants.json");
+    const notJson = `${fresh("grants")}.json`;
+    fs.writeFileSync(notJson, "[");
+    const legacy = `${fresh("grants")}.json`;
+    fs.writeFileSync(legacy, JSON.stringify([{ legacy: true }]));
+    for (const [grants, sentence] of [
+      [missing, "the grants file does not exist"],
+      [notJson, "the grants file is not JSON"],
+      [legacy, "row 0 is a legacy row, and a grants file holds package rows alone"],
+    ] as const) {
+      const over = channel();
+      const out = fresh("out");
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      const result = await run(["--set", set, "--out", out, "--grants", grants], over);
+      expect(result).toEqual({
+        code: 1,
+        out: [],
+        err: [`providers:lock: ${grants}: ${sentence}`, "providers:install wrote nothing"],
+      });
+      expect(over.reads).toEqual([]);
+      expect(fs.existsSync(out)).toBe(false);
+    }
+    expect(leftovers(scratch)).toEqual([]);
   });
 
   test("a bundled providers directory without a readable lock is Studio's own fault, raised with its stack", async () => {
@@ -456,6 +521,72 @@ describe("a set that is refused writes nothing", () => {
     ]);
   });
 
+  test("a pinned or newest catalog whose provenance, signature or trusted publisher fails is refused by that rule, and nothing is written", async () => {
+    /** The responses with the catalog packument's entry of `version` changed by `change`. */
+    const changed = (latest: string, version: string, change: (entry: Record<string, unknown>) => void) => {
+      const responses = registryResponses([CATALOG_1_3_0, CATALOG_1_3_1], latest);
+      const packument = JSON.parse(new TextDecoder().decode(responses.get(packumentOf(CATALOG_PACKAGE))));
+      change(packument.versions[version]);
+      responses.set(packumentOf(CATALOG_PACKAGE), new TextEncoder().encode(JSON.stringify(packument)));
+      return responses;
+    };
+    const unsigned = (entry: Record<string, unknown>) => {
+      (entry.dist as { signatures: unknown }).signatures = [];
+    };
+    const unpublished = (entry: Record<string, unknown>) => {
+      entry._npmUser = { name: "a maintainer" };
+    };
+    const cases: [string, Parameters<typeof channel>[0], string][] = [
+      [
+        "1.3.0",
+        { verifiedCatalogs: ["1.3.0"] },
+        "install-provenance: @libredb/provider-catalog@1.3.0: the registry lists no attestations for this version",
+      ],
+      [
+        "1.3.1",
+        { verifiedCatalogs: ["1.3.1"], responses: registryResponses([CATALOG_1_3_0, CATALOG_1_3_1], "1.3.1") },
+        "install-provenance: @libredb/provider-catalog@1.3.1: the registry lists no attestations for this version",
+      ],
+      [
+        "1.3.0",
+        { responses: changed("1.3.0", "1.3.0", unsigned) },
+        "install-registry-signature: @libredb/provider-catalog@1.3.0: ",
+      ],
+      [
+        "1.3.1",
+        { responses: changed("1.3.1", "1.3.1", unsigned) },
+        "install-registry-signature: @libredb/provider-catalog@1.3.1: ",
+      ],
+      [
+        "1.3.0",
+        { responses: changed("1.3.0", "1.3.0", unpublished) },
+        "install-trusted-publisher: @libredb/provider-catalog@1.3.0: the registry states no GitHub trusted publisher for this version (_npmUser.trustedPublisher.id is undefined)",
+      ],
+      [
+        "1.3.1",
+        { responses: changed("1.3.1", "1.3.1", unpublished) },
+        "install-trusted-publisher: @libredb/provider-catalog@1.3.1: the registry states no GitHub trusted publisher for this version (_npmUser.trustedPublisher.id is undefined)",
+      ],
+    ];
+    for (const [version, options, line] of cases) {
+      const out = fresh("out");
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      const result = await run(
+        ["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", out],
+        channel(options),
+      );
+      expect([version, result.code, result.err.length, result.err[0]?.startsWith(line), result.err.at(-1)]).toEqual([
+        version,
+        1,
+        2,
+        true,
+        "providers:install wrote nothing",
+      ]);
+      expect(fs.existsSync(out)).toBe(false);
+    }
+    expect(leftovers(scratch)).toEqual([]);
+  });
+
   test("a newest catalog that fails its verification or names no latest version is refused", async () => {
     const responses = registryResponses([CATALOG_1_3_0, CATALOG_1_3_1], "1.3.1");
     responses.set(tarballUrl(CATALOG_PACKAGE, "1.3.1"), CATALOG_1_3_0.tarball);
@@ -525,30 +656,11 @@ describe("a set that is refused writes nothing", () => {
     ]);
   });
 
-  test("a grants file the lock refuses writes nothing, after the lock's own refusal", async () => {
-    const grants = path.join(scratch, "no-such-grants.json");
-    const out = fresh("out");
-    const result = await run([
-      "--set",
-      writeSet([{ name: REDIS, version: "0.1.4" }]),
-      "--out",
-      out,
-      "--grants",
-      grants,
-    ]);
-    expect(result.code).toBe(1);
-    expect(result.err).toEqual([
-      `providers:lock: ${grants}: the grants file does not exist`,
-      "providers:lock wrote nothing",
-      "providers:install wrote nothing",
-    ]);
-    expect(fs.existsSync(out)).toBe(false);
-    expect(leftovers(scratch)).toEqual([]);
-  });
-
   test("a trusted root that verifies nothing refuses every provenance", async () => {
+    // A trusted root of the right shape whose Rekor logs are the certificate transparency logs and back.
+    const pinned = JSON.parse(fs.readFileSync(TRUSTED_ROOT, "utf8"));
     const root = `${fresh("root")}.json`;
-    fs.writeFileSync(root, "{}");
+    fs.writeFileSync(root, JSON.stringify({ ...pinned, tlogs: pinned.ctlogs, ctlogs: pinned.tlogs }));
     const result = await run([
       "--set",
       writeSet([{ name: REDIS, version: "0.1.4" }]),
@@ -563,13 +675,16 @@ describe("a set that is refused writes nothing", () => {
 });
 
 describe("the child admission", () => {
-  /** A planted admission program that writes `result` to its --result file and exits with `code`. */
-  function plantedAdmission(result: unknown, code: number): string {
+  /** A planted admission program that runs `change`, writes `result` to its --result file and exits with `code`. */
+  function plantedAdmission(result: unknown, code: number, change = ""): string {
     const program = `${fresh("admit")}.mjs`;
     fs.writeFileSync(
       program,
       [
         'import fs from "node:fs";',
+        'import path from "node:path";',
+        'const operator = process.argv[process.argv.indexOf("--operator") + 1];',
+        change,
         'const at = process.argv.indexOf("--result");',
         `if (${JSON.stringify(result)} !== null) fs.writeFileSync(process.argv[at + 1], ${JSON.stringify(JSON.stringify(result))});`,
         `process.exit(${code});`,
@@ -625,6 +740,92 @@ describe("the child admission", () => {
       `install-admission: ${BUNDLED}: the child admission refused the bundled lock as PROVIDER_LOCK_INVALID (lock-missing)`,
       "providers:install wrote nothing",
     ]);
+  });
+
+  test("the child's exit code must agree with its result: 0 with admitted true, 3 with admitted false; anything else is raised and nothing is written", async () => {
+    const admitted = { schema: "libredb.provider-admission/1", admitted: true, lock: null, refusals: [] };
+    const refused = {
+      schema: "libredb.provider-admission/1",
+      admitted: false,
+      lock: null,
+      refusals: [{ directory: "operator", name: REDIS, version: "0.1.4", code: "C", rule: "r" }],
+    };
+    for (const [result, code, says] of [
+      [admitted, 3, "admits"],
+      [refused, 0, "refuses"],
+    ] as const) {
+      const program = plantedAdmission(result, code);
+      const out = fresh("out");
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      await expect(
+        run(["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", out], channel({ admitProgram: program })),
+      ).rejects.toThrow(
+        `the child admission ${program} ended with exit code ${code} and a result that ${says} the operator directory`,
+      );
+      expect(fs.existsSync(out)).toBe(false);
+    }
+    expect(leftovers(scratch)).toEqual([]);
+  });
+
+  test("a child that changes the staging directory is refused as install-admission-tampered, and nothing is written", async () => {
+    const admitted = { schema: "libredb.provider-admission/1", admitted: true, lock: null, refusals: [] };
+    const redis = `path.join(operator, "@libredb", "provider-redis", "0.1.4")`;
+    for (const change of [
+      'fs.writeFileSync(path.join(operator, "extra.js"), "");',
+      'fs.appendFileSync(path.join(operator, "providers.lock.json"), " ");',
+      `fs.writeFileSync(path.join(${redis}, "libredb-provider.json"), "{}");`,
+      `fs.unlinkSync(path.join(${redis}, "package.json"));`,
+      `fs.mkdirSync(path.join(${redis}, "empty"));`,
+      `fs.symlinkSync("/etc", path.join(${redis}, "link"));`,
+    ]) {
+      const program = plantedAdmission(admitted, 0, change);
+      const out = fresh("out");
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      const result = await run(
+        ["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", out],
+        channel({ admitProgram: program }),
+      );
+      expect([change, { code: result.code, err: result.err }]).toEqual([
+        change,
+        {
+          code: 1,
+          err: [
+            `install-admission-tampered: ${stagingDirectory(out)}: the child admission changed the staging directory, which holds only what the installer wrote before it ran`,
+            "providers:install wrote nothing",
+          ],
+        },
+      ]);
+      expect(fs.existsSync(out)).toBe(false);
+    }
+    expect(leftovers(scratch)).toEqual([]);
+  });
+
+  test("a child that does not end within its timeout is killed and refused as install-admission-timeout, and nothing is written", async () => {
+    // A top level that never yields: it spins, and ends on its own only after 30 s, so a run without the timeout
+    // fails on the test's own timeout instead of leaving a process behind.
+    const program = `${fresh("admit")}.mjs`;
+    fs.writeFileSync(program, "const end = Date.now() + 30000;\nwhile (Date.now() < end) {}\n");
+    const out = fresh("out");
+    const started = Date.now();
+    const result = await run(
+      ["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", out],
+      channel({ admitProgram: program, admissionTimeoutMs: 500 }),
+    );
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect({ code: result.code, err: result.err }).toEqual({
+      code: 1,
+      err: [
+        `install-admission-timeout: ${program}: the child admission did not end within 500 ms, so it was killed`,
+        "providers:install wrote nothing",
+      ],
+    });
+    expect(fs.existsSync(out)).toBe(false);
+    expect(leftovers(scratch)).toEqual([]);
+  });
+
+  test("a real run gives the child admission 30 s: about 40 times the 0.70 s it took over the 38 packages the installer can admit", () => {
+    expect(ADMISSION_TIMEOUT_MS).toBe(30_000);
+    expect(defaultChannel("/admit.mjs").admissionTimeoutMs).toBe(ADMISSION_TIMEOUT_MS);
   });
 
   test("a child that ends with any other code is raised, and the staging directory is removed", async () => {
