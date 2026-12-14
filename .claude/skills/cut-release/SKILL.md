@@ -21,7 +21,7 @@ below:
    it in a browser against real engines; it is part of the release, not an optional extra.
 
 ```
-bump commit on main -> all main workflows green -> draft release (hand-written notes)
+bump commit on main -> all main workflows green -> package and upgrade rehearsals green -> draft release (hand-written notes)
   -> push bare tag -> release-artifacts: build assets -> verify asset set -> PUBLISH (last)
      -> dispatch npm-publish (--ref tag, NO version input)
      -> dispatch docker-build-push (--ref tag, publish_latest=true; false for a release candidate) -> dispatch helm-release (tag ref)
@@ -171,6 +171,55 @@ Those nine sites do **not** all pin the same Helm CLI. Seven run Helm 4.1.3; `he
 client installs the chart into a cluster and our users install with Helm 3, and `package-rehearsal.yml`'s
 `chart` job, its copy installing a chosen image tag, stays with it. The split is enforced by
 `tests/unit/helm-pin-matrix.test.ts` in the required test lane - do not unify the odd one out.
+
+**Rehearse the packages and the upgrade on the bump commit.**
+`release-artifacts.yml` refuses every commit but its tag, and the snap job publishes before the release does, so these runs are the only place a package leg or an upgrade fails before it costs a patch version (`docs/DISTRIBUTION.md`, "Rehearsing a release before the tag").
+Dispatch them once the six workflows above are green, while `main` still points at the bump commit, and check that each run's `headSha` is `<bump-sha>`:
+
+```bash
+short=$(git rev-parse --short=7 <bump-sha>)     # the image docker-build-push pushed for the bump commit is sha-$short
+gh workflow run package-rehearsal.yml --ref main -f image_tag="sha-$short"
+gh workflow run payload-rehearsal.yml --ref main
+gh workflow run flatpak-smoke.yml --ref main
+gh workflow run npm-publish.yml --ref main -f dry_run=true     # NO version input
+gh workflow run azure-marketplace-package.yml --ref main -f version="sha-$short" \
+  -f packageVersion="$(cat deploy/azure/package-version.txt)"
+```
+
+Then rehearse the upgrade from the previous release's data directory with `tests/live/upgrade-from-release-live.ts` (its docblock lists every variable and what it checks).
+Download the previous release's payload into a new empty directory and check it, build the candidate payload in a checkout of `<bump-sha>` that holds the release tags, and run the harness once per key source:
+
+```bash
+prev=<previous release, e.g. 2.0.0>
+s=<a new scratch directory>; mkdir -p "$s/dl" "$s/base" "$s/candidate"
+(cd "$s/dl" && gh release download "$prev" -R libredb/libredb-studio \
+  -p "libredb-studio-standalone-$prev-linux-x64.tar.gz" -p SHA256SUMS \
+  && sha256sum -c --ignore-missing SHA256SUMS)
+tar -xzf "$s/dl/libredb-studio-standalone-$prev-linux-x64.tar.gz" --strip-components=1 -C "$s/base"
+
+bun install --frozen-lockfile && bun run bundled:install
+heavy bash scripts/build-standalone-payload.sh dist --smoke
+tar -xzf "dist/libredb-studio-standalone-<version>-linux-x64.tar.gz" --strip-components=1 -C "$s/candidate"
+
+for key in jwt-secret bootstrap storage-key; do
+  UPGRADE_BASE_DIR="$s/base" UPGRADE_CANDIDATE_DIR="$s/candidate" UPGRADE_DATA_DIR="$s/sqlite-$key" \
+    UPGRADE_PORT=3310 UPGRADE_KEY_SOURCE="$key" heavy timeout 540 bun tests/live/upgrade-from-release-live.ts
+done
+```
+
+That is the SQLite store.
+Run the same loop again with `STORAGE_PROVIDER=postgres` and `STORAGE_POSTGRES_URL` naming an empty database on a throwaway PostgreSQL server, a new database for each run.
+Each case prints `ok` or `FAIL`, and the script exits non-zero when any case failed.
+
+The rest of the rehearsal is by hand: the candidate image started under each distinct deploy template contract (environment, port, volume, health path, command), one container at a time, and the catalog decision of `operator-release.yml`'s `submit-catalogs` job against a clone of each catalog it names (`k8s-operatorhub/community-operators` and `redhat-openshift-ecosystem/community-operators-prod`, forks under `libredb/`):
+
+```bash
+GITHUB_TOKEN=$(gh auth token) node scripts/operator-catalog-submission.mjs decide --version <version> \
+  --operator-dir <catalog clone>/operators/libredb-studio-operator --repo <upstream> --fork <fork>
+```
+
+A red rehearsal blocks the tag: fix it on `main` and rehearse the new bump commit, or the owner accepts that result in writing.
+Keep each run id or log with its result, since the release notes' `Action required:` lines come from what the upgrade legs found.
 
 ## Phase 3 - Draft release with hand-written notes
 
