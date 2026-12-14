@@ -138,7 +138,8 @@ export function outputRefusal(out: string): OutputRefusal | null {
 export interface OwnedRemoval {
   readonly path: string;
   readonly was: "out" | "leftover-staging";
-  readonly kind: "directory" | "file" | "link" | "other";
+  /** `other` is anything neither a link nor a directory: a file, or a special file. */
+  readonly kind: "directory" | "link" | "other";
 }
 
 /**
@@ -167,13 +168,7 @@ export function clearOwnedOutput(out: string): readonly OwnedRemoval[] {
   for (const { target, was } of [{ target: out, was: "out" as const }, ...leftovers]) {
     if (!exists(target)) continue;
     const found = fs.lstatSync(target);
-    const kind = found.isSymbolicLink()
-      ? "link"
-      : found.isDirectory()
-        ? "directory"
-        : found.isFile()
-          ? "file"
-          : "other";
+    const kind = found.isSymbolicLink() ? "link" : found.isDirectory() ? "directory" : "other";
     fs.rmSync(target, { recursive: true });
     removals.push({ path: target, was, kind });
   }

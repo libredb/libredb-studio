@@ -481,10 +481,10 @@ describe("an owned --out cleared before the install", () => {
     expect(fs.readdirSync(parent)).toEqual(["providers"]);
   });
 
-  test("a file at --out is removed and named as a file", () => {
+  test("a file at --out is removed and named as neither a link nor a directory", () => {
     const { parent, out } = freshOut();
     fs.writeFileSync(out, "");
-    expect(clearOwnedOutput(out)).toEqual([{ path: out, was: "out", kind: "file" }]);
+    expect(clearOwnedOutput(out)).toEqual([{ path: out, was: "out", kind: "other" }]);
     expect(fs.readdirSync(parent)).toEqual([]);
   });
 
