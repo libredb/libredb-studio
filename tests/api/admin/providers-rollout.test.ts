@@ -7,7 +7,11 @@ import * as fs from "node:fs";
 import path from "node:path";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { logger } from "@/lib/logger";
-import { forgetProviderInstallConfig, recordProviderInstallConfig } from "@/lib/provider-install/install-outcome";
+import {
+  forgetProviderInstallConfig,
+  providerInstallConfig,
+  recordProviderInstallConfig,
+} from "@/lib/provider-install/install-outcome";
 import type { StoredReplica } from "@/lib/storage/types";
 import {
   FakeProviderSetStore,
@@ -85,6 +89,54 @@ describe("GET /api/admin/providers/rollout", () => {
     expect(body.versions[0]).not.toHaveProperty("document");
     await store.reportReplica(replica("studio-1", two.digest, "2026-12-15T09:58:00.000Z"));
     expect((await (await GET(request())).json()).restartRequired).toBe(false);
+  });
+
+  test("a replica's failed install is answered read from its row, never as the store's text", async () => {
+    const failure = {
+      failedDigest: "f".repeat(64),
+      refusals: [{ rule: "install-timeout", sentence: "It timed out." }],
+    };
+    await store.reportReplica({
+      ...replica("studio-0", null, "2026-12-15T09:59:00.000Z"),
+      state: "install-failed",
+      detail: JSON.stringify({ ...failure, serving: "bundled" }),
+    });
+    await store.reportReplica(replica("studio-1", null, "2026-12-15T09:59:00.000Z"));
+    const body = await (await GET(request())).json();
+    expect(body.replicas[0].failure).toEqual(failure);
+    expect(body.replicas[1].failure).toBeNull();
+    expect(body.replicas[0]).not.toHaveProperty("detail");
+  });
+
+  test("a replica's refusal sentences are answered with the server's paths named, never spelled", async () => {
+    const { directory } = providerInstallConfig() as { directory: string };
+    await store.reportReplica({
+      ...replica("studio-0", null, "2026-12-15T09:59:00.000Z"),
+      state: "install-failed",
+      detail: JSON.stringify({
+        failedDigest: "f".repeat(64),
+        refusals: [
+          { rule: "install-directory-refused", sentence: `${directory}/studio-0/set-1: refused by /app/p/lock` },
+        ],
+        serving: "bundled",
+      }),
+    });
+    const body = await (await GET(request())).json();
+    expect(body.replicas[0].failure.refusals).toEqual([
+      {
+        rule: "install-directory-refused",
+        sentence: "<install directory>/studio-0/set-1: refused by <bundled directory>/lock",
+      },
+    ]);
+  });
+
+  test("a replica row whose failure the reader refuses is raised as a 500, never shown as served", async () => {
+    await store.reportReplica({
+      ...replica("studio-0", null, "2026-12-15T09:59:00.000Z"),
+      state: "install-failed",
+      detail: JSON.stringify({ failedDigest: null, refusals: [{ rule: "x" }], serving: "bundled" }),
+    });
+    expect((await GET(request())).status).toBe(500);
   });
 
   test("a set of no package and no set at all are served as no installed set", async () => {

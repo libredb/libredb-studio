@@ -233,6 +233,8 @@ const STATE_MEMBER = "stateDirectory";
  * its reason. A new reader is refused by name.
  */
 const STATE_MEMBER_READERS: Readonly<Record<string, string>> = {
+  "src/components/admin/providers/ProviderCatalogTable.tsx":
+    "the install screen shows the catalog row's boolean the screen route answers, never a directory",
   "src/lib/db/provider-files.ts": "the database file admission reserves each served record's declared directory",
   "src/lib/db/server-catalog-compose.ts":
     "a package record holds its shipped manifest's declaration, and the set rule reads every declaration",

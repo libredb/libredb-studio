@@ -20,7 +20,8 @@ import { logger } from "@/lib/logger";
 import { onShutdown } from "@/lib/shutdown";
 import { getStorageProvider } from "@/lib/storage/factory";
 import type { ProviderSetStore, StoredReplica } from "@/lib/storage/types";
-import { type ProviderInstallOutcome, providerInstallOutcome } from "./install-outcome";
+import { isJsonObject } from "./document-forms";
+import { type ProviderInstallFailure, type ProviderInstallOutcome, providerInstallOutcome } from "./install-outcome";
 
 /** How often the row is written again, in milliseconds. */
 export const REPLICA_REPORT_INTERVAL_MS = 60_000;
@@ -73,6 +74,48 @@ export function replicaRow(outcome: ProviderInstallOutcome, replica: string, see
     bootedAt: outcome.bootedAt,
     seenAt,
   };
+}
+
+/** Whether `value` is one refusal line of a row's detail: exactly a rule and a sentence, each text. */
+function isRefusalLine(value: unknown): boolean {
+  return (
+    isJsonObject(value) &&
+    Object.keys(value).sort().join() === "rule,sentence" &&
+    typeof value.rule === "string" &&
+    typeof value.sentence === "string"
+  );
+}
+
+/**
+ * The failed install a row states, read back in the form `replicaRow` writes it: null for a `serving` row, which holds
+ * no detail, and for an `install-failed` row its failed digest and refusals. A row whose state and detail disagree, or
+ * whose detail is not that form, is raised naming the replica: the rollout view never shows such a row as served.
+ */
+export function replicaFailure(
+  row: Pick<StoredReplica, "replica" | "state" | "detail">,
+): ProviderInstallFailure | null {
+  if (row.state === "serving" && row.detail === null) return null;
+  let detail: unknown = null;
+  if (row.state === "install-failed" && row.detail !== null) {
+    try {
+      detail = JSON.parse(row.detail);
+    } catch {
+      detail = null;
+    }
+  }
+  if (
+    !isJsonObject(detail) ||
+    Object.keys(detail).sort().join() !== "failedDigest,refusals,serving" ||
+    detail.serving !== "bundled" ||
+    !(detail.failedDigest === null || typeof detail.failedDigest === "string") ||
+    !Array.isArray(detail.refusals) ||
+    !detail.refusals.every(isRefusalLine)
+  ) {
+    throw new Error(
+      `The row of replica ${row.replica} in the server store states no failed install in the form Studio writes`,
+    );
+  }
+  return { failedDigest: detail.failedDigest, refusals: detail.refusals as ProviderInstallFailure["refusals"] };
 }
 
 /** The outcome the boot install recorded; reporting before it is a boot order defect. */

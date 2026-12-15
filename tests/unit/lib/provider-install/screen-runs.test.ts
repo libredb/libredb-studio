@@ -84,7 +84,7 @@ function deps(answer: (request: InstallerChildRequest) => { report?: unknown; ru
       if (request.command === "install") sets.push(fs.readFileSync(flag(request, "--set"), "utf8"));
       const { report, run } = answer(request);
       if (report !== undefined) fs.writeFileSync(flag(request, "--report"), JSON.stringify(report));
-      return { code: 0, signal: null, timedOut: false, stdout: "", stderr: "", ...run };
+      return { code: 0, signal: null, timedOut: false, cancelled: false, stdout: "", stderr: "", ...run };
     },
     now: () => now,
     replica: () => REPLICA,
@@ -203,16 +203,37 @@ describe("runTrial", () => {
     expect(requests.length).toBe(2);
   });
 
+  test("the request's signal goes to the child; a run it cancelled is cancelled, and a signal aborted before the trial runs no child", async () => {
+    const cancel = new AbortController();
+    const cancelled = deps(() => ({ run: { code: null, signal: "SIGKILL", cancelled: true } }));
+    expect(await runTrial(config, "{}", cancelled.value, cancel.signal)).toEqual({ kind: "cancelled" });
+    expect(cancelled.requests[0]?.signal).toBe(cancel.signal);
+    cancel.abort();
+    const never = deps(() => ({ report: trialReport() }));
+    expect(await runTrial(config, "{}", never.value, cancel.signal)).toEqual({ kind: "cancelled" });
+    expect(never.requests).toEqual([]);
+    expect(fs.readdirSync(path.join(config.directory, REPLICA))).toEqual([]);
+    expect((await runTrial(config, "{}", never.value)).kind).toBe("report");
+  });
+
   test("a deadline is a timeout, a missing or unreadable report names the exit, and a thrown run frees the replica", async () => {
     const slow = deps(() => ({ run: { code: null, signal: "SIGKILL", timedOut: true } }));
     expect(await runTrial(config, "{}", slow.value)).toEqual({ kind: "timeout" });
-    const silent = deps(() => ({ run: { code: 2 } }));
-    expect(await runTrial(config, "{}", silent.value)).toEqual({ kind: "no-report", ended: "exit code 2" });
+    const silent = deps(() => ({ run: { code: 2, stderr: "Error: no admission\n" } }));
+    expect(await runTrial(config, "{}", silent.value)).toEqual({
+      kind: "no-report",
+      ended: "exit code 2",
+      stderr: "Error: no admission\n",
+    });
     const garbled = deps((request) => {
       fs.writeFileSync(flag(request, "--report"), "{");
       return { run: { code: null, signal: "SIGTERM" } };
     });
-    expect(await runTrial(config, "{}", garbled.value)).toEqual({ kind: "no-report", ended: "signal SIGTERM" });
+    expect(await runTrial(config, "{}", garbled.value)).toEqual({
+      kind: "no-report",
+      ended: "signal SIGTERM",
+      stderr: "",
+    });
     const broken = deps(() => {
       throw new Error("spawn ENOENT");
     });

@@ -11,7 +11,8 @@
  * - `runTrial`: `install --trial --set <scratch>/set.json --out <scratch>/set --report <scratch>/report.json`, with
  *   `--grants` when the operator's grants file is set, so the trial meets the grants the boot will. One trial at a time
  *   per replica: a second while one runs is `busy`, never queued. A deadline is `timeout`, and no readable report is
- *   `no-report` with how the run ended.
+ *   `no-report` with how the run ended. The caller's `signal`, the plans request's, goes to the child, which is killed
+ *   when it aborts: `cancelled`; a signal already aborted runs no child.
  *
  * The cache and the trial's flag live on `globalThis` under a registered symbol, since Next.js bundles each route
  * handler apart and the catalog and plans routes share them.
@@ -55,7 +56,8 @@ export type TrialRun =
   | { readonly kind: "report"; readonly report: InstallReport }
   | { readonly kind: "busy" }
   | { readonly kind: "timeout" }
-  | { readonly kind: "no-report"; readonly ended: string };
+  | { readonly kind: "cancelled" }
+  | { readonly kind: "no-report"; readonly ended: string; readonly stderr: string };
 
 interface RunsState {
   kept?: { readonly read: CatalogRead & { readonly ok: true }; readonly at: number };
@@ -151,9 +153,11 @@ export async function runTrial(
   config: ProviderInstallConfig,
   document: string,
   deps: ScreenRunDependencies,
+  signal?: AbortSignal,
 ): Promise<TrialRun> {
   const runs = state();
   if (runs.trialRunning) return { kind: "busy" };
+  if (signal?.aborted === true) return { kind: "cancelled" };
   runs.trialRunning = true;
   try {
     return await inScratch(config, deps, ".plan-", async (scratch) => {
@@ -174,10 +178,14 @@ export async function runTrial(
           ...(config.grantsFile === null ? [] : ["--grants", config.grantsFile]),
         ],
         env: installerEnvironment(config.bundledDirectory, path.join(/* turbopackIgnore: true */ scratch, "tmp")),
+        ...(signal === undefined ? {} : { signal }),
       });
       if (run.timedOut) return { kind: "timeout" };
+      if (run.cancelled) return { kind: "cancelled" };
       const report = reportAt(file, readInstallReport);
-      return report === null ? { kind: "no-report", ended: ended(run) } : { kind: "report", report };
+      return report === null
+        ? { kind: "no-report", ended: ended(run), stderr: run.stderr }
+        : { kind: "report", report };
     });
   } finally {
     runs.trialRunning = false;

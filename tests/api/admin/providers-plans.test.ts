@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "
 import * as fs from "node:fs";
 import path from "node:path";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { logger } from "@/lib/logger";
 import { forgetProviderInstallConfig, recordProviderInstallConfig } from "@/lib/provider-install/install-outcome";
 import { forgetScreenRuns } from "@/lib/provider-install/screen-runs";
 import { readProviderSet } from "@/lib/provider-install/set";
@@ -219,11 +220,151 @@ describe("an install plan", () => {
     expect([slow.status, (await slow.json()).reason]).toEqual([504, "trial-timeout"]);
     fake.script.trial = () => ({ run: { code: 2 } });
     const silent = await POST(post({ action: "install", name: ACME, version: "2.0.0" }));
-    expect([silent.status, (await silent.json()).error]).toEqual([
+    expect([silent.status, await silent.json()]).toEqual([
       502,
-      "The trial left no report Studio can read; it ended with exit code 2.",
+      {
+        error: "The trial left no report Studio can read; it ended with exit code 2.",
+        reason: "trial-no-report",
+        installerOutput: [],
+      },
     ]);
     expect(store.plans.size).toBe(0);
+  });
+
+  test("a trial that left no report answers the installer's last 20 lines of stderr, server paths named, and logs them", async () => {
+    const errors = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      const lines = Array.from({ length: 24 }, (_, index) => `line ${index + 1} at ${directory}/studio-0/x`);
+      fake.script.trial = () => ({
+        run: {
+          code: 1,
+          stderr: `${lines.join("\n")}\nError: in /app/p/lock\nfile:///opt/i.mjs:15506 ran /opt/providers-admit.mjs\n\n`,
+        },
+      });
+      const failed = await POST(post({ action: "install", name: ACME, version: "2.0.0" }));
+      const body = await failed.json();
+      expect([failed.status, body.reason, body.error]).toEqual([
+        502,
+        "trial-no-report",
+        "The trial left no report Studio can read; it ended with exit code 1.",
+      ]);
+      expect(body.installerOutput).toEqual([
+        ...Array.from({ length: 18 }, (_, index) => `line ${index + 7} at <install directory>/studio-0/x`),
+        "Error: in <bundled directory>/lock",
+        "file://<installer directory>/i.mjs:15506 ran <installer directory>/providers-admit.mjs",
+      ]);
+      expect(errors.mock.calls).toEqual([
+        [
+          "The provider installer's trial left no report",
+          undefined,
+          { route: "provider-install-screen", ended: "exit code 1", installerOutput: body.installerOutput },
+        ],
+      ]);
+      expect(store.plans.size).toBe(0);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  /** The installer lines a no-report trial answers when the installer module is `installer` and its stderr is `stderr`. */
+  async function installerLines(installer: string, stderr: string): Promise<string[]> {
+    recordProviderInstallConfig({ directory, grantsFile: null, installer, bundledDirectory: "/app/p" });
+    const errors = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      fake.script.trial = () => ({ run: { code: 1, stderr } });
+      const body = await (await POST(post({ action: "install", name: ACME, version: "2.0.0" }))).json();
+      return body.installerOutput;
+    } finally {
+      errors.mockRestore();
+    }
+  }
+
+  test("the installer's directory is named under either separator, as a Windows server spells it", async () => {
+    expect(
+      await installerLines(
+        "C:\\Studio\\dist\\providers-install.mjs",
+        "file:///C:/Studio/dist/providers-install.mjs:15506\nError: the child admission C:\\Studio\\dist\\providers-admit.mjs ended\n",
+      ),
+    ).toEqual([
+      "file:///<installer directory>/providers-install.mjs:15506",
+      "Error: the child admission <installer directory>\\providers-admit.mjs ended",
+    ]);
+  });
+
+  test("an installer at the file system root names no directory, which would rewrite every absolute path", async () => {
+    expect(await installerLines("/providers-install.mjs", "at /providers-install.mjs:3 reading /usr/lib/x\n")).toEqual([
+      "at /providers-install.mjs:3 reading /usr/lib/x",
+    ]);
+    expect(await installerLines("C:\\providers-install.mjs", "at C:\\providers-install.mjs:3\n")).toEqual([
+      "at C:\\providers-install.mjs:3",
+    ]);
+  });
+
+  test("a URL's user and password in the installer's lines are redacted, the scheme and host kept", async () => {
+    expect(
+      await installerLines(
+        "/opt/i.mjs",
+        "fetch via http://proxyuser:s3cret@proxy.local:3128 failed\nretry https://token@registry.example/x and https://registry.example/y\n",
+      ),
+    ).toEqual([
+      "fetch via http://<redacted>@proxy.local:3128 failed",
+      "retry https://<redacted>@registry.example/x and https://registry.example/y",
+    ]);
+  });
+
+  test("an installer whose admission module is missing is refused before any child runs, naming the missing module", async () => {
+    harness.deps = { ...fake.deps, installerProblem: () => "admission-missing" };
+    const refused = await POST(post({ action: "install", name: ACME, version: "2.0.0" }));
+    expect([refused.status, await refused.json()]).toEqual([
+      500,
+      {
+        error:
+          "The provider installer cannot run: providers-admit.mjs, the module its child admission runs, is missing beside it. Restore Studio's installer with both modules and restart Studio.",
+        reason: "installer-incomplete",
+      },
+    ]);
+    harness.deps = { ...fake.deps, installerProblem: () => "not-a-file" };
+    const gone = await POST(post({ action: "install", name: ACME, version: "2.0.0" }));
+    expect([gone.status, (await gone.json()).error]).toEqual([
+      500,
+      "The provider installer cannot run: LIBREDB_PROVIDER_INSTALLER no longer names a file. Restore Studio's installer and restart Studio.",
+    ]);
+    expect(fake.requests).toEqual([]);
+    expect(store.plans.size).toBe(0);
+  });
+
+  test("a client that stops waiting cancels the trial: its signal reaches the child, and the cancelled plan is answered, never stored", async () => {
+    const cancel = new AbortController();
+    const run = fake.deps.runInstaller;
+    let started: () => void = () => {};
+    const trialStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    harness.deps = {
+      ...fake.deps,
+      runInstaller: async (request) => {
+        if (request.command === "catalog") return run(request);
+        expect(request.signal).toBeInstanceOf(AbortSignal);
+        started();
+        await new Promise((resolve) => request.signal?.addEventListener("abort", resolve));
+        return { code: null, signal: "SIGKILL", timedOut: false, cancelled: true, stdout: "", stderr: "" };
+      },
+    };
+    const request = new Request("http://localhost:3000/api/admin/providers/plans", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "install", name: ACME, version: "2.0.0" }),
+      signal: cancel.signal,
+    });
+    const pending = POST(request);
+    await trialStarted;
+    cancel.abort();
+    const res = await pending;
+    expect([res.status, (await res.json()).reason]).toEqual([409, "trial-cancelled"]);
+    expect(store.plans.size).toBe(0);
+    // The cancelled trial freed the replica: the next plan runs.
+    harness.deps = fake.deps;
+    expect((await POST(post({ action: "install", name: ACME, version: "2.0.0" }))).status).toBe(201);
   });
 
   test("a trial while another runs on this replica is 409 trial-running", async () => {

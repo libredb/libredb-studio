@@ -92,9 +92,9 @@ export const FALSE_POSITIVES: readonly Listed[] = [
   },
   {
     path: "src/lib/storage/provider-type.ts",
-    declaration: "getStorageProviderType",
-    count: 2,
-    reason: "Studio's own storage backends (`STORAGE_PROVIDER`), not a database engine",
+    declaration: "SERVER_STORE_PROVIDERS",
+    count: 1,
+    reason: "Studio's own storage backends (`STORAGE_PROVIDER`) that keep a server store, not database engines",
   },
   {
     path: "src/lib/storage/provider-type.ts",

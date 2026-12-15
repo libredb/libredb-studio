@@ -238,9 +238,10 @@ export function screenDependencies(store: FakeProviderSetStore, now = new Date("
       requests.push(request);
       const { report, run } = request.command === "catalog" ? script.catalog() : script.trial(flag(request, "--set"));
       if (report !== undefined) fs.writeFileSync(flag(request, "--report"), JSON.stringify(report));
-      return { code: 0, signal: null, timedOut: false, stdout: "", stderr: "", ...run };
+      return { code: 0, signal: null, timedOut: false, cancelled: false, stdout: "", stderr: "", ...run };
     },
     now: () => clock.now,
+    installerProblem: () => null,
     replica: () => "studio-0",
     randomId: () => {
       ids += 1;

@@ -13,6 +13,7 @@ import {
 import {
   REPLICA_PRUNE_AFTER_MS,
   REPLICA_REPORT_INTERVAL_MS,
+  replicaFailure,
   replicaRow,
   type ReplicaReportDependencies,
   startProviderReplicaReports,
@@ -101,6 +102,42 @@ describe("the row", () => {
       refusals: [{ rule: "install-timeout", sentence: "late" }],
       serving: "bundled",
     });
+  });
+});
+
+describe("the row's failure, read back", () => {
+  const failure = { failedDigest: DIGEST, refusals: [{ rule: "install-timeout", sentence: "late" }] };
+
+  test("reads back what the writer wrote: the failure of an install-failed row, null for a serving one", () => {
+    expect(replicaFailure(replicaRow({ bootedAt: BOOTED, served: null, failure }, "h", BOOTED))).toEqual(failure);
+    const unread = replicaRow(
+      { bootedAt: BOOTED, served: null, failure: { failedDigest: null, refusals: [] } },
+      "h",
+      BOOTED,
+    );
+    expect(replicaFailure(unread)).toEqual({ failedDigest: null, refusals: [] });
+    const serving = replicaRow({ bootedAt: BOOTED, served: null, failure: null }, "h", BOOTED);
+    expect(replicaFailure(serving)).toBeNull();
+  });
+
+  test("a row whose state and detail disagree, or whose detail is not the writer's form, is raised naming the replica", () => {
+    const row = replicaRow({ bootedAt: BOOTED, served: null, failure }, "studio-0", BOOTED);
+    const refused = [
+      { ...row, detail: null },
+      { ...row, state: "serving" as const },
+      { ...row, detail: "not json" },
+      { ...row, detail: JSON.stringify({ ...failure, serving: "set" }) },
+      { ...row, detail: JSON.stringify({ ...failure, serving: "bundled", extra: 1 }) },
+      { ...row, detail: JSON.stringify({ failedDigest: 1, refusals: [], serving: "bundled" }) },
+      { ...row, detail: JSON.stringify({ failedDigest: null, refusals: {}, serving: "bundled" }) },
+      { ...row, detail: JSON.stringify({ failedDigest: null, refusals: [{ rule: "r" }], serving: "bundled" }) },
+      {
+        ...row,
+        detail: JSON.stringify({ failedDigest: null, refusals: [{ rule: "r", sentence: 2 }], serving: "bundled" }),
+      },
+      { ...row, detail: JSON.stringify([]) },
+    ];
+    for (const bad of refused) expect(() => replicaFailure(bad)).toThrow("studio-0");
   });
 });
 

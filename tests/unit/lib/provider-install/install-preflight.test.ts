@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "
 import * as fs from "node:fs";
 import path from "node:path";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
+import { installerProblem } from "@/lib/provider-install/installer-files";
 import { verifyProviderInstallEnvAtBoot } from "@/lib/provider-install/install-preflight";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 
@@ -25,6 +26,7 @@ const KEYS = [
 const scratch = scratchDirectory("libredb-install-preflight-");
 const installDir = path.join(scratch, "install");
 const installer = path.join(scratch, "providers-install.mjs");
+const admit = path.join(scratch, "providers-admit.mjs");
 const grants = path.join(scratch, "grants.json");
 const bundled = path.join(scratch, "bundled");
 let saved: Record<string, string | undefined>;
@@ -35,6 +37,7 @@ beforeEach(() => {
   fs.mkdirSync(installDir, { recursive: true });
   fs.mkdirSync(bundled, { recursive: true });
   fs.writeFileSync(installer, "");
+  fs.writeFileSync(admit, "");
   fs.writeFileSync(grants, "{}");
   forgetProvidersDirectory();
 });
@@ -160,6 +163,26 @@ describe("store", () => {
     expect(run().lines.slice(3, -2)).toEqual([
       ` LIBREDB_PROVIDER_INSTALLER is not an absolute path to a file: got ${JSON.stringify(scratch)}.`,
     ]);
+  });
+
+  test("an installer without the admission module beside it, which its trials and installs run, is refused by name", () => {
+    validStore();
+    fs.rmSync(admit);
+    const { result, lines } = run();
+    expect([result, lines.slice(3, -2)]).toEqual([
+      false,
+      [
+        ` LIBREDB_PROVIDER_INSTALLER ${JSON.stringify(installer)} has no providers-admit.mjs beside it, the module its child admission runs: install Studio's installer with both modules (in a checkout, node scripts/build-admit-module.mjs writes it).`,
+      ],
+    ]);
+  });
+
+  test("the installer's problem: none, not an absolute file, or no admission module beside it", () => {
+    expect(installerProblem(installer)).toBeNull();
+    expect(installerProblem("providers-install.mjs")).toBe("not-a-file");
+    expect(installerProblem(scratch)).toBe("not-a-file");
+    fs.rmSync(admit);
+    expect(installerProblem(installer)).toBe("admission-missing");
   });
 
   test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(

@@ -93,6 +93,22 @@ describe("GET /api/admin/providers/catalog", () => {
       reasons: [{ rule: "install-native", sentence: "it carries a native addon" }],
       inSet: null,
     });
+    expect(body.unlisted).toEqual([]);
+  });
+
+  test("a set package whose version or whose name the catalog no longer lists is answered as unlisted, so it can be removed", async () => {
+    store.versions.push(
+      setVersion(1, [
+        { name: ACME, version: "2.0.0", integrity: integrity("S") },
+        { name: "@libredb/provider-gone", version: "1.0.0", integrity: integrity("R") },
+        { name: REDIS, version: "0.0.9", integrity: integrity("Q") },
+      ]),
+    );
+    const body = await (await GET(request())).json();
+    expect(body.unlisted).toEqual([
+      { name: "@libredb/provider-gone", version: "1.0.0", missing: "name" },
+      { name: REDIS, version: "0.0.9", missing: "version" },
+    ]);
   });
 
   test("a row's reasons name the bundled directory, never its path", async () => {
@@ -119,6 +135,13 @@ describe("GET /api/admin/providers/catalog", () => {
       reason: "catalog-timeout",
       refusals: [],
     });
+  });
+
+  test("an installer whose admission module is missing is refused before the catalog child runs", async () => {
+    harness.deps = { ...fake.deps, installerProblem: () => "admission-missing" };
+    const res = await GET(request());
+    expect([res.status, (await res.json()).reason]).toEqual([500, "installer-incomplete"]);
+    expect(fake.requests).toEqual([]);
   });
 
   test("off mode is 409 with the reason the screen is read-only, governance first, and no audit event", async () => {

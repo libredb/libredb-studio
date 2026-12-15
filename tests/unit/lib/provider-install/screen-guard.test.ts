@@ -5,7 +5,8 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { forgetProviderInstallConfig, recordProviderInstallConfig } from "@/lib/provider-install/install-outcome";
-import { INSTALL_UNAVAILABLE_SENTENCES, installUnavailable } from "@/lib/provider-install/screen-guard";
+import { installUnavailable } from "@/lib/provider-install/screen-guard";
+import { INSTALL_UNAVAILABLE_SENTENCES } from "@/lib/provider-install/screen-sentences";
 
 const KEYS = ["GOVERNANCE_SOURCE", "STORAGE_PROVIDER"] as const;
 const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
@@ -45,6 +46,13 @@ describe("installUnavailable", () => {
       "install-local-storage",
       "install-switch-off",
     ]);
-    expect(INSTALL_UNAVAILABLE_SENTENCES["install-switch-off"]).toContain("LIBREDB_PROVIDER_INSTALL=store");
+    expect(INSTALL_UNAVAILABLE_SENTENCES).toEqual({
+      "install-governance":
+        "Installing providers is off while governance is on: GOVERNANCE_SOURCE is set, so its values decide which providers Studio serves.",
+      "install-local-storage":
+        "Installing providers needs a server store. Set STORAGE_PROVIDER to sqlite or postgres, then LIBREDB_PROVIDER_INSTALL=store with LIBREDB_PROVIDER_INSTALL_DIR, and restart Studio.",
+      "install-switch-off":
+        "Installing providers is off. Set LIBREDB_PROVIDER_INSTALL=store with LIBREDB_PROVIDER_INSTALL_DIR, and restart Studio.",
+    });
   });
 });

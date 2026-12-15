@@ -26,6 +26,7 @@
 import { decodeJson } from "@/lib/provider-host/provider-artifact";
 import { isRecord } from "@/lib/is-record";
 import type { CatalogRow, ProviderCatalog } from "./catalog";
+import { BUNDLED_NAME_RULE } from "./screen-sentences";
 import type { ProviderSetPackage } from "./set";
 import type { TarEntry } from "./tarball";
 
@@ -336,7 +337,7 @@ export function bundledRefusals(
   bundled: readonly BundledPackageIds[],
 ): InstallRefusal[] {
   if (bundled.some((pkg) => pkg.name === id.name)) {
-    return [refusal("install-bundled-name", id, "the bundled providers directory holds a package of this name")];
+    return [refusal(BUNDLED_NAME_RULE, id, "the bundled providers directory holds a package of this name")];
   }
   return (engines ?? []).flatMap((engine) =>
     bundled

@@ -2,12 +2,23 @@ import "../../setup-dom";
 import "../../helpers/mock-navigation";
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { act, cleanup, render, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import React from "react";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import type { ProviderPackagesResponse } from "@/app/api/admin/providers/route";
 import type { ProviderPackageState } from "@/lib/provider-host/package-states";
 import { ProviderPackagesTab } from "@/components/admin/tabs/ProviderPackagesTab";
+import { INSTALL_UNAVAILABLE_SENTENCES } from "@/lib/provider-install/screen-sentences";
+import { BUNDLED_NAME_RULE } from "@/lib/provider-install/screen-sentences";
+import {
+  catalogAnswer,
+  catalogRow,
+  DIGEST_TWO,
+  jsonResponse,
+  mockScreenFetch,
+  planAnswer,
+  version,
+} from "../../helpers/provider-install-screen-ui";
 
 const DIGEST = `sha256-${"a".repeat(64)}`;
 
@@ -121,5 +132,80 @@ describe("ProviderPackagesTab", () => {
         "The provider packages could not be read (network down).",
       );
     });
+  });
+  test("while the packages load the tab is busy and says so", async () => {
+    mockGlobalFetch({ "/api/admin/providers": () => new Promise(() => {}) });
+    const { container } = await renderTab();
+    expect(container.querySelector('[aria-busy="true"]')?.textContent).toBe("Loading provider packages");
+  });
+
+  test("off mode says why the install screen is read-only and renders no install control", async () => {
+    const body: ProviderPackagesResponse = {
+      packages: [ADMITTED],
+      install: { mode: "off", unavailable: "install-governance" },
+    };
+    mockGlobalFetch({ "/api/admin/providers": { json: body } });
+    const { findByTestId, queryByRole } = await renderTab();
+    expect((await findByTestId("provider-install-unavailable")).textContent).toBe(
+      INSTALL_UNAVAILABLE_SENTENCES["install-governance"],
+    );
+    expect(queryByRole("button")).toBeNull();
+    expect(queryByRole("heading", { name: "Catalog" })).toBeNull();
+  });
+
+  test("store mode shows the install screen, and an applied plan reads the packages and the screen's state again", async () => {
+    const stub = mockScreenFetch();
+    try {
+      const body: ProviderPackagesResponse = {
+        packages: [ADMITTED],
+        install: { mode: "store", desired: version(2), served: { version: 2, digest: DIGEST_TWO }, failure: null },
+      };
+      stub.route("GET /api/admin/providers", () => jsonResponse(200, body));
+      stub.route("POST /api/admin/providers/plans", () => jsonResponse(201, planAnswer()));
+      stub.route("POST /api/admin/providers/plans/00000000000000000000000000000001/apply", () =>
+        jsonResponse(200, version(3)),
+      );
+      const { findByRole, getByRole } = await renderTab();
+      fireEvent.click(await findByRole("button", { name: "Install @libredb/provider-redis 0.1.4" }));
+      const dialog = await findByRole("dialog");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Apply the plan" }));
+      await waitFor(() => expect(stub.calls.filter((call) => call.path === "/api/admin/providers").length).toBe(2));
+      expect(getByRole("heading", { name: "Provider packages" })).not.toBeNull();
+    } finally {
+      stub.restore();
+    }
+  });
+
+  test("the catalog's bundled section shows the version this replica's bundled directory holds, never an operator package's", async () => {
+    const stub = mockScreenFetch();
+    try {
+      const body: ProviderPackagesResponse = {
+        packages: [ADMITTED, { ...REFUSED_AT_LOCK, name: "@libredb/provider-mqtt", version: "9.9.9" }],
+        install: { mode: "store", desired: version(2), served: { version: 2, digest: DIGEST_TWO }, failure: null },
+      };
+      const bundled = {
+        rule: BUNDLED_NAME_RULE,
+        sentence: "the bundled providers directory holds a package of this name",
+      };
+      stub.route("GET /api/admin/providers", () => jsonResponse(200, body));
+      stub.route("GET /api/admin/providers/catalog", () =>
+        jsonResponse(
+          200,
+          catalogAnswer([
+            catalogRow({ name: "@libredb/provider-acme", version: "0.1.4", installable: false, reasons: [bundled] }),
+            catalogRow({ name: "@libredb/provider-mqtt", version: "0.1.4", installable: false, reasons: [bundled] }),
+          ]),
+        ),
+      );
+      const { findByText } = await renderTab();
+      const details = (await findByText("Bundled with this image (2)")).closest("details") as HTMLElement;
+      const rows = within(details).getAllByTestId("provider-catalog-bundled-row");
+      expect(rows.map((row) => row.querySelectorAll("td")[1]?.textContent)).toEqual([
+        "0.1.3",
+        "Not among this replica's packages",
+      ]);
+    } finally {
+      stub.restore();
+    }
   });
 });
