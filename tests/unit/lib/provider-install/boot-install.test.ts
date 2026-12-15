@@ -18,6 +18,7 @@ import {
   type BootInstallDependencies,
   installStoredProviderSetAtBoot,
   type ProviderInstallConfig,
+  STORE_WAIT_MS,
 } from "@/lib/provider-install/boot-install";
 import {
   forgetProviderInstallConfig,
@@ -58,11 +59,14 @@ function row(version: number, document: string): ProviderSetVersion {
   };
 }
 
-/** A fake store holding `rows`, the highest the desired one; `fail` makes every read throw. */
-function fakeStore(rows: readonly ProviderSetVersion[], fail?: Error) {
+/** A fake store holding `rows`, the highest the desired one; `fail` makes the first `failures.left` reads throw. */
+function fakeStore(rows: readonly ProviderSetVersion[], fail?: Error, failures = { left: Number.POSITIVE_INFINITY }) {
   return async () => ({
     async readDesiredProviderSet() {
-      if (fail) throw fail;
+      if (fail && failures.left > 0) {
+        failures.left -= 1;
+        throw fail;
+      }
       return rows.length === 0 ? null : rows.reduce((a, b) => (a.version > b.version ? a : b));
     },
     async listProviderSetVersions(): Promise<ProviderSetVersionSummary[]> {
@@ -153,14 +157,29 @@ afterAll(() => {
   removeScratch(scratch);
 });
 
-/** The dependencies of a boot over `rows` with `runner`. */
+/**
+ * The dependencies of a boot over `rows` with `runner`; a store given `fail` refuses `failures` reads (every read by
+ * default). The clock moves only by the waits, which `sleeps` records, so a bounded wait runs at once.
+ */
 function deps(
   rows: readonly ProviderSetVersion[],
   runner: ReturnType<typeof recordingRunner>,
   fail?: Error,
   replica = REPLICA,
+  failures = Number.POSITIVE_INFINITY,
+  sleeps: number[] = [],
 ): BootInstallDependencies {
-  return { store: fakeStore(rows, fail), runInstaller: runner.runInstaller, now: () => NOW, replica: () => replica };
+  let clock = NOW.getTime();
+  return {
+    store: fakeStore(rows, fail, { left: failures }),
+    runInstaller: runner.runInstaller,
+    now: () => new Date(clock),
+    sleep: async (ms) => {
+      sleeps.push(ms);
+      clock += ms;
+    },
+    replica: () => replica,
+  };
 }
 
 describe("a store with no set to install", () => {
@@ -456,11 +475,15 @@ describe("install-failed, explicit, the bundled packages served alone", () => {
     });
   });
 
-  test("a store that cannot be read: the bundled packages alone, no failed digest, and an earlier boot's set removed", async () => {
+  test("a store that cannot be read within the bound: the bundled packages alone, no failed digest, and an earlier boot's set removed", async () => {
     const earlier = path.join(mine, `set-${"1".repeat(64)}`);
     fs.mkdirSync(earlier, { recursive: true });
     const runner = installingRunner();
-    await installStoredProviderSetAtBoot(config, deps([], runner, new Error("connect ECONNREFUSED")));
+    const sleeps: number[] = [];
+    await installStoredProviderSetAtBoot(
+      config,
+      deps([], runner, new Error("connect ECONNREFUSED"), REPLICA, Number.POSITIVE_INFINITY, sleeps),
+    );
     expect(runner.requests).toEqual([]);
     expect(providerInstallOutcome()).toEqual({
       bootedAt: NOW.toISOString(),
@@ -468,10 +491,36 @@ describe("install-failed, explicit, the bundled packages served alone", () => {
       failure: {
         failedDigest: null,
         refusals: [
-          { rule: "install-store-unreadable", sentence: "the server store could not be read: connect ECONNREFUSED" },
+          {
+            rule: "install-store-unreadable",
+            sentence: "the server store could not be read in 30 s, over 7 attempts: connect ECONNREFUSED",
+          },
         ],
       },
     });
     expect(fs.existsSync(earlier)).toBe(false);
+    // Attempts at 0, 1, 3, 7, 15, 23 and 30 s: the waits double from 1 s up to 8 s and stop at the bound.
+    expect(STORE_WAIT_MS).toBe(30_000);
+    expect(sleeps).toEqual([1000, 2000, 4000, 8000, 8000, 7000]);
+    expect(logs.warn.mock.calls.map(([message, fields]: unknown[]) => [message, fields])).toEqual(
+      [1, 2, 3, 4, 5, 6, 7].map((attempt) => [
+        "The server store could not be read for the boot install",
+        { route: "provider-install", attempt, error: "connect ECONNREFUSED" },
+      ]),
+    );
+  });
+
+  test("a store that refuses twice and then answers installs the desired set as if it had answered at once", async () => {
+    const desired = row(1, setDocument(["redis"]));
+    const runner = installingRunner();
+    const sleeps: number[] = [];
+    await installStoredProviderSetAtBoot(
+      config,
+      deps([desired], runner, new Error("connect ECONNREFUSED"), REPLICA, 2, sleeps),
+    );
+    expect(runner.requests.length).toBe(1);
+    expect(providerInstallOutcome()).toMatchObject({ served: { version: 1, digest: desired.digest }, failure: null });
+    expect(sleeps).toEqual([1000, 2000]);
+    expect(logs.warn.mock.calls.length).toBe(2);
   });
 });

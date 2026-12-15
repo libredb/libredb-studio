@@ -11,7 +11,10 @@
  *    connection paths. This replica's own directory is `<install directory>/<replica id>`, the host name, so replicas
  *    sharing a volume never touch each other's; a replica id that is not one path segment is raised. Every entry an
  *    earlier boot left in it is removed, each named at info.
- * 2. It reads the desired set version from the server store. A store that cannot be read is `install-store-unreadable`.
+ * 2. It reads the desired set version from the server store, waiting for a store that is not readable yet: pods of a
+ *    fresh install can start before the store accepts connections. Each failed read is logged at warn
+ *    with its attempt and error, and read again after a wait that doubles from 1 s up to 8 s, for `STORE_WAIT_MS` in
+ *    all; a store still unreadable then is `install-store-unreadable`, naming the bound, the attempts and the last error.
  * 3. No set version, or one whose set names no package, installs nothing and adopts no operator directory.
  * 4. A stored set the strict reader refuses (./stored-set.ts) is never installed: each rule is the failure.
  * 5. Otherwise the installer runs as a child (./installer-child.ts) in a new scratch directory `.boot-<random>` of this
@@ -68,6 +71,8 @@ export interface BootInstallDependencies {
   readonly store: () => Promise<Pick<ProviderSetStore, "readDesiredProviderSet">>;
   readonly runInstaller: (request: InstallerChildRequest) => Promise<InstallerChildRun>;
   readonly now: () => Date;
+  /** Resolves after `ms` milliseconds: the wait between two reads of a store that is not readable yet. */
+  readonly sleep: (ms: number) => Promise<void>;
   /** This replica's id, the name of its own directory under the install directory. */
   readonly replica: () => string;
 }
@@ -78,9 +83,20 @@ export const BOOT_INSTALL_DEPENDENCIES: BootInstallDependencies = {
   store: async () => (await getStorageProvider()) as ProviderSetStore,
   runInstaller: (request) => runInstallerChild(request),
   now: () => new Date(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   // The id the replica's row in the store has too (./replica-report.ts).
   replica: () => os.hostname(),
 };
+
+/**
+ * How long the boot install waits for the server store to become readable (step 2 of the module's docblock). It fits
+ * the chart's startup budget with the screen on, 180 s at least (docs/HELM_CHART.md, "17. Provider install screen"):
+ * this wait, 30 s, plus the installer's deadline, `INSTALLER_DEADLINE_MS` (120 s), is 150 s, which leaves 30 s of the
+ * budget for the rest of the server's boot. A read that never settles is bounded by the store's own connect timeout.
+ */
+export const STORE_WAIT_MS = 30_000;
+const FIRST_STORE_WAIT_MS = 1000;
+const LONGEST_STORE_WAIT_MS = 8000;
 
 const ROUTE = "provider-install";
 const SCRATCH_PREFIX = ".boot-";
@@ -131,17 +147,15 @@ async function decide(
   deps: BootInstallDependencies,
   bootedAt: string,
 ): Promise<ProviderInstallOutcome> {
-  let desired: ProviderSetVersion | null;
-  try {
-    desired = await (await deps.store()).readDesiredProviderSet();
-  } catch (error) {
-    const sentence = `the server store could not be read: ${error instanceof Error ? error.message : String(error)}`;
+  const stored = await readDesiredWithin(deps);
+  if ("unreadable" in stored) {
     return {
       bootedAt,
       served: null,
-      failure: { failedDigest: null, refusals: [{ rule: "install-store-unreadable", sentence }] },
+      failure: { failedDigest: null, refusals: [{ rule: "install-store-unreadable", sentence: stored.unreadable }] },
     };
   }
+  const { desired } = stored;
   if (desired === null) return { bootedAt, served: null, failure: null };
   const failed = (refusals: readonly InstallRefusalLine[]): ProviderInstallOutcome => ({
     bootedAt,
@@ -162,6 +176,30 @@ async function decide(
   const refusals = await install(config, directory, deps, desired, out);
   if (refusals !== null) return failed(refusals);
   return { bootedAt, served: { version: desired.version, digest: read.digest, directory: out }, failure: null };
+}
+
+/** Step 2: the desired set version, read within `STORE_WAIT_MS`, or the sentence of a store still unreadable then. */
+async function readDesiredWithin(
+  deps: BootInstallDependencies,
+): Promise<{ readonly desired: ProviderSetVersion | null } | { readonly unreadable: string }> {
+  const deadline = deps.now().getTime() + STORE_WAIT_MS;
+  let wait = FIRST_STORE_WAIT_MS;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return { desired: await (await deps.store()).readDesiredProviderSet() };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.warn("The server store could not be read for the boot install", { route: ROUTE, attempt, error: message });
+      const left = deadline - deps.now().getTime();
+      if (left <= 0) {
+        return {
+          unreadable: `the server store could not be read in ${STORE_WAIT_MS / 1000} s, over ${attempt} attempts: ${message}`,
+        };
+      }
+      await deps.sleep(Math.min(wait, left));
+      wait = Math.min(wait * 2, LONGEST_STORE_WAIT_MS);
+    }
+  }
 }
 
 /** Step 5: runs the installer for `desired` into `out`; answers null when it wrote the set, else the refusals. */
