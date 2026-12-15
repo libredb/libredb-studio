@@ -1179,3 +1179,113 @@ that is not a semver (latest, a branch, a digest) cannot be compared and is acce
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{- /*
+providers.screen (#3539): "true" when the admin screen's store mode is on, "" otherwise. Read through `default dict`,
+so a values set that predates the block, as an upgrade with --reuse-values carries, renders as before.
+*/}}
+{{- define "libredb-studio.providersScreenEnabled" -}}
+{{- if dig "screen" "enabled" false (.Values.providers | default dict) }}true{{- end }}
+{{- end }}
+
+{{- /*
+The grant rows of providers.screen, an empty list when there are none.
+*/}}
+{{- define "libredb-studio.providersScreenGrants" -}}
+{{- dig "screen" "grants" list (.Values.providers | default dict) | toJson }}
+{{- end }}
+
+{{- /*
+The measured floors of providers.screen (docs/HELM_CHART.md, "17. Provider install screen"): the memory limit, in MiB,
+1.5 times 706 MiB, the highest memory.peak of the server booting with a 38-package install and then running two
+trials in one cgroup, rounded up to 64Mi; and the startup budget, in seconds, 180, the installer's 120 s deadline plus
+the 60 s the chart's default probe gives a boot, above 1.5 times the longest measured boot with a 38-package install,
+22.6 s.
+*/}}
+{{- define "libredb-studio.providersScreenMemoryFloorMiB" -}}1088{{- end }}
+{{- define "libredb-studio.providersScreenStartupFloorSeconds" -}}180{{- end }}
+
+{{- /*
+A memory quantity in bytes, or "" for a form this chart does not parse: an integer, alone or with one of the binary
+suffixes Ki, Mi, Gi, Ti or the decimal ones K, M, G, T. A fraction or an exponent is not parsed.
+*/}}
+{{- define "libredb-studio.memoryBytes" -}}
+{{- $raw := . | toString | trim }}
+{{- if regexMatch `^[0-9]+(Ki|Mi|Gi|Ti|K|M|G|T)?$` $raw }}
+{{- $number := regexFind `^[0-9]+` $raw | int64 }}
+{{- $unit := regexReplaceAll `^[0-9]+` $raw "" }}
+{{- $factors := dict "" 1 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 "K" 1000 "M" 1000000 "G" 1000000000 "T" 1000000000000 }}
+{{- mul $number (get $factors $unit | int64) }}
+{{- end }}
+{{- end }}
+
+{{- /*
+The variables providers.screen writes, which no extraEnv entry may set in any render, so store mode has one source:
+LIBREDB_PROVIDER_INSTALL, its directory and its grants file; and the image's own LIBREDB_PROVIDER_INSTALLER, which
+names the installer the image ships. With the screen on, also LIBREDB_PROVIDERS_DIR, the values form of the operator
+directory, which the boot refuses beside store mode, and LIBREDB_DATA_PERSISTENCE, which the chart writes. An
+extraEnvFrom source carrying a name is a blind spot, as in effectiveBindAddress.
+*/}}
+{{- define "libredb-studio.providersScreenEnvGuards" -}}
+{{- $screen := include "libredb-studio.providersScreenEnabled" . }}
+{{- range .Values.extraEnv }}
+{{- $name := .name | default "" | toString }}
+{{- if has $name (list "LIBREDB_PROVIDER_INSTALL" "LIBREDB_PROVIDER_INSTALL_DIR" "LIBREDB_PROVIDER_GRANTS_FILE") }}
+{{- fail (printf "extraEnv entry %s is written by providers.screen: set providers.screen.enabled (and providers.screen.grants) instead, and remove the extraEnv entry" $name) }}
+{{- end }}
+{{- if eq $name "LIBREDB_PROVIDER_INSTALLER" }}
+{{- fail "extraEnv entry LIBREDB_PROVIDER_INSTALLER is the image's own: it names the installer the image ships, and Studio's launchers refuse it from anyone else; remove the entry" }}
+{{- end }}
+{{- if and $screen (eq $name "LIBREDB_PROVIDERS_DIR") }}
+{{- fail "providers.screen.enabled refuses extraEnv entry LIBREDB_PROVIDERS_DIR: the operator providers directory comes from the admin screen or from values, never both; remove the entry, or turn providers.screen.enabled off" }}
+{{- end }}
+{{- if and $screen (eq $name "LIBREDB_DATA_PERSISTENCE") }}
+{{- fail "providers.screen.enabled writes LIBREDB_DATA_PERSISTENCE from the persistence values, and extraEnv sets it too: remove the extraEnv entry" }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- /*
+The values providers.screen cannot work with, each named, so a values set the boot's preflight would refuse, or a pod
+the installer cannot fit in, fails the render instead: a storage provider that keeps no server store; providers.install,
+the values form of the set; governance, under which the set comes from values; an image that does not read
+LIBREDB_PROVIDER_INSTALL, release 2.0.0 and earlier, by the tag rule of providersInstallGuards; a memory limit this chart
+parses that is below the measured floor (a form it cannot parse, and no limit, are accepted); and a startup budget,
+failureThreshold times periodSeconds with Kubernetes' defaults of 3 and 10, below its floor, or no startup probe. The
+chart raises neither value itself: the operator chooses the pod's size.
+*/}}
+{{- define "libredb-studio.providersScreenGuards" -}}
+{{- include "libredb-studio.providersScreenEnvGuards" . }}
+{{- if include "libredb-studio.providersScreenEnabled" . }}
+{{- $storage := include "libredb-studio.storageProvider" . }}
+{{- if not (has $storage (list "sqlite" "postgres")) }}
+{{- fail (printf "providers.screen.enabled keeps the provider set in Studio's server store, and the effective config.storageProvider is %q, which keeps none: set config.storageProvider to sqlite or postgres, or postgresql.enabled=true, or turn providers.screen.enabled off" $storage) }}
+{{- end }}
+{{- if include "libredb-studio.providersInstallEnabled" . }}
+{{- fail "providers.screen.enabled refuses providers.install.enabled: the screen keeps the provider set in the server store and providers.install keeps it in values, and the server takes its set from one place; turn one of the two off" }}
+{{- end }}
+{{- if include "libredb-studio.governanceEnabled" . }}
+{{- fail "providers.screen.enabled refuses governance.enabled: under governance the provider set comes from values, never from the admin screen; use providers.install, or turn one of the two off" }}
+{{- end }}
+{{- $tag := default .Chart.AppVersion .Values.image.tag | toString }}
+{{- if regexMatch `^v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]*)?$` $tag }}
+{{- if semverCompare "<=2.0.0" (regexReplaceAll "[-+].*$" (trimPrefix "v" $tag) "") }}
+{{- fail (printf "providers.screen.enabled needs an application image after 2.0.0, and image.tag is %s: release 2.0.0 and earlier do not read LIBREDB_PROVIDER_INSTALL, so the screen would stay read-only; set image.tag to a later release" $tag) }}
+{{- end }}
+{{- end }}
+{{- $floorMiB := include "libredb-studio.providersScreenMemoryFloorMiB" . | int64 }}
+{{- $limit := dig "limits" "memory" "" (.Values.resources | default dict) | toString }}
+{{- $bytes := include "libredb-studio.memoryBytes" $limit }}
+{{- if and $bytes (lt ($bytes | int64) (mul $floorMiB 1048576)) }}
+{{- fail (printf "providers.screen.enabled runs the provider installer inside Studio's container at every pod start and at every plan, so resources.limits.memory must be at least %dMi, not %s (docs/HELM_CHART.md, \"17. Provider install screen\")" $floorMiB $limit) }}
+{{- end }}
+{{- $startupFloor := include "libredb-studio.providersScreenStartupFloorSeconds" . | int64 }}
+{{- if not .Values.startupProbe }}
+{{- fail (printf "providers.screen.enabled needs a startupProbe: the boot installs the provider set before the server answers, for up to 120 s, and without one the liveness probe restarts a slow boot; set startupProbe with failureThreshold times periodSeconds of at least %d" $startupFloor) }}
+{{- end }}
+{{- $budget := mul (.Values.startupProbe.failureThreshold | default 3 | int64) (.Values.startupProbe.periodSeconds | default 10 | int64) }}
+{{- if lt $budget $startupFloor }}
+{{- fail (printf "providers.screen.enabled installs the provider set before the server answers, for up to 120 s, so startupProbe.failureThreshold times startupProbe.periodSeconds must be at least %d, not %d" $startupFloor $budget) }}
+{{- end }}
+{{- end }}
+{{- end }}

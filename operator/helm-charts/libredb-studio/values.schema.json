@@ -371,6 +371,32 @@
               "description": "The install-providers init container's resources"
             }
           }
+        },
+        "screen": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Install provider packages from the admin screen: LIBREDB_PROVIDER_INSTALL=store, the set kept in the server store and installed into an emptyDir at every boot; false (default) renders nothing of this block"
+            },
+            "directory": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "sizeLimit": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(Ki|Mi|Gi|Ti)$",
+                  "description": "Size limit of the emptyDir the boot installs the provider set into, such as 256Mi"
+                }
+              }
+            },
+            "grants": {
+              "type": "array",
+              "items": { "type": "object" },
+              "description": "The operator's grant rows, mounted as LIBREDB_PROVIDER_GRANTS_FILE; empty grants nothing"
+            }
+          }
         }
       }
     },

@@ -444,6 +444,61 @@ With `networkPolicy.enabled` the chart's policy already allows TCP 443 to every 
 A cluster whose own policies narrow egress further must allow TCP 443 from Studio's pods to the registry.
 
 `tests/unit/helm-chart-providers-install.test.ts` pins these rules.
+`providers.install` and `providers.screen` (section 17) exclude each other.
+
+### 17. Provider install screen
+
+`providers.screen` lets a Studio admin install provider packages from the admin screen ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-from-the-admin-screen)).
+The server keeps the provider set in its store, and every pod start installs the desired set afresh from the npm registry, running the installer as a child inside Studio's own container.
+It is off by default, and a default render has no variable, volume, ConfigMap or annotation of it.
+
+**Objects.** Enabled, the chart renders in Studio's container:
+
+- `LIBREDB_PROVIDER_INSTALL=store` and `LIBREDB_PROVIDER_INSTALL_DIR=/providers`;
+- `LIBREDB_DATA_PERSISTENCE`, `persistent` when `/app/data` is a claim (`persistence.enabled`, or SQLite storage) and `ephemeral` otherwise, which the screen's restart cost reads;
+- the emptyDir `providers`, `providers.screen.directory.sizeLimit` (`64Mi`), mounted read-write at `/providers`, where each pod installs into `/providers/<pod name>/`;
+- with `providers.screen.grants`, the ConfigMap `<fullname>-provider-grants` holding `grants.json`, mounted read-only at `/etc/libredb-provider-grants`, `LIBREDB_PROVIDER_GRANTS_FILE` naming it, and the pod annotation `checksum/provider-grants`, so a grants change rolls the pods.
+
+No volume claim is offered: every boot installs afresh and trusts no directory an earlier boot left, so a volume that outlived the pod would save no registry read.
+The screen never writes grants; the values are their only source.
+
+**Render guards.** `providersScreenGuards` in `_helpers.tpl` fails the render, naming the value, for:
+
+- an effective storage provider other than `sqlite` or `postgres` (`postgresql.enabled` turns `local` into `postgres`), since the set is kept in the server store;
+- `providers.install.enabled` or `governance.enabled` beside it;
+- an image tag at or below 2.0.0, which does not read `LIBREDB_PROVIDER_INSTALL`, by the tag rule of section 16;
+- `resources.limits.memory` below `1088Mi`, in a form the chart parses (an integer with `Ki`, `Mi`, `Gi`, `Ti`, `K`, `M`, `G`, `T` or none); another form and no limit are accepted;
+- no `startupProbe`, or `failureThreshold` times `periodSeconds` below 180 s;
+- with the screen on, an `extraEnv` entry `LIBREDB_PROVIDERS_DIR` or `LIBREDB_DATA_PERSISTENCE`.
+
+In every render, screen on or off, it also fails for an `extraEnv` entry `LIBREDB_PROVIDER_INSTALL`, `LIBREDB_PROVIDER_INSTALL_DIR` or `LIBREDB_PROVIDER_GRANTS_FILE`, which only `providers.screen` writes, and `LIBREDB_PROVIDER_INSTALLER`, which is the image's own.
+The chart raises neither the memory limit nor the startup probe: the operator sizes the pod.
+More than one replica needs no rule of its own: each pod has its own emptyDir, and the chart's rules for the JWT secret and SQLite's single replica already apply.
+
+**Measured floors.** The memory floor is 1.5 times the highest measured peak, rounded up to a multiple of 64 Mi; the size limit is 1.5 times the highest measured size on disk, rounded up; the startup floor is 1.5 times the longest measured boot, but never under 180 s, the installer's 120 s deadline plus the 60 s the default probe gives a boot.
+
+| Set | Boot to ready (s) | `memory.peak` after boot (MiB) | Each trial (s) | `memory.peak` after two trials (MiB) | Installed set | Install directory at its fullest |
+| --- | --- | --- | --- | --- | --- | --- |
+| 10 packages | 4.75, 4.38, 4.50 | 339, 352, 350 | 3.7 to 4.2 | 457, 471, 474 | 3.9 MiB | 7.8 MiB |
+| 38 packages | 22.56, 17.52, 14.17 | 480, 476, 502 | 11.8 to 13.5 | 661, 650, 706 | 21.3 MiB | 42.5 MiB |
+
+Measured on 2026-12-15 under Node.js 24.24 with the standalone server (`DOCKER_BUILD=true bun run build`), its `NODE_OPTIONS` the chart's default (`--max-old-space-size=384 --max-semi-space-size=8`), SQLite storage, a bundled directory holding no package, and the built installer modules against registry.npmjs.org and catalog 1.1.0, whose 38 installable packages at their newest versions made the sets (the 10-package set is the first 10 by name).
+Each run held one `heavy` scope, whose `memory.peak` counts every process in it and the page cache they fill: the seeding of a fresh store with two set versions, the server booting and installing the larger one, then two plans, each a trial of one of the two sets, and an apply between them.
+Before each run the page cache of the `node` binary, both installer modules and `server.js` was dropped, as in a pod whose node has not read the image yet.
+The size on disk is `du` of the install directory every 0.25 s, at its fullest while a trial of the 38-package set ran beside the installed one.
+No request load ran beside the trials; section 15's load peaked at about 260 MB, so a trial under load needs that headroom, which the floor's margin gives.
+A set larger than 38 packages needs a measured raise.
+
+**Restart cost.** An applied change only writes the store, and each pod installs it at its next start; the chart restarts nothing, so run `kubectl rollout restart deployment/<fullname>` once the screen's rollout view asks for a restart.
+With one replica on a volume claim the old pod stops first (`maxSurge: 0`, section 7), so the restart is an outage of a boot and its install.
+With `LIBREDB_DATA_PERSISTENCE=ephemeral` and zero-config bootstrap, a new pod signs everyone out and generates a new admin password.
+Every pod start, an eviction, a drain or a scale-out included, reads the registry, so a scale-out pod installs the desired set even before a planned restart, and replicas can differ until it; the rollout view shows each.
+
+**Registry outage.** Unlike section 16, an install that fails does not hold the pod: the server starts, serves its bundled packages only, logs the failure at error and names it in the admin and rollout views as `install-failed`, and no boot retries it.
+
+**NetworkPolicy.** Studio's container reads `https://registry.npmjs.org` on TCP 443, which the chart's policy already allows to every address, as in section 16.
+
+`tests/unit/helm-chart-providers-screen.test.ts` pins these rules.
 
 ## Release Pipeline
 
