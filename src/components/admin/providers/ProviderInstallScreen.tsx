@@ -75,10 +75,19 @@ export function ProviderInstallScreen({
 
   const { rollout } = controller;
   const desired = install.desired;
+  const failedDigest = install.failure?.failedDigest ?? null;
+  // The revert after a failed boot install goes below the version that failed, not below the desired one: an admin may
+  // have applied a later version since, and the newest one below that could be the failed one itself.
   let revertTarget: number | null = null;
-  if (rollout.kind === "ready" && desired !== null) {
-    revertTarget = rollout.answer.versions.find(({ version }) => version < desired.version)?.version ?? null;
+  if (rollout.kind === "ready" && failedDigest !== null) {
+    const failed = rollout.answer.versions.find(({ digest }) => digest === failedDigest);
+    if (failed !== undefined) {
+      const lower = rollout.answer.versions.filter(({ version }) => version < failed.version);
+      revertTarget = lower.length === 0 ? null : Math.max(...lower.map(({ version }) => version));
+    }
   }
+  // A revert replaces the failed set only while that set is still the desired one.
+  const replacesFailed = failedDigest !== null && desired?.digest === failedDigest ? failedDigest : null;
 
   return (
     <div className="space-y-8">
@@ -128,7 +137,7 @@ export function ProviderInstallScreen({
       {open?.kind === "plan" && (
         <ProviderPlanDialog
           answer={open.answer}
-          replacesFailed={open.body.action === "revert" ? (install.failure?.failedDigest ?? null) : null}
+          replacesFailed={open.body.action === "revert" ? replacesFailed : null}
           onApply={async () => {
             const failure = await controller.apply(open.answer);
             if (failure === null) setOpen(null);

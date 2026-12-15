@@ -8,7 +8,7 @@ import { ShortHash, Time } from "./screen-parts";
 /**
  * The provider install screen's state (the `install` member of GET /api/admin/providers): in off mode the reason the
  * screen is read-only; in store mode the desired set, the set this replica serves and, when its boot could not install
- * the desired set, that failure with each rule and sentence and the revert to the newest lower version (`revertTarget`).
+ * the desired set, that failure with each rule and sentence and the revert to the newest version below the failed one (`revertTarget`).
  */
 export function ProviderInstallStatus({
   install,

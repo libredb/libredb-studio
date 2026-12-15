@@ -17,6 +17,7 @@ import {
   mockScreenFetch,
   planAnswer,
   version,
+  rolloutAnswer,
 } from "../../../helpers/provider-install-screen-ui";
 
 let fetchStub: ReturnType<typeof mockScreenFetch>;
@@ -181,5 +182,53 @@ describe("ProviderInstallScreen", () => {
     fireEvent.click(await waitFor(() => getByRole("button", { name: "Revert to version 1" })));
     const dialog = await waitFor(() => getByRole("dialog", { name: "Revert to version 1" }));
     expect(dialog.textContent).not.toContain("install failed at boot");
+  });
+
+  test("after a later apply, Revert targets the version below the failed one, and the plan names no failed digest it does not replace", async () => {
+    const DIGEST_THREE = "3".repeat(64);
+    fetchStub.route("GET /api/admin/providers/rollout", () =>
+      jsonResponse(
+        200,
+        rolloutAnswer({
+          desired: version(3, { digest: DIGEST_THREE }),
+          versions: [version(3, { digest: DIGEST_THREE }), version(2), version(1)],
+        }),
+      ),
+    );
+    fetchStub.route("POST /api/admin/providers/plans", () =>
+      jsonResponse(201, planAnswer({ plan: { ...planAnswer().plan, action: "revert", subject: "version 1" } })),
+    );
+    // Version 2 failed at boot on this replica; the admin has since applied version 3, which is not yet installed.
+    const failed: StoreStatus = {
+      mode: "store",
+      desired: version(3, { digest: DIGEST_THREE }),
+      served: null,
+      failure: { failedDigest: DIGEST_TWO, refusals: [{ rule: "install-timeout", sentence: "It timed out." }] },
+    };
+    const { getByRole, getAllByRole } = await renderScreen(failed);
+    const alert = getAllByRole("alert")[0]!;
+    const revert = await waitFor(() => within(alert).getByRole("button", { name: "Revert to version 1" }));
+    expect(within(alert).queryByRole("button", { name: "Revert to version 2" })).toBeNull();
+    fireEvent.click(revert);
+    const dialog = await waitFor(() => getByRole("dialog", { name: "Revert to version 1" }));
+    expect(posts()[0]?.body).toEqual({ action: "revert", toVersion: 1 });
+    expect(dialog.textContent).not.toContain("install failed at boot");
+  });
+
+  test("a failed digest no stored version has, or no failed digest at all, offers no revert", async () => {
+    const failed: StoreStatus = {
+      mode: "store",
+      desired: version(2),
+      served: null,
+      failure: { failedDigest: "9".repeat(64), refusals: [] },
+    };
+    const { getAllByRole } = await renderScreen(failed);
+    const alert = getAllByRole("alert")[0]!;
+    await waitFor(() => expect(alert.textContent).toContain("No earlier set version exists to revert to"));
+    cleanup();
+    const unread = await renderScreen({ ...failed, failure: { failedDigest: null, refusals: [] } });
+    await waitFor(() =>
+      expect(unread.getAllByRole("alert")[0]!.textContent).toContain("No earlier set version exists to revert to"),
+    );
   });
 });
