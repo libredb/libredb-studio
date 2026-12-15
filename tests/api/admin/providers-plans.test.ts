@@ -332,8 +332,9 @@ describe("no path reaches a body", () => {
     const text = JSON.stringify(body);
     expect(text).not.toContain(directory);
     expect(text).not.toContain("/app/p");
+    // The subject is a path the platform joined, so its separator is the platform's.
     expect(body.report.refusals[0].subject).toMatch(
-      /^<install directory>\/studio-0\/\.plan-[^/]+\/set\/@libredb\/provider-acme$/,
+      /^<install directory>[\\/]studio-0[\\/]\.plan-[^\\/]+[\\/]set[\\/]@libredb[\\/]provider-acme$/,
     );
     expect(body.report.refusals[0].sentence).toContain("the bundled copy at <bundled directory>/acme is older");
   });
