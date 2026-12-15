@@ -100,7 +100,7 @@ describe("the install screen over a real SQLite store and real installer childre
       expect(made.claims[0].engines[0].engine).toBe("prometheus");
       expect(made.restartCost.cases.map((found: Record<string, unknown>) => found.case)).toEqual([
         "single-replica",
-        "sqlite-store",
+        "unshared-store",
       ]);
       expect(fs.readdirSync(path.join(install, os.hostname()))).toEqual([]);
       const stale = await (

@@ -266,7 +266,7 @@ export function screenDependencies(store: FakeProviderSetStore, now = new Date("
       authSecrets: { jwtSecret: "environment", adminPassword: "environment" },
       dataPersistence: "persistent",
       authProvider: "local",
-      storage: "postgres",
+      sharedStore: true,
       agentLocalLedger: false,
       memoryLimit: { kind: "unknown" },
     }),

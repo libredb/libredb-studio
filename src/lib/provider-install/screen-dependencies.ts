@@ -12,7 +12,7 @@ import { authProvider } from "@/lib/config/auth-provider";
 import { providerPackageStates } from "@/lib/provider-host/package-states";
 import { loadOperatorSources } from "@/lib/seed/operator-loader";
 import { getStorageProvider } from "@/lib/storage/factory";
-import { getStorageProviderType } from "@/lib/storage/provider-type";
+import { storageSharedByReplicas } from "@/lib/storage/provider-type";
 import type { ProviderSetStore } from "@/lib/storage/types";
 import { runInstallerChild } from "./installer-child";
 import { dataPersistenceSetting } from "./install-mode";
@@ -45,7 +45,7 @@ export const SCREEN_DEPENDENCIES: ScreenDependencies = {
       authSecrets,
       dataPersistence: persistence.value,
       authProvider: authProvider(),
-      storage: getStorageProviderType(),
+      sharedStore: storageSharedByReplicas(),
       agentLocalLedger: isAgentRuntimeEnabled() && resolveAgentDurableBackend() === "local",
       memoryLimit: readMemoryLimit(),
     };

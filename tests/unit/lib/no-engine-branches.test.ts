@@ -97,10 +97,10 @@ export const FALSE_POSITIVES: readonly Listed[] = [
     reason: "Studio's own storage backends (`STORAGE_PROVIDER`), not a database engine",
   },
   {
-    path: "src/lib/provider-install/restart-cost.ts",
-    declaration: "restartCost",
-    count: 2,
-    reason: "Studio's own storage backends (`STORAGE_PROVIDER`): which one decides whether replicas can share it",
+    path: "src/lib/storage/provider-type.ts",
+    declaration: "storageSharedByReplicas",
+    count: 1,
+    reason: "Studio's own storage backends (`STORAGE_PROVIDER`): which one every replica shares",
   },
   {
     path: "src/lib/config/auth-preflight.ts",

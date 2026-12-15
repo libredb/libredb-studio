@@ -371,6 +371,12 @@ export const EXCEPTIONS: readonly Exception[] = [
     reason: STORAGE_VALUE,
   },
   {
+    file: "src/lib/storage/provider-type.ts",
+    ids: ["postgres"],
+    line: 'return type === "postgres";',
+    reason: STORAGE_VALUE,
+  },
+  {
     file: "src/lib/storage/providers/postgres.ts",
     ids: ["postgres"],
     line: 'provider: "postgres",',

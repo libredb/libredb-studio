@@ -11,9 +11,10 @@
  *   restart is an outage and everyone signs in again.
  * - `single-replica`: at most one replica reported in the last ten minutes, so the restart is an outage of one boot and
  *   the install, shown as the trial's measured install time.
- * - `sqlite-store`: a SQLite store is not shared, so the deployment has one replica.
+ * - `unshared-store`: the replicas cannot share the store (`storageSharedByReplicas`), so the deployment has one
+ *   replica.
  * - `agent-local-ledger`: the agent runs on its local ledger, which forbids a second replica.
- * - `rolling-possible`: several recent replicas, the JWT secret from the environment, a Postgres store, no local
+ * - `rolling-possible`: several recent replicas, the JWT secret from the environment, a shared store, no local
  *   agent ledger and a sign-in other than OpenShift's, which allows one replica, so a rolling restart keeps the
  *   deployment serving.
  *
@@ -25,7 +26,6 @@
 import * as fs from "node:fs";
 import type { AuthSecretOrigins } from "@/lib/auth-bootstrap";
 import type { AuthProvider } from "@/lib/config/auth-provider";
-import type { StorageProviderType } from "@/lib/storage/provider-type";
 import type { DataPersistence } from "./install-mode";
 
 /** The boot heap one installed package adds, in MB (#3543). */
@@ -55,7 +55,8 @@ export interface RestartFacts {
   readonly authSecrets: AuthSecretOrigins;
   readonly dataPersistence: DataPersistence;
   readonly authProvider: AuthProvider;
-  readonly storage: StorageProviderType;
+  /** Whether every replica shares the server store (`storageSharedByReplicas`, src/lib/storage/provider-type.ts). */
+  readonly sharedStore: boolean;
   readonly agentLocalLedger: boolean;
   /** Replicas that reported within `RECENT_REPLICA_MS`. */
   readonly recentReplicas: number;
@@ -76,7 +77,7 @@ export type RestartCase =
     }
   | { readonly case: "openshift-single-replica" }
   | { readonly case: "single-replica"; readonly recentReplicas: number; readonly installMs: number }
-  | { readonly case: "sqlite-store" }
+  | { readonly case: "unshared-store" }
   | { readonly case: "agent-local-ledger" }
   | { readonly case: "rolling-possible"; readonly recentReplicas: number };
 
@@ -104,13 +105,13 @@ export function restartCost(facts: RestartFacts): RestartCost {
   if (facts.recentReplicas <= 1) {
     cases.push({ case: "single-replica", recentReplicas: facts.recentReplicas, installMs: facts.installMs });
   }
-  if (facts.storage === "sqlite") cases.push({ case: "sqlite-store" });
+  if (!facts.sharedStore) cases.push({ case: "unshared-store" });
   if (facts.agentLocalLedger) cases.push({ case: "agent-local-ledger" });
   if (
     facts.recentReplicas > 1 &&
     facts.authProvider !== "openshift" &&
     facts.authSecrets.jwtSecret === "environment" &&
-    facts.storage === "postgres" &&
+    facts.sharedStore &&
     !facts.agentLocalLedger
   ) {
     cases.push({ case: "rolling-possible", recentReplicas: facts.recentReplicas });

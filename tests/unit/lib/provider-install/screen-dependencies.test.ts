@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 describe("SCREEN_DEPENDENCIES.restartFacts", () => {
-  test("reads where the secrets came from, the declared persistence and the storage provider", () => {
+  test("reads where the secrets came from, the declared persistence and whether the replicas share the store", () => {
     process.env.JWT_SECRET = "s".repeat(48);
     process.env.ADMIN_PASSWORD = String(Date.now());
     process.env.LIBREDB_DATA_PERSISTENCE = " Ephemeral ";
@@ -28,7 +28,7 @@ describe("SCREEN_DEPENDENCIES.restartFacts", () => {
     expect(SCREEN_DEPENDENCIES.restartFacts()).toMatchObject({
       authSecrets: { jwtSecret: "environment", adminPassword: "environment" },
       dataPersistence: "ephemeral",
-      storage: "postgres",
+      sharedStore: true,
       agentLocalLedger: false,
     });
   });

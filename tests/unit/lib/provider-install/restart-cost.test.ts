@@ -20,13 +20,13 @@ afterAll(() => {
   removeScratch(scratch);
 });
 
-/** Facts of a deployment that can roll: two replicas, secrets from the environment, Postgres, no local agent ledger. */
+/** Facts of a deployment that can roll: two replicas, secrets from the environment, a shared store, no local agent ledger. */
 function rolling(): RestartFacts {
   return {
     authSecrets: { jwtSecret: "environment", adminPassword: "environment" },
     dataPersistence: "persistent",
     authProvider: "local",
-    storage: "postgres",
+    sharedStore: true,
     agentLocalLedger: false,
     recentReplicas: 2,
     installMs: 4200,
@@ -41,7 +41,7 @@ function caseIds(facts: RestartFacts): string[] {
 }
 
 describe("the cases", () => {
-  test("rolling-possible: several recent replicas, the JWT secret from the environment, Postgres and no local ledger", () => {
+  test("rolling-possible: several recent replicas, the JWT secret from the environment, a shared store and no local ledger", () => {
     expect(caseIds(rolling())).toEqual(["rolling-possible"]);
   });
 
@@ -87,8 +87,8 @@ describe("the cases", () => {
     expect(caseIds({ ...rolling(), recentReplicas: 0 })).toContain("single-replica");
   });
 
-  test("sqlite-store: a SQLite store is not shared, so the deployment has one replica", () => {
-    expect(caseIds({ ...rolling(), storage: "sqlite" })).toEqual(["sqlite-store"]);
+  test("unshared-store: a store the replicas cannot share holds the deployment to one replica", () => {
+    expect(caseIds({ ...rolling(), sharedStore: false })).toEqual(["unshared-store"]);
   });
 
   test("agent-local-ledger: the agent's local ledger forbids a second replica", () => {
