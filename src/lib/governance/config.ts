@@ -118,9 +118,9 @@ const ENGINE_ID = /^[a-z][a-z0-9]{0,31}$/;
 
 /**
  * The connection type ids governance admits: `GOVERNANCE_ALLOWED_ENGINES` as a comma list, trimmed, with empty
- * entries dropped and each engine kept once, or `null` when unset or blank, which admits every engine an admitted
- * provider package serves, as release 1.3.0 admitted every engine its default list named. An engine that opens a local
- * file is never admitted, whatever this list says (docs/GOVERNANCE.md, row admission).
+ * entries dropped and each engine kept once, or `null` when unset or blank, which leaves out no engine an admitted
+ * provider package serves. An engine that opens a local file is never admitted, whatever this says
+ * (docs/GOVERNANCE.md, row admission).
  */
 export function governanceAllowedEngines(): readonly string[] | null {
   const raw = process.env.GOVERNANCE_ALLOWED_ENGINES;

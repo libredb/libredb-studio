@@ -211,7 +211,7 @@ describe("GOVERNANCE_MAX_STALENESS_MS", () => {
 });
 
 describe("GOVERNANCE_ALLOWED_ENGINES", () => {
-  test("unset or blank names no list: every engine an admitted package serves is admitted, as 1.3.0 admitted its default", () => {
+  test("unset or blank names no list: no engine an admitted package serves is left out", () => {
     expect(governanceAllowedEngines()).toBeNull();
     process.env.GOVERNANCE_ALLOWED_ENGINES = "  ";
     expect(governanceAllowedEngines()).toBeNull();

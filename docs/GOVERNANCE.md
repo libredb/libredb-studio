@@ -95,7 +95,7 @@ Nothing in the governance source can switch it on or off.
 | `GOVERNANCE_POSTGRES_SCHEMA` | `bridge` | The schema of the contract, a lowercase identifier of at most 63 characters. |
 | `GOVERNANCE_REFRESH_MS` | `30000` | How often Studio reloads when no notification arrives, from 1000 to 600000 milliseconds. |
 | `GOVERNANCE_MAX_STALENESS_MS` | `120000` | How old the snapshot may grow while reloads fail, from `GOVERNANCE_REFRESH_MS` to 3600000 milliseconds. A refresh interval above 120000 needs this raised with it. |
-| `GOVERNANCE_ALLOWED_ENGINES` | none, so every engine an admitted provider package serves is admitted, as release 1.3.0 admitted the engines of its default list | The connection type ids Studio admits, separated by commas. |
+| `GOVERNANCE_ALLOWED_ENGINES` | none, so every engine an admitted provider package serves is admitted, except one that opens a file on Studio's host or keeps a single handle per file | The connection type ids Studio admits, separated by commas. |
 | `GOVERNANCE_INSTANCE_ID` | none, required | This instance's id, as the next section describes. |
 | `GOVERNANCE_PRIVATE_KEYS_FILE` | none, required | The path of the keyring file that holds Studio's private keys, as [keyring](#keyring) describes. |
 
@@ -562,7 +562,7 @@ A control plane reads `bridge.studio_instance` to show its Studio instances:
 Studio checks each `bridge.connections_v1` row in order and skips a row with a code instead of failing the whole snapshot:
 
 1. `connection_id` has the published format, and no id appears twice.
-2. The engine is served by an admitted provider package, opens no file on Studio's host and keeps no single handle per file (its record's `grants.opensLocalFile` and `grants.singleWriterFile`), and is in `GOVERNANCE_ALLOWED_ENGINES` where that variable is set; unset, it admits every engine an admitted package serves.
+2. The engine is served by an admitted provider package, opens no file on Studio's host and keeps no single handle per file (its record's `grants.opensLocalFile` and `grants.singleWriterFile`), and is in `GOVERNANCE_ALLOWED_ENGINES` where that variable is set; unset, it leaves no engine out.
 3. A definition of an engine that reaches the whole server when the field that selects its database is empty (its record's `grants.serverLevelAtAdmission`) is skipped without that field, because a server-level connection opens sessions to every database the credential can reach.
    Where the record names no such field, every row of the engine is skipped.
 4. The definition holds only definition keys of its engine's entry in the [engine catalog](#engine-catalog), each with a value in its domain.
@@ -587,7 +587,7 @@ A skip at the write level, one that carries `"level": "write"`, is the only one 
 | `DEFINITION_HAS_SECRET` | The definition carries a credential, which belongs in an envelope. |
 | `PROVIDER_UNKNOWN` | No admitted provider package serves the engine, such as a misspelt engine, one only a refused package names, or one no installed package serves. |
 | `ENGINE_UNSUPPORTED` | The engine opens a file on Studio's host or keeps a single handle per file, which governance never serves. |
-| `ENGINE_NOT_ALLOWED` | The engine is outside `GOVERNANCE_ALLOWED_ENGINES`. |
+| `ENGINE_NOT_ALLOWED` | `GOVERNANCE_ALLOWED_ENGINES` is set and does not name the engine. |
 | `SERVER_LEVEL_NOT_ALLOWED` | A definition leaves empty the field that selects its engine's database, or its engine names no such field. |
 | `SETTING_INVALID` | A runtime setting's value is outside its key's domain, so Studio ignores it. |
 
