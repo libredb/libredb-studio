@@ -102,7 +102,8 @@ export function ProviderInstallScreen({
       {notice?.kind === "failed" && <FailureNotice failure={notice.failure} />}
       {notice?.kind === "cancelled" && (
         <output className="block text-sm text-fg-muted">
-          The trial was cancelled: the server stopped it, and no plan was stored.
+          The trial was cancelled before the server answered. The server stops a trial whose request ends and stores no
+          plan for it; if the trial had already ended, its plan was stored and expires unapplied.
         </output>
       )}
       <Section title="Catalog">

@@ -20,8 +20,10 @@ import type {
  * - reads the verified catalog and the rollout, and polls the rollout every 30 s while the page is visible, never while
  *   it is hidden, reading it at once when the page is shown again (replicas report every 60 s);
  * - plans one action and answers the plan, a downgrade the server asks to confirm with the packages it named, a
- *   failure, or a cancellation: `cancelPlan` aborts the request, and the server, which aborts a request's signal when
- *   its client disconnects, kills the trial's child and stores nothing (docs/API_DOCS.md);
+ *   failure, or a cancellation: `cancelPlan` aborts the request while the server has not answered, and the server,
+ *   which aborts a request's signal when its client disconnects, kills the trial's child and stores nothing
+ *   (docs/API_DOCS.md), unless the trial had already ended, in which case it stored the plan; once the server has
+ *   answered, its answer is read to the end, so a stored plan is answered rather than called cancelled;
  * - applies a plan through the apply route, or a removal by DELETE with its plan, and on success announces the new set
  *   version with a toast and reads the rollout and the catalog again.
  */
@@ -55,7 +57,8 @@ export function useProviderInstall(enabled: boolean, onApplied: () => void) {
   const [catalog, setCatalog] = useState<Loadable<CatalogAnswer>>({ kind: "loading" });
   const [rollout, setRollout] = useState<Loadable<RolloutAnswer>>({ kind: "loading" });
   const [pending, setPending] = useState<{ readonly subject: string; readonly startedAt: number } | null>(null);
-  const running = useRef<AbortController | null>(null);
+  /** The plan request in flight, and whether the server has answered it, after which Cancel aborts nothing. */
+  const running = useRef<{ readonly controller: AbortController; answered: boolean } | null>(null);
 
   const refreshCatalog = useCallback(() => {
     void request<CatalogAnswer>("/api/admin/providers/catalog").then((read) => setCatalog(loadable(read)));
@@ -99,7 +102,8 @@ export function useProviderInstall(enabled: boolean, onApplied: () => void) {
 
   async function plan(body: PlanRequestBody, subject: string): Promise<PlanOutcome> {
     const controller = new AbortController();
-    running.current = controller;
+    const inFlight = { controller, answered: false };
+    running.current = inFlight;
     setPending({ subject, startedAt: Date.now() });
     try {
       const response = await appFetch("/api/admin/providers/plans", {
@@ -108,6 +112,7 @@ export function useProviderInstall(enabled: boolean, onApplied: () => void) {
         body: JSON.stringify(body),
         signal: controller.signal,
       });
+      inFlight.answered = true;
       const read = await readScreenAnswer<PlanAnswer>(response);
       if (read.ok) return { kind: "plan", answer: read.body };
       if (read.failure.reason === "downgrade-unconfirmed")
@@ -123,7 +128,7 @@ export function useProviderInstall(enabled: boolean, onApplied: () => void) {
   }
 
   function cancelPlan() {
-    running.current?.abort();
+    if (running.current !== null && !running.current.answered) running.current.controller.abort();
   }
 
   async function apply(answer: PlanAnswer): Promise<ScreenFailure | null> {

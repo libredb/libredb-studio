@@ -214,7 +214,8 @@ One trial runs at a time per replica, and a second while it runs is answered 409
 The trial's child adds its own memory beside the server, at most the peak resident memory measured above.
 The catalog and plans routes answer 500 `installer-incomplete` before running a child when the installer or its admission module is gone since boot.
 A trial that left no report is answered 502 `trial-no-report` with the installer's last 20 stderr lines, server paths named as the screen names them, and logged at error.
-A client that stops waiting ends the trial: the server aborts the request's signal when its client disconnects, measured on the standalone server, and the trial's child is killed with its process group, answered 409 `trial-cancelled` and not stored.
+A client that stops waiting ends a running trial: the server aborts the request's signal when its client disconnects, measured on the standalone server, and the trial's child is killed with its process group, answered 409 `trial-cancelled` and not stored.
+A trial that had already ended has stored its plan, which expires unapplied; the screen aborts only while the server has not answered, so a plan the server answered is shown.
 
 Applying a plan writes the next set version only when the desired version is still the plan's base, so two admins never overwrite each other; a removal is applied only by `DELETE` with its plan.
 Studio never restarts itself: the plan answers what the restart costs here, from facts the process holds.

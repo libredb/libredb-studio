@@ -78,7 +78,7 @@ describe("ProviderInstallScreen", () => {
     expect(onApplied).toHaveBeenCalledTimes(1);
   });
 
-  test("Cancel ends the trial and says no plan was stored", async () => {
+  test("Cancel before the server answered stops the trial and says a plan is stored only if the trial had ended", async () => {
     fetchStub.route(
       "POST /api/admin/providers/plans",
       ({ signal }) =>
@@ -91,7 +91,23 @@ describe("ProviderInstallScreen", () => {
     fireEvent.click(await waitFor(() => getByRole("button", { name: "Cancel the trial" })));
     await waitFor(() =>
       expect(getByRole("status").textContent).toBe(
-        "The trial was cancelled: the server stopped it, and no plan was stored.",
+        "The trial was cancelled before the server answered. The server stops a trial whose request ends and stores no plan for it; if the trial had already ended, its plan was stored and expires unapplied.",
+      ),
+    );
+  });
+
+  test("a trial the server answers as cancelled says, as the server does, that no plan was stored", async () => {
+    fetchStub.route("POST /api/admin/providers/plans", () =>
+      jsonResponse(409, {
+        error: "The trial was cancelled before it ended, so no plan was stored.",
+        reason: "trial-cancelled",
+      }),
+    );
+    const { getByRole, getAllByRole } = await renderScreen();
+    fireEvent.click(getByRole("button", { name: "Install @libredb/provider-redis 0.1.4" }));
+    await waitFor(() =>
+      expect(getAllByRole("alert")[0]!.textContent).toContain(
+        "The trial was cancelled before it ended, so no plan was stored.",
       ),
     );
   });

@@ -202,6 +202,35 @@ describe("useProviderInstall", () => {
     await waitFor(() => expect(result.current.pending).toBeNull());
   });
 
+  test("a Cancel after the server answered aborts nothing, so the plan the server stored is answered", async () => {
+    let signal: AbortSignal | undefined;
+    let finish!: () => void;
+    route("POST /api/admin/providers/plans", (call) => {
+      signal = call.signal;
+      // The server's answer has arrived; its body is still being read when Cancel is pressed.
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          finish = () => {
+            controller.enqueue(new TextEncoder().encode(JSON.stringify(planAnswer())));
+            controller.close();
+          };
+        },
+      });
+      return Promise.resolve(new Response(body, { status: 201, headers: { "content-type": "application/json" } }));
+    });
+    const { result } = renderHook(() => useProviderInstall(true, () => {}));
+    let pending!: Promise<unknown>;
+    act(() => {
+      pending = result.current.plan({ action: "revert", toVersion: 1 }, "version 1");
+    });
+    await waitFor(() => expect(signal).toBeDefined());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    act(() => result.current.cancelPlan());
+    expect(signal?.aborted).toBe(false);
+    finish();
+    expect(await pending).toEqual({ kind: "plan", answer: planAnswer() });
+  });
+
   test("applies a plan through the apply route, announces the version, and reads the rollout and the catalog again", async () => {
     route("POST /api/admin/providers/plans/00000000000000000000000000000001/apply", () =>
       json(200, { version: 2, digest: "d", action: "install", subject: "s", author: "admin", createdAt: "t" }),
