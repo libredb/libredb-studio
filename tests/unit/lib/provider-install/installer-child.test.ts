@@ -147,7 +147,12 @@ describe("a run", () => {
     process.env.LIBREDB_INSTALLER_CHILD_TEST_MARKER = "the server's";
     let run: InstallerChildRun;
     try {
-      run = await runInstallerChild({ installer: STUB, args: ["echo", "3"], env: { ONLY: "this" } });
+      run = await runInstallerChild({
+        installer: STUB,
+        command: "install",
+        args: ["echo", "3"],
+        env: { ONLY: "this" },
+      });
     } finally {
       delete process.env.LIBREDB_INSTALLER_CHILD_TEST_MARKER;
     }
@@ -162,8 +167,19 @@ describe("a run", () => {
     expect(run.stderr).toBe("stub: a line on stderr\n");
   });
 
+  test("runs the catalog command as `<module> catalog <arguments>`", async () => {
+    const run = await runInstallerChild({ installer: STUB, command: "catalog", args: ["echo", "0"], env: {} });
+    expect(run.code).toBe(0);
+    expect((JSON.parse(run.stdout) as { argv: string[] }).argv).toEqual(["catalog", "echo", "0"]);
+  });
+
   test("keeps only the last 256 KiB of a stream", async () => {
-    const run = await runInstallerChild({ installer: STUB, args: ["flood", String(1024 * 1024)], env: {} });
+    const run = await runInstallerChild({
+      installer: STUB,
+      command: "install",
+      args: ["flood", String(1024 * 1024)],
+      env: {},
+    });
     expect(run.code).toBe(0);
     expect(run.stdout.length).toBe(INSTALLER_OUTPUT_CAP);
     expect(run.stdout.endsWith("\n")).toBe(true);
@@ -174,7 +190,10 @@ describe("a run", () => {
     const pidFile = path.join(scratch, "grandchild.pid");
     try {
       const started = Date.now();
-      const run = await runInstallerChild({ installer: STUB, args: ["hang", pidFile], env: {} }, { deadlineMs: 1000 });
+      const run = await runInstallerChild(
+        { installer: STUB, command: "install", args: ["hang", pidFile], env: {} },
+        { deadlineMs: 1000 },
+      );
       expect(Date.now() - started).toBeLessThan(4000);
       expect([run.code, run.signal, run.timedOut]).toEqual([null, "SIGKILL", true]);
       const grandchild = Number(fs.readFileSync(pidFile, "utf8"));
@@ -205,7 +224,7 @@ describe("a run", () => {
   test("a runtime that cannot be started is raised", async () => {
     await expect(
       runInstallerChild(
-        { installer: STUB, args: ["echo", "0"], env: {} },
+        { installer: STUB, command: "install", args: ["echo", "0"], env: {} },
         { runtime: path.join(scratch, "no-such-runtime") },
       ),
     ).rejects.toThrow("ENOENT");
@@ -224,7 +243,10 @@ describe("the server's shutdown", () => {
   test("kills a running installer with its process group, its grandchild included", async () => {
     const pidFile = path.join(scratch, "shutdown-grandchild.pid");
     try {
-      const pending = runInstallerChild({ installer: STUB, args: ["hang", pidFile], env: {} }, { deadlineMs: 30_000 });
+      const pending = runInstallerChild(
+        { installer: STUB, command: "install", args: ["hang", pidFile], env: {} },
+        { deadlineMs: 30_000 },
+      );
       const until = Date.now() + 5000;
       while (!fs.existsSync(pidFile) && Date.now() < until) await Bun.sleep(20);
       const grandchild = Number(fs.readFileSync(pidFile, "utf8"));
@@ -241,8 +263,57 @@ describe("the server's shutdown", () => {
     }
   });
 
+  test("kills every run still going, each under a shutdown hook of its own, so a second run does not replace the first's", async () => {
+    const pidFiles = ["first", "second"].map((name) => path.join(scratch, `${name}-grandchild.pid`));
+    const pending = pidFiles.map((pidFile) =>
+      // A deadline of 3 s, so a run the shutdown missed ends at it, answered as timed out, inside the test's time.
+      runInstallerChild(
+        { installer: STUB, command: "install", args: ["hang", pidFile], env: {} },
+        { deadlineMs: 3000 },
+      ),
+    );
+    try {
+      const until = Date.now() + 5000;
+      while (!pidFiles.every((file) => fs.existsSync(file)) && Date.now() < until) await Bun.sleep(20);
+      expect(await runShutdownHooks()).toEqual({ cut: [], failed: [] });
+      const runs = await Promise.all(pending);
+      expect(runs.map((run) => [run.signal, run.timedOut])).toEqual([
+        ["SIGKILL", false],
+        ["SIGKILL", false],
+      ]);
+    } finally {
+      for (const pidFile of pidFiles) await endHang(pidFile);
+    }
+  });
+
+  test("kills the runs of two copies of the module, as Next.js bundles each route handler apart, each under a hook of its own", async () => {
+    // Two fresh copies of the module, each with module state of its own, as two route bundles hold.
+    const copies = (await Promise.all(
+      ["a", "b"].map((copy) => import(`@/lib/provider-install/installer-child?copy=${copy}`)),
+    )) as { runInstallerChild: typeof runInstallerChild }[];
+    const pidFiles = ["copy-a", "copy-b"].map((name) => path.join(scratch, `${name}-grandchild.pid`));
+    const pending = copies.map(({ runInstallerChild: run }, index) =>
+      run(
+        { installer: STUB, command: "install", args: ["hang", pidFiles[index] as string], env: {} },
+        { deadlineMs: 3000 },
+      ),
+    );
+    try {
+      const until = Date.now() + 5000;
+      while (!pidFiles.every((file) => fs.existsSync(file)) && Date.now() < until) await Bun.sleep(20);
+      expect(await runShutdownHooks()).toEqual({ cut: [], failed: [] });
+      const runs = await Promise.all(pending);
+      expect(runs.map((run) => [run.signal, run.timedOut])).toEqual([
+        ["SIGKILL", false],
+        ["SIGKILL", false],
+      ]);
+    } finally {
+      for (const pidFile of pidFiles) await endHang(pidFile);
+    }
+  });
+
   test("signals nothing once the run has ended, so a reused process group id is never killed", async () => {
-    await runInstallerChild({ installer: STUB, args: ["echo", "0"], env: {} });
+    await runInstallerChild({ installer: STUB, command: "install", args: ["echo", "0"], env: {} });
     const kill = spyOn(process, "kill");
     try {
       expect(await runShutdownHooks()).toEqual({ cut: [], failed: [] });
@@ -260,11 +331,14 @@ describe("the server's shutdown", () => {
     try {
       // A child that ends by itself, so the refused kill leaves nothing running.
       const run = runInstallerChild(
-        { installer: STUB, args: ["wait", "1500"], env: {} },
+        { installer: STUB, command: "install", args: ["wait", "1500"], env: {} },
         { deadlineMs: 30_000, platform: "linux", killProcess },
       );
       await Bun.sleep(300);
-      expect(await runShutdownHooks()).toEqual({ cut: [], failed: ["provider-installer-child"] });
+      const outcome = await runShutdownHooks();
+      expect(outcome.cut).toEqual([]);
+      expect(outcome.failed).toHaveLength(1);
+      expect(outcome.failed[0]).toMatch(/^provider-installer-child-[0-9a-f-]{36}$/);
       expect(error.mock.calls[0]?.[0]).toBe("Shutdown hook failed");
       expect(killProcess).toHaveBeenCalledTimes(1);
       expect((await run).code).toBe(0);

@@ -1,0 +1,188 @@
+/**
+ * The set a plan proposes (docs/PROVIDER_HOST.md, "Installing from the admin screen"): the body of
+ * `POST /api/admin/providers/plans` read strictly, then the desired set changed by one action. Pure.
+ *
+ * - `{ action: "install", name, version, confirmDowngrade? }`: the version must be a row of the newest catalog the
+ *   installer verified, else 400 `not-in-catalog`, and a row the installer would refuse here is 409 `not-installable`
+ *   with its reasons. A name the set already holds at another version is recorded as `upgrade`.
+ * - `{ action: "remove", name }`: a bundled package is 409 `bundled`, only set packages being removable; a name the set
+ *   does not hold is 404 `not-in-set`.
+ * - `{ action: "revert", toVersion, confirmDowngrade? }`: the packages of that older set version, which the caller reads
+ *   from the store (`revertTo`).
+ *
+ * Every candidate is sorted by name and pinned to the newest verified catalog, by its version and integrity, whatever
+ * the action, since the installer reads the newest catalog on every run anyway. A package whose version is below the
+ * desired set's of its name needs `confirmDowngrade`, else 409 `downgrade-unconfirmed` naming each, and the candidate
+ * states `"downgrade": true` on it; no other package states it. Packages equal to the desired set's, by name and version,
+ * are 409 `no-change`.
+ */
+import type { ProviderSetAction } from "@/lib/storage/types";
+import { isExactVersion, isJsonObject, isProviderPackageName } from "./document-forms";
+import { compareVersions } from "./package-rules";
+import type { CatalogPin, CatalogReport, CatalogRowReason } from "./report";
+import { type ProviderSet, type ProviderSetPackage, providerSetDigest } from "./set";
+
+export type PlanRequest =
+  | { readonly action: "install"; readonly name: string; readonly version: string; readonly confirmDowngrade: boolean }
+  | { readonly action: "remove"; readonly name: string }
+  | { readonly action: "revert"; readonly toVersion: number; readonly confirmDowngrade: boolean };
+
+/** A plan refused before any trial: its HTTP status, reason code and sentence. */
+export interface PlanRefusal {
+  readonly status: 400 | 404 | 409;
+  readonly reason: string;
+  readonly error: string;
+  readonly reasons?: readonly CatalogRowReason[];
+  readonly packages?: readonly string[];
+}
+
+/** The set a plan proposes, as the document the store keeps, its digest, and what it changes. */
+export interface Candidate {
+  readonly document: string;
+  readonly digest: string;
+  readonly action: ProviderSetAction;
+  readonly subject: string;
+  readonly packageCount: number;
+  /** Packages whose name the desired set does not hold. */
+  readonly packagesAdded: number;
+  /** The package a removal drops. */
+  readonly removed: { readonly name: string; readonly version: string } | null;
+}
+
+export interface CandidateInput {
+  readonly request: PlanRequest;
+  readonly desired: { readonly version: number; readonly set: ProviderSet } | null;
+  readonly catalog: CatalogReport & { readonly catalog: CatalogPin };
+  readonly bundledNames: ReadonlySet<string>;
+  /** The older set a revert takes its packages from. */
+  readonly revertTo?: ProviderSet;
+}
+
+const SET_SCHEMA = "libredb.provider-set/1";
+
+/** Whether `value` holds exactly the keys `required` and at most `optional` besides. */
+function closed(value: Record<string, unknown>, required: readonly string[], optional: readonly string[]): boolean {
+  const keys = Object.keys(value);
+  return (
+    required.every((key) => Object.hasOwn(value, key)) &&
+    keys.every((key) => required.includes(key) || optional.includes(key))
+  );
+}
+
+/** The confirmation `value` states: false when left out, null when it is not a boolean. */
+function confirmation(value: Record<string, unknown>): boolean | null {
+  if (!Object.hasOwn(value, "confirmDowngrade")) return false;
+  return typeof value.confirmDowngrade === "boolean" ? value.confirmDowngrade : null;
+}
+
+/** The plan request `body` states, or null for any other value. */
+export function readPlanRequest(body: unknown): PlanRequest | null {
+  if (!isJsonObject(body)) return null;
+  const confirmDowngrade = confirmation(body);
+  if (body.action === "install" && closed(body, ["action", "name", "version"], ["confirmDowngrade"])) {
+    const { name, version } = body;
+    if (typeof name !== "string" || !isProviderPackageName(name)) return null;
+    if (typeof version !== "string" || !isExactVersion(version) || confirmDowngrade === null) return null;
+    return { action: "install", name, version, confirmDowngrade };
+  }
+  if (body.action === "remove" && closed(body, ["action", "name"], [])) {
+    const { name } = body;
+    return typeof name === "string" && isProviderPackageName(name) ? { action: "remove", name } : null;
+  }
+  if (body.action === "revert" && closed(body, ["action", "toVersion"], ["confirmDowngrade"])) {
+    const { toVersion } = body;
+    if (typeof toVersion !== "number" || !Number.isSafeInteger(toVersion) || toVersion < 1) return null;
+    return confirmDowngrade === null ? null : { action: "revert", toVersion, confirmDowngrade };
+  }
+  return null;
+}
+
+/** The packages and action of the request, or its refusal. */
+function changed(
+  input: CandidateInput,
+  current: readonly ProviderSetPackage[],
+): { packages: ProviderSetPackage[]; action: ProviderSetAction; subject: string } | PlanRefusal {
+  const { request } = input;
+  if (request.action === "install") {
+    const row = input.catalog.rows.find(({ name, version }) => name === request.name && version === request.version);
+    const id = `${request.name}@${request.version}`;
+    if (row === undefined) {
+      return { status: 400, reason: "not-in-catalog", error: `${id} is no row of the newest verified catalog.` };
+    }
+    if (!row.installable) {
+      return { status: 409, reason: "not-installable", error: `${id} cannot be installed here.`, reasons: row.reasons };
+    }
+    const held = current.some((pkg) => pkg.name === request.name);
+    const added = { name: request.name, version: request.version, integrity: row.row.integrity, downgrade: false };
+    return {
+      packages: [...current.filter((pkg) => pkg.name !== request.name), added],
+      action: held ? "upgrade" : "install",
+      subject: id,
+    };
+  }
+  if (request.action === "remove") {
+    if (input.bundledNames.has(request.name)) {
+      return { status: 409, reason: "bundled", error: `${request.name} is bundled with Studio and cannot be removed.` };
+    }
+    const held = current.find((pkg) => pkg.name === request.name);
+    if (held === undefined) {
+      return { status: 404, reason: "not-in-set", error: `The desired provider set holds no ${request.name}.` };
+    }
+    return {
+      packages: current.filter((pkg) => pkg !== held),
+      action: "remove",
+      subject: `${held.name}@${held.version}`,
+    };
+  }
+  return {
+    packages: [...(input.revertTo as ProviderSet).packages],
+    action: "revert",
+    subject: `version ${request.toVersion}`,
+  };
+}
+
+/** The candidate set of `input`, or the refusal; see the module's docblock. */
+export function candidateSet(input: CandidateInput): Candidate | PlanRefusal {
+  const current = input.desired?.set.packages ?? [];
+  const result = changed(input, current);
+  if ("status" in result) return result;
+  const packages = [...result.packages].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const same = (pkg: ProviderSetPackage) =>
+    current.some((held) => held.name === pkg.name && held.version === pkg.version);
+  if (packages.length === current.length && packages.every(same)) {
+    return { status: 409, reason: "no-change", error: "The plan holds the packages the desired provider set holds." };
+  }
+  const lowered = packages
+    .filter((pkg) => current.some((held) => held.name === pkg.name && compareVersions(pkg.version, held.version) < 0))
+    .map((pkg) => pkg.name);
+  const confirmed = input.request.action !== "remove" && input.request.confirmDowngrade;
+  if (lowered.length > 0 && !confirmed) {
+    return {
+      status: 409,
+      reason: "downgrade-unconfirmed",
+      error: `The plan installs a lower version than the desired set holds of ${lowered.join(", ")}; confirm the downgrade to plan it.`,
+      packages: lowered,
+    };
+  }
+  const pin = input.catalog.catalog;
+  const document = {
+    schema: SET_SCHEMA,
+    catalog: { version: pin.version, integrity: pin.integrity },
+    packages: packages.map(({ name, version, integrity }) => ({
+      name,
+      version,
+      integrity,
+      ...(lowered.includes(name) ? { downgrade: true } : {}),
+    })),
+  };
+  const removedPackage = input.request.action === "remove" ? current.find((pkg) => !packages.includes(pkg)) : undefined;
+  return {
+    document: `${JSON.stringify(document, null, 2)}\n`,
+    digest: providerSetDigest(document),
+    action: result.action,
+    subject: result.subject,
+    packageCount: packages.length,
+    packagesAdded: packages.filter((pkg) => !current.some((held) => held.name === pkg.name)).length,
+    removed: removedPackage === undefined ? null : { name: removedPackage.name, version: removedPackage.version },
+  };
+}

@@ -25,6 +25,7 @@ import {
   readInstallReport,
 } from "@/lib/provider-install/report";
 import { stagingDirectory } from "@/lib/provider-install/staging";
+import { readProviderTarball } from "@/lib/provider-install/tarball";
 import { PINNED_NPM_KEYS, verifyProvenance } from "@/lib/provider-install/verify";
 import { main as lockMain } from "../../../scripts/providers-lock";
 import {
@@ -98,6 +99,15 @@ const CATALOG_1_3_0 = catalogVersion("1.3.0");
 const CATALOG_1_3_1 = catalogVersion("1.3.1");
 
 /** The integrity of a recorded provider version, read from its tarball. */
+/** The base64 of the `libredb-provider.json` the recorded tarball of `engine` at `version` holds. */
+function recordedManifest(engine: string, version: string): string {
+  const read = readProviderTarball(fs.readFileSync(path.join(FIXTURES, `provider-${engine}-${version}.tgz`)));
+  if (!read.ok) throw new Error("the recorded tarball is refused");
+  const entry = read.entries.find((candidate) => candidate.path === "libredb-provider.json");
+  if (entry === undefined || entry.kind !== "file") throw new Error("the recorded tarball holds no manifest");
+  return Buffer.from(entry.bytes).toString("base64");
+}
+
 function recordedIntegrity(engine: string, version: string): string {
   return integrityOf(fs.readFileSync(path.join(FIXTURES, `provider-${engine}-${version}.tgz`)));
 }
@@ -1049,11 +1059,14 @@ describe("a trial, --trial", () => {
           native: false,
           stateDirectory: false,
           ungrantedEngines: ["redis"],
+          lockDigest: read.packages[0]?.lockDigest ?? "",
+          manifest: recordedManifest("redis", "0.1.4"),
         },
       ],
       refusals: [],
       timing: null,
     });
+    expect(read.packages[0]?.lockDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(read.timing.durationMs).toBeGreaterThanOrEqual(read.timing.admissionMs ?? Number.POSITIVE_INFINITY);
     expect(Date.parse(read.timing.startedAt)).toBeLessThanOrEqual(Date.now());
     // The unpacked size is the bytes of the package's files, as an install writes them.
@@ -1102,6 +1115,11 @@ describe("a trial, --trial", () => {
       ["@libredb/provider-db2", "refused", ["db2"], true, null],
       [REDIS, "passed", ["redis"], false, null],
     ]);
+    // Each verified tarball's manifest is reported, a refused package's too; no lock was written, so no lock digest.
+    expect(read.packages.map((pkg) => [pkg.lockDigest, pkg.manifest])).toEqual([
+      [null, recordedManifest("db2", "0.1.4")],
+      [null, recordedManifest("redis", "0.1.4")],
+    ]);
   });
 });
 
@@ -1115,6 +1133,8 @@ describe("the report, --report", () => {
     const read = installReportAt(report);
     expect([read.mode, read.outcome, read.packages[0]?.ungrantedEngines]).toEqual(["install", "written", ["redis"]]);
     const lock = JSON.parse(fs.readFileSync(path.join(out, "providers.lock.json"), "utf8"));
+    // The lock digest is the written lock entry's, the digest a grant register row is keyed by.
+    expect(read.packages[0]?.lockDigest).toBe(lock.entries[0].digest);
     const grants = `${fresh("grants")}.json`;
     fs.writeFileSync(grants, JSON.stringify([packageRow(lock.entries[0], "redis")]));
     const granted = `${fresh("report")}.json`;
@@ -1286,7 +1306,11 @@ describe("the catalog command, providers catalog", () => {
     expect(result.err).toEqual([]);
     expect(result.code).toBe(0);
     const read = catalogReportAt(report);
-    expect([read.outcome, read.catalog, read.refusals]).toEqual(["read", { version: "1.3.1", sequence: 15 }, []]);
+    expect([read.outcome, read.catalog, read.refusals]).toEqual([
+      "read",
+      { version: "1.3.1", sequence: 15, integrity: CATALOG_1_3_1.integrity },
+      [],
+    ]);
     expect(read.rows.map((row) => [row.name, row.version, row.installable, row.reasons.map((r) => r.rule)])).toEqual([
       ["@libredb/provider-db2", "0.1.4", false, ["install-native"]],
       ["@libredb/provider-opcua", "0.1.4", false, ["install-state-directory"]],

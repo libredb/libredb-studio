@@ -54,6 +54,11 @@ import {
 /** The manifest's file name at an artifact's root. */
 export const MANIFEST_FILE_NAME = "libredb-provider.json";
 
+// Every path this module joins is under a providers directory, never a file of the build's project, so each `path.join`
+// carries `turbopackIgnore`: unmarked, a route that imports this module (the install screen's, through the report and
+// set readers) has Turbopack's file tracing copy every package.json and libredb-provider.json of the project into
+// .next/standalone; storageLocation (src/lib/data-dir.ts) says why that is refused.
+
 /** The package's own file at an artifact's root. */
 const PACKAGE_JSON_FILE_NAME = "package.json";
 
@@ -160,7 +165,7 @@ export function resolveArtifactDirectory(
 ): Outcome<{ readonly directory: string }> {
   let directory: string;
   try {
-    directory = fs.realpathSync.native(path.join(providers, ...name.split("/"), version));
+    directory = fs.realpathSync.native(path.join(/* turbopackIgnore: true */ providers, ...name.split("/"), version));
   } catch (error) {
     if (NO_ENTRY.has(errnoOf(error) ?? "")) {
       return { ok: false, fault: fault("PROVIDER_DIGEST_MISMATCH", "artifact-missing") };
@@ -206,11 +211,11 @@ function walk(directory: string, limits: WalkLimits): Outcome<{ readonly files: 
   const files: ArtifactFile[] = [];
   const pending: { readonly relative: string; readonly depth: number }[] = [{ relative: "", depth: 0 }];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const names = fs.readdirSync(path.join(directory, next.relative)).sort(byCodeUnits);
+    const names = fs.readdirSync(path.join(/* turbopackIgnore: true */ directory, next.relative)).sort(byCodeUnits);
     for (const name of names) {
       if (!ARTIFACT_NAME.test(name)) return { ok: false, fault: fault("PROVIDER_DIGEST_MISMATCH", "artifact-name") };
       const relative = next.relative === "" ? name : `${next.relative}/${name}`;
-      const absolute = path.join(directory, ...relative.split("/"));
+      const absolute = path.join(/* turbopackIgnore: true */ directory, ...relative.split("/"));
       const entry = fs.lstatSync(absolute);
       if (entry.isSymbolicLink()) return { ok: false, fault: fault("PROVIDER_PATH_OUTSIDE", "artifact-link") };
       if (entry.isDirectory()) {
@@ -358,11 +363,17 @@ function manifestEntry(runtime: unknown): string | undefined {
 
 /** The identity of the artifact at `directory`, or why its package.json or manifest cannot give one. */
 export function readArtifactIdentity(directory: string): Outcome<{ readonly identity: ArtifactIdentity }> {
-  const packageJson = readJsonObject(path.join(directory, PACKAGE_JSON_FILE_NAME), PACKAGE_JSON_BYTE_CAP);
+  const packageJson = readJsonObject(
+    path.join(/* turbopackIgnore: true */ directory, PACKAGE_JSON_FILE_NAME),
+    PACKAGE_JSON_BYTE_CAP,
+  );
   if (packageJson === undefined) {
     return { ok: false, fault: fault("PROVIDER_IDENTITY_MISMATCH", "package-json-unreadable") };
   }
-  const manifest = readJsonObject(path.join(directory, MANIFEST_FILE_NAME), MANIFEST_BYTE_CAP);
+  const manifest = readJsonObject(
+    path.join(/* turbopackIgnore: true */ directory, MANIFEST_FILE_NAME),
+    MANIFEST_BYTE_CAP,
+  );
   const engines = manifestEngines(manifest?.engines);
   const entry = manifestEntry(manifest?.runtime);
   if (engines === undefined || entry === undefined) {

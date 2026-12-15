@@ -75,7 +75,12 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/admin/discovery` | GET | admin | The status of each platform discovery source. |
 | `/api/admin/fleet-health` | POST | admin | Checks the health of many connections at once, up to a bound. |
 | `/api/admin/governance` | GET | admin | The governance status. |
-| `/api/admin/providers` | GET | admin | The provider packages the server's boot admitted or refused, named only by their lock entries. |
+| `/api/admin/providers` | GET | admin | The provider packages the server's boot admitted or refused, named only by their lock entries, and the provider install screen's state ([PROVIDER_HOST.md](PROVIDER_HOST.md)). |
+| `/api/admin/providers/catalog` | GET | admin | The newest provider catalog the installer verified, each row with whether this Studio could install it. |
+| `/api/admin/providers/plans` | POST | admin | Plans one install, upgrade, removal or revert of the provider set and tries it in an installer child; the request waits for a catalog read and the trial, each bounded at 120 s, so a proxy in front must allow up to four minutes. |
+| `/api/admin/providers/plans/[id]/apply` | POST | admin | Applies a plan as the next provider set version. |
+| `/api/admin/providers/packages/[name]` | DELETE | admin | Applies a removal plan, `?plan=<id>`, of one provider package. |
+| `/api/admin/providers/rollout` | GET | admin | The desired provider set version, each replica's report and the set's history. |
 | `/api/admin/seed-sources` | GET | admin | The operator's seed sources and what each loaded ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md)). |
 | `/api/engines` | GET | session | The engine catalog the browser reads: every engine the server serves, with its declared data. |
 | `/api/connections/managed` | GET | session | The connections the operator seeded that this user may use. |

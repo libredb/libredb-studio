@@ -78,7 +78,13 @@ import { fileURLToPath } from "node:url";
 import { TrustedRoot } from "@sigstore/protobuf-specs";
 import { type TrustMaterial, toTrustMaterial } from "@sigstore/verify";
 import { lockRefusal } from "../src/lib/provider-host/lock-refusals";
-import { artifactDigest, decodeJson, readBoundedFile, walkArtifact } from "../src/lib/provider-host/provider-artifact";
+import {
+  artifactDigest,
+  decodeJson,
+  MANIFEST_FILE_NAME,
+  readBoundedFile,
+  walkArtifact,
+} from "../src/lib/provider-host/provider-artifact";
 import type { LockRefusal } from "../src/lib/provider-host/provider-refusals";
 import {
   checkProvidersLock,
@@ -103,6 +109,7 @@ import {
 import {
   CATALOG_REPORT_SCHEMA,
   type CatalogOutcome,
+  type CatalogPin,
   type CatalogReport,
   type CatalogReportRow,
   type CatalogVersionRead,
@@ -646,6 +653,8 @@ interface JudgedPackage {
   readonly facts: PackageFacts | null;
   /** The bytes of its files, null when they were not read. */
   readonly unpackedSize: number | null;
+  /** The bytes of its `libredb-provider.json` as its verified tarball holds them, null when not read or there is none. */
+  readonly manifest: Uint8Array | null;
 }
 
 /** Every refusal of one set package, its entries when it has none, and what its files state. */
@@ -668,8 +677,16 @@ async function judgePackage(
   if (judged !== null) refusals.push(...judged.refusals);
   const fetched = await fetchVerified(registry, pkg, pkg.integrity, context.channel, context.trust);
   if ("refusals" in fetched) {
-    return { refusals: [...refusals, ...fetched.refusals], staged: null, facts: null, unpackedSize: null };
+    return {
+      refusals: [...refusals, ...fetched.refusals],
+      staged: null,
+      facts: null,
+      unpackedSize: null,
+      manifest: null,
+    };
   }
+  const manifestEntry = fetched.entries.find((entry) => entry.kind === "file" && entry.path === MANIFEST_FILE_NAME);
+  const manifest = manifestEntry?.kind === "file" ? manifestEntry.bytes : null;
   const unpackedSize = fetched.entries.reduce(
     (total, entry) => total + (entry.kind === "file" ? entry.bytes.length : 0),
     0,
@@ -680,9 +697,9 @@ async function judgePackage(
     refusals.push(...rowRefusals(pkg, facts, judged.row, pinned.version));
   }
   refusals.push(...bundledRefusals(pkg, facts?.engines ?? null, context.bundled));
-  if (refusals.length > 0 || judged === null) return { refusals, staged: null, facts, unpackedSize };
+  if (refusals.length > 0 || judged === null) return { refusals, staged: null, facts, unpackedSize, manifest };
   const staged = { name: pkg.name, version: pkg.version, entries: fetched.entries };
-  return { refusals, staged, facts, unpackedSize };
+  return { refusals, staged, facts, unpackedSize, manifest };
 }
 
 /** The child admission's result document (scripts/providers-admit.ts, `AdmissionResult`). */
@@ -787,6 +804,8 @@ interface PackageRecord {
   facts: PackageFacts | null;
   unpackedSize: number | null;
   ungrantedEngines: readonly string[] | null;
+  lockDigest: string | null;
+  manifest: Uint8Array | null;
 }
 
 /** What a run has found so far: the report's members, filled as each step runs. */
@@ -847,6 +866,8 @@ async function judgeSet(
     facts: null,
     unpackedSize: null,
     ungrantedEngines: null,
+    lockDigest: null,
+    manifest: null,
   }));
   const grants = parsed.grants === null ? [] : grantsFileProblems(parsed.grants);
   if (grants.length > 0) {
@@ -891,6 +912,7 @@ async function judgeSet(
     found.judged = true;
     found.facts = judged.facts;
     found.unpackedSize = judged.unpackedSize;
+    found.manifest = judged.manifest;
     record.refusals.push(...judged.refusals.map(packageRefusal));
     if (judged.staged !== null) {
       staged.push(judged.staged);
@@ -930,6 +952,7 @@ function recordUngrantedEngines(staging: string, record: RunRecord): void {
     const entry = (entries as readonly LockEntry[]).find((candidate) => candidate.name === found.name);
     if (entry === undefined) throw new Error(`the lock the installer wrote holds no entry for ${found.name}`);
     found.ungrantedEngines = entry.engines.filter((engine) => !entry.grants?.some((grant) => grant.engine === engine));
+    found.lockDigest = entry.digest;
   }
 }
 
@@ -987,6 +1010,8 @@ function reportPackages(record: RunRecord): InstallReportPackage[] {
     native: found.facts?.native ?? null,
     stateDirectory: found.facts?.stateDirectory ?? null,
     ungrantedEngines: found.ungrantedEngines,
+    lockDigest: found.lockDigest,
+    manifest: found.manifest === null ? null : Buffer.from(found.manifest).toString("base64"),
   }));
 }
 
@@ -1145,7 +1170,7 @@ function rowReasons(
 async function readNewestCatalog(
   parsed: CatalogArguments,
   channel: InstallChannel,
-  found: { catalog: CatalogVersionRead | null; rows: CatalogReportRow[]; refusals: RunRefusal[] },
+  found: { catalog: CatalogPin | null; rows: CatalogReportRow[]; refusals: RunRefusal[] },
 ): Promise<number> {
   const bundledDirectory = namedBundledDirectory(channel);
   const trust = trustMaterial(parsed.trustedRoot);
@@ -1164,7 +1189,7 @@ async function readNewestCatalog(
     found.refusals.push(...read.refusals.map(packageRefusal));
     return 1;
   }
-  found.catalog = versionRead(read.catalog);
+  found.catalog = { version: latest.version, sequence: read.catalog.catalog.sequence, integrity: latest.integrity };
   for (const [name, versions] of Object.entries(read.catalog.catalog.packages)) {
     for (const [version, row] of Object.entries(versions)) {
       const reasons = rowReasons(name, version, read.catalog, bundled as readonly LockEntry[]);
@@ -1194,7 +1219,7 @@ export async function catalog(argv: readonly string[], channel: InstallChannel):
     console.error(`${CATALOG_PREFIX}: ${parsed.report}: ${reportProblem}`);
     return 2;
   }
-  const found: { catalog: CatalogVersionRead | null; rows: CatalogReportRow[]; refusals: RunRefusal[] } = {
+  const found: { catalog: CatalogPin | null; rows: CatalogReportRow[]; refusals: RunRefusal[] } = {
     catalog: null,
     rows: [],
     refusals: [],

@@ -162,12 +162,17 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
   //
   // RE-COUNTED 2026-12-06, when db/sql-writing joined: one more route through handleObjectRequest.
   //
-  // THIRTY-NINE route files today, and there are three ways in, which is why one grep under-counts.
-  // Directly, twenty-six route files that pass bucket: "query" to guardRoute themselves
-  // (grep -rl 'bucket: "query"' src/app/api/ answers twenty-six files; grep -c on the same list
+  // RE-COUNTED 2026-12-15, when the provider install screen's five routes joined (#3539): six more
+  // direct call sites, since admin/providers had joined (#3537) without this count.
+  //
+  // FORTY-FIVE route files today, and there are three ways in, which is why one grep under-counts.
+  // Directly, thirty-two route files that pass bucket: "query" to guardRoute themselves
+  // (grep -rl 'bucket: "query"' src/app/api/ answers thirty-two files; grep -c on the same list
   // finds one call site in each but auth/passkey and auth/totp, which have one per method, two
-  // each, so twenty-eight call sites): admin/accounts, admin/accounts/[email], admin/discovery,
-  // admin/fleet-health, admin/governance, admin/seed-sources, auth/passkey, auth/totp, db/cancel,
+  // each, so thirty-four call sites): admin/accounts, admin/accounts/[email], admin/discovery,
+  // admin/fleet-health, admin/governance, admin/providers, admin/providers/catalog,
+  // admin/providers/packages/[name], admin/providers/plans, admin/providers/plans/[id]/apply,
+  // admin/providers/rollout, admin/seed-sources, auth/passkey, auth/totp, db/cancel,
   // db/disconnect, db/health, db/maintenance, db/maintenance/preview, db/monitoring, db/multi-query,
   // db/pool-stats, db/profile, db/provider-meta, db/query, db/statement/analyze, db/test-connection,
   // db/transaction, mcp/token, and the
@@ -214,8 +219,11 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
   // governance source: it reads the in-process governance state, and shares the bucket for the same
   // reason.
   //
-  // The provider packages status (`/api/admin/providers`) reads only the package states boot recorded in
-  // this process, and shares the bucket for the same reason.
+  // The provider packages status (`/api/admin/providers`) reads the package states boot recorded in
+  // this process and, in store mode, the desired provider set from the storage database; the provider
+  // install screen's catalog, plans, plans/[id]/apply, packages/[name] and rollout routes read and write
+  // that database, and the catalog and plans routes run an installer child, one trial at a time per
+  // replica. All six share the bucket the storage database's other admin routes use.
   //
   // The storage family joined when AU1 moved it onto the shared 401 (2026-08-22), and that gave it
   // a limiter it never had. It belongs here rather than in a bucket of its own: under

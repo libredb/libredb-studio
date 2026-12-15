@@ -15,9 +15,11 @@ import {
   readCatalogReport,
   readInstallReport,
 } from "@/lib/provider-install/report";
+import { MANIFEST_BYTE_CAP } from "@/lib/provider-host/provider-artifact";
 
 const INTEGRITY = `sha512-${"A".repeat(86)}==`;
 const DIGEST = `sha256:${"0".repeat(64)}`;
+const MANIFEST = Buffer.from('{"contract":"0.1","engines":[]}').toString("base64");
 
 // oxlint-disable-next-line typescript/no-explicit-any -- a fixture is changed one member at a time, at any depth
 type Mutable = Record<string, any>;
@@ -42,6 +44,8 @@ function installReport(): Mutable {
         native: false,
         stateDirectory: false,
         ungrantedEngines: ["redis"],
+        lockDigest: DIGEST,
+        manifest: MANIFEST,
       },
     ],
     refusals: [],
@@ -53,7 +57,7 @@ function catalogReport(): Mutable {
   return {
     schema: CATALOG_REPORT_SCHEMA,
     outcome: "read",
-    catalog: { version: "1.3.1", sequence: 15 },
+    catalog: { version: "1.3.1", sequence: 15, integrity: INTEGRITY },
     rows: [
       {
         name: "@libredb/provider-db2",
@@ -120,6 +124,8 @@ describe("the install report", () => {
       native: null,
       stateDirectory: null,
       ungrantedEngines: null,
+      lockDigest: null,
+      manifest: null,
     };
     refused.refusals = [
       { rule: "install-native", subject: "@libredb/provider-redis@0.1.4", sentence: "it holds a native addon" },
@@ -215,6 +221,34 @@ describe("the install report", () => {
     expect(installRefusals(refusedClean)).toEqual([refusal("/outcome", "value-not-allowed")]);
   });
 
+  test("a package's lock digest and manifest are held to their forms: an artifact digest, and base64 within the manifest's byte cap", () => {
+    const value = installReport();
+    value.packages[0].lockDigest = "sha256:ABC";
+    value.packages[0].manifest = "not base64!";
+    expect(installRefusals(value)).toEqual([
+      refusal("/packages/0/lockDigest", "pattern-mismatch"),
+      refusal("/packages/0/manifest", "pattern-mismatch"),
+    ]);
+    const long = installReport();
+    long.packages[0].manifest = "A".repeat(Math.ceil((MANIFEST_BYTE_CAP + 3) / 3) * 4);
+    expect(installRefusals(long)).toEqual([refusal("/packages/0/manifest", "pattern-mismatch")]);
+    const empty = installReport();
+    empty.packages[0].manifest = "";
+    expect(installRefusals(empty)).toEqual([refusal("/packages/0/manifest", "pattern-mismatch")]);
+  });
+
+  test("a package's lock digest goes with its ungranted engines, both stated once a lock was written, and needs its manifest", () => {
+    const noDigest = installReport();
+    noDigest.packages[0].lockDigest = null;
+    expect(installRefusals(noDigest)).toEqual([refusal("/packages/0/lockDigest", "value-not-allowed")]);
+    const noEngines = installReport();
+    noEngines.packages[0].ungrantedEngines = null;
+    expect(installRefusals(noEngines)).toEqual([refusal("/packages/0/lockDigest", "value-not-allowed")]);
+    const noManifest = installReport();
+    noManifest.packages[0].manifest = null;
+    expect(installRefusals(noManifest)).toEqual([refusal("/packages/0/manifest", "value-not-allowed")]);
+  });
+
   test("lists and objects of the wrong type are refused at their pointer", () => {
     const value = installReport();
     value.packages = {};
@@ -233,6 +267,14 @@ describe("the catalog report", () => {
     const read = readCatalogReport(bytes(catalogReport())) as CatalogReport;
     expect(read).toEqual(catalogReport() as CatalogReport);
     expect(Object.isFrozen(read.rows[0]?.row)).toBe(true);
+  });
+
+  test("the catalog read states the integrity the installer verified it under, held to the sha512 form", () => {
+    const value = catalogReport();
+    value.catalog.integrity = "sha1-x";
+    expect(catalogRefusals(value)).toEqual([refusal("/catalog/integrity", "pattern-mismatch")]);
+    delete value.catalog.integrity;
+    expect(catalogRefusals(value)).toEqual([refusal("/catalog/integrity", "missing-key")]);
   });
 
   test("a row the catalog's row reader refuses is refused at its pointer below the row", () => {

@@ -240,6 +240,8 @@ const STATE_MEMBER_READERS: Readonly<Record<string, string>> = {
     "a provider catalog row states, as a boolean, whether the version declares one, so the installer can refuse it",
   "src/lib/provider-install/package-rules.ts":
     "the installer refuses a package whose manifest or catalog row states one, since it cannot be given one",
+  "src/lib/provider-install/screen.ts":
+    "the install screen answers a verified catalog row's boolean, so the admin sees why the installer refuses it",
 };
 
 /** The tracked sources under `src/` and `vscode-extension/src/`, other than `reader`, that read `variable`. */

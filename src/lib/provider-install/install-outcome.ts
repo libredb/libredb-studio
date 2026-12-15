@@ -9,9 +9,11 @@
  * (`refuseInstalledSet`, read by src/lib/provider-host/boot.ts), and then admits the bundled directory alone.
  *
  * The outcome lives on `globalThis` under a registered symbol, since Next.js bundles the instrumentation apart from the
- * route handlers, which read it (`providerInstallOutcome`).
+ * route handlers, which read it (`providerInstallOutcome`). So does the store-mode config the preflight checked
+ * (`providerInstallConfig`), which the admin routes run the installer child with; null means the switch is off.
  */
 import { logger } from "@/lib/logger";
+import type { ProviderInstallConfig } from "./boot-install";
 
 /** One refusal of a failed install: Studio's rule id and its sentence. */
 export interface InstallRefusalLine {
@@ -50,6 +52,25 @@ export type ProviderInstallOutcome =
       readonly served: null;
       readonly failure: ProviderInstallFailure | null;
     };
+
+const CONFIG_KEY = Symbol.for("libredb-studio.provider-install-config");
+
+type ConfigHolder = { [CONFIG_KEY]?: ProviderInstallConfig };
+
+/** Records `config`, what the preflight checked in store mode, as this process's. */
+export function recordProviderInstallConfig(config: ProviderInstallConfig): void {
+  (globalThis as ConfigHolder)[CONFIG_KEY] = Object.freeze({ ...config });
+}
+
+/** This process's store-mode config, or null when the switch is off (no boot install ran). */
+export function providerInstallConfig(): ProviderInstallConfig | null {
+  return (globalThis as ConfigHolder)[CONFIG_KEY] ?? null;
+}
+
+/** Test seam: forgets this process's store-mode config. */
+export function forgetProviderInstallConfig(): void {
+  delete (globalThis as ConfigHolder)[CONFIG_KEY];
+}
 
 const OUTCOME_KEY = Symbol.for("libredb-studio.provider-install-outcome");
 

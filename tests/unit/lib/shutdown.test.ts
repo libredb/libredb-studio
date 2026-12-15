@@ -88,6 +88,25 @@ describe("shutdown hooks", () => {
     expect(ran).toEqual(["second"]);
   });
 
+  test("the function onShutdown returns removes that hook, and never a hook registered under its name since", async () => {
+    const ran: string[] = [];
+    const removeFirst = onShutdown("child", async () => {
+      ran.push("first");
+    });
+    removeFirst();
+    const removeOther = onShutdown("other", async () => {
+      ran.push("other");
+    });
+    onShutdown("other", async () => {
+      ran.push("replacement");
+    });
+    removeOther();
+
+    await runShutdownHooks();
+
+    expect(ran).toEqual(["replacement"]);
+  });
+
   test("runShutdownHooks answers the hooks it cut at the deadline and the hooks that failed", async () => {
     onShutdown("quick", async () => {});
     onShutdown("fails", async () => {

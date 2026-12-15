@@ -6,7 +6,10 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { logger } from "@/lib/logger";
 import {
+  forgetProviderInstallConfig,
   forgetProviderInstallOutcome,
+  providerInstallConfig,
+  recordProviderInstallConfig,
   logInstallFailure,
   providerInstallOutcome,
   recordProviderInstallOutcome,
@@ -24,6 +27,22 @@ beforeEach(() => {
 afterEach(() => {
   error.mockRestore();
   forgetProviderInstallOutcome();
+});
+
+describe("the store-mode config", () => {
+  test("is null in off mode, kept on globalThis once the boot install records what the preflight checked, and forgotten", () => {
+    forgetProviderInstallConfig();
+    expect(providerInstallConfig()).toBeNull();
+    const config = { directory: "/srv/i", grantsFile: null, installer: "/opt/i.mjs", bundledDirectory: "/app/p" };
+    recordProviderInstallConfig(config);
+    expect(providerInstallConfig()).toEqual(config);
+    expect(Object.isFrozen(providerInstallConfig())).toBe(true);
+    expect((globalThis as Record<symbol, unknown>)[Symbol.for("libredb-studio.provider-install-config")]).toEqual(
+      config,
+    );
+    forgetProviderInstallConfig();
+    expect(providerInstallConfig()).toBeNull();
+  });
 });
 
 describe("the outcome", () => {

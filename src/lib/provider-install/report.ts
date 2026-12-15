@@ -9,7 +9,8 @@
  *       "set", "out", "setDigest": "sha256:<hex>" | null,
  *       "catalog": { "pinned": { "version", "sequence" } | null, "newest": { "version", "sequence" } | null },
  *       "packages": [ { "name", "version", "integrity", "outcome": "passed" | "refused" | "not-judged",
- *                       "engines", "unpackedSize", "native", "stateDirectory", "ungrantedEngines" } ],
+ *                       "engines", "unpackedSize", "native", "stateDirectory", "ungrantedEngines",
+ *                       "lockDigest", "manifest" } ],
  *       "refusals": [ { "rule", "subject", "sentence" } ],
  *       "timing": { "startedAt", "durationMs", "admissionMs" } }
  *
@@ -22,7 +23,11 @@
  *   as its subject, `passed` when it was judged with none, `not-judged` when the run stopped before it. `engines`,
  *   `native` and `stateDirectory` are what its own verified files state, `unpackedSize` the bytes of its files, each
  *   null when its files were not read; `ungrantedEngines` its engine ids the written lock holds no grant for, so every
- *   claim of each is read at its restrictive value, null when no lock was written.
+ *   claim of each is read at its restrictive value, null when no lock was written; `lockDigest` the digest of its entry in
+ *   that lock (`sha256:<hex>`), which a grant register row is keyed by, null when no lock was written; `manifest` the
+ *   bytes of its `libredb-provider.json` as the verified tarball holds them, in base64 within the manifest's byte cap,
+ *   null when its tarball was not verified or holds none. The server reads that manifest as data to show each engine's
+ *   claims and its grant row (./grant-claims.ts), never running anything in it.
  * - `refusals`: every refusal of the run as the installer prints it, `<rule>: <subject>: <sentence>`, the subject a
  *   package version, a path or a URL.
  * - `timing`: the run's start (an ISO 8601 UTC time with milliseconds), its length and the child admission's, in
@@ -31,13 +36,18 @@
  * The catalog report, `libredb.provider-catalog-report/1`, of `providers catalog`:
  *
  *     { "schema", "outcome": "read" | "refused" | "registry-failed" | "invocation-failed",
- *       "catalog": { "version", "sequence" } | null,
+ *       "catalog": { "version", "sequence", "integrity" } | null,
  *       "rows": [ { "name", "version", "row", "installable", "reasons": [ { "rule", "sentence" } ] } ],
  *       "refusals": [ { "rule", "subject", "sentence" } ], "timing": { "startedAt", "durationMs" } }
  *
+ * - `catalog`: the newest catalog's version, its sequence and the sha512 integrity the installer verified it under, so a
+ *   set can pin it (./set.ts).
  * - `row` is the catalog's own row, read by the catalog's row reader (`catalogRowRefusals`, ./catalog); `installable` is
  *   true exactly when `reasons` is empty, each reason the installer's rule that would refuse that version here.
  * - `read` holds the catalog read and no refusal; every other outcome holds at least one refusal.
+ *
+ * A package's `lockDigest` and `ungrantedEngines` are null together, and one stated with a lock digest states its
+ * manifest too, refused at `/packages/<i>/lockDigest` or `/packages/<i>/manifest` otherwise.
  *
  * Every object is closed and every member required. Every refusal is collected and answered as `report-shape` with its
  * JSON pointer and problem, never the value; the agreement of an outcome with its members is checked only once the
@@ -45,6 +55,7 @@
  * level. Pure: it reads no file and runs nothing.
  */
 import { decodeJson } from "@/lib/provider-host/provider-artifact";
+import { MANIFEST_BYTE_CAP } from "@/lib/provider-host/provider-artifact";
 import { ENGINE_ID_FORM } from "@/lib/provider-host/providers-lock-format";
 import { type CatalogRow, catalogRowRefusals } from "./catalog";
 import {
@@ -99,6 +110,9 @@ export interface InstallReportPackage {
   readonly native: boolean | null;
   readonly stateDirectory: boolean | null;
   readonly ungrantedEngines: readonly string[] | null;
+  readonly lockDigest: string | null;
+  /** The verified `libredb-provider.json` bytes, base64. */
+  readonly manifest: string | null;
 }
 
 /** When a run started and how long it took, in milliseconds. */
@@ -137,10 +151,15 @@ export interface CatalogReportRow {
   readonly reasons: readonly CatalogRowReason[];
 }
 
+/** The newest catalog the catalog command read, with the integrity it verified it under. */
+export interface CatalogPin extends CatalogVersionRead {
+  readonly integrity: string;
+}
+
 export interface CatalogReport {
   readonly schema: typeof CATALOG_REPORT_SCHEMA;
   readonly outcome: CatalogOutcome;
-  readonly catalog: CatalogVersionRead | null;
+  readonly catalog: CatalogPin | null;
   readonly rows: readonly CatalogReportRow[];
   readonly refusals: readonly RunRefusal[];
   readonly timing: RunTiming;
@@ -157,6 +176,12 @@ const RULE_FORM = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const RULE_MAX_LENGTH = 64;
 
 const DIGEST_FORM = /^sha256:[0-9a-f]{64}$/;
+
+/** Canonical base64 with its padding, one or more groups. */
+const BASE64_FORM = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)$/;
+
+/** The longest base64 text of a manifest within `MANIFEST_BYTE_CAP` bytes. */
+const MANIFEST_BASE64_MAX_LENGTH = Math.ceil(MANIFEST_BYTE_CAP / 3) * 4;
 
 /** `Date.prototype.toISOString`'s form: UTC with milliseconds. */
 const TIMESTAMP_FORM = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/;
@@ -232,6 +257,8 @@ const INSTALL_REPORT = object({
       native: nullable(BOOLEAN),
       stateDirectory: nullable(BOOLEAN),
       ungrantedEngines: nullable(list(ENGINE)),
+      lockDigest: nullable(form((text) => DIGEST_FORM.test(text))),
+      manifest: nullable(form((text) => text.length <= MANIFEST_BASE64_MAX_LENGTH && BASE64_FORM.test(text))),
     }),
   ),
   refusals: list(RUN_REFUSAL),
@@ -241,7 +268,7 @@ const INSTALL_REPORT = object({
 const CATALOG_REPORT = object({
   schema: oneOf(CATALOG_REPORT_SCHEMA),
   outcome: oneOf("read", "refused", "registry-failed", "invocation-failed"),
-  catalog: nullable(CATALOG_VERSION),
+  catalog: nullable(object({ version: VERSION, sequence: { kind: "positive" }, integrity: INTEGRITY })),
   rows: list(
     object({
       name: NAME,
@@ -338,9 +365,20 @@ function installOutcomeAgrees(report: InstallReport): boolean {
  * in document order, each frozen.
  */
 export function readInstallReport(bytes: Uint8Array): InstallReport | ReportRefusal[] {
-  return readReport<InstallReport>(bytes, INSTALL_REPORT, (report) =>
-    installOutcomeAgrees(report) ? [] : [documentRefusal("report-shape", "/outcome", "value-not-allowed")],
-  );
+  return readReport<InstallReport>(bytes, INSTALL_REPORT, (report) => {
+    const refusals = installOutcomeAgrees(report)
+      ? []
+      : [documentRefusal("report-shape", "/outcome", "value-not-allowed")];
+    report.packages.forEach((pkg, index) => {
+      // Both come from the lock the installer wrote, which it writes only once every package's tarball was verified.
+      if ((pkg.lockDigest === null) !== (pkg.ungrantedEngines === null)) {
+        refusals.push(documentRefusal("report-shape", `/packages/${index}/lockDigest`, "value-not-allowed"));
+      } else if (pkg.lockDigest !== null && pkg.manifest === null) {
+        refusals.push(documentRefusal("report-shape", `/packages/${index}/manifest`, "value-not-allowed"));
+      }
+    });
+    return refusals;
+  });
 }
 
 /**

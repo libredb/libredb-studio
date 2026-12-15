@@ -1,5 +1,5 @@
 // A stand-in for the installer module, run as a program by tests/unit/lib/provider-install/installer-child.test.ts:
-// `<runtime> stub-installer.mjs install <mode> <argument>`. It never reads the registry and runs no package.
+// `<runtime> stub-installer.mjs install|catalog <mode> <argument>`. It never reads the registry and runs no package.
 // - `echo <exit code>`: prints its arguments, its environment and its heap flag as JSON on stdout, a line on stderr,
 //   and exits with the code.
 // - `flood <bytes>`: writes that many bytes of numbered lines on stdout, then exits 0.
@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 
 const [command, mode, argument] = process.argv.slice(2);
-if (command !== "install") process.exit(64);
+if (command !== "install" && command !== "catalog") process.exit(64);
 if (mode === "echo") {
   process.stdout.write(
     `${JSON.stringify({ argv: process.argv.slice(2), env: process.env, execArgv: process.execArgv })}\n`,

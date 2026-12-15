@@ -20,6 +20,7 @@ const KEYS = [
   "LIBREDB_BUNDLED_PROVIDERS_DIR",
   "STORAGE_PROVIDER",
   "GOVERNANCE_SOURCE",
+  "LIBREDB_DATA_PERSISTENCE",
 ] as const;
 const scratch = scratchDirectory("libredb-install-preflight-");
 const installDir = path.join(scratch, "install");
@@ -127,6 +128,16 @@ describe("store", () => {
       " LIBREDB_PROVIDER_INSTALLER is unset: this distribution ships no provider installer (Studio's image and npm package do), so unset LIBREDB_PROVIDER_INSTALL.",
       " LIBREDB_BUNDLED_PROVIDERS_DIR is unset: the installer checks each set against Studio's bundled providers directory, which Studio's launcher names.",
     ]);
+  });
+
+  test("a LIBREDB_DATA_PERSISTENCE outside its spellings is refused, the value quoted; a spelling passes", () => {
+    validStore();
+    process.env.LIBREDB_DATA_PERSISTENCE = "pvc";
+    expect(run().lines.slice(3, -2)).toEqual([
+      ' LIBREDB_DATA_PERSISTENCE is invalid: got "pvc"; it must be persistent, ephemeral or unset, which the restart cost reads as undeclared.',
+    ]);
+    process.env.LIBREDB_DATA_PERSISTENCE = "persistent";
+    expect(run().exits).toEqual([]);
   });
 
   test("an install directory that is relative, missing or a file, and an installer that is no file, are named", () => {

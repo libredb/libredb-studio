@@ -42,6 +42,19 @@ export function manifestEngineGrants(manifest: ProviderManifest): ManifestEngine
 }
 
 /**
+ * Each engine of `manifest` that states `grants`, in the manifest's order, with the members its grant states, in the
+ * order it states them: the claims the install screen shows a package loosening (src/lib/provider-install/grant-claims.ts),
+ * read here so core keeps one reader of an authored grant.
+ */
+export function manifestStatedGrantMembers(
+  manifest: ProviderManifest,
+): { readonly engine: string; readonly members: readonly string[] }[] {
+  return manifest.engines.flatMap((engine) =>
+    engine.grants === undefined ? [] : [{ engine: engine.id, members: Object.keys(engine.grants.grants) }],
+  );
+}
+
+/**
  * The register's package rows of the engines of `manifest` that state `grants`, each keyed by `key` and its engine,
  * each built from the engine's composed grant (`manifestEngineGrants`): its grants, and its review notes where it
  * states them.

@@ -17,6 +17,12 @@ import { logger } from "@/lib/logger";
 import { admitProvidersAtBoot } from "@/lib/provider-host/boot";
 import { forgetProviderPackageStates } from "@/lib/provider-host/package-states";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
+import {
+  forgetProviderInstallConfig,
+  forgetProviderInstallOutcome,
+  recordProviderInstallConfig,
+  recordProviderInstallOutcome,
+} from "@/lib/provider-install/install-outcome";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import {
   lockEntryOf,
@@ -27,6 +33,7 @@ import {
 } from "../../helpers/provider-artifacts";
 import { manifestGrants, packageRow, rawManifest } from "../../helpers/package-catalog";
 import { parseResponseJSON } from "../../helpers/mock-next";
+import { FakeProviderSetStore, integrity, screenDependencies, setVersion } from "../../helpers/provider-install-screen";
 import path from "node:path";
 import * as fs from "node:fs";
 
@@ -40,6 +47,11 @@ mock.module("@/lib/auth", () => ({
     const s = await mockGetSession();
     return s ? { kind: "authenticated", session: s } : { kind: "anonymous" };
   }),
+}));
+
+const installStore = new FakeProviderSetStore();
+mock.module("@/lib/provider-install/screen-dependencies", () => ({
+  SCREEN_DEPENDENCIES: screenDependencies(installStore).deps,
 }));
 
 const { GET } = await import("@/app/api/admin/providers/route");
@@ -234,7 +246,62 @@ describe("GET /api/admin/providers", () => {
           nativeAddon: false,
         },
       ],
+      install: { mode: "off", unavailable: "install-local-storage" },
     });
+  });
+
+  test("in store mode, install names the desired version, the set this replica serves and its boot's failure", async () => {
+    const desired = setVersion(2, [{ name: "@libredb/provider-redis", version: "0.1.4", integrity: integrity("R") }]);
+    installStore.versions.push(desired);
+    recordProviderInstallConfig({
+      directory: scratch,
+      grantsFile: null,
+      installer: "/opt/i.mjs",
+      bundledDirectory: "/app/p",
+    });
+    const failure = { failedDigest: desired.digest, refusals: [{ rule: "install-integrity", sentence: "differs" }] };
+    recordProviderInstallOutcome({ bootedAt: "2026-12-15T09:00:00.000Z", served: null, failure });
+    try {
+      const body = await parseResponseJSON<ProviderPackagesResponse>(await GET(request()));
+      const { document: _document, ...summary } = desired;
+      expect(body.install).toEqual({ mode: "store", desired: summary, served: null, failure });
+      recordProviderInstallOutcome({
+        bootedAt: "2026-12-15T09:00:00.000Z",
+        served: { version: 2, digest: desired.digest, directory: "/var/lib/libredb/providers/studio-0/set-x" },
+        failure: null,
+      });
+      const served = await parseResponseJSON<ProviderPackagesResponse>(await GET(request()));
+      expect(served.install).toEqual({
+        mode: "store",
+        desired: summary,
+        served: { version: 2, digest: desired.digest },
+        failure: null,
+      });
+      installStore.versions.length = 0;
+      expect((await parseResponseJSON<ProviderPackagesResponse>(await GET(request()))).install).toMatchObject({
+        desired: null,
+      });
+    } finally {
+      installStore.versions.length = 0;
+      forgetProviderInstallConfig();
+      forgetProviderInstallOutcome();
+    }
+  });
+
+  test("in store mode before the boot install recorded its outcome, the route answers 500, never an empty state", async () => {
+    recordProviderInstallConfig({
+      directory: scratch,
+      grantsFile: null,
+      installer: "/opt/i.mjs",
+      bundledDirectory: "/app/p",
+    });
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      expect((await GET(request())).status).toBe(500);
+    } finally {
+      error.mockRestore();
+      forgetProviderInstallConfig();
+    }
   });
 
   test("the body holds nothing a package's files state beyond its lock entry, and no refusal sentence", async () => {

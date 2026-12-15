@@ -8,7 +8,7 @@
  * directory that is unset, not absolute, missing, not a directory or not writable by this process (a probe directory
  * made and removed in it; `EACCES`, `EPERM` and `EROFS` are named, any other error is raised); a grants file or an
  * installer module that is not an absolute path to a file; no bundled providers directory, which the installer checks a
- * set against. Otherwise it hands back what it checked, which the boot install takes (./boot-install.ts).
+ * set against; a `LIBREDB_DATA_PERSISTENCE` outside its spellings. Otherwise it hands back what it checked, which the boot install takes (./boot-install.ts).
  *
  * Each refusal prints the banner the other preflights print, exits with 1 and answers false. It lives apart from the
  * readers so that `process.exit` and the banner never reach a module a route imports. A value is quoted through
@@ -20,7 +20,7 @@ import { governanceEnabled } from "@/lib/governance/config";
 import { bundledProvidersDirectory, providersDirectory } from "@/lib/provider-host/providers-dir";
 import { getStorageProviderType } from "@/lib/storage/provider-type";
 import type { ProviderInstallConfig } from "./boot-install";
-import { providerInstallSetting, providerInstallVariables } from "./install-mode";
+import { dataPersistenceSetting, providerInstallSetting, providerInstallVariables } from "./install-mode";
 
 /** The codes of a directory this process may not write. */
 const UNWRITABLE = new Set(["EACCES", "EPERM", "EROFS"]);
@@ -80,6 +80,7 @@ export function verifyProviderInstallEnvAtBoot(): ProviderInstallConfig | null |
   if (setting.mode === "off") return null;
   const { directory, grantsFile, installer } = providerInstallVariables();
   const bundledDirectory = bundledProvidersDirectory();
+  const persistence = dataPersistenceSetting();
   const problems = [
     getStorageProviderType() === "local"
       ? "STORAGE_PROVIDER is local, which keeps no server store: the provider set is kept in the server store, so set STORAGE_PROVIDER to a server store (docs/STORAGE.md), or unset LIBREDB_PROVIDER_INSTALL."
@@ -101,6 +102,9 @@ export function verifyProviderInstallEnvAtBoot(): ProviderInstallConfig | null |
         : `LIBREDB_PROVIDER_INSTALLER is not an absolute path to a file: got ${JSON.stringify(installer)}.`,
     bundledDirectory === null
       ? "LIBREDB_BUNDLED_PROVIDERS_DIR is unset: the installer checks each set against Studio's bundled providers directory, which Studio's launcher names."
+      : null,
+    "invalid" in persistence
+      ? `LIBREDB_DATA_PERSISTENCE is invalid: got ${JSON.stringify(persistence.invalid)}; it must be persistent, ephemeral or unset, which the restart cost reads as undeclared.`
       : null,
   ].filter((problem): problem is string => problem !== null);
   if (problems.length > 0) return refuse("LIBREDB_PROVIDER_INSTALL=store cannot be used here", problems);

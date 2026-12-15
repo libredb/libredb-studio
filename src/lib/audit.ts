@@ -64,7 +64,14 @@ export type AuditEventType =
   | "permission_denied"
   | "rate_limit_exceeded"
   /** A change to a stored local account: create, role, disable, delete, password, TOTP. */
-  | "account";
+  | "account"
+  /**
+   * The deployment's provider set, from the admin install screen (src/lib/provider-install/screen.ts): `plan` for a
+   * plan made, its trial run, and `apply` for a plan applied as a new set version or removed by DELETE. `target` is the
+   * plan's subject, a package name and version or `version <n>`; `details` is server text, the set action, base or
+   * version and digest. Never a request body, a report, a path, a grant or a connection name.
+   */
+  | "provider_set";
 
 /**
  * Why a reason is a closed union and never free text: it is the mechanism that makes redaction
@@ -72,6 +79,15 @@ export type AuditEventType =
  * a request header into an audit record, because there is no field that would accept one.
  */
 export type AuditReason =
+  // The provider install screen's refusals (`provider_set` events).
+  /** The screen may not write the set here: the switch is off, governance holds it or no server store keeps it. */
+  | "provider_install_unavailable"
+  /** A plan's trial refused the set, or a plan whose trial refused it was applied. */
+  | "provider_trial_refused"
+  /** A plan applied after its expiry. */
+  | "provider_plan_expired"
+  /** A plan applied over a set version that moved since, or one that is gone. */
+  | "provider_set_conflict"
   | "bad_credentials"
   /**
    * A correct password on a TOTP-protected local account, with no code presented yet. Recorded
