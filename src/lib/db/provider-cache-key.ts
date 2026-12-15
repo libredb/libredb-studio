@@ -1,6 +1,12 @@
 import { connectionFingerprint } from "./connection-fingerprint";
 import { type EngineConnection, servedEngineRecord } from "./server-catalog";
-import { LITERAL_SEED_FILE, type WithLiteralSeedFile, type WithTunnelFarEnd } from "@/lib/types";
+import {
+  LITERAL_SEED_FILE,
+  OPERATOR_SEED,
+  type WithLiteralSeedFile,
+  type WithOperatorSeed,
+  type WithTunnelFarEnd,
+} from "@/lib/types";
 
 /**
  * The key `providerCache` holds a live provider under, and why it is not `connection.id`
@@ -92,7 +98,7 @@ import { LITERAL_SEED_FILE, type WithLiteralSeedFile, type WithTunnelFarEnd } fr
  * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot.
  */
 export async function providerCacheKey(
-  connection: EngineConnection & WithTunnelFarEnd & WithLiteralSeedFile,
+  connection: EngineConnection & WithTunnelFarEnd & WithLiteralSeedFile & WithOperatorSeed,
   allowExternalFileAccess?: boolean,
   owner?: string,
 ): Promise<string> {
@@ -138,7 +144,7 @@ export interface KeyFrame {
  * grant of its claims.
  */
 export async function frameCacheKey(
-  connection: EngineConnection & WithTunnelFarEnd & WithLiteralSeedFile,
+  connection: EngineConnection & WithTunnelFarEnd & WithLiteralSeedFile & WithOperatorSeed,
   frame: KeyFrame,
 ): Promise<string> {
   const { readsPosture, declaredKeyFields, fingerprintFields, allowExternalFileAccess, owner: keyedOwner } = frame;
@@ -249,9 +255,13 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  *   without it, and a provider opened without it must never be handed to the record carrying it
  *   (`tests/unit/lib/db/provider-cache-key.test.ts`). Framed after `managed` and only when set, so every other
  *   connection keeps the key it had.
+ * - `OPERATOR_SEED` (`src/lib/types.ts`) marks a connection whose open reaches private hosts while
+ *   `DB_HTTP_BLOCK_PRIVATE_HOSTS` is on. One `seed:` id can pass from the operator's file to a discovered row, or the
+ *   file can turn literal, with every other value the same, and a provider opened under the mark must not serve the
+ *   record without it. Framed last and only when set.
  */
 async function credentialDigest(
-  connection: EngineConnection & WithLiteralSeedFile,
+  connection: EngineConnection & WithLiteralSeedFile & WithOperatorSeed,
   declaredKeyFields: readonly string[],
 ): Promise<string> {
   const ssl = connection.ssl;
@@ -299,6 +309,8 @@ async function credentialDigest(
     ...(connection.managed === true ? ["managed"] : []),
     // Last and only when set, so every connection without the literal-mode marker keeps the key it had.
     ...(connection[LITERAL_SEED_FILE] === true ? ["literalSeedFile"] : []),
+    // Last and only when set, so every connection without the operator's mark keeps the key it had.
+    ...(connection[OPERATOR_SEED] === true ? ["operatorSeed"] : []),
   ]
     .map((value) => `${value.length}:${value}`)
     .join("");

@@ -178,6 +178,26 @@ export interface WithLiteralSeedFile {
   readonly [LITERAL_SEED_FILE]?: true;
 }
 
+/**
+ * Marks a connection whose hosts the operator named: an entry of the operator's seed file, read outside literal mode.
+ * Its open reaches private hosts while `DB_HTTP_BLOCK_PRIVATE_HOSTS` is on (`packageOpenContext` in
+ * `src/lib/provider-host/open-context.ts`), because that guard keeps everyone else who names a host off the server's
+ * private network.
+ *
+ * A `seed:` id does not say it: a governed row, a discovered row and a row of a seed file read in literal mode carry one
+ * too, and a control plane, another app or a platform's users named their hosts. Set in one place,
+ * `projectOperatorEntries` in `src/lib/seed/index.ts`, so a row nobody marked stays guarded, and framed in the provider
+ * cache key (`credentialDigest` in `src/lib/db/provider-cache-key.ts`).
+ *
+ * A symbol key on the footing of {@link LITERAL_SEED_FILE}: no seed file, request body or stored connection carries it.
+ */
+export const OPERATOR_SEED: unique symbol = Symbol("libredb.operatorSeed");
+
+/** Carries {@link OPERATOR_SEED} alongside a connection, deliberately not a field of `DatabaseConnection`. */
+export interface WithOperatorSeed {
+  readonly [OPERATOR_SEED]?: true;
+}
+
 export interface DatabaseConnection {
   id: string;
   name: string;

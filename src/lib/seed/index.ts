@@ -15,7 +15,7 @@ import {
   seededSamples,
 } from "./samples";
 import type { OperatorEntry, OperatorUnavailableEntry } from "./sources/types";
-import { LITERAL_SEED_FILE } from "@/lib/types";
+import { LITERAL_SEED_FILE, OPERATOR_SEED } from "@/lib/types";
 import type { ManagedConnection, UnavailableSample } from "./types";
 
 export type { ManagedConnection, UnavailableSample } from "./types";
@@ -38,11 +38,16 @@ export { withoutListedSecrets } from "./connection-filter";
  * platform from data its users control, so its rows are not server-written and never sign in with the server's own
  * cloud identity. This is the one place it is set; a discovered or governed row carries `literal` but never this
  * marker, and a built-in sample carries neither.
+ *
+ * Every other entry carries OPERATOR_SEED (src/lib/types.ts): the operator named its hosts, so its open reaches private
+ * ones while DB_HTTP_BLOCK_PRIVATE_HOSTS is on. This is the one place it is set too.
  */
 function projectOperatorEntries(entries: readonly OperatorEntry[], roles: string[]): ManagedConnection[] {
   return entries.flatMap((entry) =>
     filterByRoles([entry.connection], roles).map((conn) =>
-      entry.literal ? Object.assign(conn, { literal: true as const, [LITERAL_SEED_FILE]: true as const }) : conn,
+      entry.literal
+        ? Object.assign(conn, { literal: true as const, [LITERAL_SEED_FILE]: true as const })
+        : Object.assign(conn, { [OPERATOR_SEED]: true as const }),
     ),
   );
 }

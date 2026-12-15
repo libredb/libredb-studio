@@ -11,7 +11,7 @@ import {
   SSH_TUNNEL_FIELDS,
   SSL_FIELDS,
 } from "@/lib/storage/connection-secrets";
-import { type DatabaseConnection, LITERAL_SEED_FILE, type WithLiteralSeedFile } from "@/lib/types";
+import { type DatabaseConnection, LITERAL_SEED_FILE, OPERATOR_SEED, type WithLiteralSeedFile } from "@/lib/types";
 import { PACKAGE_STAND_IN } from "../../../helpers/fake-package-provider";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy, shapeOfRefusal } from "../../../helpers/outside-the-union";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -439,6 +439,12 @@ describe("providerCacheKey frames the literal-mode seed-file marker", () => {
     expect(await providerCacheKey({ ...seeded, [LITERAL_SEED_FILE]: true }, undefined, "alice-subject")).not.toBe(
       await providerCacheKey(seeded, undefined, "alice-subject"),
     );
+  });
+
+  test("the operator's mark, whose open reaches private hosts, answers a key of its own", async () => {
+    const marked = await providerCacheKey({ ...seeded, [OPERATOR_SEED]: true });
+    expect(marked).not.toBe(await providerCacheKey(seeded));
+    expect(marked).not.toBe(await providerCacheKey({ ...seeded, [LITERAL_SEED_FILE]: true }));
   });
 
   test("a record without the marker keeps today's key, byte for byte", async () => {

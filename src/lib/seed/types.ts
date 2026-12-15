@@ -9,7 +9,7 @@ import {
   servedEngineRecord,
   servedEngines,
 } from "@/lib/db/server-catalog";
-import type { DatabaseConnection, WithLiteralSeedFile } from "@/lib/types";
+import type { DatabaseConnection, WithLiteralSeedFile, WithOperatorSeed } from "@/lib/types";
 import { agentCredentialStandIn, connectionFieldRuleRefusal } from "@/lib/db/connection-field-rules";
 import { publishedDefaultPairWarningIn, readOnlySeedRefusalIn } from "@/lib/db/credential-warnings";
 import { type ComposedFormEntry, composeFormEntry, composeStringEntry } from "@/lib/db/connection-compose";
@@ -1048,7 +1048,7 @@ export type SeedConnection = z.infer<typeof SeedConnectionSchema>;
 export type SeedDefaults = z.infer<typeof SeedDefaultsSchema>;
 export type SeedConfig = z.infer<typeof SeedConfigSchema>;
 
-export interface ManagedConnection extends DatabaseConnection, WithLiteralSeedFile {
+export interface ManagedConnection extends DatabaseConnection, WithLiteralSeedFile, WithOperatorSeed {
   managed: boolean;
   roles: string[];
   seedId: string;

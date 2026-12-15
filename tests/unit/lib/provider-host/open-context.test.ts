@@ -41,7 +41,7 @@ import {
 } from "@/lib/provider-host/open-context";
 import { LAUNCH_DIRECTORY_VARIABLE } from "@/lib/provider-host/launch-directory";
 import { recordedSocketEgressRefusal } from "@/lib/provider-host/socket-egress-refusals";
-import { LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
+import { LITERAL_SEED_FILE, OPERATOR_SEED, TUNNEL_FAR_END } from "@/lib/types";
 import { setEgressFlag } from "../../../helpers/egress-flag";
 import {
   admittedFor,
@@ -671,25 +671,44 @@ describe("the seed id a package's open is handed", () => {
 });
 
 describe("the socket egress service of a package's open", () => {
-  test("the operator's seed is handed a decision that reaches private hosts, as release 1.3.0 dialled it; an inline connection stays blocked", () => {
+  test("an entry of the operator's seed file is handed a decision that reaches private hosts; a seed id alone is not", async () => {
     setEgressFlag("true");
-    const open = (id: string) =>
+    const open = (fields: object) =>
       packageOpenContext({
-        connection: { ...connectionOf(plain), id, seedId: "acme" },
+        connection: { ...connectionOf(plain), id: "seed:acme", seedId: "acme", managed: true, ...fields },
         engine: plain,
         execution: {},
         deadline: Date.now() + 1000,
         signal,
       });
-    const seeded = open("seed:acme");
+    const seeded = open({ [OPERATOR_SEED]: true });
+    const service = seeded.socketEgress as SocketEgress;
     expect(seeded.egress).toEqual({ blocksPrivateHosts: false, source: "set" });
-    expect(() => (seeded.socketEgress as SocketEgress).lookup("10.0.0.1")).not.toThrow();
-    // The addresses no connection reaches, whatever the flag says, stay refused for a seed too.
-    expect(thrownAt(seeded.socketEgress as SocketEgress, "169.254.169.254")).toBeInstanceOf(DatabaseConfigError);
-    for (const id of ["user-conn", "seed:other"]) {
-      const inline = open(id);
-      expect(inline.egress).toEqual({ blocksPrivateHosts: true, source: "set" });
-      expect((thrownAt(inline.socketEgress as SocketEgress, "10.0.0.1") as Error).message).toBe(BLOCKED_HOST);
+    expect(typeof service.lookup("10.0.0.1")).toBe("function");
+    const loopback = await answerOf(service.lookup("localhost"), "localhost");
+    expect(loopback.error).toBeNull();
+    // The addresses no connection reaches stay refused for the operator's entry too, in every form.
+    for (const host of [
+      "169.254.169.254",
+      "::ffff:169.254.169.254",
+      "[::ffff:a9fe:a9fe]",
+      "64:ff9b::a9fe:a9fe",
+      "fd00:ec2::254",
+      "fe80::1",
+      "::1%lo",
+    ]) {
+      expect((thrownAt(service, host) as Error).message).toBe(LINK_LOCAL_HOST);
+    }
+    // A name that resolves to one is refused at its answer: the runtime reads this spelling as 169.254.169.254.
+    const named = await answerOf(service.lookup("2852039166"), "2852039166");
+    expect((named.error as Error).message).toBe(LINK_LOCAL_HOST);
+    expect(named.addresses).toEqual([]);
+
+    // A row others wrote carries the id and no mark, as a discovered or governed one does, and so does an inline record.
+    for (const fields of [{}, { literal: true }, { [LITERAL_SEED_FILE]: true }, { id: "user-conn" }]) {
+      const guarded = open(fields);
+      expect(guarded.egress).toEqual({ blocksPrivateHosts: true, source: "set" });
+      expect((thrownAt(guarded.socketEgress as SocketEgress, "10.0.0.1") as Error).message).toBe(BLOCKED_HOST);
     }
   });
 

@@ -68,7 +68,8 @@
  *   tunnel and never off the record. `tunnelRoute` is never handed: no package keys anything on the bastion.
  * - `tls`: a copy of the connection's `ssl` when it sets one whose mode the declaration lists (`connection.tls.modes`),
  *   refused by name otherwise.
- * - `egress`: core's egress decision (src/lib/db/egress-decision.ts), and `socketEgress`, the socket egress service built
+ * - `egress`: core's egress decision (src/lib/db/egress-decision.ts), with private hosts reachable for an entry of the
+ *   operator's own seed file (`OPERATOR_SEED` in src/lib/types.ts), and `socketEgress`, the socket egress service built
  *   from it (`packageSocketEgress`), which every later call of the session gets too.
  * - `metadataEgress`: exactly where the package's manifest states a metadata endpoint (`runtime.metadataEndpoint`), the
  *   record's grant holds `metadataEndpoint`, the connection is an operator's seed whose credential text the server side
@@ -130,9 +131,11 @@ import { trustMaterial } from "@/lib/db/trust-material";
 import { DEFAULT_POOL_CONFIG, type EgressDecision, type ProviderExecutionContext } from "@/lib/db/types";
 import {
   LITERAL_SEED_FILE,
+  OPERATOR_SEED,
   TUNNEL_FAR_END,
   type TunnelFarEnd,
   type WithLiteralSeedFile,
+  type WithOperatorSeed,
   type WithTunnelFarEnd,
 } from "@/lib/types";
 import { declaredPathValue, launchDirectory } from "./launch-directory";
@@ -141,7 +144,7 @@ import { recordSocketEgressRefusal } from "./socket-egress-refusals";
 /** What `packageOpenContext` builds an open context from. */
 export interface PackageOpenRequest {
   /** The connection, where core opened its SSH tunnel the copy `tunnelledConnection` makes (src/lib/db/factory.ts). */
-  readonly connection: EngineConnection & WithLiteralSeedFile & WithTunnelFarEnd;
+  readonly connection: EngineConnection & WithLiteralSeedFile & WithOperatorSeed & WithTunnelFarEnd;
   readonly engine: EngineRecord;
   /**
    * The caller's file-access posture, under governance the owner and the owner's pool size, and, for a read-only
@@ -494,12 +497,12 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
   // sendsStatements never reaches a package alone: a session opened to be sent statements here is always read-only.
   const readOnly = execution.readOnly === true;
   const decision = egressDecision();
-  // `DB_HTTP_BLOCK_PRIVATE_HOSTS` keeps connection creators off the server's private network; the operator's seed names
-  // its hosts itself, so its open reaches them, as release 1.3.0 dialled a seed's database. The addresses no connection
-  // reaches stay refused by the socket egress whatever the decision says, and the metadata endpoint keeps the process's.
-  const dialDecision: EgressDecision = isOperatorSeed(connection)
-    ? { ...decision, blocksPrivateHosts: false }
-    : decision;
+  // `DB_HTTP_BLOCK_PRIVATE_HOSTS` keeps whoever names a host off the server's private network, and the operator named
+  // this one's, so its open reaches them. The mark decides, never the `seed:` id, which rows others wrote carry too. The
+  // addresses no connection reaches stay refused by the socket egress whatever the decision says, and the metadata
+  // endpoint keeps the process's.
+  const dialDecision: EgressDecision =
+    connection[OPERATOR_SEED] === true ? { ...decision, blocksPrivateHosts: false } : decision;
   const farEnd = connection[TUNNEL_FAR_END];
   const values = declaredValues(connection, engine, farEnd);
   const readRoots = handedReadRoots(engine, connection, execution);
