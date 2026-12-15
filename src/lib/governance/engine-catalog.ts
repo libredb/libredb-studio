@@ -22,6 +22,13 @@
  * field the engine declares, and the declared choices of a select. Each control says how the connection dialog draws
  * the key, in the contract's own closed vocabulary (`CONTROL_KINDS`), with the engine's label, choices, absent value and
  * condition.
+ *
+ * Each key's `rules` are the checks admission runs on its value beyond the domain, as data a control plane applies
+ * without the package's code: the engine's field rules as its record holds them (`fieldRules`, which the engine's seed
+ * schema runs at step 5 through `connectionFieldRuleRefusal` in src/lib/db/connection-field-rules.ts), each applied
+ * only while the key's control is shown, and for `host` the form its engine's open reads it in, which step 4 holds a
+ * present host to, shown or not (`hostFault` in admission.ts). A key with no rule leaves `rules` out. The package's
+ * seed check is package code, so no entry can carry it.
  */
 import {
   type BodyConnectionField,
@@ -58,17 +65,49 @@ export interface FieldControl {
   readonly shownWhen?: { readonly field: string; readonly equals: string };
 }
 
+/**
+ * The form a host is read in: a bare host name or address (`bare`), an endpoint URL of one of `schemes` (`endpoint`),
+ * or a name of the engine's own that one of `forms` reads, trimmed and lower-cased, into the host its template writes
+ * (`reading`). Each pattern is ECMAScript's, its `flags` empty or `u`.
+ */
+type HostForm =
+  | { readonly form: "bare" }
+  | {
+      readonly form: "endpoint";
+      readonly schemes: readonly { readonly scheme: string; readonly defaultPort?: number }[];
+    }
+  | {
+      readonly form: "reading";
+      readonly forms: readonly { readonly pattern: string; readonly flags: string; readonly host: string }[];
+    };
+
+/**
+ * The checks admission runs on a key's value beyond its domain (docs/GOVERNANCE.md#engine-catalog), each but `host`
+ * only while the key's control is shown. `required`: the value must be set, `nonEmpty` meaning present, not null and
+ * not empty text, `nonBlank` also not only whitespace (a key Studio stores as secret). `format`: an ECMAScript pattern a
+ * set value must match, tested with `RegExp.prototype.test`, so it anchors itself. `length`: the range of a set value's
+ * length in UTF-16 code units. `host`: the form a present host is read in.
+ */
+interface KeyRules {
+  readonly required?: "nonEmpty" | "nonBlank";
+  readonly format?: { readonly pattern: string; readonly flags: string };
+  readonly length?: { readonly min: number; readonly max: number };
+  readonly host?: HostForm;
+}
+
 /** A key a definition may carry, a dotted path for a key of a nested object. */
 interface GovernedDefinitionKey {
   readonly path: string;
   readonly domain: DefinitionDomain;
   readonly control: FieldControl;
+  readonly rules?: KeyRules;
 }
 
 /** A key an opened credential may carry for the engine, always text. */
 interface GovernedCredentialKey {
   readonly key: string;
   readonly control: FieldControl;
+  readonly rules?: KeyRules;
 }
 
 /** One engine's entry of the catalog. */
@@ -179,6 +218,45 @@ function controlOf(form: ConnectionFormSpec, field: string): FieldControl {
   });
 }
 
+/** The form `record`'s open reads its host in (`assertHostRule` in src/lib/db/open-check.ts). */
+function hostForm({ connection }: EngineRecord): HostForm {
+  if (connection.hostEndpoint !== null) {
+    return { form: "endpoint", schemes: connection.hostEndpoint.schemes.map((scheme) => ({ ...scheme })) };
+  }
+  if (connection.hostReading !== null) {
+    return {
+      form: "reading",
+      forms: connection.hostReading.forms.map(({ pattern, host }) => ({
+        pattern: pattern.source,
+        flags: pattern.flags,
+        host,
+      })),
+    };
+  }
+  return { form: "bare" };
+}
+
+/**
+ * The rules of `field`, one `record`'s engine takes and Studio stores as `stored`, or undefined where it has none: its
+ * field rule, and its host form for `host`.
+ */
+function rulesOf(record: EngineRecord, field: string, stored: string | undefined): KeyRules | undefined {
+  const rule = record.fieldRules.fieldRules?.[field];
+  const rules: KeyRules = {
+    ...(rule?.required === undefined ? {} : { required: stored === "secret" ? "nonBlank" : "nonEmpty" }),
+    ...(rule?.format === undefined
+      ? {}
+      : { format: { pattern: rule.format.pattern.source, flags: rule.format.pattern.flags } }),
+    ...(rule?.charRange === undefined ? {} : { length: { min: rule.charRange.min, max: rule.charRange.max } }),
+    ...(field === "host" ? { host: hostForm(record) } : {}),
+  };
+  return Object.keys(rules).length === 0 ? undefined : rules;
+}
+
+/** `key` with `rules` where there are any. */
+const ruled = <Key extends object>(key: Key, rules: KeyRules | undefined): Key =>
+  Object.freeze(rules === undefined ? key : { ...key, rules });
+
 /** The `ssl` keys of an engine that lists the TLS modes `modes`. */
 function tlsKeys(modes: readonly string[]): readonly GovernedDefinitionKey[] {
   return [
@@ -209,15 +287,16 @@ function servedEntry(record: EngineRecord): GovernedEngine {
     const core = isCoreField(field);
     const stored = core ? CONNECTION_FIELDS[field] : declaredClasses.get(field);
     const control = controlOf(form, field);
+    const rules = rulesOf(record, field, stored);
     if (PLAINTEXT_KEY_SET.has(field) || (stored !== "public" && stored !== "identity")) {
-      credentials.push(Object.freeze({ key: field, control }));
+      credentials.push(ruled({ key: field, control }, rules));
       continue;
     }
     const choices = form.fieldOptions?.[field];
     const base = core ? CORE_DEFINITION_DOMAINS[field as CoreDefinitionField] : STRING;
     const domain: DefinitionDomain =
       choices === undefined ? base : { type: "string", enum: choices.map(({ value }) => value) };
-    definition.push(Object.freeze({ path: field, domain, control }));
+    definition.push(ruled({ path: field, domain, control }, rules));
   }
   const tls = connection.tlsModes.length > 0;
   return {

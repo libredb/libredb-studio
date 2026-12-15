@@ -20,6 +20,8 @@ import {
   installServerCatalog,
   type ServerCatalog,
 } from "@/lib/db/server-catalog";
+import { connectionFieldRuleRefusal } from "@/lib/db/connection-field-rules";
+import { admitConnectionRows } from "@/lib/governance/admission";
 import { DEFINITION_ALLOWLIST, PLAINTEXT_KEYS } from "@/lib/governance/contract";
 import { type GovernedEngine, governedEngine } from "@/lib/governance/engine-catalog";
 import { literalPackageSeedEntrySchema, packageSeedFields, SeedConnectionSchema } from "@/lib/seed/types";
@@ -233,5 +235,160 @@ describe("the governed catalog of the bundled engines", () => {
       );
     }
     expect(checked).toBeGreaterThan(250);
+  });
+});
+
+/** A key of an entry with its rules and its control, whichever list it is in. */
+interface RuledKey {
+  readonly name: string;
+  readonly control: GovernedEngine["definition"][number]["control"];
+  readonly rules?: GovernedEngine["definition"][number]["rules"];
+}
+
+const keysOf = (entry: GovernedEngine): RuledKey[] => [
+  ...entry.definition.map(({ path: name, control, rules }) => ({ name, control, rules })),
+  ...entry.credentials.map(({ key: name, control, rules }) => ({ name, control, rules })),
+];
+
+/**
+ * Whether a control plane that reads only the published rules refuses `value` for a key, by docs/GOVERNANCE.md's
+ * reading of them: a blank value only by `required`, a set one by `format` and then `length`.
+ */
+function publishedRefuses(rules: NonNullable<RuledKey["rules"]>, value: unknown): boolean {
+  const empty = value === undefined || value === null || value === "";
+  const blank = rules.required === "nonBlank" ? typeof value !== "string" || value.trim() === "" : empty;
+  if (blank) return rules.required !== undefined;
+  if (empty) return false;
+  const text = String(value);
+  if (rules.format !== undefined && !new RegExp(rules.format.pattern, rules.format.flags).test(text)) return true;
+  return rules.length !== undefined && (text.length < rules.length.min || text.length > rules.length.max);
+}
+
+/** Values a key's rules are probed with: blank ones, short and long text, and characters no name holds. */
+const RULE_PROBES: readonly unknown[] = [
+  undefined,
+  null,
+  "",
+  "   ",
+  "x",
+  "ab",
+  "abc",
+  "orders",
+  "Orders-1",
+  "db.example.internal",
+  "10.0.0.7:5672",
+  "/",
+  "/vhost",
+  "/api",
+  "a b",
+  "a,b",
+  "\u0001",
+  "é",
+  "x".repeat(64),
+  "x".repeat(600),
+];
+
+describe("the published rules of the bundled engines", () => {
+  test("every field rule a governable engine states is published on its key, and the published rule refuses exactly what Studio's refuses", () => {
+    const ruledEngines: string[] = [];
+    for (const [record, entry] of governable()) {
+      const spec = record.fieldRules;
+      const stated = Object.keys(spec.fieldRules ?? {});
+      if (stated.length > 0) ruledEngines.push(record.id);
+      const keys = new Map(keysOf(entry).map((key) => [key.name, key]));
+      for (const field of stated) {
+        const key = keys.get(field);
+        // Nothing admission enforces is left off the catalog.
+        expect([record.id, field, key !== undefined]).toEqual([record.id, field, true]);
+        const rules = key?.rules ?? {};
+        const shownWhen = key?.control.shownWhen;
+        for (const value of RULE_PROBES) {
+          const values = {
+            ...(shownWhen === undefined ? {} : { [shownWhen.field]: shownWhen.equals }),
+            [field]: value,
+          };
+          const studio = connectionFieldRuleRefusal({ ...spec, connectionFields: [field] }, values) !== undefined;
+          expect([record.id, field, value, publishedRefuses(rules, value)]).toEqual([record.id, field, value, studio]);
+        }
+        // Hidden, the key is checked by no rule.
+        if (shownWhen !== undefined) {
+          const hidden = { [shownWhen.field]: `not-${shownWhen.equals}` };
+          expect(connectionFieldRuleRefusal({ ...spec, connectionFields: [field] }, hidden)).toBeUndefined();
+        }
+      }
+    }
+    expect(ruledEngines).toEqual(["databend", "kubernetes", "rabbitmq", "redis", "s3", "snowflake", "spark"]);
+  });
+
+  test("every governable engine that takes a host refuses at host, before any envelope, a host holding a user name, a path, a port, a query, a fragment, a list or whitespace", () => {
+    const smuggled = [
+      "reader@db.example.internal",
+      "db.example.internal/orders",
+      "db.example.internal:5432",
+      "db.example.internal?ssl=false",
+      "db.example.internal#orders",
+      "db-0.example.internal,db-1.example.internal",
+      "db .example.internal",
+      "db.example.internal\n",
+    ];
+    let checked = 0;
+    for (const [record, entry] of governable()) {
+      const hostKey = entry.definition.find((key) => key.path === "host");
+      if (hostKey === undefined) continue;
+      const form = hostKey.rules?.host;
+      expect([record.id, form?.form]).toEqual([
+        record.id,
+        record.connection.hostEndpoint !== null
+          ? "endpoint"
+          : record.connection.hostReading !== null
+            ? "reading"
+            : "bare",
+      ]);
+      const scheme = form?.form === "endpoint" ? `${form.schemes[0].scheme}://` : "";
+      const opened: string[] = [];
+      const skipOf = (host: string) => {
+        const definition = {
+          host,
+          ...(entry.serverLevelField === null ? {} : { [entry.serverLevelField]: "orders" }),
+        };
+        const row = {
+          connection_id: "probe",
+          name: "Probe",
+          engine: record.id,
+          environment: null,
+          group_name: null,
+          color: null,
+          mcp_enabled: false,
+          definition,
+          read_secret: "lsb1.never-opened",
+          write_secret: null,
+          updated_at: new Date(0),
+        };
+        return admitConnectionRows([row], {
+          allowedEngines: [record.id],
+          openSecret: () => {
+            opened.push(host);
+            return {};
+          },
+        }).skipped.map(({ item }) => item);
+      };
+      // An endpoint URL carries its own port and path, after its host; a name of the engine's own is read trimmed.
+      const refused =
+        form?.form === "endpoint"
+          ? smuggled.filter((host) => !/^db\.example\.internal[:/]/.test(host))
+          : form?.form === "reading"
+            ? smuggled.filter((host) => host.trim() === host)
+            : smuggled;
+      for (const host of refused) {
+        expect([record.id, host, skipOf(`${scheme}${host}`)]).toEqual([
+          record.id,
+          host,
+          [{ kind: "connection", id: "probe", path: "host", code: "DEFINITION_INVALID" }],
+        ]);
+      }
+      expect([record.id, opened]).toEqual([record.id, []]);
+      checked += 1;
+    }
+    expect(checked).toBe(39);
   });
 });

@@ -98,6 +98,53 @@ describe("docs/GOVERNANCE.md", () => {
     expect(Object.keys(definitionKey[0] ?? {})).toEqual(["path", "domain", "control"]);
   });
 
+  test("it describes every member and value of a key's rules the manifest publishes, and says a seed check is never published", () => {
+    const names = new Set<string>();
+    const collect = (value: unknown, key?: string): void => {
+      if (Array.isArray(value)) for (const item of value) collect(item);
+      else if (typeof value === "object" && value !== null) {
+        for (const [member, inner] of Object.entries(value)) {
+          names.add(member);
+          collect(inner, member);
+        }
+      } else if (key === "required" || key === "form") names.add(String(value));
+    };
+    for (const engine of MANIFEST.engines) {
+      for (const key of [...(engine.definition as object[]), ...(engine.credentials as object[])]) {
+        if ("rules" in key) {
+          names.add("rules");
+          collect(key.rules);
+        }
+      }
+    }
+    // Non-vacuity: every member and value a rule takes appears in the bundled engines' rules.
+    expect([...names].sort()).toEqual(
+      [
+        "rules",
+        "required",
+        "nonEmpty",
+        "nonBlank",
+        "format",
+        "pattern",
+        "flags",
+        "length",
+        "min",
+        "max",
+        "host",
+        "form",
+        "bare",
+        "endpoint",
+        "reading",
+        "schemes",
+        "scheme",
+        "defaultPort",
+        "forms",
+      ].sort(),
+    );
+    expect([...names].filter((name) => !named(name))).toEqual([]);
+    expect(DOC).toContain("seed check");
+  });
+
   test("it speaks of a governance source and a control plane", () => {
     expect(DOC).toContain("governance source");
     expect(DOC).toContain("control plane");
