@@ -404,6 +404,7 @@ describe("routes that reach a provider require a session", () => {
       "reads the request's scheme and host for a display-only plain-HTTP warning; opens nothing",
     "@/lib/api/session-ended":
       "the session-required 401 body and the return-path check for sign-in; data and string checks only",
+    "@/lib/api/json-object-body": "reads a request body as one JSON object; parsing only, opens nothing",
     "@/lib/api/require-session": "guardRoute itself",
     "@/lib/audit": "the in-process audit ring buffer",
     "@/lib/auth": "session cookie minting and reading",
@@ -450,6 +451,10 @@ describe("routes that reach a provider require a session", () => {
     "@/lib/passkey/management":
       "passkey registration and management on the caller's own stored account in the app's storage backend; no user database or LLM provider",
     "@/lib/passkey/policy": "passkey limits and constants; data only",
+    "@/lib/provider-install/screen":
+      "the provider install screen's answers: the desired provider set and its plans in the app's storage backend, the catalog and the trial through the installer run as a child process; imports no package code and opens no database or LLM provider",
+    "@/lib/provider-install/screen-dependencies":
+      "the install screen's production dependencies: the app's storage backend, the process environment and the installer child process; imports no package code and opens no database or LLM provider",
     "@/lib/provider-host/package-states":
       "the provider package states boot recorded, held in a process global; imports nothing at run time and runs no package code",
     "@/lib/passkey/sign-in": "passkey sign-in against the app's own account store; no user database or LLM provider",
