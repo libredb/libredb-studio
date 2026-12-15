@@ -39,6 +39,7 @@ describe("ProviderCatalogTable", () => {
             refusals: [],
             reasons: [],
             packages: [],
+            installerOutput: [],
           },
         }}
         busy={false}

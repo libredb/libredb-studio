@@ -24,6 +24,7 @@
  * not its digest's is refused with its rule, and a stored report the report reader refuses is raised. No answer or
  * audit event carries a grant's reason, a manifest, a path or a connection field beyond its id and name.
  */
+import { logger } from "@/lib/logger";
 import { emitAuditEvent } from "@/lib/audit";
 import type { ProviderPackageState } from "@/lib/provider-host/package-states";
 import {
@@ -38,6 +39,7 @@ import type { ProviderInstallConfig } from "./boot-install";
 import { isProviderPackageName } from "./document-forms";
 import { reportClaims } from "./grant-claims";
 import type { InstallerChildRequest, InstallerChildRun } from "./installer-child";
+import { ADMISSION_MODULE, type InstallerProblem } from "./installer-files";
 import { type ProviderInstallFailure, providerInstallConfig, providerInstallOutcome } from "./install-outcome";
 import { candidateSet, type Candidate, type PlanRequest, readPlanRequest } from "./plan-set";
 import { removalWarning, type SeededConnection } from "./removal-warning";
@@ -62,6 +64,8 @@ const PACKAGE_PREFIX = "@libredb/provider-";
 export interface ScreenDependencies {
   readonly store: () => Promise<ProviderSetStore>;
   readonly runInstaller: (request: InstallerChildRequest) => Promise<InstallerChildRun>;
+  /** What keeps the installer from running, checked before each catalog read and trial (./installer-files.ts). */
+  readonly installerProblem: (installer: string) => InstallerProblem | null;
   readonly now: () => Date;
   /** This replica's id, the name of its own directory under the install directory. */
   readonly replica: () => string;
@@ -156,6 +160,31 @@ function answeredRefusals(refusals: readonly RunRefusal[], config: ProviderInsta
   }));
 }
 
+/** The 500 of an installer that cannot run, or null; the boot preflight refused it, so it changed since boot. */
+function installerRefusal(config: ProviderInstallConfig, deps: ScreenDependencies): ScreenAnswer | null {
+  const problem = deps.installerProblem(config.installer);
+  if (problem === null) return null;
+  return refusal(
+    500,
+    "installer-incomplete",
+    problem === "not-a-file"
+      ? "The provider installer cannot run: LIBREDB_PROVIDER_INSTALLER no longer names a file. Restore Studio's installer and restart Studio."
+      : `The provider installer cannot run: ${ADMISSION_MODULE}, the module its child admission runs, is missing beside it. Restore Studio's installer with both modules and restart Studio.`,
+  );
+}
+
+/** At most this many of the installer's last stderr lines are answered when a trial left no report. */
+const INSTALLER_OUTPUT_LINES = 20;
+
+/** The installer's last stderr lines, empty ones dropped, server paths named as {@link withoutPaths} names them. */
+function installerOutput(stderr: string, config: ProviderInstallConfig): string[] {
+  return stderr
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== "")
+    .slice(-INSTALLER_OUTPUT_LINES)
+    .map((line) => withoutPaths(line, config));
+}
+
 /** The answer of a catalog the installer could not read. */
 function catalogFailure(read: CatalogRead & { ok: false }, config: ProviderInstallConfig): ScreenAnswer {
   return refusal(read.status, read.reason, "The installer could not read the provider catalog.", {
@@ -167,6 +196,8 @@ function catalogFailure(read: CatalogRead & { ok: false }, config: ProviderInsta
 export async function catalogAnswer(deps: ScreenDependencies): Promise<ScreenAnswer> {
   const mode = screenConfig();
   if ("answer" in mode) return mode.answer;
+  const unrunnable = installerRefusal(mode.config, deps);
+  if (unrunnable !== null) return unrunnable;
   const desired = await desiredSet(await deps.store());
   if (desired !== null && "status" in desired) return desired;
   const read = await readCatalog(mode.config, deps);
@@ -284,6 +315,8 @@ export async function planAnswer(
   if (desired !== null && "status" in desired) return desired;
   const revertTo = await revertSet(request, store);
   if (revertTo !== null && "status" in revertTo) return revertTo;
+  const unrunnable = installerRefusal(mode.config, deps);
+  if (unrunnable !== null) return unrunnable;
   const catalog = await readCatalog(mode.config, deps);
   if (!catalog.ok) return catalogFailure(catalog, mode.config);
   const bundledNames = new Set(
@@ -315,7 +348,15 @@ export async function planAnswer(
     return refusal(409, "trial-cancelled", "The trial was cancelled before it ended, so no plan was stored.");
   }
   if (trial.kind === "no-report") {
-    return refusal(502, "trial-no-report", `The trial left no report Studio can read; it ended with ${trial.ended}.`);
+    const output = installerOutput(trial.stderr, mode.config);
+    logger.error("The provider installer's trial left no report", undefined, {
+      route: "provider-install-screen",
+      ended: trial.ended,
+      installerOutput: output,
+    });
+    return refusal(502, "trial-no-report", `The trial left no report Studio can read; it ended with ${trial.ended}.`, {
+      installerOutput: output,
+    });
   }
   const { report } = trial;
   if (report.outcome !== "would-write" && report.outcome !== "refused") {

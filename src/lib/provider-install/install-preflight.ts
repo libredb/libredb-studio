@@ -7,7 +7,8 @@
  * operator directory (the chart's `providers.install` sets it), so the operator directory has one source; an install
  * directory that is unset, not absolute, missing, not a directory or not writable by this process (a probe directory
  * made and removed in it; `EACCES`, `EPERM` and `EROFS` are named, any other error is raised); a grants file or an
- * installer module that is not an absolute path to a file; no bundled providers directory, which the installer checks a
+ * installer module that is not an absolute path to a file, or an installer with no admission module beside it
+ * (./installer-files.ts); no bundled providers directory, which the installer checks a
  * set against; a `LIBREDB_DATA_PERSISTENCE` outside its spellings. Otherwise it hands back what it checked, which the boot install takes (./boot-install.ts).
  *
  * Each refusal prints the banner the other preflights print, exits with 1 and answers false. It lives apart from the
@@ -21,6 +22,7 @@ import { bundledProvidersDirectory, providersDirectory } from "@/lib/provider-ho
 import { getStorageProviderType } from "@/lib/storage/provider-type";
 import type { ProviderInstallConfig } from "./boot-install";
 import { dataPersistenceSetting, providerInstallSetting, providerInstallVariables } from "./install-mode";
+import { ADMISSION_MODULE, installerProblem } from "./installer-files";
 
 /** The codes of a directory this process may not write. */
 const UNWRITABLE = new Set(["EACCES", "EPERM", "EROFS"]);
@@ -66,6 +68,17 @@ function isAbsoluteFile(raw: string): boolean {
   return path.isAbsolute(raw) && fs.statSync(raw, { throwIfNoEntry: false })?.isFile() === true;
 }
 
+/** The installer's problem as a line of the banner, or null. */
+function installerSentence(installer: string): string | null {
+  const problem = installerProblem(installer);
+  if (problem === "not-a-file") {
+    return `LIBREDB_PROVIDER_INSTALLER is not an absolute path to a file: got ${JSON.stringify(installer)}.`;
+  }
+  return problem === null
+    ? null
+    : `LIBREDB_PROVIDER_INSTALLER ${JSON.stringify(installer)} has no ${ADMISSION_MODULE} beside it, the module its child admission runs: install Studio's installer with both modules (in a checkout, node scripts/build-admit-module.mjs writes it).`;
+}
+
 /**
  * Reads the provider install switch; answers null when it is off, what it checked in store mode, and otherwise prints a
  * banner, exits with 1 and answers false. See the module's docblock.
@@ -97,9 +110,7 @@ export function verifyProviderInstallEnvAtBoot(): ProviderInstallConfig | null |
       : `LIBREDB_PROVIDER_GRANTS_FILE is not an absolute path to a file: got ${JSON.stringify(grantsFile)}.`,
     installer === undefined
       ? "LIBREDB_PROVIDER_INSTALLER is unset: this distribution ships no provider installer (Studio's image and npm package do), so unset LIBREDB_PROVIDER_INSTALL."
-      : isAbsoluteFile(installer)
-        ? null
-        : `LIBREDB_PROVIDER_INSTALLER is not an absolute path to a file: got ${JSON.stringify(installer)}.`,
+      : installerSentence(installer),
     bundledDirectory === null
       ? "LIBREDB_BUNDLED_PROVIDERS_DIR is unset: the installer checks each set against Studio's bundled providers directory, which Studio's launcher names."
       : null,

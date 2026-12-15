@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 function failure(reason: string, sentence: string): ScreenFailure {
-  return { status: 409, reason, sentence, refusals: [], reasons: [], packages: [] };
+  return { status: 409, reason, sentence, refusals: [], reasons: [], packages: [], installerOutput: [] };
 }
 
 function renderDialog(answer: PlanAnswer, overrides: Partial<React.ComponentProps<typeof ProviderPlanDialog>> = {}) {

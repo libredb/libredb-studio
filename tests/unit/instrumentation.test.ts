@@ -686,6 +686,7 @@ describe("instrumentation register()", () => {
     fs.mkdirSync(installDir);
     const installer = path.join(tmpDir, "providers-install.mjs");
     fs.writeFileSync(installer, "");
+    fs.writeFileSync(path.join(tmpDir, "providers-admit.mjs"), "");
     process.env.LIBREDB_PROVIDER_INSTALL = "store";
     process.env.STORAGE_PROVIDER = "sqlite";
     process.env.LIBREDB_PROVIDER_INSTALL_DIR = installDir;

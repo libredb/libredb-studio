@@ -241,6 +241,7 @@ export function screenDependencies(store: FakeProviderSetStore, now = new Date("
       return { code: 0, signal: null, timedOut: false, cancelled: false, stdout: "", stderr: "", ...run };
     },
     now: () => clock.now,
+    installerProblem: () => null,
     replica: () => "studio-0",
     randomId: () => {
       ids += 1;

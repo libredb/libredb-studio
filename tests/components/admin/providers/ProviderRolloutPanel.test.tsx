@@ -82,7 +82,15 @@ describe("ProviderRolloutPanel", () => {
       <ProviderRolloutPanel
         state={{
           kind: "failed",
-          failure: { status: 500, reason: null, sentence: "Internal error.", refusals: [], reasons: [], packages: [] },
+          failure: {
+            status: 500,
+            reason: null,
+            sentence: "Internal error.",
+            refusals: [],
+            reasons: [],
+            packages: [],
+            installerOutput: [],
+          },
         }}
         onRefresh={onRefresh}
       />,

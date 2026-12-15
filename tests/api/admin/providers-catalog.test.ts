@@ -121,6 +121,13 @@ describe("GET /api/admin/providers/catalog", () => {
     });
   });
 
+  test("an installer whose admission module is missing is refused before the catalog child runs", async () => {
+    harness.deps = { ...fake.deps, installerProblem: () => "admission-missing" };
+    const res = await GET(request());
+    expect([res.status, (await res.json()).reason]).toEqual([500, "installer-incomplete"]);
+    expect(fake.requests).toEqual([]);
+  });
+
   test("off mode is 409 with the reason the screen is read-only, governance first, and no audit event", async () => {
     forgetProviderInstallConfig();
     process.env.STORAGE_PROVIDER = "sqlite";

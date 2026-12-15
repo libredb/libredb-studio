@@ -1,6 +1,6 @@
 /**
  * The server's dependencies of the provider install screen (./screen.ts): the server store (store mode has one, the
- * preflight refused it without), the boot install's installer child runner, the clock, the host name as the replica id,
+ * preflight refused it without), the boot install's installer child runner and the check that it can run, the clock, the host name as the replica id,
  * the package states boot recorded, the operator's seeded connections and the restart facts this process holds. The
  * route tests replace this module; tests/integration/provider-install-routes.test.ts runs it.
  */
@@ -15,6 +15,7 @@ import { getStorageProvider } from "@/lib/storage/factory";
 import { storageSharedByReplicas } from "@/lib/storage/provider-type";
 import type { ProviderSetStore } from "@/lib/storage/types";
 import { runInstallerChild } from "./installer-child";
+import { installerProblem } from "./installer-files";
 import { dataPersistenceSetting } from "./install-mode";
 import { readMemoryLimit } from "./restart-cost";
 import type { ScreenDependencies } from "./screen";
@@ -23,6 +24,7 @@ export const SCREEN_DEPENDENCIES: ScreenDependencies = {
   // Store mode has a server store: the preflight refused it with STORAGE_PROVIDER local.
   store: async () => (await getStorageProvider()) as ProviderSetStore,
   runInstaller: runInstallerChild,
+  installerProblem,
   now: () => new Date(),
   // The id the replica's row in the store and its install directory have (./replica-report.ts, ./boot-install.ts).
   replica: () => os.hostname(),

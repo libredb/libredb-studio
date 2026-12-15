@@ -168,7 +168,7 @@ The first run of each set was the slowest, the registry's responses not yet cach
 Unset, empty, `off`, `false` and `0` are off, where the set, if any, comes from values (the chart's `providers.install`, a derived image or a mounted directory); any other value stops the boot by name.
 [`install-mode.ts`](../src/lib/provider-install/install-mode.ts) is the only reader of the switch and of the four variables read with it.
 
-Store mode stops the boot, naming every problem at once, when the storage provider is not `sqlite` or `postgres`, when `GOVERNANCE_SOURCE` is set, when `LIBREDB_PROVIDERS_DIR` is set, when `LIBREDB_PROVIDER_INSTALL_DIR` is unset, not absolute, missing or not writable by the server, when `LIBREDB_PROVIDER_GRANTS_FILE` is set and is not an absolute path to a file, when the distribution ships no installer, and when the server has no bundled providers directory (`LIBREDB_BUNDLED_PROVIDERS_DIR`, which every launcher sets), since the installer checks a set against the bundled packages.
+Store mode stops the boot, naming every problem at once, when the storage provider is not `sqlite` or `postgres`, when `GOVERNANCE_SOURCE` is set, when `LIBREDB_PROVIDERS_DIR` is set, when `LIBREDB_PROVIDER_INSTALL_DIR` is unset, not absolute, missing or not writable by the server, when `LIBREDB_PROVIDER_GRANTS_FILE` is set and is not an absolute path to a file, when the distribution ships no installer or its installer has no `providers-admit.mjs` beside it, and when the server has no bundled providers directory (`LIBREDB_BUNDLED_PROVIDERS_DIR`, which every launcher sets), since the installer checks a set against the bundled packages.
 `LIBREDB_PROVIDER_INSTALLER` names the installer module, and only Studio's launchers set it: the images, `npx @libredb/studio` and `bun dev` and `bun start` in a checkout ([DISTRIBUTION.md](DISTRIBUTION.md#provider-installer)).
 The desktop, Windows and Linux packages ship none, so store mode does not start there.
 
@@ -212,6 +212,8 @@ The request waits for the trial: measured above at about 4 to 8 seconds for ten 
 When the replica's catalog read is older than five minutes, the request first reads the catalog in a child of the same deadline, so a proxy in front of Studio must allow a request of up to four minutes.
 One trial runs at a time per replica, and a second while it runs is answered 409 `trial-running`.
 The trial's child adds its own memory beside the server, at most the peak resident memory measured above.
+The catalog and plans routes answer 500 `installer-incomplete` before running a child when the installer or its admission module is gone since boot.
+A trial that left no report is answered 502 `trial-no-report` with the installer's last 20 stderr lines, server paths named as the screen names them, and logged at error.
 A client that stops waiting ends the trial: the server aborts the request's signal when its client disconnects, measured on the standalone server, and the trial's child is killed with its process group, answered 409 `trial-cancelled` and not stored.
 
 Applying a plan writes the next set version only when the desired version is still the plan's base, so two admins never overwrite each other; a removal is applied only by `DELETE` with its plan.

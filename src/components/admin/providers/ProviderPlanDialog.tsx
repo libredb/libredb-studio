@@ -149,6 +149,7 @@ export function ProviderPlanDialog({
                   refusals: report.refusals,
                   reasons: [],
                   packages: [],
+                  installerOutput: [],
                 }}
               />
             )}

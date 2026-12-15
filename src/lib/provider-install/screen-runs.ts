@@ -57,7 +57,7 @@ export type TrialRun =
   | { readonly kind: "busy" }
   | { readonly kind: "timeout" }
   | { readonly kind: "cancelled" }
-  | { readonly kind: "no-report"; readonly ended: string };
+  | { readonly kind: "no-report"; readonly ended: string; readonly stderr: string };
 
 interface RunsState {
   kept?: { readonly read: CatalogRead & { readonly ok: true }; readonly at: number };
@@ -183,7 +183,9 @@ export async function runTrial(
       if (run.timedOut) return { kind: "timeout" };
       if (run.cancelled) return { kind: "cancelled" };
       const report = reportAt(file, readInstallReport);
-      return report === null ? { kind: "no-report", ended: ended(run) } : { kind: "report", report };
+      return report === null
+        ? { kind: "no-report", ended: ended(run), stderr: run.stderr }
+        : { kind: "report", report };
     });
   } finally {
     runs.trialRunning = false;

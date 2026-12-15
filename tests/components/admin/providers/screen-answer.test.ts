@@ -28,6 +28,7 @@ describe("readScreenAnswer", () => {
         refusals: [{ rule: "install-registry", subject: "https://registry.npmjs.org/x", sentence: "HTTP 503" }],
         reasons: [{ rule: "install-native", sentence: "It holds a native addon." }],
         packages: ["@libredb/provider-redis"],
+        installerOutput: ["Error: the child admission ended with exit code 1"],
       }),
     );
     expect(read).toEqual({
@@ -39,6 +40,7 @@ describe("readScreenAnswer", () => {
         refusals: [{ rule: "install-registry", subject: "https://registry.npmjs.org/x", sentence: "HTTP 503" }],
         reasons: [{ rule: "install-native", sentence: "It holds a native addon." }],
         packages: ["@libredb/provider-redis"],
+        installerOutput: ["Error: the child admission ended with exit code 1"],
       },
     });
   });
@@ -54,6 +56,7 @@ describe("readScreenAnswer", () => {
         refusals: [],
         reasons: [],
         packages: [],
+        installerOutput: [],
       },
     });
   });
@@ -71,7 +74,7 @@ describe("readScreenAnswer", () => {
     const page = await readScreenAnswer(new Response("<html>Gateway Timeout</html>", { status: 504 }));
     expect(page).toEqual({
       ok: false,
-      failure: { status: 504, reason: null, sentence, refusals: [], reasons: [], packages: [] },
+      failure: { status: 504, reason: null, sentence, refusals: [], reasons: [], packages: [], installerOutput: [] },
     });
     const noSentence = await readScreenAnswer(json(502, { message: "bad gateway" }));
     expect(noSentence.ok ? null : noSentence.failure.sentence).toBe(sentence.replace("504", "502"));
@@ -89,6 +92,7 @@ describe("unreachable", () => {
       refusals: [],
       reasons: [],
       packages: [],
+      installerOutput: [],
     });
     expect(unreachable("offline").sentence).toBe("Studio could not be reached (offline).");
   });

@@ -27,6 +27,7 @@ describe("FailureNotice", () => {
           ],
           reasons: [{ rule: "install-native", sentence: "It holds a native addon." }],
           packages: [],
+          installerOutput: [],
         }}
         action={<button type="button">Try again</button>}
       />,
@@ -40,6 +41,26 @@ describe("FailureNotice", () => {
     expect(getByRole("button", { name: "Try again" })).not.toBeNull();
   });
 
+  test("a trial that left no report shows the installer's own last lines under a label, as preformatted text", () => {
+    const { getByRole } = render(
+      <FailureNotice
+        failure={{
+          status: 502,
+          reason: "trial-no-report",
+          sentence: "The trial left no report Studio can read; it ended with exit code 1.",
+          refusals: [],
+          reasons: [],
+          packages: [],
+          installerOutput: ["Error: npm registry answered 403", "    at fetch (<install directory>/x.mjs:1:2)"],
+        }}
+      />,
+    );
+    const output = getByRole("region", { name: "The installer's last lines" });
+    expect(output.querySelector("pre")?.textContent).toBe(
+      "Error: npm registry answered 403\n    at fetch (<install directory>/x.mjs:1:2)",
+    );
+  });
+
   test("a failure with no reason code shows no code", () => {
     const { getByRole } = render(
       <FailureNotice
@@ -50,6 +71,7 @@ describe("FailureNotice", () => {
           refusals: [],
           reasons: [],
           packages: [],
+          installerOutput: [],
         }}
       />,
     );

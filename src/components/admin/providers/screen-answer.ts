@@ -27,6 +27,8 @@ export interface ScreenFailure {
   readonly reasons: readonly CatalogRowReason[];
   /** The packages a `downgrade-unconfirmed` refusal names. */
   readonly packages: readonly string[];
+  /** The installer's last stderr lines, server paths named, on a `trial-no-report` refusal. */
+  readonly installerOutput: readonly string[];
 }
 
 export type ScreenRead<T> =
@@ -34,7 +36,7 @@ export type ScreenRead<T> =
   | { readonly ok: false; readonly failure: ScreenFailure };
 
 function failure(status: number | null, sentence: string, extra: Partial<ScreenFailure> = {}): ScreenFailure {
-  return { status, reason: null, sentence, refusals: [], reasons: [], packages: [], ...extra };
+  return { status, reason: null, sentence, refusals: [], reasons: [], packages: [], installerOutput: [], ...extra };
 }
 
 function notStudios(status: number): ScreenFailure {
@@ -65,6 +67,7 @@ export async function readScreenAnswer<T>(response: Response): Promise<ScreenRea
     refusals?: ScreenRefusal[];
     reasons?: CatalogRowReason[];
     packages?: string[];
+    installerOutput?: string[];
   };
   if (typeof answer.error !== "string") return { ok: false, failure: notStudios(response.status) };
   const retryAfter = response.status === 429 ? response.headers.get("retry-after") : null;
@@ -76,6 +79,7 @@ export async function readScreenAnswer<T>(response: Response): Promise<ScreenRea
       refusals: answer.refusals ?? [],
       reasons: answer.reasons ?? [],
       packages: answer.packages ?? [],
+      installerOutput: answer.installerOutput ?? [],
     }),
   };
 }
