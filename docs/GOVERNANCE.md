@@ -566,7 +566,9 @@ Studio checks each `bridge.connections_v1` row in order and skips a row with a c
 3. A definition of an engine that reaches the whole server when the field that selects its database is empty (its record's `grants.serverLevelAtAdmission`) is skipped without that field, because a server-level connection opens sessions to every database the credential can reach.
    Where the record names no such field, every row of the engine is skipped.
 4. The definition holds only definition keys of its engine's entry in the [engine catalog](#engine-catalog), each with a value in its domain.
+   Its `host`, where it has one, is a host in the form its entry's `host` rule names, the form every open of the engine already holds a host to, so no governed row puts a user name, a path, a port, a query, a fragment or a second host into the address a provider builds from it.
 5. The read envelope opens, its credential holding only the plaintext keys and the credential keys of its engine's entry, and the record merged from the row and the read credential passes Studio's own connection validation.
+   That validation runs the `rules` the entry publishes for each key and the engine package's seed check, which is the package's own code and so is published nowhere: a row that keeps every published rule can still be skipped by it.
    A NULL `environment`, `group_name` or `color` becomes absent in that record.
    Values from the governance source are used as written: a `${NAME}` or Vault reference in them is never resolved.
 6. A write envelope, when the row has one, opens and its merged record passes the same validation.
@@ -621,8 +623,8 @@ An entry has these members:
 | `notGovernable` | Why not, in this order: `opensLocalFile` and `singleWriterFile` (step 2), and `serverLevelUnscoped` for an engine that names no field to scope its server (step 3); empty for a governable engine. |
 | `serverLevelField` | The definition key that must be set and not empty (step 3), or null. |
 | `tlsModes` | The values `ssl.mode` takes; empty where the engine's provider sets up its own TLS, and then the entry offers no `ssl` key and no client certificate. |
-| `definition` | The definition keys, each with its `path`, its value `domain` as JSON Schema, and its `control`. |
-| `credentials` | The credential keys an envelope of the engine may carry, each with its `key` and its `control`. |
+| `definition` | The definition keys, each with its `path`, its value `domain` as JSON Schema, its `control`, and its `rules` where it has any. |
+| `credentials` | The credential keys an envelope of the engine may carry, each with its `key`, its `control`, and its `rules` where it has any. |
 
 An entry that is not governable has empty lists and a null `serverLevelField`.
 
@@ -631,6 +633,37 @@ Its `kind` is one of `text`, `integer`, `checkbox`, `select`, `textarea`, `pem` 
 `choices` lists a select's values, each with its label, and the domain admits exactly those values.
 `default` is the value the engine reads when the key is absent, or its default port.
 `shownWhen`, as `{"field": "<key>", "equals": "<value>"}`, names the key and value under which the dialog shows the key; the engine reads the key only then.
+An absent controlling key reads as its `default`.
+
+A key's `rules` are the checks admission runs on its value beyond its domain, read from the engine's provider package, so a form that applies them never writes a row Studio skips for them.
+A key with no rule has no `rules` member.
+Except `host`, each rule applies only while the key is shown, by its `shownWhen`, and is not checked while the key is hidden.
+
+| Rule | What a value must do |
+| --- | --- |
+| `required` | Be set: `nonEmpty` means present, not null and not empty text; `nonBlank`, used on a key Studio stores as a secret, also means not only whitespace, as ECMAScript's `String.prototype.trim` reads it. |
+| `format` | When set, match `pattern` with `flags`, as `new RegExp(pattern, flags).test(value)` reads it. |
+| `length` | When set, hold from `min` to `max` characters, counted in UTF-16 code units, as ECMAScript's `length` counts them. |
+| `host` | When present, be a host in the `form` its engine's open reads, whether shown or not. |
+
+A value that is not set is checked by `required` alone.
+A `format` and a `length` both apply, the format first.
+A `pattern` is an ECMAScript (ECMA-262) regular expression, its `flags` empty or `u`, as Studio compiles it, which writes `\/` for a `/` the package wrote bare.
+It anchors itself with `^` and `$` where it must match the whole value, since a match anywhere passes.
+A control plane in another language applies it with an ECMAScript-compatible engine: the bundled patterns use lookahead, lookbehind and, under `u`, Unicode property escapes such as `\p{Cc}`, which RE2 does not read.
+
+The `form` of a `host` rule is one of these:
+
+- `bare`: a host name, an IPv4 address or an IPv6 address.
+  A host name is 1 to 253 characters with an optional final `.`, its labels separated by `.`, each label 1 to 63 ASCII letters, digits, `_` and `-` that neither starts nor ends with `-`, and its last label neither all digits nor `0x` followed by hex digits.
+  An IPv4 address is four decimal numbers from 0 to 255 without leading zeros, separated by `.`.
+  An IPv6 address is written with or without brackets and without a zone.
+  One `/` at the end of a host is left off before it is read, so `db.example.com/` is the host `db.example.com`.
+- `endpoint`: a URL `<scheme>://<host>[:<port>][/<path>]` of printable ASCII, its scheme the `scheme` of one of `schemes`, its host as `bare` reads it, its port from 1 to 65535 or, left out, the scheme's `defaultPort`, which a scheme with no `defaultPort` requires; it carries no user name, query or fragment.
+- `reading`: a name of the engine's own, which Studio trims and lower-cases and reads with the first of `forms` whose `pattern` matches it: the host it names is the form's `host` template with the pattern's groups put in, as `String.prototype.replace` writes them, and must be a host as `bare` reads it.
+  A text no form reads is skipped.
+
+`serverLevelField`, when set, is a key every row must carry, whether or not its `rules` say `required`.
 
 The entry is read from the engine's own provider package.
 A field the engine takes is a credential when it is a plaintext key of [sealed credentials](#sealed-credentials-lsb1) or a field Studio stores as a secret, and a definition key otherwise.

@@ -248,6 +248,21 @@ function validateReadHost(reading: HostReading, host: unknown): void {
 }
 
 /**
+ * The host rule of the host and port step (14 in the module's docblock) for `engine`'s `host`: an endpoint URL read by
+ * `hostEndpointOf` where the record states a host endpoint, a name of the engine's own read by `validateReadHost` where
+ * it states a host reading, and a bare host read by `validateBareHost` otherwise. Governance admission reads it too
+ * (src/lib/governance/admission.ts), so a governed row whose host no open would take is skipped rather than served.
+ *
+ * @throws {DatabaseConfigError} With core's sentence, naming no provider and never the value.
+ */
+export function assertHostRule(engine: EngineRecord, host: unknown): void {
+  const reading = engine.connection.hostReading;
+  if (engine.connection.hostEndpoint !== null) hostEndpointOf(engine, host);
+  else if (reading !== null) validateReadHost(reading, host);
+  else validateBareHost(engine.connection, host);
+}
+
+/**
  * The host and port step (14 in the module's docblock): a `host` and then
  * a `port` its connection fields name, whose own value is neither undefined nor null, the values a package's open
  * context hands on, held to the form rules core's own HTTP endpoint applies: a bare host by `validateBareHost`
@@ -260,15 +275,8 @@ function validateReadHost(reading: HostReading, host: unknown): void {
  */
 function assertHostAndPort(engine: EngineRecord, connection: EngineConnection): void {
   const fields: readonly string[] = engine.connection.fields;
-  const reading = engine.connection.hostReading;
-  const hostRule =
-    engine.connection.hostEndpoint !== null
-      ? (host: unknown) => hostEndpointOf(engine, host)
-      : reading !== null
-        ? (host: unknown) => validateReadHost(reading, host)
-        : (host: unknown) => validateBareHost(engine.connection, host);
   for (const [field, validate] of [
-    ["host", hostRule],
+    ["host", (host: unknown) => assertHostRule(engine, host)],
     ["port", validatePort],
   ] as const) {
     if (!fields.includes(field) || !Object.hasOwn(connection, field)) continue;

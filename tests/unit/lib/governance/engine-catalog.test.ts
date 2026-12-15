@@ -22,7 +22,10 @@ import {
   type EditableEngine,
   hostPathGrants,
   opensLocalFile,
+  PLANTED_HOST_ENDPOINT_SCHEMES,
   withDeclaredFields,
+  withFieldRules,
+  withHostEndpoint,
   withHostPathFields,
 } from "../../../helpers/package-catalog";
 
@@ -34,6 +37,44 @@ const NO_TLS = "acmegovnotls";
 const HOST_FILES = "acmegovfiles";
 /** An engine whose package opens a local file. */
 const FILE = "acmegovfile";
+/** An engine that states field rules: a required host of a pattern, a user's length, a password and a database required. */
+const RULED = "acmegovruled";
+/** An engine whose host is an endpoint URL. */
+const ENDPOINT = "acmegovendpoint";
+/** An engine whose host is an account name of its own, read into a host. */
+const READING = "acmegovreading";
+
+/** `withFieldRules`, with the password required too: a required secret, blank when it holds only whitespace. */
+function ruled(engine: EditableEngine): void {
+  withFieldRules(engine);
+  engine.connection.fieldRules = [
+    ...(engine.connection.fieldRules as unknown as unknown[]),
+    { field: "password", required: "Enter the password. Nothing was sent." },
+  ] as never;
+}
+
+/** The host reading `READING` states: an account name, or its https URL, read into a host under one domain. */
+const ACCOUNT_FORM = {
+  pattern: { source: "^(?:https://)?([a-z0-9-]+)(?:\\.acme-cloud\\.example)?/?$", flags: "" },
+  host: "$1.acme-cloud.example",
+};
+
+/** `withHostEndpoint`'s engine, which takes no database, so it requests no server level. */
+function endpoint(engine: EditableEngine): void {
+  withHostEndpoint()(engine);
+  delete engine.connection.serverLevel;
+}
+
+function reading(engine: EditableEngine): void {
+  engine.connection.sshTunnel = {
+    offered: false,
+    refusal: "This engine reaches its hosts over HTTPS. Turn the tunnel off.",
+  };
+  engine.connection.hostReading = {
+    forms: [ACCOUNT_FORM],
+    refusal: "Enter an account name such as myorg-myacct, or its https URL.",
+  };
+}
 
 function declaring(engine: EditableEngine): void {
   withDeclaredFields([
@@ -97,6 +138,9 @@ const CATALOG: ServerCatalog = governedCatalog([
   { id: NO_TLS, edit: noTls },
   { id: HOST_FILES, edit: withHostPathFields(), grants: hostPathGrants() },
   { id: FILE, edit: opensLocalFile, grants: { opensLocalFile: true, serverLevelWithoutDatabase: false } },
+  { id: RULED, edit: ruled },
+  { id: ENDPOINT, edit: endpoint, grants: { serverLevelWithoutDatabase: false } },
+  { id: READING, edit: reading },
 ]);
 
 const recordOf = (id: string, catalog: ServerCatalog = CATALOG): EngineRecord => {
@@ -127,6 +171,9 @@ const SSL_KEYS = (modes: readonly string[]) => [
   { path: "ssl.caCert", domain: { type: "string" }, control: { kind: "pem", label: "CA Certificate (PEM)" } },
 ];
 
+/** The rules of the host of an engine whose host is a bare host name. */
+const BARE_HOST = { host: { form: "bare" } };
+
 const CLIENT_TLS = [
   { key: "sslClientKey", control: { kind: "pem", label: "Client Private Key (PEM)" } },
   { key: "sslClientCert", control: { kind: "pem", label: "Client Certificate (PEM)" } },
@@ -143,7 +190,12 @@ describe("governedEngine", () => {
       serverLevelField: "database",
       tlsModes: SSL_MODES,
       definition: [
-        { path: "host", domain: { type: "string" }, control: { kind: "text", label: "Host & Instance" } },
+        {
+          path: "host",
+          domain: { type: "string" },
+          control: { kind: "text", label: "Host & Instance" },
+          rules: BARE_HOST,
+        },
         {
           path: "port",
           domain: { type: "integer", minimum: 1, maximum: 65535 },
@@ -164,7 +216,7 @@ describe("governedEngine", () => {
   test("a field the engine declares goes where the class Studio grants it says, with its label, choices, absent value and condition", () => {
     const entry = governedEngine(recordOf(DECLARING));
     expect(entry.definition as unknown).toEqual([
-      { path: "host", domain: { type: "string" }, control: { kind: "text", label: "Endpoint" } },
+      { path: "host", domain: { type: "string" }, control: { kind: "text", label: "Endpoint" }, rules: BARE_HOST },
       {
         path: "port",
         domain: { type: "integer", minimum: 1, maximum: 65535 },
@@ -204,6 +256,44 @@ describe("governedEngine", () => {
       { key: "privateKey", control: { kind: "pem", label: "Private key" } },
       ...CLIENT_TLS,
     ]);
+  });
+
+  test("each key carries the field rules its engine states, which a key without a rule leaves out", () => {
+    const entry = governedEngine(recordOf(RULED));
+    const definition = new Map(entry.definition.map((key) => [key.path, key]));
+    const credentials = new Map(entry.credentials.map((key) => [key.key, key]));
+    // A required host of a pattern: the pattern as ECMAScript reads it, with its flags, beside the host's form.
+    expect(definition.get("host")?.rules as unknown).toEqual({
+      required: "nonEmpty",
+      format: { pattern: "^[a-z0-9.-]+$", flags: "" },
+      host: { form: "bare" },
+    });
+    expect(definition.get("port")?.rules).toBeUndefined();
+    // A rule applies while the key is shown, so the condition is the control's.
+    expect(definition.get("database") as unknown).toMatchObject({
+      control: { shownWhen: { field: "user", equals: "reader" } },
+      rules: { required: "nonEmpty" },
+    });
+    expect(definition.get("skipObjectScan")?.rules).toBeUndefined();
+    expect(credentials.get("user")?.rules as unknown).toEqual({ length: { min: 3, max: 16 } });
+    // A required secret is blank when it holds only whitespace.
+    expect(credentials.get("password")?.rules as unknown).toEqual({ required: "nonBlank" });
+    expect(credentials.get("sslClientKey")?.rules).toBeUndefined();
+  });
+
+  test("the host's rules name the form its engine reads it in: an endpoint URL of the schemes it lists, or a name of its own read by its forms", () => {
+    const endpoint = governedEngine(recordOf(ENDPOINT));
+    expect(endpoint.definition.find((key) => key.path === "host")?.rules as unknown).toEqual({
+      host: { form: "endpoint", schemes: PLANTED_HOST_ENDPOINT_SCHEMES },
+    });
+    const named = governedEngine(recordOf(READING));
+    expect(named.definition.find((key) => key.path === "host")?.rules as unknown).toEqual({
+      host: {
+        form: "reading",
+        // The pattern as Studio compiles it, which escapes each `/` the package wrote bare: the same pattern.
+        forms: [{ pattern: new RegExp(ACCOUNT_FORM.pattern.source).source, flags: "", host: ACCOUNT_FORM.host }],
+      },
+    });
   });
 
   test("an engine that lists no TLS mode has no ssl key and no client certificate", () => {
