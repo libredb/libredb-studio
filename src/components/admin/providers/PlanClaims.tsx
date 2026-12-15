@@ -6,13 +6,20 @@ import type { PackageClaims } from "@/lib/provider-install/grant-claims";
 
 /**
  * The claims a plan leaves at their restrictive value (src/lib/provider-install/grant-claims.ts): for each package and
- * engine the trial's lock left ungranted, each claim its manifest's grant states with its value, and the grant row an
- * operator would add to the grants file, to copy alone or with every other row as the file's JSON array. Studio never
- * writes a grant.
+ * engine the trial's lock left ungranted, each claim the engine's grant row would loosen, read as boot reads an
+ * operator grant, with what the package states, what Studio holds it at until the operator adds the row, and the row's
+ * member that grants it, to copy alone; and the whole grant row, to copy alone or with every other row as the grants
+ * file's JSON array. A claim the manifest states at its restrictive value loosens nothing and is not listed. Studio
+ * never writes a grant.
  */
 
 function rowText(value: unknown): string {
   return JSON.stringify(value, null, 2);
+}
+
+/** A row member as a line of the row's `grants` object. */
+function memberText(member: string, value: unknown): string {
+  return `${JSON.stringify(member)}: ${JSON.stringify(value)}`;
 }
 
 export function PlanClaims({ claims }: { claims: readonly PackageClaims[] }) {
@@ -27,8 +34,8 @@ export function PlanClaims({ claims }: { claims: readonly PackageClaims[] }) {
   return (
     <div className="space-y-3 text-sm">
       <p className="text-fg-secondary">
-        Studio never writes grants. These claims stay at their restrictive value until the operator adds the rows to the
-        grants file named by LIBREDB_PROVIDER_GRANTS_FILE; plan again after that.
+        Studio never writes grants. Each claim below is held at its restrictive value until the operator adds its
+        engine's row to the grants file named by LIBREDB_PROVIDER_GRANTS_FILE; plan again after that.
       </p>
       {rows.length > 0 && (
         <CopyButton text={rowText(rows)} testId="provider-plan-copy-all-rows" label="Copy all rows" />
@@ -45,22 +52,47 @@ export function PlanClaims({ claims }: { claims: readonly PackageClaims[] }) {
           }
           return (
             <div key={title} className="space-y-2 rounded-lg border border-hairline p-3">
-              <Table aria-label={`Claims of ${title}`}>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Claim</TableHead>
-                    <TableHead>Stated value</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {stated.map(({ member, value }) => (
-                    <TableRow key={member}>
-                      <TableCell className="font-mono text-xs">{member}</TableCell>
-                      <TableCell className="font-mono text-xs">{JSON.stringify(value)}</TableCell>
+              {stated.length === 0 ? (
+                <p className="text-fg-muted">
+                  {`${title}: its row loosens no claim, so every claim already stands as granted.`}
+                </p>
+              ) : (
+                <Table aria-label={`Claims of ${title}`}>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Claim</TableHead>
+                      <TableHead>The package states</TableHead>
+                      <TableHead>Studio holds it at until granted</TableHead>
+                      <TableHead>Grant row member</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {stated.map(({ member, stated: value, restrictive, rowMember }) => (
+                      <TableRow key={member}>
+                        <TableCell className="font-mono text-xs">{member}</TableCell>
+                        <TableCell className="font-mono text-xs whitespace-normal">{JSON.stringify(value)}</TableCell>
+                        <TableCell className="font-mono text-xs whitespace-normal">
+                          {JSON.stringify(restrictive)}
+                        </TableCell>
+                        <TableCell className="text-xs whitespace-normal">
+                          {rowMember === null ? (
+                            <span className="text-fg-muted">Granted by the whole row</span>
+                          ) : (
+                            <span className="flex items-center gap-2">
+                              <code className="font-mono">{memberText(rowMember, value)}</code>
+                              <CopyButton
+                                text={memberText(rowMember, value)}
+                                testId="provider-plan-copy-member"
+                                label={`Copy ${rowMember}`}
+                              />
+                            </span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
               <div className="flex items-center justify-between">
                 <span className="text-xs text-fg-muted">Grant row</span>
                 <CopyButton text={rowText(grantRow)} testId="provider-plan-copy-row" label="Copy row" />

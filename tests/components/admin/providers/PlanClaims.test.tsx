@@ -41,8 +41,8 @@ const CLAIMS: PackageClaims[] = [
       {
         engine: "redis",
         claims: [
-          { member: "sshTunnel", value: true },
-          { member: "ownWords", value: "scrubbed" },
+          { member: "sshTunnel", stated: null, restrictive: "SSH tunnels are not granted.", rowMember: "sshTunnel" },
+          { member: "serverLevelAtAdmission", stated: null, restrictive: { field: null }, rowMember: null },
         ],
         grantRow: ROW,
       },
@@ -57,24 +57,46 @@ describe("PlanClaims", () => {
     expect(container.textContent).toBe("Every engine of the planned set is granted, so no claim stays restrictive.");
   });
 
-  test("lists each stated claim with its value, says an engine with no stated grant stays restrictive, and that Studio never writes grants", () => {
+  test("each claim the row loosens: what the package states, what Studio holds it at until granted, and its row member", () => {
     const { getByRole, container } = render(<PlanClaims claims={CLAIMS} />);
     const table = getByRole("table", { name: "Claims of @libredb/provider-redis@0.1.4, engine redis" });
-    expect(table.textContent).toContain("sshTunnel");
-    expect(table.textContent).toContain("true");
-    expect(table.textContent).toContain('"scrubbed"');
+    expect(Array.from(table.querySelectorAll("th")).map((cell) => cell.textContent)).toEqual([
+      "Claim",
+      "The package states",
+      "Studio holds it at until granted",
+      "Grant row member",
+    ]);
+    const cells = Array.from(table.querySelectorAll("tbody tr")).map((row) =>
+      Array.from(row.querySelectorAll("td")).map((cell) => cell.textContent),
+    );
+    expect(cells).toEqual([
+      ["sshTunnel", "null", '"SSH tunnels are not granted."', '"sshTunnel": nullCopy sshTunnel'],
+      ["serverLevelAtAdmission", "null", '{"field":null}', "Granted by the whole row"],
+    ]);
     expect(container.textContent).toContain(
       "@libredb/provider-redis@0.1.4, engine redis-cluster: its manifest states no grant, so every claim stays at its restrictive value.",
     );
     expect(container.textContent).toContain(
-      "Studio never writes grants. These claims stay at their restrictive value until the operator adds the rows to the grants file named by LIBREDB_PROVIDER_GRANTS_FILE; plan again after that.",
+      "Studio never writes grants. Each claim below is held at its restrictive value until the operator adds its engine's row to the grants file named by LIBREDB_PROVIDER_GRANTS_FILE; plan again after that.",
     );
     expect(container.querySelector("pre")?.textContent).toBe(JSON.stringify(ROW, null, 2));
   });
 
-  test("copies one row, or every row as the grants file's JSON array", async () => {
+  test("an ungranted engine whose row loosens no claim says granting it changes nothing", () => {
+    const { container } = render(
+      <PlanClaims claims={[{ ...CLAIMS[0]!, engines: [{ engine: "redis", claims: [], grantRow: ROW }] }]} />,
+    );
+    expect(container.textContent).toContain(
+      "@libredb/provider-redis@0.1.4, engine redis: its row loosens no claim, so every claim already stands as granted.",
+    );
+  });
+
+  test("copies one claim's row member, one row, or every row as the grants file's JSON array", async () => {
     setClipboard();
     const { getByRole } = render(<PlanClaims claims={CLAIMS} />);
+    fireEvent.click(getByRole("button", { name: "Copy sshTunnel" }));
+    await waitFor(() => expect(copied).toEqual(['"sshTunnel": null']));
+    copied.length = 0;
     fireEvent.click(getByRole("button", { name: "Copy row" }));
     await waitFor(() => expect(copied).toEqual([JSON.stringify(ROW, null, 2)]));
     fireEvent.click(getByRole("button", { name: "Copy all rows" }));

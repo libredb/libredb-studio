@@ -421,6 +421,19 @@ interface Claim {
 }
 
 /**
+ * A package as its grants are read: the key its register row has, whether Studio's own distribution ships it, and its
+ * validated manifest. An admitted package is one; the install screen reads a package a trial verified as one too
+ * (src/lib/provider-install/grant-claims.ts).
+ */
+export type GrantedPackage = Pick<AdmittedForCatalog, "name" | "version" | "digest" | "bundled" | "manifest">;
+
+/** A claim and the package whose grants are read for it. */
+interface GrantClaim {
+  readonly pkg: GrantedPackage;
+  readonly engine: EngineDeclaration;
+}
+
+/**
  * The record's host endpoint (`EngineConnectionTables.hostEndpoint`): a frozen copy of the declaration's
  * `connection.hostEndpoint`, each scheme copied as authored, a left-out default port left out, since the SDK's
  * `readHostEndpoint` is the one reader of the scheme, or null where the declaration states none. A form fact like the
@@ -592,7 +605,7 @@ function packageEngineGrants(claim: Claim, register: GrantRegister): EngineGrant
 }
 
 /** The row of `register` for engine `engine` of admitted package `pkg`, keyed by its name, version and digest. */
-function claimRow({ pkg, engine }: Claim, register: GrantRegister): RegisterRow | null {
+function claimRow({ pkg, engine }: GrantClaim, register: GrantRegister): RegisterRow | null {
   return register.rowFor({ package: { name: pkg.name, version: pkg.version, digest: pkg.digest }, engine: engine.id });
 }
 
@@ -602,7 +615,7 @@ function claimRow({ pkg, engine }: Claim, register: GrantRegister): RegisterRow 
  * directory claim: whether its manifest states one, and whether Studio's own distribution ships the package; and
  * whether its manifest states a metadata endpoint.
  */
-function grantsUnderRow({ pkg, engine }: Claim, row: RegisterRow | null, sqlText: SqlTextRequest): EngineGrants {
+function grantsUnderRow({ pkg, engine }: GrantClaim, row: RegisterRow | null, sqlText: SqlTextRequest): EngineGrants {
   return grantEngineClaims(
     engine.id,
     projectClaimRequests([engine])[engine.id],
@@ -635,7 +648,29 @@ const NO_GRANT_MEMBERS: ReadonlySet<string> = new Set([
  *
  * @throws {Error} When `pkg` declares no engine `engineId`.
  */
-export function loosenedClaims(pkg: AdmittedForCatalog, engineId: string, register: GrantRegister): readonly string[] {
+export function loosenedClaims(pkg: GrantedPackage, engineId: string, register: GrantRegister): readonly string[] {
+  return loosenedClaimValues(pkg, engineId, register).map(({ member }) => member);
+}
+
+/** A claim a row loosens: its member, its value under the row, and its value where no row exists, its restrictive one. */
+export interface LoosenedClaim {
+  readonly member: string;
+  readonly granted: unknown;
+  readonly restrictive: unknown;
+}
+
+/**
+ * The claims `loosenedClaims` names, in its order, each with its value under the engine's row of `register` and its
+ * restrictive value, read with no row. `hostPathFields`, named where the row grants the engine host files, has one
+ * value both ways, the union the gate admits.
+ *
+ * @throws {Error} When `pkg` declares no engine `engineId`.
+ */
+export function loosenedClaimValues(
+  pkg: GrantedPackage,
+  engineId: string,
+  register: GrantRegister,
+): readonly LoosenedClaim[] {
   const engine = pkg.manifest.engines.find(({ id }) => id === engineId);
   if (engine === undefined) throw new Error(`${pkg.name} ${pkg.version} declares no engine ${engineId}`);
   const claim = { pkg, engine };
@@ -651,7 +686,11 @@ export function loosenedClaims(pkg: AdmittedForCatalog, engineId: string, regist
     ),
   );
   if (hostFilesGranted(engine.connection.hostPathFields, grants.hostPathFields, row)) loosened.add("hostPathFields");
-  return Object.freeze([...loosened].sort(byText));
+  return Object.freeze(
+    [...loosened]
+      .sort(byText)
+      .map((member) => Object.freeze({ member, granted: granted[member], restrictive: restrictive[member] })),
+  );
 }
 
 /** An admitted engine granted its own data's statement language: the language's name and its MCP tool, or null. */

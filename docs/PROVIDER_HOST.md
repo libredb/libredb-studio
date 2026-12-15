@@ -205,7 +205,7 @@ Its report pins the catalog by version, sequence and integrity, and each row say
 A plan takes the desired set, changes one package, sorts it by name and pins it to the newest verified catalog, removals and reverts too.
 A version below the desired one needs `confirmDowngrade`, and the plan marks that package `downgrade`.
 The plans route then tries the set with `install --trial` in a child, in a scratch directory of the replica's own directory that is removed afterwards, with `--grants` when a grants file is set.
-The trial's report states each passed package's lock digest and its verified manifest, so the route answers each ungranted engine's stated claims and the grant row the operator would add, read as data by the SDK's manifest validator and never run.
+The trial's report states each passed package's lock digest and its verified manifest, so the route answers, for each ungranted engine, the claims its grant row would loosen, read as boot reads an operator grant, each with the package's value and the restrictive value Studio holds it at until then, and the grant row the operator would add, read as data by the SDK's manifest validator and never run.
 A trial that ran to its end, passed or refused, is stored as a plan for 15 minutes; one that did not is answered and not stored.
 
 The request waits for the trial: measured above at about 4 to 8 seconds for ten packages and up to 33 seconds for 38, within the child's 120 second deadline.
