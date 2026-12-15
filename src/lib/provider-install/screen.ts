@@ -24,6 +24,7 @@
  * not its digest's is refused with its rule, and a stored report the report reader refuses is raised. No answer or
  * audit event carries a grant's reason, a manifest, a path or a connection field beyond its id and name.
  */
+import path from "node:path";
 import { logger } from "@/lib/logger";
 import { emitAuditEvent } from "@/lib/audit";
 import type { ProviderPackageState } from "@/lib/provider-host/package-states";
@@ -141,14 +142,17 @@ async function desiredSet(
 }
 
 /**
- * `text`, Studio's installer text, with the install directory, the bundled directory and the grants file named rather
- * than spelled, since a sentence or subject may hold a path of the server's file system.
+ * `text`, Studio's installer text, with the install directory, the bundled directory, the grants file and the
+ * installer's own directory named rather than spelled, since a sentence, a subject or an installer line may hold a path
+ * of the server's file system. The installer's directory is named last, and only as the start of a path under it, so
+ * a directory that holds one of the others, or a name that merely starts with it, is never named in its place.
  */
 function withoutPaths(text: string, config: ProviderInstallConfig): string {
   const named = text
     .replaceAll(config.directory, "<install directory>")
     .replaceAll(config.bundledDirectory, "<bundled directory>");
-  return config.grantsFile === null ? named : named.replaceAll(config.grantsFile, "<grants file>");
+  const granted = config.grantsFile === null ? named : named.replaceAll(config.grantsFile, "<grants file>");
+  return granted.replaceAll(`${path.dirname(config.installer)}/`, "<installer directory>/");
 }
 
 /** The refusals as answered: each rule, and its subject and sentence without a path. */

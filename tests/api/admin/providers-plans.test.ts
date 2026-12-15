@@ -235,7 +235,12 @@ describe("an install plan", () => {
     const errors = spyOn(logger, "error").mockImplementation(() => {});
     try {
       const lines = Array.from({ length: 24 }, (_, index) => `line ${index + 1} at ${directory}/studio-0/x`);
-      fake.script.trial = () => ({ run: { code: 1, stderr: `${lines.join("\n")}\nError: in /app/p/lock\n\n` } });
+      fake.script.trial = () => ({
+        run: {
+          code: 1,
+          stderr: `${lines.join("\n")}\nError: in /app/p/lock\nfile:///opt/i.mjs:15506 ran /opt/providers-admit.mjs\n\n`,
+        },
+      });
       const failed = await POST(post({ action: "install", name: ACME, version: "2.0.0" }));
       const body = await failed.json();
       expect([failed.status, body.reason, body.error]).toEqual([
@@ -244,8 +249,9 @@ describe("an install plan", () => {
         "The trial left no report Studio can read; it ended with exit code 1.",
       ]);
       expect(body.installerOutput).toEqual([
-        ...Array.from({ length: 19 }, (_, index) => `line ${index + 6} at <install directory>/studio-0/x`),
+        ...Array.from({ length: 18 }, (_, index) => `line ${index + 7} at <install directory>/studio-0/x`),
         "Error: in <bundled directory>/lock",
+        "file://<installer directory>/i.mjs:15506 ran <installer directory>/providers-admit.mjs",
       ]);
       expect(errors.mock.calls).toEqual([
         [
