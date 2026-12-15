@@ -87,7 +87,7 @@ describe(".dockerignore keeps every file next build type-checks resolvable", () 
     const files = typeCheckedContextFiles();
     expect(files).toContain("src/proxy.ts");
     expect(files).toContain("next.config.ts");
-    expect(files).toContain("scripts/generate-governance-manifest.ts");
+    expect(files).toContain("scripts/providers-doc.ts");
     expect(files.some((file) => file.startsWith("tests/"))).toBe(false);
   });
 
