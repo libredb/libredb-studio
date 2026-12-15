@@ -58,7 +58,7 @@ export interface RestartFacts {
   /** Whether every replica shares the server store (`storageSharedByReplicas`, src/lib/storage/provider-type.ts). */
   readonly sharedStore: boolean;
   readonly agentLocalLedger: boolean;
-  /** Replicas that reported within `RECENT_REPLICA_MS`. */
+  /** Replicas that reported within `RECENT_REPLICA_MS` and have not stopped. */
   readonly recentReplicas: number;
   /** The trial's measured run time, in milliseconds. */
   readonly installMs: number;

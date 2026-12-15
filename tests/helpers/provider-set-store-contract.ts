@@ -295,6 +295,16 @@ export const PROVIDER_SET_STORE_CONTRACT: ProviderSetContractCase[] = [
       }),
   },
   {
+    name: "a replica that stopped gracefully replaces its row with state stopped, read back as written",
+    run: (open) =>
+      withStore(open, async ({ provider }) => {
+        await provider.reportReplica(replica({ replica: "studio-0", seenAt: T1 }));
+        const stopped = replica({ replica: "studio-0", state: "stopped", seenAt: T2 });
+        await provider.reportReplica(stopped);
+        assert.deepEqual(await provider.listReplicas(), [stopped]);
+      }),
+  },
+  {
     name: "stored connections are listed by owner, id, name and type only, and no other field is read",
     run: (open) =>
       withStore(open, async (store) => {

@@ -185,7 +185,10 @@ The rules are the installer's own, plus `install-timeout`, `install-report-missi
 No boot retries; the next boot, or a revert from the screen, does.
 
 Each replica writes a row to the store's `provider_replicas` at boot and every 60 seconds: its host name, the set version and digest it serves, `serving` or `install-failed` with the failure as JSON (`failedDigest`, `refusals` and `serving: "bundled"`), when it booted and when it was last seen.
-A boot prunes the rows not seen for 24 hours, and a stopped server keeps its row.
+A boot prunes the rows not seen for 24 hours.
+A server that shuts down gracefully stops its timer, waits for a report still being written, and writes its row once more as `stopped`, keeping the set version and digest it ran, with no detail.
+The rollout view still lists a stopped row and never counts it: a restart is required only while a replica seen in the last ten minutes, and not stopped, runs another digest than the desired one, and the restart cost counts the same replicas.
+A replica killed without its shutdown (a lost node, `SIGKILL`, an out-of-memory kill) leaves its last row as it was, so it counts as running, and keeps "restart required" on, until it is ten minutes unseen.
 
 The child's heap is bounded at 256 MiB and its run at 120 seconds, killed with its process group past that, each more than twice the peak measured over the 38 installable packages of catalog 1.1.0.
 A server that stops while the installer runs kills its process group too.
@@ -220,7 +223,7 @@ A trial that had already ended has stored its plan, which expires unapplied; the
 
 Applying a plan writes the next set version only when the desired version is still the plan's base, so two admins never overwrite each other; a removal is applied only by `DELETE` with its plan.
 Studio never restarts itself: the plan answers what the restart costs here, from facts the process holds.
-Those are where `JWT_SECRET` and `ADMIN_PASSWORD` came from, `LIBREDB_DATA_PERSISTENCE` (`persistent`, `ephemeral`, or unset, shown as undeclared), OpenShift sign-in, the storage provider, a local agent ledger, the replicas seen in the last ten minutes, the trial's install time, and the boot heap the added packages take against the container's limit from cgroup `memory.max`, shown as unknown where it cannot be read.
+Those are where `JWT_SECRET` and `ADMIN_PASSWORD` came from, `LIBREDB_DATA_PERSISTENCE` (`persistent`, `ephemeral`, or unset, shown as undeclared), OpenShift sign-in, the storage provider, a local agent ledger, the replicas seen in the last ten minutes and not stopped, the trial's install time, and the boot heap the added packages take against the container's limit from cgroup `memory.max`, shown as unknown where it cannot be read.
 A removal plan also names the stored and seeded connections of the package's engines, by owner, id and name.
 Each plan and each apply is a `provider_set` audit event naming its subject, never a report, a manifest or a connection.
 

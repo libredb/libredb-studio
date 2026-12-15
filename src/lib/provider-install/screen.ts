@@ -17,8 +17,9 @@
  * - `installStatus`: the `install` member of GET /api/admin/providers: off mode with its reason, or store mode with the
  *   desired version, the set this replica serves and its boot install's failure.
  * - `rolloutAnswer`: the desired version, every replica's report with whether it reported in the last ten minutes and
- *   its failed install read from its row (./replica-report.ts), whether a recent replica still runs another set, and
- *   the history for revert.
+ *   its failed install read from its row (./replica-report.ts), whether a recent replica that has not stopped still
+ *   runs another set, and the history for revert. A stopped row is listed and never requires a restart; the restart
+ *   cost counts the recent replicas that have not stopped.
  *
  * The stored set and the stored report are read strictly, as boot reads them: a set version or plan whose document is
  * not its digest's is refused with its rule, and a stored report the report reader refuses is raised. No answer or
@@ -417,7 +418,7 @@ export async function planAnswer(
   const now = deps.now();
   const replicas = await store.listReplicas();
   const recentReplicas = replicas.filter(
-    ({ seenAt }) => now.getTime() - Date.parse(seenAt) <= RECENT_REPLICA_MS,
+    ({ state, seenAt }) => state !== "stopped" && now.getTime() - Date.parse(seenAt) <= RECENT_REPLICA_MS,
   ).length;
   const cost = restartCost({
     ...deps.restartFacts(),
@@ -595,7 +596,9 @@ export async function rolloutAnswer(deps: ScreenDependencies): Promise<ScreenAns
     body: {
       desired,
       replicas,
-      restartRequired: replicas.some((replica) => replica.recent && replica.runningDigest !== expected),
+      restartRequired: replicas.some(
+        (replica) => replica.recent && replica.state !== "stopped" && replica.runningDigest !== expected,
+      ),
       versions: await store.listProviderSetVersions(),
     },
   };

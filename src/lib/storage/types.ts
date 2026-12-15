@@ -453,8 +453,11 @@ export interface StorageChangeDetail {
 export const PROVIDER_SET_ACTIONS = ["install", "upgrade", "remove", "revert"] as const;
 export type ProviderSetAction = (typeof PROVIDER_SET_ACTIONS)[number];
 
-/** A replica's install state. A row holding any other value is refused by name when read. */
-export const REPLICA_STATES = ["serving", "install-failed"] as const;
+/**
+ * A replica's state: `serving` or `install-failed` while it runs, `stopped` once its shutdown hook marked the row. A row
+ * holding any other value is refused by name when read.
+ */
+export const REPLICA_STATES = ["serving", "install-failed", "stopped"] as const;
 export type ReplicaState = (typeof REPLICA_STATES)[number];
 
 /** One row of `provider_set_versions` without its document, for the history. Times are ISO-8601 text. */

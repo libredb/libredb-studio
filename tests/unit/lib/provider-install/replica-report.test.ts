@@ -118,6 +118,7 @@ describe("the row's failure, read back", () => {
     expect(replicaFailure(unread)).toEqual({ failedDigest: null, refusals: [] });
     const serving = replicaRow({ bootedAt: BOOTED, served: null, failure: null }, "h", BOOTED);
     expect(replicaFailure(serving)).toBeNull();
+    expect(replicaFailure({ ...serving, state: "stopped" })).toBeNull();
   });
 
   test("a row whose state and detail disagree, or whose detail is not the writer's form, is raised naming the replica", () => {
@@ -136,6 +137,8 @@ describe("the row's failure, read back", () => {
         detail: JSON.stringify({ failedDigest: null, refusals: [{ rule: "r", sentence: 2 }], serving: "bundled" }),
       },
       { ...row, detail: JSON.stringify([]) },
+      // A stopped row holds no detail: what a stopped replica served is answered by no one.
+      { ...row, state: "stopped" as const },
     ];
     for (const bad of refused) expect(() => replicaFailure(bad)).toThrow("studio-0");
   });
@@ -203,13 +206,90 @@ describe("the reports", () => {
     expect(logs.warn.mock.calls.length).toBe(2);
   });
 
-  test("the shutdown hooks stop the timer, and the row stays in the store", async () => {
-    recordProviderInstallOutcome({ bootedAt: BOOTED, served: null, failure: null });
+  test("the shutdown hooks stop the timer and mark the row stopped, keeping what it ran, seen at the shutdown", async () => {
+    recordProviderInstallOutcome({
+      bootedAt: BOOTED,
+      served: { version: 2, digest: DIGEST, directory: "/x" },
+      failure: null,
+    });
     const h = harness();
     await startProviderReplicaReports(h.deps);
     expect(h.timer.stopped).toBe(false);
+    h.advance(30_000);
     await runShutdownHooks();
     expect(h.timer.stopped).toBe(true);
-    expect(h.rows.length).toBe(1);
+    expect(h.rows).toEqual([
+      expect.objectContaining({ state: "serving" }),
+      {
+        replica: "studio-7d9f-abcde",
+        runningVersion: 2,
+        runningDigest: DIGEST,
+        state: "stopped",
+        detail: null,
+        bootedAt: BOOTED,
+        seenAt: "2026-12-15T10:00:35.000Z",
+      },
+    ]);
+  });
+
+  test("a replica whose boot install failed stops with no detail, so its stopped row reads back as no failure", async () => {
+    recordProviderInstallOutcome({
+      bootedAt: BOOTED,
+      served: null,
+      failure: { failedDigest: DIGEST, refusals: [{ rule: "install-timeout", sentence: "late" }] },
+    });
+    const h = harness();
+    await startProviderReplicaReports(h.deps);
+    await runShutdownHooks();
+    const stopped = h.rows.at(-1) as StoredReplica;
+    expect([stopped.state, stopped.detail]).toEqual(["stopped", null]);
+    expect(replicaFailure(stopped)).toBeNull();
+  });
+
+  test("a report still being written when the server stops lands before the stopped row, never after it", async () => {
+    recordProviderInstallOutcome({ bootedAt: BOOTED, served: null, failure: null });
+    const h = harness();
+    const writes: string[] = [];
+    const gate: { held: Promise<void> | null } = { held: null };
+    const base = h.deps.store;
+    h.deps = {
+      ...h.deps,
+      store: async () => {
+        const store = await base();
+        return {
+          ...store,
+          async reportReplica(row: StoredReplica) {
+            if (row.state === "serving" && gate.held !== null) await gate.held;
+            writes.push(row.state);
+            await store.reportReplica(row);
+          },
+        };
+      },
+    };
+    await startProviderReplicaReports(h.deps);
+    let release = () => {};
+    gate.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    writes.length = 0;
+    const tick = h.timer.tick?.();
+    const shutdown = runShutdownHooks();
+    await Promise.resolve();
+    release();
+    await Promise.all([tick, shutdown]);
+    expect(writes).toEqual(["serving", "stopped"]);
+  });
+
+  test("a stopped row the store refuses is logged at error, and the shutdown goes on", async () => {
+    recordProviderInstallOutcome({ bootedAt: BOOTED, served: null, failure: null });
+    const failing = { on: false };
+    const h = harness(failing);
+    await startProviderReplicaReports(h.deps);
+    failing.on = true;
+    const outcome = await runShutdownHooks();
+    expect(outcome).toEqual({ cut: [], failed: [] });
+    expect(logs.error.mock.calls.map(([message]: unknown[]) => message)).toEqual([
+      "The replica's stopped row could not be written to the server store; the rollout view counts this replica until it is ten minutes unseen",
+    ]);
   });
 });

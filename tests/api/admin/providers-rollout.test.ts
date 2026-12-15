@@ -139,6 +139,25 @@ describe("GET /api/admin/providers/rollout", () => {
     expect((await GET(request())).status).toBe(500);
   });
 
+  test("a replica that stopped gracefully is still listed and no longer requires a restart; a recent one that did not stop still does", async () => {
+    const one = setVersion(1, [{ name: REDIS, version: "0.1.1", integrity: integrity("Q") }]);
+    const two = setVersion(2, [{ name: REDIS, version: "0.1.4", integrity: integrity("R") }], "upgrade");
+    store.versions.push(one, two);
+    // A rollout restart: the old pod shut down on the old digest, the new pod serves the desired one.
+    await store.reportReplica({ ...replica("studio-old", one.digest, "2026-12-15T09:58:00.000Z"), state: "stopped" });
+    await store.reportReplica(replica("studio-new", two.digest, "2026-12-15T09:59:00.000Z"));
+    const body = await (await GET(request())).json();
+    expect(body.replicas.map((row: Record<string, unknown>) => [row.replica, row.state, row.recent])).toEqual([
+      ["studio-new", "serving", true],
+      ["studio-old", "stopped", true],
+    ]);
+    expect(body.replicas.map((row: Record<string, unknown>) => row.failure)).toEqual([null, null]);
+    expect(body.restartRequired).toBe(false);
+    // A replica killed without its shutdown hook keeps its serving row, so it counts until the recent window passes.
+    await store.reportReplica(replica("studio-killed", one.digest, "2026-12-15T09:57:00.000Z"));
+    expect((await (await GET(request())).json()).restartRequired).toBe(true);
+  });
+
   test("a set of no package and no set at all are served as no installed set", async () => {
     await store.reportReplica(replica("studio-0", null, "2026-12-15T09:59:00.000Z"));
     const none = await (await GET(request())).json();
