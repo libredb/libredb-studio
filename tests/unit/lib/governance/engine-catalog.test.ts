@@ -172,7 +172,7 @@ const SSL_KEYS = (modes: readonly string[]) => [
 ];
 
 /** The rules of the host of an engine whose host is a bare host name. */
-const BARE_HOST = { host: { form: "bare" } };
+const BARE_HOST = { required: "nonEmpty", host: { form: "bare" } };
 
 const CLIENT_TLS = [
   { key: "sslClientKey", control: { kind: "pem", label: "Client Private Key (PEM)" } },
@@ -284,10 +284,12 @@ describe("governedEngine", () => {
   test("the host's rules name the form its engine reads it in: an endpoint URL of the schemes it lists, or a name of its own read by its forms", () => {
     const endpoint = governedEngine(recordOf(ENDPOINT));
     expect(endpoint.definition.find((key) => key.path === "host")?.rules as unknown).toEqual({
+      required: "nonEmpty",
       host: { form: "endpoint", schemes: PLANTED_HOST_ENDPOINT_SCHEMES },
     });
     const named = governedEngine(recordOf(READING));
     expect(named.definition.find((key) => key.path === "host")?.rules as unknown).toEqual({
+      required: "nonEmpty",
       host: {
         form: "reading",
         // The pattern as Studio compiles it, which escapes each `/` the package wrote bare: the same pattern.

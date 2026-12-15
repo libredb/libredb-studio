@@ -1117,6 +1117,12 @@ describe("admission by the engine's own governed keys", () => {
       literal: true,
     });
 
+    // A standalone server is reached at the host, which the same record then requires.
+    const standalone = await withCatalog(servingCommittedPackages("provider-redis"), () =>
+      admit([connectionRow({ engine: "redis", definition: { port: 6379 } })], { allowedEngines: ["redis"] }),
+    );
+    expect(itemsOf(standalone)).toEqual([skipItem(ID, "DEFINITION_INVALID", { path: "host" })]);
+
     // The sentinel password in the definition is a credential of the engine, told apart from an unknown key.
     const leaked = await withCatalog(servingCommittedPackages("provider-redis"), () =>
       admit([connectionRow({ engine: "redis", definition: { ...sentinel, sentinelPassword } })], {
@@ -1195,6 +1201,19 @@ const SMUGGLING_HOSTS = [
 ];
 
 describe("the host a governed row names", () => {
+  test("a row of an engine that takes a host is DEFINITION_INVALID at host when it names none, before any envelope is opened", async () => {
+    const { host: _host, ...hostless } = DEFINITION;
+    await withCatalog(HOSTS, () => {
+      for (const [engine, definition] of [
+        [GOVERNED_ENGINE, hostless],
+        [ENDPOINT_ENGINE, {}],
+      ] as const) {
+        expect(hostSkip(engine, definition)).toEqual([skipItem(ID, "DEFINITION_INVALID", { path: "host" })]);
+      }
+    });
+    expect(opened).toEqual([]);
+  });
+
   test("a host the open would refuse is DEFINITION_INVALID at host before any envelope is opened, never naming the value", async () => {
     await withCatalog(HOSTS, () => {
       for (const host of SMUGGLING_HOSTS) {

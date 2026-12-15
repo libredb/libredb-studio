@@ -238,12 +238,15 @@ function hostForm({ connection }: EngineRecord): HostForm {
 
 /**
  * The rules of `field`, one `record`'s engine takes and Studio stores as `stored`, or undefined where it has none: its
- * field rule, and its host form for `host`.
+ * field rule, and for `host` its host form and `required`, since admission skips a row that names none
+ * while the host is shown (`hostFault` in admission.ts), whatever the package's own rules say.
  */
 function rulesOf(record: EngineRecord, field: string, stored: string | undefined): KeyRules | undefined {
   const rule = record.fieldRules.fieldRules?.[field];
   const rules: KeyRules = {
-    ...(rule?.required === undefined ? {} : { required: stored === "secret" ? "nonBlank" : "nonEmpty" }),
+    ...(rule?.required === undefined && field !== "host"
+      ? {}
+      : { required: stored === "secret" ? "nonBlank" : "nonEmpty" }),
     ...(rule?.format === undefined
       ? {}
       : { format: { pattern: rule.format.pattern.source, flags: rule.format.pattern.flags } }),

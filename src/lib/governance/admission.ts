@@ -24,9 +24,10 @@
  *    (`governedEngine` in engine-catalog.ts, docs/GOVERNANCE.md#engine-catalog), each with a value in its domain: the
  *    entry the manifest publishes, so a control plane that builds its connection form from it never writes a row Studio
  *    skips. A credential in the definition is told apart from any other key, because it belongs in an envelope: one of
- *    the contract's credential paths for every engine, or a credential key of the row's own engine. Its `host`, where it
- *    has one, is a host its engine's open takes, in the form the entry's host rule names (`hostFault`), so no governed
- *    row puts a user name, a path, a port, a query or a second host into the address a provider builds from it.
+ *    the contract's credential paths for every engine, or a credential key of the row's own engine. Its `host`,
+ *    required while the engine's form shows it, is a host its engine's open takes, in the form the entry's host rule
+ *    names (`hostFault`), so no governed row leaves the address to a package's own default or puts a user name, a path,
+ *    a port, a query or a second host into the address a provider builds from it.
  * 5. The read envelope opens, its credential holding only the plaintext keys and the credential keys of the engine's
  *    entry, and the record merged from the row and its credentials
  *    (docs/GOVERNANCE.md#sealed-credentials-lsb1) passes `literalPackageSeedEntrySchema` of the row's engine record, the
@@ -47,7 +48,7 @@
  */
 import type { z } from "zod";
 import type { EngineGrants } from "@/lib/db/claim-grants";
-import { readHostName } from "@/lib/db/connection-field-rules";
+import { connectionFieldShown, readHostName } from "@/lib/db/connection-field-rules";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { assertHostRule } from "@/lib/db/open-check";
 import { type EngineRecord, serverEngine } from "@/lib/db/server-catalog";
@@ -248,14 +249,23 @@ function definitionFault(definition: Readonly<Record<string, unknown>>, tables: 
 const HOST_FAULT: Fault = Object.freeze({ path: "host", code: "DEFINITION_INVALID" });
 
 /**
- * The fault of a definition's `host`, which step 4 has held to text, or nothing where it has none or its engine's open
- * takes it: the open check's host rule (`assertHostRule` in src/lib/db/open-check.ts), a bare host name or address, an
- * endpoint URL of a scheme the record lists, or a name of the engine's own. Of the last, a text none of the record's
- * forms reads (`readHostName`) is a fault too: the open hands it to the package, whose own open refuses it, so a row
- * of it would be served and never open.
+ * The fault of a definition's `host`, which step 4 has held to text, or nothing where its engine takes none or its open
+ * takes it. A definition that names none while its engine's form shows the host is a fault, because a package may fall
+ * back to a host of its own, such as the machine Studio runs on; one whose other fields hide the host, as a topology
+ * that names its nodes does, needs none. The open takes a host by the open check's host rule (`assertHostRule` in
+ * src/lib/db/open-check.ts), a bare host name or address, an endpoint URL of a scheme the record lists, or a name of
+ * the engine's own. Of the last, a text none of the record's forms reads (`readHostName`) is a fault too: the open
+ * hands it to the package, whose own open refuses it, so a row of it would be served and never open.
  */
-function hostFault(record: EngineRecord, definition: Readonly<Record<string, unknown>>): Fault | undefined {
-  if (!Object.hasOwn(definition, "host")) return undefined;
+function hostFault(
+  record: EngineRecord,
+  definition: Readonly<Record<string, unknown>>,
+  tables: DefinitionTables,
+): Fault | undefined {
+  if (!Object.hasOwn(definition, "host")) {
+    const named = tables.domains.has(pathKey(["host"]));
+    return named && connectionFieldShown(record.fieldRules, "host", definition) ? HOST_FAULT : undefined;
+  }
   const host = definition.host as string;
   const reading = record.connection.hostReading;
   if (reading !== null && readHostName(reading, host) === null) return HOST_FAULT;
@@ -415,7 +425,7 @@ function admitRow(row: ConnectionRow, repeated: ReadonlySet<unknown>, options: A
     }
   }
   const tables = tablesOf(record);
-  const fault = definitionFault(definition, tables) ?? hostFault(record, definition);
+  const fault = definitionFault(definition, tables) ?? hostFault(record, definition, tables);
   if (fault !== undefined) return skipOf(id, fault);
 
   const context: RowContext = { row, id, engine, record, grants, definition, credentialKeys: tables.credentialKeys };

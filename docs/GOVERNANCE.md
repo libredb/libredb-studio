@@ -566,7 +566,7 @@ Studio checks each `bridge.connections_v1` row in order and skips a row with a c
 3. A definition of an engine that reaches the whole server when the field that selects its database is empty (its record's `grants.serverLevelAtAdmission`) is skipped without that field, because a server-level connection opens sessions to every database the credential can reach.
    Where the record names no such field, every row of the engine is skipped.
 4. The definition holds only definition keys of its engine's entry in the [engine catalog](#engine-catalog), each with a value in its domain.
-   Its `host`, where it has one, is a host in the form its entry's `host` rule names, the form every open of the engine already holds a host to, so no governed row puts a user name, a path, a port, a query, a fragment or a second host into the address a provider builds from it.
+   Its `host`, required while the engine's form shows it, is a host in the form its entry's `host` rule names, the form every open of the engine already holds a host to, so no governed row leaves the address to a provider's own default or puts a user name, a path, a port, a query, a fragment or a second host into the address a provider builds from it.
 5. The read envelope opens, its credential holding only the plaintext keys and the credential keys of its engine's entry, and the record merged from the row and the read credential passes Studio's own connection validation.
    That validation runs the `rules` the entry publishes for each key and the engine package's seed check, which is the package's own code and so is published nowhere: a row that keeps every published rule can still be skipped by it.
    A NULL `environment`, `group_name` or `color` becomes absent in that record.
@@ -637,7 +637,7 @@ An absent controlling key reads as its `default`.
 
 A key's `rules` are the checks admission runs on its value beyond its domain, read from the engine's provider package, so a form that applies them never writes a row Studio skips for them.
 A key with no rule has no `rules` member.
-Except `host`, each rule applies only while the key is shown, by its `shownWhen`, and is not checked while the key is hidden.
+Except the `host` rule, each rule applies only while the key is shown, by its `shownWhen`, and is not checked while the key is hidden.
 
 | Rule | What a value must do |
 | --- | --- |
