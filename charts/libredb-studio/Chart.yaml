@@ -2,8 +2,8 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.129
-appVersion: "2.1.0"
+version: 0.1.130
+appVersion: "2.2.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
 icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
@@ -370,10 +370,14 @@ annotations:
   # False: 0.1.122 changes no value and no default - the description and the README name the
   # engines without a count and link the generated provider list, the README's dead links are
   # restated, and the multi-replica agent refusal no longer cites a document the repository lacks.
-  artifacthub.io/containsSecurityUpdates: "true"
+  # False: 0.1.130 tracks app release 2.2.0, which adds the governance engine catalog and admits
+  # each engine's own keys; a governed row whose host no open would take is now skipped at
+  # admission instead of failing at every open. No template, value or default moves, so the
+  # upgrade is the image.
+  artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/images: |
     - name: libredb-studio
-      image: ghcr.io/libredb/libredb-studio:2.1.0
+      image: ghcr.io/libredb/libredb-studio:2.2.0
       platforms:
         - linux/amd64
         - linux/arm64
@@ -390,10 +394,9 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "Admins can install provider packages from the npm registry on a running deployment, with providers.screen and server storage"
-    - "Studio 2.1.0 holds 100 users on the default 512Mi limit up to the rate limit, measured on ten of the bundled engines"
-    - "Hardening: the agent asks the review record before a statistics read sends a statement"
-    - "Track app release 2.1.0 (appVersion bump; default image tag follows)"
+    - "Governance publishes an engine catalog in its contract, so a control plane can offer every governable engine with each key's rules"
+    - "A governed row is admitted with its own engine's definition and credential keys, and skipped when its host is one no open would take"
+    - "Track app release 2.2.0 (appVersion bump; default image tag follows)"
 dependencies:
   - name: postgresql
     version: "16.x.x"
