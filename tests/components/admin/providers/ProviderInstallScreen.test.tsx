@@ -6,12 +6,13 @@
  */
 import "../../../setup-dom";
 
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import React from "react";
 import { ProviderInstallScreen } from "@/components/admin/providers/ProviderInstallScreen";
 import type { InstallStatus } from "@/lib/provider-install/screen";
 import {
+  BEFORE_PLAN_EXPIRY,
   DIGEST_TWO,
   jsonResponse,
   mockScreenFetch,
@@ -24,11 +25,14 @@ let fetchStub: ReturnType<typeof mockScreenFetch>;
 
 beforeEach(() => {
   fetchStub = mockScreenFetch();
+  // The plan dialog reads the wall clock against the plan's fixed expiry.
+  setSystemTime(new Date(BEFORE_PLAN_EXPIRY));
 });
 
 afterEach(() => {
   cleanup();
   fetchStub.restore();
+  setSystemTime();
 });
 
 type StoreStatus = InstallStatus & { readonly mode: "store" };

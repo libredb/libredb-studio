@@ -1,7 +1,7 @@
 import "../../setup-dom";
 import "../../helpers/mock-navigation";
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import React from "react";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
@@ -11,6 +11,7 @@ import { ProviderPackagesTab } from "@/components/admin/tabs/ProviderPackagesTab
 import { INSTALL_UNAVAILABLE_SENTENCES } from "@/lib/provider-install/screen-sentences";
 import { BUNDLED_NAME_RULE } from "@/lib/provider-install/screen-sentences";
 import {
+  BEFORE_PLAN_EXPIRY,
   catalogAnswer,
   catalogRow,
   DIGEST_TWO,
@@ -155,6 +156,8 @@ describe("ProviderPackagesTab", () => {
 
   test("store mode shows the install screen, and an applied plan reads the packages and the screen's state again", async () => {
     const stub = mockScreenFetch();
+    // The plan dialog reads the wall clock against the plan's fixed expiry.
+    setSystemTime(new Date(BEFORE_PLAN_EXPIRY));
     try {
       const body: ProviderPackagesResponse = {
         packages: [ADMITTED],
@@ -173,6 +176,7 @@ describe("ProviderPackagesTab", () => {
       expect(getByRole("heading", { name: "Provider packages" })).not.toBeNull();
     } finally {
       stub.restore();
+      setSystemTime();
     }
   });
 
