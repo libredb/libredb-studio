@@ -141,20 +141,21 @@ describe("an install plan", () => {
     );
   });
 
-  test("counts the replicas seen in the last ten minutes for the restart cost", async () => {
-    for (const [replica, seenAt] of [
-      ["studio-0", "2026-12-15T09:55:00.000Z"],
-      ["studio-1", "2026-12-15T09:58:00.000Z"],
-      ["studio-old", "2026-12-15T09:40:00.000Z"],
-    ]) {
+  test("counts the replicas seen in the last ten minutes and not stopped for the restart cost", async () => {
+    for (const [replica, seenAt, state] of [
+      ["studio-0", "2026-12-15T09:55:00.000Z", "serving"],
+      ["studio-1", "2026-12-15T09:58:00.000Z", "serving"],
+      ["studio-old", "2026-12-15T09:40:00.000Z", "serving"],
+      ["studio-gone", "2026-12-15T09:59:00.000Z", "stopped"],
+    ] as const) {
       await store.reportReplica({
-        replica: replica as string,
+        replica,
         runningVersion: null,
         runningDigest: null,
-        state: "serving",
+        state,
         detail: null,
         bootedAt: "2026-12-15T09:00:00.000Z",
-        seenAt: seenAt as string,
+        seenAt,
       });
     }
     const body = await (await POST(post({ action: "install", name: ACME, version: "2.0.0" }))).json();

@@ -13,7 +13,12 @@
  *   error and the boot goes on.
  * - Every 60 s the row is written again with a new `seenAt`, read afresh from the outcome, on a timer that does not
  *   hold the process open; a failing write is logged at warn once per run of failures, and at info when it is written
- *   again. A shutdown hook stops the timer; the row stays, so the rollout view shows when the replica was last seen.
+ *   again.
+ * - At shutdown the hook stops the timer, waits for a report still being written, and writes the row once more with
+ *   `state` `stopped`, no detail and `seenAt` the shutdown, keeping the set version and digest it ran, so the rollout
+ *   view still lists it and no longer counts it as running. A store that refuses that write is logged at error and the
+ *   shutdown goes on. A replica killed without its hooks keeps its last row, which counts as running until it is ten
+ *   minutes unseen.
  */
 import * as os from "node:os";
 import { logger } from "@/lib/logger";
@@ -32,6 +37,8 @@ export const REPLICA_PRUNE_AFTER_MS = 24 * 60 * 60 * 1000;
 const ROUTE = "provider-replica";
 const WRITE_FAILED =
   "The replica's report could not be written to the server store; the next report, in 60 s, tries again";
+const STOPPED_WRITE_FAILED =
+  "The replica's stopped row could not be written to the server store; the rollout view counts this replica until it is ten minutes unseen";
 
 /** What the reports read and run; register() passes `REPLICA_REPORT_DEPENDENCIES`, a test its stand-ins. */
 export interface ReplicaReportDependencies {
@@ -87,14 +94,14 @@ function isRefusalLine(value: unknown): boolean {
 }
 
 /**
- * The failed install a row states, read back in the form `replicaRow` writes it: null for a `serving` row, which holds
- * no detail, and for an `install-failed` row its failed digest and refusals. A row whose state and detail disagree, or
+ * The failed install a row states, read back in the form `replicaRow` writes it: null for a `serving` or `stopped` row,
+ * which holds no detail, and for an `install-failed` row its failed digest and refusals. A row whose state and detail disagree, or
  * whose detail is not that form, is raised naming the replica: the rollout view never shows such a row as served.
  */
 export function replicaFailure(
   row: Pick<StoredReplica, "replica" | "state" | "detail">,
 ): ProviderInstallFailure | null {
-  if (row.state === "serving" && row.detail === null) return null;
+  if ((row.state === "serving" || row.state === "stopped") && row.detail === null) return null;
   let detail: unknown = null;
   if (row.state === "install-failed" && row.detail !== null) {
     try {
@@ -148,7 +155,8 @@ export async function startProviderReplicaReports(
     logger.error("Rows of replicas not seen for 24 hours could not be pruned", error, { route: ROUTE });
   }
   let failing = false;
-  const stop = deps.every(REPLICA_REPORT_INTERVAL_MS, async () => {
+  let report: Promise<void> = Promise.resolve();
+  const tick = async () => {
     try {
       await write();
       if (failing) logger.info("The replica's report is written again", { route: ROUTE });
@@ -158,6 +166,21 @@ export async function startProviderReplicaReports(
         logger.warn(WRITE_FAILED, { route: ROUTE, error: error instanceof Error ? error.message : String(error) });
       failing = true;
     }
+  };
+  const stop = deps.every(REPLICA_REPORT_INTERVAL_MS, () => {
+    report = tick();
+    return report;
   });
-  onShutdown("provider-replica-report", async () => stop());
+  onShutdown("provider-replica-report", async () => {
+    stop();
+    // A tick catches its own failure, so this waits without throwing.
+    await report;
+    try {
+      const store = await deps.store();
+      const row = replicaRow(recordedOutcome(), replica, deps.now().toISOString());
+      await store.reportReplica({ ...row, state: "stopped", detail: null });
+    } catch (error) {
+      logger.error(STOPPED_WRITE_FAILED, error, { route: ROUTE });
+    }
+  });
 }
