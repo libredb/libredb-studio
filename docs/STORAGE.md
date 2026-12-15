@@ -921,7 +921,9 @@ In this order:
    Once a downgrade is ruled out, drop the PostgreSQL backup tables (`DROP TABLE` each `*_pre_reseal_*` table), or move the SQLite backup file off the server's volume.
 
 The chart's SQLite deployment runs one replica and stops the old pod before the new one starts, so the two versions never serve one store together.
-PostgreSQL deployments with several replicas roll pods one by one, so for a while both versions serve the same store:
+With `config.storageProvider=postgres` and no volume claim, the chart uses the default rolling update, which starts the new pod before it stops the old one, with one replica too.
+Several replicas roll one by one.
+So for a while both versions serve the same store:
 
 - A new server reads version 1 and unsealed values, and writes `v2`.
 - An old server omits a `v2` value as undecryptable, with its key-rotation warning.
@@ -929,6 +931,7 @@ PostgreSQL deployments with several replicas roll pods one by one, so for a whil
 - An account that a new server wrote cannot finish a TOTP sign-in on an old server, and an account change an old server makes in that window writes an unusable factor back, which an admin clears.
 
 So stop the old servers before new ones start, for example `kubectl scale deployment <name> --replicas=0`, upgrade, then scale back.
+`helm rollback` to a chart of an older version after the first save has the same effect, so roll back only as [Downgrading](#downgrading) says.
 
 A process reads the store's envelope state once, at its first use of the store.
 A server that started before another one re-sealed keeps accepting version 1 until it restarts, which is why steps 3 and 4 restart every server.

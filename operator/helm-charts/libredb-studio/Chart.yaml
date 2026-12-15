@@ -2,7 +2,7 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.131
+version: 0.1.132
 appVersion: "2.2.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
@@ -398,7 +398,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "governance.allowedEngines is required with governance.enabled: an empty list fails the render, since Studio would skip every governed connection; set it to a comma list of the connection types the install governs before upgrading"
+    - "README: stop Studio before an upgrade from 1.x with config.storageProvider=postgres, with one replica too, because the old pod drops passwords the new one saved"
 dependencies:
   - name: postgresql
     version: "16.x.x"
