@@ -203,7 +203,7 @@ describe("useProviderInstall", () => {
   });
 
   test("a Cancel after the server answered aborts nothing, so the plan the server stored is answered", async () => {
-    let signal: AbortSignal | undefined;
+    let signal: AbortSignal | null | undefined;
     let finish!: () => void;
     route("POST /api/admin/providers/plans", (call) => {
       signal = call.signal;
@@ -229,6 +229,27 @@ describe("useProviderInstall", () => {
     expect(signal?.aborted).toBe(false);
     finish();
     expect(await pending).toEqual({ kind: "plan", answer: planAnswer() });
+  });
+
+  test("unmounting while a plan waits aborts its request", async () => {
+    let signal: AbortSignal | null | undefined;
+    route("POST /api/admin/providers/plans", (call) => {
+      signal = call.signal;
+      return new Promise<Response>((_resolve, reject) => {
+        call.signal?.addEventListener("abort", () =>
+          reject(new DOMException("The operation was aborted.", "AbortError")),
+        );
+      });
+    });
+    const { result, unmount } = renderHook(() => useProviderInstall(true, () => {}));
+    let pending!: Promise<unknown>;
+    act(() => {
+      pending = result.current.plan({ action: "revert", toVersion: 1 }, "version 1");
+    });
+    await waitFor(() => expect(signal).toBeDefined());
+    unmount();
+    expect(signal?.aborted).toBe(true);
+    expect(await pending).toEqual({ kind: "cancelled" });
   });
 
   test("applies a plan through the apply route, announces the version, and reads the rollout and the catalog again", async () => {

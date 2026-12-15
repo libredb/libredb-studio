@@ -23,7 +23,8 @@ import type {
  *   failure, or a cancellation: `cancelPlan` aborts the request while the server has not answered, and the server,
  *   which aborts a request's signal when its client disconnects, kills the trial's child and stores nothing
  *   (docs/API_DOCS.md), unless the trial had already ended, in which case it stored the plan; once the server has
- *   answered, its answer is read to the end, so a stored plan is answered rather than called cancelled;
+ *   answered, its answer is read to the end, so a stored plan is answered rather than called cancelled; a plan still
+ *   waiting when the screen unmounts is aborted;
  * - applies a plan through the apply route, or a removal by DELETE with its plan, and on success announces the new set
  *   version with a toast and reads the rollout and the catalog again.
  */
@@ -99,6 +100,9 @@ export function useProviderInstall(enabled: boolean, onApplied: () => void) {
       stop();
     };
   }, [enabled, refreshRollout]);
+
+  // A plan still waiting when the screen goes away is aborted, so the server stops its trial.
+  useEffect(() => () => running.current?.controller.abort(), []);
 
   async function plan(body: PlanRequestBody, subject: string): Promise<PlanOutcome> {
     const controller = new AbortController();
