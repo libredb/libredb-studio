@@ -42,13 +42,11 @@ export interface SecretBinding {
 /** Studio's private keys, each under the kid of its public key. */
 export type Keyring = ReadonlyMap<string, KeyObject>;
 
-type PlaintextKey = (typeof PLAINTEXT_KEYS)[number];
-
 /**
- * An opened credential set: some of the plaintext keys of docs/GOVERNANCE.md#sealed-credentials-lsb1, each with a
- * string value.
+ * An opened credential set: some of the plaintext keys of docs/GOVERNANCE.md#sealed-credentials-lsb1 and of the
+ * credential keys of the binding's engine, each with a string value.
  */
-export type OpenedSecret = Readonly<Partial<Record<PlaintextKey, string>>>;
+export type OpenedSecret = Readonly<Record<string, string>>;
 
 const PLAINTEXT_KEY_SET: ReadonlySet<string> = new Set(PLAINTEXT_KEYS);
 /** Strict UTF-8: a malformed sequence throws instead of becoming U+FFFD, and a byte order mark stays in the text. */
@@ -84,9 +82,10 @@ function canonicalBase64url(text: string): Buffer {
 
 /**
  * The credential set of docs/GOVERNANCE.md#sealed-credentials-lsb1 in an opened plaintext, refused as PLAINTEXT_INVALID
- * unless it is exactly that.
+ * unless it is exactly that: each key one of the plaintext keys or of `credentialKeys`, the credential keys of the
+ * binding's engine.
  */
-function parsePlaintext(plaintext: Buffer): OpenedSecret {
+function parsePlaintext(plaintext: Buffer, credentialKeys: readonly string[]): OpenedSecret {
   if (plaintext.length > PLAINTEXT_MAX_BYTES) throw new SealedSecretError("PLAINTEXT_INVALID");
   let parsed: unknown;
   try {
@@ -98,24 +97,32 @@ function parsePlaintext(plaintext: Buffer): OpenedSecret {
     throw new SealedSecretError("PLAINTEXT_INVALID");
   }
   for (const [key, value] of Object.entries(parsed)) {
-    if (!PLAINTEXT_KEY_SET.has(key) || typeof value !== "string") throw new SealedSecretError("PLAINTEXT_INVALID");
+    const known = PLAINTEXT_KEY_SET.has(key) || credentialKeys.includes(key);
+    if (!known || typeof value !== "string") throw new SealedSecretError("PLAINTEXT_INVALID");
   }
   return parsed as OpenedSecret;
 }
 
 /**
  * Opens `envelope` with the key of its kid in `keyring` for `binding`, and returns the credential set it carries.
+ * `credentialKeys` are the credential keys of the binding's engine beyond the plaintext keys
+ * (docs/GOVERNANCE.md#engine-catalog), none for the canary, whose engine is no engine.
  *
  * It fails with a SealedSecretError: FORMAT when the envelope does not have the `lsb1` form, UNKNOWN_KID when the
  * keyring has no key with its kid, LOW_ORDER_POINT when its enc gives no Diffie-Hellman result, AUTH_FAILED when it
  * was sealed to another key or for another binding or was altered, and PLAINTEXT_INVALID when it does not carry a JSON
- * object of at most 65536 bytes whose keys are plaintext keys of docs/GOVERNANCE.md#sealed-credentials-lsb1 and whose
- * values are strings. The binding's definition is admitted before its envelopes are opened
+ * object of at most 65536 bytes whose keys are plaintext keys of docs/GOVERNANCE.md#sealed-credentials-lsb1 or of
+ * `credentialKeys` and whose values are strings. The binding's definition is admitted before its envelopes are opened
  * (docs/GOVERNANCE.md#row-admission-and-skip-codes), so one outside the values
  * docs/GOVERNANCE.md#sealed-credentials-lsb1 admits is a fault of the caller and throws the CanonicalJsonError of
  * `bindingAad` instead.
  */
-export function openSealedSecret(keyring: Keyring, envelope: string, binding: SecretBinding): OpenedSecret {
+export function openSealedSecret(
+  keyring: Keyring,
+  envelope: string,
+  binding: SecretBinding,
+  credentialKeys: readonly string[],
+): OpenedSecret {
   const match = ENVELOPE_PATTERN.exec(envelope);
   if (match === null) throw new SealedSecretError("FORMAT");
   const [, kid, encText, ciphertextText] = match;
@@ -124,5 +131,5 @@ export function openSealedSecret(keyring: Keyring, envelope: string, binding: Se
   const recipientPrivateKey = keyring.get(kid);
   if (recipientPrivateKey === undefined) throw new SealedSecretError("UNKNOWN_KID");
   const aad = bindingAad(binding, kid);
-  return parsePlaintext(openBase({ recipientPrivateKey, enc, info: SECRET_INFO, aad, ciphertext }));
+  return parsePlaintext(openBase({ recipientPrivateKey, enc, info: SECRET_INFO, aad, ciphertext }), credentialKeys);
 }

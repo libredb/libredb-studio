@@ -130,7 +130,7 @@ export const PLAINTEXT_KEYS = [
 export const PLAINTEXT_MAX_BYTES = 65536;
 
 /** A value domain as a JSON Schema fragment, the form `z.toJSONSchema()` gives the same field of `SeedConnectionSchema`. */
-type DefinitionDomain =
+export type DefinitionDomain =
   | { readonly type: "string"; readonly enum?: readonly string[] }
   | { readonly type: "integer"; readonly minimum: number; readonly maximum: number }
   | { readonly type: "boolean" };

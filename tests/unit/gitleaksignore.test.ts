@@ -68,10 +68,14 @@ describe(".gitleaksignore", () => {
     // branch's own 54 went when that squash landed: each value was fingerprinted
     // once on the commit that added it and once on the merge that re-presented it.
     //
+    // #3584 adds 2 on its PR commit c923dca7: the ephemeral private keys of its
+    // two new lsb1 vectors, derived from the same published label. A follow-up
+    // moves them onto the squash commit once it lands, as #1812 did for #1785.
+    //
     // This number is the point of the test: a suppression is a decision someone
     // has to make on purpose, so both a line silently dropped and a line
     // silently added land here as a failing diff rather than as nothing.
-    expect(contentLines).toHaveLength(78);
+    expect(contentLines).toHaveLength(80);
   });
 
   test("every non-comment, non-blank line is a well-formed fingerprint", () => {
