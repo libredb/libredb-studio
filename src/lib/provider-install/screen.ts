@@ -39,7 +39,7 @@ import type { InstallerChildRequest, InstallerChildRun } from "./installer-child
 import { type ProviderInstallFailure, providerInstallConfig, providerInstallOutcome } from "./install-outcome";
 import { candidateSet, type Candidate, type PlanRequest, readPlanRequest } from "./plan-set";
 import { removalWarning, type SeededConnection } from "./removal-warning";
-import { type InstallReport, readInstallReport } from "./report";
+import { type InstallReport, readInstallReport, type RunRefusal } from "./report";
 import { RECENT_REPLICA_MS, type RestartFacts, restartCost } from "./restart-cost";
 import { INSTALL_UNAVAILABLE_SENTENCES, type InstallUnavailableReason, installUnavailable } from "./screen-guard";
 import { type CatalogRead, readCatalog, runTrial } from "./screen-runs";
@@ -132,10 +132,30 @@ async function desiredSet(
   return "status" in set ? set : { version: row.version, set };
 }
 
+/**
+ * `text`, Studio's installer text, with the install directory, the bundled directory and the grants file named rather
+ * than spelled, since a sentence or subject may hold a path of the server's file system.
+ */
+function withoutPaths(text: string, config: ProviderInstallConfig): string {
+  const named = text
+    .replaceAll(config.directory, "<install directory>")
+    .replaceAll(config.bundledDirectory, "<bundled directory>");
+  return config.grantsFile === null ? named : named.replaceAll(config.grantsFile, "<grants file>");
+}
+
+/** The refusals as answered: each rule, and its subject and sentence without a path. */
+function answeredRefusals(refusals: readonly RunRefusal[], config: ProviderInstallConfig) {
+  return refusals.map(({ rule, subject, sentence }) => ({
+    rule,
+    subject: withoutPaths(subject, config),
+    sentence: withoutPaths(sentence, config),
+  }));
+}
+
 /** The answer of a catalog the installer could not read. */
-function catalogFailure(read: CatalogRead & { ok: false }): ScreenAnswer {
+function catalogFailure(read: CatalogRead & { ok: false }, config: ProviderInstallConfig): ScreenAnswer {
   return refusal(read.status, read.reason, "The installer could not read the provider catalog.", {
-    refusals: read.refusals,
+    refusals: answeredRefusals(read.refusals, config),
   });
 }
 
@@ -146,7 +166,7 @@ export async function catalogAnswer(deps: ScreenDependencies): Promise<ScreenAns
   const desired = await desiredSet(await deps.store());
   if (desired !== null && "status" in desired) return desired;
   const read = await readCatalog(mode.config, deps);
-  if (!read.ok) return catalogFailure(read);
+  if (!read.ok) return catalogFailure(read, mode.config);
   const held = desired?.set.packages ?? [];
   const rows = read.report.rows.map(({ name, version, row, installable, reasons }) => {
     const same = held.find((pkg) => pkg.name === name);
@@ -159,7 +179,7 @@ export async function catalogAnswer(deps: ScreenDependencies): Promise<ScreenAns
       stateDirectory: row.stateDirectory,
       withdrawn: row.withdrawn,
       installable,
-      reasons,
+      reasons: reasons.map(({ rule, sentence }) => ({ rule, sentence: withoutPaths(sentence, mode.config) })),
       inSet: same === undefined ? null : same.version === version ? "same" : "other-version",
     };
   });
@@ -195,21 +215,38 @@ async function removalOf(
   return { enginesKnown: true, ...warning };
 }
 
-/** The trial's report as answered: each package without its manifest bytes. */
-function answeredReport(report: InstallReport) {
-  return { ...report, packages: report.packages.map((pkg) => omit(pkg, "manifest")) };
+/**
+ * The trial's report as the screen answers it, built from the fields the screen shows: never the scratch paths of the
+ * set and its output, nor a package's manifest bytes, and each refusal without a path.
+ */
+function answeredReport(report: InstallReport, config: ProviderInstallConfig) {
+  const { mode, outcome, setDigest, catalog, timing } = report;
+  return {
+    mode,
+    outcome,
+    setDigest,
+    catalog,
+    packages: report.packages.map((pkg) => ({
+      name: pkg.name,
+      version: pkg.version,
+      integrity: pkg.integrity,
+      outcome: pkg.outcome,
+      engines: pkg.engines,
+      unpackedSize: pkg.unpackedSize,
+      native: pkg.native,
+      stateDirectory: pkg.stateDirectory,
+      ungrantedEngines: pkg.ungrantedEngines,
+      lockDigest: pkg.lockDigest,
+    })),
+    refusals: answeredRefusals(report.refusals, config),
+    timing,
+  };
 }
 
-/** `value` without its member `key`. */
-function omit<T extends object, K extends keyof T>(value: T, key: K): Omit<T, K> {
-  const copy = { ...value };
-  delete copy[key];
-  return copy;
-}
-
-/** A set version's summary: the row without its document. */
+/** A set version's summary as answered, without its document. */
 function summaryOf(row: ProviderSetVersion): ProviderSetVersionSummary {
-  return omit(row, "document");
+  const { version, digest, author, action, subject, createdAt } = row;
+  return { version, digest, author, action, subject, createdAt };
 }
 
 /** The older set a revert takes, null for another action, or the answer refusing it. */
@@ -239,7 +276,7 @@ export async function planAnswer(body: unknown, user: string, deps: ScreenDepend
   const revertTo = await revertSet(request, store);
   if (revertTo !== null && "status" in revertTo) return revertTo;
   const catalog = await readCatalog(mode.config, deps);
-  if (!catalog.ok) return catalogFailure(catalog);
+  if (!catalog.ok) return catalogFailure(catalog, mode.config);
   const bundledNames = new Set(
     deps
       .packageStates()
@@ -271,7 +308,7 @@ export async function planAnswer(body: unknown, user: string, deps: ScreenDepend
   const { report } = trial;
   if (report.outcome !== "would-write" && report.outcome !== "refused") {
     return refusal(502, `trial-${report.outcome}`, `The trial of the planned set did not finish: ${report.outcome}.`, {
-      refusals: report.refusals,
+      refusals: answeredRefusals(report.refusals, mode.config),
     });
   }
   const claims = reportClaims(report);
@@ -312,7 +349,7 @@ export async function planAnswer(body: unknown, user: string, deps: ScreenDepend
     status: 201,
     body: {
       plan: { id, baseVersion, action, subject, digest, author: user, expiresAt },
-      report: answeredReport(report),
+      report: answeredReport(report, mode.config),
       claims,
       restartCost: cost,
       removal,

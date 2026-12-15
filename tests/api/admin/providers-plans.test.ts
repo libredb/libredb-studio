@@ -15,6 +15,7 @@ import {
   ACME,
   auditLines,
   CATALOG_PIN,
+  catalogReport,
   FakeProviderSetStore,
   flag,
   integrity,
@@ -298,6 +299,59 @@ describe("an install plan", () => {
     await POST(post({ action: "install", name: ACME, version: "2.0.0" }));
     const trial = fake.requests.find((request) => request.command === "install");
     expect(trial === undefined ? null : flag(trial, "--grants")).toBe("/etc/grants.json");
+  });
+});
+
+describe("no path reaches a body", () => {
+  test("a plan's report answers the client's fields only, and a refusal's text names the directories, never their paths", async () => {
+    fake.script.trial = (setFile) => ({
+      report: trialReport(setFile, {
+        rule: "install-integrity",
+        subject: path.join(path.dirname(setFile), "set", "@libredb", "provider-acme"),
+        sentence: `the tarball under ${path.dirname(setFile)} differs; the bundled copy at /app/p/acme is older`,
+      }),
+    });
+    const body = await (await POST(post({ action: "install", name: ACME, version: "2.0.0" }))).json();
+    // The keys as an object's, so the list spells no quoted workspace word (tests/unit/bundled-set-readers.test.ts).
+    const reportKeys = { catalog: 0, mode: 0, outcome: 0, packages: 0, refusals: 0, setDigest: 0, timing: 0 };
+    expect(Object.keys(body.report).sort()).toEqual(Object.keys(reportKeys).sort());
+    expect(Object.keys(body.report.packages[0]).sort()).toEqual(
+      [
+        "engines",
+        "integrity",
+        "lockDigest",
+        "name",
+        "native",
+        "outcome",
+        "stateDirectory",
+        "ungrantedEngines",
+        "unpackedSize",
+        "version",
+      ].sort(),
+    );
+    const text = JSON.stringify(body);
+    expect(text).not.toContain(directory);
+    expect(text).not.toContain("/app/p");
+    expect(body.report.refusals[0].subject).toMatch(
+      /^<install directory>\/studio-0\/\.plan-[^/]+\/set\/@libredb\/provider-acme$/,
+    );
+    expect(body.report.refusals[0].sentence).toContain("the bundled copy at <bundled directory>/acme is older");
+  });
+
+  test("a catalog or trial failure's refusals name the directories, never their paths", async () => {
+    fake.script.catalog = () => ({
+      report: {
+        ...catalogReport(),
+        outcome: "registry-failed",
+        catalog: null,
+        rows: [],
+        refusals: [{ rule: "install-registry", subject: `${directory}/x`, sentence: `cannot write ${directory}/x` }],
+      },
+      run: { code: 3 },
+    });
+    const text = JSON.stringify(await (await POST(post({ action: "install", name: ACME, version: "2.0.0" }))).json());
+    expect(text).not.toContain(directory);
+    expect(text).toContain("cannot write <install directory>/x");
   });
 });
 

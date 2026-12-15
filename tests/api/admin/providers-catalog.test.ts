@@ -14,6 +14,8 @@ import {
   ACME,
   auditLines,
   CATALOG_PIN,
+  catalogReport,
+  catalogRow,
   FakeProviderSetStore,
   integrity,
   KAFKA,
@@ -91,6 +93,21 @@ describe("GET /api/admin/providers/catalog", () => {
       reasons: [{ rule: "install-native", sentence: "it carries a native addon" }],
       inSet: null,
     });
+  });
+
+  test("a row's reasons name the bundled directory, never its path", async () => {
+    fake.script.catalog = () => {
+      const report = catalogReport();
+      const rows = report.rows as ReturnType<typeof catalogRow>[];
+      rows[3] = catalogRow(KAFKA, "1.0.0", integrity("K"), [
+        { rule: "bundled-package", sentence: "it serves an engine of the package under /app/p/kafka" },
+      ]);
+      return { report };
+    };
+    const body = await (await GET(request())).json();
+    expect(body.rows[3].reasons).toEqual([
+      { rule: "bundled-package", sentence: "it serves an engine of the package under <bundled directory>/kafka" },
+    ]);
   });
 
   test("a catalog the installer could not read is answered with its status, reason and refusals", async () => {
