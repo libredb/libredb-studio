@@ -99,7 +99,7 @@ function recordingRunner(answer: (request: InstallerChildRequest) => Partial<Ins
   const requests: InstallerChildRequest[] = [];
   const runInstaller = async (request: InstallerChildRequest): Promise<InstallerChildRun> => {
     requests.push(request);
-    return { code: 0, signal: null, timedOut: false, stdout: "", stderr: "", ...answer(request) };
+    return { code: 0, signal: null, timedOut: false, cancelled: false, stdout: "", stderr: "", ...answer(request) };
   };
   return { requests, runInstaller };
 }

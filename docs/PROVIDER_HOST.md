@@ -207,9 +207,11 @@ The plans route then tries the set with `install --trial` in a child, in a scrat
 The trial's report states each passed package's lock digest and its verified manifest, so the route answers each ungranted engine's stated claims and the grant row the operator would add, read as data by the SDK's manifest validator and never run.
 A trial that ran to its end, passed or refused, is stored as a plan for 15 minutes; one that did not is answered and not stored.
 
-The request waits for the trial: measured above at about 4 to 8 seconds for ten packages and up to 33 seconds for 38, within the child's 120 second deadline, so a proxy in front of Studio must allow a request that long.
+The request waits for the trial: measured above at about 4 to 8 seconds for ten packages and up to 33 seconds for 38, within the child's 120 second deadline.
+When the replica's catalog read is older than five minutes, the request first reads the catalog in a child of the same deadline, so a proxy in front of Studio must allow a request of up to four minutes.
 One trial runs at a time per replica, and a second while it runs is answered 409 `trial-running`.
 The trial's child adds its own memory beside the server, at most the peak resident memory measured above.
+A client that stops waiting ends the trial: the server aborts the request's signal when its client disconnects, measured on the standalone server, and the trial's child is killed with its process group, answered 409 `trial-cancelled` and not stored.
 
 Applying a plan writes the next set version only when the desired version is still the plan's base, so two admins never overwrite each other; a removal is applied only by `DELETE` with its plan.
 Studio never restarts itself: the plan answers what the restart costs here, from facts the process holds.

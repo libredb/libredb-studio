@@ -84,7 +84,7 @@ function deps(answer: (request: InstallerChildRequest) => { report?: unknown; ru
       if (request.command === "install") sets.push(fs.readFileSync(flag(request, "--set"), "utf8"));
       const { report, run } = answer(request);
       if (report !== undefined) fs.writeFileSync(flag(request, "--report"), JSON.stringify(report));
-      return { code: 0, signal: null, timedOut: false, stdout: "", stderr: "", ...run };
+      return { code: 0, signal: null, timedOut: false, cancelled: false, stdout: "", stderr: "", ...run };
     },
     now: () => now,
     replica: () => REPLICA,
@@ -201,6 +201,19 @@ describe("runTrial", () => {
     expect((await first).kind).toBe("report");
     expect((await runTrial(config, "{}", value)).kind).toBe("report");
     expect(requests.length).toBe(2);
+  });
+
+  test("the request's signal goes to the child; a run it cancelled is cancelled, and a signal aborted before the trial runs no child", async () => {
+    const cancel = new AbortController();
+    const cancelled = deps(() => ({ run: { code: null, signal: "SIGKILL", cancelled: true } }));
+    expect(await runTrial(config, "{}", cancelled.value, cancel.signal)).toEqual({ kind: "cancelled" });
+    expect(cancelled.requests[0]?.signal).toBe(cancel.signal);
+    cancel.abort();
+    const never = deps(() => ({ report: trialReport() }));
+    expect(await runTrial(config, "{}", never.value, cancel.signal)).toEqual({ kind: "cancelled" });
+    expect(never.requests).toEqual([]);
+    expect(fs.readdirSync(path.join(config.directory, REPLICA))).toEqual([]);
+    expect((await runTrial(config, "{}", never.value)).kind).toBe("report");
   });
 
   test("a deadline is a timeout, a missing or unreadable report names the exit, and a thrown run frees the replica", async () => {

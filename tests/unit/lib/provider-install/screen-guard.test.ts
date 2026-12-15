@@ -5,7 +5,8 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { forgetProviderInstallConfig, recordProviderInstallConfig } from "@/lib/provider-install/install-outcome";
-import { INSTALL_UNAVAILABLE_SENTENCES, installUnavailable } from "@/lib/provider-install/screen-guard";
+import { installUnavailable } from "@/lib/provider-install/screen-guard";
+import { INSTALL_UNAVAILABLE_SENTENCES } from "@/lib/provider-install/screen-sentences";
 
 const KEYS = ["GOVERNANCE_SOURCE", "STORAGE_PROVIDER"] as const;
 const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));

@@ -226,6 +226,40 @@ describe("an install plan", () => {
     expect(store.plans.size).toBe(0);
   });
 
+  test("a client that stops waiting cancels the trial: its signal reaches the child, and the cancelled plan is answered, never stored", async () => {
+    const cancel = new AbortController();
+    const run = fake.deps.runInstaller;
+    let started: () => void = () => {};
+    const trialStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    harness.deps = {
+      ...fake.deps,
+      runInstaller: async (request) => {
+        if (request.command === "catalog") return run(request);
+        expect(request.signal).toBeInstanceOf(AbortSignal);
+        started();
+        await new Promise((resolve) => request.signal?.addEventListener("abort", resolve));
+        return { code: null, signal: "SIGKILL", timedOut: false, cancelled: true, stdout: "", stderr: "" };
+      },
+    };
+    const request = new Request("http://localhost:3000/api/admin/providers/plans", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "install", name: ACME, version: "2.0.0" }),
+      signal: cancel.signal,
+    });
+    const pending = POST(request);
+    await trialStarted;
+    cancel.abort();
+    const res = await pending;
+    expect([res.status, (await res.json()).reason]).toEqual([409, "trial-cancelled"]);
+    expect(store.plans.size).toBe(0);
+    // The cancelled trial freed the replica: the next plan runs.
+    harness.deps = fake.deps;
+    expect((await POST(post({ action: "install", name: ACME, version: "2.0.0" }))).status).toBe(201);
+  });
+
   test("a trial while another runs on this replica is 409 trial-running", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {

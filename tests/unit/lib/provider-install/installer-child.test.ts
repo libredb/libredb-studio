@@ -156,7 +156,7 @@ describe("a run", () => {
     } finally {
       delete process.env.LIBREDB_INSTALLER_CHILD_TEST_MARKER;
     }
-    expect([run.code, run.signal, run.timedOut]).toEqual([3, null, false]);
+    expect([run.code, run.signal, run.timedOut, run.cancelled]).toEqual([3, null, false, false]);
     const echoed = JSON.parse(run.stdout) as { argv: string[]; env: Record<string, string>; execArgv: string[] };
     expect(echoed.argv).toEqual(["install", "echo", "3"]);
     expect(echoed.env.ONLY).toBe("this");
@@ -219,6 +219,44 @@ describe("a run", () => {
     expect([run.code, run.signal, run.timedOut]).toEqual([0, null, true]);
     // Answered at the deadline, not once the descendant let the output go three seconds in.
     expect(run.elapsedMs).toBeLessThan(2500);
+  });
+
+  test("a run whose request's signal aborts is killed with its process group, its grandchild included, and answered as cancelled", async () => {
+    const pidFile = path.join(scratch, "cancel-grandchild.pid");
+    try {
+      const cancel = new AbortController();
+      const pending = runInstallerChild(
+        { installer: STUB, command: "install", args: ["hang", pidFile], env: {}, signal: cancel.signal },
+        { deadlineMs: 30_000 },
+      );
+      const until = Date.now() + 5000;
+      while (!fs.existsSync(pidFile) && Date.now() < until) await Bun.sleep(20);
+      const grandchild = Number(fs.readFileSync(pidFile, "utf8"));
+      const started = Date.now();
+      cancel.abort();
+      const run = await pending;
+      expect(Date.now() - started).toBeLessThan(4000);
+      expect([run.code, run.signal, run.timedOut, run.cancelled]).toEqual([null, "SIGKILL", false, true]);
+      const deadline = Date.now() + 2000;
+      while (running(grandchild) && Date.now() < deadline) await Bun.sleep(20);
+      expect(running(grandchild)).toBe(false);
+    } finally {
+      await endHang(pidFile);
+    }
+  });
+
+  test("a signal that aborts once the run has ended signals nothing, and a run with no signal is never cancelled", async () => {
+    const cancel = new AbortController();
+    const killProcess = mock(() => {});
+    const run = await runInstallerChild(
+      { installer: STUB, command: "install", args: ["echo", "0"], env: {}, signal: cancel.signal },
+      { platform: "linux", killProcess },
+    );
+    cancel.abort();
+    expect([run.code, run.cancelled]).toEqual([0, false]);
+    expect(killProcess).not.toHaveBeenCalled();
+    const unsignalled = await runInstallerChild({ installer: STUB, command: "install", args: ["echo", "0"], env: {} });
+    expect(unsignalled.cancelled).toBe(false);
   });
 
   test("a runtime that cannot be started is raised", async () => {

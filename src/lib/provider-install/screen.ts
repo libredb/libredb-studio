@@ -10,13 +10,15 @@
  *   to its end, passed or refused, is stored as a plan expiring in 15 minutes, with `{ install, claims, removal }` as
  *   its report, and answered 201 with that report less each package's manifest bytes, each ungranted engine's stated
  *   claims and grant row (./grant-claims.ts), the restart cost (./restart-cost.ts) and, for a removal, the connections
- *   it leaves without an engine (./removal-warning.ts). A trial that did not run to its end is answered and not stored.
+ *   it leaves without an engine (./removal-warning.ts). A trial that did not run to its end is answered and not stored,
+ *   one the client cancelled by no longer waiting (the request's signal) included.
  * - `applyAnswer`: a stored plan applied by the store's compare and set as the next set version. A removal is applied
  *   only through DELETE with its plan (`removal` names the package), any other plan only through the apply route.
  * - `installStatus`: the `install` member of GET /api/admin/providers: off mode with its reason, or store mode with the
  *   desired version, the set this replica serves and its boot install's failure.
- * - `rolloutAnswer`: the desired version, every replica's report with whether it reported in the last ten minutes,
- *   whether a recent replica still runs another set, and the history for revert.
+ * - `rolloutAnswer`: the desired version, every replica's report with whether it reported in the last ten minutes and
+ *   its failed install read from its row (./replica-report.ts), whether a recent replica still runs another set, and
+ *   the history for revert.
  *
  * The stored set and the stored report are read strictly, as boot reads them: a set version or plan whose document is
  * not its digest's is refused with its rule, and a stored report the report reader refuses is raised. No answer or
@@ -39,10 +41,12 @@ import type { InstallerChildRequest, InstallerChildRun } from "./installer-child
 import { type ProviderInstallFailure, providerInstallConfig, providerInstallOutcome } from "./install-outcome";
 import { candidateSet, type Candidate, type PlanRequest, readPlanRequest } from "./plan-set";
 import { removalWarning, type SeededConnection } from "./removal-warning";
+import { replicaFailure } from "./replica-report";
 import { type InstallReport, readInstallReport, type RunRefusal } from "./report";
 import { RECENT_REPLICA_MS, type RestartFacts, restartCost } from "./restart-cost";
-import { INSTALL_UNAVAILABLE_SENTENCES, type InstallUnavailableReason, installUnavailable } from "./screen-guard";
+import { installUnavailable } from "./screen-guard";
 import { type CatalogRead, readCatalog, runTrial } from "./screen-runs";
+import { INSTALL_UNAVAILABLE_SENTENCES, type InstallUnavailableReason } from "./screen-sentences";
 import type { ProviderSet } from "./set";
 import { readStoredSet } from "./stored-set";
 
@@ -260,7 +264,12 @@ async function revertSet(request: PlanRequest, store: ProviderSetStore): Promise
 }
 
 /** POST /api/admin/providers/plans; see the module's docblock. */
-export async function planAnswer(body: unknown, user: string, deps: ScreenDependencies): Promise<ScreenAnswer> {
+export async function planAnswer(
+  body: unknown,
+  user: string,
+  deps: ScreenDependencies,
+  signal?: AbortSignal,
+): Promise<ScreenAnswer> {
   const mode = screenConfig();
   if ("answer" in mode) {
     audit({ action: "plan", target: "POST /api/admin/providers/plans", user, reason: "provider_install_unavailable" });
@@ -295,12 +304,15 @@ export async function planAnswer(body: unknown, user: string, deps: ScreenDepend
     return refusal(status, reason, error, extra);
   }
   const removal = await removalOf(candidate, catalog, store, deps);
-  const trial = await runTrial(mode.config, candidate.document, deps);
+  const trial = await runTrial(mode.config, candidate.document, deps, signal);
   if (trial.kind === "busy") {
     return refusal(409, "trial-running", "A trial is running on this replica; plan again once it has ended.");
   }
   if (trial.kind === "timeout") {
     return refusal(504, "trial-timeout", "The trial of the planned set did not end before its deadline.");
+  }
+  if (trial.kind === "cancelled") {
+    return refusal(409, "trial-cancelled", "The trial was cancelled before it ended, so no plan was stored.");
   }
   if (trial.kind === "no-report") {
     return refusal(502, "trial-no-report", `The trial left no report Studio can read; it ended with ${trial.ended}.`);
@@ -476,9 +488,17 @@ export async function rolloutAnswer(deps: ScreenDependencies): Promise<ScreenAns
     expected = set.packages.length === 0 ? null : row.digest;
   }
   const now = deps.now().getTime();
-  const replicas = (await store.listReplicas()).map((replica) =>
-    Object.assign(replica, { recent: now - Date.parse(replica.seenAt) <= RECENT_REPLICA_MS }),
-  );
+  // Each row's failure is read back from its detail, which is answered no further.
+  const replicas = (await store.listReplicas()).map((replica) => ({
+    replica: replica.replica,
+    runningVersion: replica.runningVersion,
+    runningDigest: replica.runningDigest,
+    state: replica.state,
+    failure: replicaFailure(replica),
+    bootedAt: replica.bootedAt,
+    seenAt: replica.seenAt,
+    recent: now - Date.parse(replica.seenAt) <= RECENT_REPLICA_MS,
+  }));
   const desired = row === null ? null : summaryOf(row);
   return {
     status: 200,

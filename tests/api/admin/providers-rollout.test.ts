@@ -87,6 +87,32 @@ describe("GET /api/admin/providers/rollout", () => {
     expect((await (await GET(request())).json()).restartRequired).toBe(false);
   });
 
+  test("a replica's failed install is answered read from its row, never as the store's text", async () => {
+    const failure = {
+      failedDigest: "f".repeat(64),
+      refusals: [{ rule: "install-timeout", sentence: "It timed out." }],
+    };
+    await store.reportReplica({
+      ...replica("studio-0", null, "2026-12-15T09:59:00.000Z"),
+      state: "install-failed",
+      detail: JSON.stringify({ ...failure, serving: "bundled" }),
+    });
+    await store.reportReplica(replica("studio-1", null, "2026-12-15T09:59:00.000Z"));
+    const body = await (await GET(request())).json();
+    expect(body.replicas[0].failure).toEqual(failure);
+    expect(body.replicas[1].failure).toBeNull();
+    expect(body.replicas[0]).not.toHaveProperty("detail");
+  });
+
+  test("a replica row whose failure the reader refuses is raised as a 500, never shown as served", async () => {
+    await store.reportReplica({
+      ...replica("studio-0", null, "2026-12-15T09:59:00.000Z"),
+      state: "install-failed",
+      detail: JSON.stringify({ failedDigest: null, refusals: [{ rule: "x" }], serving: "bundled" }),
+    });
+    expect((await GET(request())).status).toBe(500);
+  });
+
   test("a set of no package and no set at all are served as no installed set", async () => {
     await store.reportReplica(replica("studio-0", null, "2026-12-15T09:59:00.000Z"));
     const none = await (await GET(request())).json();

@@ -16,6 +16,9 @@
  *   gone (`ESRCH`) is no error: an installer that ended while a descendant it put in a group of its own still holds its
  *   output. Any other refusal of the kill is raised. A run the deadline ended is answered once the installer exits,
  *   never waiting on output a descendant may hold open; any other run once its output streams close.
+ * - A run whose request names a `signal` is killed the same way when it aborts, and answered as cancelled: the plans
+ *   route passes the HTTP request's signal, which the server aborts when the client stops waiting (measured on the
+ *   standalone server, docs/API_DOCS.md). An abort once the run is answered signals nothing.
  * - The server's shutdown kills a run still going the same way, through a shutdown hook (src/lib/shutdown.ts) of the
  *   run's own, named by a random UUID so runs at once each keep theirs, even from copies of this module that two route
  *   bundles hold, removed once the run is answered, so a process group id the system
@@ -86,19 +89,27 @@ export function installerEnvironment(
   return env;
 }
 
-/** One run to make: the installer module, its command, the arguments after it, and the whole environment. */
+/**
+ * One run to make: the installer module, its command, the arguments after it, the whole environment, and the signal that
+ * cancels it, if any.
+ */
 export interface InstallerChildRequest {
   readonly installer: string;
   readonly command: "install" | "catalog";
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string>>;
+  readonly signal?: AbortSignal;
 }
 
-/** How a run ended: its exit code or signal, whether the deadline ended it, and the tail of each stream. */
+/**
+ * How a run ended: its exit code or signal, whether the deadline ended it, whether its request's signal cancelled it,
+ * and the tail of each stream.
+ */
 export interface InstallerChildRun {
   readonly code: number | null;
   readonly signal: NodeJS.Signals | null;
   readonly timedOut: boolean;
+  readonly cancelled: boolean;
   readonly stdout: string;
   readonly stderr: string;
 }
@@ -140,6 +151,7 @@ export function runInstallerChild(
     let stdout = "";
     let stderr = "";
     let timedOut = false;
+    let cancelled = false;
     let killed = false;
     let exited: { code: number | null; signal: NodeJS.Signals | null } | null = null;
     let answered = false;
@@ -154,9 +166,10 @@ export function runInstallerChild(
       answered = true;
       clearTimeout(timer);
       removeHook();
+      request.signal?.removeEventListener("abort", cancel);
       child.stdout.destroy();
       child.stderr.destroy();
-      resolve({ code, signal, timedOut, stdout, stderr });
+      resolve({ code, signal, timedOut, cancelled, stdout, stderr });
     };
     const kill = () => {
       killed = true;
@@ -167,6 +180,11 @@ export function runInstallerChild(
       timedOut = true;
       kill();
     }, deadlineMs);
+    const cancel = () => {
+      cancelled = true;
+      kill();
+    };
+    request.signal?.addEventListener("abort", cancel);
     // Named by a UUID, never a module counter: Next.js bundles each route handler apart, so two copies of this module
     // would number their runs alike and the second hook would replace the first in the shared registry. Removed once
     // the run is answered, so it runs only for a run still going.
@@ -177,6 +195,7 @@ export function runInstallerChild(
       answered = true;
       clearTimeout(timer);
       removeHook();
+      request.signal?.removeEventListener("abort", cancel);
       reject(error);
     });
     child.on("exit", (code, signal) => {
