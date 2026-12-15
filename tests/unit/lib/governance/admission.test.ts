@@ -1074,4 +1074,62 @@ describe("admission by the engine's own governed keys", () => {
       { item: skipItem(ID, "READ_SECRET_UNOPENABLE", { level: "read" }), envelopeCode: "PLAINTEXT_INVALID" },
     ]);
   });
+
+  test("a Redis Sentinel row over its package's own record is admitted with the sentinel password from its envelope, and a reference in it stays text", async () => {
+    const sentinel = {
+      topology: "sentinel",
+      masterName: "mymaster",
+      sentinelNodes: "sentinel-0:26379,sentinel-1:26379",
+    };
+    const sentinelPassword = `example-only-${randomUUID()}`;
+    const result = await withCatalog(servingCommittedPackages("provider-redis"), () =>
+      admit(
+        [
+          connectionRow({
+            id: "cache",
+            engine: "redis",
+            definition: sentinel,
+            read: { password: "p", sentinelPassword },
+          }),
+          connectionRow({
+            id: "cache-ref",
+            engine: "redis",
+            definition: sentinel,
+            read: { sentinelPassword: "${vault:secret/data/cache#sentinel}" },
+          }),
+        ],
+        { allowedEngines: ["redis"] },
+      ),
+    );
+    expect(itemsOf(result)).toEqual([]);
+    const [plain, referenced] = result.admitted.map((connection) => connection.read);
+    expect(plain).toMatchObject({ type: "redis", ...sentinel, password: "p", sentinelPassword, literal: true });
+    expect(referenced).toMatchObject({
+      sentinelPassword: "${vault:secret/data/cache#sentinel}",
+      literal: true,
+    });
+
+    // The sentinel password in the definition is a credential of the engine, told apart from an unknown key.
+    const leaked = await withCatalog(servingCommittedPackages("provider-redis"), () =>
+      admit([connectionRow({ engine: "redis", definition: { ...sentinel, sentinelPassword } })], {
+        allowedEngines: ["redis"],
+      }),
+    );
+    expect(itemsOf(leaked)).toEqual([skipItem(ID, "DEFINITION_HAS_SECRET", { path: "sentinelPassword" })]);
+    expect(JSON.stringify(leaked.skipped)).not.toContain(sentinelPassword);
+  });
+
+  test("a sentinel password sealed for a PostgreSQL row does not open, so the row is READ_SECRET_UNOPENABLE", async () => {
+    const sentinelPassword = `example-only-${randomUUID()}`;
+    const result = await withCatalog(servingCommittedPackages("provider-postgres", "provider-redis"), () =>
+      admit([connectionRow({ engine: "postgres", read: { ...READ, sentinelPassword } })], {
+        allowedEngines: ["postgres", "redis"],
+      }),
+    );
+    expect(result.admitted).toEqual([]);
+    expect(result.skipped).toEqual([
+      { item: skipItem(ID, "READ_SECRET_UNOPENABLE", { level: "read" }), envelopeCode: "PLAINTEXT_INVALID" },
+    ]);
+    expect(JSON.stringify(result.skipped)).not.toContain(sentinelPassword);
+  });
 });
