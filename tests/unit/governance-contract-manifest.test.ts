@@ -924,6 +924,8 @@ describe("contract-v1.json", () => {
     }
   });
 
+  // Six of these runs compose the catalog of every bundled package, about 0.6 s each on an idle machine; four copies of
+  // this file on one core took 34 s, so the case gets 60 s instead of bun's 5.
   test("--check passes on the checked-in file, two --write runs produce identical bytes, and a stale file fails --check", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "governance-manifest-"));
     const run = (...args: string[]) =>
@@ -955,5 +957,5 @@ describe("contract-v1.json", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 });
