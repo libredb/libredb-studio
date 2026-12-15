@@ -1,7 +1,8 @@
 /**
  * The rollout (src/components/admin/providers/ProviderRolloutPanel.tsx): every replica's set version and digest, its
  * state with a failed install's rules, when it booted and was last seen, a replica not seen for ten minutes marked as
- * such, and "Restart required" while a recent replica runs another set than the desired one.
+ * such, a stopped replica listed and never counted, and "Restart required" while a recent replica that has not stopped
+ * runs another set than the desired one.
  */
 import "../../../setup-dom";
 
@@ -28,7 +29,7 @@ describe("ProviderRolloutPanel", () => {
     expect(cells[1]).toBe("2");
     expect(cells[3]).toBe("Serving");
     expect(container.textContent).toContain(
-      "Every replica seen in the last 10 minutes runs the desired set, version 2.",
+      "Every replica seen in the last 10 minutes that has not stopped runs the desired set, version 2.",
     );
     expect(queryByText("Restart required")).toBeNull();
   });
@@ -52,13 +53,34 @@ describe("ProviderRolloutPanel", () => {
       <ProviderRolloutPanel state={{ kind: "ready", answer }} onRefresh={() => {}} />,
     );
     expect(container.textContent).toContain(
-      "Restart required: a replica seen in the last 10 minutes runs another set than version 2. Studio never restarts itself: restart the deployment, and each replica installs version 2 at boot.",
+      "Restart required: a replica seen in the last 10 minutes that has not stopped runs another set than version 2. Studio never restarts itself: restart the deployment, and each replica installs version 2 at boot.",
     );
     const rows = getAllByTestId("provider-replica-row");
     expect(rows[1]!.textContent).toContain("Install failed");
     expect(rows[1]!.textContent).toContain("install-timeout: It timed out.");
     expect(rows[1]!.textContent).toContain("Bundled only");
     expect(rows[2]!.textContent).toContain("Not seen for over 10 minutes");
+  });
+
+  test("a replica that stopped gracefully is listed as Stopped, not as an error, and leaves no restart required", () => {
+    const answer = rolloutAnswer({
+      replicas: [
+        replica(),
+        replica({ replica: "studio-old", runningVersion: 1, runningDigest: DIGEST_ONE, state: "stopped" }),
+      ],
+    });
+    const { getAllByTestId, container, queryByText } = render(
+      <ProviderRolloutPanel state={{ kind: "ready", answer }} onRefresh={() => {}} />,
+    );
+    const rows = getAllByTestId("provider-replica-row");
+    const badge = within(rows[1]!).getByText("Stopped");
+    expect(badge.className).not.toContain("danger");
+    expect(badge.className).not.toContain("success");
+    expect(rows[1]!.textContent).not.toContain("Install failed");
+    expect(queryByText("Restart required")).toBeNull();
+    expect(container.textContent).toContain(
+      "Every replica seen in the last 10 minutes that has not stopped runs the desired set, version 2.",
+    );
   });
 
   test("with no set applied and no replica reporting, it says so", () => {
