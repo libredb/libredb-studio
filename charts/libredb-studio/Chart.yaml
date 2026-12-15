@@ -2,8 +2,8 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.128
-appVersion: "2.0.0"
+version: 0.1.129
+appVersion: "2.1.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
 icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
@@ -373,7 +373,7 @@ annotations:
   artifacthub.io/containsSecurityUpdates: "true"
   artifacthub.io/images: |
     - name: libredb-studio
-      image: ghcr.io/libredb/libredb-studio:2.0.0
+      image: ghcr.io/libredb/libredb-studio:2.1.0
       platforms:
         - linux/amd64
         - linux/arm64
@@ -390,11 +390,10 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "Every engine is served by a provider package the image bundles"
-    - "Hardening: connection TLS settings are applied as configured, also through an SSH tunnel"
-    - "Hardening: statement checks read an executable comment as code, and an import writes each column name as one identifier"
-    - "Back up the server store before upgrading: stored credentials move to envelope version 2, which 1.3.0 cannot read"
-    - "Track app release 2.0.0 (appVersion bump; default image tag follows)"
+    - "Admins can install provider packages from the npm registry on a running deployment, with providers.screen and server storage"
+    - "Studio 2.1.0 holds 100 users on the default 512Mi limit up to the rate limit, measured on ten of the bundled engines"
+    - "Hardening: the agent asks the review record before a statistics read sends a statement"
+    - "Track app release 2.1.0 (appVersion bump; default image tag follows)"
 dependencies:
   - name: postgresql
     version: "16.x.x"
