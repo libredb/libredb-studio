@@ -20,7 +20,10 @@
  * 3. otherwise runs `bootAdmission` over both under `PROVIDER_IMPORT_DEADLINE_MS` with `moduleMcpTools`; a lock refused
  *    as a whole, a set directory that does not exist among them, prints the boot banner the other boot checks print,
  *    naming the lock and the rule and, for the bundled lock, that it is Studio's own, exits with 1 and answers false,
- *    installing no catalog and leaving the boot begun;
+ *    installing no catalog and leaving the boot begun; except the lock of an operator directory that is the provider set
+ *    the boot install adopted (src/lib/provider-install/install-outcome.ts, `refuseInstalledSet`), which is recorded and
+ *    logged as that install's `install-directory-refused` failure, after which step 3 runs again over the bundled
+ *    directory alone;
  * 4. installs the catalog `composeServerCatalog` composes from the packages admitted and refused, records each package's
  *    state, named only by its lock entry, for the admin route `GET /api/admin/providers` (./package-states), and answers
  *    true.
@@ -104,6 +107,7 @@ import {
 } from "@/lib/db/server-catalog-compose";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import { logger } from "@/lib/logger";
+import { refuseInstalledSet } from "@/lib/provider-install/install-outcome";
 import * as admission from "./admission";
 import { PROVIDER_IMPORT_DEADLINE_MS } from "./admission-record";
 import { logAdmitted, logLateSettle, logRefusal } from "./admission-log";
@@ -467,7 +471,14 @@ async function bootOnce(moduleMcpTools: readonly string[], directoriesOf: () => 
 async function admitAndInstall(moduleMcpTools: readonly string[], directories: BootDirectories): Promise<boolean> {
   if (directories.bundled === null && directories.operator === null) return refuseBootWithoutDirectory();
   const answer = await bootAdmission(directories, PROVIDER_IMPORT_DEADLINE_MS, STUDIO_GRANT_REGISTER, moduleMcpTools);
-  if (!answer.read) return refuseBoot(answer.refusal, answer.directory);
+  if (!answer.read) {
+    // An installed provider set's lock refused as a whole is that install's failure, not the boot's: the bundled
+    // directory is admitted alone (src/lib/provider-install/install-outcome.ts).
+    if (answer.directory === "operator" && refuseInstalledSet(directories.operator, answer.refusal.sentence)) {
+      return admitAndInstall(moduleMcpTools, { bundled: directories.bundled, operator: null });
+    }
+    return refuseBoot(answer.refusal, answer.directory);
+  }
   installServerCatalog(composeServerCatalog(answer.admitted, answer.refused, answer.register));
   recordProviderPackageStates(answer.packages);
   return true;

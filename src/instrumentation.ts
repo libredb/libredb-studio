@@ -8,8 +8,11 @@
  * (src/lib/provider-host/providers-dir.ts), then bootstrap missing auth env
  * (#109), run the boot preflights, then install the process's one provider
  * host core (src/lib/provider-host/instance.ts), so a boot a check refuses
- * installs none, then admit the provider packages of the providers directory
- * and install the server's engine catalog (src/lib/provider-host/boot.ts),
+ * installs none, then, in provider install store mode, install the stored provider
+ * set (src/lib/provider-install/boot-install.ts), then admit the provider packages
+ * of the providers directories and install the server's engine catalog
+ * (src/lib/provider-host/boot.ts), then, in store mode, start this replica's report
+ * (src/lib/provider-install/replica-report.ts),
  * then, under governance, check the environment against the admitted packages
  * (src/lib/governance/preflight.ts, verifyGovernanceCatalogAtBoot),
  * then run the credential re-seal and check when STORAGE_ENCRYPTION_RESEAL or
@@ -98,6 +101,14 @@ export async function register(): Promise<void> {
   const { verifyAccessReviewEnvAtBoot } = await import("@/lib/kubernetes-access/preflight");
   if (!verifyAccessReviewEnvAtBoot()) return;
 
+  // Provider install preflight (docs/PROVIDER_HOST.md, "Installing from the admin screen"), the last, so governance's
+  // own refusals print first: an unknown LIBREDB_PROVIDER_INSTALL refuses the boot by name, and store mode refuses
+  // local storage, governance, LIBREDB_PROVIDERS_DIR, an install directory it cannot write and an installer or grants
+  // file that is no file. It answers null while the switch is off, and in store mode what it checked.
+  const { verifyProviderInstallEnvAtBoot } = await import("@/lib/provider-install/install-preflight");
+  const providerInstall = verifyProviderInstallEnvAtBoot();
+  if (providerInstall === false) return;
+
   // The provider host core: this
   // server's composition root installs it once, after the boot checks, so a
   // boot they refuse installs none, and before any request is served, since
@@ -114,9 +125,25 @@ export async function register(): Promise<void> {
   // engine: its banner names LIBREDB_BUNDLED_PROVIDERS_DIR. A refused package leaves Studio running without its
   // engines. The set rules read the module languages' MCP statement tools, which only the agent holds, so this
   // composition root hands them (the set rule `mcp-tool`).
+  // Store mode's boot install (src/lib/provider-install/boot-install.ts), right before admission, which reads the set
+  // it adopts as the operator providers directory: the stored set installed afresh by the installer as a child into
+  // this replica's own directory, never one an earlier boot left. A failed install is the explicit install-failed
+  // state, logged at error, and the replica serves the bundled packages alone; it never stops the boot.
+  if (providerInstall !== null) {
+    const { installStoredProviderSetAtBoot } = await import("@/lib/provider-install/boot-install");
+    await installStoredProviderSetAtBoot(providerInstall);
+  }
+
   const { admitProvidersAtBoot } = await import("@/lib/provider-host/boot");
   const { MODULE_MCP_TOOLS } = await import("@/lib/agent/languages/mcp");
   if (!(await admitProvidersAtBoot(MODULE_MCP_TOOLS))) return;
+
+  // Store mode's replica report (src/lib/provider-install/replica-report.ts), after admission, which may refuse an
+  // adopted set: this replica's row in the server store, rewritten every 60 s until shutdown.
+  if (providerInstall !== null) {
+    const { startProviderReplicaReports } = await import("@/lib/provider-install/replica-report");
+    await startProviderReplicaReports();
+  }
 
   // Governance catalog check (docs/GOVERNANCE.md#boot-checks): with GOVERNANCE_SOURCE set, refuse an allowed engine the
   // installed catalog does not know, and a served package's metadata endpoint opt-in set to true, which would hand a

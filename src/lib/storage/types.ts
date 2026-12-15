@@ -512,7 +512,10 @@ export interface StoredReplica {
   runningVersion: number | null;
   runningDigest: string | null;
   state: ReplicaState;
-  /** Text the store never reads: the refusals of a failed install, rule and sentence, as JSON. */
+  /**
+   * Text the store never reads: a failed install as JSON, the digest that failed, each refusal's rule and sentence and
+   * `serving: "bundled"` (src/lib/provider-install/replica-report.ts).
+   */
   detail: string | null;
   bootedAt: string;
   seenAt: string;

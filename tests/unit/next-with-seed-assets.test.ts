@@ -54,7 +54,7 @@ if (mode === "exit") {
   const bundledLock = bundledProviders !== null && require("node:fs").existsSync(require("node:path").join(bundledProviders, "providers.lock.json"));
   const stampFile = bundledProviders === null ? null : require("node:path").join(bundledProviders, "stamp");
   const bundledStamp = stampFile !== null && require("node:fs").existsSync(stampFile) ? require("node:fs").readFileSync(stampFile, "utf8") : null;
-  console.log(JSON.stringify({ manualSignalHandling: process.env.NEXT_MANUAL_SIG_HANDLE ?? null, mallocTunables: process.env.GLIBC_TUNABLES ?? null, nodeOptions: process.env.NODE_OPTIONS ?? null, bundledProviders, bundledLock, bundledStamp, runtime: typeof process.versions.bun === "string" ? "bun" : "node", argv: process.argv.slice(2), cwd: process.cwd(), keys: Object.keys(process.env) }));
+  console.log(JSON.stringify({ manualSignalHandling: process.env.NEXT_MANUAL_SIG_HANDLE ?? null, mallocTunables: process.env.GLIBC_TUNABLES ?? null, nodeOptions: process.env.NODE_OPTIONS ?? null, bundledProviders, bundledLock, bundledStamp, installer: process.env.LIBREDB_PROVIDER_INSTALLER ?? null, runtime: typeof process.versions.bun === "string" ? "bun" : "node", argv: process.argv.slice(2), cwd: process.cwd(), keys: Object.keys(process.env) }));
 }
 `;
 
@@ -194,8 +194,8 @@ function checkout({
 }
 
 /**
- * The test's environment, plus the case's own values. Six keys are left out: NEXT_MANUAL_SIG_HANDLE, GLIBC_TUNABLES,
- * NODE_OPTIONS and LIBREDB_BUNDLED_PROVIDERS_DIR, which the cases set themselves; NODE_PATH, a further place Node.js looks for
+ * The test's environment, plus the case's own values. Seven keys are left out: NEXT_MANUAL_SIG_HANDLE, GLIBC_TUNABLES,
+ * NODE_OPTIONS, LIBREDB_BUNDLED_PROVIDERS_DIR and LIBREDB_PROVIDER_INSTALLER, which the cases set themselves; NODE_PATH, a further place Node.js looks for
  * packages; and NODE_ENV, which bun test sets to test and which picks the .env files Next.js reads.
  */
 const LEFT_OUT = new Set([
@@ -203,6 +203,7 @@ const LEFT_OUT = new Set([
   "GLIBC_TUNABLES",
   "NODE_OPTIONS",
   "LIBREDB_BUNDLED_PROVIDERS_DIR",
+  "LIBREDB_PROVIDER_INSTALLER",
   "NODE_PATH",
   "NODE_ENV",
 ]);
@@ -272,6 +273,7 @@ function report(result: ReturnType<typeof run>): {
   bundledProviders: string | null;
   bundledLock: boolean;
   bundledStamp: string | null;
+  installer: string | null;
   runtime: "bun" | "node";
   argv: string[];
   cwd: string;
@@ -327,6 +329,8 @@ describe("scripts/next-with-seed-assets.mjs on a checkout fixture with a stub Ne
       expect(path.dirname(out as string)).toBe(stagingRoot(root));
       expect(path.basename(out as string)).toMatch(new RegExp(`^${path.basename(bundled)}\\.tmp-\\d+-[0-9a-f]+$`));
       expect(reported.bundledLock).toBe(true);
+      // The checkout's built installer module, which `node scripts/build-install-module.mjs` writes.
+      expect(reported.installer).toBe(path.join(root, "dist", "providers-install.mjs"));
       // It is kept once the server exits, and the step's output file beside the temporary one is removed.
       expect(staged(root)).toEqual([path.basename(bundled)]);
     }
@@ -522,6 +526,27 @@ ${exit}
     expect(stepRuns(fromFile)).toEqual([]);
   });
 
+  test("a LIBREDB_PROVIDER_INSTALLER the caller or a .env file sets stops the launcher by name", () => {
+    const fromCaller = checkout();
+    const refused = run(fromCaller, ["start"], { LIBREDB_PROVIDER_INSTALLER: path.join(tempDir, "mine.mjs") });
+    expect([refused.exitCode, refused.stdout]).toEqual([1, ""]);
+    expect(refused.stderr).toContain(
+      "LIBREDB_PROVIDER_INSTALLER is set in the environment this launcher runs in, and it is Studio's own",
+    );
+    expect(refused.stderr).toContain("docs/DISTRIBUTION.md#provider-installer");
+    expect(stepRuns(fromCaller)).toEqual([]);
+
+    const fromFile = checkout();
+    const cwd = fs.mkdtempSync(path.join(tempDir, "env-"));
+    fs.writeFileSync(path.join(cwd, ".env.local"), `LIBREDB_PROVIDER_INSTALLER=${path.join(tempDir, "mine.mjs")}\n`);
+    const fileRefused = run(fromFile, ["dev"], {}, cwd);
+    expect([fileRefused.exitCode, fileRefused.stdout]).toEqual([1, ""]);
+    expect(fileRefused.stderr).toContain(
+      "LIBREDB_PROVIDER_INSTALLER is set in a .env file Next.js loads (.env.local), and it is Studio's own",
+    );
+    expect(stepRuns(fromFile)).toEqual([]);
+  });
+
   test("passes every argument to the Next.js CLI unchanged, and runs it in the launcher's working directory", () => {
     const root = checkout();
     const cwd = fs.mkdtempSync(path.join(tempDir, "cwd-"));
@@ -665,10 +690,11 @@ ${exit}
           ? [
               ...(process.platform === "linux" ? ["GLIBC_TUNABLES"] : []),
               "LIBREDB_BUNDLED_PROVIDERS_DIR",
+              "LIBREDB_PROVIDER_INSTALLER",
               "NEXT_MANUAL_SIG_HANDLE",
               "NODE_OPTIONS",
             ]
-          : ["LIBREDB_BUNDLED_PROVIDERS_DIR"],
+          : ["LIBREDB_BUNDLED_PROVIDERS_DIR", "LIBREDB_PROVIDER_INSTALLER"],
       );
     }
   });

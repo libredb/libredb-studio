@@ -45,9 +45,13 @@ import { inputPackage } from "./build-lock-module.mjs";
 
 /**
  * The entry of the module: `USAGE`, a `main` whose child admission is `providers-admit.mjs` beside the module, and the
- * catalog command's `catalog`, which admits nothing.
+ * catalog command's `catalog`, which admits nothing. Run as a program, `node providers-install.mjs install|catalog
+ * <arguments>`, it runs that command with the arguments after it and sets the exit code to its own, and any other
+ * command prints the usage on stderr, exit 2: the server's boot install runs it so, as a child, never importing it
+ * (src/lib/provider-install/installer-child.ts). Imported, it runs nothing.
  */
 export const INSTALL_MODULE_ENTRY = [
+  'import { realpathSync } from "node:fs";',
   'import { fileURLToPath } from "node:url";',
   'import { catalog as readCatalog, defaultChannel, main as install, USAGE } from "./scripts/providers-install.ts";',
   "export { USAGE };",
@@ -56,6 +60,16 @@ export const INSTALL_MODULE_ENTRY = [
   "}",
   "export function catalog(argv) {",
   '  return readCatalog(argv, defaultChannel(fileURLToPath(new URL("./providers-admit.mjs", import.meta.url))));',
+  "}",
+  "const program = process.argv[1];",
+  "if (program !== undefined && realpathSync(program) === realpathSync(fileURLToPath(import.meta.url))) {",
+  "  const [command, ...rest] = process.argv.slice(2);",
+  '  if (command === "install") process.exitCode = await main(rest);',
+  '  else if (command === "catalog") process.exitCode = await catalog(rest);',
+  "  else {",
+  "    console.error(USAGE);",
+  "    process.exitCode = 2;",
+  "  }",
   "}",
   "",
 ].join("\n");
@@ -150,6 +164,9 @@ export async function buildInstallModule({
     metafile: true,
     logLevel: "warning",
     plugins: [NODE_PREFIX_PLUGIN],
+    // The scripts it bundles each run their own command under `if (import.meta.main)`, which Node.js 24 sets for the
+    // program it runs, so run as a program the module would run the lock command first; only the entry's own check runs.
+    define: { "import.meta.main": "false" },
   });
   const inputs = Object.keys(result.metafile.inputs).sort();
   const imports = [

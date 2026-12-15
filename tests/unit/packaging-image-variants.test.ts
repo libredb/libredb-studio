@@ -347,6 +347,22 @@ describe("published image variants", () => {
   });
 
   test.each(VARIANTS)(
+    "%s names the installer module it copies to the server, for the boot install of store mode",
+    (variant) => {
+      // The server's boot install runs the installer module as a child (docs/DISTRIBUTION.md, "Provider installer"), and
+      // reads where it is from LIBREDB_PROVIDER_INSTALLER, which only Studio's launchers and images set.
+      const [, runnerText] = readRepoFile(variant).split(/^FROM .* AS runner$/m);
+      const runner = instructions(runnerText ?? "");
+      expect(runner.filter((line) => line.includes("LIBREDB_PROVIDER_INSTALLER"))).toEqual([
+        "ENV LIBREDB_PROVIDER_INSTALLER=/usr/local/lib/libredb-studio/providers-install.mjs",
+      ]);
+      expect(runner).toContain(
+        "COPY --from=builder /usr/src/app/dist/providers-install.mjs /usr/local/lib/libredb-studio/providers-install.mjs",
+      );
+    },
+  );
+
+  test.each(VARIANTS)(
     "%s carries the lock and installer modules and a wrapper that runs only the providers commands",
     (variant) => {
       const [builderText, runnerText] = readRepoFile(variant).split(/^FROM .* AS runner$/m);
@@ -363,7 +379,7 @@ describe("published image variants", () => {
         "COPY --from=builder /usr/src/app/dist/providers-lock.mjs /usr/local/lib/libredb-studio/providers-lock.mjs",
       ]);
       // The installer's module and its child admission sit side by side: the installer runs providers-admit.mjs beside it.
-      expect(runner.filter((line) => /providers-(install|admit)\.mjs/.test(line))).toEqual([
+      expect(runner.filter((line) => /^COPY .*providers-(install|admit)\.mjs/.test(line))).toEqual([
         "COPY --from=builder /usr/src/app/dist/providers-install.mjs /usr/local/lib/libredb-studio/providers-install.mjs",
         "COPY --from=builder /usr/src/app/dist/providers-admit.mjs /usr/local/lib/libredb-studio/providers-admit.mjs",
       ]);

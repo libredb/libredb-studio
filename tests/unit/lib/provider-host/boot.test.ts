@@ -48,7 +48,12 @@ import {
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { forgetPackageDirectories, packagesInStack } from "@/lib/provider-host/package-directories";
 import { type ProviderPackageState, providerPackageStates } from "@/lib/provider-host/package-states";
-import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
+import { adoptInstalledProvidersDirectory, forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
+import {
+  forgetProviderInstallOutcome,
+  providerInstallOutcome,
+  recordProviderInstallOutcome,
+} from "@/lib/provider-install/install-outcome";
 import * as providersLock from "@/lib/provider-host/providers-lock";
 import type { LockEntry } from "@/lib/provider-host/providers-lock-format";
 import {
@@ -1061,6 +1066,49 @@ describe("boot admission", () => {
     }
   });
 
+  test("an installed provider set whose lock is refused as a whole is install-directory-refused, and the bundled packages boot alone", async () => {
+    const bundled = freshProviders();
+    writeLock(bundled, []);
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    delete process.env.LIBREDB_PROVIDERS_DIR;
+    const installed = freshProviders();
+    fs.writeFileSync(path.join(installed, "providers.lock.json"), "{");
+    const digest = "c".repeat(64);
+    adoptInstalledProvidersDirectory(installed);
+    recordProviderInstallOutcome({
+      bootedAt: "2026-12-15T00:00:00.000Z",
+      served: { version: 7, digest, directory: installed },
+      failure: null,
+    });
+    const exit = spyOn(process, "exit").mockImplementation((() => {}) as typeof process.exit);
+    const banner = spyOn(console, "error").mockImplementation(() => {});
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      expect(exit).not.toHaveBeenCalled();
+      expect(banner).not.toHaveBeenCalled();
+      const sentence = `${installed}: PROVIDER_LOCK_INVALID: ${path.join(installed, "providers.lock.json")}: the lock is not UTF-8 JSON without a byte order mark`;
+      expect(providerInstallOutcome()).toEqual({
+        bootedAt: "2026-12-15T00:00:00.000Z",
+        served: null,
+        failure: { failedDigest: digest, refusals: [{ rule: "install-directory-refused", sentence }] },
+      });
+      expect(logs.error.mock.calls).toEqual([
+        [
+          "The desired provider set could not be installed, so this replica serves the bundled provider packages alone",
+          undefined,
+          { route: "provider-install", failedDigest: digest, refusals: [`install-directory-refused: ${sentence}`] },
+        ],
+      ]);
+    } finally {
+      exit.mockRestore();
+      banner.mockRestore();
+      logs.restore();
+      forgetProviderInstallOutcome();
+    }
+    expect([serverCatalogInstalled(), serverCatalogBooting()]).toEqual([true, false]);
+  });
+
   test("the refused lock's banner names only npx and the images", async () => {
     const providers = freshProviders();
     fs.writeFileSync(path.join(providers, "providers.lock.json"), "{");
@@ -1314,10 +1362,15 @@ describe("boot admission", () => {
     try {
       expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
       const lines = logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes("CATALOG"));
-      expect(lines).toEqual([
-        `${named("PROVIDER_CATALOG_CONFLICT", first)}it states a fence alias Studio's catalog or another package states, or one that names another engine`,
-        `${named("PROVIDER_CATALOG_CONFLICT", second)}it states a fence alias Studio's catalog or another package states, or one that names another engine`,
-      ]);
+      // Logged in package-name order, which is not the order of writing once the counter in the names gains a digit.
+      expect(lines).toEqual(
+        [first, second]
+          .sort((a, b) => (a.name < b.name ? -1 : 1))
+          .map(
+            (pkg) =>
+              `${named("PROVIDER_CATALOG_CONFLICT", pkg)}it states a fence alias Studio's catalog or another package states, or one that names another engine`,
+          ),
+      );
       expect(lines.join(" ")).not.toContain(alias);
     } finally {
       logs.restore();

@@ -10,10 +10,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { logger } from "@/lib/logger";
 import {
+  adoptInstalledProvidersDirectory,
   bundledProvidersDirectory,
   forgetProvidersDirectory,
   providersDirectory,
   providersDirectoryCheck,
+  takeProviderInstallDirectory,
 } from "@/lib/provider-host/providers-dir";
 import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
@@ -353,5 +355,54 @@ describe("the bundled providers directory is taken once per process", () => {
       expect(isReserved(path.join(outside, "free.db"))).toBe(false);
       expect(isReserved(path.join(operator, LOCK_FILE_NAME))).toBe(operatorValue !== undefined);
     }
+  });
+});
+
+describe("the installed provider set is adopted as the operator providers directory (#3539)", () => {
+  test("with no LIBREDB_PROVIDERS_DIR, the installed set's directory becomes the operator providers directory, logged once at info", () => {
+    delete process.env[VARIABLE];
+    const installed = path.join(scratch, "install-root", "set-abc");
+    adoptInstalledProvidersDirectory(installed);
+    expect(providersDirectory()).toBe(installed);
+    expect(directoryLines()).toEqual([
+      [
+        "No operator providers directory is set for this process, so no operator provider package is read",
+        { route: "providers-directory" },
+      ],
+      [
+        "Studio's installed provider set is taken as this process's operator providers directory",
+        { route: "providers-directory", providersDirectory: installed },
+      ],
+    ]);
+  });
+
+  test("a directory set by LIBREDB_PROVIDERS_DIR, or one adopted before, is never replaced", () => {
+    const operator = path.join(scratch, "adopt-operator");
+    process.env[VARIABLE] = operator;
+    expect(() => adoptInstalledProvidersDirectory(path.join(scratch, "set-x"))).toThrow(
+      `The operator providers directory is already ${operator}, so the installed provider set ${path.join(scratch, "set-x")} cannot be adopted`,
+    );
+    expect(providersDirectory()).toBe(operator);
+    forgetProvidersDirectory();
+    delete process.env[VARIABLE];
+    adoptInstalledProvidersDirectory(path.join(scratch, "set-y"));
+    expect(() => adoptInstalledProvidersDirectory(path.join(scratch, "set-z"))).toThrow(
+      `The operator providers directory is already ${path.join(scratch, "set-y")}`,
+    );
+  });
+
+  test("the install directory and everything in it are reserved once taken, with no set adopted, and forgotten with the others", () => {
+    delete process.env[VARIABLE];
+    const root = path.join(scratch, "install-reserved");
+    fs.mkdirSync(path.join(root, "set-1"), { recursive: true });
+    expect(providersDirectoryCheck()(path.join(root, "set-1", "x.db"))).toBe(false);
+    takeProviderInstallDirectory(root);
+    const isReserved = providersDirectoryCheck();
+    expect(isReserved(root)).toBe(true);
+    expect(isReserved(path.join(root, "set-1", "x.db"))).toBe(true);
+    expect(isReserved(path.join(root, "later.db"))).toBe(true);
+    expect(isReserved(path.join(scratch, "install-reserved-sibling.db"))).toBe(false);
+    forgetProvidersDirectory();
+    expect(providersDirectoryCheck()(root)).toBe(false);
   });
 });

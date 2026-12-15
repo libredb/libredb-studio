@@ -12,6 +12,9 @@ import {
   startupUrl,
   assertReleaseVersion,
   BUNDLED_PROVIDERS_REFUSAL,
+  PROVIDER_INSTALLER_REFUSAL,
+  PROVIDER_INSTALLER_VARIABLE,
+  providerInstallerEnv,
   BUNDLED_PROVIDERS_VARIABLE,
   bundledProvidersEnv,
   assessNodeRuntime,
@@ -797,6 +800,17 @@ describe("bundledProvidersEnv", () => {
   });
 });
 
+describe("providerInstallerEnv", () => {
+  test("names the package's built installer module as an absolute path", () => {
+    expect(providerInstallerEnv(path.join(tempDir, "pkg"))).toEqual({
+      [PROVIDER_INSTALLER_VARIABLE]: path.join(tempDir, "pkg", "dist", "providers-install.mjs"),
+    });
+    expect(providerInstallerEnv("rel-pkg")).toEqual({
+      LIBREDB_PROVIDER_INSTALLER: path.resolve("rel-pkg", "dist", "providers-install.mjs"),
+    });
+  });
+});
+
 describe("launchDirectoryEnv", () => {
   test("the launcher's and the host's names of that variable are one", () => {
     expect(LAUNCH_DIRECTORY_VARIABLE).toBe(HOST_LAUNCH_DIRECTORY_VARIABLE);
@@ -1286,7 +1300,7 @@ describe("launcher bundled providers directory", () => {
     fs.mkdirSync(payload, { recursive: true });
     fs.writeFileSync(
       path.join(payload, "server.js"),
-      'console.log("BUNDLED=" + process.env.LIBREDB_BUNDLED_PROVIDERS_DIR);',
+      'console.log("BUNDLED=" + process.env.LIBREDB_BUNDLED_PROVIDERS_DIR); console.log("INSTALLER=" + process.env.LIBREDB_PROVIDER_INSTALLER);',
     );
     const preload = path.join(home, "home-fixture.mjs");
     fs.writeFileSync(
@@ -1295,7 +1309,14 @@ describe("launcher bundled providers directory", () => {
         `os.homedir = () => ${JSON.stringify(relativeHome ? path.basename(home) : home)}; syncBuiltinESMExports();`,
     );
     const env = { ...process.env };
-    for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME", BUNDLED_PROVIDERS_VARIABLE])
+    for (const name of [
+      "PORT",
+      "LIBREDB_STUDIO_ARCHIVE",
+      "LIBREDB_BIND",
+      "HOSTNAME",
+      BUNDLED_PROVIDERS_VARIABLE,
+      PROVIDER_INSTALLER_VARIABLE,
+    ])
       delete env[name];
     Object.assign(env, overrides);
     const run = Bun.spawnSync([node!, "--import", pathToFileURL(preload).href, path.join(root, "bin/studio.js")], {
@@ -1311,6 +1332,23 @@ describe("launcher bundled providers directory", () => {
     const { exitCode, stdout, stderr, payload } = launch();
     expect(exitCode, `launcher stderr: ${stderr}`).toBe(0);
     expect(stdout).toContain(`BUNDLED=${path.join(payload, "providers")}\n`);
+  });
+
+  test("hands the server the provider installer module its package ships", () => {
+    const { exitCode, stdout, stderr } = launch();
+    expect(exitCode, `launcher stderr: ${stderr}`).toBe(0);
+    const root = fs.realpathSync(path.resolve(import.meta.dir, "../.."));
+    expect(stdout).toContain(`INSTALLER=${path.join(root, "dist", "providers-install.mjs")}\n`);
+  });
+
+  test("refuses a LIBREDB_PROVIDER_INSTALLER the caller sets by one sentence, exit 1, before any payload step", () => {
+    const { exitCode, stdout, stderr } = launch({
+      [PROVIDER_INSTALLER_VARIABLE]: path.join(tempDir, "caller-installer.mjs"),
+      LIBREDB_STUDIO_ARCHIVE: path.join(tempDir, "no-such-archive.tar.gz"),
+    });
+    expect(stderr).toBe(`${PROVIDER_INSTALLER_REFUSAL}\n`);
+    expect(exitCode).toBe(1);
+    expect(stdout).not.toContain("INSTALLER=");
   });
 
   test("hands an absolute providers directory when the home directory is relative", () => {

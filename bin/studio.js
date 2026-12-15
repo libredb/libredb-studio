@@ -66,6 +66,9 @@ import {
   assessProvenance,
   BUNDLED_PROVIDERS_REFUSAL,
   BUNDLED_PROVIDERS_VARIABLE,
+  PROVIDER_INSTALLER_REFUSAL,
+  PROVIDER_INSTALLER_VARIABLE,
+  providerInstallerEnv,
   bundledProvidersEnv,
   extractArchive,
   DEFAULT_PORT,
@@ -423,6 +426,8 @@ function startServer(payloadDir, port, host) {
   // The payload's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers directory"), always: main
   // refused a value the caller set before any payload step.
   Object.assign(env, bundledProvidersEnv(payloadDir));
+  // The installer module this package ships (dist/providers-install.mjs), always: main refused a value the caller set.
+  Object.assign(env, providerInstallerEnv(fs.realpathSync(new URL("..", import.meta.url))));
   // The directory the command was run from, always: the server resolves a relative value of a variable a provider
   // package's manifest declares as a path against it, as resolvePathVariables above does for Studio's own.
   Object.assign(env, launchDirectoryEnv(process.cwd()));
@@ -523,6 +528,9 @@ async function main() {
   // Presence is read from process.env, which is case-insensitive on Windows. The `providers lock` subcommand above
   // starts no server and is not refused.
   if (process.env[BUNDLED_PROVIDERS_VARIABLE] !== undefined) fail(BUNDLED_PROVIDERS_REFUSAL);
+  // The same for the provider installer the server runs in provider install store mode (docs/DISTRIBUTION.md,
+  // "Provider installer"): only this launcher names it.
+  if (process.env[PROVIDER_INSTALLER_VARIABLE] !== undefined) fail(PROVIDER_INSTALLER_REFUSAL);
 
   const cacheDir = resolveCacheDir(pkg.version, os.homedir());
   const archive = args.archive || process.env.LIBREDB_STUDIO_ARCHIVE || null;

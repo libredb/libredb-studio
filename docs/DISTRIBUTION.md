@@ -986,6 +986,16 @@ A bundled package's built-in sample, which its manifest's `sample` member declar
 The lock's digest covers it as it covers every file of the artifact.
 Only a server seeds it, after boot admitted its package ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#a-sample-a-provider-package-declares)); the published library and the VS Code extension seed no sample.
 
+### Provider installer
+
+In provider install store mode the server installs the stored provider set at boot by running Studio's installer module as a child ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-from-the-admin-screen)), and `LIBREDB_PROVIDER_INSTALLER` names that module.
+It is Studio's own, set by a launcher, and not an operator setting.
+The three images set `ENV LIBREDB_PROVIDER_INSTALLER=/usr/local/lib/libredb-studio/providers-install.mjs`, the module they already carry for `libredb-studio providers install`.
+`bin/studio.js` sets it to its package's `dist/providers-install.mjs`, and `scripts/next-with-seed-assets.mjs` to the checkout's `dist/providers-install.mjs`, which `node scripts/build-install-module.mjs` writes.
+Each of the two refuses a value set in the environment it starts in, and the checkout's launcher one set in a `.env` file Next.js loads, by one sentence naming it, with exit code 1.
+The payloads of the desktop, Windows and Linux packages carry no installer and their launchers set nothing, so store mode does not start there.
+The module runs as a program, `node providers-install.mjs install <arguments>` or `catalog <arguments>`, as well as being imported by the image's `libredb-studio` wrapper and `bin/studio.js`.
+
 ### Launcher provenance check
 
 After the checksum passes, the launcher runs `gh attestation verify` on the archive, pinned to the

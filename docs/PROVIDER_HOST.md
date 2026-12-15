@@ -162,6 +162,41 @@ Peak memory is GNU time's maximum resident set size, the largest process of the 
 
 The first run of each set was the slowest, the registry's responses not yet cached on the way.
 
+### Installing from the admin screen
+
+`LIBREDB_PROVIDER_INSTALL=store` keeps the deployment's provider set in the server store, where the admin screen writes it, and installs it at every boot.
+Unset, empty, `off`, `false` and `0` are off, where the set, if any, comes from values (the chart's `providers.install`, a derived image or a mounted directory); any other value stops the boot by name.
+[`install-mode.ts`](../src/lib/provider-install/install-mode.ts) is the only reader of the switch and of the three variables read with it.
+
+Store mode stops the boot, naming every problem at once, when the storage provider is not `sqlite` or `postgres`, when `GOVERNANCE_SOURCE` is set, when `LIBREDB_PROVIDERS_DIR` is set, when `LIBREDB_PROVIDER_INSTALL_DIR` is unset, not absolute, missing or not writable by the server, when `LIBREDB_PROVIDER_GRANTS_FILE` is set and is not an absolute path to a file, when the distribution ships no installer, and when the server has no bundled providers directory (`LIBREDB_BUNDLED_PROVIDERS_DIR`, which every launcher sets), since the installer checks a set against the bundled packages.
+`LIBREDB_PROVIDER_INSTALLER` names the installer module, and only Studio's launchers set it: the images, `npx @libredb/studio` and `bun dev` and `bun start` in a checkout ([DISTRIBUTION.md](DISTRIBUTION.md#provider-installer)).
+The desktop, Windows and Linux packages ship none, so store mode does not start there.
+
+At boot, after the host core and before admission, the server reads the newest set version from the store and installs it afresh, at every boot, from the registry: every start of a replica in store mode needs the registry, or the mirror its proxy and CA variables lead to.
+Each replica has its own directory, `LIBREDB_PROVIDER_INSTALL_DIR/<host name>/`, so replicas that share a volume never touch each other's, and a boot first removes everything in it, each entry named in the log.
+No set an earlier boot left is adopted, even of the same digest: package code runs as the server's user in the installer's child admission and could have rewritten it, so only the directory this boot's installer wrote is trusted.
+The installer runs as a child process, never imported, into `set-<digest>` with `--owned-out`, `--report` and `--grants` when a grants file is set.
+The child gets its own environment: `PATH`, `NODE_EXTRA_CA_CERTS`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, their lowercase spellings and `NODE_USE_ENV_PROXY` when set, the server's bundled providers directory and a `TMPDIR`; never `JWT_SECRET`, the storage key or a database URL, since its child admission runs package code.
+The set directory is adopted as the operator providers directory, and admission reads it as it reads any operator directory.
+
+A boot that cannot install the desired set does not stop: it is the explicit state `install-failed`, logged at error with the failed digest and each rule and sentence, and the replica serves the bundled packages alone.
+The rules are the installer's own, plus `install-timeout`, `install-report-missing`, `install-report-mismatch`, `install-store-unreadable`, the stored set's reader's (`set-digest` and the set rules) and `install-directory-refused` for an installed set whose lock admission refuses as a whole.
+No boot retries; the next boot, or a revert from the screen, does.
+
+Each replica writes a row to the store's `provider_replicas` at boot and every 60 seconds: its host name, the set version and digest it serves, `serving` or `install-failed` with the failure as JSON (`failedDigest`, `refusals` and `serving: "bundled"`), when it booted and when it was last seen.
+A boot prunes the rows not seen for 24 hours, and a stopped server keeps its row.
+
+The child's heap is bounded at 256 MiB and its run at 120 seconds, killed with its process group past that, each more than twice the peak measured over the 38 installable packages of catalog 1.1.0.
+A server that stops while the installer runs kills its process group too.
+Measured on 2026-12-15 under Node.js 24.24 with the built module against the public registry, a bundled directory holding no package, three runs of each set under `HEAVY_RUN_MEMORY_MAX=1G heavy /usr/bin/time -v`, the heap sampled every 5 ms with `v8.getHeapStatistics()`:
+
+| Packages | Heap used, peak (MiB) | Heap committed, peak (MiB) | Wall time (s) | Peak resident memory (MiB) |
+| --- | --- | --- | --- | --- |
+| 10 | 43.4, 61.8, 29.8 | 68.9, 92.0, 73.7 | 4.06, 3.87, 4.14 | 184, 193, 175 |
+| 38 | 75.4, 70.8, 76.4 | 105.2, 104.9, 105.4 | 33.04, 17.20, 14.52 | 248, 248, 251 |
+
+The heap bound covers the installer process alone; its child admission is a process of its own.
+
 ### From an artifact you have
 
 1. Put the package's built artifact in the operator's providers directory as `<name>/<version>/`, with its `package.json` and its manifest, `libredb-provider.json`, at its root.
