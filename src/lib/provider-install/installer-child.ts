@@ -17,7 +17,8 @@
  *   output. Any other refusal of the kill is raised. A run the deadline ended is answered once the installer exits,
  *   never waiting on output a descendant may hold open; any other run once its output streams close.
  * - The server's shutdown kills a run still going the same way, through a shutdown hook (src/lib/shutdown.ts) of the
- *   run's own, so runs at once each keep theirs, removed once the run is answered, so a process group id the system
+ *   run's own, named by a random UUID so runs at once each keep theirs, even from copies of this module that two route
+ *   bundles hold, removed once the run is answered, so a process group id the system
  *   reused is never killed.
  * - A runtime that cannot be started is raised.
  *
@@ -26,6 +27,7 @@
  * heap is bounded at 256 MiB and the deadline is 120 s, each more than twice the peak.
  */
 import { type ChildProcess, type ChildProcessByStdio, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 import { onShutdown } from "@/lib/shutdown";
 
@@ -56,9 +58,6 @@ const PASSED_VARIABLES = [
 
 /** The prefix of the name of each run's shutdown hook, which kills the run while it is still going. */
 const SHUTDOWN_HOOK = "provider-installer-child";
-
-/** How many runs this process started, which numbers each run's shutdown hook. */
-let runs = 0;
 
 /**
  * The installer's environment: each of `PASSED_VARIABLES` that `source` holds under that exact name,
@@ -168,9 +167,10 @@ export function runInstallerChild(
       timedOut = true;
       kill();
     }, deadlineMs);
-    runs += 1;
-    // Removed once the run is answered, so it runs only for a run still going.
-    const removeHook = onShutdown(`${SHUTDOWN_HOOK}-${runs}`, async () => {
+    // Named by a UUID, never a module counter: Next.js bundles each route handler apart, so two copies of this module
+    // would number their runs alike and the second hook would replace the first in the shared registry. Removed once
+    // the run is answered, so it runs only for a run still going.
+    const removeHook = onShutdown(`${SHUTDOWN_HOOK}-${randomUUID()}`, async () => {
       kill();
     });
     child.on("error", (error) => {
