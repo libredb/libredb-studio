@@ -17,6 +17,9 @@ function rowText(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
 
+/** A value cell: JSON that wraps anywhere, so a long value never widens the table past the dialog. */
+const VALUE_CELL = "align-top font-mono text-xs whitespace-normal [overflow-wrap:anywhere]";
+
 /** A row member as a line of the row's `grants` object. */
 function memberText(member: string, value: unknown): string {
   return `${JSON.stringify(member)}: ${JSON.stringify(value)}`;
@@ -69,17 +72,15 @@ export function PlanClaims({ claims }: { claims: readonly PackageClaims[] }) {
                   <TableBody>
                     {stated.map(({ member, stated: value, restrictive, rowMember }) => (
                       <TableRow key={member}>
-                        <TableCell className="font-mono text-xs">{member}</TableCell>
-                        <TableCell className="font-mono text-xs whitespace-normal">{JSON.stringify(value)}</TableCell>
-                        <TableCell className="font-mono text-xs whitespace-normal">
-                          {JSON.stringify(restrictive)}
-                        </TableCell>
-                        <TableCell className="text-xs whitespace-normal">
+                        <TableCell className="align-top font-mono text-xs">{member}</TableCell>
+                        <TableCell className={VALUE_CELL}>{JSON.stringify(value)}</TableCell>
+                        <TableCell className={VALUE_CELL}>{JSON.stringify(restrictive)}</TableCell>
+                        <TableCell className="align-top text-xs whitespace-normal">
                           {rowMember === null ? (
                             <span className="text-fg-muted">Granted by the whole row</span>
                           ) : (
-                            <span className="flex items-center gap-2">
-                              <code className="font-mono">{memberText(rowMember, value)}</code>
+                            <span className="flex flex-col items-start gap-1">
+                              <code className="font-mono [overflow-wrap:anywhere]">{memberText(rowMember, value)}</code>
                               <CopyButton
                                 text={memberText(rowMember, value)}
                                 testId="provider-plan-copy-member"
