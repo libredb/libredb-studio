@@ -41,7 +41,7 @@ helm install libredb libredb/libredb-studio \
 
 ```bash
 helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
-  --version 0.1.131 \
+  --version 0.1.132 \
   --set secrets.jwtSecret=$(openssl rand -base64 32) \
   --set secrets.adminPassword=MyAdmin123
 ```
@@ -874,6 +874,12 @@ helm upgrade libredb libredb/libredb-studio
 > The rollout used to keep the old pod until the new one was ready, which never happens when the new pod cannot mount a ReadWriteOnce volume attached to another node, so such an upgrade failed once `helm --wait` gave up.
 > Expect a short outage while the new pod starts; a release with more than one replica rolls as before.
 
+> **Upgrading from Studio 1.x with `config.storageProvider=postgres`:** stop Studio first, with one replica too.
+> Without a volume claim the rollout starts the new pod before it stops the old one, and Studio 1.x cannot read a credential that 2.x saved: a save through the old pod then drops the stored password for good.
+> Back up the database, run `kubectl scale deployment <name> --replicas=0`, wait until no Studio pod is left, then run `helm upgrade`, which starts `replicaCount` pods again; with autoscaling, scale the Deployment back yourself.
+> `helm rollback` to a 1.x chart after the first save loses passwords the same way, so restore the backup instead.
+> [Upgrading to envelope v2](https://github.com/libredb/libredb-studio/blob/main/docs/STORAGE.md#upgrading-to-envelope-v2) has every step.
+
 ## Uninstalling
 
 ```bash
@@ -1041,7 +1047,7 @@ A typical OpenShift install, with the Route, the cluster's trusted CA bundle and
 
 ```bash
 helm install studio libredb/libredb-studio \
-  --version 0.1.131 \
+  --version 0.1.132 \
   --set openshiftRoute.enabled=true \
   --set openshift.trustedCABundle.enabled=true \
   --set openshift.topology.partOf=libredb \
@@ -1082,7 +1088,7 @@ openshift:
 ```
 
 ```bash
-helm install studio libredb/libredb-studio --version 0.1.131 --namespace data -f openshift-values.yaml
+helm install studio libredb/libredb-studio --version 0.1.132 --namespace data -f openshift-values.yaml
 ```
 
 The chart annotates the ServiceAccount with `serviceaccounts.openshift.io/oauth-redirectreference.first`, naming the Route, and `serviceaccounts.openshift.io/oauth-redirecturi.first`, the callback path under `config.basePath`, so the OAuth server accepts that one callback.
