@@ -113,18 +113,21 @@ export function governanceMaxStalenessMs(): number {
   return ms;
 }
 
+const ALLOWED_ENGINES_MISSING_MESSAGE =
+  "GOVERNANCE_ALLOWED_ENGINES is not set: governance mode admits only the connection types it names, so set it to a comma list of the connection type ids this install governs";
+
 /** The shape of a Studio connection type id, which the contract's CHECK on `connections_v1.engine` enforces. */
 const ENGINE_ID = /^[a-z][a-z0-9]{0,31}$/;
 
 /**
  * The connection type ids governance admits: `GOVERNANCE_ALLOWED_ENGINES` as a comma list, trimmed, with empty
- * entries dropped and each engine kept once, or `null` when unset or blank, which leaves out no engine an admitted
- * provider package serves. An engine that opens a local file is never admitted, whatever this says
- * (docs/GOVERNANCE.md, row admission).
+ * entries dropped and each engine kept once. Governance requires it, because a default would either skip every row
+ * without a word or admit engines nobody named. An engine that opens a local file is never admitted, whatever this
+ * list says (docs/GOVERNANCE.md, row admission).
  */
-export function governanceAllowedEngines(): readonly string[] | null {
+export function governanceAllowedEngines(): readonly string[] {
   const raw = process.env.GOVERNANCE_ALLOWED_ENGINES;
-  if (raw === undefined || raw.trim() === "") return null;
+  if (raw === undefined || raw.trim() === "") throw new Error(ALLOWED_ENGINES_MISSING_MESSAGE);
   const engines = [
     ...new Set(
       raw

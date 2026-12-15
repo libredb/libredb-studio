@@ -538,6 +538,8 @@ describe("charts/libredb-studio OpenShift trusted CA bundle", () => {
       "--set",
       "governance.enabled=true",
       "--set",
+      "governance.allowedEngines=postgres",
+      "--set",
       "authProvider=oidc",
       "--set",
       "config.oidcIssuer=https://auth.example.com/realms/libredb",

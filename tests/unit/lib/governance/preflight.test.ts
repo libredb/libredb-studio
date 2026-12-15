@@ -35,6 +35,7 @@ const GOVERNED: Readonly<Record<string, string>> = {
   GOVERNANCE_POSTGRES_URL: `postgresql://libredb_studio:${URL_SECRET}@db.internal:5432/libredb?sslmode=verify-full`,
   GOVERNANCE_INSTANCE_ID: "libredb-studio",
   GOVERNANCE_PRIVATE_KEYS_FILE: KEYRING_FILE,
+  GOVERNANCE_ALLOWED_ENGINES: "acmegov",
   STORAGE_POSTGRES_SCHEMA: "studio",
   NEXT_PUBLIC_AUTH_PROVIDER: "oidc",
   OIDC_ROLE_CLAIM: "libredb_roles",
@@ -58,7 +59,6 @@ const UNSET = [
   "GOVERNANCE_POSTGRES_SCHEMA",
   "GOVERNANCE_REFRESH_MS",
   "GOVERNANCE_MAX_STALENESS_MS",
-  "GOVERNANCE_ALLOWED_ENGINES",
 ] as const;
 
 const KEYS = [...Object.keys(GOVERNED), ...UNSET];
@@ -165,6 +165,8 @@ const REFUSED: readonly { readonly variable: string; readonly value: string | un
   { variable: "GOVERNANCE_REFRESH_MS", value: "999" },
   { variable: "GOVERNANCE_MAX_STALENESS_MS", value: "3600001" },
   { variable: "GOVERNANCE_MAX_STALENESS_MS", value: "10000" },
+  { variable: "GOVERNANCE_ALLOWED_ENGINES", value: undefined },
+  { variable: "GOVERNANCE_ALLOWED_ENGINES", value: "  " },
   { variable: "GOVERNANCE_ALLOWED_ENGINES", value: "," },
   { variable: "GOVERNANCE_ALLOWED_ENGINES", value: "acmegov,Acme Gov" },
   { variable: "GOVERNANCE_PRIVATE_KEYS_FILE", value: undefined },
@@ -245,6 +247,7 @@ describe("governance/preflight verifyGovernanceEnvAtBoot", () => {
     expect(run.problems.map((problem) => problem.split(" ")[0]).sort()).toEqual(
       [
         "ADMIN_PASSWORD",
+        "GOVERNANCE_ALLOWED_ENGINES",
         "GOVERNANCE_INSTANCE_ID",
         "GOVERNANCE_POSTGRES_URL",
         "GOVERNANCE_PRIVATE_KEYS_FILE",
@@ -368,7 +371,7 @@ describe("governance/preflight verifyGovernanceEnvAtBoot", () => {
       GOVERNANCE_REFRESH_MS: ["1000", "120000"],
       GOVERNANCE_MAX_STALENESS_MS: ["30000", "3600000"],
       // Any list of well-formed ids: the installed catalog is read after admission.
-      GOVERNANCE_ALLOWED_ENGINES: ["", "acmegov", " acmegov , acmeother ,"],
+      GOVERNANCE_ALLOWED_ENGINES: ["acmegov", " acmegov , acmeother ,"],
     };
     for (const [variable, values] of Object.entries(accepted)) {
       for (const value of values) {

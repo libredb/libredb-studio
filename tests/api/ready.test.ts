@@ -44,7 +44,7 @@ const ENV: Readonly<Record<string, string | undefined>> = {
   GOVERNANCE_POSTGRES_URL: "postgresql://libredb_studio@db.internal:5432/libredb?sslmode=verify-full",
   GOVERNANCE_PRIVATE_KEYS_FILE: keyringFileOf(testKey()),
   GOVERNANCE_POSTGRES_SCHEMA: undefined,
-  GOVERNANCE_ALLOWED_ENGINES: undefined,
+  GOVERNANCE_ALLOWED_ENGINES: "acmegov",
   GOVERNANCE_REFRESH_MS: undefined,
   GOVERNANCE_MAX_STALENESS_MS: undefined,
 };

@@ -288,7 +288,8 @@ config:
 # /etc/libredb/governance/keyring.json, and moves the readiness probe to /api/ready.
 # The render fails, naming the value, for any combination Studio would refuse to
 # start with: authProvider other than oidc, an empty config.oidcRoleClaim,
-# config.oidcUserRoles or config.storagePostgresSchema, a missing URL or keyring,
+# config.oidcUserRoles or config.storagePostgresSchema, an empty
+# governance.allowedEngines, a missing URL or keyring,
 # seedConnections, mcp or agent enabled, secrets.adminPassword or userPassword set,
 # an extraEnv entry named GOVERNANCE_*, or more than one replica without
 # stickySessions.enabled.
@@ -308,8 +309,8 @@ governance:
   # milliseconds, from refreshMs to 3600000. null (the default) writes nothing and the app
   # keeps 120000.
   maxStalenessMs: null
-  # -- The engine type ids Studio admits, separated by commas. Empty (the default) writes
-  # nothing and the app keeps postgres,mysql,mssql,oracle,mongodb,redis.
+  # -- The engine type ids Studio admits, separated by commas. Required under governance:
+  # a row of an engine the list does not name is skipped, and an empty list fails the render.
   allowedEngines: ""
 
 # =============================================================================

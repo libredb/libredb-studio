@@ -300,7 +300,7 @@
         },
         "allowedEngines": {
           "type": "string",
-          "description": "GOVERNANCE_ALLOWED_ENGINES (comma-separated engine type ids): empty (default) writes nothing and the app keeps its default list"
+          "description": "GOVERNANCE_ALLOWED_ENGINES (comma-separated engine type ids): the engines Studio admits from the governance source; required when governance.enabled=true"
         }
       }
     },

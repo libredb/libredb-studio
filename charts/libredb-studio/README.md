@@ -41,7 +41,7 @@ helm install libredb libredb/libredb-studio \
 
 ```bash
 helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
-  --version 0.1.130 \
+  --version 0.1.131 \
   --set secrets.jwtSecret=$(openssl rand -base64 32) \
   --set secrets.adminPassword=MyAdmin123
 ```
@@ -313,6 +313,7 @@ Until `governance.enabled` is true the chart writes no `GOVERNANCE_*` variable.
 authProvider: oidc
 governance:
   enabled: true
+  allowedEngines: postgres,mysql
 config:
   authBootstrap: "off"
   oidcIssuer: https://auth.example.com/realms/libredb
@@ -336,7 +337,10 @@ The readiness probe moves to `/api/ready`, which answers 503 until the first sna
 The instance id that Studio reports in its heartbeat (`GOVERNANCE_INSTANCE_ID`) is `governance.instanceId`, or the chart's fullname when it is empty, so a rollout updates the same heartbeat row.
 With more than one replica every pod reports its own name instead, and a set `governance.instanceId` fails the render.
 
-The render fails, naming the value to fix, for every combination Studio would refuse to start with: `authProvider` other than `oidc`, an empty `config.oidcRoleClaim`, `config.oidcUserRoles` or `config.storagePostgresSchema`, a governance URL or keyring with neither an inline value nor `secrets.existingSecret`, `seedConnections.enabled`, `config.allowCustomConnections=true`, `mcp.enabled` or `agent.enabled=true`, a set `secrets.adminPassword` or `secrets.userPassword`, or an `extraEnv` entry named `GOVERNANCE_*`.
+`governance.allowedEngines` names the connection type ids this install governs, separated by commas.
+It has no default: Studio skips a row of an engine the list does not name, so an empty list fails the render instead of hiding every connection.
+
+The render fails, naming the value to fix, for every combination Studio would refuse to start with: `authProvider` other than `oidc`, an empty `config.oidcRoleClaim`, `config.oidcUserRoles`, `config.storagePostgresSchema` or `governance.allowedEngines`, a governance URL or keyring with neither an inline value nor `secrets.existingSecret`, `seedConnections.enabled`, `config.allowCustomConnections=true`, `mcp.enabled` or `agent.enabled=true`, a set `secrets.adminPassword` or `secrets.userPassword`, or an `extraEnv` entry named `GOVERNANCE_*`.
 Under governance the chart also writes no `ADMIN_PASSWORD`, `USER_EMAIL` or `USER_PASSWORD` from `secrets.existingSecret`.
 More than one replica, or `autoscaling.enabled`, renders only with `stickySessions.enabled=true`, which records that cookie affinity is configured at the ingress, because Studio keeps transactions, rate limits and per-user providers in process memory.
 The chart renders no affinity annotation itself.
@@ -917,7 +921,7 @@ helm uninstall libredb
 | `governance.instanceId` | Heartbeat instance id; empty uses the chart's fullname with one replica and each pod's name with more | `""` |
 | `governance.refreshMs` | `GOVERNANCE_REFRESH_MS`, 1000 to 600000; unset keeps the app's 30000 | unset |
 | `governance.maxStalenessMs` | `GOVERNANCE_MAX_STALENESS_MS`, up to 3600000; unset keeps the app's 120000 | unset |
-| `governance.allowedEngines` | `GOVERNANCE_ALLOWED_ENGINES`, comma-separated type ids; empty keeps the app's default list | `""` |
+| `governance.allowedEngines` | `GOVERNANCE_ALLOWED_ENGINES`, the comma-separated connection type ids Studio admits. Required under governance | `""` |
 | `secrets.governancePostgresUrl` | Governance source URL, stored in the chart's Secret under `governance-postgres-url` | `""` |
 | `secrets.governancePrivateKeys` | Keyring document, stored in the chart's Secret under `governance-private-keys` and mounted as a file | `""` |
 | `stickySessions.enabled` | Records that cookie affinity is configured at the ingress; under governance, more than one replica or autoscaling renders only with it. Renders nothing itself | `false` |
@@ -1037,7 +1041,7 @@ A typical OpenShift install, with the Route, the cluster's trusted CA bundle and
 
 ```bash
 helm install studio libredb/libredb-studio \
-  --version 0.1.130 \
+  --version 0.1.131 \
   --set openshiftRoute.enabled=true \
   --set openshift.trustedCABundle.enabled=true \
   --set openshift.topology.partOf=libredb \
@@ -1078,7 +1082,7 @@ openshift:
 ```
 
 ```bash
-helm install studio libredb/libredb-studio --version 0.1.130 --namespace data -f openshift-values.yaml
+helm install studio libredb/libredb-studio --version 0.1.131 --namespace data -f openshift-values.yaml
 ```
 
 The chart annotates the ServiceAccount with `serviceaccounts.openshift.io/oauth-redirectreference.first`, naming the Route, and `serviceaccounts.openshift.io/oauth-redirecturi.first`, the callback path under `config.basePath`, so the OAuth server accepts that one callback.

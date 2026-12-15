@@ -515,6 +515,9 @@ with fails the render instead, naming the value to fix. Included from deployment
 {{- if not (get .Values.config "storagePostgresSchema") }}
 {{- fail "governance.enabled requires config.storagePostgresSchema, the schema of Studio's storage tables, such as studio" }}
 {{- end }}
+{{- if not (regexReplaceAll "[,\\s]" (get $gov "allowedEngines" | default "" | toString) "") }}
+{{- fail "governance.enabled requires governance.allowedEngines, a comma list of the connection type ids this install governs" }}
+{{- end }}
 {{- if and (not (get .Values.secrets "governancePostgresUrl")) (not .Values.secrets.existingSecret) }}
 {{- fail "governance.enabled requires secrets.governancePostgresUrl, or secrets.existingSecret with the governance URL under its governancePostgresUrl key (default governance-postgres-url)" }}
 {{- end }}
