@@ -6,7 +6,8 @@
  * Read from the trial's install report (./report.ts) as data: each package's `libredb-provider.json` bytes as its
  * verified tarball holds them, admitted by the SDK's manifest validator, and each engine's grant composed by the SDK
  * (`manifestEngineGrants`, src/lib/provider-host/manifest-grants.ts), the function boot composes a bundled package's
- * grant with. No package code is imported or run.
+ * grant with; the members a grant states are read there too (`manifestStatedGrantMembers`), core's one reader of an
+ * authored grant. No package code is imported or run.
  *
  * For each engine in a package's `ungrantedEngines`: the claims the manifest's grant states, each member with its
  * composed value, and the register row of that grant (`manifestGrantRows`) keyed by the package's name, version and
@@ -19,7 +20,11 @@
 import { compileManifestValidator, type ManifestValidator } from "@libredb/provider-sdk/manifest";
 import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import type { RegisterPackageRow } from "@/lib/grant-register";
-import { manifestEngineGrants, manifestGrantRows } from "@/lib/provider-host/manifest-grants";
+import {
+  manifestEngineGrants,
+  manifestGrantRows,
+  manifestStatedGrantMembers,
+} from "@/lib/provider-host/manifest-grants";
 import { decodeJson } from "@/lib/provider-host/provider-artifact";
 import type { InstallReportPackage } from "./report";
 
@@ -66,14 +71,15 @@ export function reportClaims(report: { readonly packages: readonly InstallReport
     const key = { name: pkg.name, version: pkg.version, digest: pkg.lockDigest as string };
     const composed = manifestEngineGrants(verdict.manifest);
     const rows = manifestGrantRows(key, verdict.manifest);
+    const stated = manifestStatedGrantMembers(verdict.manifest);
     const engines = pkg.ungrantedEngines.map((engine): EngineClaims => {
-      const declaration = verdict.manifest.engines.find((candidate) => candidate.id === engine);
+      const declaration = stated.find((candidate) => candidate.engine === engine);
       const grant = composed.find((candidate) => candidate.engine === engine);
       const row = rows.find((candidate) => candidate.engine === engine);
-      if (declaration?.grants === undefined || grant === undefined || row === undefined) {
+      if (declaration === undefined || grant === undefined || row === undefined) {
         return { engine, claims: [], grantRow: null };
       }
-      const members = Object.keys(declaration.grants.grants) as (keyof typeof grant.grants)[];
+      const members = declaration.members as (keyof typeof grant.grants)[];
       return {
         engine,
         claims: members.map((member) => ({ member, value: grant.grants[member] })),
