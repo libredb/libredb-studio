@@ -51,6 +51,18 @@ export const ROUTES_WITHOUT_A_PROVIDER: Record<string, string> = {
     "reads the CapRover discovery status for the admin Overview card: an export file on disk, plus a bare TCP reachability probe for built-image candidates, and never a database or LLM provider (GET, no POST export). It still calls guardRoute with the query bucket and answers 403 to a non-admin (tests/api/admin/discovery.test.ts)",
   "admin/governance":
     "reads the governance status for the admin Overview card: the in-process governance state, the process environment and the keyring file, and never a database or LLM provider or the governance source itself (GET, no POST export). It still calls guardRoute with the query bucket and answers 403 to a non-admin (tests/api/admin/governance.test.ts)",
+  "admin/providers":
+    "reads the provider package states the server's boot recorded in this process for the admin tab Provider packages and, in provider install store mode, the desired provider set from the app's own storage backend (STORAGE_PROVIDER), and never a database or LLM provider nor any package code (GET, no POST export). It still calls guardRoute with the query bucket and answers 403 to a non-admin (tests/api/admin/providers.test.ts)",
+  "admin/providers/catalog":
+    "reads the provider catalog through the installer run as a child process (src/lib/provider-install/installer-child.ts), which reads the npm registry, and the desired provider set from the app's own storage backend; it imports no package code and opens no database or LLM provider (GET, no POST export). It still calls guardRoute with the query bucket and answers 403 to a non-admin (tests/api/admin/providers-catalog.test.ts)",
+  "admin/providers/plans":
+    "tries a planned provider set with the installer run as a child process, whose own child admission is the only place package code runs, and writes the plan to the app's own storage backend; it imports no package code and opens no database or LLM provider. It calls guardRoute with the query bucket, answers 401 without a session and 403 to a non-admin (tests/api/admin/providers-plans.test.ts)",
+  "admin/providers/plans/[id]/apply":
+    "applies a stored plan as the next provider set version in the app's own storage backend by its compare and set; no database or LLM provider and no package code. It calls guardRoute with the query bucket, answers 401 without a session and 403 to a non-admin (tests/api/admin/providers-apply.test.ts)",
+  "admin/providers/packages/[name]":
+    "applies a stored removal plan as the next provider set version in the app's own storage backend; no database or LLM provider and no package code (DELETE, no POST export). It calls guardRoute with the query bucket, answers 401 without a session and 403 to a non-admin (tests/api/admin/providers-apply.test.ts)",
+  "admin/providers/rollout":
+    "reads the provider set versions and the replicas' reports from the app's own storage backend; no database or LLM provider and no package code (GET, no POST export). It still calls guardRoute with the query bucket and answers 403 to a non-admin (tests/api/admin/providers-rollout.test.ts)",
   "admin/seed-sources":
     "reads the operator seed sources' status for the admin Overview card: seed files on disk and the process environment, and never a database or LLM provider (GET, no POST export). It still calls guardRoute with the query bucket and answers 403 to a non-admin (tests/api/admin/seed-sources.test.ts)",
   "agent/config":

@@ -20,10 +20,15 @@
  *    because a server-level connection opens a session to every database its credential reaches. Where the record
  *    names no such field, its engine's request stating none while its row or the lack of one grants the level, no
  *    definition can be told scoped to one database, so every row of it is skipped, with no path.
- * 4. The definition holds only keys of the contract's allowlist, each with a value in its domain: `DEFINITION_ALLOWLIST`,
- *    which the manifest publishes, so a control plane that builds its connection form from it never writes a row
- *    Studio skips. A credential in the definition is told apart from any other key, because it belongs in an envelope.
- * 5. The read envelope opens, and the record merged from the row and its credentials
+ * 4. The definition holds only definition keys of the engine's entry in the governed engine catalog
+ *    (`governedEngine` in engine-catalog.ts, docs/GOVERNANCE.md#engine-catalog), each with a value in its domain: the
+ *    entry the manifest publishes, so a control plane that builds its connection form from it never writes a row Studio
+ *    skips. A credential in the definition is told apart from any other key, because it belongs in an envelope: one of
+ *    the contract's credential paths for every engine, or a credential key of the row's own engine. Its `host`, where it
+ *    has one, is a host its engine's open takes, in the form the entry's host rule names (`hostFault`), so no governed
+ *    row puts a user name, a path, a port, a query or a second host into the address a provider builds from it.
+ * 5. The read envelope opens, its credential holding only the plaintext keys and the credential keys of the engine's
+ *    entry, and the record merged from the row and its credentials
  *    (docs/GOVERNANCE.md#sealed-credentials-lsb1) passes `literalPackageSeedEntrySchema` of the row's engine record, the
  *    validation an operator's seed entry of that engine read in literal mode passes: the engine's own seed schema, which refuses by name each key its package
  *    declares no field for, and runs the package's field rules, declared choices and seed check over values as written.
@@ -42,10 +47,14 @@
  */
 import type { z } from "zod";
 import type { EngineGrants } from "@/lib/db/claim-grants";
+import { readHostName } from "@/lib/db/connection-field-rules";
+import { DatabaseConfigError } from "@/lib/db/errors";
+import { assertHostRule } from "@/lib/db/open-check";
 import { type EngineRecord, serverEngine } from "@/lib/db/server-catalog";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import { literalPackageSeedEntrySchema, type ManagedConnection } from "@/lib/seed/types";
-import { DEFINITION_ALLOWLIST, PLAINTEXT_KEYS, type SkippedItemSchema, type SNAPSHOT_READS } from "./contract";
+import { type DefinitionDomain, PLAINTEXT_KEYS, type SkippedItemSchema, type SNAPSHOT_READS } from "./contract";
+import { governedEngine } from "./engine-catalog";
 import type { EnvelopeCode } from "./hpke";
 import { byCodeUnits } from "./jcs";
 import { type OpenedSecret, SealedSecretError, type SecretBinding } from "./lsb1";
@@ -69,11 +78,12 @@ export interface AdmissionOptions {
   /** The connection type ids `GOVERNANCE_ALLOWED_ENGINES` names. */
   readonly allowedEngines: readonly string[];
   /**
-   * Opens an envelope for its binding and returns the credential set it carries: `openGovernedSecret` in the loader.
+   * Opens an envelope for its binding and returns the credential set it carries, admitting the credential keys of the
+   * binding's engine beside the plaintext keys: `openGovernedSecret` in the loader.
    * A SealedSecretError leaves that level unopenable. Any other error is no row's fault, such as a keyring that does
    * not load, so admission throws it and the load fails instead of skipping every row.
    */
-  readonly openSecret: (envelope: string, binding: SecretBinding) => OpenedSecret;
+  readonly openSecret: (envelope: string, binding: SecretBinding, credentialKeys: readonly string[]) => OpenedSecret;
 }
 
 /** A connection Studio serves, with a record for each credential level admission could build. */
@@ -121,31 +131,50 @@ const CONNECTION_ID = /^[a-z0-9-]{1,64}$/;
  */
 const pathKey = (segments: readonly string[]): string => JSON.stringify(segments);
 
-type DefinitionDomain = (typeof DEFINITION_ALLOWLIST)[number]["domain"];
-
-/** Each allowlisted definition path with the domain of its values. */
-const DOMAINS: ReadonlyMap<string, DefinitionDomain> = new Map(
-  DEFINITION_ALLOWLIST.map(({ path, domain }) => [pathKey(path.split(".")), domain]),
-);
-
-/** The objects an allowlisted path reaches into, such as `ssl` for `ssl.mode`. */
-const NESTED: ReadonlySet<string> = new Set(
-  DEFINITION_ALLOWLIST.flatMap(({ path }) => {
-    const segments = path.split(".");
-    return segments.slice(1).map((_, index) => pathKey(segments.slice(0, index + 1)));
-  }),
-);
-
 /**
- * The definition paths that hold a credential: the plaintext keys of docs/GOVERNANCE.md#sealed-credentials-lsb1, the
- * agent's credential pair, an SSH tunnel and a TLS client key. A credential belongs in an envelope, so one in a
- * definition is DEFINITION_HAS_SECRET, which tells the operator more than an unknown key would.
+ * The definition paths that hold a credential for every engine: the plaintext keys of
+ * docs/GOVERNANCE.md#sealed-credentials-lsb1, the agent's credential pair, an SSH tunnel and a TLS client key. A
+ * credential belongs in an envelope, so one in a definition is DEFINITION_HAS_SECRET, which tells the operator more
+ * than an unknown key would.
  */
-const SECRET_PATHS: ReadonlySet<string> = new Set(
-  [...PLAINTEXT_KEYS, "agentUser", "agentPassword", "sshTunnel", "ssl.clientKey"].map((path) =>
-    pathKey(path.split(".")),
-  ),
-);
+const SECRET_PATHS: readonly string[] = [...PLAINTEXT_KEYS, "agentUser", "agentPassword", "sshTunnel", "ssl.clientKey"];
+
+/** What step 4 reads of one engine's catalog entry, by path key. */
+interface DefinitionTables {
+  /** Each definition key of the engine with the domain of its values. */
+  readonly domains: ReadonlyMap<string, DefinitionDomain>;
+  /** The objects a definition key or a credential path reaches into, such as `ssl` for `ssl.mode`. */
+  readonly nested: ReadonlySet<string>;
+  /** The contract's credential paths and the engine's own credential keys. */
+  readonly secrets: ReadonlySet<string>;
+  /** The engine's credential keys, which its envelopes may carry beside the plaintext keys. */
+  readonly credentialKeys: readonly string[];
+}
+
+const TABLES = new WeakMap<EngineRecord, DefinitionTables>();
+
+/** The prefixes of a dotted path that are objects: `ssl` for `ssl.mode`, none for `host`. */
+const prefixesOf = (path: string): string[] => {
+  const segments = path.split(".");
+  return segments.slice(1).map((_, index) => pathKey(segments.slice(0, index + 1)));
+};
+
+/** Step 4's tables of `record`'s engine, built once per record. */
+function tablesOf(record: EngineRecord): DefinitionTables {
+  const known = TABLES.get(record);
+  if (known !== undefined) return known;
+  const { definition, credentials } = governedEngine(record);
+  const credentialKeys = credentials.map(({ key }) => key);
+  const secretPaths = [...SECRET_PATHS, ...credentialKeys];
+  const tables: DefinitionTables = {
+    domains: new Map(definition.map(({ path, domain }) => [pathKey(path.split(".")), domain])),
+    nested: new Set([...definition.map(({ path }) => path), ...secretPaths].flatMap(prefixesOf)),
+    secrets: new Set(secretPaths.map((path) => pathKey(path.split(".")))),
+    credentialKeys,
+  };
+  TABLES.set(record, tables);
+  return tables;
+}
 
 const UNOPENABLE: Readonly<Record<Level, SkipCode>> = {
   read: "READ_SECRET_UNOPENABLE",
@@ -177,16 +206,22 @@ interface Leaf {
 
 /**
  * The leaves of a definition, keys in code unit order so that the first fault does not depend on the order the
- * governance source stored them in. An object an allowlisted path reaches into is descended into; anything else is a
+ * governance source stored them in. An object a path of `nested` reaches into is descended into; anything else is a
  * leaf, so `ssl` holding a string is a leaf that no domain admits.
  */
-function leavesOf(object: Readonly<Record<string, unknown>>, parent: readonly string[]): Leaf[] {
+function leavesOf(
+  object: Readonly<Record<string, unknown>>,
+  parent: readonly string[],
+  nested: ReadonlySet<string>,
+): Leaf[] {
   return Object.keys(object)
     .sort(byCodeUnits)
     .flatMap((key) => {
       const segments = [...parent, key];
       const value = object[key];
-      return NESTED.has(pathKey(segments)) && isPlainObject(value) ? leavesOf(value, segments) : [{ segments, value }];
+      return nested.has(pathKey(segments)) && isPlainObject(value)
+        ? leavesOf(value, segments, nested)
+        : [{ segments, value }];
     });
 }
 
@@ -195,16 +230,42 @@ interface Fault {
   readonly code: SkipCode;
 }
 
-/** The first fault of a definition: a credential before any key outside the allowlist or value outside its domain. */
-function definitionFault(definition: Readonly<Record<string, unknown>>): Fault | undefined {
-  const leaves = leavesOf(definition, []);
-  const secret = leaves.find((leaf) => SECRET_PATHS.has(pathKey(leaf.segments)));
+/**
+ * The first fault of a definition under its engine's tables: a credential before any key outside the engine's
+ * definition keys or value outside its domain.
+ */
+function definitionFault(definition: Readonly<Record<string, unknown>>, tables: DefinitionTables): Fault | undefined {
+  const leaves = leavesOf(definition, [], tables.nested);
+  const secret = leaves.find((leaf) => tables.secrets.has(pathKey(leaf.segments)));
   if (secret !== undefined) return { path: secret.segments.join("."), code: "DEFINITION_HAS_SECRET" };
   const invalid = leaves.find((leaf) => {
-    const domain = DOMAINS.get(pathKey(leaf.segments));
+    const domain = tables.domains.get(pathKey(leaf.segments));
     return domain === undefined || !inDomain(domain, leaf.value);
   });
   return invalid === undefined ? undefined : { path: invalid.segments.join("."), code: "DEFINITION_INVALID" };
+}
+
+const HOST_FAULT: Fault = Object.freeze({ path: "host", code: "DEFINITION_INVALID" });
+
+/**
+ * The fault of a definition's `host`, which step 4 has held to text, or nothing where it has none or its engine's open
+ * takes it: the open check's host rule (`assertHostRule` in src/lib/db/open-check.ts), a bare host name or address, an
+ * endpoint URL of a scheme the record lists, or a name of the engine's own. Of the last, a text none of the record's
+ * forms reads (`readHostName`) is a fault too: the open hands it to the package, whose own open refuses it, so a row
+ * of it would be served and never open.
+ */
+function hostFault(record: EngineRecord, definition: Readonly<Record<string, unknown>>): Fault | undefined {
+  if (!Object.hasOwn(definition, "host")) return undefined;
+  const host = definition.host as string;
+  const reading = record.connection.hostReading;
+  if (reading !== null && readHostName(reading, host) === null) return HOST_FAULT;
+  try {
+    assertHostRule(record, host);
+  } catch (error) {
+    if (!(error instanceof DatabaseConfigError)) throw error;
+    return HOST_FAULT;
+  }
+  return undefined;
 }
 
 /** What admission knows of a row once its id, engine and definition are admitted, with its engine record's grants. */
@@ -217,6 +278,8 @@ interface RowContext {
   readonly record: EngineRecord;
   readonly grants: EngineGrants;
   readonly definition: Readonly<Record<string, unknown>>;
+  /** The credential keys of the engine's catalog entry, which its envelopes may carry beside the plaintext keys. */
+  readonly credentialKeys: readonly string[];
 }
 
 /** A column's value under `key`, or nothing for NULL, which the seed schema refuses in an optional field. */
@@ -263,10 +326,11 @@ function openEnvelope(
   options: AdmissionOptions,
   envelope: unknown,
   binding: SecretBinding,
+  credentialKeys: readonly string[],
 ): { readonly secret: OpenedSecret; readonly envelope: string } | { readonly envelopeCode: EnvelopeCode } {
   if (typeof envelope !== "string") return { envelopeCode: "FORMAT" };
   try {
-    return { secret: options.openSecret(envelope, binding), envelope };
+    return { secret: options.openSecret(envelope, binding, credentialKeys), envelope };
   } catch (error) {
     if (error instanceof SealedSecretError) return { envelopeCode: error.code };
     throw error;
@@ -293,8 +357,8 @@ function levelRecord(
   envelope: unknown,
   options: AdmissionOptions,
 ): { readonly record: ManagedConnection; readonly envelope: string } | { readonly skip: AdmissionSkip } {
-  const { id, engine, record: served, definition } = context;
-  const opening = openEnvelope(options, envelope, { connectionId: id, level, engine, definition });
+  const { id, engine, record: served, definition, credentialKeys } = context;
+  const opening = openEnvelope(options, envelope, { connectionId: id, level, engine, definition }, credentialKeys);
   if ("envelopeCode" in opening) {
     const item: SkippedItem = { kind: "connection", id, level, code: UNOPENABLE[level] };
     return { skip: { item, envelopeCode: opening.envelopeCode } };
@@ -350,10 +414,11 @@ function admitRow(row: ConnectionRow, repeated: ReadonlySet<unknown>, options: A
       return skipOf(id, { path: field, code: "SERVER_LEVEL_NOT_ALLOWED" });
     }
   }
-  const fault = definitionFault(definition);
+  const tables = tablesOf(record);
+  const fault = definitionFault(definition, tables) ?? hostFault(record, definition);
   if (fault !== undefined) return skipOf(id, fault);
 
-  const context: RowContext = { row, id, engine, record, grants, definition };
+  const context: RowContext = { row, id, engine, record, grants, definition, credentialKeys: tables.credentialKeys };
   const read = levelRecord(context, "read", row.read_secret, options);
   if ("skip" in read) return read;
   const readOnly: AdmittedConnection = { id, read: read.record, envelopes: { read: read.envelope } };

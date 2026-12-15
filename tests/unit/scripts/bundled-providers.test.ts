@@ -894,4 +894,22 @@ describe("the bundled step", () => {
     });
     expect([fs.readdirSync(out), calls]).toEqual([[], []]);
   });
+
+  test("an output directory inside the repository's node_modules/.cache, where bun dev and bun start keep it, is written", () => {
+    const planted = root(listOf([PLANTED]));
+    const out = path.join(planted, "node_modules", ".cache", "libredb-studio", "bundled-providers", "staged");
+    fs.mkdirSync(out, { recursive: true });
+    const install = plantedInstall(installedTree(PLANTED));
+    const { answer } = captured(() => buildBundledProviders(options(planted, out, install)));
+    expect(answer).toEqual({ refusals: [] });
+    expect(fs.existsSync(path.join(out, LOCK_FILE_NAME))).toBe(true);
+
+    // Anywhere else in node_modules is still inside the repository.
+    const beside = path.join(planted, "node_modules", "beside");
+    fs.mkdirSync(beside, { recursive: true });
+    const refused = captured(() => buildBundledProviders(options(planted, beside, install)));
+    expect(refused.answer).toEqual({
+      refusals: [`${PREFIX}: ${beside}: the output directory lies inside the repository ${planted}`],
+    });
+  });
 });

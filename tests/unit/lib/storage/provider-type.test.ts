@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach } from "bun:test";
-import { getStorageProviderType } from "@/lib/storage/provider-type";
+import { getStorageProviderType, SERVER_STORE_PROVIDERS, storageSharedByReplicas } from "@/lib/storage/provider-type";
 
 // Clean env before every test to prevent leakage
 beforeEach(() => {
@@ -34,5 +34,29 @@ describe("storage provider type: getStorageProviderType", () => {
   test("is case-insensitive", () => {
     process.env.STORAGE_PROVIDER = "SQLite";
     expect(getStorageProviderType()).toBe("sqlite");
+  });
+});
+
+describe("storage provider type: storageSharedByReplicas", () => {
+  test("only the server database store is one every replica shares", () => {
+    expect(storageSharedByReplicas("postgres")).toBe(true);
+    expect(storageSharedByReplicas("sqlite")).toBe(false);
+    expect(storageSharedByReplicas("local")).toBe(false);
+  });
+
+  test("reads the configured type when given none", () => {
+    process.env.STORAGE_PROVIDER = "postgres";
+    expect(storageSharedByReplicas()).toBe(true);
+  });
+});
+
+describe("storage provider type: SERVER_STORE_PROVIDERS", () => {
+  test("names the providers that keep a server store, which are exactly the values STORAGE_PROVIDER accepts", () => {
+    expect(SERVER_STORE_PROVIDERS).toEqual(["sqlite", "postgres"]);
+    expect(Object.isFrozen(SERVER_STORE_PROVIDERS)).toBe(true);
+    for (const type of SERVER_STORE_PROVIDERS) {
+      process.env.STORAGE_PROVIDER = type;
+      expect(getStorageProviderType()).toBe(type);
+    }
   });
 });

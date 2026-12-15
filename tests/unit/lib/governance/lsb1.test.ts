@@ -79,7 +79,7 @@ describe("openSealedSecret", () => {
     const envelope = sealSecret(publicKey, BINDING, CREDENTIAL);
     expect(envelope).toMatch(/^lsb1\.([0-9a-f]{16})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{22,})$/);
     expect(envelope.split(".")[1]).toBe(kid);
-    expect(openSealedSecret(keyring, envelope, BINDING)).toEqual(CREDENTIAL);
+    expect(openSealedSecret(keyring, envelope, BINDING, [])).toEqual(CREDENTIAL);
 
     // The definition is bound through its canonical form, so the order its keys arrive in does not matter.
     const reordered: SecretBinding = {
@@ -91,7 +91,7 @@ describe("openSealedSecret", () => {
         host: "db.example.internal",
       },
     };
-    expect(openSealedSecret(keyring, envelope, reordered)).toEqual(CREDENTIAL);
+    expect(openSealedSecret(keyring, envelope, reordered, [])).toEqual(CREDENTIAL);
 
     const others: SecretBinding[] = [
       { ...BINDING, connectionId: "0c9e2d4b-7f1a-4b3c-8d5e-6a2f9e1b7c30" },
@@ -102,18 +102,21 @@ describe("openSealedSecret", () => {
       { ...BINDING, definition: { ...BINDING.definition, ssl: { mode: "disable" } } },
       { ...BINDING, definition: { ...BINDING.definition, schema: "public" } },
     ];
-    for (const other of others) expect(codeOf(() => openSealedSecret(keyring, envelope, other))).toBe("AUTH_FAILED");
+    for (const other of others)
+      expect(codeOf(() => openSealedSecret(keyring, envelope, other, []))).toBe("AUTH_FAILED");
 
     // Another private key under the same kid is a key the envelope was not sealed to.
     const stranger = generateKeyPairSync("x25519").privateKey;
-    expect(codeOf(() => openSealedSecret(new Map([[kid, stranger]]), envelope, BINDING))).toBe("AUTH_FAILED");
-    expect(openSealedSecret(new Map([[kid, privateKey]]), envelope, BINDING)).toEqual(CREDENTIAL);
+    expect(codeOf(() => openSealedSecret(new Map([[kid, stranger]]), envelope, BINDING, []))).toBe("AUTH_FAILED");
+    expect(openSealedSecret(new Map([[kid, privateKey]]), envelope, BINDING, [])).toEqual(CREDENTIAL);
   });
 
   test("an all-zero enc fails with LOW_ORDER_POINT", () => {
     const { kid, keyring } = recipientKey();
     const zeros = Buffer.alloc(32).toString("base64url");
-    expect(codeOf(() => openSealedSecret(keyring, `lsb1.${kid}.${zeros}.${zeros}`, BINDING))).toBe("LOW_ORDER_POINT");
+    expect(codeOf(() => openSealedSecret(keyring, `lsb1.${kid}.${zeros}.${zeros}`, BINDING, []))).toBe(
+      "LOW_ORDER_POINT",
+    );
   });
 
   test("src/lib/governance/lsb1.ts exports no sealing function", async () => {
@@ -155,15 +158,18 @@ describe("openSealedSecret", () => {
     // 32 bytes leave the last of 43 characters 4 bits and two zero bits, so it is every fourth symbol of the alphabet.
     expect(enc).toMatch(/[AEIMQUYcgkosw048]$/);
     for (const text of malformed)
-      expect({ text, code: codeOf(() => openSealedSecret(keyring, text, BINDING)) }).toEqual({ text, code: "FORMAT" });
+      expect({ text, code: codeOf(() => openSealedSecret(keyring, text, BINDING, [])) }).toEqual({
+        text,
+        code: "FORMAT",
+      });
   });
 
   test("an envelope for a kid outside the keyring fails with UNKNOWN_KID", () => {
     const sealedTo = recipientKey();
     const envelope = sealSecret(sealedTo.publicKey, BINDING, CREDENTIAL);
-    expect(codeOf(() => openSealedSecret(recipientKey().keyring, envelope, BINDING))).toBe("UNKNOWN_KID");
-    expect(codeOf(() => openSealedSecret(new Map(), envelope, BINDING))).toBe("UNKNOWN_KID");
-    expect(openSealedSecret(sealedTo.keyring, envelope, BINDING)).toEqual(CREDENTIAL);
+    expect(codeOf(() => openSealedSecret(recipientKey().keyring, envelope, BINDING, []))).toBe("UNKNOWN_KID");
+    expect(codeOf(() => openSealedSecret(new Map(), envelope, BINDING, []))).toBe("UNKNOWN_KID");
+    expect(openSealedSecret(sealedTo.keyring, envelope, BINDING, [])).toEqual(CREDENTIAL);
   });
 
   test("a flipped bit anywhere in the ciphertext or tag fails with AUTH_FAILED", () => {
@@ -174,14 +180,14 @@ describe("openSealedSecret", () => {
       const changed = Buffer.from(sealed);
       changed[index] ^= 0x80;
       const envelope = `lsb1.${kid}.${enc}.${changed.toString("base64url")}`;
-      expect(codeOf(() => openSealedSecret(keyring, envelope, BINDING))).toBe("AUTH_FAILED");
+      expect(codeOf(() => openSealedSecret(keyring, envelope, BINDING, []))).toBe("AUTH_FAILED");
     }
   });
 
   test("a plaintext that is not a JSON object of string credential keys within 65536 bytes fails with PLAINTEXT_INVALID", () => {
     const { publicKey, keyring } = recipientKey();
     const open = (secret: Readonly<Record<string, unknown>> | Uint8Array) =>
-      openSealedSecret(keyring, sealSecret(publicKey, BINDING, secret), BINDING);
+      openSealedSecret(keyring, sealSecret(publicKey, BINDING, secret), BINDING, []);
 
     // `{"user":""}` is 11 bytes, so these hold 65536 and 65537 bytes; U+00E9 is two bytes in UTF-8.
     const exactly = { user: "a".repeat(PLAINTEXT_MAX_BYTES - 11) };
@@ -213,6 +219,24 @@ describe("openSealedSecret", () => {
     expect(open(Buffer.from(' { "user" : "reader" } '))).toEqual({ user: "reader" });
   });
 
+  test("a credential key of the binding's engine opens only where the caller names it, and is text like every other", () => {
+    const { publicKey, keyring } = recipientKey();
+    const secret = { password: "hunter2", sentinelPassword: "sentinel secret" };
+    const envelope = sealSecret(publicKey, BINDING, secret);
+    expect(openSealedSecret(keyring, envelope, BINDING, ["sentinelPassword"])).toEqual(secret);
+    // Not named for the engine, it is a key outside the plaintext keys.
+    expect(codeOf(() => openSealedSecret(keyring, envelope, BINDING, []))).toBe("PLAINTEXT_INVALID");
+    expect(codeOf(() => openSealedSecret(keyring, envelope, BINDING, ["masterPassword"]))).toBe("PLAINTEXT_INVALID");
+    // A named key still carries text only.
+    const numeric = sealSecret(publicKey, BINDING, { sentinelPassword: 7 });
+    expect(codeOf(() => openSealedSecret(keyring, numeric, BINDING, ["sentinelPassword"]))).toBe("PLAINTEXT_INVALID");
+    // The plaintext keys open for every engine, whatever it names.
+    const everyKey = Object.fromEntries(PLAINTEXT_KEYS.map((key) => [key, `${key} value`]));
+    const every = sealSecret(publicKey, BINDING, everyKey);
+    expect(openSealedSecret(keyring, every, BINDING, [])).toEqual(everyKey);
+    expect(openSealedSecret(keyring, every, BINDING, ["sentinelPassword"])).toEqual(everyKey);
+  });
+
   test("the test sealer's Encap is the CFRG one: sealing with skEm to pkRm carries its enc, and skRm opens it", () => {
     const envelope = sealSecret(bytes(CFRG.pkRm), BINDING, CREDENTIAL, bytes(CFRG.skEm));
     const [, kid, enc] = envelope.split(".");
@@ -221,7 +245,7 @@ describe("openSealedSecret", () => {
     // A fixed ephemeral key makes the envelope deterministic; without one, every seal draws a fresh key.
     expect(sealSecret(bytes(CFRG.pkRm), BINDING, CREDENTIAL, bytes(CFRG.skEm))).toBe(envelope);
     expect(sealSecret(bytes(CFRG.pkRm), BINDING, CREDENTIAL)).not.toBe(envelope);
-    expect(openSealedSecret(new Map([[kid, x25519PrivateKey(bytes(CFRG.skRm))]]), envelope, BINDING)).toEqual(
+    expect(openSealedSecret(new Map([[kid, x25519PrivateKey(bytes(CFRG.skRm))]]), envelope, BINDING, [])).toEqual(
       CREDENTIAL,
     );
   });
@@ -258,6 +282,6 @@ describe("bindingAad", () => {
     const envelope = sealSecret(publicKey, BINDING, CREDENTIAL);
     const fractional: SecretBinding = { ...BINDING, definition: { ...BINDING.definition, port: 1.5 } };
     expect(() => bindingAad(fractional, "0123456789abcdef")).toThrow(CanonicalJsonError);
-    expect(() => openSealedSecret(keyring, envelope, fractional)).toThrow(CanonicalJsonError);
+    expect(() => openSealedSecret(keyring, envelope, fractional, [])).toThrow(CanonicalJsonError);
   });
 });

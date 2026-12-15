@@ -34,7 +34,17 @@ import { keyringFileOf, removeKeyringFiles, testKey } from "../../../helpers/gov
 import { sealSecret } from "../../../helpers/governance/lsb1-seal";
 import { GOVERNED_ENGINE, governedCatalog } from "../../../helpers/governance/planted-engine";
 import { OUTSIDE_THE_UNION } from "../../../helpers/outside-the-union";
-import { craftedCatalog, type EditableEngine, opensLocalFile, withCatalog } from "../../../helpers/package-catalog";
+import {
+  craftedCatalog,
+  type EditableEngine,
+  hostPathGrants,
+  opensLocalFile,
+  PLANTED_HOST_PATH_FIELDS,
+  withCatalog,
+  withDeclaredFields,
+  withHostEndpoint,
+  withHostPathFields,
+} from "../../../helpers/package-catalog";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 
@@ -61,9 +71,9 @@ const opened: SecretBinding[] = [];
 
 const OPTIONS: AdmissionOptions = {
   allowedEngines: [GOVERNED_ENGINE],
-  openSecret: (envelope, binding) => {
+  openSecret: (envelope, binding, credentialKeys) => {
     opened.push(binding);
-    return openSealedSecret(KEYRING, envelope, binding);
+    return openSealedSecret(KEYRING, envelope, binding, credentialKeys);
   },
 };
 
@@ -495,7 +505,7 @@ describe("admitConnectionRows", () => {
     const environmentPassword = `example-only-${randomUUID()}`;
     process.env.DB_PASSWORD = environmentPassword;
     try {
-      const definition = { host: "${DB_HOST}", port: 5432, database: "${vault:secret/data/orders#database}" };
+      const definition = { host: "db.example.internal", port: 5432, database: "${vault:secret/data/orders#database}" };
       const result = await governed(() =>
         admit([connectionRow({ definition, read: { user: "reader", password: "${DB_PASSWORD}" } })]),
       );
@@ -503,12 +513,19 @@ describe("admitConnectionRows", () => {
       expect(itemsOf(result)).toEqual([]);
       const { read } = result.admitted[0];
       expect(read.password).toBe("${DB_PASSWORD}");
-      expect(read.host).toBe("${DB_HOST}");
       expect(read.database).toBe("${vault:secret/data/orders#database}");
       // The marker resolveServedConnection reads to hand a connection back with its values as written.
       expect(read.literal).toBe(true);
       expect(JSON.stringify(read)).not.toContain(environmentPassword);
+
+      // A reference in the host is the host as written, which no open takes, so the row is skipped at host.
+      process.env.DB_HOST = "db.example.internal";
+      const referenced = await governed(() =>
+        admit([connectionRow({ definition: { ...definition, host: "${DB_HOST}" } })]),
+      );
+      expect(itemsOf(referenced)).toEqual([skipItem(ID, "DEFINITION_INVALID", { path: "host" })]);
     } finally {
+      delete process.env.DB_HOST;
       if (saved === undefined) delete process.env.DB_PASSWORD;
       else process.env.DB_PASSWORD = saved;
     }
@@ -878,5 +895,371 @@ describe("admitConnectionRows", () => {
       ...rows.flatMap((row) => [row.read_secret, row.write_secret]).filter((secret) => typeof secret === "string"),
     ];
     for (const value of values) expect([value, text.includes(value as string)]).toEqual([value, false]);
+  });
+});
+
+/** An engine that declares fields of its own of each class and a select, and takes `allowInsecureAuth`. */
+const DECLARING_ENGINE = "acmegovdeclaring";
+/** An engine whose provider fixes its own TLS, so it lists no TLS mode. */
+const NO_TLS_ENGINE = "acmegovnotls";
+/** An engine with host path fields, which only the operator's seed file sets. */
+const HOST_FILES_ENGINE = "acmegovfiles";
+
+function declaring(engine: EditableEngine): void {
+  withDeclaredFields([
+    {
+      name: "acmeZone",
+      class: "public",
+      cacheKey: false,
+      dialog: { control: { kind: "select", offerNone: false }, save: "always" },
+      label: "Zone",
+    },
+    { name: "acmeNodes", class: "identity", cacheKey: true, label: "Nodes" },
+    { name: "acmeVault", class: "secret", cacheKey: true, label: "Vault secret" },
+  ])(engine);
+  engine.connection.fields = [...(engine.connection.fields as string[]), "allowInsecureAuth"];
+  const dialog = engine.connection.dialog as Record<string, unknown[]>;
+  engine.connection.dialog = {
+    ...dialog,
+    options: [
+      {
+        field: "acmeZone",
+        choices: [
+          { value: "north", label: "North" },
+          { value: "south", label: "South" },
+        ],
+      },
+    ],
+  };
+}
+
+/** The catalog of the per-engine cases: `acmegov` beside engines that declare more, less and host paths. */
+const PER_ENGINE: ServerCatalog = governedCatalog([
+  { id: GOVERNED_ENGINE },
+  {
+    id: DECLARING_ENGINE,
+    edit: declaring,
+    grants: {
+      connectionFieldClasses: [
+        { field: "acmeZone", class: "public" },
+        { field: "acmeNodes", class: "identity" },
+      ],
+    },
+  },
+  {
+    id: NO_TLS_ENGINE,
+    edit: (engine) => {
+      engine.connection.tls = { modes: [] };
+    },
+  },
+  { id: HOST_FILES_ENGINE, edit: withHostPathFields(), grants: hostPathGrants() },
+]);
+
+const PER_ENGINE_OPTIONS: Partial<AdmissionOptions> = {
+  allowedEngines: [GOVERNED_ENGINE, DECLARING_ENGINE, NO_TLS_ENGINE, HOST_FILES_ENGINE],
+};
+
+/** The first skip item of one row of `engine` with `definition`, its read envelope one that never opens. */
+const definitionSkip = (engine: string, definition: Readonly<Record<string, unknown>>): SkippedItem[] =>
+  itemsOf(admit([connectionRow({ engine, definition, columns: { read_secret: UNOPENED } })], PER_ENGINE_OPTIONS));
+
+describe("admission by the engine's own governed keys", () => {
+  test("a key the engine declares and Studio stores as public or identity is admitted, its choices and its type kept", async () => {
+    const definition = {
+      ...DEFINITION,
+      acmeZone: "south",
+      acmeNodes: "node-0:7000,node-1:7000",
+      allowInsecureAuth: true,
+    };
+    const result = await withCatalog(PER_ENGINE, () =>
+      admit([connectionRow({ engine: DECLARING_ENGINE, definition })], PER_ENGINE_OPTIONS),
+    );
+    expect(itemsOf(result)).toEqual([]);
+    const [connection] = result.admitted;
+    expect(connection.read).toMatchObject({ acmeZone: "south", acmeNodes: "node-0:7000,node-1:7000" });
+    expect(connection.read.allowInsecureAuth).toBe(true);
+
+    await withCatalog(PER_ENGINE, () => {
+      // A select value outside its choices, and a boolean written as text, are refused at their path.
+      expect(definitionSkip(DECLARING_ENGINE, { ...DEFINITION, acmeZone: "west" })).toEqual([
+        skipItem(ID, "DEFINITION_INVALID", { path: "acmeZone" }),
+      ]);
+      expect(definitionSkip(DECLARING_ENGINE, { ...DEFINITION, allowInsecureAuth: "true" })).toEqual([
+        skipItem(ID, "DEFINITION_INVALID", { path: "allowInsecureAuth" }),
+      ]);
+    });
+    expect(opened).toHaveLength(1);
+  });
+
+  test("a key the engine declares that Studio stores as secret is DEFINITION_HAS_SECRET, and one only another engine declares is DEFINITION_INVALID", async () => {
+    const secret = `example-only-${randomUUID()}`;
+    await withCatalog(PER_ENGINE, () => {
+      const own = definitionSkip(DECLARING_ENGINE, { ...DEFINITION, acmeVault: secret });
+      expect(own).toEqual([skipItem(ID, "DEFINITION_HAS_SECRET", { path: "acmeVault" })]);
+      expect(JSON.stringify(own)).not.toContain(secret);
+      // acmegov declares no such field: it is no key of its engine at all, whatever another engine stores it as.
+      for (const key of ["acmeVault", "acmeZone", "allowInsecureAuth"]) {
+        expect([key, definitionSkip(GOVERNED_ENGINE, { ...DEFINITION, [key]: "north" })]).toEqual([
+          key,
+          [skipItem(ID, "DEFINITION_INVALID", { path: key })],
+        ]);
+      }
+    });
+    expect(opened).toEqual([]);
+  });
+
+  test("a first-allowlist key the engine does not take is DEFINITION_INVALID before any envelope is opened, with no level", async () => {
+    await withCatalog(PER_ENGINE, () => {
+      for (const key of ["schema", "serviceName", "instanceName", "authSource"]) {
+        expect([key, definitionSkip(GOVERNED_ENGINE, { ...DEFINITION, [key]: "app" })]).toEqual([
+          key,
+          [skipItem(ID, "DEFINITION_INVALID", { path: key })],
+        ]);
+      }
+    });
+    expect(opened).toEqual([]);
+  });
+
+  test("a host path or another field only the operator sets is DEFINITION_INVALID", async () => {
+    await withCatalog(PER_ENGINE, () => {
+      for (const key of PLANTED_HOST_PATH_FIELDS) {
+        expect([key, definitionSkip(HOST_FILES_ENGINE, { ...DEFINITION, [key]: "/etc/passwd" })]).toEqual([
+          key,
+          [skipItem(ID, "DEFINITION_INVALID", { path: key })],
+        ]);
+      }
+    });
+    expect(opened).toEqual([]);
+  });
+
+  test("ssl is admitted only where the engine lists a TLS mode, and ssl.mode only within its modes, while a client key is a secret everywhere", async () => {
+    await withCatalog(PER_ENGINE, () => {
+      expect(definitionSkip(NO_TLS_ENGINE, { ...DEFINITION, ssl: { mode: "require" } })).toEqual([
+        skipItem(ID, "DEFINITION_INVALID", { path: "ssl.mode" }),
+      ]);
+      expect(definitionSkip(NO_TLS_ENGINE, { ...DEFINITION, ssl: { caCert: "pem" } })).toEqual([
+        skipItem(ID, "DEFINITION_INVALID", { path: "ssl.caCert" }),
+      ]);
+      expect(definitionSkip(NO_TLS_ENGINE, { ...DEFINITION, ssl: { clientKey: "pem" } })).toEqual([
+        skipItem(ID, "DEFINITION_HAS_SECRET", { path: "ssl.clientKey" }),
+      ]);
+      expect(definitionSkip(GOVERNED_ENGINE, { ...DEFINITION, ssl: { mode: "prefer" } })).toEqual([
+        skipItem(ID, "DEFINITION_INVALID", { path: "ssl.mode" }),
+      ]);
+    });
+    expect(opened).toEqual([]);
+    const admitted = await withCatalog(PER_ENGINE, () =>
+      admit(
+        [connectionRow({ definition: { ...DEFINITION, ssl: { mode: "verify-ca", caCert: "pem" } } })],
+        PER_ENGINE_OPTIONS,
+      ),
+    );
+    expect(itemsOf(admitted)).toEqual([]);
+    expect(admitted.admitted[0].read.ssl).toEqual({ mode: "verify-ca", caCert: "pem" });
+  });
+
+  test("a credential key the engine declares opens from the envelope onto the record, and the opener is handed the engine's credential keys", async () => {
+    const vault = `example-only-${randomUUID()}`;
+    const keys: (readonly string[])[] = [];
+    const result = await withCatalog(PER_ENGINE, () =>
+      admit([connectionRow({ engine: DECLARING_ENGINE, read: { ...READ, acmeVault: vault } })], {
+        ...PER_ENGINE_OPTIONS,
+        openSecret: (envelope, binding, credentialKeys) => {
+          keys.push(credentialKeys);
+          return openSealedSecret(KEYRING, envelope, binding, credentialKeys);
+        },
+      }),
+    );
+    expect(itemsOf(result)).toEqual([]);
+    expect(result.admitted[0].read).toMatchObject({ user: "reader", acmeVault: vault });
+    expect(keys).toEqual([["user", "password", "acmeVault", "sslClientKey", "sslClientCert"]]);
+
+    // The same key sealed for acmegov, which declares no such field, does not open.
+    const elsewhere = await withCatalog(PER_ENGINE, () =>
+      admit([connectionRow({ read: { ...READ, acmeVault: vault } })], PER_ENGINE_OPTIONS),
+    );
+    expect(elsewhere.skipped).toEqual([
+      { item: skipItem(ID, "READ_SECRET_UNOPENABLE", { level: "read" }), envelopeCode: "PLAINTEXT_INVALID" },
+    ]);
+  });
+
+  test("a Redis Sentinel row over its package's own record is admitted with the sentinel password from its envelope, and a reference in it stays text", async () => {
+    const sentinel = {
+      topology: "sentinel",
+      masterName: "mymaster",
+      sentinelNodes: "sentinel-0:26379,sentinel-1:26379",
+    };
+    const sentinelPassword = `example-only-${randomUUID()}`;
+    const result = await withCatalog(servingCommittedPackages("provider-redis"), () =>
+      admit(
+        [
+          connectionRow({
+            id: "cache",
+            engine: "redis",
+            definition: sentinel,
+            read: { password: "p", sentinelPassword },
+          }),
+          connectionRow({
+            id: "cache-ref",
+            engine: "redis",
+            definition: sentinel,
+            read: { sentinelPassword: "${vault:secret/data/cache#sentinel}" },
+          }),
+        ],
+        { allowedEngines: ["redis"] },
+      ),
+    );
+    expect(itemsOf(result)).toEqual([]);
+    const [plain, referenced] = result.admitted.map((connection) => connection.read);
+    expect(plain).toMatchObject({ type: "redis", ...sentinel, password: "p", sentinelPassword, literal: true });
+    expect(referenced).toMatchObject({
+      sentinelPassword: "${vault:secret/data/cache#sentinel}",
+      literal: true,
+    });
+
+    // The sentinel password in the definition is a credential of the engine, told apart from an unknown key.
+    const leaked = await withCatalog(servingCommittedPackages("provider-redis"), () =>
+      admit([connectionRow({ engine: "redis", definition: { ...sentinel, sentinelPassword } })], {
+        allowedEngines: ["redis"],
+      }),
+    );
+    expect(itemsOf(leaked)).toEqual([skipItem(ID, "DEFINITION_HAS_SECRET", { path: "sentinelPassword" })]);
+    expect(JSON.stringify(leaked.skipped)).not.toContain(sentinelPassword);
+  });
+
+  test("a sentinel password sealed for a PostgreSQL row does not open, so the row is READ_SECRET_UNOPENABLE", async () => {
+    const sentinelPassword = `example-only-${randomUUID()}`;
+    const result = await withCatalog(servingCommittedPackages("provider-postgres", "provider-redis"), () =>
+      admit([connectionRow({ engine: "postgres", read: { ...READ, sentinelPassword } })], {
+        allowedEngines: ["postgres", "redis"],
+      }),
+    );
+    expect(result.admitted).toEqual([]);
+    expect(result.skipped).toEqual([
+      { item: skipItem(ID, "READ_SECRET_UNOPENABLE", { level: "read" }), envelopeCode: "PLAINTEXT_INVALID" },
+    ]);
+    expect(JSON.stringify(result.skipped)).not.toContain(sentinelPassword);
+  });
+});
+
+/** An engine whose host is an endpoint URL of `acme.tcp`, default port 4840. */
+const ENDPOINT_ENGINE = "acmegovendpoint";
+/** An engine whose host is an account name of its own, read into a host under one domain. */
+const READING_ENGINE = "acmegovreading";
+
+/** The catalog of the host cases: `acmegov`, whose host is a bare host name, beside an endpoint and a reading engine. */
+const HOSTS: ServerCatalog = governedCatalog([
+  { id: GOVERNED_ENGINE },
+  {
+    id: ENDPOINT_ENGINE,
+    edit: (engine) => {
+      withHostEndpoint()(engine);
+      delete engine.connection.serverLevel;
+    },
+    grants: { serverLevelWithoutDatabase: false },
+  },
+  {
+    id: READING_ENGINE,
+    edit: (engine) => {
+      engine.connection.sshTunnel = { offered: false, refusal: "This engine reaches its hosts over HTTPS." };
+      engine.connection.hostReading = {
+        forms: [
+          {
+            pattern: { source: "^(?:https://)?([a-z0-9-]+)(?:\\.acme-cloud\\.example)?/?$", flags: "" },
+            host: "$1.acme-cloud.example",
+          },
+        ],
+        refusal: "Enter an account name such as myorg-myacct, or its https URL.",
+      };
+    },
+  },
+]);
+
+const HOSTS_OPTIONS: Partial<AdmissionOptions> = { allowedEngines: [GOVERNED_ENGINE, ENDPOINT_ENGINE, READING_ENGINE] };
+
+/** The skip items of one row of `engine` whose definition is `definition`, its read envelope one that never opens. */
+const hostSkip = (engine: string, definition: Readonly<Record<string, unknown>>): SkippedItem[] =>
+  itemsOf(admit([connectionRow({ engine, definition, columns: { read_secret: UNOPENED } })], HOSTS_OPTIONS));
+
+/** A host no connection's open reads as one host: a user name, a path, a port, a query, a fragment, a list, a space. */
+const SMUGGLING_HOSTS = [
+  "reader@db.example.internal",
+  "db.example.internal/orders",
+  "db.example.internal:5432",
+  "db.example.internal?ssl=false",
+  "db.example.internal#orders",
+  "db-0.example.internal,db-1.example.internal",
+  "db .example.internal",
+  " db.example.internal",
+  "db.example.internal\n",
+];
+
+describe("the host a governed row names", () => {
+  test("a host the open would refuse is DEFINITION_INVALID at host before any envelope is opened, never naming the value", async () => {
+    await withCatalog(HOSTS, () => {
+      for (const host of SMUGGLING_HOSTS) {
+        const skipped = hostSkip(GOVERNED_ENGINE, { ...DEFINITION, host });
+        expect([host, skipped]).toEqual([host, [skipItem(ID, "DEFINITION_INVALID", { path: "host" })]]);
+        expect(JSON.stringify(skipped)).not.toContain(host.trim());
+      }
+    });
+    expect(opened).toEqual([]);
+  });
+
+  test("a host name, an IPv4 or IPv6 address, and a host with one slash at its end, which the open reads as that host, pass to the envelope", async () => {
+    await withCatalog(HOSTS, () => {
+      for (const host of ["db.example.internal", "db_1", "10.0.0.7", "::1", "[fd00::7]", "db.example.internal/"]) {
+        expect([host, hostSkip(GOVERNED_ENGINE, { ...DEFINITION, host })]).toEqual([
+          host,
+          [skipItem(ID, "READ_SECRET_UNOPENABLE", { level: "read" })],
+        ]);
+      }
+    });
+    const admitted = await withCatalog(HOSTS, () =>
+      admit([connectionRow({ definition: { ...DEFINITION, host: "db.example.internal/" } })], HOSTS_OPTIONS),
+    );
+    expect([itemsOf(admitted), enginesOf(admitted)]).toEqual([[], [GOVERNED_ENGINE]]);
+  });
+
+  test("an engine whose host is an endpoint URL admits one of a scheme it lists, and refuses any other text at host", async () => {
+    await withCatalog(HOSTS, () => {
+      for (const host of [
+        "plc.example.internal",
+        "other://plc.example.internal:4840",
+        "acme.tcp://reader@plc.example.internal:4840",
+        "acme.tcp://plc.example.internal:4840?x=1",
+        "acme.tcp://plc.example.internal:4840 ",
+      ]) {
+        expect([host, hostSkip(ENDPOINT_ENGINE, { host })]).toEqual([
+          host,
+          [skipItem(ID, "DEFINITION_INVALID", { path: "host" })],
+        ]);
+      }
+      expect(opened).toEqual([]);
+      for (const host of ["acme.tcp://plc.example.internal:4840", "acme.tcp://plc.example.internal/line-1"]) {
+        expect([host, hostSkip(ENDPOINT_ENGINE, { host })]).toEqual([
+          host,
+          [skipItem(ID, "READ_SECRET_UNOPENABLE", { level: "read" })],
+        ]);
+      }
+    });
+  });
+
+  test("an engine whose host is a name of its own admits a text one of its forms reads, and refuses a text none reads at host", async () => {
+    await withCatalog(HOSTS, () => {
+      for (const host of ["reader@myorg-myacct", "myorg-myacct/orders", "myorg_myacct", "myorg-myacct:443"]) {
+        expect([host, hostSkip(READING_ENGINE, { ...DEFINITION, host })]).toEqual([
+          host,
+          [skipItem(ID, "DEFINITION_INVALID", { path: "host" })],
+        ]);
+      }
+      expect(opened).toEqual([]);
+      for (const host of ["myorg-myacct", "https://myorg-myacct.acme-cloud.example/"]) {
+        expect([host, hostSkip(READING_ENGINE, { ...DEFINITION, host })]).toEqual([
+          host,
+          [skipItem(ID, "READ_SECRET_UNOPENABLE", { level: "read" })],
+        ]);
+      }
+    });
   });
 });

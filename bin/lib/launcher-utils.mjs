@@ -63,6 +63,8 @@ export function mcpUrlFor(hostname, port) {
  * - SEED_KUBERNETES_DISCOVERY_PATH: src/lib/seed/kubernetes-discovery-loader.ts
  * - OPENSHIFT_OAUTH_TOKEN_FILE, OPENSHIFT_API_CA_FILE: src/lib/openshift-auth/config.ts, read only in openshift sign-in
  * - LIBREDB_PROVIDERS_DIR: src/lib/provider-host/providers-dir.ts, read once at boot
+ * - LIBREDB_PROVIDER_INSTALL_DIR, LIBREDB_PROVIDER_GRANTS_FILE: src/lib/provider-install/install-mode.ts, read at boot
+ *   only in provider install store mode, whose preflight refuses a relative value the launcher did not resolve
  *
  * A variable only a provider package reads is not listed: its manifest declares it as a path (`runtime.env[].path`),
  * and the server resolves a relative value against the directory launchDirectoryEnv states. tests/unit/launcher-utils.test.ts
@@ -87,6 +89,8 @@ export const PATH_VARIABLES = Object.freeze([
   "OPENSHIFT_OAUTH_TOKEN_FILE",
   "OPENSHIFT_API_CA_FILE",
   "LIBREDB_PROVIDERS_DIR",
+  "LIBREDB_PROVIDER_INSTALL_DIR",
+  "LIBREDB_PROVIDER_GRANTS_FILE",
 ]);
 
 /**
@@ -254,6 +258,31 @@ export function bundledProvidersEnv(payloadDir) {
 }
 
 /**
+ * The variable that names Studio's built provider installer module to the server, whose boot install runs it as a child
+ * in provider install store mode (src/lib/provider-install/install-mode.ts reads it).
+ */
+export const PROVIDER_INSTALLER_VARIABLE = "LIBREDB_PROVIDER_INSTALLER";
+
+/**
+ * The sentence bin/studio.js prints, exit 1, when the environment it starts in already holds LIBREDB_PROVIDER_INSTALLER
+ * (docs/DISTRIBUTION.md, "Provider installer"): only Studio names the module the server runs as its installer, so a
+ * caller's value is refused rather than kept or silently replaced.
+ */
+export const PROVIDER_INSTALLER_REFUSAL =
+  "libredb-studio: LIBREDB_PROVIDER_INSTALLER is set in the environment this launcher runs in, and only Studio sets it: this launcher names the provider installer its package ships, so unset it (docs/DISTRIBUTION.md#provider-installer).";
+
+/**
+ * The provider installer the launcher hands the server: the package's own `dist/providers-install.mjs`, with its child
+ * admission `providers-admit.mjs` beside it, as an absolute path. Pure.
+ *
+ * @param {string} packageDir the package's root directory
+ * @returns {Record<string, string>}
+ */
+export function providerInstallerEnv(packageDir) {
+  return { [PROVIDER_INSTALLER_VARIABLE]: path.resolve(packageDir, "dist", "providers-install.mjs") };
+}
+
+/**
  * The variable that names the directory the launcher was run from (src/lib/provider-host/launch-directory.ts reads
  * it). It is a copy of `LAUNCH_DIRECTORY_VARIABLE` in that module, which tests/unit/launcher-utils.test.ts holds equal
  * to this one.
@@ -317,6 +346,23 @@ export const MALLOC_TUNABLES_VARIABLE = "GLIBC_TUNABLES";
 export function mallocTunablesEnv(platform, current) {
   if (current !== undefined || platform !== "linux") return {};
   return { [MALLOC_TUNABLES_VARIABLE]: "glibc.malloc.mmap_threshold=131072" };
+}
+
+/**
+ * The environment a launcher sets so that V8 caps the server's young generation at 8 MB semi-spaces:
+ * NODE_OPTIONS with `--max-semi-space-size=8` first, followed by the operator's own NODE_OPTIONS when it is set and
+ * non-empty. At boot and after request bursts V8 grows the young generation to 64 MB (Node 26) or 128 MB (Node 24) of
+ * semi-space and keeps it resident; with the flag the standalone server is ready at 191 MB RSS instead of 243 MB
+ * (#3532). Inside NODE_OPTIONS the last occurrence of a flag wins, so an operator's own `--max-semi-space-size` still
+ * decides and their other options are kept; the flag is never put on the node argv, where it would beat theirs. Bun
+ * accepts the flag and ignores it. Pure.
+ *
+ * @param {string | undefined} current NODE_OPTIONS in the launcher's environment, read from process.env
+ * @returns {{ NODE_OPTIONS: string }}
+ */
+export function youngGenerationEnv(current) {
+  const flag = "--max-semi-space-size=8";
+  return { NODE_OPTIONS: current ? `${flag} ${current}` : flag };
 }
 
 /**

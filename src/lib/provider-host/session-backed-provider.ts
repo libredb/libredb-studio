@@ -143,7 +143,8 @@
  * caller. `createDatabaseProvider`'s is in no cache, so no profile, owner removal or idle sweep applies to it. Nothing
  * in Studio's server imports this module.
  */
-import { deadlineSignal, type KeyScanRequest } from "@libredb/provider-sdk/calls";
+import type { KeyScanRequest } from "@libredb/provider-sdk/calls";
+import { callDeadline } from "@/lib/provider-host/core/call-deadline";
 import { callStudioVersion } from "@/lib/app-version";
 import { cancelEditorRun, runEditorQuery } from "@/lib/api/editor-query";
 import { type ObjectTree, objectTree } from "@/lib/api/object-tree";
@@ -409,7 +410,8 @@ function ownSessionHold(
   const open = async (stop: AbortSignal): Promise<void> => {
     const budget = packageConnectBudget(engine);
     const deadline = Date.now() + budget;
-    const signal = deadlineSignal(deadline, stop);
+    const opening = callDeadline(deadline, stop);
+    const { signal } = opening;
     let current: TargetEntry;
     try {
       const opened = await openEngineOnce(connection, engine, execution, { deadline, signal }, statementTimeoutMs);
@@ -419,6 +421,8 @@ function ownSessionHold(
       if (stop.aborted) throw notSent(new ConnectionError(OVERTAKEN_OPEN));
       if (signal.aborted) throw notSent(new StudioTimeoutRefusal(openDeadlineSentence(budget)));
       throw answered("open", error, "connect");
+    } finally {
+      opening.release();
     }
     if (stop.aborted) {
       await close(current);

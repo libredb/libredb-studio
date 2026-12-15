@@ -5,8 +5,10 @@
 #
 # verify refuses the tag unless it names vscode-extension/package.json's version
 # and its commit is on main; gates then run the same reusable workflow as every
-# push to main, with the smoke on macOS as well as Windows (smoke-os's
-# default), and upload the tested VSIX as the vscode-extension-vsix artifact.
+# push to main, with the smoke on Windows, as on main, and upload the tested
+# VSIX as the vscode-extension-vsix artifact. The macOS smoke runs once a day
+# in macos-daily.yml: a hosted macOS runner can stay unacquired for over an
+# hour, which twice cancelled 0.6.0's smoke and held its publish (#3368).
 #
 # publish then uploads that same VSIX to the Visual Studio Marketplace, from
 # the vscode-marketplace environment, which only vscode-extension-* tags can
@@ -58,6 +60,8 @@ jobs:
     name: Gates
     needs: verify
     uses: ./.github/workflows/vscode-extension.yml
+    with:
+      smoke-os: '["windows-latest"]'
 
   publish:
     name: Publish to the Visual Studio Marketplace

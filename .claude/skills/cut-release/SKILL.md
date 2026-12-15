@@ -21,7 +21,7 @@ below:
    it in a browser against real engines; it is part of the release, not an optional extra.
 
 ```
-bump commit on main -> all main workflows green -> draft release (hand-written notes)
+bump commit on main -> all main workflows green -> package and upgrade rehearsals green -> draft release (hand-written notes)
   -> push bare tag -> release-artifacts: build assets -> verify asset set -> PUBLISH (last)
      -> dispatch npm-publish (--ref tag, NO version input)
      -> dispatch docker-build-push (--ref tag, publish_latest=true; false for a release candidate) -> dispatch helm-release (tag ref)
@@ -110,11 +110,8 @@ They are hand edits too, so they go before `chart:bump`, and the bundle is regen
 - **Console plugin pin.** The plugin, `libredb/libredb-studio-openshift-plugin`, releases from its own repository and its own `RELEASING.md`; no catalog offers a plugin image until a Studio release pins it.
   When the release ships a new plugin version, take the digest from the `Image:` line of that plugin release's notes, confirm it with `crane digest ghcr.io/libredb/libredb-studio-openshift-plugin:<plugin-version>`, and write the whole `<plugin-version>@sha256:<digest>` reference into both `openshift.consolePlugin.image` in `charts/libredb-studio/values.yaml` and `RELATED_IMAGE_PLUGIN` in `operator/config/manager/manager.yaml`.
   `make -C operator bundle` then lists it in the CSV's `spec.relatedImages`; check that it is there.
-  Plugin versions stay 0.x until the first Studio release that ships OpenShift mode.
-- **The chart's image floor.** An openshift-mode render fails while the effective `image.tag` is a semver at or below 1.1.0, and the tag defaults to `appVersion`, so the bump that moves `appVersion` past 1.1.0 lifts the floor for the default image.
-  That bump also turns `the default image, appVersion 1.1.0, fails naming image.tag` in `tests/unit/helm-chart-openshift-mode.test.ts` red: rewrite it to assert the default renders, in the bump PR.
-  Then rewrite the sentences that describe the floor as still in force: `git grep -n -E "after 1\.1\.0|past 1\.1\.0|1\.1\.0 or earlier" -- docs charts/libredb-studio`.
-  Sentences that only say a feature needs an image after 1.1.0 stay true.
+- **The chart's image floor.** An openshift-mode render fails for an `image.tag` that is a semver at or below 1.1.0, the last release with no openshift sign-in (`tests/unit/helm-chart-openshift-mode.test.ts`, "the image floor").
+  `appVersion` has been past it since 1.2.0, so a bump changes nothing here.
 - **Bundle metadata.** After `make -C operator bundle`, the bundle must still carry the OpenShift floor and the seven feature annotations, all `"false"`:
 
 ```bash
@@ -172,6 +169,55 @@ client installs the chart into a cluster and our users install with Helm 3, and 
 `chart` job, its copy installing a chosen image tag, stays with it. The split is enforced by
 `tests/unit/helm-pin-matrix.test.ts` in the required test lane - do not unify the odd one out.
 
+**Rehearse the packages and the upgrade on the bump commit.**
+`release-artifacts.yml` refuses every commit but its tag, and the snap job publishes before the release does, so these runs are the only place a package leg or an upgrade fails before it costs a patch version (`docs/DISTRIBUTION.md`, "Rehearsing a release before the tag").
+Dispatch them once the six workflows above are green, while `main` still points at the bump commit, and check that each run's `headSha` is `<bump-sha>`:
+
+```bash
+short=$(git rev-parse --short=7 <bump-sha>)     # the image docker-build-push pushed for the bump commit is sha-$short
+gh workflow run package-rehearsal.yml --ref main -f image_tag="sha-$short"
+gh workflow run payload-rehearsal.yml --ref main
+gh workflow run flatpak-smoke.yml --ref main
+gh workflow run npm-publish.yml --ref main -f dry_run=true     # NO version input
+gh workflow run azure-marketplace-package.yml --ref main -f version="sha-$short" \
+  -f packageVersion="$(cat deploy/azure/package-version.txt)"
+```
+
+Then rehearse the upgrade from the previous release's data directory with `tests/live/upgrade-from-release-live.ts` (its docblock lists every variable and what it checks).
+Download the previous release's payload into a new empty directory and check it, build the candidate payload in a checkout of `<bump-sha>` that holds the release tags, and run the harness once per key source:
+
+```bash
+prev=<previous release, e.g. 2.0.0>
+s=<a new scratch directory>; mkdir -p "$s/dl" "$s/base" "$s/candidate"
+(cd "$s/dl" && gh release download "$prev" -R libredb/libredb-studio \
+  -p "libredb-studio-standalone-$prev-linux-x64.tar.gz" -p SHA256SUMS \
+  && sha256sum -c --ignore-missing SHA256SUMS)
+tar -xzf "$s/dl/libredb-studio-standalone-$prev-linux-x64.tar.gz" --strip-components=1 -C "$s/base"
+
+bun install --frozen-lockfile && bun run bundled:install
+heavy bash scripts/build-standalone-payload.sh dist --smoke
+tar -xzf "dist/libredb-studio-standalone-<version>-linux-x64.tar.gz" --strip-components=1 -C "$s/candidate"
+
+for key in jwt-secret bootstrap storage-key; do
+  UPGRADE_BASE_DIR="$s/base" UPGRADE_CANDIDATE_DIR="$s/candidate" UPGRADE_DATA_DIR="$s/sqlite-$key" \
+    UPGRADE_PORT=3310 UPGRADE_KEY_SOURCE="$key" heavy timeout 540 bun tests/live/upgrade-from-release-live.ts
+done
+```
+
+That is the SQLite store.
+Run the same loop again with `STORAGE_PROVIDER=postgres` and `STORAGE_POSTGRES_URL` naming an empty database on a throwaway PostgreSQL server, a new database for each run.
+Each case prints `ok` or `FAIL`, and the script exits non-zero when any case failed.
+
+The rest of the rehearsal is by hand: the candidate image started under each distinct deploy template contract (environment, port, volume, health path, command), one container at a time, and the catalog decision of `operator-release.yml`'s `submit-catalogs` job against a clone of each catalog it names (`k8s-operatorhub/community-operators` and `redhat-openshift-ecosystem/community-operators-prod`, forks under `libredb/`):
+
+```bash
+GITHUB_TOKEN=$(gh auth token) node scripts/operator-catalog-submission.mjs decide --version <version> \
+  --operator-dir <catalog clone>/operators/libredb-studio-operator --repo <upstream> --fork <fork>
+```
+
+A red rehearsal blocks the tag: fix it on `main` and rehearse the new bump commit, or the owner accepts that result in writing.
+Keep each run id or log with its result, since the release notes' `Action required:` lines come from what the upgrade legs found.
+
 ## Phase 3 - Draft release with hand-written notes
 
 Create the draft BEFORE pushing the tag. `release-artifacts` reuses an existing draft for the tag and
@@ -196,13 +242,7 @@ Notes conventions: English, no emoji, `##` sections that explain the change and 
 ```
 
 A change that makes users act gets an `Action required:` line near the top, one per change, saying what to do.
-The first release after 1.1.0 carries these:
-
-- Action required: Kubernetes-discovered connection ids change from 12 to 32 hex characters, and old `seed:k8s-<slug>-<12 hex>` links stop resolving.
-- Action required: on a cluster whose domain is not `cluster.local`, set `discovery.kubernetes.clusterDomain` (or `SEED_KUBERNETES_DISCOVERY_CLUSTER_DOMAIN`); otherwise no discovered database is listed.
-- Behaviour change: an unknown `NEXT_PUBLIC_AUTH_PROVIDER` value now refuses boot instead of falling back.
-- Action required (operator): before approving an upgrade's InstallPlan, check every stored `LibreDBStudio` against the upgrade checks in `docs/OPENSHIFT.md`, "Upgrading the operator"; a dropped backup key deletes the backup claim and its dumps.
-- Action required (operator): the operator now installs for its own namespace only, and OLM cannot move a 1.1.0 install there, so a 1.1.0 install is uninstalled and reinstalled as `docs/OPENSHIFT.md`, "Moving from operator 1.1.0", describes.
+1.2.0's release notes are an example.
 
 Security fixes are described as hardening, never as the attack they close: the details live in private notes, not in public release notes, the chart's `artifacthub.io/changes` or a commit body.
 
@@ -388,8 +428,9 @@ A release candidate has none of them: winget, Chocolatey and the AUR skip it, th
 | **CapRover catalog PR - a member opens it, after a test** | `caprover-fork.yml`, dispatched by `docker-build-push.yml` once the images passed their channel E2E, stages both templates on `libredb/caprover-one-click-apps` as `libredb-studio-<version>`, and never opens the PR: the catalog's maintainer takes a version bump only as a PR from someone who tested it (caprover/one-click-apps#1334). Install both templates from the branch on a CapRover, then open the PR from the link in that run's summary. With `update.fork.push: manual` the release run only validates: run the workflow by hand on the tag to push. Without `CAPROVER_CATALOG_TOKEN` no run pushes, by hand or not: add the secret first (deploy/caprover/README.md, "Releasing to the official catalog") |
 | **PaaS template bumps** (railway, dokploy, cosmos, kubero, fly) | `on_demand` channels, several in upstream repos; batch them rather than blocking a release |
 | **OperatorHub / community-operators catalogs - watch the bundle PRs, the owner approves any PR opened by hand** | The `submit-catalogs` job in `operator-release.yml` opens the bundle PR on both catalogs after the tag's controller image is public, and writes the `release-config.yaml` that makes `rh-operator-bundle-bot` open the community-operators-prod catalog PR after the bundle PR merges; a skip is a `::warning::` naming its reason (`docs/DISTRIBUTION.md`, "Automated submission"). Confirm both: `gh search prs --repo redhat-openshift-ecosystem/community-operators-prod "libredb-studio-operator" --state open`, and the same on `k8s-operatorhub/community-operators`. The `ci.yaml` `catalog_mapping` decides which OpenShift versions list the bundle, not the CSV's `v4.16` annotation, and today it maps v4.15 to v4.22: moving it to a v4.16 floor without the end-of-life v4.15 and v4.17 rows is a PR on the `libredb/community-operators-prod` fork, then `make catalogs` and `make validate-catalogs` for the mapped versions. That PR, a catalog PR the bot did not open, and any other upstream PR opened by hand are outward steps: draft them and open them only once the owner approves |
-| **Rancher extension - lockstep PR, released the same day by the owner** | `libredb/libredb-studio-rancher-extension` keeps a byte copy of `tests/fixtures/kubernetes-discovery-golden.json`, and its `Golden Fixture Matches Studio` CI job compares it with the file at the Studio tag named in `tests/unit/fixtures/kubernetes-discovery-golden.source.json`. On every release whose fixture differs from the copy, and on the first release after 1.1.0, open the extension PR (its Part E): set `tag` there to the new bare Studio tag, copy the file from that tag (`git show <version>:tests/fixtures/kubernetes-discovery-golden.json`), and adapt the extension's id and host code and tests until they agree. The 32-hex connection id and the dotted FQDN host `<name>-rw.<ns>.svc.<domain>.` are already in the extension's copy, taken from chart tag `libredb-studio-0.1.113` (extension #11), whose panel keeps the Service name up to `.svc` and checks that Studio's host extends it; the first release after 1.1.0 moves `tag` to a product tag. The extension's own `RELEASING.md` publishes it; that release and this Studio release are the owner's actions, proposed together and made the same day |
+| **Rancher extension - lockstep PR, released the same day by the owner** | `libredb/libredb-studio-rancher-extension` keeps a byte copy of `tests/fixtures/kubernetes-discovery-golden.json`, and its `Golden Fixture Matches Studio` CI job compares it with the file at the Studio tag named in its own `tests/unit/fixtures/kubernetes-discovery-golden.source.json`, at 1.2.0 since that release. On every release whose fixture differs from the copy, open the extension PR (its Part E): set `tag` there to the new bare Studio tag, copy the file from that tag (`git show <version>:tests/fixtures/kubernetes-discovery-golden.json`), and adapt the extension's id and host code and tests until they agree. The extension's own `RELEASING.md` publishes it; that release and this Studio release are the owner's actions, proposed together and made the same day |
 | **OpenShift console plugin - separate release** | The plugin repository cuts its own releases, before the Studio release that pins one (Phase 1). Nothing in the Studio chain publishes it, and a plugin bump with no new pinned digest in the chart and `RELATED_IMAGE_PLUGIN` reaches no user |
+| **VS Code extension - separate release** | The extension has its own version line and `vscode-extension-<version>` tag, and `docs/DISTRIBUTION.md`, "VS Code extension (Marketplace)", is its runbook: a version step PR, the `upgrade` job of `vscode-extension-insiders.yml` on `main`, then the owner's tag, which publishes to the Marketplace. Nothing in the Studio chain publishes it, and it bundles Studio's server at the commit it is tagged on, so cut it after this release only when the extension should carry the release's changes; once it is on the Marketplace, move `vscode-extension/test/upgrade-from.json` to it |
 | **AUR - watch only while `live`, do not push by hand** | The `aur` job in `release-artifacts.yml` renders `packaging/aur/PKGBUILD` for the tag, builds and `namcap`s it in an Arch container and pushes it to `ssh://aur@aur.archlinux.org/libredb-studio-bin.git`, after `publish-release` because makepkg downloads the tarballs from the release URL. Confirm it: `curl -s https://aur.archlinux.org/rpc/v5/info/libredb-studio-bin` shows `"Version":"<version>-1"`. The job skips cleanly while the `aur` channel is `pending`, when `AUR_SSH_PRIVATE_KEY` is missing, and for a prerelease tag, so a green job is not by itself proof it pushed; read its log. A red build or `namcap` step is a packaging bug: fix `packaging/aur/` in a PR, then push that fix as a `pkgrel` bump by hand (`packaging/aur/README.md`, Releases). Going live (the manual first push from the `channels@libredb.org` account, `status: live`, the secret) is a one-time step, not a release step |
 | **Chocolatey - watch only** | The `chocolatey` job in `release-artifacts.yml` pushes the package after publish, for a release only and never a candidate, while `update.ci_enabled` is true in `distribution/channels.yaml` (it is since 2026-08-24). Its push step is non-blocking, so read the step's log for a 403 rather than trusting the job's green |
 

@@ -80,7 +80,7 @@ export const STORAGE_COLLECTIONS: StorageCollection[] = [
  * Server-side storage provider interface.
  * Implements the Strategy Pattern — SQLite and PostgreSQL both implement this.
  */
-export interface ServerStorageProvider extends PasskeyStore {
+export interface ServerStorageProvider extends PasskeyStore, ProviderSetStore {
   /** Create tables if they don't exist */
   initialize(): Promise<void>;
   /** Get all collections for a user */
@@ -447,4 +447,147 @@ export interface StorageConfigResponse {
 export interface StorageChangeDetail {
   collection: StorageCollection;
   data: unknown;
+}
+
+/** What a set version did, as the admin screen applied it. A row holding any other value is refused by name when read. */
+export const PROVIDER_SET_ACTIONS = ["install", "upgrade", "remove", "revert"] as const;
+export type ProviderSetAction = (typeof PROVIDER_SET_ACTIONS)[number];
+
+/**
+ * A replica's state: `serving` or `install-failed` while it runs, `stopped` once its shutdown hook marked the row. A row
+ * holding any other value is refused by name when read.
+ */
+export const REPLICA_STATES = ["serving", "install-failed", "stopped"] as const;
+export type ReplicaState = (typeof REPLICA_STATES)[number];
+
+/** One row of `provider_set_versions` without its document, for the history. Times are ISO-8601 text. */
+export interface ProviderSetVersionSummary {
+  /** 1 for the first set; each apply writes the version above the highest. */
+  version: number;
+  /** The lowercase hex sha256 of the document's canonical form (`providerSetDigest`), as the writer stated it. */
+  digest: string;
+  /** The username of the admin who applied the plan. */
+  author: string;
+  action: ProviderSetAction;
+  /** The package name and version the action was about. */
+  subject: string;
+  createdAt: string;
+}
+
+/**
+ * One row of `provider_set_versions`. `document` is the `libredb.provider-set/1` text as written, byte for byte, which
+ * the store never reads: `readStoredSet` (src/lib/provider-install/stored-set.ts) reads it strictly.
+ */
+export interface ProviderSetVersion extends ProviderSetVersionSummary {
+  document: string;
+}
+
+/** One row of `provider_set_plans`: a candidate set and the report of its trial, until applied or purged. */
+export interface StoredProviderPlan {
+  /** Random, from the caller. */
+  id: string;
+  /** The version the plan was made against, 0 when the store held no set. */
+  baseVersion: number;
+  document: string;
+  digest: string;
+  action: ProviderSetAction;
+  subject: string;
+  /** The trial's report, JSON text the store never reads. */
+  report: string;
+  /** The username of the admin who made the plan; the applier may be another admin. */
+  author: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** The apply of one stored plan: `author` is the applier's username, `now` the instant expiry is judged at. */
+export interface ProviderPlanApply {
+  id: string;
+  author: string;
+  now: string;
+}
+
+/** One row of `provider_replicas`: what one server process runs, as it last reported. */
+export interface StoredReplica {
+  /** The host name the process runs on. */
+  replica: string;
+  /** Both null while the replica runs no installed set. */
+  runningVersion: number | null;
+  runningDigest: string | null;
+  state: ReplicaState;
+  /**
+   * Text the store never reads: a failed install as JSON, the digest that failed, each refusal's rule and sentence and
+   * `serving: "bundled"` (src/lib/provider-install/replica-report.ts).
+   */
+  detail: string | null;
+  bootedAt: string;
+  seenAt: string;
+}
+
+/**
+ * One stored connection as the removal warning names it: the owner of its `connections` row and its three readable
+ * fields, each null when the record does not hold it as text. No other field is read, so no secret is touched.
+ */
+export interface StoredConnectionEngine {
+  owner: string;
+  id: string | null;
+  name: string | null;
+  type: string | null;
+}
+
+/** A `connections` row whose list cannot be read: its text does not parse as JSON, or parses as no list. */
+export interface UnreadableConnections {
+  owner: string;
+  reason: "not-json" | "not-a-list";
+}
+
+export interface StoredConnectionEngines {
+  connections: StoredConnectionEngine[];
+  unreadable: UnreadableConnections[];
+}
+
+export type ProviderSetConflictReason = "plan-missing" | "plan-expired" | "base-moved";
+
+/** An apply the store refused on its own invariants. Nothing was written and the plan, if any, is kept. */
+export class ProviderSetConflict extends Error {
+  constructor(readonly reason: ProviderSetConflictReason) {
+    super(`provider set apply refused: ${reason}`);
+    this.name = "ProviderSetConflict";
+  }
+}
+
+/**
+ * The deployment's provider set (docs/STORAGE.md, "The provider set tables"): its versions, the plans not yet applied
+ * and the replicas' reports. Rows of these tables are written by the admin routes and the boot step only, and carry no
+ * credential, so the credential decorator forwards every method unchanged.
+ */
+export interface ProviderSetStore {
+  /** The highest version, or null when the store holds no set. */
+  readDesiredProviderSet(): Promise<ProviderSetVersion | null>;
+  /** Every version, newest first, without its document. */
+  listProviderSetVersions(): Promise<ProviderSetVersionSummary[]>;
+  /** One version with its document, or null. */
+  readProviderSetVersion(version: number): Promise<ProviderSetVersion | null>;
+  /**
+   * In one transaction: delete the plans whose expiry is before `purgeExpiredBefore`, then insert `plan`. An id the
+   * store already holds fails the insert, and nothing is written.
+   */
+  writeProviderPlan(plan: StoredProviderPlan, purgeExpiredBefore: string): Promise<void>;
+  /** One plan as stored, expired or not, or null. */
+  readProviderPlan(id: string): Promise<StoredProviderPlan | null>;
+  /**
+   * The compare and set, in one transaction holding the plan row and then the versions table: no plan is
+   * `ProviderSetConflict("plan-missing")`, an expiry at or before `now` is `"plan-expired"`, and a highest version
+   * other than the plan's base is `"base-moved"`; otherwise the version above the base is inserted with the plan's
+   * document, digest, action and subject, the applier as author and `now` as its time, and the plan is deleted.
+   */
+  applyProviderPlan(apply: ProviderPlanApply): Promise<ProviderSetVersion>;
+  /** Insert the replica's row, or replace every column of it. */
+  reportReplica(row: StoredReplica): Promise<void>;
+  /** Every replica row, ordered by replica. */
+  listReplicas(): Promise<StoredReplica[]>;
+  /** Delete the replica rows last seen before `seenBefore`; resolves to how many. */
+  pruneReplicas(seenBefore: string): Promise<number>;
+  /** Every stored connection's owner, id, name and type, read without opening anything, and the rows that do not read. */
+  listConnectionEngines(): Promise<StoredConnectionEngines>;
 }

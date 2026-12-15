@@ -25,7 +25,6 @@
  */
 
 import type { EditorExecutionContext, ProviderExecutionContext } from "./types";
-import { deadlineSignal } from "@libredb/provider-sdk/calls";
 import type { ServerLevel } from "@libredb/provider-sdk/manifest";
 import {
   buildPhase,
@@ -89,6 +88,7 @@ import {
   type OpenWait,
 } from "@/lib/provider-host/core/open-once";
 import { settleWithin, TEARDOWN_CLOSE_MS } from "@/lib/provider-host/core/teardown";
+import { callDeadline } from "@/lib/provider-host/core/call-deadline";
 import * as path from "path";
 
 // ============================================================================
@@ -443,7 +443,7 @@ function openExpired(flight: Flight<OpenMeta>): StudioTimeoutRefusal {
  * (`openCachedSession`).
  */
 const OPEN_DEADLINE: OpenDeadline<OpenMeta> = {
-  signal: (meta) => deadlineSignal(Date.now() + meta.budget),
+  arm: (meta) => callDeadline(Date.now() + meta.budget),
   expired: openExpired,
 };
 
@@ -935,6 +935,29 @@ export async function getOrCreateMetadataSession(
   if (packageSessionCapacity(connection) === "one")
     return getOrCreateEditorSession(connection, engine, execution, wait);
   return openPackageEntry(connection, engine, execution, wait, PACKAGE_METADATA_PLACE);
+}
+
+/**
+ * The metadata session `getOrCreateMetadataSession` would answer for `connection` of `engine` under `execution` when the
+ * cache already holds it, opened under the connection's statement timeout; null otherwise. A lookup, as
+ * `findCachedEditorEntry` is: it opens nothing and leaves the entry's idle clock alone, so a reader that only looks
+ * (fleet health's auto-refresh, src/app/api/admin/fleet-health/route.ts) never keeps a session from the idle sweep
+ * (#3534).
+ *
+ * @throws As `getOrCreateMetadataSession` throws for a connection with no id or one whose statement timeout is
+ *   malformed.
+ */
+export async function findCachedMetadataEntry(
+  connection: EngineConnection,
+  engine: EngineRecord,
+  execution: EditorExecutionContext,
+): Promise<CachedSession | null> {
+  if (!connection.id) throw refused("Connection ID is required");
+  const statementTimeoutMs = connectionStatementTimeout(connection);
+  const place = packageSessionCapacity(connection) === "one" ? PACKAGE_EDITOR_PLACE : PACKAGE_METADATA_PLACE;
+  const { editorKey } = await packageEditorKey(connection, engine, execution);
+  const entry = place.cache.get(place.key(editorKey));
+  return entry !== undefined && entry.statementTimeoutMs === statementTimeoutMs ? entry : null;
 }
 
 /** The route a late failure of a catalog admission's listing is logged under. */

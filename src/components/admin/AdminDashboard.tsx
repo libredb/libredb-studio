@@ -6,7 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { LogOut, ArrowLeft, LayoutDashboard, Wrench, Activity, Shield, FileText, Users } from "lucide-react";
+import { LogOut, ArrowLeft, LayoutDashboard, Wrench, Activity, Shield, FileText, Users, Package } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { ADMIN_SECTIONS, adminSectionFromPathname, adminSectionPath, type AdminSection } from "@/lib/admin-sections";
@@ -18,6 +18,7 @@ const SECTION_NAV: Record<AdminSection, { label: string; icon: typeof LayoutDash
   security: { label: "Security", icon: Shield },
   accounts: { label: "Accounts", icon: Users },
   audit: { label: "Audit", icon: FileText },
+  providers: { label: "Provider packages", icon: Package },
 };
 
 interface AdminDashboardProps {

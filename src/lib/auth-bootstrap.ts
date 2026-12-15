@@ -147,7 +147,53 @@ function printFirstRunBanner(filePath: string, adminPassword: string): void {
   );
 }
 
+/** Where a secret the server holds after the bootstrap came from: the environment, the bootstrap file, or nowhere. */
+export type AuthSecretOrigin = "environment" | "bootstrap-file" | "absent";
+
+/** The origins of `JWT_SECRET` and `ADMIN_PASSWORD` once the bootstrap ran. */
+export interface AuthSecretOrigins {
+  readonly jwtSecret: AuthSecretOrigin;
+  readonly adminPassword: AuthSecretOrigin;
+}
+
+const ORIGINS_KEY = Symbol.for("libredb-studio.auth-secret-origins");
+
+type OriginsHolder = { [ORIGINS_KEY]?: AuthSecretOrigins };
+
+/**
+ * Where `JWT_SECRET` and `ADMIN_PASSWORD` came from at boot, or null before `bootstrapAuth` ran: the provider install
+ * screen's restart cost names a secret the bootstrap file holds, which a new pod without that file generates anew
+ * (#3539). Kept on `globalThis`, since Next.js bundles the instrumentation apart from the route handlers.
+ */
+export function authSecretOrigins(): AuthSecretOrigins | null {
+  return (globalThis as OriginsHolder)[ORIGINS_KEY] ?? null;
+}
+
+/** Test seam: forgets the recorded origins. */
+export function forgetAuthSecretOrigins(): void {
+  delete (globalThis as OriginsHolder)[ORIGINS_KEY];
+}
+
+/** The origin of a variable the environment held before the bootstrap (`before`) and holds after it (`after`). */
+function originOf(before: string | undefined, after: string | undefined): AuthSecretOrigin {
+  if (before) return "environment";
+  return after ? "bootstrap-file" : "absent";
+}
+
+/**
+ * Fills a missing `JWT_SECRET` and, for local sign-in, `ADMIN_PASSWORD` from the bootstrap file, generating them once,
+ * then records where each came from (`authSecretOrigins`).
+ */
 export function bootstrapAuth(): void {
+  const before = { jwtSecret: process.env.JWT_SECRET, adminPassword: process.env.ADMIN_PASSWORD };
+  fillMissingAuthEnv();
+  (globalThis as OriginsHolder)[ORIGINS_KEY] = Object.freeze({
+    jwtSecret: originOf(before.jwtSecret, process.env.JWT_SECRET),
+    adminPassword: originOf(before.adminPassword, process.env.ADMIN_PASSWORD),
+  });
+}
+
+function fillMissingAuthEnv(): void {
   if (!isBootstrapEnabled()) return;
 
   const needSecret = !process.env.JWT_SECRET;

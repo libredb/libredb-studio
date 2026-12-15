@@ -3,7 +3,7 @@
  * clause id.
  *
  * A citation of a retired document or of a renamed section sends the reader nowhere, and nothing tells them it went
- * stale. The provider contract (https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.4.0/sdk/CONTRACT.md) is numbered by its own sections and carries no
+ * stale. The provider contract (https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.5.0/sdk/CONTRACT.md) is numbered by its own sections and carries no
  * clause ids, so a `C-n`, `M-n`, `S-n`, `E-n` or `V-n` names nothing: a sentence states its rule instead, and names
  * the code, the test or the contract section that holds it.
  *
@@ -43,6 +43,8 @@ const PLANTED: Readonly<Record<string, string>> = {
   "tests/unit/helm-chart-agent.test.ts":
     "asserts that the chart's agent warning no longer names the retired backlog document",
   "tests/unit/isolation-ratchet.test.ts": "plants document paths in the trees the ratchet's counters measure",
+  "tests/unit/lib/provider-install/tarball.test.ts":
+    "names the files of a published provider tarball, a Markdown file of its docs/ among them, as the entries the tar reader answers",
   "tests/unit/lib/db/provider-imports.test.ts":
     "plants Markdown files in the trees the import scanner must leave alone",
   "tests/unit/packaging-payload-root.test.ts":

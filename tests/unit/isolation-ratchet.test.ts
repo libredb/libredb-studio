@@ -1169,7 +1169,7 @@ describe("exceptions", () => {
     },
     {
       kind: "frozen governance sample data",
-      ids: ["postgres", "mysql", "mssql", "oracle", "mongodb"],
+      ids: ["postgres", "mysql", "mssql", "oracle", "mongodb", "redis"],
       files: /^scripts\/generate-governance-(manifest|vectors)\.ts$/,
       reason:
         "a sample value of the engine column in the published governance contract, frozen by its pinned SHA-256 and lsb1 vectors, not engine knowledge",

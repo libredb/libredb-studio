@@ -551,15 +551,28 @@ describe("readEngineLayout", () => {
     );
   });
 
+  test("refuses a bundled manifest that is not JSON with the bundled set's refusal, naming the file", () => {
+    const root = plant({
+      ...plantedBundledList(["@libredb/provider-acme"]),
+      ...plantedInstalledPackage("@libredb/provider-acme", "{"),
+    });
+
+    // The bundled set names the manifest by its absolute path, in the platform's separators.
+    expect(() => readEngineLayout(root)).toThrow(
+      path.join("distribution", "bundled", "node_modules", "@libredb", "provider-acme", "libredb-provider.json"),
+    );
+  });
+
   test("refuses a bundled manifest that has no engines array of string ids, naming the file", () => {
-    for (const manifest of ["{", { engines: {} }, { engines: [{}] }, { engines: [{ id: 3 }] }]) {
+    for (const manifest of [{ engines: {} }, { engines: [{}] }, { engines: [{ id: 3 }] }]) {
       const root = plant({
         ...plantedBundledList(["@libredb/provider-acme"]),
         ...plantedInstalledPackage("@libredb/provider-acme", manifest),
       });
 
+      // The check names the manifest by its repository-relative path, with forward slashes on every platform.
       expect(() => readEngineLayout(root)).toThrow(
-        path.join("distribution", "bundled", "node_modules", "@libredb", "provider-acme", "libredb-provider.json"),
+        "distribution/bundled/node_modules/@libredb/provider-acme/libredb-provider.json: expected an engines array whose every entry has a string id",
       );
     }
   });

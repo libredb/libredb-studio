@@ -1,14 +1,13 @@
 import {
   BATCH_MAX_BYTES,
   type Column,
-  deadlineSignal,
   type ExecuteAnswer,
   type ExecuteRequest,
   PAGE_MAX_BYTES,
   type PageBound,
   type PumpLimits,
 } from "@libredb/provider-sdk/calls";
-import { contextOn, hostPorts } from "@/lib/api/editor-query";
+import { hostPorts, withCallContext } from "@/lib/api/editor-query";
 import { isPackageFailure, packageStatementFailure, packageWarnings } from "@/lib/api/package-errors";
 import { markedCall, type ReadOnlyStatementTarget, readOnlyPageResult } from "@/lib/api/session-target";
 import { markNotSent, QueryError, StudioTimeBudgetRefusal } from "@/lib/db/errors";
@@ -254,16 +253,18 @@ async function readOnlySessionPage(
   let record: Awaited<ReturnType<HostCore["executeCall"]>>;
   try {
     record = await markedCall(target, () =>
-      core.executeCall(
-        session,
-        request,
-        {
-          ...contextOn(deadline, deadlineSignal(deadline, call.caller), target.env, target.socketEgress),
-          // The run's or the call's ledger, as a host service.
-          ...(budget.readAllowance !== undefined && { readAllowance: packageReadAllowance(budget.readAllowance) }),
-        },
-        pumpLimits,
-        hostPorts(call.route),
+      withCallContext(deadline, call.caller, target, (ctx) =>
+        core.executeCall(
+          session,
+          request,
+          {
+            ...ctx,
+            // The run's or the call's ledger, as a host service.
+            ...(budget.readAllowance !== undefined && { readAllowance: packageReadAllowance(budget.readAllowance) }),
+          },
+          pumpLimits,
+          hostPorts(call.route),
+        ),
       ),
     );
   } catch (error) {

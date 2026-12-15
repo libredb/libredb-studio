@@ -115,6 +115,12 @@ class LibredbStudio < Formula
       if [ "$(uname -s)" = "Linux" ] && [ -z "${GLIBC_TUNABLES+set}" ]; then
         export GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072
       fi
+      # V8's young generation capped at 8 MB semi-spaces: V8 otherwise grows
+      # it to 64 MB or more at start-up and after bursts of requests and
+      # keeps it resident (#3532). The flag goes first, so an operator's own
+      # NODE_OPTIONS, kept after it, still decides: inside NODE_OPTIONS the
+      # last value wins.
+      export NODE_OPTIONS="--max-semi-space-size=8${NODE_OPTIONS:+ $NODE_OPTIONS}"
       exec "#{Formula["node@24"].opt_bin}/node" "#{libexec}/server.js" "$@"
     SCRIPT
     (bin/"libredb-studio").chmod 0755

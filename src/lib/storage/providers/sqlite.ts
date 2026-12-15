@@ -6,6 +6,23 @@
 
 import { accountFromRow, type AccountRow } from "../account-row";
 import { PASSKEY_COLUMNS, PASSKEY_COLUMNS_OF_C, passkeyFromRow, type PasskeyRow } from "../passkey-row";
+import {
+  connectionEnginesOf,
+  PLAN_COLUMNS,
+  planFromRow,
+  planValues,
+  type ProviderPlanRow,
+  type ProviderSetSummaryRow,
+  type ProviderSetVersionRow,
+  REPLICA_COLUMNS,
+  replicaFromRow,
+  type ReplicaRow,
+  replicaValues,
+  SET_SUMMARY_COLUMNS,
+  SET_VERSION_COLUMNS,
+  setSummaryFromRow,
+  setVersionFromRow,
+} from "../provider-set-row";
 import type {
   AccountUpdateOptions,
   AccountWriteOptions,
@@ -13,15 +30,21 @@ import type {
   PasskeyRegistrationWrite,
   PasskeyRemovalWrite,
   PasskeySignInWrite,
+  ProviderPlanApply,
+  ProviderSetVersion,
+  ProviderSetVersionSummary,
   SealableStorageProvider,
   SpentChallenge,
   StorageCollection,
   StorageData,
   StoredAccount,
   StoredCredentialRewrite,
+  StoredConnectionEngines,
   StoredCredentialRewriteResult,
   StoredFactorRow,
   StoredPasskey,
+  StoredProviderPlan,
+  StoredReplica,
   CredentialEnvelopeState,
 } from "../types";
 import {
@@ -33,6 +56,7 @@ import {
   PasskeyRegistrationConflict,
   PasskeyRemovalConflict,
   PasskeySignInConflict,
+  ProviderSetConflict,
   STORAGE_COLLECTIONS,
 } from "../types";
 import type { DatabaseConnection } from "@/lib/types";
@@ -70,6 +94,9 @@ const STORE_TABLES = [
   "passkey_users",
   "passkey_credentials",
   "passkey_spent_challenges",
+  "provider_set_versions",
+  "provider_set_plans",
+  "provider_replicas",
 ] as const;
 
 export class SQLiteStorageProvider implements SealableStorageProvider {
@@ -166,7 +193,37 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
           challenge_hash TEXT PRIMARY KEY,
           expires_at     TEXT NOT NULL
         );
-        CREATE INDEX IF NOT EXISTS passkey_spent_challenges_expiry ON passkey_spent_challenges (expires_at)
+        CREATE INDEX IF NOT EXISTS passkey_spent_challenges_expiry ON passkey_spent_challenges (expires_at);
+        CREATE TABLE IF NOT EXISTS provider_set_versions (
+          version    INTEGER PRIMARY KEY,
+          document   TEXT NOT NULL,
+          digest     TEXT NOT NULL,
+          author     TEXT NOT NULL,
+          action     TEXT NOT NULL,
+          subject    TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS provider_set_plans (
+          id           TEXT PRIMARY KEY,
+          base_version INTEGER NOT NULL,
+          document     TEXT NOT NULL,
+          digest       TEXT NOT NULL,
+          action       TEXT NOT NULL,
+          subject      TEXT NOT NULL,
+          report       TEXT NOT NULL,
+          author       TEXT NOT NULL,
+          created_at   TEXT NOT NULL,
+          expires_at   TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS provider_replicas (
+          replica         TEXT PRIMARY KEY,
+          running_version INTEGER,
+          running_digest  TEXT,
+          state           TEXT NOT NULL,
+          detail          TEXT,
+          booted_at       TEXT NOT NULL,
+          seen_at         TEXT NOT NULL
+        )
       `);
         if (existed === undefined) {
           this.db!.prepare("INSERT INTO storage_meta (key, value) VALUES (?, ?)").run(
@@ -591,6 +648,123 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
       return { kind: "rewritten", backup };
     });
     return run.immediate();
+  }
+
+  async readDesiredProviderSet(): Promise<ProviderSetVersion | null> {
+    this.ensureDb();
+    const row = this.db!.prepare(
+      `SELECT ${SET_VERSION_COLUMNS} FROM provider_set_versions ORDER BY version DESC LIMIT 1`,
+    ).get() as ProviderSetVersionRow | undefined;
+    return row ? setVersionFromRow(row) : null;
+  }
+
+  async listProviderSetVersions(): Promise<ProviderSetVersionSummary[]> {
+    this.ensureDb();
+    const rows = this.db!.prepare(
+      `SELECT ${SET_SUMMARY_COLUMNS} FROM provider_set_versions ORDER BY version DESC`,
+    ).all() as ProviderSetSummaryRow[];
+    return rows.map(setSummaryFromRow);
+  }
+
+  async readProviderSetVersion(version: number): Promise<ProviderSetVersion | null> {
+    this.ensureDb();
+    const row = this.db!.prepare(`SELECT ${SET_VERSION_COLUMNS} FROM provider_set_versions WHERE version = ?`).get(
+      version,
+    ) as ProviderSetVersionRow | undefined;
+    return row ? setVersionFromRow(row) : null;
+  }
+
+  async writeProviderPlan(plan: StoredProviderPlan, purgeExpiredBefore: string): Promise<void> {
+    this.ensureDb();
+    const write = this.db!.transaction(() => {
+      this.db!.prepare("DELETE FROM provider_set_plans WHERE expires_at < ?").run(purgeExpiredBefore);
+      this.db!.prepare(`INSERT INTO provider_set_plans (${PLAN_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        ...planValues(plan),
+      );
+    });
+    write.immediate();
+  }
+
+  async readProviderPlan(id: string): Promise<StoredProviderPlan | null> {
+    this.ensureDb();
+    const row = this.db!.prepare(`SELECT ${PLAN_COLUMNS} FROM provider_set_plans WHERE id = ?`).get(id) as
+      | ProviderPlanRow
+      | undefined;
+    return row ? planFromRow(row) : null;
+  }
+
+  /**
+   * `ProviderSetStore.applyProviderPlan`: one IMMEDIATE transaction, so the write lock is held from the plan read to
+   * the commit and a second apply, in this process or another, reads the version this one wrote.
+   */
+  async applyProviderPlan(apply: ProviderPlanApply): Promise<ProviderSetVersion> {
+    this.ensureDb();
+    const run = this.db!.transaction((): ProviderSetVersion => {
+      const row = this.db!.prepare(`SELECT ${PLAN_COLUMNS} FROM provider_set_plans WHERE id = ?`).get(apply.id) as
+        | ProviderPlanRow
+        | undefined;
+      if (!row) throw new ProviderSetConflict("plan-missing");
+      const plan = planFromRow(row);
+      if (plan.expiresAt <= apply.now) throw new ProviderSetConflict("plan-expired");
+      const highest = this.db!.prepare(
+        "SELECT COALESCE(MAX(version), 0) AS version FROM provider_set_versions",
+      ).get() as {
+        version: number;
+      };
+      if (highest.version !== plan.baseVersion) throw new ProviderSetConflict("base-moved");
+      const written: ProviderSetVersion = {
+        version: plan.baseVersion + 1,
+        digest: plan.digest,
+        author: apply.author,
+        action: plan.action,
+        subject: plan.subject,
+        createdAt: apply.now,
+        document: plan.document,
+      };
+      this.db!.prepare(`INSERT INTO provider_set_versions (${SET_VERSION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+        written.version,
+        written.digest,
+        written.author,
+        written.action,
+        written.subject,
+        written.createdAt,
+        written.document,
+      );
+      this.db!.prepare("DELETE FROM provider_set_plans WHERE id = ?").run(plan.id);
+      return written;
+    });
+    return run.immediate();
+  }
+
+  async reportReplica(row: StoredReplica): Promise<void> {
+    this.ensureDb();
+    this.db!.prepare(
+      `INSERT INTO provider_replicas (${REPLICA_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (replica) DO UPDATE SET running_version = excluded.running_version,
+         running_digest = excluded.running_digest, state = excluded.state, detail = excluded.detail,
+         booted_at = excluded.booted_at, seen_at = excluded.seen_at`,
+    ).run(...replicaValues(row));
+  }
+
+  async listReplicas(): Promise<StoredReplica[]> {
+    this.ensureDb();
+    const rows = this.db!.prepare(
+      `SELECT ${REPLICA_COLUMNS} FROM provider_replicas ORDER BY replica`,
+    ).all() as ReplicaRow[];
+    return rows.map(replicaFromRow);
+  }
+
+  async pruneReplicas(seenBefore: string): Promise<number> {
+    this.ensureDb();
+    return this.db!.prepare("DELETE FROM provider_replicas WHERE seen_at < ?").run(seenBefore).changes;
+  }
+
+  async listConnectionEngines(): Promise<StoredConnectionEngines> {
+    this.ensureDb();
+    const rows = this.db!.prepare(
+      "SELECT user_id, data FROM user_storage WHERE collection = 'connections' ORDER BY user_id",
+    ).all() as { user_id: string; data: string }[];
+    return connectionEnginesOf(rows);
   }
 
   /** The `credential_envelope` row's value, or undefined when the store has none. */

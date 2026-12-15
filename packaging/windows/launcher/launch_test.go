@@ -171,9 +171,30 @@ func TestLauncherEnvAddsOnlyItsOwnVariables(t *testing.T) {
 	for _, entry := range env[len(environ):] {
 		added = append(added, entry[:strings.Index(entry, "=")])
 	}
-	want := []string{"HOSTNAME", "STORAGE_SQLITE_PATH", "LIBREDB_BUNDLED_PROVIDERS_DIR", "NODE_ENV", "NEXT_MANUAL_SIG_HANDLE"}
+	want := []string{"HOSTNAME", "STORAGE_SQLITE_PATH", "LIBREDB_BUNDLED_PROVIDERS_DIR", "NODE_ENV", "NEXT_MANUAL_SIG_HANDLE", "NODE_OPTIONS"}
 	if !slices.Equal(added, want) {
 		t.Errorf("launcherEnv added %v, want %v", added, want)
+	}
+}
+
+// V8's young generation is capped at 8 MB semi-spaces (#3532): the flag
+// comes first and an operator's own NODE_OPTIONS, in any letter case,
+// follows it, so their options are kept and their own value of the flag wins.
+func TestLauncherEnvCapsTheYoungGeneration(t *testing.T) {
+	cases := []struct {
+		name    string
+		environ []string
+		want    string
+	}{
+		{"unset", []string{"PATH=x"}, "--max-semi-space-size=8"},
+		{"empty", []string{"NODE_OPTIONS="}, "--max-semi-space-size=8"},
+		{"operator's own", []string{"NODE_OPTIONS=--max-semi-space-size=16 --no-warnings"}, "--max-semi-space-size=8 --max-semi-space-size=16 --no-warnings"},
+		{"another letter case", []string{"node_options=--no-warnings"}, "--max-semi-space-size=8 --no-warnings"},
+	}
+	for _, c := range cases {
+		if last := lastValue(t, launcherEnv(c.environ, testProviders), "NODE_OPTIONS"); last != c.want {
+			t.Errorf("%s: NODE_OPTIONS = %q, want %q", c.name, last, c.want)
+		}
 	}
 }
 

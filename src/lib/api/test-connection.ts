@@ -3,11 +3,11 @@ import {
   type CheckCaution,
   cautionText,
   checkTestConnectionFacet,
-  deadlineSignal,
   TEST_CONNECTION_CHECK_BUDGET_MS,
 } from "@libredb/provider-sdk/calls";
 import { callStudioVersion } from "@/lib/app-version";
-import { contextOn } from "@/lib/api/editor-query";
+import { contextOn, withCallContext } from "@/lib/api/editor-query";
+import { callDeadline } from "@/lib/provider-host/core/call-deadline";
 import { isPackageFailure, logPackageDefect, packageFailureAnswer } from "@/lib/api/package-errors";
 import { type HealthWithin, readSessionHealthWithin } from "@/lib/api/provider-monitoring";
 import { connectionFieldRefusal } from "@/lib/db/connection-field-rules";
@@ -144,18 +144,19 @@ export async function packageCheckCautions(
   // Taken before the call, so a host core not yet installed throws here by name.
   const core = hostCore();
   const deadline = Math.min(Date.now() + budgetMs, outer?.deadline ?? Number.POSITIVE_INFINITY);
-  const ctx = contextOn(deadline, deadlineSignal(deadline, outer?.signal), opened.env, opened.socketEgress);
   let record: Awaited<ReturnType<typeof core.testConnectionCheckCall>>;
   try {
-    record = await core.testConnectionCheckCall(session, ctx, {
-      late: (error) =>
-        logger.warn("A provider package's Test Connection check failed after Studio stopped waiting", {
-          route,
-          engine: engine.id,
-          kind: errorKind(error),
-          code: errorCode(error),
-        }),
-    });
+    record = await withCallContext(deadline, outer?.signal, opened, (ctx) =>
+      core.testConnectionCheckCall(session, ctx, {
+        late: (error) =>
+          logger.warn("A provider package's Test Connection check failed after Studio stopped waiting", {
+            route,
+            engine: engine.id,
+            kind: errorKind(error),
+            code: errorCode(error),
+          }),
+      }),
+    );
   } catch (error) {
     if (outer?.signal.aborted) return [];
     logger.error("A provider package's Test Connection check did not finish", withholdProviderError(scrub, error), {
@@ -298,7 +299,8 @@ export async function testConnection(
     throw refused;
   }
   const budget = packageConnectBudget(engine);
-  const deadline = deadlineSignal(now + budget);
+  const testDeadline = callDeadline(now + budget);
+  const deadline = testDeadline.signal;
   let late: ConnectionError | undefined;
   const expired = (): ConnectionError => {
     late ??= new ConnectionError(testDeadlineSentence(budget));
@@ -442,7 +444,13 @@ export async function testConnection(
   };
   // Through the tunnel, never around it (#457), where the record offers one, a granted package engine's: `withEngineOneShotTunnel` owns the tunnel's whole lifetime because nothing here is cached, so no eviction
   // would ever close a pooled one - and every failed test click would strand it.
-  const tested = engine.offers.sshTunnel ? withEngineOneShotTunnel(connection, engine, scrub, test) : test(connection);
-  // The tunnel's own open is inside the deadline too: the answer does not wait for a tunnel still opening.
-  return await within(tested);
+  // The tunnel's own open is inside the deadline too: the answer does not wait for a tunnel still opening. The deadline
+  // is released once the test settled, or after it aborted, so a finished test holds no timer (#3531).
+  try {
+    return await within(
+      engine.offers.sshTunnel ? withEngineOneShotTunnel(connection, engine, scrub, test) : test(connection),
+    );
+  } finally {
+    testDeadline.release();
+  }
 }

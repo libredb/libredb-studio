@@ -244,7 +244,8 @@ function latestRevocations(rows: readonly Row[]): RevocationTally {
 function canaryResult(envelope: unknown): CanaryResult {
   if (typeof envelope !== "string") return "FORMAT";
   try {
-    const opened = openGovernedSecret(envelope, CANARY_BINDING);
+    // The canary's engine is no engine of the catalog, so it carries the plaintext keys alone.
+    const opened = openGovernedSecret(envelope, CANARY_BINDING, []);
     const keys = Object.keys(opened);
     return keys.length === 1 && opened.user === CANARY_USER ? "ok" : "PLAINTEXT_INVALID";
   } catch (error) {

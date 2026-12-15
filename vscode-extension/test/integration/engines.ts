@@ -83,12 +83,16 @@ const mssql: EngineFixture = {
 const mysql: EngineFixture = {
   service: "mysql",
   label: "MySQL",
+  // A fresh server has not cached root's caching_sha2_password hash, and the provider never fetches the server's RSA
+  // public key over a connection without TLS, so the first login needs TLS; require encrypts and skips the validation a
+  // self-signed local server fails.
   connection: (engine, id, over = {}) => ({
     ...base(engine, id),
     type: "mysql",
     user: "root",
     password: engine.environment.MYSQL_ROOT_PASSWORD,
     database: engine.environment.MYSQL_DATABASE,
+    ssl: { mode: "require" },
     ...over,
   }),
   setup: [

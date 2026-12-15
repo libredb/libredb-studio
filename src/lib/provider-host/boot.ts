@@ -20,8 +20,13 @@
  * 3. otherwise runs `bootAdmission` over both under `PROVIDER_IMPORT_DEADLINE_MS` with `moduleMcpTools`; a lock refused
  *    as a whole, a set directory that does not exist among them, prints the boot banner the other boot checks print,
  *    naming the lock and the rule and, for the bundled lock, that it is Studio's own, exits with 1 and answers false,
- *    installing no catalog and leaving the boot begun;
- * 4. installs the catalog `composeServerCatalog` composes from the packages admitted and refused, and answers true.
+ *    installing no catalog and leaving the boot begun; except the lock of an operator directory that is the provider set
+ *    the boot install adopted (src/lib/provider-install/install-outcome.ts, `refuseInstalledSet`), which is recorded and
+ *    logged as that install's `install-directory-refused` failure, after which step 3 runs again over the bundled
+ *    directory alone;
+ * 4. installs the catalog `composeServerCatalog` composes from the packages admitted and refused, records each package's
+ *    state, named only by its lock entry, for the admin route `GET /api/admin/providers` (./package-states), and answers
+ *    true.
  * An error thrown by any step after the boot began, from admission or composition alike, ends the boot unfinished
  * (`endServerCatalogBootUnfinished`) and is thrown on unchanged, so a reader composed once per installed catalog names
  * the boot that did not finish rather than a pending one.
@@ -67,7 +72,8 @@
  *
  * Every refused package is logged once, by its refusal's one-line sentence: at warn, or at error with the value the
  * entry threw as the logged error for `import-threw`, so the thrown value is never in the sentence. An admitted package
- * is logged at info with its name, version, engine ids and the directory it came from, `bundled` or `operator`. An
+ * is logged at info with its name, version, engine ids, the directory it came from, `bundled` or `operator`, and its
+ * lock entry's source, `local` or `registry`. An
  * import that settles after its deadline is logged at warn by its package and stays refused. A synchronous hang at
  * import blocks the boot. For each package of the operator's directory the set rules keep, each claim its lock
  * grants loosen (`loosenedClaims` in src/lib/db/server-catalog-compose.ts) is logged once at warn, `An operator grant
@@ -101,10 +107,12 @@ import {
 } from "@/lib/db/server-catalog-compose";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import { logger } from "@/lib/logger";
+import { refuseInstalledSet } from "@/lib/provider-install/install-outcome";
 import * as admission from "./admission";
 import { PROVIDER_IMPORT_DEADLINE_MS } from "./admission-record";
 import { logAdmitted, logLateSettle, logRefusal } from "./admission-log";
 import { recordPackageDirectories } from "./package-directories";
+import { type LoosenedEngineClaims, type ProviderPackageState, recordProviderPackageStates } from "./package-states";
 import { withManifestGrants } from "./manifest-grants";
 import { catalogConflictRefusal, type LockRefusal, type PackageRefusal } from "./provider-refusals";
 import { bundledProvidersDirectory, providersDirectory } from "./providers-dir";
@@ -157,6 +165,8 @@ export type BootAdmission =
        * grants as its package rows: the one to compose with.
        */
       readonly register: GrantRegister;
+      /** Each package of both locks and what became of it, in the order the locks were read (./package-states). */
+      readonly packages: readonly ProviderPackageState[];
     };
 
 /** The package a refusal names, as the composer reads it, with the engine ids its lock entry names. */
@@ -198,6 +208,16 @@ export async function bootAdmission(
   const catalogEngines = (directory: DirectoryKind, engines: readonly string[]): readonly string[] =>
     directory === "bundled" ? engines : Object.freeze(engines.filter((id) => !bundledEngines.has(id)));
   const refused: RefusedForCatalog[] = [];
+  // Each package's state, recorded where its outcome is decided (./package-states).
+  const states: ProviderPackageState[] = [];
+  const refuse = (
+    directory: DirectoryKind,
+    pkg: providersLock.VerifiedPackage | providersLock.RefusedPackage,
+    refusal: PackageRefusal,
+  ) => {
+    states.push(packageState(directory, pkg, { code: refusal.code, rule: refusal.rule }, []));
+    refused.push(refusedOf(refusal, catalogEngines(directory, pkg.engines)));
+  };
   const verified: { readonly directory: DirectoryKind; readonly pkg: providersLock.VerifiedPackage }[] = [];
   for (const { directory, lock } of reads) {
     for (const pkg of lock.packages) {
@@ -206,7 +226,7 @@ export async function bootAdmission(
         continue;
       }
       logRefusal(ROUTE, pkg.refusal);
-      refused.push(refusedOf(pkg.refusal, catalogEngines(directory, pkg.engines)));
+      refuse(directory, pkg, pkg.refusal);
     }
   }
   // Before any import: a lock grant whose key `register` already holds is thrown here, as `duplicate-key`.
@@ -253,7 +273,7 @@ export async function bootAdmission(
         continue;
       }
       logRefusal(ROUTE, answer.refusal, answer.cause);
-      refused.push(refusedOf(answer.refusal, catalogEngines(directory, pkg.engines)));
+      refuse(directory, pkg, answer.refusal);
     }
   }
   const forCatalog = (
@@ -284,28 +304,67 @@ export async function bootAdmission(
       conflict === undefined ? admission.registerAdmission(answer) : catalogConflictRefusal(answer, conflict.rule);
     if (refusal !== undefined) {
       logRefusal(ROUTE, refusal);
-      refused.push(refusedOf(refusal, catalogEngines(directory, pkg.engines)));
+      refuse(directory, pkg, refusal);
       continue;
     }
-    logAdmitted(ROUTE, answer, answer.engines, directory);
+    logAdmitted(ROUTE, answer, answer.engines, { directory, source: pkg.source });
+    const admittedPkg = forCatalog(directory, pkg, answer);
+    // Each engine its lock entry names, whose grants loosen a claim: a bundled package's by its manifest's grants, an
+    // operator package's by its lock entry's.
+    const loosened = pkg.engines.flatMap((engine): LoosenedEngineClaims[] => {
+      const claims = loosenedClaims(admittedPkg, engine, granted);
+      return claims.length === 0 ? [] : [{ engine, claims }];
+    });
+    states.push(packageState(directory, pkg, null, loosened));
     if (directory === "operator") {
       if (answer.manifest.engines.some((engine) => engine.grants !== undefined)) {
         logger.warn(MANIFEST_GRANTS_NOT_READ, { route: ROUTE, package: `${answer.name} ${answer.version}` });
       }
-      for (const { engine } of pkg.grants) {
-        for (const claim of loosenedClaims(forCatalog(directory, pkg, answer), engine, granted)) {
+      for (const { engine, claims } of loosened) {
+        for (const claim of claims) {
           logger.warn(LOOSENED, { route: ROUTE, package: `${answer.name} ${answer.version}`, engine, claim });
         }
       }
     }
-    kept.push(forCatalog(directory, pkg, answer));
+    kept.push(admittedPkg);
   }
   return Object.freeze({
     read: true,
     admitted: Object.freeze(kept),
     refused: Object.freeze(refused),
     register: granted,
+    // The bundled directory's packages first, each directory's in package-name order, the order its lock's read answers.
+    packages: Object.freeze(
+      states.sort(
+        (a, b) => Number(a.directory === "operator") - Number(b.directory === "operator") || (a.name < b.name ? -1 : 1),
+      ),
+    ),
   });
+}
+
+/**
+ * The state of `pkg` of the `directory` lock, named only by its lock entry, refused with `refusal`'s code and rule, or
+ * admitted where it is null with the claims `loosened` names (./package-states).
+ */
+function packageState(
+  directory: DirectoryKind,
+  pkg: providersLock.VerifiedPackage | providersLock.RefusedPackage,
+  refusal: ProviderPackageState["refusal"],
+  loosened: readonly LoosenedEngineClaims[],
+): ProviderPackageState {
+  return {
+    directory,
+    name: pkg.name,
+    version: pkg.version,
+    engines: pkg.engines,
+    digest: pkg.verified ? pkg.digest : null,
+    state: refusal === null ? "admitted" : "refused",
+    refusal,
+    source: pkg.source,
+    grantSource: directory === "bundled" ? "manifest" : "lock",
+    loosenedClaims: loosened,
+    nativeAddon: pkg.verified ? pkg.files.some((file) => admission.isNativeAddonFile(file.path)) : null,
+  };
 }
 
 /**
@@ -412,7 +471,15 @@ async function bootOnce(moduleMcpTools: readonly string[], directoriesOf: () => 
 async function admitAndInstall(moduleMcpTools: readonly string[], directories: BootDirectories): Promise<boolean> {
   if (directories.bundled === null && directories.operator === null) return refuseBootWithoutDirectory();
   const answer = await bootAdmission(directories, PROVIDER_IMPORT_DEADLINE_MS, STUDIO_GRANT_REGISTER, moduleMcpTools);
-  if (!answer.read) return refuseBoot(answer.refusal, answer.directory);
+  if (!answer.read) {
+    // An installed provider set's lock refused as a whole is that install's failure, not the boot's: the bundled
+    // directory is admitted alone (src/lib/provider-install/install-outcome.ts).
+    if (answer.directory === "operator" && refuseInstalledSet(directories.operator, answer.refusal.sentence)) {
+      return admitAndInstall(moduleMcpTools, { bundled: directories.bundled, operator: null });
+    }
+    return refuseBoot(answer.refusal, answer.directory);
+  }
   installServerCatalog(composeServerCatalog(answer.admitted, answer.refused, answer.register));
+  recordProviderPackageStates(answer.packages);
   return true;
 }

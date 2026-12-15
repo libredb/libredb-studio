@@ -5,6 +5,23 @@
 
 import { accountFromRow, type AccountRow } from "../account-row";
 import { PASSKEY_COLUMNS, PASSKEY_COLUMNS_OF_C, passkeyFromRow, type PasskeyRow } from "../passkey-row";
+import {
+  connectionEnginesOf,
+  PLAN_COLUMNS,
+  planFromRow,
+  planValues,
+  type ProviderPlanRow,
+  type ProviderSetSummaryRow,
+  type ProviderSetVersionRow,
+  REPLICA_COLUMNS,
+  replicaFromRow,
+  type ReplicaRow,
+  replicaValues,
+  SET_SUMMARY_COLUMNS,
+  SET_VERSION_COLUMNS,
+  setSummaryFromRow,
+  setVersionFromRow,
+} from "../provider-set-row";
 import type {
   AccountUpdateOptions,
   AccountWriteOptions,
@@ -12,14 +29,20 @@ import type {
   PasskeyRegistrationWrite,
   PasskeyRemovalWrite,
   PasskeySignInWrite,
+  ProviderPlanApply,
+  ProviderSetVersion,
+  ProviderSetVersionSummary,
   SealableStorageProvider,
   SpentChallenge,
   StorageCollection,
   StorageData,
   StoredAccount,
+  StoredConnectionEngines,
   StoredCredentialRewrite,
   StoredCredentialRewriteResult,
   StoredPasskey,
+  StoredProviderPlan,
+  StoredReplica,
   CredentialEnvelopeState,
 } from "../types";
 import {
@@ -31,6 +54,7 @@ import {
   PasskeyRegistrationConflict,
   PasskeyRemovalConflict,
   PasskeySignInConflict,
+  ProviderSetConflict,
   STORAGE_COLLECTIONS,
 } from "../types";
 import type { DatabaseConnection } from "@/lib/types";
@@ -64,6 +88,9 @@ const STORE_TABLES = [
   "passkey_users",
   "passkey_credentials",
   "passkey_spent_challenges",
+  "provider_set_versions",
+  "provider_set_plans",
+  "provider_replicas",
 ] as const;
 
 /** A backup label becomes part of a table name, so it is held to letters, digits and dashes. */
@@ -98,6 +125,9 @@ export class PostgresStorageProvider implements SealableStorageProvider {
     passkeyUsers: string;
     passkeyCredentials: string;
     passkeySpentChallenges: string;
+    providerSetVersions: string;
+    providerSetPlans: string;
+    providerReplicas: string;
   };
 
   constructor(connectionString?: string) {
@@ -110,6 +140,9 @@ export class PostgresStorageProvider implements SealableStorageProvider {
       passkeyUsers: this.qualify("passkey_users"),
       passkeyCredentials: this.qualify("passkey_credentials"),
       passkeySpentChallenges: this.qualify("passkey_spent_challenges"),
+      providerSetVersions: this.qualify("provider_set_versions"),
+      providerSetPlans: this.qualify("provider_set_plans"),
+      providerReplicas: this.qualify("provider_replicas"),
     };
   }
 
@@ -224,6 +257,36 @@ export class PostgresStorageProvider implements SealableStorageProvider {
         CREATE TABLE IF NOT EXISTS ${this.tables.passkeySpentChallenges} (
           challenge_hash TEXT PRIMARY KEY,
           expires_at     TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS ${this.tables.providerSetVersions} (
+          version    INTEGER PRIMARY KEY,
+          document   TEXT NOT NULL,
+          digest     TEXT NOT NULL,
+          author     TEXT NOT NULL,
+          action     TEXT NOT NULL,
+          subject    TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS ${this.tables.providerSetPlans} (
+          id           TEXT PRIMARY KEY,
+          base_version INTEGER NOT NULL,
+          document     TEXT NOT NULL,
+          digest       TEXT NOT NULL,
+          action       TEXT NOT NULL,
+          subject      TEXT NOT NULL,
+          report       TEXT NOT NULL,
+          author       TEXT NOT NULL,
+          created_at   TEXT NOT NULL,
+          expires_at   TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS ${this.tables.providerReplicas} (
+          replica         TEXT PRIMARY KEY,
+          running_version INTEGER,
+          running_digest  TEXT,
+          state           TEXT NOT NULL,
+          detail          TEXT,
+          booted_at       TEXT NOT NULL,
+          seen_at         TEXT NOT NULL
         )
       `);
         if (existing.rows.length === 0) {
@@ -701,6 +764,139 @@ export class PostgresStorageProvider implements SealableStorageProvider {
       );
       return { kind: "rewritten", backup: backups.join(", ") } as const;
     });
+  }
+
+  async readDesiredProviderSet(): Promise<ProviderSetVersion | null> {
+    this.ensurePool();
+    const { rows } = await this.pool!.query(
+      `SELECT ${SET_VERSION_COLUMNS} FROM ${this.tables.providerSetVersions} ORDER BY version DESC LIMIT 1`,
+    );
+    const row = (rows as ProviderSetVersionRow[])[0];
+    return row ? setVersionFromRow(row) : null;
+  }
+
+  async listProviderSetVersions(): Promise<ProviderSetVersionSummary[]> {
+    this.ensurePool();
+    const { rows } = await this.pool!.query(
+      `SELECT ${SET_SUMMARY_COLUMNS} FROM ${this.tables.providerSetVersions} ORDER BY version DESC`,
+    );
+    return (rows as ProviderSetSummaryRow[]).map(setSummaryFromRow);
+  }
+
+  async readProviderSetVersion(version: number): Promise<ProviderSetVersion | null> {
+    this.ensurePool();
+    const { rows } = await this.pool!.query(
+      `SELECT ${SET_VERSION_COLUMNS} FROM ${this.tables.providerSetVersions} WHERE version = $1`,
+      [version],
+    );
+    const row = (rows as ProviderSetVersionRow[])[0];
+    return row ? setVersionFromRow(row) : null;
+  }
+
+  async writeProviderPlan(plan: StoredProviderPlan, purgeExpiredBefore: string): Promise<void> {
+    this.ensurePool();
+    await this.transaction(async (client) => {
+      await client.query(`DELETE FROM ${this.tables.providerSetPlans} WHERE expires_at < $1`, [purgeExpiredBefore]);
+      await client.query(
+        `INSERT INTO ${this.tables.providerSetPlans} (${PLAN_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        planValues(plan),
+      );
+    });
+  }
+
+  async readProviderPlan(id: string): Promise<StoredProviderPlan | null> {
+    this.ensurePool();
+    const { rows } = await this.pool!.query(
+      `SELECT ${PLAN_COLUMNS} FROM ${this.tables.providerSetPlans} WHERE id = $1`,
+      [id],
+    );
+    const row = (rows as ProviderPlanRow[])[0];
+    return row ? planFromRow(row) : null;
+  }
+
+  /**
+   * `ProviderSetStore.applyProviderPlan`: one transaction that locks the plan row (`FOR UPDATE`), then the versions
+   * table in EXCLUSIVE mode, so reads go on while a second apply waits until this one commits and then reads the
+   * version it wrote. Every apply takes the two in that order, and the re-seal locks neither, so no two wait on each
+   * other. The primary key on `version` refuses a duplicate version should a writer outside Studio skip the lock.
+   */
+  async applyProviderPlan(apply: ProviderPlanApply): Promise<ProviderSetVersion> {
+    this.ensurePool();
+    return this.transaction(async (client) => {
+      const held = await client.query(
+        `SELECT ${PLAN_COLUMNS} FROM ${this.tables.providerSetPlans} WHERE id = $1 FOR UPDATE`,
+        [apply.id],
+      );
+      const row = (held.rows as ProviderPlanRow[])[0];
+      if (!row) throw new ProviderSetConflict("plan-missing");
+      const plan = planFromRow(row);
+      if (plan.expiresAt <= apply.now) throw new ProviderSetConflict("plan-expired");
+      await client.query(`LOCK TABLE ${this.tables.providerSetVersions} IN EXCLUSIVE MODE`);
+      const highest = await client.query(
+        `SELECT COALESCE(MAX(version), 0) AS version FROM ${this.tables.providerSetVersions}`,
+      );
+      if (Number((highest.rows as { version: number | string }[])[0].version) !== plan.baseVersion) {
+        throw new ProviderSetConflict("base-moved");
+      }
+      const written: ProviderSetVersion = {
+        version: plan.baseVersion + 1,
+        digest: plan.digest,
+        author: apply.author,
+        action: plan.action,
+        subject: plan.subject,
+        createdAt: apply.now,
+        document: plan.document,
+      };
+      await client.query(
+        `INSERT INTO ${this.tables.providerSetVersions} (${SET_VERSION_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          written.version,
+          written.digest,
+          written.author,
+          written.action,
+          written.subject,
+          written.createdAt,
+          written.document,
+        ],
+      );
+      await client.query(`DELETE FROM ${this.tables.providerSetPlans} WHERE id = $1`, [plan.id]);
+      return written;
+    });
+  }
+
+  async reportReplica(row: StoredReplica): Promise<void> {
+    this.ensurePool();
+    await this.pool!.query(
+      `INSERT INTO ${this.tables.providerReplicas} (${REPLICA_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (replica) DO UPDATE SET running_version = EXCLUDED.running_version,
+         running_digest = EXCLUDED.running_digest, state = EXCLUDED.state, detail = EXCLUDED.detail,
+         booted_at = EXCLUDED.booted_at, seen_at = EXCLUDED.seen_at`,
+      replicaValues(row),
+    );
+  }
+
+  async listReplicas(): Promise<StoredReplica[]> {
+    this.ensurePool();
+    const { rows } = await this.pool!.query(
+      `SELECT ${REPLICA_COLUMNS} FROM ${this.tables.providerReplicas} ORDER BY replica`,
+    );
+    return (rows as ReplicaRow[]).map(replicaFromRow);
+  }
+
+  async pruneReplicas(seenBefore: string): Promise<number> {
+    this.ensurePool();
+    const pruned = await this.pool!.query(`DELETE FROM ${this.tables.providerReplicas} WHERE seen_at < $1`, [
+      seenBefore,
+    ]);
+    return pruned.rowCount ?? 0;
+  }
+
+  async listConnectionEngines(): Promise<StoredConnectionEngines> {
+    this.ensurePool();
+    const { rows } = await this.pool!.query(
+      `SELECT user_id, data FROM ${this.tables.userStorage} WHERE collection = 'connections' ORDER BY user_id`,
+    );
+    return connectionEnginesOf(rows as { user_id: string; data: string }[]);
   }
 
   /** Inside a transaction: purge old spent rows, then spend this one; false when it was spent. */

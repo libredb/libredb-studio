@@ -361,13 +361,13 @@ export const EXCEPTIONS: readonly Exception[] = [
   {
     file: "src/lib/storage/provider-type.ts",
     ids: ["sqlite", "postgres"],
-    line: 'export type StorageProviderType = "local" | "sqlite" | "postgres";',
+    line: 'export const SERVER_STORE_PROVIDERS = Object.freeze(["sqlite", "postgres"] as const);',
     reason: STORAGE_VALUE,
   },
   {
     file: "src/lib/storage/provider-type.ts",
-    ids: ["sqlite", "postgres"],
-    line: 'if (env === "sqlite" || env === "postgres") return env;',
+    ids: ["postgres"],
+    line: 'return type === "postgres";',
     reason: STORAGE_VALUE,
   },
   {
@@ -663,6 +663,12 @@ export const EXCEPTIONS: readonly Exception[] = [
     file: "scripts/generate-governance-vectors.ts",
     ids: ["mysql"],
     line: 'openFor: { ...APP_READ, engine: "mysql" },',
+    reason: GOVERNANCE_SAMPLE,
+  },
+  {
+    file: "scripts/generate-governance-vectors.ts",
+    ids: ["redis"],
+    line: 'engine: "redis",',
     reason: GOVERNANCE_SAMPLE,
   },
   {

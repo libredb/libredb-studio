@@ -17,7 +17,8 @@
  * result source throws from its own copy of the SDK, is read by its record (`callRefusalRecord`) and answered as a
  * refused record, `called` true, only where every refusal it holds is of a rule a page reading names
  * (`PAGE_REFUSAL_RULES`); any other is thrown as it is, the package's own error, so no refusal a source throws after
- * execute answered reads as a call refused before it was sent. When the run sees the signal aborted after execute answered, it closes every
+ * execute answered reads as a call refused before it was sent; a value whose record is malformed ends the call with the
+ * SDK's `TypeError` naming the member. When the run sees the signal aborted after execute answered, it closes every
  * source and pumps nothing. Every path that closes results, a refused answer's, an aborted run's and a page's other
  * results, closes them through `closeResults`: only an element of the list held as an object by its own data
  * descriptor is closed, walked by index up to the first hole, so an element that is an accessor is never read and one
@@ -65,7 +66,7 @@
  * A wait the signal ends answers a stop, the signal's reason by reference: a call is stopped exactly when its signal
  * aborted and the rejection is that signal's reason, so a provider that throws its own signal's reason is stopped too.
  * A stopped execute sends the run's cancel, when the session offers `console.cancel` and the request names a run, under
- * a cleanup context of its own (`cleanupContext`), and a cancel that fails or is cut reaches `ports.cancelFailed`. The
+ * a cleanup context of its own (`cleanupCallContext`), and a cancel that fails or is cut reaches `ports.cancelFailed`. The
  * run it stopped waiting for keeps its handler: a later failure reaches `ports.late` once, and a later answer has
  * already closed what it held and given back its slot. Every stop's record carries `settled`, which resolves once the
  * call it stopped waiting for has settled either way, so a caller can tell when that call can no longer change the
@@ -95,7 +96,6 @@ import {
   checkReadOnlyRequest,
   checkTransactionAnswer,
   checkTransactionStatement,
-  cleanupContext,
   type EndScopeAnswer,
   type EndScopeRequest,
   type ExecuteAnswer,
@@ -113,6 +113,7 @@ import {
 } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
 import type { ComposedCalls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
+import { cleanupCallContext } from "./call-deadline";
 import { callRefusalRecord } from "./call-refusal-record";
 import { type PageBudget, type PageHold, withLargePageSlot } from "./page-budget";
 import { withTurns } from "./turns";
@@ -564,13 +565,16 @@ function cancelStoppedRun(
   ports: HostCallPorts,
 ): void {
   if (request.runId === undefined || checkConsoleFacet(session.calls, "cancel").length > 0) return;
-  const cleanup = freezeContext(cleanupContext(ctx.env, ctx.socketEgress, ctx.studioVersion));
+  const { context, release } = cleanupCallContext(ctx.env, ctx.socketEgress, ctx.studioVersion);
+  const cleanup = freezeContext(context);
   const cancelRequest = freezeData({ runId: request.runId });
   awaitWithin(
     startCall(() => sessionCancel(session, cancelRequest, cleanup)),
     cleanup.signal,
     lateFailure(cleanup, ports.cancelFailed),
-  ).catch(ports.cancelFailed);
+  )
+    .finally(release)
+    .catch(ports.cancelFailed);
 }
 
 /**

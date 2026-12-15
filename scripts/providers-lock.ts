@@ -4,6 +4,8 @@
  * one entry for every package the directory holds as `<name>/<version>/` or `@<scope>/<name>/<version>/`, each with
  * its name and version (from its path, checked against its package.json), its engine ids and entry (from its manifest,
  * libredb-provider.json), the digest of its files and its import record, its source, `local`, and the import record.
+ * The provider installer writes the same lock through `writeLockWithSources`, which records a package it fetched from
+ * the npm registry as the source `registry` with the integrity it verified; the command itself writes `local` alone.
  *
  * The import record holds every static import of every module file of the package: each regular file
  * whose name ends in `.js`, `.mjs` or `.cjs` in any letter case, reached by the entry or not. A file of any other
@@ -110,6 +112,7 @@ import type { ArtifactFault, PackageName } from "../src/lib/provider-host/provid
 import {
   IMPORT_FROM_FORM,
   IMPORT_SPECIFIER_FORM,
+  INTEGRITY_FORM,
   LOCAL_SOURCE,
   LOCK_BYTE_CAP,
   LOCK_ENTRY_CAP,
@@ -121,15 +124,22 @@ import {
   type ModuleImport,
   PACKAGE_NAME_FORM,
   PACKAGE_VERSION_FORM,
+  REGISTRY_SOURCE,
   serializeProvidersLock,
   sortImports,
   type StringForm,
 } from "../src/lib/provider-host/providers-lock-format";
 
-/** The usage every channel prints: the command an operator runs, and the form a checkout of Studio runs. */
+/**
+ * The usage every channel prints, for the three `providers` subcommands, the lock, the installer and its catalog
+ * command (scripts/providers-install.ts, which prints the same text): the commands an operator runs, and the form a
+ * checkout of Studio runs.
+ */
 export const USAGE = [
   "Usage: libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>]",
-  "       (in a checkout of Studio: bun run providers:lock -- --dir <absolute directory> [--grants <absolute file>])",
+  "       libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out] [--trial] [--report <absolute file>]",
+  "       libredb-studio providers catalog --report <absolute file> [--sigstore-trusted-root <absolute file>]",
+  "       (in a checkout of Studio: bun run providers:lock -- with the lock's arguments, bun run providers:install -- with the install's, or bun run providers:catalog -- with the catalog's)",
 ].join("\n");
 const PREFIX = "providers:lock";
 
@@ -265,11 +275,42 @@ function reading(text: string, awaitOperator: boolean): { program: AnyNode; comm
   }
 }
 
+/** The node types whose body is a function's own scope, where top-level `await` reads the same under both readings. */
+const FUNCTION_NODE_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
+
 /**
- * The text of the module file `bytes` and the tree of every reading of it that parses, or null when they are not
- * UTF-8 or the parser reads them neither way: a syntax error, an HTML-like comment, `new.target` outside a function, or
- * nesting past the runtime's stack, which acorn reports as a syntax error. The lock's one parse of a module file: the
- * import record reads it here, and so does the runtime-load rule (`runtimeLoads`).
+ * Whether `program`, read with top-level `await` an operator, holds an `await` outside every function: an await
+ * expression, a `for await` loop or an `await using` declaration. Only there do the two readings differ: acorn consults
+ * `allowAwaitOutsideFunction` only where no function encloses the `await` (its `canAwait`), and a class field's
+ * initializer or static block reads `await` the same way under both. So a program without one is also the tree of the
+ * other reading, or that reading does not parse.
+ */
+function awaitsOutsideFunctions(program: AnyNode): boolean {
+  const pending: AnyNode[] = [program];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === "AwaitExpression") return true;
+    if (node.type === "ForOfStatement" && node.await === true) return true;
+    if (node.type === "VariableDeclaration" && node.kind === "await using") return true;
+    if (FUNCTION_NODE_TYPES.has(node.type)) continue;
+    for (const value of Object.values(node)) {
+      if (Array.isArray(value)) {
+        for (const item of value) if (isNode(item)) pending.push(item);
+      } else if (isNode(value)) {
+        pending.push(value);
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * The text of the module file `bytes` and the tree of every distinct reading of it that parses, or null when they
+ * are not UTF-8 or the parser reads them neither way: a syntax error, an HTML-like comment, `new.target` outside a
+ * function, or nesting past the runtime's stack, which acorn reports as a syntax error. The reading with top-level
+ * `await` an identifier is parsed only when the other does not parse or awaits outside a function
+ * (`awaitsOutsideFunctions`), since otherwise it is the same tree: one parse of most module files instead of two,
+ * which halves the lock's scan time and its peak memory (#3536). The lock's one parse of a module file: the import
+ * record reads it here, and so does the runtime-load rule (`runtimeLoads`).
  */
 export function parsedModule(bytes: Buffer): { text: string; programs: AnyNode[] } | null {
   let text: string;
@@ -279,7 +320,10 @@ export function parsedModule(bytes: Buffer): { text: string; programs: AnyNode[]
     if (!(error instanceof TypeError)) throw error;
     return null;
   }
-  const readings = [reading(text, true), reading(text, false)].filter((read) => read !== null);
+  const operator = reading(text, true);
+  const readings = (
+    operator === null || awaitsOutsideFunctions(operator.program) ? [operator, reading(text, false)] : [operator]
+  ).filter((read) => read !== null);
   if (readings.length === 0) return null;
   if (
     readings.some((read) =>
@@ -614,29 +658,27 @@ function lockEntryOf(root: string, pkg: FoundPackage): LockEntry | string[] {
 const UNWRITABLE_CODES: ReadonlySet<string | undefined> = new Set(["EACCES", "EPERM", "EROFS"]);
 
 /**
- * Names a providers directory this user may not write and answers 1, when `error` carries one of
- * `UNWRITABLE_CODES`; raises `error` otherwise, since any other failure is not the operator's input.
+ * The line naming a providers directory this user may not write, when `error` carries one of `UNWRITABLE_CODES`;
+ * raises `error` otherwise, since any other failure is not the operator's input.
  */
-function refuseUnwritable(directory: string, error: unknown): number {
+function unwritableLine(directory: string, error: unknown): string {
   const code = (error as NodeJS.ErrnoException).code;
   if (!UNWRITABLE_CODES.has(code)) throw error;
-  console.error(
-    `${PREFIX}: ${directory}: the providers directory is not writable by this user (${code}), so no lock was written; run the command as a user who may write it.`,
-  );
-  console.error(`${PREFIX} wrote nothing`);
-  return 1;
+  return `${PREFIX}: ${directory}: the providers directory is not writable by this user (${code}), so no lock was written; run the command as a user who may write it.`;
 }
 
 /**
- * Names the temporary file `temporary` that another lock run created after this run read the directory, and answers
- * 1. The file is not this run's, so it is neither removed nor overwritten.
+ * The line naming the temporary file `temporary` that another lock run created after this run read the directory. The
+ * file is not this run's, so it is neither removed nor overwritten.
  */
-function refuseTemporaryExists(temporary: string): number {
-  console.error(
-    `${PREFIX}: ${temporary}: the lock's temporary file already exists (EEXIST), so another lock run in this directory has not finished and no lock was written; once no lock run is writing the directory, remove the file and run the command again.`,
-  );
+function temporaryExistsLine(temporary: string): string {
+  return `${PREFIX}: ${temporary}: the lock's temporary file already exists (EEXIST), so another lock run in this directory has not finished and no lock was written; once no lock run is writing the directory, remove the file and run the command again.`;
+}
+
+/** What the lock command does with the lines of a refused lock: prints each, then that it wrote nothing. */
+function printRefusal(lines: readonly string[]): void {
+  for (const line of lines) console.error(line);
   console.error(`${PREFIX} wrote nothing`);
-  return 1;
 }
 
 /** Whether `value` is a JSON object, not an array. */
@@ -645,18 +687,16 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * The package rows of the operator's grants file `file`, or the sentences of its refusal, each naming the file: one
- * that does not exist, is over the lock's byte cap, is not UTF-8 or is not JSON; a legacy row, each by its index, before
- * the register's reader runs, so the sentence is about the file rather than about Studio's legacy adapter; then every
- * refusal of the register's reader (`registerRefusals`, with no legacy engine served), by rule and pointer. The file is
- * read up to one byte past the cap, never whole.
+ * The package rows of the operator's grants file `file`, or the sentences of its refusal, which the caller names the
+ * file in: one that does not exist, is over the lock's byte cap, is not UTF-8 or is not JSON; a legacy row, each by its
+ * index, before the register's reader runs, so the sentence is about the file rather than about Studio's legacy
+ * adapter; then every refusal of the register's reader (`registerRefusals`, with no legacy engine served), by rule and
+ * pointer. The file is read up to one byte past the cap, never whole.
  */
 function readGrantsFile(
   file: string,
-): { readonly rows: readonly RegisterPackageRow[] } | { readonly refusals: string[] } {
-  const refuse = (sentences: readonly string[]) => ({
-    refusals: sentences.map((sentence) => `${PREFIX}: ${file}: ${sentence}`),
-  });
+): { readonly rows: readonly RegisterPackageRow[] } | { readonly sentences: readonly string[] } {
+  const refuse = (sentences: readonly string[]) => ({ sentences });
   let descriptor: number;
   try {
     descriptor = fs.openSync(file, "r");
@@ -708,6 +748,16 @@ function readGrantsFile(
 }
 
 /**
+ * The sentences of the refusal of the operator's grants file `file` on its own, none when it reads: the provider
+ * installer checks the file before it fetches anything, naming the file itself, and the lock reads it again when it is
+ * written, where its rows are matched against the directory.
+ */
+export function grantsFileProblems(file: string): readonly string[] {
+  const read = readGrantsFile(file);
+  return "sentences" in read ? read.sentences : [];
+}
+
+/**
  * `entries` with the grants of `rows`, read from the grants file `file`, each in the entry of its package; or a sentence
  * for each row that names no package of the directory, another version or digest of one, or an engine its entry does
  * not serve, by its index, package, version and engine.
@@ -749,21 +799,85 @@ function grantedEntries(
   };
 }
 
+/** A package of the directory the provider installer fetched from the npm registry, and the integrity it verified. */
+export interface RegistrySource {
+  readonly name: string;
+  readonly version: string;
+  /** The npm `sha512-` integrity of the tarball it verified (`INTEGRITY_FORM`). */
+  readonly integrity: string;
+}
+
+/**
+ * `entries` with the source of each package `sources` names, `registry` with its integrity; or a sentence for each
+ * source that names no package of the directory, another version of one, a package an earlier source named, or an
+ * integrity outside `INTEGRITY_FORM`, by its index.
+ */
+function sourcedEntries(
+  entries: readonly LockEntry[],
+  sources: readonly RegistrySource[],
+): { readonly entries: LockEntry[] } | { readonly refusals: string[] } {
+  const refusals: string[] = [];
+  const integrities = new Map<string, string>();
+  sources.forEach(({ name, version, integrity }, index) => {
+    const source = `source ${index}`;
+    const entry = entries.find((candidate) => candidate.name === name);
+    const refusal =
+      entry === undefined
+        ? `${source} names ${name} ${version}, a package the directory does not hold`
+        : entry.version !== version
+          ? `${source} names ${name} ${version}, and the directory holds ${name} at version ${entry.version}`
+          : integrities.has(name)
+            ? `${source} names ${name} ${version} a second time`
+            : inForm(integrity, INTEGRITY_FORM)
+              ? null
+              : `${source} of ${name} ${version} has an integrity that is not sha512- and the base64 of 64 bytes`;
+    if (refusal !== null) {
+      refusals.push(`${PREFIX}: ${refusal}`);
+      return;
+    }
+    integrities.set(name, integrity);
+  });
+  if (refusals.length > 0) return { refusals };
+  return {
+    entries: entries.map((entry) => {
+      const integrity = integrities.get(entry.name);
+      return integrity === undefined ? entry : { ...entry, source: REGISTRY_SOURCE, integrity };
+    }),
+  };
+}
+
 /** Writes the lock of `directory`, with the grants of the grants file `grantsFile` when it is not null; the exit code. */
 function writeLock(directory: string, grantsFile: string | null): number {
+  return writeLockWithSources(directory, grantsFile, []);
+}
+
+/**
+ * Writes the lock of `directory` as the command does, with the grants of the grants file `grantsFile` when it is not
+ * null, and each package `sources` names as a `registry` entry with its integrity, every other package `local`; the
+ * exit code. The provider installer calls it over the directory it extracted; the command passes no source, so it
+ * writes `local` entries alone. A source is matched only against a directory read whole, after the grants file, and
+ * any source refused writes nothing. The lines of a refusal go to `refused`, which prints them by default; the
+ * installer takes them into its own refusals instead.
+ */
+export function writeLockWithSources(
+  directory: string,
+  grantsFile: string | null,
+  sources: readonly RegistrySource[],
+  refused: (lines: readonly string[]) => void = printRefusal,
+): number {
+  const refuse = (lines: readonly string[]) => {
+    refused(lines);
+    return 1;
+  };
   let root: string;
   try {
     root = fs.realpathSync.native(directory);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    console.error(`${PREFIX}: ${directory}: the providers directory does not exist`);
-    console.error(`${PREFIX} wrote nothing`);
-    return 1;
+    return refuse([`${PREFIX}: ${directory}: the providers directory does not exist`]);
   }
   if (!isDirectory(root)) {
-    console.error(`${PREFIX}: ${directory}: the providers directory is not a directory`);
-    console.error(`${PREFIX} wrote nothing`);
-    return 1;
+    return refuse([`${PREFIX}: ${directory}: the providers directory is not a directory`]);
   }
   const { packages, refusals, packageDirectories } = enumerate(root);
   if (packageDirectories > LOCK_ENTRY_CAP) {
@@ -780,23 +894,23 @@ function writeLock(directory: string, grantsFile: string | null): number {
   if (grantsFile !== null) {
     // The grants file's refusals follow the directory's; its rows are matched only against a directory read whole.
     const read = readGrantsFile(grantsFile);
-    if ("refusals" in read) refusals.push(...read.refusals);
+    if ("sentences" in read)
+      refusals.push(...read.sentences.map((sentence) => `${PREFIX}: ${grantsFile}: ${sentence}`));
     else if (refusals.length === 0) {
       const granted = grantedEntries(grantsFile, entries, read.rows);
       if ("refusals" in granted) refusals.push(...granted.refusals);
       else entries = granted.entries;
     }
   }
-  if (refusals.length > 0) {
-    for (const refusal of refusals) console.error(refusal);
-    console.error(`${PREFIX} wrote nothing`);
-    return 1;
+  if (refusals.length === 0) {
+    const sourced = sourcedEntries(entries, sources);
+    if ("refusals" in sourced) refusals.push(...sourced.refusals);
+    else entries = sourced.entries;
   }
+  if (refusals.length > 0) return refuse(refusals);
   const text = serializeProvidersLock(entries);
   if (Buffer.byteLength(text) > LOCK_BYTE_CAP) {
-    console.error(`${PREFIX}: the lock would be over its byte limit of ${LOCK_BYTE_CAP} bytes`);
-    console.error(`${PREFIX} wrote nothing`);
-    return 1;
+    return refuse([`${PREFIX}: the lock would be over its byte limit of ${LOCK_BYTE_CAP} bytes`]);
   }
   const lock = path.join(root, LOCK_FILE_NAME);
   const temporary = path.join(root, `.${LOCK_FILE_NAME}.${process.pid}.tmp`);
@@ -804,8 +918,8 @@ function writeLock(directory: string, grantsFile: string | null): number {
   try {
     descriptor = fs.openSync(temporary, "wx");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return refuseTemporaryExists(temporary);
-    return refuseUnwritable(directory, error);
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return refuse([temporaryExistsLine(temporary)]);
+    return refuse([unwritableLine(directory, error)]);
   }
   try {
     try {
@@ -821,7 +935,7 @@ function writeLock(directory: string, grantsFile: string | null): number {
     fs.renameSync(temporary, lock);
   } catch (error) {
     fs.unlinkSync(temporary);
-    return refuseUnwritable(directory, error);
+    return refuse([unwritableLine(directory, error)]);
   }
   console.log(`Wrote ${lock}`);
   for (const entry of [...entries].sort((a, b) => (a.name < b.name ? -1 : 1))) {

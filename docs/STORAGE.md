@@ -108,7 +108,7 @@ On the first API request, the SQLite provider:
 2. **Creates the database file**: `libredb-storage.db` is created by `better-sqlite3`
 3. **Enables WAL mode**: Write-Ahead Logging for better concurrent read performance
 4. **Turns foreign keys on**: `PRAGMA foreign_keys = ON`, read back, so passkeys follow their account; the start fails if the engine does not enable it
-5. **Creates the tables**: `storage_meta`, `user_storage`, `accounts` and the three passkey tables, with the schema below
+5. **Creates the tables**: `storage_meta`, `user_storage`, `accounts`, the three passkey tables and the three provider set tables, with the schema below
 
 No manual setup, no migrations, no SQL scripts needed.
 
@@ -220,6 +220,38 @@ CREATE TABLE IF NOT EXISTS passkey_spent_challenges (
   expires_at     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS passkey_spent_challenges_expiry ON passkey_spent_challenges (expires_at);
+
+-- The provider set (#3539): see "The provider set tables" below.
+CREATE TABLE IF NOT EXISTS provider_set_versions (
+  version    INTEGER PRIMARY KEY,
+  document   TEXT NOT NULL,
+  digest     TEXT NOT NULL,
+  author     TEXT NOT NULL,
+  action     TEXT NOT NULL,
+  subject    TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS provider_set_plans (
+  id           TEXT PRIMARY KEY,
+  base_version INTEGER NOT NULL,
+  document     TEXT NOT NULL,
+  digest       TEXT NOT NULL,
+  action       TEXT NOT NULL,
+  subject      TEXT NOT NULL,
+  report       TEXT NOT NULL,
+  author       TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  expires_at   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS provider_replicas (
+  replica         TEXT PRIMARY KEY,
+  running_version INTEGER,
+  running_digest  TEXT,
+  state           TEXT NOT NULL,
+  detail          TEXT,
+  booted_at       TEXT NOT NULL,
+  seen_at         TEXT NOT NULL
+);
 ```
 
 ---
@@ -261,7 +293,7 @@ On the first API request, the PostgreSQL provider:
 
 1. **Creates a connection pool**: max 5 connections, 30s idle timeout
 2. **Handles idle-client failures**: the pool gets an `error` listener immediately (see below)
-3. **Creates the tables**: `storage_meta`, `user_storage`, `accounts` and the three passkey tables, with the schema below, via `CREATE TABLE IF NOT EXISTS` on every start
+3. **Creates the tables**: `storage_meta`, `user_storage`, `accounts`, the three passkey tables and the three provider set tables, with the schema below, via `CREATE TABLE IF NOT EXISTS` on every start
 
 The database itself must already exist. The **tables** are auto-created, but the **database** is not.
 
@@ -280,7 +312,7 @@ The PostgreSQL user specified in `STORAGE_POSTGRES_URL` needs:
 |-----------|-----|
 | `CREATE` on the schema | Every start runs `CREATE TABLE IF NOT EXISTS`, and PostgreSQL checks this privilege even when the table already exists |
 | `REFERENCES` on `accounts` | The passkey tables' foreign keys, only while the app creates those tables itself |
-| `SELECT`, `INSERT`, `UPDATE`, `DELETE` | Read and write the six tables; deleting an account or a passkey, and purging spent passkey challenges, delete rows. The credential re-seal also takes `LOCK TABLE ... IN EXCLUSIVE MODE` on `storage_meta`, `accounts` and `user_storage`, which `UPDATE` covers, and creates its backup tables with the `CREATE` above ([Re-sealing the store](#re-sealing-the-store)) |
+| `SELECT`, `INSERT`, `UPDATE`, `DELETE` | Read and write the nine tables; deleting an account or a passkey, purging spent passkey challenges, applying or purging a provider set plan and pruning a replica row delete rows. Applying a plan takes `LOCK TABLE provider_set_versions IN EXCLUSIVE MODE`, which `UPDATE` covers. The credential re-seal also takes `LOCK TABLE ... IN EXCLUSIVE MODE` on `storage_meta`, `accounts` and `user_storage`, which `UPDATE` covers, and creates its backup tables with the `CREATE` above ([Re-sealing the store](#re-sealing-the-store)) |
 
 The app user owns the tables it creates, which covers the data privileges on them.
 A default PostgreSQL 17 `public` schema grants other roles no `CREATE`, so grant it explicitly (`GRANT CREATE ON SCHEMA public TO libredb_app;`) when the app user does not own the schema.
@@ -452,11 +484,43 @@ CREATE TABLE IF NOT EXISTS passkey_spent_challenges (
   expires_at     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS passkey_spent_challenges_expiry ON passkey_spent_challenges (expires_at);
+
+-- The provider set (#3539): see "The provider set tables" below.
+CREATE TABLE IF NOT EXISTS provider_set_versions (
+  version    INTEGER PRIMARY KEY,
+  document   TEXT NOT NULL,
+  digest     TEXT NOT NULL,
+  author     TEXT NOT NULL,
+  action     TEXT NOT NULL,
+  subject    TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS provider_set_plans (
+  id           TEXT PRIMARY KEY,
+  base_version INTEGER NOT NULL,
+  document     TEXT NOT NULL,
+  digest       TEXT NOT NULL,
+  action       TEXT NOT NULL,
+  subject      TEXT NOT NULL,
+  report       TEXT NOT NULL,
+  author       TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  expires_at   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS provider_replicas (
+  replica         TEXT PRIMARY KEY,
+  running_version INTEGER,
+  running_digest  TEXT,
+  state           TEXT NOT NULL,
+  detail          TEXT,
+  booted_at       TEXT NOT NULL,
+  seen_at         TEXT NOT NULL
+);
 ```
 
 #### Minimal Privileges (When Table Already Exists)
 
-If a DBA creates all six tables, the app user needs no `REFERENCES`, but it still needs `CREATE` on the schema, because every start runs `CREATE TABLE IF NOT EXISTS` and PostgreSQL checks that privilege even for a table that exists:
+If a DBA creates all nine tables, the app user needs no `REFERENCES`, but it still needs `CREATE` on the schema, because every start runs `CREATE TABLE IF NOT EXISTS` and PostgreSQL checks that privilege even for a table that exists:
 
 ```sql
 GRANT CREATE ON SCHEMA public TO libredb_app;
@@ -468,6 +532,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON accounts TO libredb_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON passkey_users TO libredb_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON passkey_credentials TO libredb_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON passkey_spent_challenges TO libredb_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON provider_set_versions TO libredb_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON provider_set_plans TO libredb_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON provider_replicas TO libredb_app;
 ```
 
 The earlier claim that data grants alone suffice does not hold where the schema gives the app user no `CREATE`, as on a default PostgreSQL 17.
@@ -753,7 +820,7 @@ The backup:
 | Provider | Backup | Where |
 |----------|--------|-------|
 | `sqlite` | `VACUUM INTO` a standalone database file, taken on a second connection under the re-seal's write lock, and created first with the store file's own permission bits, so it is no more readable than the store | `<STORAGE_SQLITE_PATH>.pre-reseal-<UTC yyyymmddThhmmssZ>`, beside the store file |
-| `postgres` | `CREATE TABLE <table>_pre_reseal_<stamp> AS TABLE <table>` for all six store tables, inside the re-seal transaction | In the store's own schema (`STORAGE_POSTGRES_SCHEMA` when set), for example `user_storage_pre_reseal_20261122t053000z` |
+| `postgres` | `CREATE TABLE <table>_pre_reseal_<stamp> AS TABLE <table>` for all nine store tables, inside the re-seal transaction | In the store's own schema (`STORAGE_POSTGRES_SCHEMA` when set), for example `user_storage_pre_reseal_20261122t053000z` |
 
 The start refuses, with a banner and exit status 1, when:
 
@@ -897,6 +964,9 @@ With `<stamp>` the backup's suffix and every name schema-qualified when `STORAGE
 
 ```sql
 BEGIN;
+DELETE FROM provider_replicas;
+DELETE FROM provider_set_plans;
+DELETE FROM provider_set_versions;
 DELETE FROM passkey_spent_challenges;
 DELETE FROM passkey_credentials;
 DELETE FROM passkey_users;
@@ -909,10 +979,14 @@ INSERT INTO accounts SELECT * FROM accounts_pre_reseal_<stamp>;
 INSERT INTO passkey_users SELECT * FROM passkey_users_pre_reseal_<stamp>;
 INSERT INTO passkey_credentials SELECT * FROM passkey_credentials_pre_reseal_<stamp>;
 INSERT INTO passkey_spent_challenges SELECT * FROM passkey_spent_challenges_pre_reseal_<stamp>;
+INSERT INTO provider_set_versions SELECT * FROM provider_set_versions_pre_reseal_<stamp>;
+INSERT INTO provider_set_plans SELECT * FROM provider_set_plans_pre_reseal_<stamp>;
+INSERT INTO provider_replicas SELECT * FROM provider_replicas_pre_reseal_<stamp>;
 COMMIT;
 ```
 
 Every table then holds exactly what the backup holds: an account deleted since the re-seal comes back with its rows, and one created since is gone with its passkeys.
+The desired provider set goes back to the version the backup holds too, so a set applied since the re-seal is applied again from the admin screen.
 The backup's `storage_meta` has no `credential_envelope` row, so version 1 is accepted again; under `STORAGE_ENCRYPTION_REQUIRE_V2` a start of this version is refused until the store is re-sealed again: one start with `STORAGE_ENCRYPTION_RESEAL` set and `STORAGE_ENCRYPTION_REQUIRE_V2` not set, then `STORAGE_ENCRYPTION_REQUIRE_V2` again.
 
 Restoring a full snapshot taken before the re-seal also restores "version 1 accepted", so run the re-seal again after upgrading.
@@ -1106,7 +1180,7 @@ For the third, stop every older server, then re-enter the affected credentials; 
 
 ## Database Schema Reference
 
-Both SQLite and PostgreSQL use the same six tables. They are auto-created on first request, but the full DDL is provided here for reference. `storage_meta` holds facts about the store itself. `user_storage` holds each person's product data. `accounts` holds local email/password identities when the server store is on. `passkey_users`, `passkey_credentials` and `passkey_spent_challenges` hold passkeys ([PASSKEYS.md](./PASSKEYS.md)).
+Both SQLite and PostgreSQL use the same nine tables. They are auto-created on first request, but the full DDL is provided here for reference. `storage_meta` holds facts about the store itself. `user_storage` holds each person's product data. `accounts` holds local email/password identities when the server store is on. `passkey_users`, `passkey_credentials` and `passkey_spent_challenges` hold passkeys ([PASSKEYS.md](./PASSKEYS.md)). `provider_set_versions`, `provider_set_plans` and `provider_replicas` hold the deployment's provider set ([The provider set tables](#the-provider-set-tables)).
 
 ### SQLite
 
@@ -1166,6 +1240,38 @@ CREATE TABLE IF NOT EXISTS passkey_spent_challenges (
   expires_at     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS passkey_spent_challenges_expiry ON passkey_spent_challenges (expires_at);
+
+-- The provider set (#3539): see "The provider set tables" below.
+CREATE TABLE IF NOT EXISTS provider_set_versions (
+  version    INTEGER PRIMARY KEY,
+  document   TEXT NOT NULL,
+  digest     TEXT NOT NULL,
+  author     TEXT NOT NULL,
+  action     TEXT NOT NULL,
+  subject    TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS provider_set_plans (
+  id           TEXT PRIMARY KEY,
+  base_version INTEGER NOT NULL,
+  document     TEXT NOT NULL,
+  digest       TEXT NOT NULL,
+  action       TEXT NOT NULL,
+  subject      TEXT NOT NULL,
+  report       TEXT NOT NULL,
+  author       TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  expires_at   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS provider_replicas (
+  replica         TEXT PRIMARY KEY,
+  running_version INTEGER,
+  running_digest  TEXT,
+  state           TEXT NOT NULL,
+  detail          TEXT,
+  booted_at       TEXT NOT NULL,
+  seen_at         TEXT NOT NULL
+);
 ```
 
 ### PostgreSQL
@@ -1225,6 +1331,38 @@ CREATE TABLE IF NOT EXISTS passkey_spent_challenges (
   expires_at     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS passkey_spent_challenges_expiry ON passkey_spent_challenges (expires_at);
+
+-- The provider set (#3539): see "The provider set tables" below.
+CREATE TABLE IF NOT EXISTS provider_set_versions (
+  version    INTEGER PRIMARY KEY,
+  document   TEXT NOT NULL,
+  digest     TEXT NOT NULL,
+  author     TEXT NOT NULL,
+  action     TEXT NOT NULL,
+  subject    TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS provider_set_plans (
+  id           TEXT PRIMARY KEY,
+  base_version INTEGER NOT NULL,
+  document     TEXT NOT NULL,
+  digest       TEXT NOT NULL,
+  action       TEXT NOT NULL,
+  subject      TEXT NOT NULL,
+  report       TEXT NOT NULL,
+  author       TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  expires_at   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS provider_replicas (
+  replica         TEXT PRIMARY KEY,
+  running_version INTEGER,
+  running_digest  TEXT,
+  state           TEXT NOT NULL,
+  detail          TEXT,
+  booted_at       TEXT NOT NULL,
+  seen_at         TEXT NOT NULL
+);
 ```
 
 ### Schema Explanation
@@ -1260,6 +1398,40 @@ The passkey tables:
 
 Timestamps are ISO-8601 `TEXT` on both engines, as on `accounts`, so rows copy between engines unchanged.
 None of these columns is secret, so they are not sealed with the storage encryption key.
+
+### The provider set tables
+
+The provider set is the list of provider packages the whole deployment installs from the npm registry, chosen from the admin screen (#3539).
+It is the deployment's, not a user's, so it has tables of its own rather than a `user_storage` collection.
+Every server store creates them, whether or not the admin screen may install; local mode has no server store, so it cannot hold a set, and Studio refuses to install from the screen there.
+
+| Column | Meaning |
+|--------|---------|
+| `provider_set_versions.version` | 1 for the first set; each apply writes the version above the highest, and no row is ever changed or deleted. The highest version is the desired set; no row means no set |
+| `provider_set_versions.document` | The `libredb.provider-set/1` document, kept as written |
+| `provider_set_versions.digest` | Lowercase hex SHA-256 of the document with its keys sorted at every level and no whitespace, the digest the installer prints |
+| `provider_set_versions.author`, `created_at` | The admin who applied it, and when; the history the audit log, a ring of 1000 events per process, cannot keep |
+| `provider_set_versions.action`, `subject` | `install`, `upgrade`, `remove` or `revert`, and the package name and version it was about |
+| `provider_set_plans.*` | A candidate set the admin has not applied yet: its base version (0 for no set), document, digest, action, subject, the trial's report as JSON, the admin who made it, and its creation and expiry times |
+| `provider_replicas.*` | One row per server process, by host name: the version and digest it runs (both empty while it runs no installed set), `serving`, `install-failed` or `stopped` (written by a graceful shutdown), a failed install as JSON (the digest that failed, each rule and sentence, and `serving: "bundled"`, since a failed install serves the bundled packages alone, [PROVIDER_HOST.md](./PROVIDER_HOST.md#installing-from-the-admin-screen)), and when it booted and last reported |
+
+Applying a plan is one transaction: it holds the plan row, then the versions table, refuses a plan that is gone or has expired, and refuses one whose base version is no longer the highest, then writes the next version and deletes the plan.
+So two admins applying at once cannot both win: the second waits, finds the version the first wrote, and plans again.
+On PostgreSQL the versions table is held with `LOCK TABLE ... IN EXCLUSIVE MODE`, so reads go on during an apply; on SQLite the write lock of an immediate transaction does the same.
+Writing a plan deletes the plans that expired more than the caller's cutoff ago in the same transaction, and a process deletes replica rows not seen for a day, so neither table grows.
+A row holding an action, a state or a version this Studio does not know is refused by name when read, never guessed.
+
+What the boot trusts from these tables: nothing beyond which packages.
+Anyone who can write the store database can write a row, as they can already write `accounts`, so the boot reads the document again with the set reader and recomputes its digest, and refuses a row whose digest is not its document's.
+Every package of the set is then verified exactly as a set from Helm values is: its integrity, its registry signature, its provenance and its catalog row, and it runs only in the installer's child admission.
+The installer also reads the newest catalog and applies its withdrawals as well as those of the pinned one, so a set that pins an older catalog cannot install a withdrawn version.
+Claim grants are never stored here: the grants file stays the operator's.
+
+The removal warning reads the owner, id, name and type of every stored connection straight from the `connections` rows, without opening any sealed value, and names a row it cannot read rather than skipping it.
+
+An older Studio never names these tables: it creates none, reads none, installs no stored set, and its re-seal backs up only the six tables it knows.
+Downgrading therefore leaves the rows in place, and the replicas of the older version stop reporting, so the rollout view shows their rows as not seen since.
+Upgrading again finds the rows and installs the desired set at the next start.
 
 ---
 
@@ -1351,7 +1523,7 @@ this product does not rewrite it in place.
 
 ### 3.2 Server Database Schema
 
-Both SQLite and PostgreSQL use the same logical schema: `user_storage` holds collection-based JSON blobs, and `accounts` holds the local identity registry:
+Both SQLite and PostgreSQL use the same logical schema: `user_storage` holds collection-based JSON blobs, `accounts` holds the local identity registry, and the provider set tables hold the deployment's provider set:
 
 ```sql
 CREATE TABLE IF NOT EXISTS storage_meta (
@@ -1398,6 +1570,23 @@ CREATE TABLE IF NOT EXISTS passkey_spent_challenges ( -- challenges of successfu
   challenge_hash TEXT PRIMARY KEY,
   expires_at     TEXT NOT NULL                    -- purged 600 seconds after this
 );
+
+CREATE TABLE IF NOT EXISTS provider_set_versions ( -- the deployment's provider set, append only
+  version  INTEGER PRIMARY KEY,                   -- the highest is the desired set
+  document TEXT NOT NULL,                         -- libredb.provider-set/1, as written
+  ...                                             -- digest, author, action, subject, created_at
+);
+
+CREATE TABLE IF NOT EXISTS provider_set_plans (   -- candidate sets not yet applied
+  id           TEXT PRIMARY KEY,
+  base_version INTEGER NOT NULL,                  -- the apply refuses once the highest version moved
+  ...                                             -- document, digest, action, subject, report, author, times
+);
+
+CREATE TABLE IF NOT EXISTS provider_replicas (    -- what each server process runs
+  replica TEXT PRIMARY KEY,                       -- host name
+  ...                                             -- running version and digest, state, detail, booted_at, seen_at
+);
 ```
 
 `user_storage` is intentionally simple:
@@ -1434,13 +1623,14 @@ connection_groups → libredb_connection_groups
 ```
 src/lib/storage/
 ├── index.ts              # Barrel export, preserves @/lib/storage import path
-├── types.ts              # StorageData, StorageCollection, ServerStorageProvider, PasskeyStore
+├── types.ts              # StorageData, StorageCollection, ServerStorageProvider, PasskeyStore, ProviderSetStore
 ├── local-storage.ts      # Pure localStorage CRUD (SSR-safe)
 ├── storage-facade.ts     # Public storage object with domain methods
 ├── provider-type.ts      # getStorageProviderType(), import-free so the proxy can read it
 ├── factory.ts            # Env-based provider instantiation (singleton)
 ├── owner-key.ts          # storageOwnerKey(): the user_id a session's rows are filed under
 ├── passkey-row.ts        # passkey_credentials row to StoredPasskey, refusing a malformed row
+├── provider-set-row.ts   # provider set rows, refusing an unknown value, and the connection engine listing
 ├── secret-fields.ts      # Which connection fields are secret or identity, and the one walk over them
 ├── encryption.ts         # The key, and sealSecret / openSecret / readStoredSecret under a binding
 ├── envelope-binding.ts   # Where a v2 envelope opens: owner, record, field and identity digest
@@ -1530,7 +1720,7 @@ All read methods are **synchronous**: they read from `localStorage` only. No net
 **File:** `src/lib/storage/types.ts`
 
 ```typescript
-interface ServerStorageProvider extends PasskeyStore {
+interface ServerStorageProvider extends PasskeyStore, ProviderSetStore {
   initialize(): Promise<void>;
   getAllData(userId: string): Promise<Partial<StorageData>>;
   getCollection<K extends StorageCollection>(
@@ -1585,6 +1775,23 @@ interface PasskeyStore {
   recordPasskeySignIn(write: PasskeySignInWrite): Promise<void>;     // PasskeySignInConflict
   renamePasskey(email: string, id: string, name: string): Promise<boolean>;
   deletePasskey(write: PasskeyRemovalWrite): Promise<void>;          // PasskeyRemovalConflict
+}
+
+// The provider set tables; the credential decorator forwards every method unchanged.
+interface ProviderSetStore {
+  readDesiredProviderSet(): Promise<ProviderSetVersion | null>;      // the highest version
+  listProviderSetVersions(): Promise<ProviderSetVersionSummary[]>;  // newest first, without documents
+  readProviderSetVersion(version: number): Promise<ProviderSetVersion | null>;
+  // Deletes plans expired before the cutoff, then inserts, in one transaction; a known id fails and writes nothing.
+  writeProviderPlan(plan: StoredProviderPlan, purgeExpiredBefore: string): Promise<void>;
+  readProviderPlan(id: string): Promise<StoredProviderPlan | null>;
+  // The compare and set: ProviderSetConflict "plan-missing", "plan-expired" or "base-moved", else the next version.
+  applyProviderPlan(apply: { id: string; author: string; now: string }): Promise<ProviderSetVersion>;
+  reportReplica(row: StoredReplica): Promise<void>;                  // insert, or replace every column
+  listReplicas(): Promise<StoredReplica[]>;
+  pruneReplicas(seenBefore: string): Promise<number>;
+  // Owner, id, name and type of every stored connection, read without opening anything; unreadable rows named.
+  listConnectionEngines(): Promise<StoredConnectionEngines>;
 }
 ```
 

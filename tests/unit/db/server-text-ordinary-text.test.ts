@@ -109,11 +109,13 @@ function holdsWordAtOffset(run: string, word: string): boolean {
 
 /**
  * Texts holding `word` base64-encoded behind a one-byte and behind a two-byte prefix, as a binary payload's capture
- * does: the case the offset forms exist for, planted for every sampled word.
+ * does: the case the offset forms exist for, planted for every sampled word. The label before the run is shorter than
+ * any sampled word, so it never holds the word as written: a label of six letters or more is itself a word the sample
+ * can draw once the fixtures change.
  */
 function plantedOffsetTexts(word: string): string[] {
   return ([1, 2] as const).map(
-    (offset) => `payload ${Buffer.concat([Buffer.alloc(offset, 0xa5), Buffer.from(word, "utf8")]).toString("base64")}`,
+    (offset) => `blob ${Buffer.concat([Buffer.alloc(offset, 0xa5), Buffer.from(word, "utf8")]).toString("base64")}`,
   );
 }
 

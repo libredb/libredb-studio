@@ -1,6 +1,6 @@
 /**
  * Unit tests for the Helm CLI version matrix pinned across the seven workflows
- * that run `azure/setup-helm` (nine sites in total).
+ * that run `azure/setup-helm` (eleven sites in total).
  *
  * This exists because of #434. Its NOTES.txt assertions used
  * `helm install --dry-run=client`, which is green on Helm 4 (the maintainer's
@@ -79,6 +79,10 @@ const EXPECTED_PINS: Record<string, string> = {
   // Advisory chart lint + a conditional kind `ct install`. Raised on purpose so
   // chart-testing under Helm 4 is exercised somewhere non-blocking.
   "ci.yml:helm-lint": HELM_4,
+  // A kind install of the chart with providers.install, on a test-only image (#3538). Main only.
+  "ci.yml:kind-provider-install": HELM_4,
+  // A kind install of the chart with providers.screen on two replicas, on the same test-only image (#3539). Main only.
+  "ci.yml:kind-provider-screen": HELM_4,
   // Runs the same helm-touching suite as ci.yml:test-shard - see the drift test below.
   "npm-publish.yml:validate": HELM_4,
   // THE DELIBERATE ODD ONE OUT. Do not "fix" this. See the header.
@@ -242,9 +246,9 @@ describe("jobCommandLines", () => {
   });
 });
 
-describe("the nine setup-helm sites", () => {
-  test("there are exactly nine, and every one is classified", () => {
-    expect(ALL_PINS).toHaveLength(9);
+describe("the eleven setup-helm sites", () => {
+  test("there are exactly eleven, and every one is classified", () => {
+    expect(ALL_PINS).toHaveLength(11);
     expect([...BY_SITE.keys()].sort()).toEqual(Object.keys(EXPECTED_PINS).sort());
   });
 

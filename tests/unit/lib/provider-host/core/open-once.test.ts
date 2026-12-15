@@ -283,12 +283,14 @@ class Expired extends Error {
 }
 
 /**
- * A table with a deadline the test aborts itself: each flight's deadline signal is a controller of the test's, read
- * through `deadline.signal`, which records the meta it was read with; `expired` answers a new `Expired` each time.
+ * A table with a deadline the test aborts itself: each flight's deadline signal is a controller of the test's, armed
+ * through `deadline.arm`, which records the meta it was armed with, and whose release is counted in `released` by the
+ * controller's index; `expired` answers a new `Expired` each time.
  */
 function tableWithDeadline() {
   const unclaimed: { error: unknown; flight: Flight<Meta> }[] = [];
   const deadlines: AbortController[] = [];
+  const released: number[] = [];
   const reads: Meta[] = [];
   const expiredErrors: Expired[] = [];
   let nextDeadline: AbortController | undefined;
@@ -297,12 +299,12 @@ function tableWithDeadline() {
       unclaimed.push({ error, flight });
     },
     {
-      signal: (meta) => {
+      arm: (meta) => {
         reads.push(meta);
         const controller = nextDeadline ?? new AbortController();
         nextDeadline = undefined;
-        deadlines.push(controller);
-        return controller.signal;
+        const index = deadlines.push(controller) - 1;
+        return { signal: controller.signal, release: () => released.push(index) };
       },
       expired: (flight) => {
         const error = new Expired(flight);
@@ -314,10 +316,38 @@ function tableWithDeadline() {
   const useDeadline = (controller: AbortController) => {
     nextDeadline = controller;
   };
-  return { flights, unclaimed, deadlines, reads, expiredErrors, useDeadline };
+  return { flights, unclaimed, deadlines, released, reads, expiredErrors, useDeadline };
 }
 
 describe("an open's own deadline", () => {
+  test("an open's deadline is released once the open settles, answered or failed, and none is released before (#3531)", async () => {
+    const { flights, released } = tableWithDeadline();
+    const answered = deferred<object>();
+    const failed = deferred<object>();
+    const first = openOnce(flights, "a", { connectionId: "a" }, () => answered.promise);
+    const second = openOnce(flights, "b", { connectionId: "b" }, () => failed.promise).catch((error: unknown) => error);
+    expect(released).toEqual([]);
+    answered.resolve({});
+    await first;
+    expect(released).toEqual([0]);
+    const error = new Error("refused");
+    failed.reject(error);
+    expect(await second).toBe(error);
+    expect(released).toEqual([0, 1]);
+  });
+
+  test("an expired open's deadline is released when it expires, before the open settles", async () => {
+    const { flights, deadlines, released } = tableWithDeadline();
+    const open = deferred<object>();
+    const waiting = openOnce(flights, "key", { connectionId: "a" }, () => open.promise).catch(
+      (error: unknown) => error,
+    );
+    deadlines[0].abort(new Error("deadline"));
+    await waiting;
+    expect(released).toEqual([0]);
+    open.resolve({});
+  });
+
   test("an open still pending at its deadline fails every waiting caller with the owner's expired error, and leaves the table", async () => {
     const { flights, deadlines, expiredErrors } = tableWithDeadline();
     const open = deferred<object>();

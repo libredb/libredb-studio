@@ -59,6 +59,7 @@ export interface VerifiedPackage {
   readonly version: string;
   /** Its engine ids, sorted. */
   readonly engines: readonly string[];
+  /** Its lock entry's source: `local`, or `registry` for a package the provider installer fetched and verified. */
   readonly source: LockEntry["source"];
   readonly digest: string;
   /** Its directory's real path. */
@@ -86,6 +87,8 @@ export interface RefusedPackage {
    * the server answers as unavailable, naming this refusal's code.
    */
   readonly engines: readonly string[];
+  /** Its lock entry's source, which the lock's format checked. */
+  readonly source: LockEntry["source"];
   readonly refusal: PackageRefusal;
 }
 
@@ -153,6 +156,7 @@ function refusedPackage(entry: LockEntry, refusal: PackageRefusal): RefusedPacka
     name: entry.name,
     version: entry.version,
     engines: Object.freeze([...entry.engines].sort(byCodeUnit)),
+    source: entry.source,
     refusal,
   });
 }

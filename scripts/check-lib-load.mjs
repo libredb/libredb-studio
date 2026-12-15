@@ -14,7 +14,15 @@
  *    declared `dependencies` or `peerDependencies` name, a Node builtin (`module.isBuiltin`), or a Bun runtime module
  *    (`bun:`), read with the TypeScript parser so text inside a string is never taken for an import; the bundled
  *    providers directory `dist/providers/` is scanned too. A computed `import()` or `require()` fails in any file,
- *    because what it loads cannot be checked. A declaration file's relative
+ *    because what it loads cannot be checked, except the one load of one program: `dist/providers-admit.mjs`, the file
+ *    scripts/build-admit-module.mjs writes (`ADMIT_MODULE_FILE`), at the top of the dist, which the provider
+ *    installer's `dist/providers-install.mjs` runs as a throwaway child to import each staged provider package's entry
+ *    by its path, the provider loader's `import(pathToFileURL(entry).href)` (src/lib/provider-loader/index.cjs). That
+ *    specifier cannot be a literal, since the entry is a package the operator installs, and the installer has checked
+ *    its bytes before the child runs and checks the tree again after it. The file must hold exactly one computed
+ *    import, whose argument is that expression (esbuild may suffix the function's name with a number): any other count
+ *    or argument fails by name, and the same import in any other file fails as every computed import does. Nothing the
+ *    library's entries import reaches either program, so step 3 never loads them. A declaration file's relative
  *    specifier must be one of the two forms the build writes, `./<name>.js` naming `<name>.d.ts` from a `.d.ts` or
  *    `./<name>.mjs` naming `<name>.d.mts` from a `.d.mts`, with that declaration file in the dist, because no load
  *    reads a declaration and a dangling one would otherwise pass.
@@ -77,6 +85,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import ts from "@typescript/typescript6";
+import { ADMIT_MODULE_FILE } from "./build-admit-module.mjs";
 
 /** The entries whose closures are loaded: the package root and the providers entry, in both formats. */
 const ENTRIES = ["index.mjs", "index.js", "providers.mjs", "providers.js"];
@@ -105,21 +114,32 @@ const ADMISSION_PREFIX = "admission: ";
 /** The prefix of a composed module's import of a bundled package's entry (scripts/library-providers.ts). */
 const COMPOSED_PREFIX = "./providers/";
 
+/**
+ * The one computed import the provider installer's admission program holds (docblock, step 2): the argument of the
+ * provider loader's `import(pathToFileURL(entry).href)` as esbuild writes it, the function's name perhaps suffixed with
+ * a number.
+ */
+const ADMISSION_PROGRAM_LOAD = /^pathToFileURL\d*\(entry\)\.href$/;
+
+/** What the admission program's one computed import is, as the failures name it. */
+const ADMISSION_PROGRAM_HOLDS = `the provider installer's admission program (scripts/build-admit-module.mjs)`;
+
 /** The variables that change what an open answers, which the admission child runs without. */
 const OPEN_SETTINGS = ["DB_HTTP_BLOCK_PRIVATE_HOSTS", "LIBREDB_ENABLED_PROVIDERS"];
 
 /**
  * Every module specifier in a file, read with the TypeScript parser: import and export declarations, `import x =
  * require("y")`, `import()`, `require()`, `require.resolve()`, import type nodes and triple-slash `types` references.
- * `computed` counts the `import()`, `require()` and `require.resolve()` calls whose argument is not a literal.
+ * `computed` holds, in source order, the text of the argument of each `import()`, `require()` and `require.resolve()`
+ * call whose argument is not a literal, empty when the call has none.
  * @param {string} text
  * @param {string} fileName decides how the text is parsed, by its extension
- * @returns {{ specifiers: string[], computed: number }}
+ * @returns {{ specifiers: string[], computed: string[] }}
  */
 export function moduleSpecifiers(text, fileName) {
   const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
   const specifiers = source.typeReferenceDirectives.map((reference) => reference.fileName);
-  let computed = 0;
+  const computed = [];
 
   const literal = (node) => (node !== undefined && ts.isStringLiteralLike(node) ? node.text : undefined);
   const isRequire = (expression) =>
@@ -141,7 +161,7 @@ export function moduleSpecifiers(text, fileName) {
       (node.expression.kind === ts.SyntaxKind.ImportKeyword || isRequire(node.expression))
     ) {
       const specifier = literal(node.arguments[0]);
-      if (specifier === undefined) computed += 1;
+      if (specifier === undefined) computed.push(node.arguments[0]?.getText(source) ?? "");
       else specifiers.push(specifier);
     }
     ts.forEachChild(node, visit);
@@ -213,13 +233,37 @@ export function undeclaredSpecifiers(distDir, manifest) {
         `dist/${file} imports "${specifier}", which is not a dependencies or peerDependencies name of the packed package.json, a Node builtin or a Bun runtime module.`,
       );
     }
-    if (computed > 0) {
-      failures.push(
-        `dist/${file} has ${computed} computed import() or require() whose specifier is not a literal, so what it loads cannot be checked.`,
-      );
-    }
+    failures.push(...computedImportFailures(file, computed));
   }
   return { files: files.length, failures };
+}
+
+/**
+ * The failures of a dist file's computed imports, `computed` their argument texts: each file but the admission program
+ * fails on any, and the admission program fails unless it holds exactly one, the provider loader's import of an entry.
+ * @param {string} file a POSIX path relative to the dist
+ * @param {string[]} computed
+ * @returns {string[]}
+ */
+export function computedImportFailures(file, computed) {
+  if (file !== ADMIT_MODULE_FILE) {
+    return computed.length === 0
+      ? []
+      : [
+          `dist/${file} has ${computed.length} computed import() or require() whose specifier is not a literal, so what it loads cannot be checked.`,
+        ];
+  }
+  if (computed.length !== 1) {
+    return [
+      `dist/${file} has ${computed.length} computed import() or require(), and ${ADMISSION_PROGRAM_HOLDS} holds exactly 1, the provider loader's import(pathToFileURL(entry).href) of a staged package's entry.`,
+    ];
+  }
+  if (!ADMISSION_PROGRAM_LOAD.test(computed[0])) {
+    return [
+      `dist/${file}'s computed import() or require() loads ${computed[0]}, and ${ADMISSION_PROGRAM_HOLDS} loads only pathToFileURL(entry).href, the provider loader's import of a staged package's entry.`,
+    ];
+  }
+  return [];
 }
 
 /**

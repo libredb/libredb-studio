@@ -33,6 +33,7 @@ charts/libredb-studio/
     ├── configmap.yaml         # Non-sensitive env vars (PORT, storage, LLM, OIDC)
     ├── seed-configmap.yaml    # Optional seed-connections config (rendered when enabled)
     ├── agent-tuning-configmap.yaml # Inline agent model-tuning document (agent.modelTuning.document)
+    ├── provider-set-configmap.yaml # Provider set and grants for the install-providers init container (providers.install, default off)
     ├── trusted-ca-configmap.yaml # OpenShift trusted CA bundle ConfigMap, filled by the cluster
     ├── secret.yaml            # Sensitive env vars (JWT, passwords, API keys)
     ├── serviceaccount.yaml    # SA with IRSA/Workload Identity annotations
@@ -194,7 +195,7 @@ Most non-sensitive configuration flows through a ConfigMap (the seed-connection 
 | `PORT` | `service.targetPort` | Always |
 | `HOSTNAME` | `config.bindAddress` - empty by default, which is the "let the image resolve it" sentinel; `extraEnv` overrides it | Always |
 | `NEXT_TELEMETRY_DISABLED` | Fixed `1` | Always |
-| `NODE_OPTIONS` | Fixed `--max-old-space-size=384` | Always |
+| `NODE_OPTIONS` | `--max-old-space-size` from `maxOldSpaceSizeMiB` ([section 15](#15-heap-limit)) and a fixed `--max-semi-space-size=8` | Always |
 | `NEXT_PUBLIC_AUTH_PROVIDER` | `authProvider` | Always |
 | `LOG_LEVEL` | `config.logLevel` | Always |
 | `AUTH_BOOTSTRAP` | `config.authBootstrap` | When non-empty (chart default: `""` - omitted) |
@@ -378,6 +379,132 @@ A hook Job that patches `consoles.operator.openshift.io` would need a hook Servi
 Turning the plugin on is a one-time cluster-admin act that changes every console session, so a cluster admin does it on the console's Console plugins page or with the guarded patch the install notes print, and the operator path offers the install form's toggle.
 
 `tests/unit/helm-chart-openshift-plugin.test.ts` pins these rules.
+
+### 15. Heap limit
+
+The ConfigMap writes `NODE_OPTIONS` as `--max-old-space-size=<maxOldSpaceSizeMiB> --max-semi-space-size=8`.
+`maxOldSpaceSizeMiB` is V8's old-space limit, one explicit value set together with `resources.limits.memory` from the table below.
+The chart computes nothing from the memory limit, so the rendered value is always the one in the values.
+`--max-semi-space-size=8` is fixed: without it V8 grows the young generation to 64 MB or more at start-up and after bursts of requests and keeps it resident, and with it the server is ready at about 190 MB instead of about 240 MB (#3532).
+
+| `resources.limits.memory` | `maxOldSpaceSizeMiB` |
+| --- | --- |
+| `512Mi` (default) | `384` (default) |
+| `1Gi` | `640` |
+
+Measured on 2026-12-15 with 42 bundled packages and 100 signed-in users working on ten of the bundled engines, SQLite among them (#3541):
+- `512Mi` with `384` carries those users from the rate a browser trace measured, about 12 API requests a minute per working user, up to the default rate limit of 200 requests a second; in a `--memory 512m` container of the image the cgroup peaked at 342 MiB, with no error and no restart, and the live heap stayed near 125 MB at every rate.
+- `1Gi` with `640` is the row for about 150 installed packages beyond the bundled 42, or for governance with 100 users: each was measured over 512 MiB at the rate limit (516 MB plus 57 MB of SQLite children with 192 packages, 578 MB under governance).
+- Each installed package adds about 0.8 MB of live heap, 0.9 MB of resident memory and 7 ms of boot.
+- After a burst the resident memory stays near its peak while the server is idle, so size the limit on the peak.
+
+Under governance the databases' connection limits bind before memory: each user holds up to five connections per governed connection, and at 100 requests a second 100 users filled Postgres's 100 and MySQL's 151.
+Size each database's `max_connections` for that, or keep the request rate low.
+A limit not in the table has not been measured.
+
+The default memory request, `384Mi`, is what an idle server with 100 signed-in users holds.
+`tests/unit/helm-chart-heap.test.ts` pins the rendered value and the request.
+
+### 16. Provider install
+
+`providers.install` installs a provider set from the npm registry at every pod start, so the server runs provider packages its image does not bundle ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-a-package)).
+It is off by default, and a default render has no init container, volume, ConfigMap, annotation or variable of it.
+
+**Objects.** Enabled, the chart renders:
+
+- the ConfigMap `<fullname>-provider-set`, with `set.json`, the set written with `toJson`, and `grants.json` when `providers.install.grants` is not empty;
+- the init container `install-providers`, from Studio's own image, whose command is the image's `libredb-studio providers install --set /etc/libredb-providers/set.json --out /providers/set-<digest> --owned-out`, with `--grants /etc/libredb-providers/grants.json` when there are grants;
+- the emptyDir `providers`, `providers.install.sizeLimit` (`128Mi`; the 42 published provider packages take 26 MiB installed), read-write in the init container and read-only in Studio's container at `/providers`;
+- `LIBREDB_PROVIDERS_DIR=/providers/set-<digest>` in Studio's container, and the pod annotation `checksum/provider-set`, so a set change rolls the pods.
+
+The digest is the installer's own, sha256 over the set's JSON with its keys sorted at every level and no whitespace, which is also the sha256 of `set.json`.
+The init container runs non-root, with `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false` and every capability dropped, and `TMPDIR` on the emptyDir.
+It takes none of Studio's environment, so the image's own `LIBREDB_BUNDLED_PROVIDERS_DIR`, the only value its `libredb-studio` wrapper accepts, stands.
+A restarted init container, after an OOM kill or a recreated pod sandbox, finds the emptyDir as the earlier run left it; `--owned-out` removes that run's directory and staging leftover, each named in its log, and installs again from the registry.
+
+**Render guards.** `providersInstallGuards` in `_helpers.tpl` fails the render, naming the value, for a set that names no package, an `extraEnv` entry `LIBREDB_PROVIDERS_DIR`, and an image tag at or below 2.0.0, the last release whose image has no `providers install`; a tag that is not a semver is accepted, as in openshift mode.
+
+**Init container memory.** The default request is the 10-package peak and the limit the 38-package peak times 1.5, each rounded up to a multiple of 64 Mi: a request of `320Mi` memory and `100m` CPU, and a limit of `640Mi`.
+Each peak is the `memory.peak` of a cgroup holding the installer's whole process tree, the installer and its child admission, so it counts both processes at once and the page cache they fill:
+
+| Packages in the set | `memory.peak` | Installer's own peak resident memory |
+| --- | --- | --- |
+| 2 | 253 MiB | 152 MiB |
+| 10 | 319 MiB | 191 MiB |
+| 38 | 419 MiB | 247 MiB |
+
+Measured on 2026-12-15 under Node.js 24.24: the installer module and child admission module built by the image's module builders, the installer's entry serving the catalog package from a locally signed copy of the same size, run with `--owned-out` against registry.npmjs.org for every provider package in a `systemd-run --user --scope -p MemoryMax=1G` scope, with a bundled directory holding none of the set, each value the highest of three runs.
+Before each run the page cache of a fresh copy of the `node` binary and of both modules was dropped, as in a pod whose node has not read the image yet; with them already cached the peaks were 191, 254 and 354 MiB.
+A set larger than 38 packages needs a measured raise of `providers.install.resources.limits.memory`.
+
+**Registry outage.** The installer reads the registry at every pod start and has no cached fallback.
+When a registry read fails it exits 3 and names the URL, and writes nothing.
+The pod then shows `Init:Error`, then `Init:CrashLoopBackOff`, and Studio's container does not start.
+In a rolling update the old pods keep serving, less the `maxUnavailable` share the update may stop (none with one replica), because the new pods never become ready.
+With one replica on a volume claim the Deployment stops the old pod first (`maxSurge: 0`, section 7), so nothing serves until the registry answers.
+A fresh install serves nothing until then.
+A derived image or a volume installed once needs no registry at start ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-a-package)).
+
+**NetworkPolicy.** The init container reads `https://registry.npmjs.org` on TCP 443.
+With `networkPolicy.enabled` the chart's policy already allows TCP 443 to every address, so it needs no `additionalEgress` entry.
+A cluster whose own policies narrow egress further must allow TCP 443 from Studio's pods to the registry.
+
+`tests/unit/helm-chart-providers-install.test.ts` pins these rules.
+`providers.install` and `providers.screen` (section 17) exclude each other.
+
+### 17. Provider install screen
+
+`providers.screen` lets a Studio admin install provider packages from the admin screen ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-from-the-admin-screen)).
+The server keeps the provider set in its store, and every pod start installs the desired set afresh from the npm registry, running the installer as a child inside Studio's own container.
+It is off by default, and a default render has no variable, volume, ConfigMap or annotation of it.
+
+**Objects.** Enabled, the chart renders in Studio's container:
+
+- `LIBREDB_PROVIDER_INSTALL=store` and `LIBREDB_PROVIDER_INSTALL_DIR=/providers`;
+- `LIBREDB_DATA_PERSISTENCE`, `persistent` when `/app/data` is a claim (`persistence.enabled`, or SQLite storage) and `ephemeral` otherwise, which the screen's restart cost reads;
+- the emptyDir `providers`, `providers.screen.directory.sizeLimit` (`64Mi`), mounted read-write at `/providers`, where each pod installs into `/providers/<pod name>/`;
+- with `providers.screen.grants`, the ConfigMap `<fullname>-provider-grants` holding `grants.json`, mounted read-only at `/etc/libredb-provider-grants`, `LIBREDB_PROVIDER_GRANTS_FILE` naming it, and the pod annotation `checksum/provider-grants`, so a grants change rolls the pods.
+
+No volume claim is offered: every boot installs afresh and trusts no directory an earlier boot left, so a volume that outlived the pod would save no registry read.
+The screen never writes grants; the values are their only source.
+
+**Render guards.** `providersScreenGuards` in `_helpers.tpl` fails the render, naming the value, for:
+
+- an effective storage provider other than `sqlite` or `postgres` (`postgresql.enabled` turns `local` into `postgres`), since the set is kept in the server store;
+- `providers.install.enabled` or `governance.enabled` beside it;
+- an image tag at or below 2.0.0, which does not read `LIBREDB_PROVIDER_INSTALL`, by the tag rule of section 16;
+- `resources.limits.memory` below `1088Mi`, in a form the chart parses (an integer with `Ki`, `Mi`, `Gi`, `Ti`, `K`, `M`, `G`, `T` or none); another form and no limit are accepted;
+- no `startupProbe`, or `failureThreshold` times `periodSeconds` below 180 s;
+- with the screen on, an `extraEnv` entry `LIBREDB_PROVIDERS_DIR` or `LIBREDB_DATA_PERSISTENCE`.
+
+In every render, screen on or off, it also fails for an `extraEnv` entry `LIBREDB_PROVIDER_INSTALL`, `LIBREDB_PROVIDER_INSTALL_DIR` or `LIBREDB_PROVIDER_GRANTS_FILE`, which only `providers.screen` writes, and `LIBREDB_PROVIDER_INSTALLER`, which is the image's own.
+The chart raises neither the memory limit nor the startup probe: the operator sizes the pod.
+More than one replica needs no rule of its own: each pod has its own emptyDir, and the chart's rules for the JWT secret and SQLite's single replica already apply.
+
+**Measured floors.** The memory floor is 1.5 times the highest measured peak, rounded up to a multiple of 64 Mi; the size limit is 1.5 times the highest measured size on disk, rounded up; the startup floor is 1.5 times the longest measured boot, but never under 180 s, the installer's 120 s deadline plus the 60 s the default probe gives a boot, of which the boot's wait for the server store takes at most 30 s ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-from-the-admin-screen)).
+
+| Set | Boot to ready (s) | `memory.peak` after boot (MiB) | Each trial (s) | `memory.peak` after two trials (MiB) | Installed set | Install directory at its fullest |
+| --- | --- | --- | --- | --- | --- | --- |
+| 10 packages | 4.75, 4.38, 4.50 | 339, 352, 350 | 3.7 to 4.2 | 457, 471, 474 | 3.9 MiB | 7.8 MiB |
+| 38 packages | 22.56, 17.52, 14.17 | 480, 476, 502 | 11.8 to 13.5 | 661, 650, 706 | 21.3 MiB | 42.5 MiB |
+
+Measured on 2026-12-15 under Node.js 24.24 with the standalone server (`DOCKER_BUILD=true bun run build`), its `NODE_OPTIONS` the chart's default (`--max-old-space-size=384 --max-semi-space-size=8`), SQLite storage, a bundled directory holding no package, and the built installer modules against registry.npmjs.org and catalog 1.1.0, whose 38 installable packages at their newest versions made the sets (the 10-package set is the first 10 by name).
+Each run held one `heavy` scope, whose `memory.peak` counts every process in it and the page cache they fill: the seeding of a fresh store with two set versions, the server booting and installing the larger one, then two plans, each a trial of one of the two sets, and an apply between them.
+Before each run the page cache of the `node` binary, both installer modules and `server.js` was dropped, as in a pod whose node has not read the image yet.
+The size on disk is `du` of the install directory every 0.25 s, at its fullest while a trial of the 38-package set ran beside the installed one.
+No request load ran beside the trials; section 15's load peaked at about 260 MB, so a trial under load needs that headroom, which the floor's margin gives.
+A set larger than 38 packages needs a measured raise.
+
+**Restart cost.** An applied change only writes the store, and each pod installs it at its next start; the chart restarts nothing, so run `kubectl rollout restart deployment/<fullname>` once the screen's rollout view asks for a restart.
+With one replica on a volume claim the old pod stops first (`maxSurge: 0`, section 7), so the restart is an outage of a boot and its install.
+With `LIBREDB_DATA_PERSISTENCE=ephemeral` and zero-config bootstrap, a new pod signs everyone out and generates a new admin password.
+Every pod start, an eviction, a drain or a scale-out included, reads the registry, so a scale-out pod installs the desired set even before a planned restart, and replicas can differ until it; the rollout view shows each.
+
+**Registry outage.** Unlike section 16, an install that fails does not hold the pod: the server starts, serves its bundled packages only, logs the failure at error and names it in the admin and rollout views as `install-failed`, and no boot retries it.
+
+**NetworkPolicy.** Studio's container reads `https://registry.npmjs.org` on TCP 443, which the chart's policy already allows to every address, as in section 16.
+
+`tests/unit/helm-chart-providers-screen.test.ts` pins these rules.
 
 ## Release Pipeline
 

@@ -232,10 +232,10 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
       assert.equal(typeof (tested as { latency?: unknown }).latency, "number", JSON.stringify(tested));
 
       // stdout stays a log beside the JSON-RPC stream: the child's boot wrote its admission line for the engine's
-      // package.
+      // package, whose lock entry's source is `local`, since the extension's packages come from its own directory.
       const source = servedEngineRecord(connection.type).source;
       const engineIds = source.package.manifest.engines.map((engine) => engine.id).join(",");
-      const fields = `package=${source.name} ${source.version}, engines=${engineIds}, directory=bundled}`;
+      const fields = `package=${source.name} ${source.version}, engines=${engineIds}, directory=bundled, source=local}`;
       const admitted = `${fields} A provider package was admitted`;
       const { description } = await child.connection.sendRequest<OpenResult>(
         METHODS.openConnection,

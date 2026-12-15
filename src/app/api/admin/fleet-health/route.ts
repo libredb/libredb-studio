@@ -5,7 +5,7 @@ import { connectionTextScrub, type ProviderTextScrub, withheldProviderError } fr
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { buildConnectionPayload } from "@/hooks/use-connection-payload";
 import { auditRoleDenial, guardRoute, adminRequiredResponse } from "@/lib/api/require-session";
-import { metadataMonitoringTarget } from "@/lib/api/editor-provider";
+import { metadataMonitoringTarget, openMetadataMonitoringTarget } from "@/lib/api/editor-provider";
 import { packageAnswers } from "@/lib/api/package-errors";
 import { providerMonitoring } from "@/lib/api/provider-monitoring";
 import { recordResumesBilledCompute } from "@/lib/db/client-capabilities";
@@ -19,6 +19,16 @@ import { recordResumesBilledCompute } from "@/lib/db/client-capabilities";
  */
 const MAX_FLEET_CONNECTIONS = 100;
 
+/**
+ * How a request reads each connection (#3534). `open`, also what a request that names no mode reads as: the metadata
+ * session is opened where it is not, and the read counts as use of it, as the dashboard's first load and its Refresh
+ * button ask. `open-only`: only a session already open is read, and the read leaves its idle clock alone, as the
+ * dashboard's 60 s auto-refresh asks, so a page left open never keeps a session from the idle sweep; a connection with
+ * no open session answers `not-checked` with the reason `no-open-session`, since a read that opens nothing cannot
+ * report a connection nobody opened.
+ */
+type FleetMode = "open" | "open-only";
+
 export interface FleetHealthItem {
   connectionId: string;
   connectionName: string;
@@ -27,9 +37,12 @@ export interface FleetHealthItem {
   /**
    * `not-checked` is a connection whose provider declares `resumesBilledCompute`, or whose provider package's record
    * states billed compute that names it (`recordResumesBilledCompute`): a check would resume compute the engine bills
-   * for, so the route sends it nothing and `latencyMs` is 0.
+   * for, so the route sends it nothing and `latencyMs` is 0. With `reason` `no-open-session`, it is instead a connection
+   * an `open-only` request found no open session for (`FleetMode`).
    */
   status: "healthy" | "degraded" | "error" | "not-checked";
+  /** Why a `not-checked` row was not checked, where it is not billed compute (`FleetMode`). */
+  reason?: "no-open-session";
   latencyMs: number;
   activeConnections?: number;
   databaseSize?: string;
@@ -58,13 +71,19 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { connections } = (await request.json()) as {
+    const { connections, mode = "open" } = (await request.json()) as {
       connections: DatabaseConnection[];
+      mode?: unknown;
     };
 
     if (!connections || !Array.isArray(connections)) {
       return NextResponse.json({ error: "connections array is required" }, { status: 400 });
     }
+
+    if (mode !== "open" && mode !== "open-only") {
+      return NextResponse.json({ error: 'mode must be "open" or "open-only"' }, { status: 400 });
+    }
+    const fleetMode: FleetMode = mode;
 
     if (connections.length > MAX_FLEET_CONNECTIONS) {
       return NextResponse.json(
@@ -119,11 +138,23 @@ export async function POST(request: Request) {
           // editor's statements hold; each read goes through the monitoring facade and the host core
           // under its own deadline, the statement timeout plus 10 s, and the request's signal. A package's failure, of
           // its open or of a read, is answered and logged once through the item's `PackageAnswers`.
-          const target = await metadataMonitoringTarget(guard.session, resolved, engine, undefined).catch(
-            (error: unknown) => {
-              throw answers.answer("open", error);
-            },
-          );
+          const target =
+            fleetMode === "open-only"
+              ? await openMetadataMonitoringTarget(guard.session, resolved, engine)
+              : await metadataMonitoringTarget(guard.session, resolved, engine, undefined).catch((error: unknown) => {
+                  throw answers.answer("open", error);
+                });
+          if (target === null) {
+            return {
+              connectionId: conn.id,
+              connectionName: conn.name,
+              type: conn.type,
+              environment: conn.environment,
+              status: "not-checked",
+              reason: "no-open-session",
+              latencyMs: 0,
+            };
+          }
           const monitoring = providerMonitoring(target, answers, request.signal);
           const health = await monitoring.readHealth();
           const latencyMs = Date.now() - start;

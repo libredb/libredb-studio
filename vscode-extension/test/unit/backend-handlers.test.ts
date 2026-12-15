@@ -1905,11 +1905,6 @@ describe("a provider package's engine", () => {
         () => handlers.describeObject({ connectionId, path: [PLANTED_CONTAINER, "thing"], kind: "item" }, idle),
         () => handlers.runQuery({ connectionId, queryId: "q-open", statement: "SELECT 1" }, idle),
         () => handlers.cancelQuery({ connectionId, queryId: "q-open" }, idle),
-        () =>
-          handlers.selectStatement(
-            { connectionId, object: { path: [PLANTED_CONTAINER, "thing"], name: "thing", kind: "item" } },
-            idle,
-          ),
         () => handlers.runTarget({ connectionId, text: "SELECT 1", selection: { start: 0, end: 0 }, cursor: 0 }),
       ];
       for (const call of calls) {
@@ -3991,21 +3986,13 @@ describe("a provider package's engine", () => {
       }
     }
 
-    it("answers the generator's statement and describes nothing where no previewProjection is declared", async () => {
+    it("answers the generator's statement and makes no call to the connection", async () => {
       const expected = generated(THING.path);
       assert.ok("statement" in expected, JSON.stringify(expected));
       const { handlers } = await openedOn("s-statement");
       assert.deepEqual(await handlers.selectStatement({ connectionId: "s-statement", object: THING }, idle), expected);
-      // The record states no previewProjection, so no tree read was made for the object's columns.
-      assert.deepEqual(
-        hookCalls.filter(([hook]) => hook === "tree"),
-        [],
-      );
+      assert.deepEqual(hookCalls, []);
     });
-
-    // The legacy cases "describes the object's columns where a previewProjection is declared on a kind with columns"
-    // and "the columns are read through the host core's tree call, under the request's cancellation" stay deleted: no
-    // package record states a previewProjection (`recordCapabilities` composes none), so that read is never made.
 
     it("answers the generator's own sentence as INTERNAL_ERROR when it refuses the path", async () => {
       const expected = generated([]);
@@ -4174,18 +4161,6 @@ describe("a provider package's engine", () => {
         handlers.cancelQuery({ connectionId: "x-cancel", queryId: "q-1" }, idle),
         connection.password,
         new PermissionDeniedError("permission denied"),
-      );
-    });
-
-    it("objects/selectStatement answers a provider error that holds the connection's credential withheld, with its own status and code", async () => {
-      // The package's only call a tree click makes where the record states no previewProjection is the open of its
-      // metadata session, so the record is stored as a past open stored it and that open fails.
-      const { handlers, connection } = storedHolding("x-select");
-      hooks({ open: raising("authentication", connection.password) });
-      await withheldAnswer(
-        handlers.selectStatement({ connectionId: "x-select", object: THING }, idle),
-        connection.password,
-        new AuthenticationError("password authentication failed"),
       );
     });
 

@@ -42,7 +42,9 @@ at all, so this is refused rather than rendered broken (#331).
 {{- if and (include "libredb-studio.agentPossible" .) (include "libredb-studio.multiReplica" .) (not (include "libredb-studio.agentPostgresWorld" .)) }}
 {{- fail "the agent runtime is single-instance: its zero-config ledger keeps run state on each pod's own disk behind file locks, so above one replica a run started on one pod is invisible to the next request. This release can run agents (an AI configuration is set in these values, or agent.enabled=true) and asks for more than one replica. Set replicaCount=1 (with autoscaling off) to keep the agent, or agent.enabled=false to run Studio on many replicas with no agent. The one backend that lifts the constraint, WORKFLOW_TARGET_WORLD=@workflow/world-postgres, is not loadable in the published container image today, so multi-replica agent runs are unsupported rather than merely unconfigured: set it (with WORKFLOW_POSTGRES_URL) through extraEnv only if image.repository points at an image that carries that world" }}
 {{- end }}
+{{- include "libredb-studio.providersScreenGuards" . }}
 {{- include "libredb-studio.governanceGuards" . }}
+{{- include "libredb-studio.providersInstallGuards" . }}
 {{- if and .Values.persistence.fixPermissions (include "libredb-studio.adaptOpenShiftSecurityContext" .) }}
 {{- fail "persistence.fixPermissions cannot be combined with the OpenShift security-context adaptation: restricted-v2 rejects the root init container, and the pod's UID/GID come from the namespace range rather than podSecurityContext, so the chown would target the wrong owner. On OpenShift, use a storage class whose volumes the kubelet applies fsGroup to (or pre-chown the volume) and leave persistence.fixPermissions=false; set global.compatibility.openshift.adaptSecurityContext=disabled only if this is not an OpenShift cluster" }}
 {{- end }}
@@ -137,6 +139,15 @@ spec:
         {{- if and (get $tuning "document") (not (get $tuning "existingConfigMap")) }}
         checksum/agent-model-tuning: {{ include (print $.Template.BasePath "/agent-tuning-configmap.yaml") . | sha256sum }}
         {{- end }}
+        {{- /* The provider set, so a set change rolls the pods into the new set's directory; only when
+               the block is on, so an install not using it gains no annotation and no restart. */}}
+        {{- if include "libredb-studio.providersInstallEnabled" . }}
+        checksum/provider-set: {{ include (print $.Template.BasePath "/provider-set-configmap.yaml") . | sha256sum }}
+        {{- end }}
+        {{- /* The admin screen's grants (#3539), so a grants change rolls the pods; only with grants. */}}
+        {{- if and (include "libredb-studio.providersScreenEnabled" .) (ne (include "libredb-studio.providersScreenGrants" .) "[]") }}
+        checksum/provider-grants: {{ include (print $.Template.BasePath "/provider-grants-configmap.yaml") . | sha256sum }}
+        {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -166,8 +177,12 @@ spec:
              statically provisioned PV leaves /app/data unwritable until someone chowns it.
              Opt-in, and only with a real volume: it needs a root container, which the
              restricted-v2 SCC on OpenShift rejects, and an emptyDir gets fsGroup anyway (#170). */}}
-      {{- if and (include "libredb-studio.persistenceEnabled" .) .Values.persistence.fixPermissions }}
+      {{- $fixPermissions := and (include "libredb-studio.persistenceEnabled" .) .Values.persistence.fixPermissions }}
+      {{- $installProviders := include "libredb-studio.providersInstallEnabled" . }}
+      {{- if or $fixPermissions $installProviders }}
       initContainers:
+      {{- end }}
+      {{- if $fixPermissions }}
         - name: fix-data-permissions
           image: {{ include "libredb-studio.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
@@ -191,6 +206,54 @@ spec:
             - name: data
               mountPath: /app/data
           {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- end }}
+      {{- /* The provider set's install (#3538), from the same image, its command exactly the image's
+             `libredb-studio providers install`, in place of the entrypoint, which a non-root start
+             would only exec through. It takes none of the server's environment, so the image's own
+             LIBREDB_BUNDLED_PROVIDERS_DIR, the only value the wrapper accepts, stands; TMPDIR is the
+             emptyDir, the one writable path under the read-only root. --owned-out, because no one
+             else writes the emptyDir: a restarted init container (an OOM kill, a recreated pod
+             sandbox) finds an earlier run's directory or staging leftover there, which it removes
+             and installs again. The installer writes the whole directory or nothing, and exits 3
+             when a registry read fails, so the pod does not start without its set. */}}
+      {{- if $installProviders }}
+      {{- $install := .Values.providers.install }}
+        - name: install-providers
+          image: {{ include "libredb-studio.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - libredb-studio
+            - providers
+            - install
+            - --set
+            - /etc/libredb-providers/set.json
+            - --out
+            - {{ include "libredb-studio.providerSetDir" . }}
+            {{- if $install.grants }}
+            - --grants
+            - /etc/libredb-providers/grants.json
+            {{- end }}
+            - --owned-out
+          env:
+            - name: TMPDIR
+              value: /providers
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: providers
+              mountPath: /providers
+            - name: provider-set
+              mountPath: /etc/libredb-providers
+              readOnly: true
+          {{- with $install.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
@@ -502,6 +565,28 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- end }}
+            {{- /* The directory the install-providers init container wrote; the guards refuse an
+                   extraEnv entry of the same name. */}}
+            {{- if include "libredb-studio.providersInstallEnabled" . }}
+            - name: LIBREDB_PROVIDERS_DIR
+              value: {{ include "libredb-studio.providerSetDir" . | quote }}
+            {{- end }}
+            {{- /* The admin screen's store mode (#3539): the switch, the directory each boot installs the set
+                   into, whether /app/data, which holds the auth bootstrap file, outlives the pod (the
+                   restart cost reads it), and the grants file when there are grants. The guards refuse an
+                   extraEnv entry of any of these names. */}}
+            {{- if include "libredb-studio.providersScreenEnabled" . }}
+            - name: LIBREDB_PROVIDER_INSTALL
+              value: store
+            - name: LIBREDB_PROVIDER_INSTALL_DIR
+              value: /providers
+            - name: LIBREDB_DATA_PERSISTENCE
+              value: {{ ternary "persistent" "ephemeral" (eq (include "libredb-studio.persistenceEnabled" .) "true") }}
+            {{- if ne (include "libredb-studio.providersScreenGrants" .) "[]" }}
+            - name: LIBREDB_PROVIDER_GRANTS_FILE
+              value: /etc/libredb-provider-grants/grants.json
+            {{- end }}
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -560,6 +645,21 @@ spec:
             - name: openshift-oauth
               mountPath: {{ include "libredb-studio.openshiftSignInDir" . }}
               readOnly: true
+            {{- end }}
+            {{- if include "libredb-studio.providersInstallEnabled" . }}
+            - name: providers
+              mountPath: /providers
+              readOnly: true
+            {{- end }}
+            {{- /* Read-write: the boot installs into /providers/<pod name>/ (#3539). */}}
+            {{- if include "libredb-studio.providersScreenEnabled" . }}
+            - name: providers
+              mountPath: /providers
+            {{- if ne (include "libredb-studio.providersScreenGrants" .) "[]" }}
+            - name: provider-grants
+              mountPath: /etc/libredb-provider-grants
+              readOnly: true
+            {{- end }}
             {{- end }}
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
@@ -658,6 +758,27 @@ spec:
                   items:
                     - key: ca.crt
                       path: ca.crt
+        {{- end }}
+        {{- /* The installed set lives for the pod's lifetime only, so every pod start installs it again. */}}
+        {{- if include "libredb-studio.providersInstallEnabled" . }}
+        - name: providers
+          emptyDir:
+            sizeLimit: {{ .Values.providers.install.sizeLimit | quote }}
+        - name: provider-set
+          configMap:
+            name: {{ include "libredb-studio.fullname" . }}-provider-set
+        {{- end }}
+        {{- /* The admin screen's install directory lives for the pod's lifetime only: every boot installs the
+               stored set afresh, so a volume that outlived the pod would save nothing (#3539). */}}
+        {{- if include "libredb-studio.providersScreenEnabled" . }}
+        - name: providers
+          emptyDir:
+            sizeLimit: {{ dig "screen" "directory" "sizeLimit" "64Mi" .Values.providers | quote }}
+        {{- if ne (include "libredb-studio.providersScreenGrants" .) "[]" }}
+        - name: provider-grants
+          configMap:
+            name: {{ include "libredb-studio.fullname" . }}-provider-grants
+        {{- end }}
         {{- end }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}

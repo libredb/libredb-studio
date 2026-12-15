@@ -19,6 +19,10 @@
 # threshold at its own initial 128 KiB (mallopt(3), M_MMAP_THRESHOLD), which
 # switches off the dynamic raise under which large blocks freed during
 # start-up stay resident, so the server's idle memory is lower and steadier.
+# NODE_OPTIONS starts with --max-semi-space-size=8, which caps V8's young
+# generation that V8 otherwise grows to 64 MB or more at start-up and after
+# bursts of requests and keeps resident (#3532); an operator's own value from
+# the drop-in follows it, so theirs still decides (the last value wins).
 # LIBREDB_BUNDLED_PROVIDERS_DIR is not a default: it is always set to the
 # payload's providers directory (docs/DISTRIBUTION.md, "Bundled providers
 # directory"), and a value from the systemd drop-in or the caller, the empty
@@ -43,6 +47,7 @@ LIBREDB_BUNDLED_PROVIDERS_DIR="$SNAP/providers"
 # No colon here either: an empty GLIBC_TUNABLES from the drop-in is kept as the
 # operator gave it; only an absent one gets glibc's own initial threshold.
 : "${GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072}"
+NODE_OPTIONS="--max-semi-space-size=8${NODE_OPTIONS:+ $NODE_OPTIONS}"
 
 # Local-first bind, as in the .deb/.rpm wrapper (issue #134): under systemd
 # (INVOCATION_ID set) HOSTNAME is the operator's drop-in value or loopback. A
@@ -54,6 +59,6 @@ else
   HOSTNAME="${LIBREDB_BIND:-127.0.0.1}"
 fi
 
-export NODE_ENV NEXT_TELEMETRY_DISABLED STORAGE_PROVIDER STORAGE_SQLITE_PATH PORT HOSTNAME NEXT_MANUAL_SIG_HANDLE GLIBC_TUNABLES LIBREDB_BUNDLED_PROVIDERS_DIR
+export NODE_ENV NEXT_TELEMETRY_DISABLED STORAGE_PROVIDER STORAGE_SQLITE_PATH PORT HOSTNAME NEXT_MANUAL_SIG_HANDLE GLIBC_TUNABLES NODE_OPTIONS LIBREDB_BUNDLED_PROVIDERS_DIR
 
 exec "$SNAP/node/bin/node" "$SNAP/server.js"

@@ -73,7 +73,7 @@ describe("moduleSpecifiers", () => {
 
     expect(moduleSpecifiers(text, "chunk.mjs")).toEqual({
       specifiers: ["static-import", "export-from", "side-effect", "dynamic-import", "require-call", "require-resolve"],
-      computed: 0,
+      computed: [],
     });
   });
 
@@ -96,13 +96,13 @@ describe("moduleSpecifiers", () => {
       "const quoted = \"import x from 'inside-string'\";",
     ].join("\n");
 
-    expect(moduleSpecifiers(text, "chunk.js")).toEqual({ specifiers: [], computed: 0 });
+    expect(moduleSpecifiers(text, "chunk.js")).toEqual({ specifiers: [], computed: [] });
   });
 
-  test("counts an import() and a require() whose argument is computed", () => {
-    const text = "const n = 'x';\nimport(n);\nrequire(n);\nrequire.resolve(`a${n}`);\n";
+  test("reports the text of each import() and require() argument that is computed, in source order", () => {
+    const text = "const n = 'x';\nimport(n);\nrequire(n);\nrequire.resolve(`a${n}`);\nimport();\n";
 
-    expect(moduleSpecifiers(text, "chunk.mjs")).toEqual({ specifiers: [], computed: 3 });
+    expect(moduleSpecifiers(text, "chunk.mjs")).toEqual({ specifiers: [], computed: ["n", "n", "`a${n}`", ""] });
   });
 
   test("reports a bare specifier and counts a computed import() in a module minified with names kept", () => {
@@ -118,10 +118,9 @@ describe("moduleSpecifiers", () => {
     const minified = transformSync(text, { format: "esm", minify: true, keepNames: true }).code;
 
     expect(minified.split("\n").filter((line) => line !== "")).toHaveLength(1);
-    expect(moduleSpecifiers(minified, "chunk.mjs")).toEqual({
-      specifiers: ["static-bare", "dynamic-bare"],
-      computed: 1,
-    });
+    const { specifiers, computed } = moduleSpecifiers(minified, "chunk.mjs");
+    expect(specifiers).toEqual(["static-bare", "dynamic-bare"]);
+    expect(computed).toHaveLength(1);
   });
 });
 
@@ -245,6 +244,67 @@ describe("undeclaredSpecifiers", () => {
       "dist/provider-loader.cjs has 1 computed import() or require() whose specifier is not a literal, so what it loads cannot be checked.",
       "dist/providers/@acme/provider-listed/1.0.0/dist/index.mjs has 1 computed import() or require() whose specifier is not a literal, so what it loads cannot be checked.",
     ]);
+  });
+
+  describe("the provider installer's admission program", () => {
+    // dist/providers-admit.mjs (scripts/build-admit-module.mjs) imports each staged package's entry by its path, the
+    // provider loader's import(pathToFileURL(entry).href), which esbuild may rename with a numeric suffix.
+    const loaderImport = "export const load = (entry) => import(pathToFileURL2(entry).href);\n";
+
+    test("passes with its one computed import, the provider loader's import of an entry's file URL", () => {
+      const dist = distWith({ "providers-admit.mjs": `import "node:url";\n${loaderImport}` });
+
+      expect(undeclaredSpecifiers(dist, manifest)).toEqual({ files: 1, failures: [] });
+      expect(
+        undeclaredSpecifiers(
+          distWith({ "providers-admit.mjs": loaderImport.replace("pathToFileURL2", "pathToFileURL") }),
+          manifest,
+        ),
+      ).toEqual({ files: 1, failures: [] });
+    });
+
+    test("fails by name with any other count of computed imports", () => {
+      const two = distWith({
+        "providers-admit.mjs": `${loaderImport}export const again = (entry) => import(entry);\n`,
+      });
+      const none = distWith({ "providers-admit.mjs": 'export const load = () => import("node:fs");\n' });
+
+      expect(undeclaredSpecifiers(two, manifest).failures).toEqual([
+        "dist/providers-admit.mjs has 2 computed import() or require(), and the provider installer's admission program (scripts/build-admit-module.mjs) holds exactly 1, the provider loader's import(pathToFileURL(entry).href) of a staged package's entry.",
+      ]);
+      expect(undeclaredSpecifiers(none, manifest).failures).toEqual([
+        "dist/providers-admit.mjs has 0 computed import() or require(), and the provider installer's admission program (scripts/build-admit-module.mjs) holds exactly 1, the provider loader's import(pathToFileURL(entry).href) of a staged package's entry.",
+      ]);
+    });
+
+    test("fails by name when its one computed import loads anything but an entry's file URL", () => {
+      const dist = distWith({ "providers-admit.mjs": "export const load = (name) => import(name);\n" });
+
+      expect(undeclaredSpecifiers(dist, manifest).failures).toEqual([
+        "dist/providers-admit.mjs's computed import() or require() loads name, and the provider installer's admission program (scripts/build-admit-module.mjs) loads only pathToFileURL(entry).href, the provider loader's import of a staged package's entry.",
+      ]);
+    });
+
+    test("the same computed import fails in any other file, the installer's and a nested providers-admit.mjs included", () => {
+      const dist = distWith({
+        "providers-install.mjs": loaderImport,
+        "other.mjs": loaderImport,
+        "bin/providers-admit.mjs": loaderImport,
+        "providers/@acme/provider-listed/1.0.0/providers-admit.mjs": loaderImport,
+      });
+
+      expect(undeclaredSpecifiers(dist, manifest).failures).toEqual(
+        [
+          "bin/providers-admit.mjs",
+          "other.mjs",
+          "providers-install.mjs",
+          "providers/@acme/provider-listed/1.0.0/providers-admit.mjs",
+        ].map(
+          (file) =>
+            `dist/${file} has 1 computed import() or require() whose specifier is not a literal, so what it loads cannot be checked.`,
+        ),
+      );
+    });
   });
 
   test("scans a file in a subdirectory and reads no source map or stylesheet", () => {

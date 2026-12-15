@@ -1,13 +1,16 @@
 #!/usr/bin/env bun
 /**
  * Writes tests/fixtures/governance/contract-v1.json, the manifest of governance contract v1
- * (docs/GOVERNANCE.md#conformance-files), from src/lib/governance/contract.ts and
- * src/lib/governance/settings-registry.ts.
+ * (docs/GOVERNANCE.md#conformance-files), from src/lib/governance/contract.ts,
+ * src/lib/governance/settings-registry.ts and the governed engine catalog (src/lib/governance/engine-catalog.ts) of
+ * every package of the bundled set (distribution/bundled/package.json), each composed from its installed manifest as
+ * boot composes it, so `bun run bundled:install` comes first and a bump of the set regenerates the manifest.
  *
  * A control plane vendors this file from a Studio release, pinned by its SHA-256, and builds on it: its database
  * tests check that every object exists with the listed columns, types, CHECKs and grants and run every listed
  * statement with its sample parameters as `libredb_studio`, its settings allowlist is generated from the registry,
- * and its connection form offers only definition keys and values the allowlist admits. The heartbeat columns and
+ * and its connection form for each engine offers only the definition keys, values and credential keys that engine's
+ * entry admits. The heartbeat columns and
  * the readiness body are published as JSON Schema from the same zod schemas Studio validates with, each with an
  * example.
  *
@@ -61,7 +64,10 @@ import {
   SUPPORTED_CONTRACT_VERSIONS,
   VIEW_OPTIONS,
 } from "../src/lib/governance/contract";
+import { type GovernedEngine, governedEngineCatalog } from "../src/lib/governance/engine-catalog";
 import { SETTINGS_REGISTRY } from "../src/lib/governance/settings-registry";
+import { servingBundledCommittedPackages } from "../tests/helpers/committed-package-catalog";
+import { bundledPackages } from "./bundled-set.mjs";
 
 /** The manifest's path in the repository, which is also where a control plane finds it in a release. */
 export const CONTRACT_MANIFEST_FILE = "tests/fixtures/governance/contract-v1.json";
@@ -340,7 +346,17 @@ function statementEntries() {
 }
 
 /** The manifest of contract v1, built from the contract module and the settings registry. */
-export function buildContractManifest() {
+/**
+ * The governed engine catalog of every package of the bundled set, each composed from its installed manifest with the
+ * grants Studio's register and the manifest state, as boot composes it, and none of its code imported.
+ */
+export function bundledGovernedEngines(): readonly GovernedEngine[] {
+  const keys = bundledPackages(REPO_ROOT).map((pkg: { readonly key: string }) => pkg.key);
+  return governedEngineCatalog(servingBundledCommittedPackages(...keys).engines.values());
+}
+
+/** The manifest, with `engines` the governed engine catalog it publishes. */
+export function buildContractManifest(engines: readonly GovernedEngine[]) {
   return {
     $comment: `Governance contract v1, generated from src/lib/governance by scripts/generate-governance-manifest.ts. Do not edit: run ${WRITE_COMMAND}.`,
     contractVersion: 1,
@@ -360,6 +376,7 @@ export function buildContractManifest() {
     settings: SETTINGS_REGISTRY,
     definitionAllowlist: DEFINITION_ALLOWLIST,
     plaintext: { keys: [...PLAINTEXT_KEYS], maxBytes: PLAINTEXT_MAX_BYTES },
+    engines,
     codes: { skip: [...SKIP_CODES], envelope: [...ENVELOPE_CODES], api: API_CODES },
     listenerStates: [...LISTENER_STATES],
     heartbeat: {
@@ -416,7 +433,7 @@ function main(argv: readonly string[]): number {
   const { mode, out } = parsed;
 
   const target = out === undefined ? path.join(REPO_ROOT, CONTRACT_MANIFEST_FILE) : path.resolve(out);
-  const next = renderContractManifest(buildContractManifest());
+  const next = renderContractManifest(buildContractManifest(bundledGovernedEngines()));
   if (mode === "--check") {
     if (readOrNull(target) !== next) {
       console.error(`${target} is not the manifest the contract module builds; run: ${WRITE_COMMAND}`);

@@ -34,15 +34,25 @@
  * server on Bun refuses as `true` (docs/DISTRIBUTION.md, "Stopping the
  * server").
  *
- * One subcommand runs before all of that: `providers lock --dir <absolute
+ * Three subcommands run before all of that. `providers lock --dir <absolute
  * directory> [--grants <absolute file>]` writes the lock of a providers
  * directory, with an operator's grants when given (docs/DISTRIBUTION.md,
  * "Locking a providers directory"). It imports the lock command's module,
  * dist/providers-lock.mjs, which `build:lib` builds into the package
  * (scripts/build-lock-module.mjs), and runs its `main`, so it needs no
- * download, cache or payload and never starts a server. Any other
- * `providers` command prints that module's usage and exits 2. The rest of
- * the arguments go to `parseLauncherArgs` unchanged.
+ * download, cache or payload and never starts a server. `providers install
+ * --set <absolute file> --out <absolute directory> ...` installs a provider
+ * set from the npm registry into a new providers directory
+ * (docs/PROVIDER_HOST.md, "Installing a package"): it imports the installer's
+ * module, dist/providers-install.mjs (scripts/build-install-module.mjs), and
+ * runs its `main` with LIBREDB_BUNDLED_PROVIDERS_DIR set to the package's own
+ * dist/providers, the bundled packages the installed ones are checked
+ * against; a value the caller set is refused, as for the server. `providers
+ * catalog --report <absolute file>` writes a report of the registry's newest
+ * verified provider catalog, each row installable here or not, through the
+ * installer module's `catalog`, with the bundled directory set the same way.
+ * Any other `providers` command prints the lock module's usage, which lists
+ * all three, and exits 2. The rest of the arguments go to `parseLauncherArgs` unchanged.
  */
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -56,6 +66,9 @@ import {
   assessProvenance,
   BUNDLED_PROVIDERS_REFUSAL,
   BUNDLED_PROVIDERS_VARIABLE,
+  PROVIDER_INSTALLER_REFUSAL,
+  PROVIDER_INSTALLER_VARIABLE,
+  providerInstallerEnv,
   bundledProvidersEnv,
   extractArchive,
   DEFAULT_PORT,
@@ -81,6 +94,7 @@ import {
   sha256File,
   STORAGE_PATH_VARIABLE,
   storagePathEnv,
+  youngGenerationEnv,
 } from "./lib/launcher-utils.mjs";
 
 const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -89,6 +103,8 @@ const USAGE = `LibreDB Studio ${pkg.version} launcher
 
 Usage: npx @libredb/studio [options]
        npx @libredb/studio providers lock --dir <absolute directory> [--grants <absolute file>]
+       npx @libredb/studio providers install --set <absolute file> --out <absolute directory> [...]
+       npx @libredb/studio providers catalog --report <absolute file>
 
 Starts the LibreDB Studio standalone server. On first run the launcher
 downloads the release archive for this platform (tar.gz; zip on Windows)
@@ -126,6 +142,22 @@ Commands:
                     grants a file of grant register package rows holds
                     into its packages' entries. It downloads nothing,
                     reads no cache and starts no server.
+  providers install --set <absolute file> --out <absolute directory>
+                    [--grants <absolute file>] [--previous <absolute directory>]
+                    [--sigstore-trusted-root <absolute file>] [--owned-out]
+                    Fetch the provider set's packages from the npm registry,
+                    verify each, and write them with their lock into the new
+                    directory --out, or write nothing. It starts no server.
+                    --owned-out removes an earlier run's --out and staging
+                    leftovers first, for a directory no one else writes.
+                    [--trial] [--report <absolute file>]: --trial runs every
+                    step into a staging directory and removes it, writing
+                    nothing; --report writes a JSON report of the run.
+  providers catalog --report <absolute file>
+                    [--sigstore-trusted-root <absolute file>]
+                    Fetch and verify the registry's newest provider catalog
+                    and write a JSON report of its rows, each installable
+                    here or not with the rule that refuses it.
 
 The server binds to 127.0.0.1 by default; exposing it on the network is an
 explicit opt-in (--host, LIBREDB_BIND, or a HOSTNAME that differs from this
@@ -394,6 +426,8 @@ function startServer(payloadDir, port, host) {
   // The payload's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers directory"), always: main
   // refused a value the caller set before any payload step.
   Object.assign(env, bundledProvidersEnv(payloadDir));
+  // The installer module this package ships (dist/providers-install.mjs), always: main refused a value the caller set.
+  Object.assign(env, providerInstallerEnv(fs.realpathSync(new URL("..", import.meta.url))));
   // The directory the command was run from, always: the server resolves a relative value of a variable a provider
   // package's manifest declares as a path against it, as resolvePathVariables above does for Studio's own.
   Object.assign(env, launchDirectoryEnv(process.cwd()));
@@ -403,6 +437,9 @@ function startServer(payloadDir, port, host) {
   // glibc's mmap threshold stays fixed in the server on Linux, which keeps its idle memory low and steady
   // (mallocTunablesEnv); an operator's GLIBC_TUNABLES, read from process.env as above, is passed on as given.
   Object.assign(env, mallocTunablesEnv(process.platform, process.env[MALLOC_TUNABLES_VARIABLE]));
+  // V8's young generation stays at 8 MB semi-spaces in the server (youngGenerationEnv); an operator's NODE_OPTIONS,
+  // read from process.env as above, follows the flag, so their own options are kept and their own value wins.
+  Object.assign(env, youngGenerationEnv(process.env.NODE_OPTIONS));
   // The MCP endpoint's canonical address (#246), which every token is bound to: derived from the
   // address and port this server is about to take, unless the operator set one, such as a public
   // address behind a reverse proxy.
@@ -423,9 +460,12 @@ function startServer(payloadDir, port, host) {
 
 /**
  * Runs `providers <argv>`: `lock` runs the lock command's `main` with the rest of
- * the arguments and exits with its code; anything else prints its usage, exit 2.
- * The exit code is set, not forced with process.exit, so a piped stdout is
- * written out before the process ends.
+ * the arguments and exits with its code; `install` runs the installer's `main`
+ * the same way, and `catalog` its `catalog`, each with the package's
+ * dist/providers as the bundled providers directory; anything else prints the
+ * lock module's usage, exit 2. The exit
+ * code is set, not forced with process.exit, so a piped stdout is written out
+ * before the process ends.
  * @param {string[]} argv the arguments after `providers`
  */
 async function providersCommand(argv) {
@@ -433,6 +473,19 @@ async function providersCommand(argv) {
   // download, cache or payload step.
   const runtime = assessNodeRuntime(process.versions.node);
   if (runtime.action === "fail") fail(runtime.message);
+  if (argv[0] === "install" || argv[0] === "catalog") {
+    // Only Studio names its bundled providers directory, here the package's own, which the library build placed.
+    if (process.env[BUNDLED_PROVIDERS_VARIABLE] !== undefined) fail(BUNDLED_PROVIDERS_REFUSAL);
+    const installCommand = await import("../dist/providers-install.mjs");
+    process.env[BUNDLED_PROVIDERS_VARIABLE] = path.join(
+      fs.realpathSync(new URL("..", import.meta.url)),
+      "dist",
+      "providers",
+    );
+    const command = argv[0] === "install" ? installCommand.main : installCommand.catalog;
+    process.exitCode = await command(argv.slice(1));
+    return;
+  }
   const lockCommand = await import("../dist/providers-lock.mjs");
   if (argv[0] === "lock") {
     process.exitCode = lockCommand.main(argv.slice(1));
@@ -475,6 +528,9 @@ async function main() {
   // Presence is read from process.env, which is case-insensitive on Windows. The `providers lock` subcommand above
   // starts no server and is not refused.
   if (process.env[BUNDLED_PROVIDERS_VARIABLE] !== undefined) fail(BUNDLED_PROVIDERS_REFUSAL);
+  // The same for the provider installer the server runs in provider install store mode (docs/DISTRIBUTION.md,
+  // "Provider installer"): only this launcher names it.
+  if (process.env[PROVIDER_INSTALLER_VARIABLE] !== undefined) fail(PROVIDER_INSTALLER_REFUSAL);
 
   const cacheDir = resolveCacheDir(pkg.version, os.homedir());
   const archive = args.archive || process.env.LIBREDB_STUDIO_ARCHIVE || null;

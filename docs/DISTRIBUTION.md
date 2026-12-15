@@ -380,7 +380,7 @@ A built-in sample is declared by a bundled provider package, and its file is par
 So a channel that carries the bundled providers directory carries the samples, and no launcher sets anything else for them.
 A sample whose file is not where its package declares it is listed unavailable with its reason, and boot continues ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#a-sample-that-could-not-be-created)).
 
-In a source checkout, `bun dev` and `bun start` run Next.js through `scripts/next-with-seed-assets.mjs`, which writes the bundled providers directory for the run and, under `bun start` when the launcher runs on Node.js and its caller set no value, sets `NEXT_MANUAL_SIG_HANDLE=true` ([Stopping the server](#stopping-the-server)).
+In a source checkout, `bun dev` and `bun start` run Next.js through `scripts/next-with-seed-assets.mjs`, which names the bundled providers directory it stages for the checkout's inputs and, under `bun start` when the launcher runs on Node.js and its caller set no value, sets `NEXT_MANUAL_SIG_HANDLE=true` ([Stopping the server](#stopping-the-server)).
 It learns whether a `.env` file sets one of the variables it reads from Next.js's own loader, `@next/env`, run on the working directory for that command, so a file Next.js does not load for it, or cannot read, sets nothing, and Next.js still reports a file it cannot read.
 The launcher reads each of those files once before Next.js does, so a `.env` that is a named pipe has to serve every read.
 An inspector set in `NODE_OPTIONS`, such as `--inspect` or `--inspect-brk`, is taken by the launcher, which starts first.
@@ -475,7 +475,7 @@ picks its own bind address at startup and prefers `::`, so it is reachable over 
 without a flag; add `-e HOSTNAME=0.0.0.0` to pin it to IPv4 - see
 [Network exposure](#network-exposure-bind-address).
 
-Every image carries the lock command for a providers directory as `libredb-studio`, which serves only `providers lock`:
+Every image carries the lock command for a providers directory as `libredb-studio`, which serves only `providers lock` and `providers install` ([PROVIDER_HOST.md](PROVIDER_HOST.md#from-the-npm-registry-verified)):
 
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" -v "<absolute directory>:/providers" \
@@ -962,7 +962,7 @@ The list's lockfile, [`distribution/bundled/bun.lock`](../distribution/bundled/b
 A new version reaches the list as a bump of its pin ([TOOLCHAIN.md](TOOLCHAIN.md#the-provider-sdk-and-the-bundled-set)).
 [`distribution/bundled-providers.json`](../distribution/bundled-providers.json) holds the variants alone, each naming by npm name the packages one image ships without their native files.
 `scripts/bundled-providers.ts --out <absolute directory>` runs `bun install --frozen-lockfile --ignore-scripts` of that lockfile in a temporary directory of its own, for the native targets its command line states, and refuses by name an installed tree that holds a listed package at another version, an unlisted provider package or any package no listed manifest declares as a native package.
-It copies each listed package and the native files its manifest declares into an empty directory outside the repository, writes its lock with the lock command, so the bundled lock is written as an operator's is, and admits the directory with the server's own boot admission.
+It copies each listed package and the native files its manifest declares into an empty directory outside the repository or inside its `node_modules/.cache/`, writes its lock with the lock command, so the bundled lock is written as an operator's is, and admits the directory with the server's own boot admission.
 Bun checks each tarball's integrity against the lockfile when it downloads it, not when it links one from its cache, so the integrity holds where the install starts from an empty cache, as in every image build and CI runner, and a developer's machine trusts its own cache.
 CI's `Engine Smoke - Build Payload` job runs `scripts/bundled-provenance.ts`, which installs the list for every target and refuses by name any package whose registry signature `npm audit signatures` does not verify and any provider package whose SLSA provenance does not name the release workflow of `libredb/libredb-studio-plugins`.
 The bundled lock carries no grant: a bundled package's grants are each engine's `grants` member in its own manifest, reviewed with the manifest's change, and Studio refuses a bundled lock whose entry holds one.
@@ -971,7 +971,8 @@ Every launcher sets it to its payload's `providers/` as an absolute path: `bin/s
 Each of them refuses a `LIBREDB_BUNDLED_PROVIDERS_DIR` set in the environment it starts in, the empty value included, by one sentence naming it, before a server starts: with exit code 1, and in the desktop shell's failure report.
 The three images install and lock the listed packages in a build stage that has Bun, copy them to `/app/providers` and set `ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers`, which the Helm chart and the OpenShift operator inherit.
 A value given at run time, such as `docker run -e`, replaces the image's, so do not set it.
-In a checkout, `scripts/next-with-seed-assets.mjs` writes a directory of its own for every `bun dev` and `bun start` run under the system's temporary directory and removes it when the server exits (a server killed with SIGKILL leaves it there).
+In a checkout, `scripts/next-with-seed-assets.mjs` stages it once per digest of its inputs, the list, its lockfile, the variants file, the platform and the step's own source, in `node_modules/.cache/libredb-studio/bundled-providers/<digest>/`, and a later `bun dev` or `bun start` with the same inputs reuses it without running the step.
+Writing a new digest's directory removes the older ones of that checkout, so a server of the same checkout still running on an older one loses its directory.
 The payload builder's `--smoke` boot sets it too.
 The VS Code extension's VSIX holds it as `dist/providers/`, which the extension's build writes with the same step (`vscode-extension/scripts/bundled-providers.mjs`), so the extension's build needs Bun on PATH.
 The extension host is that channel's launcher: it forks its backend with `LIBREDB_BUNDLED_PROVIDERS_DIR` set to that directory and refuses a value set in VS Code's own environment, in any letter case, as a failed start.
@@ -984,6 +985,17 @@ A bundled directory that is set but missing, or whose lock cannot be read, stops
 A bundled package's built-in sample, which its manifest's `sample` member declares, is a file of its artifact that the package's own build writes, with its attribution beside it, so it travels in every channel that carries the directory: the payload's `providers/`, the images' `/app/providers`, the published library's `dist/providers` and the VSIX's `dist/providers`, none of which names it.
 The lock's digest covers it as it covers every file of the artifact.
 Only a server seeds it, after boot admitted its package ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#a-sample-a-provider-package-declares)); the published library and the VS Code extension seed no sample.
+
+### Provider installer
+
+In provider install store mode the server installs the stored provider set at boot by running Studio's installer module as a child ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-from-the-admin-screen)), and `LIBREDB_PROVIDER_INSTALLER` names that module.
+It is Studio's own, set by a launcher, and not an operator setting.
+The three images set `ENV LIBREDB_PROVIDER_INSTALLER=/usr/local/lib/libredb-studio/providers-install.mjs`, the module they already carry for `libredb-studio providers install`.
+`bin/studio.js` sets it to its package's `dist/providers-install.mjs`, and `scripts/next-with-seed-assets.mjs` to the checkout's `dist/providers-install.mjs`, which `node scripts/build-install-module.mjs` writes.
+The installer runs `providers-admit.mjs` beside it as its child admission, which `node scripts/build-admit-module.mjs` writes; every image and the npm package carry both, and store mode refuses to start with an installer that has no admission module beside it.
+Each of the two refuses a value set in the environment it starts in, and the checkout's launcher one set in a `.env` file Next.js loads, by one sentence naming it, with exit code 1.
+The payloads of the desktop, Windows and Linux packages carry no installer and their launchers set nothing, so store mode does not start there.
+The module runs as a program, `node providers-install.mjs install <arguments>` or `catalog <arguments>`, as well as being imported by the image's `libredb-studio` wrapper and `bin/studio.js`.
 
 ### Launcher provenance check
 
@@ -1662,7 +1674,7 @@ A later pre-release takes the next odd minor, 0.3.x, and stays above the release
 
 [`vscode-extension-release.yml`](../.github/workflows/vscode-extension-release.yml) runs on a pushed `vscode-extension-*` tag.
 Its `verify` job runs `vscode-extension/scripts/release-tag.mjs`, which refuses a tag that is not `vscode-extension-` plus the manifest's `version`, and then refuses a tag whose commit is not on `main`.
-Its `gates` job then calls [`vscode-extension.yml`](../.github/workflows/vscode-extension.yml), the same reusable workflow every push to `main` runs, with its smoke on macOS as well as Windows, which uploads the tested VSIX as the `vscode-extension-vsix` workflow artifact and the packaged build's `dist/*.js.map` as `vscode-extension-sourcemaps`.
+Its `gates` job then calls [`vscode-extension.yml`](../.github/workflows/vscode-extension.yml), the same reusable workflow every push to `main` runs, with its smoke on Windows as on `main`, which uploads the tested VSIX as the `vscode-extension-vsix` workflow artifact and the packaged build's `dist/*.js.map` as `vscode-extension-sourcemaps`.
 Its `publish` job then uploads that same VSIX with `npm run publish:marketplace` ([`vscode-extension/scripts/publish.mjs`](../vscode-extension/scripts/publish.mjs)), which runs `vsce publish --oidc --packagePath <file>`, plus `--pre-release` on an odd minor; nothing is rebuilt.
 It runs in the `vscode-marketplace` GitHub environment, which only `vscode-extension-*` tags can deploy to, and waits for no approval, like the product's automated channels: pushing the tag publishes the version, and only members with push access can push one.
 Its only credential is the job's GitHub OIDC token (`id-token: write`), which vsce trades for a short-lived Marketplace token against the trusted publisher configured on the `libredb` publisher; no Marketplace token is stored in the repository.
@@ -1776,6 +1788,32 @@ macOS, missing artifact) and prints a summary. Where each channel runs in CI:
 
 The samples are files of bundled provider packages ([Built-in sample assets](#built-in-sample-assets)), so each channel serves them from its bundled providers directory.
 The tarball channel, which has no launcher, sets `LIBREDB_BUNDLED_PROVIDERS_DIR` to the extracted `providers/` itself, as a user running `server.js` directly would ([Bundled providers directory](#bundled-providers-directory)); every other channel runs on the value its launcher or image sets, and a launcher that sets a wrong one, or none, fails its channel.
+
+### Rehearsing a release before the tag
+
+`release-artifacts.yml` refuses every commit but its tag, and its snap job publishes to the store before the release itself is published, so a package leg that fails only at the tag costs a patch version.
+These rehearsals run the same legs on the candidate commit first, and none of them publishes anything.
+The release skill, [`.claude/skills/cut-release/SKILL.md`](../.claude/skills/cut-release/SKILL.md), gives the commands for the workflows and the upgrade in its Phase 2.
+
+| Rehearsal | What it covers before the tag |
+|---|---|
+| [`package-rehearsal.yml`](../.github/workflows/package-rehearsal.yml) | The release's package jobs: both Linux tarballs, `.deb` and `.rpm`, the desktop AppImage and `.deb`, the snap, the Windows zip and the SBOM |
+| `package-rehearsal.yml`, its `chart` job | The chart installed with the image its `image_tag` input names, where the release installs `appVersion` |
+| [`payload-rehearsal.yml`](../.github/workflows/payload-rehearsal.yml) | The payload on all four tarball targets and the Windows zip, with the release's native file load checks |
+| [`flatpak-smoke.yml`](../.github/workflows/flatpak-smoke.yml) | The desktop AppImage and the Flatpak repacked from it |
+| [`npm-publish.yml`](../.github/workflows/npm-publish.yml) with `dry_run=true` | The npm package's validation and `npm publish --dry-run` under the release track's dist-tag |
+| [`azure-marketplace-package.yml`](../.github/workflows/azure-marketplace-package.yml) | The Azure Marketplace package pinned to the candidate image's `sha-<short sha>` tag |
+| The version bump in a worktree that is never pushed | `package.json`, `bun run chart:bump`, `make -C operator bundle` and the skill's validation list, then the packed npm launcher installed into a scratch prefix and started |
+| The candidate image, one container at a time | Each distinct deploy template contract of the image channels: environment, port, volume, health path and command |
+| `node scripts/operator-catalog-submission.mjs decide` | Whether each operator catalog takes the bundle, and which bundle it replaces |
+| [`tests/live/upgrade-from-release-live.ts`](../tests/live/upgrade-from-release-live.ts) | The upgrade from the previous release's data directory, below |
+
+The upgrade harness starts the previous release's payload on an empty data directory and seeds it through that server's own routes, then starts the candidate payload on the same directory and checks what it reads.
+Nothing may be dropped, every secret must read back, accounts keep their roles and factors, and the credential envelope moves as documented.
+It runs once per store, SQLite and PostgreSQL, and once per key source: `JWT_SECRET`, the zero-config bootstrap file, and a dedicated `STORAGE_ENCRYPTION_KEY`.
+Its docblock lists its variables; it is not part of `bun run test`.
+
+A red rehearsal is fixed before the tag, or the owner accepts it.
 
 ### First-release validation runbook
 

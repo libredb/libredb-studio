@@ -1,6 +1,6 @@
 import { isKeyScanCursor, type KeyScanAnswer, type KeyScanRequest } from "@libredb/provider-sdk/calls";
 import type { KeyScanShape } from "@libredb/provider-sdk/manifest";
-import { callContext, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
+import { withCallContext, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
 import type { SessionTarget } from "@/lib/api/session-target";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { waitedSeconds } from "@/lib/db/errors";
@@ -130,7 +130,7 @@ export async function keyScanPage(
     deadlineSentence: `The key scan did not answer within the statement timeout of ${waitedSeconds(target.timeout())} and ${waitedSeconds(EXECUTE_SLACK_MS)} more for the engine's own answer, so Studio stopped waiting for it.`,
   };
   const core = hostCore();
-  const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env, target.socketEgress);
+  const deadline = executeDeadlineFor(target.timeout(), clock());
   const fresh: KeyScanRequest = {
     cursor: request.cursor,
     ...(request.pattern === undefined ? {} : { pattern: request.pattern }),
@@ -141,7 +141,9 @@ export async function keyScanPage(
   target.started();
   let record: KeyScanRecord | undefined;
   try {
-    record = await core.keyScanCall(target.session, fresh, ctx, { late: keyScanLate(route) });
+    record = await withCallContext(deadline, caller, target, (ctx) =>
+      core.keyScanCall(target.session, fresh, ctx, { late: keyScanLate(route) }),
+    );
   } finally {
     target.ended(record);
   }

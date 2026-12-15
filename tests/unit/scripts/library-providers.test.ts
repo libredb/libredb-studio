@@ -222,7 +222,7 @@ describe("the library's stage step", () => {
         "./providers/@libredb/provider-imported/1.0.0/dist/index.mjs",
         "./providers/@libredb/provider-imported-plain/1.0.0/dist/index.mjs",
       ],
-      computed: 0,
+      computed: [],
     });
   }, 120_000);
 

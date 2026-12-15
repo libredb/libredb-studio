@@ -222,6 +222,13 @@ config:
   llmModelEffort: ""
   # -- OIDC issuer URL (required when authProvider=oidc)
   oidcIssuer: ""
+  # -- The URL people open Studio at, written as OIDC_PUBLIC_URL under authProvider=oidc. It
+  # sets the origin of the sign-in callback, the code exchange and the logout return URL. Give
+  # an http or https URL whose path is config.basePath, with no credentials, query or fragment:
+  # https://studio.example.com, or https://studio.example.com/tools when config.basePath is
+  # /tools. Studio refuses any other value at sign-in (/login?error=oidc_config). Empty writes
+  # nothing, and the origin comes from the request.
+  oidcPublicUrl: ""
   # -- OIDC scopes (space-separated)
   oidcScope: "openid profile email"
   # -- OIDC claim path for role extraction
@@ -405,6 +412,67 @@ mcp:
   tokenTtlDays: 30
 
 # =============================================================================
+# Provider packages installed at pod start (#3538)
+# =============================================================================
+providers:
+  install:
+    # -- Install a provider set from the npm registry before the server starts. false (the
+    # default) renders nothing of this block. true renders an init container, install-providers,
+    # from Studio's own image that runs `libredb-studio providers install` into an emptyDir, and
+    # sets LIBREDB_PROVIDERS_DIR on the server to the directory it wrote, which the server mounts
+    # read-only. Needs an image after 2.0.0 and the registry reachable on TCP 443 at every pod
+    # start: with the registry down the init container exits 3 and the pod does not start
+    # (docs/HELM_CHART.md, "16. Provider install").
+    enabled: false
+    # -- The provider set, a libredb.provider-set/1 document (docs/PROVIDER_HOST.md,
+    # "Installing a package"), written here as YAML. The render fails when it names no package.
+    set: {}
+    #   schema: libredb.provider-set/1
+    #   catalog:
+    #     version: "<catalog version>"
+    #     integrity: "sha512-..."
+    #   packages:
+    #     - name: "@libredb/provider-<name>"
+    #       version: "<exact version>"
+    #       integrity: "sha512-..."
+    # -- The operator's grants, a list of grant rows passed to the installer as --grants
+    # (docs/PROVIDER_HOST.md, "Claims and grants"). Empty grants nothing, so every claim reads
+    # at its restrictive value.
+    grants: []
+    # -- Size limit of the emptyDir the set is installed into. The 42 published provider
+    # packages take 26 MiB installed.
+    sizeLimit: 128Mi
+    # -- The init container's resources, from the measured memory.peak of the installer's whole
+    # process tree: the request is the 10-package peak, 319 MiB, and the limit the 38-package
+    # peak, 419 MiB, times 1.5, each rounded up to 64Mi; a larger set needs a measured raise
+    # (docs/HELM_CHART.md, "16. Provider install").
+    resources:
+      requests:
+        cpu: 100m
+        memory: 320Mi
+      limits:
+        memory: 640Mi
+  screen:
+    # -- Install provider packages from the admin screen (#3539): the server keeps the provider set in
+    # its store, and every boot installs it from the npm registry into an emptyDir at /providers,
+    # running the installer inside Studio's container. false (the default) renders nothing of this
+    # block. true sets LIBREDB_PROVIDER_INSTALL=store and needs config.storageProvider sqlite or
+    # postgres, an image after 2.0.0, resources.limits.memory of at least 1088Mi, a startup budget
+    # (failureThreshold times periodSeconds) of at least 180 s, and neither providers.install nor
+    # governance (docs/HELM_CHART.md, "17. Provider install screen").
+    # An applied change takes effect at each pod's next start: the chart restarts nothing.
+    enabled: false
+    directory:
+      # -- Size limit of the emptyDir the boot installs into, which also holds a plan's trial
+      # install and a catalog read: 1.5 times the measured peak of 42.5 MiB, a 38-package set and
+      # a 38-package trial at once, rounded up (docs/HELM_CHART.md, "17. Provider install screen").
+      sizeLimit: 64Mi
+    # -- The operator's grants, a list of grant rows the installer reads as --grants
+    # (docs/PROVIDER_HOST.md, "Claims and grants"), mounted from a ConfigMap of their own. The
+    # screen never writes grants. Empty grants nothing, so every claim reads at its restrictive value.
+    grants: []
+
+# =============================================================================
 # Persistence — PVC for SQLite storage mode
 # =============================================================================
 persistence:
@@ -499,9 +567,16 @@ livenessProbe:
 resources:
   requests:
     cpu: 100m
-    memory: 256Mi
+    # What an idle server with 100 signed-in users holds (#3532).
+    memory: 384Mi
   limits:
     memory: 512Mi
+
+# V8's old-space limit in MiB, written into NODE_OPTIONS as --max-old-space-size.
+# Set it together with resources.limits.memory, from the table in
+# docs/HELM_CHART.md ("15. Heap limit"): the chart computes nothing from the limit.
+# 384 is the value for the default 512Mi limit.
+maxOldSpaceSizeMiB: 384
 
 # =============================================================================
 # Networking

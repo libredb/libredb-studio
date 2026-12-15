@@ -130,10 +130,10 @@ A change to the SDK or to a provider reaches Studio as a release there and then 
 
 1. Set the new exact version in `package.json` for the SDK, or in `distribution/bundled/package.json` for a provider package; a package that needs a newer SDK moves with it, since admission validates each manifest with Studio's SDK.
 2. Rewrite the lockfile of what moved: `bun install` at the root for the SDK, and `bun install --ignore-scripts --linker=hoisted` inside `distribution/bundled/` for the set, since `bundled:install` refuses a list its lockfile does not match.
-3. Run `bun run bundled:install`, then `bun run bundled:review` and `bun run providers:docs`, and commit what they rewrite: `distribution/bundled-review.json` and the generated provider list.
+3. Run `bun run bundled:install`, then `bun run bundled:review`, `bun run providers:docs` and `bun scripts/generate-governance-manifest.ts --write`, and commit what they rewrite: `distribution/bundled-review.json`, the generated provider list and the governance contract manifest, whose engine catalog is read from the bundled packages ([GOVERNANCE.md](GOVERNANCE.md#engine-catalog)).
 
 [`tests/unit/write-confirmation-set.test.ts`](../tests/unit/write-confirmation-set.test.ts) fails until the review matches the installed set, so a bump that changes a grant or a confirmation record shows it as a diff of the review.
-[`tests/unit/shipped-engines.test.ts`](../tests/unit/shipped-engines.test.ts) holds the shipped engine ids to the installed manifests, `bun run providers:docs:check` holds the provider list, and CI's `Engine Smoke - Build Payload` job checks each package's registry signature and provenance ([DISTRIBUTION.md](DISTRIBUTION.md#bundled-providers-directory)).
+[`tests/unit/shipped-engines.test.ts`](../tests/unit/shipped-engines.test.ts) holds the shipped engine ids to the installed manifests, `bun run providers:docs:check` holds the provider list, [`tests/unit/governance-contract-manifest.test.ts`](../tests/unit/governance-contract-manifest.test.ts) holds the governance manifest, and CI's `Engine Smoke - Build Payload` job checks each package's registry signature and provenance ([DISTRIBUTION.md](DISTRIBUTION.md#bundled-providers-directory)).
 
 ### The provider pack step (`providers:pack`)
 
@@ -158,6 +158,10 @@ Around tsup, [`scripts/library-providers.ts`](../scripts/library-providers.ts) s
 `attw` resolves types and `lib:closure` reads the built text, and both pass a `dist` that cannot load.
 `bun run lib:load` ([`scripts/check-lib-load.mjs`](../scripts/check-lib-load.mjs)) packs the package as it is published, extracts it where a consumer's install puts it, and fails by name on each of these: a bare specifier in `dist` that is not a declared dependency, a Node.js builtin or a `bun:` module, a computed `import()` or `require()`, and a module of the entry closures that does not load under Node.js.
 It also loads the providers entry, admits the packages the build composed, and opens each admitted engine against a closed local port, so a composed package that cannot reach its own open fails here.
+One program is named as the exception to the computed-import rule: `dist/providers-admit.mjs`, the file [`scripts/build-admit-module.mjs`](../scripts/build-admit-module.mjs) writes, which `npx @libredb/studio providers install` runs as a throwaway child to import each staged provider package's entry by its path.
+That import is the provider loader's `import(pathToFileURL(entry).href)`, which cannot be a literal, since the entry is a package the operator installs; the installer has verified those bytes before the child runs and checks the tree again after it.
+The file must hold exactly one computed import with that argument, so any other count or argument fails by name, and the same import in any other file fails as every computed import does.
+Neither the admission program nor the installer is reached from the library's entries, so the closure load never loads them.
 
 ### The lock command module (`lib:lock`)
 

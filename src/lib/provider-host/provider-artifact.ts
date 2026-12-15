@@ -54,6 +54,11 @@ import {
 /** The manifest's file name at an artifact's root. */
 export const MANIFEST_FILE_NAME = "libredb-provider.json";
 
+// Every path this module joins is under a providers directory, never a file of the build's project, so each `path.join`
+// carries `turbopackIgnore`: unmarked, a route that imports this module (the install screen's, through the report and
+// set readers) has Turbopack's file tracing copy every package.json and libredb-provider.json of the project into
+// .next/standalone; storageLocation (src/lib/data-dir.ts) says why that is refused.
+
 /** The package's own file at an artifact's root. */
 const PACKAGE_JSON_FILE_NAME = "package.json";
 
@@ -114,6 +119,13 @@ const READ_WITHOUT_WAITING = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK;
 /** The chunk a file is hashed in. */
 const CHUNK_BYTES = 1024 * 1024;
 
+/**
+ * The one buffer every walk of this module copy reads its files through (#3533). A walk is synchronous from its first
+ * read to its last digest, so two walks never hold it at once; a boot that digests every file of the bundled set, one
+ * package walk after another, then holds one buffer of `CHUNK_BYTES` and not one per file.
+ */
+const WALK_CHUNK = Buffer.alloc(CHUNK_BYTES);
+
 /** The codes that mean "nothing at this path", ENOTDIR for a path below a file included. */
 const NO_ENTRY: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
 
@@ -153,7 +165,7 @@ export function resolveArtifactDirectory(
 ): Outcome<{ readonly directory: string }> {
   let directory: string;
   try {
-    directory = fs.realpathSync.native(path.join(providers, ...name.split("/"), version));
+    directory = fs.realpathSync.native(path.join(/* turbopackIgnore: true */ providers, ...name.split("/"), version));
   } catch (error) {
     if (NO_ENTRY.has(errnoOf(error) ?? "")) {
       return { ok: false, fault: fault("PROVIDER_DIGEST_MISMATCH", "artifact-missing") };
@@ -166,14 +178,16 @@ export function resolveArtifactDirectory(
   return { ok: true, directory };
 }
 
-/** The hex SHA-256 of the regular file at `file`, opened without waiting; null when it is not a regular file. */
-function hashRegularFile(file: string): { readonly sha256: string } | null {
+/**
+ * The hex SHA-256 of the regular file at `file`, opened without waiting and read through `chunk`, of which only the
+ * bytes each read answered are hashed; null when it is not a regular file.
+ */
+function hashRegularFile(file: string, chunk: Buffer): { readonly sha256: string } | null {
   const fd = fs.openSync(file, READ_WITHOUT_WAITING);
   try {
     const stat = fs.fstatSync(fd);
     if (!stat.isFile()) return null;
     const hash = createHash("sha256");
-    const chunk = Buffer.alloc(CHUNK_BYTES);
     for (
       let read = fs.readSync(fd, chunk, 0, CHUNK_BYTES, null);
       read > 0;
@@ -197,11 +211,11 @@ function walk(directory: string, limits: WalkLimits): Outcome<{ readonly files: 
   const files: ArtifactFile[] = [];
   const pending: { readonly relative: string; readonly depth: number }[] = [{ relative: "", depth: 0 }];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const names = fs.readdirSync(path.join(directory, next.relative)).sort(byCodeUnits);
+    const names = fs.readdirSync(path.join(/* turbopackIgnore: true */ directory, next.relative)).sort(byCodeUnits);
     for (const name of names) {
       if (!ARTIFACT_NAME.test(name)) return { ok: false, fault: fault("PROVIDER_DIGEST_MISMATCH", "artifact-name") };
       const relative = next.relative === "" ? name : `${next.relative}/${name}`;
-      const absolute = path.join(directory, ...relative.split("/"));
+      const absolute = path.join(/* turbopackIgnore: true */ directory, ...relative.split("/"));
       const entry = fs.lstatSync(absolute);
       if (entry.isSymbolicLink()) return { ok: false, fault: fault("PROVIDER_PATH_OUTSIDE", "artifact-link") };
       if (entry.isDirectory()) {
@@ -215,7 +229,7 @@ function walk(directory: string, limits: WalkLimits): Outcome<{ readonly files: 
       if (files.length === limits.files) {
         return { ok: false, fault: fault("PROVIDER_DIGEST_MISMATCH", "artifact-over-limit") };
       }
-      const hashed = hashRegularFile(absolute);
+      const hashed = hashRegularFile(absolute, WALK_CHUNK);
       if (hashed === null) return { ok: false, fault: fault("PROVIDER_PATH_OUTSIDE", "artifact-special-file") };
       files.push(Object.freeze({ path: relative, ...hashed }));
     }
@@ -349,11 +363,17 @@ function manifestEntry(runtime: unknown): string | undefined {
 
 /** The identity of the artifact at `directory`, or why its package.json or manifest cannot give one. */
 export function readArtifactIdentity(directory: string): Outcome<{ readonly identity: ArtifactIdentity }> {
-  const packageJson = readJsonObject(path.join(directory, PACKAGE_JSON_FILE_NAME), PACKAGE_JSON_BYTE_CAP);
+  const packageJson = readJsonObject(
+    path.join(/* turbopackIgnore: true */ directory, PACKAGE_JSON_FILE_NAME),
+    PACKAGE_JSON_BYTE_CAP,
+  );
   if (packageJson === undefined) {
     return { ok: false, fault: fault("PROVIDER_IDENTITY_MISMATCH", "package-json-unreadable") };
   }
-  const manifest = readJsonObject(path.join(directory, MANIFEST_FILE_NAME), MANIFEST_BYTE_CAP);
+  const manifest = readJsonObject(
+    path.join(/* turbopackIgnore: true */ directory, MANIFEST_FILE_NAME),
+    MANIFEST_BYTE_CAP,
+  );
   const engines = manifestEngines(manifest?.engines);
   const entry = manifestEntry(manifest?.runtime);
   if (engines === undefined || entry === undefined) {

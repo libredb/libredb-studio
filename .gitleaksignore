@@ -187,6 +187,11 @@ eb6b696af19d6b6ac7b53406bbd4201fb0890058:tests/fixtures/s3/captures/silo-2026-10
 173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:893
 173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:940
 
+# The two lsb1 vectors of an engine's own credential key, squash-merged in
+# ce77d705 (#3585), derived the same way from the same published label.
+ce77d70597f4dd05fd43dbd474d828d22d705a2a:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:982
+ce77d70597f4dd05fd43dbd474d828d22d705a2a:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:1024
+
 # The placeholder password of the fixture DDL's unit test, squash-merged in
 # 173d9679 (#1785): sequential hex filler, the sixteen digits 0 to f written
 # twice, in the lowercase hex shape buildFixtureDdl requires. The test only

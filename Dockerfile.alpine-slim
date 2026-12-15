@@ -127,9 +127,14 @@ ENV USER_PASSWORD=$USER_PASSWORD_BUILD
 RUN node scripts/copy-monaco.mjs && npx next build
 
 # The lock command's module, dist/providers-lock.mjs, which the runner copies
-# for the image's `libredb-studio providers lock` (scripts/build-lock-module.mjs).
-# dist/ is not in the build context, so it is built here from source.
+# for the image's `libredb-studio providers lock` (scripts/build-lock-module.mjs),
+# and the installer's module with its child admission, dist/providers-install.mjs
+# and dist/providers-admit.mjs, for `libredb-studio providers install`
+# (scripts/build-install-module.mjs, scripts/build-admit-module.mjs).
+# dist/ is not in the build context, so they are built here from source.
 RUN node scripts/build-lock-module.mjs
+RUN node scripts/build-admit-module.mjs
+RUN node scripts/build-install-module.mjs
 
 # Prune BOTH module trees, and both for the same reason the -alpine file
 # explains at length: `next build` writes a second, traced copy of some packages
@@ -210,7 +215,8 @@ RUN set -eux; \
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
-ENV NODE_OPTIONS="--max-old-space-size=384"
+# --max-semi-space-size=8 caps V8's young generation (see Dockerfile, #3532).
+ENV NODE_OPTIONS="--max-old-space-size=384 --max-semi-space-size=8"
 ENV WORKFLOW_LOCAL_DATA_DIR=/app/data/workflow
 
 # Studio's shutdown handler owns the exit on SIGTERM and SIGINT: it closes the
@@ -234,6 +240,10 @@ COPY --chown=nextjs:nodejs --from=builder /usr/src/app/node_modules/better-sqlit
 # "Bundled providers directory").
 COPY --chown=nextjs:nodejs --from=bundled-providers /usr/src/bundled-providers ./providers
 ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers
+# The provider installer module the runner copies below; the server's boot install
+# runs it as a child in provider install store mode (docs/DISTRIBUTION.md,
+# "Provider installer").
+ENV LIBREDB_PROVIDER_INSTALLER=/usr/local/lib/libredb-studio/providers-install.mjs
 # The notices of code a provider package's native addon links, which the
 # addon's npm tarball does not carry (keep scripts/build-standalone-payload.sh
 # in sync).
@@ -274,11 +284,14 @@ COPY docker/discover.mjs /usr/local/lib/libredb-studio/discover.mjs
 # The Kubernetes discovery exporter's token reads the credential Secrets of the
 # opted-in namespaces, so it is copied WITHOUT --chown too.
 COPY docker/discover-kubernetes.mjs /usr/local/lib/libredb-studio/discover-kubernetes.mjs
-# The lock command (docs/DISTRIBUTION.md, "Docker"): the module the builder
-# built and the wrapper that runs only `providers lock`, linked onto PATH as
-# `libredb-studio`. Copied WITHOUT --chown: no uid 1001 process may rewrite
-# what an operator runs.
+# The providers commands (docs/DISTRIBUTION.md, "Docker"): the modules the
+# builder built, the installer's child admission beside the installer, and the
+# wrapper that runs only `providers lock` and `providers install`, linked onto
+# PATH as `libredb-studio`. Copied WITHOUT --chown: no uid 1001 process may
+# rewrite what an operator runs.
 COPY --from=builder /usr/src/app/dist/providers-lock.mjs /usr/local/lib/libredb-studio/providers-lock.mjs
+COPY --from=builder /usr/src/app/dist/providers-install.mjs /usr/local/lib/libredb-studio/providers-install.mjs
+COPY --from=builder /usr/src/app/dist/providers-admit.mjs /usr/local/lib/libredb-studio/providers-admit.mjs
 COPY --chmod=755 docker/libredb-studio.mjs /usr/local/lib/libredb-studio/libredb-studio.mjs
 RUN ln -s /usr/local/lib/libredb-studio/libredb-studio.mjs /usr/local/bin/libredb-studio
 

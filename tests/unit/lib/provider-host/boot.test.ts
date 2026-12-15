@@ -47,8 +47,15 @@ import {
 } from "@/lib/provider-host/boot";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { forgetPackageDirectories, packagesInStack } from "@/lib/provider-host/package-directories";
-import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
+import { type ProviderPackageState, providerPackageStates } from "@/lib/provider-host/package-states";
+import { adoptInstalledProvidersDirectory, forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
+import {
+  forgetProviderInstallOutcome,
+  providerInstallOutcome,
+  recordProviderInstallOutcome,
+} from "@/lib/provider-install/install-outcome";
 import * as providersLock from "@/lib/provider-host/providers-lock";
+import type { LockEntry } from "@/lib/provider-host/providers-lock-format";
 import {
   lockEntryOf,
   removeScratch,
@@ -125,7 +132,12 @@ interface Spec {
   readonly manifestGrants?: Partial<RegisterGrants>;
   /** Files the package holds besides its manifest and entry, by package-relative path. */
   readonly files?: Readonly<Record<string, string>>;
+  /** The integrity its lock entry holds as a `registry` entry; a `local` entry where left out. */
+  readonly integrity?: string;
 }
+
+/** A sha512 integrity in npm's form, for a `registry` lock entry. */
+const INTEGRITY = `sha512-${Buffer.alloc(64, 0x3c).toString("base64")}`;
 
 /** A package of the case's own name and engine id, and the digest its lock entry pins. */
 interface Written {
@@ -178,10 +190,11 @@ function writePackages(providers: string, specs: readonly Spec[]): Written[] {
       },
     };
     writeArtifact(providers, pkg);
-    return { name, id, pkg, grants: spec.grants };
+    return { name, id, pkg, grants: spec.grants, integrity: spec.integrity };
   });
-  const entries = written.map(({ id, pkg, grants }) => {
-    const entry = lockEntryOf(providers, pkg);
+  const entries = written.map(({ id, pkg, grants, integrity }): LockEntry => {
+    const local = lockEntryOf(providers, pkg);
+    const entry: LockEntry = integrity === undefined ? local : { ...local, source: "registry", integrity };
     return grants === undefined
       ? entry
       : { ...entry, grants: [{ engine: id, grants: packageRow(entry, id, grants).grants }] };
@@ -225,7 +238,8 @@ describe("boot admission of the bundled and the operator's providers directories
     const bundled = freshProviders();
     const operator = freshProviders();
     const [shipped] = writePackages(bundled, [{}]) as [Written];
-    const [own, taker] = writePackages(operator, [{}, { id: shipped.id }]) as [Written, Written];
+    // The operator's own package is one the provider installer fetched: its log line names the registry source.
+    const [own, taker] = writePackages(operator, [{ integrity: INTEGRITY }, { id: shipped.id }]) as [Written, Written];
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
     process.env.LIBREDB_PROVIDERS_DIR = operator;
     const logs = spyLogs();
@@ -234,11 +248,23 @@ describe("boot admission of the bundled and the operator's providers directories
       expect(logs.info.mock.calls.filter(([message]) => message === "A provider package was admitted")).toEqual([
         [
           "A provider package was admitted",
-          { route: "provider-boot", package: `${shipped.name} 1.0.0`, engines: shipped.id, directory: "bundled" },
+          {
+            route: "provider-boot",
+            package: `${shipped.name} 1.0.0`,
+            engines: shipped.id,
+            directory: "bundled",
+            source: "local",
+          },
         ],
         [
           "A provider package was admitted",
-          { route: "provider-boot", package: `${own.name} 1.0.0`, engines: own.id, directory: "operator" },
+          {
+            route: "provider-boot",
+            package: `${own.name} 1.0.0`,
+            engines: own.id,
+            directory: "operator",
+            source: "registry",
+          },
         ],
       ]);
       expect(logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes(taker.name))).toEqual([
@@ -327,7 +353,13 @@ describe("boot admission of the bundled and the operator's providers directories
       expect(logs.info.mock.calls.filter(([message]) => message === "A provider package was admitted")).toEqual([
         [
           "A provider package was admitted",
-          { route: "provider-boot", package: `${shipped.name} 1.0.0`, engines: shipped.id, directory: "bundled" },
+          {
+            route: "provider-boot",
+            package: `${shipped.name} 1.0.0`,
+            engines: shipped.id,
+            directory: "bundled",
+            source: "local",
+          },
         ],
       ]);
       // Once installed, a second boot reads nothing.
@@ -701,6 +733,86 @@ describe("boot admission of the bundled and the operator's providers directories
     expect(tunnel(plain)).toEqual([false, UNGRANTED_SSH_TUNNEL_SENTENCE]);
   });
 
+  test("boot records each package's state by its lock entry: directory, digest, refusal code and rule, grant source, loosened claims and native addon", async () => {
+    // An empty file named `.node`: no step before the import reads it, and the entry does not load it.
+    const native: Spec = {
+      manifest: (manifest) => {
+        (manifest.runtime as Record<string, unknown>).native = [
+          {
+            package: "acme-native",
+            version: "1.0.0",
+            targets: [{ os: "linux", cpu: "x64", libc: "glibc", file: "dist/acme.node" }],
+            nodeApi: 8,
+          },
+        ];
+      },
+      files: { "dist/acme.node": "" },
+    };
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const [shipped, nativeShipped] = writePackages(bundled, [{ manifestGrants: { agentExecution: true } }, native]) as [
+      Written,
+      Written,
+    ];
+    const [granted, taker, nativeOwn] = writePackages(operator, [
+      { grants: { agentExecution: true }, integrity: INTEGRITY },
+      { id: shipped.id, integrity: INTEGRITY },
+      native,
+    ]) as [Written, Written, Written];
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+    } finally {
+      logs.restore();
+    }
+    const loosened = ["agentExecution", "serverLevelAtAdmission"];
+    const state = (
+      directory: "bundled" | "operator",
+      pkg: Written,
+      fields: Partial<ProviderPackageState>,
+    ): ProviderPackageState => ({
+      directory,
+      name: pkg.name,
+      version: "1.0.0",
+      engines: [pkg.id],
+      digest: pkg.digest,
+      state: "admitted",
+      refusal: null,
+      source: "local",
+      grantSource: directory === "bundled" ? "manifest" : "lock",
+      loosenedClaims: [],
+      nativeAddon: false,
+      ...fields,
+    });
+    // Each directory's packages in package-name order, the order its lock's read answers; the bundled directory's first.
+    const byName = (a: ProviderPackageState, b: ProviderPackageState) => (a.name < b.name ? -1 : 1);
+    expect(providerPackageStates()).toEqual([
+      ...[
+        state("bundled", shipped, { loosenedClaims: [{ engine: shipped.id, claims: loosened }] }),
+        state("bundled", nativeShipped, { nativeAddon: true }),
+      ].sort(byName),
+      ...[
+        state("operator", granted, { loosenedClaims: [{ engine: granted.id, claims: loosened }], source: "registry" }),
+        // Refused by its lock's read: no digest and no listing were verified, and its source is its lock entry's.
+        state("operator", taker, {
+          source: "registry",
+          engines: [shipped.id],
+          digest: null,
+          state: "refused",
+          refusal: { code: "PROVIDER_ID_COLLISION", rule: "bundled-package" },
+          nativeAddon: null,
+        }),
+        state("operator", nativeOwn, {
+          state: "refused",
+          refusal: { code: "PROVIDER_NATIVE_UNSUPPORTED", rule: "native-file" },
+          nativeAddon: true,
+        }),
+      ].sort(byName),
+    ]);
+  });
+
   test("a lock grant whose key the handed register already holds is thrown as duplicate-key", async () => {
     // A lock grant is an operator's: the bundled lock holds none.
     const providers = freshProviders();
@@ -741,7 +853,13 @@ describe("boot admission", () => {
       expect(logs.info.mock.calls.filter(([message]) => message === "A provider package was admitted")).toEqual([
         [
           "A provider package was admitted",
-          { route: "provider-boot", package: `${good.name} 1.0.0`, engines: good.id, directory: "operator" },
+          {
+            route: "provider-boot",
+            package: `${good.name} 1.0.0`,
+            engines: good.id,
+            directory: "operator",
+            source: "local",
+          },
         ],
       ]);
     } finally {
@@ -946,6 +1064,49 @@ describe("boot admission", () => {
       expect(printed).toContain(ADVICE);
       expect([label, serverCatalogInstalled(), serverCatalogBooting()]).toEqual([label, false, true]);
     }
+  });
+
+  test("an installed provider set whose lock is refused as a whole is install-directory-refused, and the bundled packages boot alone", async () => {
+    const bundled = freshProviders();
+    writeLock(bundled, []);
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    delete process.env.LIBREDB_PROVIDERS_DIR;
+    const installed = freshProviders();
+    fs.writeFileSync(path.join(installed, "providers.lock.json"), "{");
+    const digest = "c".repeat(64);
+    adoptInstalledProvidersDirectory(installed);
+    recordProviderInstallOutcome({
+      bootedAt: "2026-12-15T00:00:00.000Z",
+      served: { version: 7, digest, directory: installed },
+      failure: null,
+    });
+    const exit = spyOn(process, "exit").mockImplementation((() => {}) as typeof process.exit);
+    const banner = spyOn(console, "error").mockImplementation(() => {});
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      expect(exit).not.toHaveBeenCalled();
+      expect(banner).not.toHaveBeenCalled();
+      const sentence = `${installed}: PROVIDER_LOCK_INVALID: ${path.join(installed, "providers.lock.json")}: the lock is not UTF-8 JSON without a byte order mark`;
+      expect(providerInstallOutcome()).toEqual({
+        bootedAt: "2026-12-15T00:00:00.000Z",
+        served: null,
+        failure: { failedDigest: digest, refusals: [{ rule: "install-directory-refused", sentence }] },
+      });
+      expect(logs.error.mock.calls).toEqual([
+        [
+          "The desired provider set could not be installed, so this replica serves the bundled provider packages alone",
+          undefined,
+          { route: "provider-install", failedDigest: digest, refusals: [`install-directory-refused: ${sentence}`] },
+        ],
+      ]);
+    } finally {
+      exit.mockRestore();
+      banner.mockRestore();
+      logs.restore();
+      forgetProviderInstallOutcome();
+    }
+    expect([serverCatalogInstalled(), serverCatalogBooting()]).toEqual([true, false]);
   });
 
   test("the refused lock's banner names only npx and the images", async () => {
@@ -1201,10 +1362,15 @@ describe("boot admission", () => {
     try {
       expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
       const lines = logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes("CATALOG"));
-      expect(lines).toEqual([
-        `${named("PROVIDER_CATALOG_CONFLICT", first)}it states a fence alias Studio's catalog or another package states, or one that names another engine`,
-        `${named("PROVIDER_CATALOG_CONFLICT", second)}it states a fence alias Studio's catalog or another package states, or one that names another engine`,
-      ]);
+      // Logged in package-name order, which is not the order of writing once the counter in the names gains a digit.
+      expect(lines).toEqual(
+        [first, second]
+          .sort((a, b) => (a.name < b.name ? -1 : 1))
+          .map(
+            (pkg) =>
+              `${named("PROVIDER_CATALOG_CONFLICT", pkg)}it states a fence alias Studio's catalog or another package states, or one that names another engine`,
+          ),
+      );
       expect(lines.join(" ")).not.toContain(alias);
     } finally {
       logs.restore();

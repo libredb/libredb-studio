@@ -676,6 +676,14 @@
     },
     {
       "file": "scripts/generate-governance-vectors.ts",
+      "line": "engine: \"redis\",",
+      "words": [
+        "redis"
+      ],
+      "reason": "sample data of a published `lsb1` test vector, which never changes (a change to one is a new format, `lsb2`)"
+    },
+    {
+      "file": "scripts/generate-governance-vectors.ts",
       "line": "engine: \"mongodb\",",
       "words": [
         "mongodb"

@@ -961,6 +961,91 @@
         }
       },
       "expected": "PLAINTEXT_INVALID"
+    },
+    {
+      "id": "engine-credential-key",
+      "description": "A credential key outside the nine plaintext keys that the binding's engine lists among its credentials in the contract manifest opens beside them.",
+      "recipientPublicKey": "b6-f045B6re3Ue7V8Cr5jO9ApZzyOxGk659gM3tn5wE",
+      "kid": "caea4ffac78f6e7c",
+      "binding": {
+        "connectionId": "5d1f7e2a-8c4b-4f6d-a3e9-1b7c0d2e4f68",
+        "level": "read",
+        "engine": "redis",
+        "definition": {
+          "masterName": "mymaster",
+          "sentinelNodes": "sentinel-0:26379,sentinel-1:26379",
+          "topology": "sentinel"
+        }
+      },
+      "definitionJcs": "{\"masterName\":\"mymaster\",\"sentinelNodes\":\"sentinel-0:26379,sentinel-1:26379\",\"topology\":\"sentinel\"}",
+      "aadHex": "7b2263223a2235643166376532612d386334622d346636642d613365392d316237633064326534663638222c2264223a2268306e4b506d63534f345a635061365750562d705574653631534774394b3861324d39516e536b2d2d3838222c2265223a227265646973222c226b223a2263616561346666616337386636653763222c226c223a2272656164222c2273223a226c736231227d",
+      "ephemeralPrivateKey": "DY0gFBBKpazVozC6SWDwm5KgYysJxE_itgJDGvUqsss",
+      "plaintext": {
+        "password": "cache reader password",
+        "sentinelPassword": "sentinel password"
+      },
+      "envelope": "lsb1.caea4ffac78f6e7c.QAhosc_MTJybJZfSFlPabYaB8xhreqmYOAdyM6fuonU.SdjjFeb6uA9I2Wg7i-Ye00EJdX2vMTe_rw1JwKRx1prO0aAMxAISsNwpNp-FthRwavmu8UgcHAIr-RfPFNYgFsE-8eNn7grW8EHd5KDWVQ7_lLmmCvCAY7F6Yg",
+      "opening": {
+        "envelope": "lsb1.caea4ffac78f6e7c.QAhosc_MTJybJZfSFlPabYaB8xhreqmYOAdyM6fuonU.SdjjFeb6uA9I2Wg7i-Ye00EJdX2vMTe_rw1JwKRx1prO0aAMxAISsNwpNp-FthRwavmu8UgcHAIr-RfPFNYgFsE-8eNn7grW8EHd5KDWVQ7_lLmmCvCAY7F6Yg",
+        "binding": {
+          "connectionId": "5d1f7e2a-8c4b-4f6d-a3e9-1b7c0d2e4f68",
+          "level": "read",
+          "engine": "redis",
+          "definition": {
+            "masterName": "mymaster",
+            "sentinelNodes": "sentinel-0:26379,sentinel-1:26379",
+            "topology": "sentinel"
+          }
+        }
+      },
+      "expected": "ok"
+    },
+    {
+      "id": "plaintext-credential-key-of-another-engine",
+      "description": "A credential key that another engine lists among its credentials in the contract manifest and the binding's engine does not fails with PLAINTEXT_INVALID.",
+      "recipientPublicKey": "b6-f045B6re3Ue7V8Cr5jO9ApZzyOxGk659gM3tn5wE",
+      "kid": "caea4ffac78f6e7c",
+      "binding": {
+        "connectionId": "2334697a-496a-4e5d-900e-fb2794e06be8",
+        "level": "read",
+        "engine": "postgres",
+        "definition": {
+          "host": "pg.example.internal",
+          "port": 5432,
+          "database": "app",
+          "ssl": {
+            "mode": "verify-full",
+            "rejectUnauthorized": true
+          }
+        }
+      },
+      "definitionJcs": "{\"database\":\"app\",\"host\":\"pg.example.internal\",\"port\":5432,\"ssl\":{\"mode\":\"verify-full\",\"rejectUnauthorized\":true}}",
+      "aadHex": "7b2263223a2232333334363937612d343936612d346535642d393030652d666232373934653036626538222c2264223a2256486b55556455396445452d55487a3132423178384655687255556a2d354257646d65622d4f5f436e614d222c2265223a22706f737467726573222c226b223a2263616561346666616337386636653763222c226c223a2272656164222c2273223a226c736231227d",
+      "ephemeralPrivateKey": "jNo9A3_sQQ3Z5bLPt51wxE8Z5uKYHUphDDM_F5MkEUs",
+      "plaintext": {
+        "password": "app reader password",
+        "sentinelPassword": "sentinel password",
+        "user": "app_reader"
+      },
+      "envelope": "lsb1.caea4ffac78f6e7c.BOCYFn2pq_WnMXwDC27OG0d1iVIcOdR7hxpKYyOiEhg.bZKf063PvbcIXKqT7YT3pM6yvo9bAEunwxtaZEp6brhS6lwZSbAeuF-XtNCAemyai-l7pM5pTR6DNwpiBpGkXm8dyHNZElv3PMLYa58ImCVlI3ae4gUv7GZqqPifyEhjrnVcUDluIlcPbwg1bw",
+      "opening": {
+        "envelope": "lsb1.caea4ffac78f6e7c.BOCYFn2pq_WnMXwDC27OG0d1iVIcOdR7hxpKYyOiEhg.bZKf063PvbcIXKqT7YT3pM6yvo9bAEunwxtaZEp6brhS6lwZSbAeuF-XtNCAemyai-l7pM5pTR6DNwpiBpGkXm8dyHNZElv3PMLYa58ImCVlI3ae4gUv7GZqqPifyEhjrnVcUDluIlcPbwg1bw",
+        "binding": {
+          "connectionId": "2334697a-496a-4e5d-900e-fb2794e06be8",
+          "level": "read",
+          "engine": "postgres",
+          "definition": {
+            "host": "pg.example.internal",
+            "port": 5432,
+            "database": "app",
+            "ssl": {
+              "mode": "verify-full",
+              "rejectUnauthorized": true
+            }
+          }
+        }
+      },
+      "expected": "PLAINTEXT_INVALID"
     }
   ]
 }

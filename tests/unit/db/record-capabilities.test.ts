@@ -211,7 +211,6 @@ const CLASSIFICATION = {
   supportsMultiRowInsert: declared(
     "the declared SQL statement facts' multi-row INSERT of false; absence reads as an INSERT taking several rows",
   ),
-  previewProjection: absent("a fact of the SQL Studio writes, which a package states none of"),
   previewTimeWindow: declared(
     "the declared SQL statement facts' preview window; absence reads as an unwindowed preview",
   ),

@@ -28,7 +28,8 @@
  * that replaced it. Until it settles, an expired open is kept in the table's `expired` set, where no caller can join
  * it but a discard still answers it, so an owner that closes everything still waits for an open its deadline ended
  * and can name it when it is still connecting. A deadline already passed when a flight would start expires it at once, and `start` is not run.
- * Core keeps no timer: the owner's signal carries the time. A table created without a deadline waits for each open
+ * Core keeps no timer: the deadline its owner arms carries the time, and core releases it once the flight left the
+ * table. A table created without a deadline waits for each open
  * until it settles.
  *
  * Core answers plain data and passes errors through by reference; it constructs no class a caller in another bundle
@@ -36,6 +37,7 @@
  * (tests/unit/lib/provider-host/core-boundary.test.ts).
  */
 import { awaitWithin } from "@libredb/provider-sdk/calls";
+import type { CallDeadline } from "./call-deadline";
 
 /** One open in flight: the key it opens under, what its owner recorded about it, and the signal a discard aborts. */
 export interface Flight<M> {
@@ -58,11 +60,12 @@ interface FlightEntry<T, M> {
 }
 
 /**
- * An open table's deadline, its owner's: `signal` answers, from a flight's meta, the signal that aborts when that open
- * is over, read once when the flight starts; `expired` answers the error every caller still waiting then rejects with.
+ * An open table's deadline, its owner's: `arm` answers, from a flight's meta, the deadline whose signal aborts when that
+ * open is over, armed once when the flight starts and released once the flight leaves the table (`callDeadline`), so a
+ * settled open holds no timer; `expired` answers the error every caller still waiting then rejects with.
  */
 export interface OpenDeadline<M> {
-  readonly signal: (meta: M) => AbortSignal;
+  readonly arm: (meta: M) => Pick<CallDeadline, "signal" | "release">;
   readonly expired: (flight: Flight<M>) => unknown;
 }
 
@@ -142,7 +145,8 @@ function startFlight<T, M>(
 ): FlightEntry<T, M> | { readonly passed: unknown } {
   const controller = new AbortController();
   const flight: Flight<M> = { key, meta, signal: controller.signal };
-  const deadlineSignal = flights.deadline?.signal(meta);
+  const armed = flights.deadline?.arm(meta);
+  const deadlineSignal = armed?.signal;
   if (deadlineSignal?.aborted === true) {
     const error = (flights.deadline as OpenDeadline<M>).expired(flight);
     controller.abort(error);
@@ -175,11 +179,12 @@ function startFlight<T, M>(
   const entry: FlightEntry<T, M> = { flight, controller, answer, settled, waiting: 0, expired: false };
   /**
    * Removes this entry from the table, and never an entry that replaced it under the same key, and from the expired
-   * set, where only a settle finds it.
+   * set, where only a settle finds it; and releases its deadline.
    */
   function leave(): void {
     if (flights.entries.get(key) === entry) flights.entries.delete(key);
     flights.expired.delete(entry);
+    armed?.release();
   }
   flights.entries.set(key, entry);
   return entry;

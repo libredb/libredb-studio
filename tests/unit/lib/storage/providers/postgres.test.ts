@@ -1086,6 +1086,9 @@ describe("PostgresStorageProvider", () => {
     "passkey_users",
     "passkey_credentials",
     "passkey_spent_challenges",
+    "provider_set_versions",
+    "provider_set_plans",
+    "provider_replicas",
   ];
 
   test("initialize creates storage_meta with the other tables", async () => {
@@ -1713,6 +1716,276 @@ describe("PostgresStorageProvider", () => {
     expect(await provider.renamePasskey(ACCOUNT.email, "other", "Laptop")).toBe(false);
   });
 
+  // ── Provider set tables ──────────────────────────────────────────────────────
+  // The driver mechanics only: tests/live/provider-set-store-postgres.ts runs the contract, concurrent applies
+  // included, against a real PostgreSQL.
+
+  const SET_ROW = {
+    version: "2",
+    digest: "a".repeat(64),
+    author: "applier@example.com",
+    action: "install",
+    subject: "@libredb/provider-redis 0.1.4",
+    created_at: "2026-12-15T00:10:00.000Z",
+    document: '{"schema":"libredb.provider-set/1"}',
+  };
+  const PLAN: import("@/lib/storage/types").StoredProviderPlan = {
+    id: "0123456789abcdef0123456789abcdef",
+    baseVersion: 1,
+    document: '{"schema":"libredb.provider-set/1"}',
+    digest: "b".repeat(64),
+    action: "upgrade",
+    subject: "@libredb/provider-redis 0.1.5",
+    report: "{}",
+    author: "planner@example.com",
+    createdAt: "2026-12-15T00:00:00.000Z",
+    expiresAt: "2026-12-15T00:15:00.000Z",
+  };
+  const PLAN_ROW = {
+    id: PLAN.id,
+    base_version: "1",
+    document: PLAN.document,
+    digest: PLAN.digest,
+    action: PLAN.action,
+    subject: PLAN.subject,
+    report: PLAN.report,
+    author: PLAN.author,
+    created_at: PLAN.createdAt,
+    expires_at: PLAN.expiresAt,
+  };
+  /** The first words of each statement, whitespace collapsed. */
+  const heads = (sql: string[], words = 3): string[] =>
+    sql.map((each) => each.replace(/\s+/g, " ").trim().split(" ").slice(0, words).join(" "));
+
+  test("initialize creates the three provider set tables in the same statement as the others", async () => {
+    await provider.initialize();
+    for (const table of ["provider_set_versions", "provider_set_plans", "provider_replicas"]) {
+      expect(tableDdl()).toContain(`CREATE TABLE IF NOT EXISTS ${table} (`);
+    }
+  });
+
+  test("the set versions are read newest first, with numeric text coerced and the document only where asked", async () => {
+    await provider.initialize();
+    mockQuery.mockClear();
+    mockQuery.mockResolvedValueOnce({ rows: [SET_ROW] });
+    expect(await provider.readDesiredProviderSet()).toEqual({
+      version: 2,
+      digest: SET_ROW.digest,
+      author: SET_ROW.author,
+      action: "install",
+      subject: SET_ROW.subject,
+      createdAt: SET_ROW.created_at,
+      document: SET_ROW.document,
+    });
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+    expect(await provider.readDesiredProviderSet()).toBeNull();
+    const summary = Object.fromEntries(Object.entries(SET_ROW).filter(([key]) => key !== "document"));
+    mockQuery.mockResolvedValueOnce({ rows: [summary] });
+    expect(await provider.listProviderSetVersions()).toEqual([
+      {
+        version: 2,
+        digest: SET_ROW.digest,
+        author: SET_ROW.author,
+        action: "install",
+        subject: SET_ROW.subject,
+        createdAt: SET_ROW.created_at,
+      },
+    ]);
+    mockQuery.mockResolvedValueOnce({ rows: [SET_ROW] });
+    expect((await provider.readProviderSetVersion(2))?.version).toBe(2);
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+    expect(await provider.readProviderSetVersion(3)).toBeNull();
+    const calls = mockQuery.mock.calls as unknown as [string, unknown[]?][];
+    expect(calls[0][0]).toContain("FROM provider_set_versions ORDER BY version DESC LIMIT 1");
+    expect(calls[2][0]).not.toContain("document");
+    expect(calls[2][0]).toContain("ORDER BY version DESC");
+    expect(calls[3]).toEqual([expect.stringContaining("FROM provider_set_versions WHERE version = $1"), [2]]);
+  });
+
+  test("writeProviderPlan purges the plans expired before the cutoff and inserts the plan in one transaction", async () => {
+    await provider.initialize();
+    const client = scriptedClient();
+    await provider.writeProviderPlan(PLAN, "2026-12-14T00:00:00.000Z");
+    expect(heads(client.sql())).toEqual([
+      "BEGIN",
+      "DELETE FROM provider_set_plans",
+      "INSERT INTO provider_set_plans",
+      "COMMIT",
+    ]);
+    expect(client.statements[1].params).toEqual(["2026-12-14T00:00:00.000Z"]);
+    expect(client.statements[1].sql).toContain("WHERE expires_at < $1");
+    expect(client.statements[2].params).toEqual([
+      PLAN.id,
+      1,
+      PLAN.document,
+      PLAN.digest,
+      "upgrade",
+      PLAN.subject,
+      "{}",
+      PLAN.author,
+      PLAN.createdAt,
+      PLAN.expiresAt,
+    ]);
+  });
+
+  test("readProviderPlan reads the row as stored, or null", async () => {
+    await provider.initialize();
+    mockQuery.mockClear();
+    mockQuery.mockResolvedValueOnce({ rows: [PLAN_ROW] });
+    expect(await provider.readProviderPlan(PLAN.id)).toEqual(PLAN);
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+    expect(await provider.readProviderPlan("unknown")).toBeNull();
+    expect((mockQuery.mock.calls as unknown as [string, unknown[]][])[0][1]).toEqual([PLAN.id]);
+  });
+
+  test("applyProviderPlan holds the plan row, then the versions table, compares the base and appends, then deletes the plan", async () => {
+    await provider.initialize();
+    const client = scriptedClient((sql) => {
+      if (sql.includes("FROM provider_set_plans")) return { rows: [PLAN_ROW] };
+      if (sql.includes("MAX(version)")) return { rows: [{ version: 1 }] };
+      return {};
+    });
+    const applied = await provider.applyProviderPlan({
+      id: PLAN.id,
+      author: "applier@example.com",
+      now: "2026-12-15T00:10:00.000Z",
+    });
+    expect(applied).toEqual({
+      version: 2,
+      digest: PLAN.digest,
+      author: "applier@example.com",
+      action: "upgrade",
+      subject: PLAN.subject,
+      createdAt: "2026-12-15T00:10:00.000Z",
+      document: PLAN.document,
+    });
+    expect(heads(client.sql(), 2)).toEqual([
+      "BEGIN",
+      "SELECT id,",
+      "LOCK TABLE",
+      "SELECT COALESCE(MAX(version),",
+      "INSERT INTO",
+      "DELETE FROM",
+      "COMMIT",
+    ]);
+    expect(client.statements[1].sql).toContain("WHERE id = $1 FOR UPDATE");
+    expect(client.statements[2].sql).toBe("LOCK TABLE provider_set_versions IN EXCLUSIVE MODE");
+    expect(client.statements[4].params).toEqual([
+      2,
+      PLAN.digest,
+      "applier@example.com",
+      "upgrade",
+      PLAN.subject,
+      "2026-12-15T00:10:00.000Z",
+      PLAN.document,
+    ]);
+    expect(client.statements[5].params).toEqual([PLAN.id]);
+  });
+
+  test("applyProviderPlan refuses a missing plan, an expired plan and a moved base, rolls back and writes nothing", async () => {
+    await provider.initialize();
+    const cases: { reason: string; plan: unknown[]; highest: unknown; now: string }[] = [
+      { reason: "plan-missing", plan: [], highest: 1, now: "2026-12-15T00:10:00.000Z" },
+      { reason: "plan-expired", plan: [PLAN_ROW], highest: 1, now: PLAN.expiresAt },
+      { reason: "base-moved", plan: [PLAN_ROW], highest: "2", now: "2026-12-15T00:10:00.000Z" },
+    ];
+    for (const each of cases) {
+      const client = scriptedClient((sql) => {
+        if (sql.includes("FROM provider_set_plans")) return { rows: each.plan };
+        if (sql.includes("MAX(version)")) return { rows: [{ version: each.highest }] };
+        return {};
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one scripted client at a time.
+      await expect(
+        provider.applyProviderPlan({ id: PLAN.id, author: "a@example.com", now: each.now }),
+      ).rejects.toMatchObject({
+        name: "ProviderSetConflict",
+        reason: each.reason,
+      });
+      expect(client.sql().at(-1)).toBe("ROLLBACK");
+      expect(client.sql().some((sql) => sql.startsWith("INSERT") || sql.startsWith("DELETE"))).toBe(false);
+    }
+  });
+
+  test("a replica row is upserted, listed by name and pruned by last seen", async () => {
+    await provider.initialize();
+    mockQuery.mockClear();
+    const row: import("@/lib/storage/types").StoredReplica = {
+      replica: "studio-0",
+      runningVersion: 2,
+      runningDigest: "c".repeat(64),
+      state: "install-failed",
+      detail: "[]",
+      bootedAt: "2026-12-15T00:00:00.000Z",
+      seenAt: "2026-12-15T00:01:00.000Z",
+    };
+    await provider.reportReplica(row);
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          replica: "studio-0",
+          running_version: "2",
+          running_digest: row.runningDigest,
+          state: row.state,
+          detail: "[]",
+          booted_at: row.bootedAt,
+          seen_at: row.seenAt,
+        },
+        {
+          replica: "studio-1",
+          running_version: null,
+          running_digest: null,
+          state: "serving",
+          detail: null,
+          booted_at: row.bootedAt,
+          seen_at: row.seenAt,
+        },
+      ],
+    });
+    expect(await provider.listReplicas()).toEqual([
+      row,
+      {
+        replica: "studio-1",
+        runningVersion: null,
+        runningDigest: null,
+        state: "serving",
+        detail: null,
+        bootedAt: row.bootedAt,
+        seenAt: row.seenAt,
+      },
+    ]);
+    mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 3 });
+    expect(await provider.pruneReplicas("2026-12-14T00:00:00.000Z")).toBe(3);
+    mockQuery.mockResolvedValueOnce({ rows: [], rowCount: null });
+    expect(await provider.pruneReplicas("2026-12-14T00:00:00.000Z")).toBe(0);
+    const calls = mockQuery.mock.calls as unknown as [string, unknown[]?][];
+    expect(calls[0][0]).toContain("ON CONFLICT (replica) DO UPDATE SET");
+    expect(calls[0][1]).toEqual(["studio-0", 2, row.runningDigest, "install-failed", "[]", row.bootedAt, row.seenAt]);
+    expect(calls[1][0]).toContain("ORDER BY replica");
+    expect(calls[2]).toEqual(["DELETE FROM provider_replicas WHERE seen_at < $1", ["2026-12-14T00:00:00.000Z"]]);
+  });
+
+  test("listConnectionEngines reads every connections row by owner and hands back owner, id, name and type only", async () => {
+    await provider.initialize();
+    mockQuery.mockClear();
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          user_id: "ada@example.com",
+          data: JSON.stringify([{ id: "c1", name: "Orders", type: "postgres", password: "canary" }]),
+        },
+        { user_id: "bob@example.com", data: "{" },
+      ],
+    });
+    expect(await provider.listConnectionEngines()).toEqual({
+      connections: [{ owner: "ada@example.com", id: "c1", name: "Orders", type: "postgres" }],
+      unreadable: [{ owner: "bob@example.com", reason: "not-json" }],
+    });
+    expect((mockQuery.mock.calls as unknown as [string][])[0][0]).toBe(
+      "SELECT user_id, data FROM user_storage WHERE collection = 'connections' ORDER BY user_id",
+    );
+  });
+
   // ── STORAGE_POSTGRES_SCHEMA ──────────────────────────────────────────────────
 
   const STORAGE_TABLES = [
@@ -1722,6 +1995,9 @@ describe("PostgresStorageProvider", () => {
     "passkey_users",
     "passkey_credentials",
     "passkey_spent_challenges",
+    "provider_set_versions",
+    "provider_set_plans",
+    "provider_replicas",
   ];
 
   /** Run `body` with STORAGE_POSTGRES_SCHEMA set, then restore the variable and the pool's default reply. */
@@ -1755,6 +2031,8 @@ describe("PostgresStorageProvider", () => {
         if (sql.includes("SELECT user_handle")) return { rows: [{ user_handle: "handle" }] };
         if (sql.includes("FOR SHARE")) return { rows: [{ role: "user", disabled: 0, session_version: 3 }] };
         if (sql.includes("FOR UPDATE") && sql.includes("session_version")) return { rows: [{ session_version: 3 }] };
+        if (sql.includes('FROM "studio".provider_set_plans')) return { rows: [PLAN_ROW] };
+        if (sql.includes("MAX(version)")) return { rows: [{ version: 1 }] };
         return {};
       });
       await qualified.getAllData(ACCOUNT.email);
@@ -1788,6 +2066,24 @@ describe("PostgresStorageProvider", () => {
       });
       await qualified.renamePasskey(ACCOUNT.email, PASSKEY.id, "Laptop");
       await qualified.readEnvelopeState();
+      await qualified.readDesiredProviderSet();
+      await qualified.listProviderSetVersions();
+      await qualified.readProviderSetVersion(1);
+      await qualified.writeProviderPlan(PLAN, PLAN.createdAt);
+      await qualified.readProviderPlan(PLAN.id);
+      await qualified.applyProviderPlan({ id: PLAN.id, author: "a@example.com", now: PLAN.createdAt });
+      await qualified.reportReplica({
+        replica: "studio-0",
+        runningVersion: null,
+        runningDigest: null,
+        state: "serving",
+        detail: null,
+        bootedAt: PLAN.createdAt,
+        seenAt: PLAN.createdAt,
+      });
+      await qualified.listReplicas();
+      await qualified.pruneReplicas(PLAN.createdAt);
+      await qualified.listConnectionEngines();
       expect(
         await qualified.rewriteStoredCredentials(
           { connections: () => null, factors: () => null, beforeRetire: () => {} },

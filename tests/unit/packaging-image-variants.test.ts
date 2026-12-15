@@ -250,6 +250,8 @@ function matrixVariants(): { variant: string; dockerfile: string; suffix: string
 }
 
 const STUB_USAGE = "Usage: stub lock usage";
+/** The bundled providers directory every variant's ENV names, which the image wrapper requires (docker/libredb-studio.mjs). */
+const IMAGE_BUNDLED = "/app/providers";
 const wrapperScratches: string[] = [];
 
 afterAll(() => {
@@ -344,39 +346,65 @@ describe("published image variants", () => {
     ]);
   });
 
-  test.each(VARIANTS)("%s carries the lock module and a wrapper that runs only providers lock", (variant) => {
-    const [builderText, runnerText] = readRepoFile(variant).split(/^FROM .* AS runner$/m);
-    const builder = instructions(builderText ?? "");
-    const nextBuild = builder.findIndex((line) => line.includes("npx next build"));
-    expect(nextBuild).toBeGreaterThanOrEqual(0);
-    expect(builder.indexOf("RUN node scripts/build-lock-module.mjs")).toBeGreaterThan(nextBuild);
+  test.each(VARIANTS)(
+    "%s names the installer module it copies to the server, for the boot install of store mode",
+    (variant) => {
+      // The server's boot install runs the installer module as a child (docs/DISTRIBUTION.md, "Provider installer"), and
+      // reads where it is from LIBREDB_PROVIDER_INSTALLER, which only Studio's launchers and images set.
+      const [, runnerText] = readRepoFile(variant).split(/^FROM .* AS runner$/m);
+      const runner = instructions(runnerText ?? "");
+      expect(runner.filter((line) => line.includes("LIBREDB_PROVIDER_INSTALLER"))).toEqual([
+        "ENV LIBREDB_PROVIDER_INSTALLER=/usr/local/lib/libredb-studio/providers-install.mjs",
+      ]);
+      expect(runner).toContain(
+        "COPY --from=builder /usr/src/app/dist/providers-install.mjs /usr/local/lib/libredb-studio/providers-install.mjs",
+      );
+    },
+  );
 
-    // Root-owned, with no --chown: a uid 1001 process must not rewrite what an operator runs.
-    const runner = instructions(runnerText ?? "");
-    expect(runner.filter((line) => line.includes("providers-lock.mjs"))).toEqual([
-      "COPY --from=builder /usr/src/app/dist/providers-lock.mjs /usr/local/lib/libredb-studio/providers-lock.mjs",
-    ]);
-    const wrapper = runner.filter((line) => line.startsWith("COPY ") && line.includes("docker/libredb-studio.mjs"));
-    const chmod = commands(runnerText ?? "").filter((command) =>
-      /^(?:RUN\s+)?chmod \S+ \/usr\/local\/lib\/libredb-studio\/libredb-studio\.mjs$/.test(command),
-    );
-    // Executable in the file's own style: Debian runs chmod, as for its entrypoint; the Alpine files COPY --chmod.
-    expect([...wrapper, ...chmod]).toEqual(
-      wrapper[0]?.startsWith("COPY --chmod=")
-        ? ["COPY --chmod=755 docker/libredb-studio.mjs /usr/local/lib/libredb-studio/libredb-studio.mjs"]
-        : [
-            "COPY docker/libredb-studio.mjs /usr/local/lib/libredb-studio/libredb-studio.mjs",
-            expect.stringMatching(/chmod 755 \/usr\/local\/lib\/libredb-studio\/libredb-studio\.mjs$/),
-          ],
-    );
-    expect(commands(runnerText ?? "")).toContainEqual(
-      expect.stringMatching(
-        /^(?:RUN\s+)?ln -s \/usr\/local\/lib\/libredb-studio\/libredb-studio\.mjs \/usr\/local\/bin\/libredb-studio$/,
-      ),
-    );
-  });
+  test.each(VARIANTS)(
+    "%s carries the lock and installer modules and a wrapper that runs only the providers commands",
+    (variant) => {
+      const [builderText, runnerText] = readRepoFile(variant).split(/^FROM .* AS runner$/m);
+      const builder = instructions(builderText ?? "");
+      const nextBuild = builder.findIndex((line) => line.includes("npx next build"));
+      expect(nextBuild).toBeGreaterThanOrEqual(0);
+      expect(builder.indexOf("RUN node scripts/build-lock-module.mjs")).toBeGreaterThan(nextBuild);
+      expect(builder.indexOf("RUN node scripts/build-admit-module.mjs")).toBeGreaterThan(nextBuild);
+      expect(builder.indexOf("RUN node scripts/build-install-module.mjs")).toBeGreaterThan(nextBuild);
 
-  test("the image wrapper runs the lock module's main for providers lock only, and answers anything else with its usage, exit 2", () => {
+      // Root-owned, with no --chown: a uid 1001 process must not rewrite what an operator runs.
+      const runner = instructions(runnerText ?? "");
+      expect(runner.filter((line) => line.includes("providers-lock.mjs"))).toEqual([
+        "COPY --from=builder /usr/src/app/dist/providers-lock.mjs /usr/local/lib/libredb-studio/providers-lock.mjs",
+      ]);
+      // The installer's module and its child admission sit side by side: the installer runs providers-admit.mjs beside it.
+      expect(runner.filter((line) => /^COPY .*providers-(install|admit)\.mjs/.test(line))).toEqual([
+        "COPY --from=builder /usr/src/app/dist/providers-install.mjs /usr/local/lib/libredb-studio/providers-install.mjs",
+        "COPY --from=builder /usr/src/app/dist/providers-admit.mjs /usr/local/lib/libredb-studio/providers-admit.mjs",
+      ]);
+      const wrapper = runner.filter((line) => line.startsWith("COPY ") && line.includes("docker/libredb-studio.mjs"));
+      const chmod = commands(runnerText ?? "").filter((command) =>
+        /^(?:RUN\s+)?chmod \S+ \/usr\/local\/lib\/libredb-studio\/libredb-studio\.mjs$/.test(command),
+      );
+      // Executable in the file's own style: Debian runs chmod, as for its entrypoint; the Alpine files COPY --chmod.
+      expect([...wrapper, ...chmod]).toEqual(
+        wrapper[0]?.startsWith("COPY --chmod=")
+          ? ["COPY --chmod=755 docker/libredb-studio.mjs /usr/local/lib/libredb-studio/libredb-studio.mjs"]
+          : [
+              "COPY docker/libredb-studio.mjs /usr/local/lib/libredb-studio/libredb-studio.mjs",
+              expect.stringMatching(/chmod 755 \/usr\/local\/lib\/libredb-studio\/libredb-studio\.mjs$/),
+            ],
+      );
+      expect(commands(runnerText ?? "")).toContainEqual(
+        expect.stringMatching(
+          /^(?:RUN\s+)?ln -s \/usr\/local\/lib\/libredb-studio\/libredb-studio\.mjs \/usr\/local\/bin\/libredb-studio$/,
+        ),
+      );
+    },
+  );
+
+  test("the image wrapper runs the lock module's main for providers lock, the installer's main and catalog for providers install and catalog, and answers anything else with the usage, exit 2", () => {
     const source = join(ROOT, "docker", "libredb-studio.mjs");
     expect(existsSync(source)).toBe(true);
     expect(readFileSync(source, "utf8").split("\n")[0]).toBe("#!/usr/bin/env node");
@@ -393,11 +421,32 @@ describe("published image variants", () => {
         "",
       ].join("\n"),
     );
-    // The node on PATH, with a bounded heap and a timeout; a child's lines end with CRLF on Windows.
-    const run = (...args: string[]) => {
+    writeFileSync(
+      join(directory, "providers-install.mjs"),
+      [
+        `export const USAGE = ${JSON.stringify(STUB_USAGE)};`,
+        "export async function main(argv) {",
+        '  console.log(JSON.stringify(["install", ...argv]));',
+        '  return argv.includes("--stub-fails") ? 1 : 0;',
+        "}",
+        "export async function catalog(argv) {",
+        '  console.log(JSON.stringify(["catalog", ...argv]));',
+        '  return argv.includes("--stub-fails") ? 1 : 0;',
+        "}",
+        "",
+      ].join("\n"),
+    );
+    // The node on PATH, with a bounded heap and a timeout, in the image's environment, where the Dockerfile's ENV names
+    // the bundled providers directory unless `bundled` says otherwise; a child's lines end with CRLF on Windows.
+    const run = (...args: string[]) => runWith(IMAGE_BUNDLED, ...args);
+    const runWith = (bundled: string | undefined, ...args: string[]) => {
+      const env: NodeJS.ProcessEnv = { ...process.env };
+      delete env.LIBREDB_BUNDLED_PROVIDERS_DIR;
+      if (bundled !== undefined) env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
       const result = spawnSync("node", ["--max-old-space-size=256", join(directory, "libredb-studio.mjs"), ...args], {
         encoding: "utf8",
         timeout: 60_000,
+        env,
       });
       if (result.error) throw result.error;
       const lines = (text: string) => text.split(/\r?\n/).filter(Boolean);
@@ -415,15 +464,51 @@ describe("published image variants", () => {
       out: [JSON.stringify(["--dir", target, "--stub-fails"])],
       err: [],
     });
+    expect(run("providers", "install", "--set", "/s.json", "--out", target)).toEqual({
+      code: 0,
+      out: [JSON.stringify(["install", "--set", "/s.json", "--out", target])],
+      err: [],
+    });
+    expect(run("providers", "install", "--stub-fails").code).toBe(1);
+    expect(run("providers", "catalog", "--report", "/r.json")).toEqual({
+      code: 0,
+      out: [JSON.stringify(["catalog", "--report", "/r.json"])],
+      err: [],
+    });
+    expect(run("providers", "catalog", "--stub-fails").code).toBe(1);
+    // Only the image names its bundled providers directory: a value the container was started with, the empty one
+    // included, or none, is refused before the installer runs, so it is never checked against another directory.
+    for (const bundled of [undefined, "", join(directory, "empty"), "/app/providers/"]) {
+      for (const args of [
+        ["providers", "install", "--set", "/s.json", "--out", target],
+        ["providers", "catalog", "--report", "/r.json"],
+      ]) {
+        expect([bundled, args, runWith(bundled, ...args)]).toEqual([
+          bundled,
+          args,
+          {
+            code: 1,
+            out: [],
+            err: [
+              `libredb-studio: LIBREDB_BUNDLED_PROVIDERS_DIR is not ${IMAGE_BUNDLED} in this container, and only the image sets it: start the container without setting it (docs/DISTRIBUTION.md#bundled-providers-directory).`,
+            ],
+          },
+        ]);
+      }
+    }
+    expect(runWith(join(directory, "empty"), "providers", "lock", "--dir", target).code).toBe(0);
     for (const args of [[], ["start"], ["--help"], ["providers"], ["providers", "key"], ["lock", "providers"]]) {
       expect([args, run(...args)]).toEqual([args, { code: 2, out: [], err: [STUB_USAGE] }]);
     }
   });
 
-  test("the image wrapper imports only the lock module beside it", () => {
+  test("the image wrapper imports only the lock and installer modules beside it", () => {
     const source = join(ROOT, "docker", "libredb-studio.mjs");
     expect(existsSync(source)).toBe(true);
-    expect([...moduleSpecifiers(readFileSync(source, "utf8"))]).toEqual(["./providers-lock.mjs"]);
+    expect([...moduleSpecifiers(readFileSync(source, "utf8"))].sort()).toEqual([
+      "./providers-install.mjs",
+      "./providers-lock.mjs",
+    ]);
   });
 
   test.each(VARIANTS)("%s starts as root so the entrypoint can chown the volume and drop privileges", (variant) => {
@@ -663,6 +748,20 @@ describe("published image variants", () => {
       expect(tunablesSettings(before ?? "")).toEqual([]);
     }
   });
+
+  test.each(VARIANTS)(
+    "%s caps V8's young generation at 8 MB semi-spaces beside its old-space limit in its runner stage",
+    (variant) => {
+      // At boot and after request bursts V8 grows the young generation to 64 MB (Node 26) or 128 MB (Node 24) of
+      // semi-space and keeps it resident; with --max-semi-space-size=8 the standalone server is ready at 191 MB
+      // instead of 243 MB (#3532). Only the runner stage runs the server, so no other stage sets it.
+      const [before, runner] = readRepoFile(variant).split(/^FROM .* AS runner$/m);
+      const settings = (text: string) => instructions(text ?? "").filter((line) => /^ENV\s+NODE_OPTIONS\b/.test(line));
+
+      expect(settings(runner)).toEqual(['ENV NODE_OPTIONS="--max-old-space-size=384 --max-semi-space-size=8"']);
+      expect(settings(before)).toEqual([]);
+    },
+  );
 
   test("the musl variants set no GLIBC_TUNABLES", () => {
     // musl never reads the variable, so a line there would be a setting with no effect.

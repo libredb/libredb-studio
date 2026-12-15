@@ -4,7 +4,6 @@
     ".": {
       "entry": [
         "src/exports/index.js",
-        "src/components/ui/**/*.{ts,tsx}",
         "tests/**/*.{ts,tsx}",
         "e2e/**/*.ts",
         "scripts/*.mjs",

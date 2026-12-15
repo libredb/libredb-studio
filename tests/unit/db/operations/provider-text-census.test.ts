@@ -709,8 +709,6 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
     "a batch read through the host core's tree call, whose sentences walkObjectInventory reads field by field under the record's grant of its words with providerSentence",
   [`${mcp("tools", "inspect-schema.ts")}: inspectTable: tree.describeObject`]:
     "a description of which inspectTable answers only the index sentence, through engineMessage, which scrubs it",
-  [`${childHandlers}: selectStatement: tree.describeObject`]:
-    "a description of which selectStatement reads only the columns, database content",
   [`${mcp("tools", "list-connections.ts")}: listed: refusal.message`]: ENGINE_CATALOG_REFUSAL,
   [`${mcp("availability.ts")}: mcpConnectionUnavailable: refusal.message`]: ENGINE_CATALOG_REFUSAL,
   [`${providerHost("boot.ts")}: refusedOf: refusal.name`]:

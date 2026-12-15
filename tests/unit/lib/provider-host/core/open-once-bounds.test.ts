@@ -43,7 +43,7 @@ const child = boundedChild({
   runCase: async (deps: ChildDeps, name: string) => {
     if (name === "deadline-ends-open") {
       const expiring = deps.createOpenFlights<object, object>(() => {}, {
-        signal: () => AbortSignal.timeout(50),
+        arm: () => ({ signal: AbortSignal.timeout(50), release: () => {} }),
         expired: () => Object.assign(new Error("the open passed its deadline"), { name: "OpenExpired" }),
       });
       try {

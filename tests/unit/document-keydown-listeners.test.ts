@@ -64,8 +64,6 @@ describe("every global keydown listener in src", () => {
       // The new-tab shortcut (#745), on `document` deliberately so it works while Monaco owns
       // focus. Both shells refuse it while an object apply is in flight (D82).
       { file: "src/components/studio/StudioTabBar.tsx", target: "document" },
-      // An unused shadcn primitive with no importer anywhere in `src` (P5), and on `window`.
-      { file: "src/components/ui/sidebar.tsx", target: "window" },
     ]);
   });
 

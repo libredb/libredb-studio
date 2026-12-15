@@ -150,6 +150,40 @@ class CaptureProvider implements SealableStorageProvider {
   async rewriteStoredCredentials(): Promise<never> {
     throw new Error("CaptureProvider does not model the re-seal; tests/unit/lib/storage/reseal.test.ts does");
   }
+  // The provider set tables hold no credential; tests/unit/lib/storage/providers/sqlite-provider-set.test.ts covers them.
+  private noProviderSet(method: string): never {
+    throw new Error(`CaptureProvider does not model the provider set (${method})`);
+  }
+  readDesiredProviderSet(): never {
+    return this.noProviderSet("readDesiredProviderSet");
+  }
+  listProviderSetVersions(): never {
+    return this.noProviderSet("listProviderSetVersions");
+  }
+  readProviderSetVersion(): never {
+    return this.noProviderSet("readProviderSetVersion");
+  }
+  writeProviderPlan(): never {
+    return this.noProviderSet("writeProviderPlan");
+  }
+  readProviderPlan(): never {
+    return this.noProviderSet("readProviderPlan");
+  }
+  applyProviderPlan(): never {
+    return this.noProviderSet("applyProviderPlan");
+  }
+  reportReplica(): never {
+    return this.noProviderSet("reportReplica");
+  }
+  listReplicas(): never {
+    return this.noProviderSet("listReplicas");
+  }
+  pruneReplicas(): never {
+    return this.noProviderSet("pruneReplicas");
+  }
+  listConnectionEngines(): never {
+    return this.noProviderSet("listConnectionEngines");
+  }
 
   /** Everything this store holds, as the bytes a dump would contain. */
   persisted(): string {

@@ -57,6 +57,8 @@
   <a href="https://prometheus.io/docs/operating/integrations/#:~:text=LibreDB%20Studio">Prometheus</a>،
   <a href="https://docs.influxdata.com/influxdb/v2/tools/libredb-studio/">InfluxDB</a>،
   <a href="https://www.rabbitmq.com/client-libraries/devtools#:~:text=LibreDB%20Studio">RabbitMQ</a>،
+  <a href="https://docs.risingwave.com/integrations/visualization/libredb-studio">RisingWave</a>،
+  <a href="https://www.prisma.io/docs/guides/postgres/viewing-data#2e-connect-to-prisma-postgres-using-libredb-studio">Prisma Postgres</a>،
   <a href="https://cloudberry.apache.org/docs/ecosystem/sql-clients/libredb-studio/">Apache Cloudberry</a>،
   <a href="https://doris.apache.org/docs/4.x/connection-integration/data-integration/libredb-studio/">Apache Doris</a>،
   <a href="https://cwiki.apache.org/confluence/display/KAFKA/Ecosystem#:~:text=LibreDB%20Studio">Apache Kafka</a>،

@@ -1,6 +1,6 @@
 import type { ObjectSourceDocument } from "@libredb/provider-sdk/calls";
 import type { ComposedObjectModel } from "@libredb/provider-sdk/manifest";
-import { callContext, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
+import { withCallContext, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
 import { catalogAddress, type SessionTarget, type SourceTarget } from "@/lib/api/session-target";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { waitedSeconds } from "@/lib/db/errors";
@@ -119,13 +119,13 @@ function targetSource(
   return {
     read: async (path, kind) => {
       const core = hostCore();
-      const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env, target.socketEgress);
+      const deadline = executeDeadlineFor(target.timeout(), clock());
       target.started();
       let record: SourceRecord | undefined;
       try {
-        record = await core.sourceCall(target.session, { path: [...path], kind }, ctx, {
-          late: sourceLate(route, kind),
-        });
+        record = await withCallContext(deadline, caller, target, (ctx) =>
+          core.sourceCall(target.session, { path: [...path], kind }, ctx, { late: sourceLate(route, kind) }),
+        );
       } finally {
         target.ended(record);
       }

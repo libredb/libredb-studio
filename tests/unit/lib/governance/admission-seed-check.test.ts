@@ -77,7 +77,7 @@ function admitUnder(check: ProviderFunction, row: ConnectionRow): Promise<Admiss
   return withCatalog(catalog, () =>
     admitConnectionRows([row], {
       allowedEngines: [GOVERNED_ENGINE],
-      openSecret: (envelope, binding) => openSealedSecret(KEYRING, envelope, binding),
+      openSecret: (envelope, binding, credentialKeys) => openSealedSecret(KEYRING, envelope, binding, credentialKeys),
     }),
   );
 }
