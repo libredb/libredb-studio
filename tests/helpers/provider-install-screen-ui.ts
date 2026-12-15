@@ -79,6 +79,15 @@ export function rolloutAnswer(overrides: Partial<RolloutAnswer> = {}): RolloutAn
   };
 }
 
+/** The expiry of the plan planAnswer gives, a fixed time so a test never depends on the day it runs. */
+export const PLAN_EXPIRES_AT = "2026-12-15T10:15:00.000Z";
+
+/**
+ * A time before PLAN_EXPIRES_AT. A test that renders a screen holding the plan dialog, which reads the wall clock,
+ * sets the clock to it with bun's setSystemTime, so the plan stays applicable on any day.
+ */
+export const BEFORE_PLAN_EXPIRY = "2026-12-15T10:05:00.000Z";
+
 export function planAnswer(overrides: Partial<PlanAnswer> = {}): PlanAnswer {
   return {
     plan: {
@@ -88,7 +97,7 @@ export function planAnswer(overrides: Partial<PlanAnswer> = {}): PlanAnswer {
       subject: "@libredb/provider-redis@0.1.4",
       digest: DIGEST_TWO,
       author: "admin",
-      expiresAt: "2026-12-15T10:15:00.000Z",
+      expiresAt: PLAN_EXPIRES_AT,
     },
     report: {
       mode: "trial",
