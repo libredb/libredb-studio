@@ -9,6 +9,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import React from "react";
 import { ProviderCatalogTable } from "@/components/admin/providers/ProviderCatalogTable";
+import { BUNDLED_NAME_RULE } from "@/lib/provider-install/screen-sentences";
 import { catalogAnswer, catalogRow } from "../../../helpers/provider-install-screen-ui";
 
 afterEach(() => {
@@ -130,26 +131,83 @@ describe("ProviderCatalogTable", () => {
     expect(getByRole("button", { name: "Change @libredb/provider-redis to 0.1.5" })).not.toBeNull();
   });
 
-  test("a version not installable here says why, withdrawn ones too, and cannot be planned; nothing is planned while a plan runs", () => {
+  test("a version not installable here says why, sentence first and rule id second, and offers no Install", () => {
     const answer = catalogAnswer([
       catalogRow({
         version: "0.1.4",
         installable: false,
         withdrawn: { reason: "A defect.", advisory: "GHSA-x" },
-        reasons: [{ rule: "install-withdrawn", sentence: "The catalog withdrew it." }],
+        reasons: [{ rule: "install-withdrawn", sentence: "the catalog withdrew it" }],
       }),
     ]);
-    const { getByRole, getByText, queryByText, rerender } = render(
+    const { getByRole, getByText, queryByRole } = render(
       <ProviderCatalogTable state={{ kind: "ready", answer }} busy={false} onPlan={noop} onRefresh={noop} />,
     );
     expect(getByText("Withdrawn")).not.toBeNull();
-    expect(getByText("install-withdrawn: The catalog withdrew it.")).not.toBeNull();
-    expect(getByRole("button", { name: "Install @libredb/provider-redis 0.1.4" }).hasAttribute("disabled")).toBe(true);
+    const reason = getByRole("listitem");
+    expect(reason.firstElementChild?.textContent).toBe("The catalog withdrew it.");
+    expect(reason.querySelector("code")?.textContent).toBe("install-withdrawn");
+    expect(queryByRole("button", { name: /^(Install|Change) / })).toBeNull();
+  });
+
+  test("a version the set holds at another version and this Studio refuses offers no change", () => {
+    const answer = catalogAnswer([
+      catalogRow({ version: "0.1.4", inSet: "same" }),
+      catalogRow({
+        version: "0.1.5",
+        inSet: null,
+        installable: false,
+        reasons: [{ rule: "install-native", sentence: "the catalog states a native addon for this version" }],
+      }),
+    ]);
+    const { getByRole, queryByRole } = render(
+      <ProviderCatalogTable state={{ kind: "ready", answer }} busy={false} onPlan={noop} onRefresh={noop} />,
+    );
+    fireEvent.keyDown(getByRole("combobox"), { key: "ArrowDown" });
+    fireEvent.keyDown(getByRole("option", { name: "0.1.5" }), { key: "Enter" });
+    expect(queryByRole("button", { name: /^Change / })).toBeNull();
+    expect(getByRole("button", { name: "Remove @libredb/provider-redis" })).not.toBeNull();
+  });
+
+  test("a package in Studio's bundled set is shown as Bundled, with no refusal and no Install", () => {
+    const answer = catalogAnswer([
+      catalogRow({
+        installable: false,
+        reasons: [
+          { rule: BUNDLED_NAME_RULE, sentence: "the bundled providers directory holds a package of this name" },
+          { rule: "install-native", sentence: "the catalog states a native addon for this version" },
+        ],
+      }),
+    ]);
+    const { getByText, queryByRole, queryByText } = render(
+      <ProviderCatalogTable state={{ kind: "ready", answer }} busy={false} onPlan={noop} onRefresh={noop} />,
+    );
+    expect(getByText("Bundled")).not.toBeNull();
+    expect(getByText("Ships with Studio; it updates when Studio is updated.")).not.toBeNull();
+    expect(queryByText("Not installable")).toBeNull();
+    expect(queryByText(BUNDLED_NAME_RULE)).toBeNull();
+    expect(queryByRole("listitem")).toBeNull();
+    expect(queryByRole("button", { name: /^Install / })).toBeNull();
+  });
+
+  test("any other refused version is Not installable; nothing is planned while a plan runs", () => {
+    const refused = catalogAnswer([
+      catalogRow({
+        installable: false,
+        reasons: [{ rule: "install-bundled-engine", sentence: "the bundled package x serves its engine id redis" }],
+      }),
+    ]);
+    const { getByRole, getByText, rerender } = render(
+      <ProviderCatalogTable state={{ kind: "ready", answer: refused }} busy={false} onPlan={noop} onRefresh={noop} />,
+    );
+    expect(getByText("Not installable")).not.toBeNull();
+    expect(getByRole("listitem").firstElementChild?.textContent).toBe(
+      "The bundled package x serves its engine id redis.",
+    );
     rerender(
       <ProviderCatalogTable state={{ kind: "ready", answer: catalogAnswer() }} busy onPlan={noop} onRefresh={noop} />,
     );
     expect(getByRole("button", { name: "Install @libredb/provider-redis 0.1.4" }).hasAttribute("disabled")).toBe(true);
-    expect(queryByText("Withdrawn")).toBeNull();
   });
 
   test("Refresh reads the catalog again", () => {

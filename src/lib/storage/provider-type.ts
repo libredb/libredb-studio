@@ -3,7 +3,10 @@
  * Import-free, so the proxy's security header reading can ask for the storage type without loading storage.
  */
 
-export type StorageProviderType = "local" | "sqlite" | "postgres";
+/** The storage providers that keep a server store, the values `STORAGE_PROVIDER` accepts besides none. */
+export const SERVER_STORE_PROVIDERS = Object.freeze(["sqlite", "postgres"] as const);
+
+export type StorageProviderType = "local" | (typeof SERVER_STORE_PROVIDERS)[number];
 
 /**
  * Get the configured storage provider type from environment.
@@ -11,8 +14,7 @@ export type StorageProviderType = "local" | "sqlite" | "postgres";
  */
 export function getStorageProviderType(): StorageProviderType {
   const env = process.env.STORAGE_PROVIDER?.toLowerCase();
-  if (env === "sqlite" || env === "postgres") return env;
-  return "local";
+  return SERVER_STORE_PROVIDERS.find((type) => type === env) ?? "local";
 }
 
 /**

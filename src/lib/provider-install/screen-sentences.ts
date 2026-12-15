@@ -4,6 +4,7 @@
  * and by the admin screen's components, so the browser bundle holds the sentences without the server modules the check
  * reads.
  */
+import { SERVER_STORE_PROVIDERS } from "@/lib/storage/provider-type";
 
 /** Why the screen cannot write the set here. */
 export type InstallUnavailableReason = "install-governance" | "install-local-storage" | "install-switch-off";
@@ -11,9 +12,14 @@ export type InstallUnavailableReason = "install-governance" | "install-local-sto
 /** The sentence each reason is answered with. */
 export const INSTALL_UNAVAILABLE_SENTENCES: Readonly<Record<InstallUnavailableReason, string>> = Object.freeze({
   "install-governance":
-    "Under governance the provider set comes from values, never from the admin screen, so the screen is read-only.",
-  "install-local-storage":
-    "STORAGE_PROVIDER keeps no server store, and the provider set is kept in the server store, so the screen is read-only.",
+    "Installing providers is off while governance is on: GOVERNANCE_SOURCE is set, so its values decide which providers Studio serves.",
+  "install-local-storage": `Installing providers needs a server store. Set STORAGE_PROVIDER to ${SERVER_STORE_PROVIDERS.join(" or ")}, then LIBREDB_PROVIDER_INSTALL=store with LIBREDB_PROVIDER_INSTALL_DIR, and restart Studio.`,
   "install-switch-off":
-    "The provider install switch is off: set LIBREDB_PROVIDER_INSTALL=store, with its install directory, to install from the admin screen.",
+    "Installing providers is off. Set LIBREDB_PROVIDER_INSTALL=store with LIBREDB_PROVIDER_INSTALL_DIR, and restart Studio.",
 });
+
+/**
+ * The installer's rule refusing a package whose name the bundled providers directory holds
+ * (./package-rules.ts): the admin screen shows such a catalog row as bundled, not as refused.
+ */
+export const BUNDLED_NAME_RULE = "install-bundled-name";

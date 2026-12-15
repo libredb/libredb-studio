@@ -361,13 +361,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   {
     file: "src/lib/storage/provider-type.ts",
     ids: ["sqlite", "postgres"],
-    line: 'export type StorageProviderType = "local" | "sqlite" | "postgres";',
-    reason: STORAGE_VALUE,
-  },
-  {
-    file: "src/lib/storage/provider-type.ts",
-    ids: ["sqlite", "postgres"],
-    line: 'if (env === "sqlite" || env === "postgres") return env;',
+    line: 'export const SERVER_STORE_PROVIDERS = Object.freeze(["sqlite", "postgres"] as const);',
     reason: STORAGE_VALUE,
   },
   {

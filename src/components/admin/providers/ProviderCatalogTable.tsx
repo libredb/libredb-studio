@@ -8,13 +8,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FailureNotice, Time } from "./screen-parts";
+import { BUNDLED_NAME_RULE } from "@/lib/provider-install/screen-sentences";
 import type { CatalogAnswer, CatalogAnswerRow, Loadable, PlanRequestBody } from "./screen-types";
 
 /**
  * The newest provider catalog the installer verified (GET /api/admin/providers/catalog): one row per package, its version
  * picked from the catalog's own rows, newest first, so no version is typed by hand. Each row names what its action
- * plans: Install, Change to the picked version, or Remove a package the set holds. A version this Studio would refuse
- * shows the installer's reasons and cannot be planned; whether a change is an upgrade or a downgrade is the server's
+ * plans: Install, Change to the picked version, or Remove a package the set holds. A package Studio's bundled set holds
+ * is shown as Bundled, since it updates with Studio. A version this Studio would refuse shows the installer's reasons,
+ * sentence first and rule id second, and offers no action to plan it; whether a change is an upgrade or a downgrade is the server's
  * call, which asks for a downgrade to be confirmed.
  */
 
@@ -41,6 +43,11 @@ function newestFirst(a: string, b: string): number {
   return kb.pre.localeCompare(ka.pre);
 }
 
+/** An installer sentence, which starts in lower case and has no full stop, as a sentence of the screen. */
+function asSentence(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? "" : "."}`;
+}
+
 function megabytes(bytes: number): string {
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
@@ -62,8 +69,10 @@ function PackageRow({
   );
   const row = versions.find((candidate) => candidate.version === picked) as CatalogAnswerRow;
   const { name } = row;
+  const bundled = row.reasons.some(({ rule }) => rule === BUNDLED_NAME_RULE);
   let status: React.ReactNode = null;
-  if (row.withdrawn !== null) status = <Badge className={DANGER}>Withdrawn</Badge>;
+  if (bundled) status = <Badge className={MUTED}>Bundled</Badge>;
+  else if (row.withdrawn !== null) status = <Badge className={DANGER}>Withdrawn</Badge>;
   else if (row.inSet === "same") status = <Badge className={SUCCESS}>In set</Badge>;
   else if (inSet) status = <Badge className={MUTED}>Other version in set</Badge>;
   else if (!row.installable) status = <Badge className={MUTED}>Not installable</Badge>;
@@ -94,21 +103,28 @@ function PackageRow({
       <TableCell className="text-xs align-top">{row.stateDirectory ? "Yes" : "No"}</TableCell>
       <TableCell className="text-xs whitespace-normal align-top">
         {status}
-        {row.reasons.length > 0 && (
-          <ul className="mt-1 space-y-1 font-mono text-fg-muted">
-            {row.reasons.map(({ rule, sentence }) => (
-              <li key={rule}>{`${rule}: ${sentence}`}</li>
-            ))}
-          </ul>
+        {bundled ? (
+          <p className="mt-1 text-fg-muted">Ships with Studio; it updates when Studio is updated.</p>
+        ) : (
+          row.reasons.length > 0 && (
+            <ul className="mt-1 space-y-1 text-fg-muted">
+              {row.reasons.map(({ rule, sentence }) => (
+                <li key={rule}>
+                  <span className="block">{asSentence(sentence)}</span>
+                  <code className="block font-mono text-[11px] text-fg-subtle">{rule}</code>
+                </li>
+              ))}
+            </ul>
+          )
         )}
       </TableCell>
       <TableCell className="space-x-2 text-right align-top whitespace-nowrap">
-        {row.inSet !== "same" && (
+        {row.inSet !== "same" && row.installable && (
           <Button
             type="button"
             size="sm"
             className="bg-brand-solid text-white hover:bg-brand-solid-hover"
-            disabled={busy || !row.installable}
+            disabled={busy}
             aria-label={inSet ? `Change ${name} to ${row.version}` : `Install ${name} ${row.version}`}
             onClick={planVersion}
           >

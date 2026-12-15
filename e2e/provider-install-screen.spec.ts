@@ -18,7 +18,7 @@ test.describe("Provider install screen, off mode", () => {
     await expect(content.getByRole("heading", { name: "Provider packages" })).toBeVisible({ timeout: 10000 });
     await expect(content.getByRole("heading", { name: "Provider set" })).toBeVisible();
     await expect(content.getByTestId("provider-install-unavailable")).toHaveText(
-      "STORAGE_PROVIDER keeps no server store, and the provider set is kept in the server store, so the screen is read-only.",
+      "Installing providers needs a server store. Set STORAGE_PROVIDER to sqlite or postgres, then LIBREDB_PROVIDER_INSTALL=store with LIBREDB_PROVIDER_INSTALL_DIR, and restart Studio.",
     );
     await expect(content.getByRole("heading", { name: "Catalog" })).toHaveCount(0);
     await expect(content.getByRole("button")).toHaveCount(0);

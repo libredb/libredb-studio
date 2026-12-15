@@ -23,6 +23,7 @@ import {
   packageFacts,
   rowRefusals,
 } from "@/lib/provider-install/package-rules";
+import { BUNDLED_NAME_RULE } from "@/lib/provider-install/screen-sentences";
 import type { ProviderSetPackage } from "@/lib/provider-install/set";
 import { readProviderTarball, type TarEntry } from "@/lib/provider-install/tarball";
 
@@ -261,6 +262,8 @@ describe("the bundled packages", () => {
     expect(bundledRefusals(REDIS, ["redis"], bundled).map(formatRefusal)).toEqual([
       "install-bundled-name: @libredb/provider-redis@0.1.4: the bundled providers directory holds a package of this name",
     ]);
+    // The admin screen shows a row refused by this rule as Bundled, by the rule id it reads from the same module.
+    expect(bundledRefusals(REDIS, ["redis"], bundled)[0]?.rule).toBe(BUNDLED_NAME_RULE);
     const cockroach = { name: "@libredb/provider-cockroach", version: "0.1.0" };
     expect(bundledRefusals(cockroach, ["cockroach", "other"], bundled).map(formatRefusal)).toEqual([
       "install-bundled-engine: @libredb/provider-cockroach@0.1.0: the bundled package @libredb/provider-postgres serves its engine id cockroach",

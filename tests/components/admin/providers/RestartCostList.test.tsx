@@ -64,7 +64,7 @@ describe("RestartCostList", () => {
           { case: "openshift-single-replica" },
           { case: "single-replica", recentReplicas: 1, installMs: 4200 },
           { case: "single-replica", recentReplicas: 0, installMs: 33_000 },
-          { case: "sqlite-store" },
+          { case: "unshared-store" },
           { case: "agent-local-ledger" },
           { case: "rolling-possible", recentReplicas: 3 },
         ]),
@@ -73,9 +73,9 @@ describe("RestartCostList", () => {
       "OpenShift sign-in keeps its tokens in server memory and allows one replica: the restart is an outage, and everyone signs in again.",
       "1 replica reported in the last 10 minutes: the restart is an outage of one boot plus the install, about 4.2 s as this trial measured.",
       "0 replicas reported in the last 10 minutes: the restart is an outage of one boot plus the install, about 33.0 s as this trial measured.",
-      "A SQLite store is not shared, so this deployment runs one replica.",
+      "Studio's store is a file on this server that no second replica can share, so this deployment runs one replica.",
       "The agent runs on its local ledger, which forbids a second replica.",
-      "3 replicas reported in the last 10 minutes, the JWT secret comes from the environment and the store is Postgres: a rolling restart keeps the deployment serving.",
+      "3 replicas reported in the last 10 minutes, the JWT secret comes from the environment and every replica shares the store: a rolling restart keeps the deployment serving.",
     ]);
   });
 

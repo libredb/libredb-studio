@@ -32,12 +32,12 @@ function caseSentence(restart: RestartCase): string {
       return "OpenShift sign-in keeps its tokens in server memory and allows one replica: the restart is an outage, and everyone signs in again.";
     case "single-replica":
       return `${replicas(restart.recentReplicas)}: the restart is an outage of one boot plus the install, about ${(restart.installMs / 1000).toFixed(1)} s as this trial measured.`;
-    case "sqlite-store":
-      return "A SQLite store is not shared, so this deployment runs one replica.";
+    case "unshared-store":
+      return "Studio's store is a file on this server that no second replica can share, so this deployment runs one replica.";
     case "agent-local-ledger":
       return "The agent runs on its local ledger, which forbids a second replica.";
     case "rolling-possible":
-      return `${replicas(restart.recentReplicas)}, the JWT secret comes from the environment and the store is Postgres: a rolling restart keeps the deployment serving.`;
+      return `${replicas(restart.recentReplicas)}, the JWT secret comes from the environment and every replica shares the store: a rolling restart keeps the deployment serving.`;
   }
 }
 
