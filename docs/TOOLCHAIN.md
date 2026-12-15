@@ -130,10 +130,10 @@ A change to the SDK or to a provider reaches Studio as a release there and then 
 
 1. Set the new exact version in `package.json` for the SDK, or in `distribution/bundled/package.json` for a provider package; a package that needs a newer SDK moves with it, since admission validates each manifest with Studio's SDK.
 2. Rewrite the lockfile of what moved: `bun install` at the root for the SDK, and `bun install --ignore-scripts --linker=hoisted` inside `distribution/bundled/` for the set, since `bundled:install` refuses a list its lockfile does not match.
-3. Run `bun run bundled:install`, then `bun run bundled:review` and `bun run providers:docs`, and commit what they rewrite: `distribution/bundled-review.json` and the generated provider list.
+3. Run `bun run bundled:install`, then `bun run bundled:review`, `bun run providers:docs` and `bun scripts/generate-governance-manifest.ts --write`, and commit what they rewrite: `distribution/bundled-review.json`, the generated provider list and the governance contract manifest, whose engine catalog is read from the bundled packages ([GOVERNANCE.md](GOVERNANCE.md#engine-catalog)).
 
 [`tests/unit/write-confirmation-set.test.ts`](../tests/unit/write-confirmation-set.test.ts) fails until the review matches the installed set, so a bump that changes a grant or a confirmation record shows it as a diff of the review.
-[`tests/unit/shipped-engines.test.ts`](../tests/unit/shipped-engines.test.ts) holds the shipped engine ids to the installed manifests, `bun run providers:docs:check` holds the provider list, and CI's `Engine Smoke - Build Payload` job checks each package's registry signature and provenance ([DISTRIBUTION.md](DISTRIBUTION.md#bundled-providers-directory)).
+[`tests/unit/shipped-engines.test.ts`](../tests/unit/shipped-engines.test.ts) holds the shipped engine ids to the installed manifests, `bun run providers:docs:check` holds the provider list, [`tests/unit/governance-contract-manifest.test.ts`](../tests/unit/governance-contract-manifest.test.ts) holds the governance manifest, and CI's `Engine Smoke - Build Payload` job checks each package's registry signature and provenance ([DISTRIBUTION.md](DISTRIBUTION.md#bundled-providers-directory)).
 
 ### The provider pack step (`providers:pack`)
 
