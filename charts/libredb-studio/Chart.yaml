@@ -2,8 +2,8 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.132
-appVersion: "2.2.0"
+version: 0.1.133
+appVersion: "2.3.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
 icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
@@ -378,10 +378,13 @@ annotations:
   # governance.allowedEngines fails the render. Such an install ran with every governed
   # connection skipped, so it must set the value before it upgrades; every other install
   # renders as before.
+  # False: 0.1.133 tracks app release 2.3.0. governance.allowedEngines became required in 0.1.131;
+  # the rest of the upgrade is the image: the operator's own seed reaches private hosts again, and
+  # a governed row without a host is skipped at admission.
   artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/images: |
     - name: libredb-studio
-      image: ghcr.io/libredb/libredb-studio:2.2.0
+      image: ghcr.io/libredb/libredb-studio:2.3.0
       platforms:
         - linux/amd64
         - linux/arm64
@@ -398,7 +401,11 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
+    - "governance.allowedEngines is required with governance.enabled: Studio refuses to start without it, where it used to skip every governed connection"
+    - "A governed row that names no host is skipped at admission, so the address always comes from the control plane"
+    - "With DB_HTTP_BLOCK_PRIVATE_HOSTS on, a connection of the operator's own seed file reaches a private database again"
     - "README: stop Studio before an upgrade from 1.x with config.storageProvider=postgres, with one replica too, because the old pod drops passwords the new one saved"
+    - "Track app release 2.3.0 (appVersion bump; default image tag follows)"
 dependencies:
   - name: postgresql
     version: "16.x.x"
