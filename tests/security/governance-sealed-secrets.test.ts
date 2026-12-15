@@ -84,8 +84,8 @@ describe("sealed credentials under governance", () => {
     const readEnvelope = sealSecret(key.publicKey, READ, READ_CREDENTIAL);
     const writeEnvelope = sealSecret(key.publicKey, WRITE, WRITE_CREDENTIAL);
     // Each opens under its own row first, so every refusal below is checked against a warm cache.
-    expect(openGovernedSecret(readEnvelope, READ)).toEqual(READ_CREDENTIAL);
-    expect(openGovernedSecret(writeEnvelope, WRITE)).toEqual(WRITE_CREDENTIAL);
+    expect(openGovernedSecret(readEnvelope, READ, [])).toEqual(READ_CREDENTIAL);
+    expect(openGovernedSecret(writeEnvelope, WRITE, [])).toEqual(WRITE_CREDENTIAL);
 
     const moves: readonly { readonly what: string; readonly envelope: string; readonly to: SecretBinding }[] = [
       {
@@ -119,15 +119,15 @@ describe("sealed credentials under governance", () => {
       },
     ];
     for (const { what, envelope, to } of moves) {
-      expect({ what, code: refusal(() => openGovernedSecret(envelope, to)).code }).toEqual({
+      expect({ what, code: refusal(() => openGovernedSecret(envelope, to, [])).code }).toEqual({
         what,
         code: "AUTH_FAILED",
       });
     }
 
     // The rows they were sealed for still open them.
-    expect(openGovernedSecret(readEnvelope, READ)).toEqual(READ_CREDENTIAL);
-    expect(openGovernedSecret(writeEnvelope, WRITE)).toEqual(WRITE_CREDENTIAL);
+    expect(openGovernedSecret(readEnvelope, READ, [])).toEqual(READ_CREDENTIAL);
+    expect(openGovernedSecret(writeEnvelope, WRITE, [])).toEqual(WRITE_CREDENTIAL);
   });
 
   test("no refusal and no log line carries key material or a credential", () => {
@@ -149,13 +149,13 @@ describe("sealed credentials under governance", () => {
     // A keyring that loads, and envelopes it refuses: moved, altered, or sealed to another key.
     resetGovernanceKeyring();
     process.env.GOVERNANCE_PRIVATE_KEYS_FILE = keyringFileOf(key);
-    expect(openGovernedSecret(envelope, READ)).toEqual(READ_CREDENTIAL);
+    expect(openGovernedSecret(envelope, READ, [])).toEqual(READ_CREDENTIAL);
     const [, kid, enc, sealed] = envelope.split(".");
     const altered = Buffer.from(sealed, "base64url");
     altered[0] ^= 0x80;
-    record(() => openGovernedSecret(envelope, WRITE));
-    record(() => openGovernedSecret(`lsb1.${kid}.${enc}.${altered.toString("base64url")}`, READ));
-    record(() => openGovernedSecret(sealSecret(testKey().publicKey, READ, READ_CREDENTIAL), READ));
+    record(() => openGovernedSecret(envelope, WRITE, []));
+    record(() => openGovernedSecret(`lsb1.${kid}.${enc}.${altered.toString("base64url")}`, READ, []));
+    record(() => openGovernedSecret(sealSecret(testKey().publicKey, READ, READ_CREDENTIAL), READ, []));
     expect(errors.map((error) => error.name)).toEqual([
       "KeyringError",
       "SealedSecretError",

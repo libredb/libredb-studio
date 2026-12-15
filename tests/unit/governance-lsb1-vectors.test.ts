@@ -121,7 +121,7 @@ describe("lsb1-vectors.json", () => {
   test("every positive vector opens to its plaintext and every negative vector fails with its exact code", () => {
     const outcome = ({ opening }: Vector): Record<string, unknown> => {
       try {
-        return { expected: "ok", opened: openSealedSecret(keyring, opening.envelope, opening.binding) };
+        return { expected: "ok", opened: openSealedSecret(keyring, opening.envelope, opening.binding, []) };
       } catch (error) {
         if (!(error instanceof SealedSecretError)) throw error;
         return { expected: error.code };
