@@ -660,7 +660,7 @@ The `form` of a `host` rule is one of these:
   An IPv6 address is written with or without brackets and without a zone.
   One `/` at the end of a host is left off before it is read, so `db.example.com/` is the host `db.example.com`.
 - `endpoint`: a URL `<scheme>://<host>[:<port>][/<path>]` of printable ASCII, its scheme the `scheme` of one of `schemes`, its host as `bare` reads it, its port from 1 to 65535 or, left out, the scheme's `defaultPort`, which a scheme with no `defaultPort` requires; it carries no user name, query or fragment.
-- `reading`: a name of the engine's own, which Studio trims and lower-cases and reads with the first of `forms` whose `pattern` matches it: the host it names is the form's `host` template with the pattern's groups put in, as `String.prototype.replace` writes them, and must be a host as `bare` reads it.
+- `reading`: a name of the engine's own, which Studio trims and lower-cases and reads with the first of `forms` whose `pattern` matches it: the host it names is the form's `host` template with the pattern's groups put in, as `String.prototype.replace` writes them, and must be a host name or address as `bare` reads it, except that no `/` is left off its end.
   A text no form reads is skipped.
 
 `serverLevelField`, when set, is a key every row must carry, whether or not its `rules` say `required`.
