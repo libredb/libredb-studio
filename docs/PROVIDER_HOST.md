@@ -180,6 +180,12 @@ The installer runs as a child process, never imported, into `set-<digest>` with 
 The child gets its own environment: `PATH`, `NODE_EXTRA_CA_CERTS`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, their lowercase spellings and `NODE_USE_ENV_PROXY` when set, the server's bundled providers directory and a `TMPDIR`; never `JWT_SECRET`, the storage key or a database URL, since its child admission runs package code.
 The set directory is adopted as the operator providers directory, and admission reads it as it reads any operator directory.
 
+The pods of a fresh install can start before the store accepts connections, as they do beside the chart's bundled PostgreSQL, so the boot waits for the store before it gives up on it.
+Each failed read is logged at warn with its attempt and error and tried again after a wait that doubles from 1 second up to 8 seconds, for 30 seconds in all: attempts at 0, 1, 3, 7, 15, 23 and 30 seconds.
+A store still unreadable after the 30 seconds is `install-store-unreadable`, naming the bound, the attempts and the last error.
+The bound fits the chart's startup budget with the screen on, at least 180 seconds: the 30-second wait plus the installer's 120-second deadline is 150 seconds, which leaves 30 seconds for the rest of the server's boot.
+The replica's own report is written after the boot install and admission, so after the wait, and a store that became readable during it takes the first report too.
+
 A boot that cannot install the desired set does not stop: it is the explicit state `install-failed`, logged at error with the failed digest and each rule and sentence, and the replica serves the bundled packages alone.
 The rules are the installer's own, plus `install-timeout`, `install-report-missing`, `install-report-mismatch`, `install-store-unreadable`, the stored set's reader's (`set-digest` and the set rules) and `install-directory-refused` for an installed set whose lock admission refuses as a whole.
 No boot retries; the next boot, or a revert from the screen, does.

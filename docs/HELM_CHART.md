@@ -475,7 +475,7 @@ In every render, screen on or off, it also fails for an `extraEnv` entry `LIBRED
 The chart raises neither the memory limit nor the startup probe: the operator sizes the pod.
 More than one replica needs no rule of its own: each pod has its own emptyDir, and the chart's rules for the JWT secret and SQLite's single replica already apply.
 
-**Measured floors.** The memory floor is 1.5 times the highest measured peak, rounded up to a multiple of 64 Mi; the size limit is 1.5 times the highest measured size on disk, rounded up; the startup floor is 1.5 times the longest measured boot, but never under 180 s, the installer's 120 s deadline plus the 60 s the default probe gives a boot.
+**Measured floors.** The memory floor is 1.5 times the highest measured peak, rounded up to a multiple of 64 Mi; the size limit is 1.5 times the highest measured size on disk, rounded up; the startup floor is 1.5 times the longest measured boot, but never under 180 s, the installer's 120 s deadline plus the 60 s the default probe gives a boot, of which the boot's wait for the server store takes at most 30 s ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-from-the-admin-screen)).
 
 | Set | Boot to ready (s) | `memory.peak` after boot (MiB) | Each trial (s) | `memory.peak` after two trials (MiB) | Installed set | Install directory at its fullest |
 | --- | --- | --- | --- | --- | --- | --- |
