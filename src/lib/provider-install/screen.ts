@@ -24,7 +24,6 @@
  * not its digest's is refused with its rule, and a stored report the report reader refuses is raised. No answer or
  * audit event carries a grant's reason, a manifest, a path or a connection field beyond its id and name.
  */
-import path from "node:path";
 import { logger } from "@/lib/logger";
 import { emitAuditEvent } from "@/lib/audit";
 import type { ProviderPackageState } from "@/lib/provider-host/package-states";
@@ -142,18 +141,40 @@ async function desiredSet(
 }
 
 /**
+ * The directory of `installer`, cut at its last separator of either kind, so a Windows server's path is read too; null
+ * for a directory that is the file system root, "/" or a drive's "C:\\": naming it would rewrite the start of every
+ * absolute path, so the root is never named.
+ */
+function installerDirectory(installer: string): string | null {
+  const directory = installer.slice(0, Math.max(installer.lastIndexOf("/"), installer.lastIndexOf("\\"), 0));
+  return /^(?:[A-Za-z]:)?$/.test(directory) ? null : directory;
+}
+
+/**
  * `text`, Studio's installer text, with the install directory, the bundled directory, the grants file and the
  * installer's own directory named rather than spelled, since a sentence, a subject or an installer line may hold a path
- * of the server's file system. The installer's directory is named last, and only as the start of a path under it, so
- * a directory that holds one of the others, or a name that merely starts with it, is never named in its place.
+ * of the server's file system. The installer's directory is named last, spelled with either separator, as a file URL
+ * spells a Windows path, and only as the start of a path under it, so a directory that holds one of the others, or a
+ * name that merely starts with it, is never named in its place.
  */
 function withoutPaths(text: string, config: ProviderInstallConfig): string {
   const named = text
     .replaceAll(config.directory, "<install directory>")
     .replaceAll(config.bundledDirectory, "<bundled directory>");
   const granted = config.grantsFile === null ? named : named.replaceAll(config.grantsFile, "<grants file>");
-  return granted.replaceAll(`${path.dirname(config.installer)}/`, "<installer directory>/");
+  const directory = installerDirectory(config.installer);
+  if (directory === null) return granted;
+  let answered = granted;
+  for (const spelled of new Set([directory, directory.replaceAll("\\", "/")])) {
+    for (const separator of ["/", "\\"]) {
+      answered = answered.replaceAll(`${spelled}${separator}`, `<installer directory>${separator}`);
+    }
+  }
+  return answered;
 }
+
+/** A URL's user and password, `scheme://user:password@`, which a proxy setting can put in an installer line. */
+const URL_USERINFO = /\b([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^\s/@]+@/g;
 
 /** The refusals as answered: each rule, and its subject and sentence without a path. */
 function answeredRefusals(refusals: readonly RunRefusal[], config: ProviderInstallConfig) {
@@ -195,13 +216,16 @@ function installerRefusal(config: ProviderInstallConfig, deps: ScreenDependencie
 /** At most this many of the installer's last stderr lines are answered when a trial left no report. */
 const INSTALLER_OUTPUT_LINES = 20;
 
-/** The installer's last stderr lines, empty ones dropped, server paths named as {@link withoutPaths} names them. */
+/**
+ * The installer's last stderr lines, empty ones dropped, server paths named as {@link withoutPaths} names them and a
+ * URL's user and password redacted.
+ */
 function installerOutput(stderr: string, config: ProviderInstallConfig): string[] {
   return stderr
     .split(/\r?\n/)
     .filter((line) => line.trim() !== "")
     .slice(-INSTALLER_OUTPUT_LINES)
-    .map((line) => withoutPaths(line, config));
+    .map((line) => withoutPaths(line, config).replace(URL_USERINFO, "$1<redacted>@"));
 }
 
 /** The answer of a catalog the installer could not read. */

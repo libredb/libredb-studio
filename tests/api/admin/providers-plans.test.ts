@@ -266,6 +266,52 @@ describe("an install plan", () => {
     }
   });
 
+  /** The installer lines a no-report trial answers when the installer module is `installer` and its stderr is `stderr`. */
+  async function installerLines(installer: string, stderr: string): Promise<string[]> {
+    recordProviderInstallConfig({ directory, grantsFile: null, installer, bundledDirectory: "/app/p" });
+    const errors = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      fake.script.trial = () => ({ run: { code: 1, stderr } });
+      const body = await (await POST(post({ action: "install", name: ACME, version: "2.0.0" }))).json();
+      return body.installerOutput;
+    } finally {
+      errors.mockRestore();
+    }
+  }
+
+  test("the installer's directory is named under either separator, as a Windows server spells it", async () => {
+    expect(
+      await installerLines(
+        "C:\\Studio\\dist\\providers-install.mjs",
+        "file:///C:/Studio/dist/providers-install.mjs:15506\nError: the child admission C:\\Studio\\dist\\providers-admit.mjs ended\n",
+      ),
+    ).toEqual([
+      "file:///<installer directory>/providers-install.mjs:15506",
+      "Error: the child admission <installer directory>\\providers-admit.mjs ended",
+    ]);
+  });
+
+  test("an installer at the file system root names no directory, which would rewrite every absolute path", async () => {
+    expect(await installerLines("/providers-install.mjs", "at /providers-install.mjs:3 reading /usr/lib/x\n")).toEqual([
+      "at /providers-install.mjs:3 reading /usr/lib/x",
+    ]);
+    expect(await installerLines("C:\\providers-install.mjs", "at C:\\providers-install.mjs:3\n")).toEqual([
+      "at C:\\providers-install.mjs:3",
+    ]);
+  });
+
+  test("a URL's user and password in the installer's lines are redacted, the scheme and host kept", async () => {
+    expect(
+      await installerLines(
+        "/opt/i.mjs",
+        "fetch via http://proxyuser:s3cret@proxy.local:3128 failed\nretry https://token@registry.example/x and https://registry.example/y\n",
+      ),
+    ).toEqual([
+      "fetch via http://<redacted>@proxy.local:3128 failed",
+      "retry https://<redacted>@registry.example/x and https://registry.example/y",
+    ]);
+  });
+
   test("an installer whose admission module is missing is refused before any child runs, naming the missing module", async () => {
     harness.deps = { ...fake.deps, installerProblem: () => "admission-missing" };
     const refused = await POST(post({ action: "install", name: ACME, version: "2.0.0" }));
