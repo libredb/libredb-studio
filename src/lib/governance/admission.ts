@@ -75,8 +75,8 @@ type SkipCode = SkippedItem["code"];
 type Level = SecretBinding["level"];
 
 export interface AdmissionOptions {
-  /** The connection type ids `GOVERNANCE_ALLOWED_ENGINES` names. */
-  readonly allowedEngines: readonly string[];
+  /** The connection type ids `GOVERNANCE_ALLOWED_ENGINES` names, or `null` for every engine an admitted package serves. */
+  readonly allowedEngines: readonly string[] | null;
   /**
    * Opens an envelope for its binding and returns the credential set it carries, admitting the credential keys of the
    * binding's engine beside the plaintext keys: `openGovernedSecret` in the loader.
@@ -402,7 +402,9 @@ function admitRow(row: ConnectionRow, repeated: ReadonlySet<unknown>, options: A
   const { id: engine, grants } = served.engine;
   const record = served.engine;
   if (grants.opensLocalFile || grants.singleWriterFile) return skipOf(id, { code: "ENGINE_UNSUPPORTED" });
-  if (!options.allowedEngines.includes(engine)) return skipOf(id, { code: "ENGINE_NOT_ALLOWED" });
+  if (options.allowedEngines !== null && !options.allowedEngines.includes(engine)) {
+    return skipOf(id, { code: "ENGINE_NOT_ALLOWED" });
+  }
   const definition = row.definition;
   if (!isPlainObject(definition)) return skipOf(id, { path: "definition", code: "DEFINITION_INVALID" });
   // An empty or absent value of the field the engine's server level names is the whole server.
