@@ -198,6 +198,7 @@ Measured on 2026-12-15 under Node.js 24.24 with the built module against the pub
 The heap bound covers the installer process alone; its child admission is a process of its own.
 
 The admin screen's routes are listed in [API_DOCS.md](API_DOCS.md); off mode answers each with 409 and the reason the screen is read-only: `install-governance`, `install-local-storage` or `install-switch-off`.
+The screen is the admin dashboard's Provider packages page: in off mode it names that reason and renders no install control; in store mode it shows the verified catalog to plan from, each plan's trial, claims, restart cost and removal warning before it is applied, the rollout per replica, polled every 30 seconds while the page is visible, and the set's history to revert from.
 The catalog route runs the installer's `catalog` command as a child, as the boot runs `install`, and keeps a verified read for five minutes per replica; concurrent readers share one run.
 Its report pins the catalog by version, sequence and integrity, and each row says whether this Studio could install it, with the installer's reasons where not.
 

@@ -1,0 +1,225 @@
+"use client";
+
+import { useState } from "react";
+import { RotateCw } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FailureNotice, Time } from "./screen-parts";
+import type { CatalogAnswer, CatalogAnswerRow, Loadable, PlanRequestBody } from "./screen-types";
+
+/**
+ * The newest provider catalog the installer verified (GET /api/admin/providers/catalog): one row per package, its version
+ * picked from the catalog's own rows, newest first, so no version is typed by hand. Each row names what its action
+ * plans: Install, Change to the picked version, or Remove a package the set holds. A version this Studio would refuse
+ * shows the installer's reasons and cannot be planned; whether a change is an upgrade or a downgrade is the server's
+ * call, which asks for a downgrade to be confirmed.
+ */
+
+const SUCCESS = "bg-success-tint/10 text-success border border-success-tint/20 text-xs";
+const MUTED = "bg-fill text-fg-muted border border-hairline text-xs";
+const DANGER = "bg-danger-tint/10 text-danger border border-danger-tint/20 text-xs";
+
+/** The numbers of a version's core and its prerelease, for ordering the picker only; the server compares for real. */
+function versionKey(version: string): { core: number[]; pre: string | null } {
+  const [core = "", ...pre] = version.split("-");
+  return { core: core.split(".").map(Number), pre: pre.length === 0 ? null : pre.join("-") };
+}
+
+function newestFirst(a: string, b: string): number {
+  const ka = versionKey(a);
+  const kb = versionKey(b);
+  for (let i = 0; i < 3; i += 1) {
+    const diff = (kb.core[i] ?? 0) - (ka.core[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  if (ka.pre === kb.pre) return 0;
+  if (ka.pre === null) return -1;
+  if (kb.pre === null) return 1;
+  return kb.pre.localeCompare(ka.pre);
+}
+
+function megabytes(bytes: number): string {
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
+function PackageRow({
+  rows,
+  busy,
+  onPlan,
+}: {
+  rows: readonly CatalogAnswerRow[];
+  busy: boolean;
+  onPlan: (body: PlanRequestBody, subject: string) => void;
+}) {
+  const versions = [...rows].sort((a, b) => newestFirst(a.version, b.version));
+  const held = versions.find((row) => row.inSet === "same");
+  const inSet = versions.some((row) => row.inSet !== null);
+  const [picked, setPicked] = useState(
+    () => (held ?? versions.find((row) => row.installable) ?? (versions[0] as CatalogAnswerRow)).version,
+  );
+  const row = versions.find((candidate) => candidate.version === picked) as CatalogAnswerRow;
+  const { name } = row;
+  let status: React.ReactNode = null;
+  if (row.withdrawn !== null) status = <Badge className={DANGER}>Withdrawn</Badge>;
+  else if (row.inSet === "same") status = <Badge className={SUCCESS}>In set</Badge>;
+  else if (inSet) status = <Badge className={MUTED}>Other version in set</Badge>;
+  else if (!row.installable) status = <Badge className={MUTED}>Not installable</Badge>;
+  const planVersion = () => onPlan({ action: "install", name, version: row.version }, `${name}@${row.version}`);
+  return (
+    <TableRow data-testid="provider-catalog-row">
+      <TableCell className="font-mono text-xs align-top">{name}</TableCell>
+      <TableCell className="align-top">
+        <Select value={picked} onValueChange={setPicked}>
+          <SelectTrigger
+            aria-label={`Version of ${name}`}
+            className="h-8 w-36 border-hairline-strong font-mono text-xs"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {versions.map(({ version }) => (
+              <SelectItem key={version} value={version} className="font-mono text-xs">
+                {version}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </TableCell>
+      <TableCell className="font-mono text-xs align-top">{row.engines.join(", ")}</TableCell>
+      <TableCell className="text-xs align-top">{megabytes(row.unpackedSize)}</TableCell>
+      <TableCell className="text-xs align-top">{row.native ? "Yes" : "No"}</TableCell>
+      <TableCell className="text-xs align-top">{row.stateDirectory ? "Yes" : "No"}</TableCell>
+      <TableCell className="text-xs whitespace-normal align-top">
+        {status}
+        {row.reasons.length > 0 && (
+          <ul className="mt-1 space-y-1 font-mono text-fg-muted">
+            {row.reasons.map(({ rule, sentence }) => (
+              <li key={rule}>{`${rule}: ${sentence}`}</li>
+            ))}
+          </ul>
+        )}
+      </TableCell>
+      <TableCell className="space-x-2 text-right align-top whitespace-nowrap">
+        {row.inSet !== "same" && (
+          <Button
+            type="button"
+            size="sm"
+            className="bg-brand-solid text-white hover:bg-brand-solid-hover"
+            disabled={busy || !row.installable}
+            aria-label={inSet ? `Change ${name} to ${row.version}` : `Install ${name} ${row.version}`}
+            onClick={planVersion}
+          >
+            {inSet ? "Change version" : "Install"}
+          </Button>
+        )}
+        {held !== undefined && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="border-hairline-strong"
+            disabled={busy}
+            aria-label={`Remove ${name}`}
+            onClick={() => onPlan({ action: "remove", name }, `${name}@${held.version}`)}
+          >
+            Remove
+          </Button>
+        )}
+      </TableCell>
+    </TableRow>
+  );
+}
+
+export function ProviderCatalogTable({
+  state,
+  busy,
+  onPlan,
+  onRefresh,
+}: {
+  state: Loadable<CatalogAnswer>;
+  /** A plan is running: nothing else is planned meanwhile. */
+  busy: boolean;
+  onPlan: (body: PlanRequestBody, subject: string) => void;
+  onRefresh: () => void;
+}) {
+  if (state.kind === "loading") {
+    return (
+      <div aria-busy="true" className="space-y-2">
+        <span className="sr-only">Loading the provider catalog</span>
+        <Skeleton className="h-9 w-full bg-fill-strong" />
+        <Skeleton className="h-9 w-full bg-fill-strong" />
+      </div>
+    );
+  }
+  if (state.kind === "failed") {
+    return (
+      <FailureNotice
+        failure={state.failure}
+        action={
+          <Button type="button" variant="outline" size="sm" className="border-hairline-strong" onClick={onRefresh}>
+            <RotateCw />
+            Try again
+          </Button>
+        }
+      />
+    );
+  }
+  const { catalog, readAt, rows } = state.answer;
+  const names = [...new Set(rows.map(({ name }) => name))].sort();
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-fg-muted">
+          {`Catalog ${catalog.version}, sequence ${catalog.sequence}, read at `}
+          <Time iso={readAt} />
+          {". The installer verified it as an install does."}
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="border-hairline-strong"
+          aria-label="Refresh the catalog"
+          onClick={onRefresh}
+        >
+          <RotateCw />
+          Refresh
+        </Button>
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-hairline bg-panel">
+        <Table aria-label="Provider catalog">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Package</TableHead>
+              <TableHead>Version</TableHead>
+              <TableHead>Engines</TableHead>
+              <TableHead>Size</TableHead>
+              <TableHead>Native addon</TableHead>
+              <TableHead>State directory</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {names.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={8} className="text-sm text-fg-muted">
+                  The catalog holds no package.
+                </TableCell>
+              </TableRow>
+            ) : (
+              names.map((name) => (
+                <PackageRow key={name} rows={rows.filter((row) => row.name === name)} busy={busy} onPlan={onPlan} />
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}
