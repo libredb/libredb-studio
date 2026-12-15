@@ -1149,6 +1149,271 @@ jobs:
           kubectl logs -l "app.kubernetes.io/instance=$RELEASE" -c libredb-studio --tail=-1 || true
           kubectl get events --sort-by=.lastTimestamp || true
 
+  # The provider install screen end to end (#3539): two replicas on a shared
+  # Postgres store, the admin installs a first-party package the image does not
+  # hold through the routes the screen calls, the rollout view requires a restart
+  # until both replicas run the desired set, and after `kubectl rollout restart`
+  # each replica serves the package and opens a connection of its engine. The
+  # image is the test-only image of kind-provider-install, from the same
+  # Dockerfile; neither image is pushed. The new pods install the set from the
+  # npm registry at boot.
+  kind-provider-screen:
+    name: Kind Provider Screen
+    # Main only (see the note at the top of this file).
+    if: github.event_name != 'pull_request'
+    needs: [lint-and-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      BASE_IMAGE: libredb-studio-kind-base:ci
+      TEST_IMAGE: libredb-studio-kind-test:provider-screen
+      CLUSTER: provider-screen
+      RELEASE: studio
+      DEPLOYMENT: studio-libredb-studio
+      LIBSQL: "@libredb/provider-libsql"
+      # Every answer a step saves, uploaded when the job fails.
+      ANSWERS: kind-provider-screen-answers
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # As kind-provider-install builds it.
+      - name: Build the image from this commit
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          load: true
+          tags: ${{ env.BASE_IMAGE }}
+          cache-from: type=gha,scope=debian
+          build-args: |
+            JWT_SECRET_BUILD=build-time-placeholder-secret-32ch
+            ADMIN_PASSWORD_BUILD=build
+            USER_PASSWORD_BUILD=build
+
+      - name: Build the test-only image without two bundled packages
+        run: docker buildx build --builder default --build-arg "BASE_IMAGE=$BASE_IMAGE" -t "$TEST_IMAGE" e2e/fixtures/kind-provider-install
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.1.3
+
+      - name: Build chart dependencies
+        run: |
+          helm repo add bitnami https://charts.bitnami.com/bitnami --timeout 5m
+          helm dependency build charts/libredb-studio --skip-refresh
+
+      - name: Create Kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: ${{ env.CLUSTER }}
+
+      - name: Load the test-only image into the cluster
+        run: kind load docker-image "$TEST_IMAGE" --name "$CLUSTER"
+
+      - name: Start the libSQL server
+        run: |
+          set -euo pipefail
+          kubectl apply -f e2e/fixtures/kind-provider-screen/libsql.yaml
+          kubectl rollout status deployment/libsql --timeout=3m
+
+      - name: Install the chart with the screen on, two replicas and the bundled Postgres
+        run: |
+          set -euo pipefail
+          mkdir -p "$ANSWERS"
+          admin_password="$(openssl rand -hex 16)"
+          echo "::add-mask::$admin_password"
+          echo "ADMIN_PASSWORD=$admin_password" >> "$GITHUB_ENV"
+          helm install "$RELEASE" charts/libredb-studio \
+            -f e2e/fixtures/kind-provider-screen/values.yaml \
+            --set "secrets.jwtSecret=$(openssl rand -hex 32)" \
+            --set "secrets.adminPassword=$admin_password" \
+            --set "postgresql.auth.password=$(openssl rand -hex 16)" \
+            --wait --timeout 10m
+          kubectl rollout status "deployment/$DEPLOYMENT" --timeout=4m
+          pods="$(kubectl get pods -l "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/name=libredb-studio" \
+            --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.name}')"
+          echo "Studio pods: $pods"
+          test "$(wc -w <<< "$pods")" = "2"
+          echo "OLD_PODS=$pods" >> "$GITHUB_ENV"
+
+      - name: Sign in as the admin through the Service
+        run: |
+          set -euo pipefail
+          kubectl port-forward --address 127.0.0.1 "svc/$DEPLOYMENT" 18080:80 > port-forward.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -sf -o /dev/null --max-time 5 http://127.0.0.1:18080/api/db/health; then break; fi
+            sleep 2
+          done
+          curl -sf -o /dev/null --max-time 5 http://127.0.0.1:18080/api/db/health
+          curl -sf -o /dev/null --max-time 30 -D login-headers.txt -X POST http://127.0.0.1:18080/api/auth/login \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"admin@libredb.org\",\"password\":\"$ADMIN_PASSWORD\"}"
+          cookie="$(grep -i '^set-cookie:' login-headers.txt | sed -E 's/^[Ss]et-[Cc]ookie: *([^;]*).*/\1/' | paste -sd ';' -)"
+          test -n "$cookie"
+          echo "::add-mask::$cookie"
+          echo "COOKIE=$cookie" >> "$GITHUB_ENV"
+          rm login-headers.txt
+
+      - name: Store mode is on and no set is desired yet
+        run: |
+          set -euo pipefail
+          curl -sf --max-time 30 -H "Cookie: $COOKIE" http://127.0.0.1:18080/api/admin/providers > "$ANSWERS/status-before.json"
+          jq '.install' "$ANSWERS/status-before.json"
+          jq -e --arg name "$LIBSQL" '.install.mode == "store" and .install.desired == null
+            and ([.packages[] | select(.name == $name)] | length == 0)' "$ANSWERS/status-before.json"
+
+      - name: The catalog lists libSQL as installable and a bundled package as not
+        run: |
+          set -euo pipefail
+          curl -sf --max-time 300 -H "Cookie: $COOKIE" http://127.0.0.1:18080/api/admin/providers/catalog > "$ANSWERS/catalog.json"
+          version="$(jq -r --arg name "$LIBSQL" '[.rows[] | select(.name == $name and .installable)]
+            | max_by(.version | split(".") | map(tonumber)) | .version' "$ANSWERS/catalog.json")"
+          echo "libSQL version to install: $version"
+          test -n "$version" && test "$version" != "null"
+          echo "LIBSQL_VERSION=$version" >> "$GITHUB_ENV"
+          jq -e '[.rows[] | select(.name == "@libredb/provider-postgres")] | length > 0
+            and all(.[]; .installable == false and ([.reasons[].rule] | index("install-bundled-name") != null))' "$ANSWERS/catalog.json"
+
+      - name: The plan answers 201 with a passing trial and a rolling restart
+        run: |
+          set -euo pipefail
+          status="$(curl -s --max-time 300 -o "$ANSWERS/plan.json" -w '%{http_code}' -X POST \
+            -H "Cookie: $COOKIE" -H "Content-Type: application/json" \
+            -d "{\"action\":\"install\",\"name\":\"$LIBSQL\",\"version\":\"$LIBSQL_VERSION\"}" \
+            http://127.0.0.1:18080/api/admin/providers/plans)"
+          jq '{plan, outcome: .report.outcome, packages: [.report.packages[] | {name, version, outcome}], restartCost}' "$ANSWERS/plan.json"
+          test "$status" = "201"
+          jq -e --arg name "$LIBSQL" --arg version "$LIBSQL_VERSION" '.report.outcome == "would-write"
+            and ([.report.packages[] | select(.name == $name and .version == $version and .outcome == "passed")] | length == 1)
+            and .restartCost.cases == [{"case": "rolling-possible", "recentReplicas": 2}]' "$ANSWERS/plan.json"
+          echo "PLAN_ID=$(jq -r '.plan.id' "$ANSWERS/plan.json")" >> "$GITHUB_ENV"
+
+      - name: Apply appends set version 1
+        run: |
+          set -euo pipefail
+          status="$(curl -s --max-time 60 -o "$ANSWERS/apply.json" -w '%{http_code}' -X POST \
+            -H "Cookie: $COOKIE" -H "Content-Type: application/json" -d '{}' \
+            "http://127.0.0.1:18080/api/admin/providers/plans/$PLAN_ID/apply")"
+          cat "$ANSWERS/apply.json"
+          test "$status" = "200"
+          jq -e '.version == 1 and (.digest | test("^[0-9a-f]{64}$"))' "$ANSWERS/apply.json"
+          echo "DIGEST=$(jq -r '.digest' "$ANSWERS/apply.json")" >> "$GITHUB_ENV"
+
+      - name: The rollout requires a restart, both replicas on no installed set
+        run: |
+          set -euo pipefail
+          curl -sf --max-time 30 -H "Cookie: $COOKIE" http://127.0.0.1:18080/api/admin/providers/rollout > "$ANSWERS/rollout-before.json"
+          jq '{desired, replicas, restartRequired}' "$ANSWERS/rollout-before.json"
+          jq -e --arg digest "$DIGEST" --arg pods "$OLD_PODS" '($pods | split(" ")) as $old
+            | .desired.digest == $digest and .restartRequired == true
+            and ([.replicas[] | select(.replica as $r | $old | index($r))
+                  | select(.recent and .state == "serving" and .runningDigest == null)] | length == 2)' "$ANSWERS/rollout-before.json"
+
+      - name: Restart the deployment
+        run: |
+          set -euo pipefail
+          kubectl rollout restart "deployment/$DEPLOYMENT"
+          kubectl rollout status "deployment/$DEPLOYMENT" --timeout=8m
+          # A rolled pod lingers while it terminates; wait until only the two new pods are left.
+          for _ in $(seq 1 60); do
+            pods="$(kubectl get pods -l "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/name=libredb-studio" \
+              -o jsonpath='{.items[*].metadata.name}')"
+            if [ "$(wc -w <<< "$pods")" = "2" ]; then break; fi
+            sleep 2
+          done
+          echo "Studio pods: $pods"
+          test "$(wc -w <<< "$pods")" = "2"
+          for pod in $pods; do
+            case " $OLD_PODS " in *" $pod "*) echo "::error::$pod was not replaced"; exit 1 ;; esac
+          done
+          echo "NEW_PODS=$pods" >> "$GITHUB_ENV"
+
+      - name: Both new replicas serve the desired set, the old ones are stopped, no restart is required
+        run: |
+          set -euo pipefail
+          # The Service's port-forward ended with the pod it was bound to.
+          pkill -f "port-forward --address 127.0.0.1 svc/$DEPLOYMENT" || true
+          kubectl port-forward --address 127.0.0.1 "svc/$DEPLOYMENT" 18080:80 > port-forward.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -sf -o /dev/null --max-time 5 http://127.0.0.1:18080/api/db/health; then break; fi
+            sleep 2
+          done
+          check='($new | split(" ")) as $n | ($old | split(" ")) as $o
+            | ([.replicas[] | select(.replica as $r | $n | index($r))
+                | select(.recent and .state == "serving" and .runningDigest == $digest)] | length == 2)
+            and ([.replicas[] | select(.replica as $r | $o | index($r)) | select(.state == "stopped")] | length == 2)
+            and .restartRequired == false'
+          # Each replica writes its row at boot, before it is ready, so this holds at once; the bound covers a slow store.
+          for _ in $(seq 1 24); do
+            curl -sf --max-time 30 -H "Cookie: $COOKIE" http://127.0.0.1:18080/api/admin/providers/rollout > "$ANSWERS/rollout-after.json"
+            if jq -e --arg digest "$DIGEST" --arg new "$NEW_PODS" --arg old "$OLD_PODS" "$check" "$ANSWERS/rollout-after.json" > /dev/null; then break; fi
+            sleep 5
+          done
+          jq '{desired, replicas, restartRequired}' "$ANSWERS/rollout-after.json"
+          jq -e --arg digest "$DIGEST" --arg new "$NEW_PODS" --arg old "$OLD_PODS" "$check" "$ANSWERS/rollout-after.json"
+
+      - name: Each replica admits libSQL and opens a connection of its engine
+        run: |
+          set -euo pipefail
+          port=18090
+          for pod in $NEW_PODS; do
+            port=$((port + 1))
+            # Bound to this pod, so every answer below is this replica's.
+            kubectl port-forward --address 127.0.0.1 "pod/$pod" "$port:3000" > "port-forward-$pod.log" 2>&1 &
+            forward=$!
+            for _ in $(seq 1 30); do
+              if curl -sf -o /dev/null --max-time 5 "http://127.0.0.1:$port/api/db/health"; then break; fi
+              sleep 2
+            done
+            base="http://127.0.0.1:$port"
+            curl -sf --max-time 30 -H "Cookie: $COOKIE" "$base/api/admin/providers" > "$ANSWERS/status-$pod.json"
+            jq --arg name "$LIBSQL" '{install, libsql: [.packages[] | select(.name == $name)]}' "$ANSWERS/status-$pod.json"
+            jq -e --arg name "$LIBSQL" --arg version "$LIBSQL_VERSION" --arg digest "$DIGEST" '
+              .install.served.digest == $digest and .install.failure == null
+              and ([.packages[] | select(.name == $name)] | length == 1
+                and all(.[]; .directory == "operator" and .state == "admitted" and .version == $version
+                  and .engines == ["libsql"]))' "$ANSWERS/status-$pod.json"
+            connection='{"id":"kind-libsql","name":"kind libSQL","type":"libsql","host":"libsql","port":8080,"ssl":{"mode":"disable"}}'
+            curl -sf --max-time 60 -X POST -H "Cookie: $COOKIE" -H "Content-Type: application/json" \
+              -d "{\"connection\":$connection}" "$base/api/db/test-connection" > "$ANSWERS/test-connection-$pod.json"
+            cat "$ANSWERS/test-connection-$pod.json"
+            jq -e '.success == true' "$ANSWERS/test-connection-$pod.json"
+            curl -sf --max-time 60 -X POST -H "Cookie: $COOKIE" -H "Content-Type: application/json" \
+              -d "{\"connection\":$connection,\"sql\":\"SELECT 1 AS one\"}" "$base/api/db/query" > "$ANSWERS/query-$pod.json"
+            cat "$ANSWERS/query-$pod.json"
+            jq -e '.rows | length == 1' "$ANSWERS/query-$pod.json"
+            kill "$forward"
+          done
+
+      - name: Dump the cluster on failure
+        if: failure()
+        run: |
+          mkdir -p "$ANSWERS/logs"
+          kubectl get pods,svc,events -o wide > "$ANSWERS/logs/cluster.txt" 2>&1 || true
+          kubectl describe pods > "$ANSWERS/logs/describe-pods.txt" 2>&1 || true
+          for pod in $(kubectl get pods -o jsonpath='{.items[*].metadata.name}'); do
+            kubectl logs "$pod" --all-containers --tail=-1 > "$ANSWERS/logs/$pod.log" 2>&1 || true
+            kubectl logs "$pod" --all-containers --previous --tail=-1 > "$ANSWERS/logs/$pod.previous.log" 2>&1 || true
+          done
+          cp port-forward*.log "$ANSWERS/logs/" 2>/dev/null || true
+          cat "$ANSWERS/logs/cluster.txt"
+
+      # The saved answers carry no secret: the plan answers no package text, and the cookie and password are never written.
+      - name: Upload the answers and logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kind-provider-screen-answers
+          path: ${{ env.ANSWERS }}
+          retention-days: 7
+          if-no-files-found: ignore
+
   sonarcloud:
     name: SonarCloud Analysis
     needs: [test]

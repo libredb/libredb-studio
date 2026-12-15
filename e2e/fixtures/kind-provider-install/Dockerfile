@@ -2,6 +2,7 @@
 # It is the image the same commit builds from the repository's Dockerfile, less two first-party provider
 # packages, so the chart's providers.install init container has two packages to install that the image
 # does not hold (issue #3538, acceptance criterion 1). The shipped image keeps every bundled package.
+# ci.yml's kind-provider-screen job (#3539) builds it too, as the image whose admin screen installs libSQL.
 #
 # The two are @libredb/provider-libsql and @libredb/provider-prometheus: small, with no native addon and no
 # state directory, which the installer refuses, and each the only package of its engine ids.
