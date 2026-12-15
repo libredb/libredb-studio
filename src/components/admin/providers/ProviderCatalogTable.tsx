@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FailureNotice, Time } from "./screen-parts";
 import { BUNDLED_NAME_RULE } from "@/lib/provider-install/screen-sentences";
-import type { CatalogAnswer, CatalogAnswerRow, Loadable, PlanRequestBody } from "./screen-types";
+import type { CatalogAnswer, CatalogAnswerRow, Loadable, PlanRequestBody, UnlistedPackage } from "./screen-types";
 
 /**
  * The newest provider catalog the installer verified (GET /api/admin/providers/catalog): one row per package, its version
@@ -17,7 +17,8 @@ import type { CatalogAnswer, CatalogAnswerRow, Loadable, PlanRequestBody } from 
  * plans: Install, Change to the picked version, or Remove a package the set holds. The packages that can be acted on
  * come first: the installable ones, then the ones the set holds, then the ones refused for a reason other than Studio
  * shipping them. A package Studio's bundled set holds is listed below them, in a section that starts collapsed, with the
- * version this Studio ships as text and no action, since it updates with Studio. A version this Studio would refuse
+ * version this Studio ships as text and no action, since it updates with Studio. A package the desired set holds is
+ * always listed with Remove, also when the catalog no longer lists its version or its name. A version this Studio would refuse
  * shows the installer's reasons,
  * sentence first and rule id second, and offers no action to plan it; whether a change is an upgrade or a downgrade is the server's
  * call, which asks for a downgrade to be confirmed.
@@ -78,12 +79,67 @@ function BundledRow({ name, version, engines }: { name: string; version: string 
   );
 }
 
+function RemoveButton({
+  name,
+  version,
+  busy,
+  onPlan,
+}: {
+  name: string;
+  version: string;
+  busy: boolean;
+  onPlan: (body: PlanRequestBody, subject: string) => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="border-hairline-strong"
+      disabled={busy}
+      aria-label={`Remove ${name}`}
+      onClick={() => onPlan({ action: "remove", name }, `${name}@${version}`)}
+    >
+      Remove
+    </Button>
+  );
+}
+
+/** A desired set package whose name the catalog no longer lists: nothing to read of it but its version, and Remove. */
+function UnlistedRow({
+  pkg,
+  busy,
+  onPlan,
+}: {
+  pkg: UnlistedPackage;
+  busy: boolean;
+  onPlan: (body: PlanRequestBody, subject: string) => void;
+}) {
+  return (
+    <TableRow data-testid="provider-catalog-row">
+      <TableCell className="font-mono text-xs align-top">{pkg.name}</TableCell>
+      <TableCell className="font-mono text-xs align-top">{pkg.version}</TableCell>
+      <TableCell colSpan={4} />
+      <TableCell className="text-xs whitespace-normal align-top">
+        <Badge className={MUTED}>Not in the catalog</Badge>
+        <p className="mt-1 text-fg-muted">The set holds it, and the catalog no longer lists its name.</p>
+      </TableCell>
+      <TableCell className="text-right align-top whitespace-nowrap">
+        <RemoveButton name={pkg.name} version={pkg.version} busy={busy} onPlan={onPlan} />
+      </TableCell>
+    </TableRow>
+  );
+}
+
 function PackageRow({
   rows,
+  unlistedVersion,
   busy,
   onPlan,
 }: {
   rows: readonly CatalogAnswerRow[];
+  /** The version the desired set holds of this package when the catalog no longer lists it, else null. */
+  unlistedVersion: string | null;
   busy: boolean;
   onPlan: (body: PlanRequestBody, subject: string) => void;
 }) {
@@ -127,6 +183,9 @@ function PackageRow({
       <TableCell className="text-xs align-top">{row.stateDirectory ? "Yes" : "No"}</TableCell>
       <TableCell className="text-xs whitespace-normal align-top">
         {status}
+        {unlistedVersion !== null && (
+          <p className="mt-1 text-fg-muted">{`Version ${unlistedVersion} is in the set and no longer in the catalog.`}</p>
+        )}
         {row.reasons.length > 0 && (
           <ul className="mt-1 space-y-1 text-fg-muted">
             {row.reasons.map(({ rule, sentence }) => (
@@ -151,19 +210,8 @@ function PackageRow({
             {inSet ? "Change version" : "Install"}
           </Button>
         )}
-        {held !== undefined && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="border-hairline-strong"
-            disabled={busy}
-            aria-label={`Remove ${name}`}
-            onClick={() => onPlan({ action: "remove", name }, `${name}@${held.version}`)}
-          >
-            Remove
-          </Button>
-        )}
+        {held !== undefined && <RemoveButton name={name} version={held.version} busy={busy} onPlan={onPlan} />}
+        {unlistedVersion !== null && <RemoveButton name={name} version={unlistedVersion} busy={busy} onPlan={onPlan} />}
       </TableCell>
     </TableRow>
   );
@@ -206,14 +254,22 @@ export function ProviderCatalogTable({
       />
     );
   }
-  const { catalog, readAt, rows } = state.answer;
+  const { catalog, readAt, rows, unlisted } = state.answer;
   const byName = new Map<string, CatalogAnswerRow[]>();
   for (const row of rows) byName.set(row.name, [...(byName.get(row.name) ?? []), row]);
   const names = [...byName.keys()].sort();
   const bundled = names.filter((name) => isBundled(byName.get(name) as CatalogAnswerRow[]));
-  const actionable = names
-    .filter((name) => !bundled.includes(name))
-    .sort((a, b) => actionRank(byName.get(a) as CatalogAnswerRow[]) - actionRank(byName.get(b) as CatalogAnswerRow[]));
+  const unlistedVersions = new Map(
+    unlisted.filter(({ missing }) => missing === "version").map(({ name, version }) => [name, version]),
+  );
+  // Each actionable entry: a package of the catalog, or a set package whose name the catalog no longer lists, which
+  // ranks with the packages the set holds.
+  const actionable: { readonly name: string; readonly rank: number; readonly unlisted: UnlistedPackage | null }[] = [
+    ...names
+      .filter((name) => !bundled.includes(name))
+      .map((name) => ({ name, rank: actionRank(byName.get(name) as CatalogAnswerRow[]), unlisted: null })),
+    ...unlisted.filter(({ missing }) => missing === "name").map((pkg) => ({ name: pkg.name, rank: 1, unlisted: pkg })),
+  ].sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
@@ -260,9 +316,19 @@ export function ProviderCatalogTable({
                 </TableCell>
               </TableRow>
             ) : (
-              actionable.map((name) => (
-                <PackageRow key={name} rows={byName.get(name) as CatalogAnswerRow[]} busy={busy} onPlan={onPlan} />
-              ))
+              actionable.map(({ name, unlisted: pkg }) =>
+                pkg === null ? (
+                  <PackageRow
+                    key={name}
+                    rows={byName.get(name) as CatalogAnswerRow[]}
+                    unlistedVersion={unlistedVersions.get(name) ?? null}
+                    busy={busy}
+                    onPlan={onPlan}
+                  />
+                ) : (
+                  <UnlistedRow key={name} pkg={pkg} busy={busy} onPlan={onPlan} />
+                ),
+              )
             )}
           </TableBody>
         </Table>

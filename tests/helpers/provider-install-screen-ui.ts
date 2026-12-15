@@ -31,11 +31,15 @@ export function catalogRow(overrides: Partial<CatalogAnswerRow> = {}): CatalogAn
   };
 }
 
-export function catalogAnswer(rows: readonly CatalogAnswerRow[] = [catalogRow()]): CatalogAnswer {
+export function catalogAnswer(
+  rows: readonly CatalogAnswerRow[] = [catalogRow()],
+  unlisted: CatalogAnswer["unlisted"] = [],
+): CatalogAnswer {
   return {
     catalog: { version: "1.3.1", sequence: 15, integrity: INTEGRITY },
     readAt: "2026-12-15T10:00:00.000Z",
     rows,
+    unlisted,
   };
 }
 

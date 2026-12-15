@@ -42,6 +42,15 @@ export interface CatalogAnswer {
   readonly catalog: CatalogPin;
   readonly readAt: string;
   readonly rows: readonly CatalogAnswerRow[];
+  /** Each desired set package the catalog has no row of: its version gone from the catalog, or its name. */
+  readonly unlisted: readonly UnlistedPackage[];
+}
+
+/** A desired set package the catalog does not list, which can still be removed. */
+export interface UnlistedPackage {
+  readonly name: string;
+  readonly version: string;
+  readonly missing: "version" | "name";
 }
 
 /** One replica of GET /api/admin/providers/rollout. */

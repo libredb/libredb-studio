@@ -222,7 +222,13 @@ export async function catalogAnswer(deps: ScreenDependencies): Promise<ScreenAns
       inSet: same === undefined ? null : same.version === version ? "same" : "other-version",
     };
   });
-  return { status: 200, body: { catalog: read.report.catalog, readAt: read.readAt, rows } };
+  // A set package the catalog no longer lists still has to be removable, so it is answered beside the rows.
+  const unlisted = held.flatMap(({ name, version }) => {
+    if (read.report.rows.some((row) => row.name === name && row.version === version)) return [];
+    const missing = read.report.rows.some((row) => row.name === name) ? "version" : "name";
+    return [{ name, version, missing }];
+  });
+  return { status: 200, body: { catalog: read.report.catalog, readAt: read.readAt, rows, unlisted } };
 }
 
 /** The engines of `name@version`: the newest catalog's row, else what this replica's operator directory serves. */

@@ -234,6 +234,50 @@ describe("ProviderCatalogTable", () => {
     ]);
   });
 
+  test("a set package the catalog no longer lists, by version or by name, is listed with Remove and says why", () => {
+    const onPlan = mock(() => {});
+    const answer = catalogAnswer(
+      [
+        catalogRow({ name: "@libredb/provider-a-new", version: "1.0.0" }),
+        catalogRow({ name: "@libredb/provider-redis", version: "0.1.4", inSet: "other-version" }),
+      ],
+      [
+        { name: "@libredb/provider-gone", version: "1.0.0", missing: "name" },
+        { name: "@libredb/provider-redis", version: "0.0.9", missing: "version" },
+      ],
+    );
+    const { getAllByTestId, getByRole } = render(
+      <ProviderCatalogTable
+        bundledVersions={{}}
+        state={{ kind: "ready", answer }}
+        busy={false}
+        onPlan={onPlan}
+        onRefresh={noop}
+      />,
+    );
+    const rows = getAllByTestId("provider-catalog-row");
+    expect(rows.map((row) => row.querySelector("td")?.textContent)).toEqual([
+      "@libredb/provider-a-new",
+      "@libredb/provider-gone",
+      "@libredb/provider-redis",
+    ]);
+    expect(rows[1]!.textContent).toContain("1.0.0");
+    expect(rows[1]!.textContent).toContain("Not in the catalog");
+    expect(rows[2]!.textContent).toContain("Version 0.0.9 is in the set and no longer in the catalog.");
+    fireEvent.click(getByRole("button", { name: "Remove @libredb/provider-gone" }));
+    fireEvent.click(getByRole("button", { name: "Remove @libredb/provider-redis" }));
+    expect(onPlan).toHaveBeenNthCalledWith(
+      1,
+      { action: "remove", name: "@libredb/provider-gone" },
+      "@libredb/provider-gone@1.0.0",
+    );
+    expect(onPlan).toHaveBeenNthCalledWith(
+      2,
+      { action: "remove", name: "@libredb/provider-redis" },
+      "@libredb/provider-redis@0.0.9",
+    );
+  });
+
   test("a catalog of bundled packages alone says it holds nothing beyond them", () => {
     const answer = catalogAnswer([catalogRow({ installable: false, reasons: [BUNDLED] })]);
     const { getByRole } = render(
