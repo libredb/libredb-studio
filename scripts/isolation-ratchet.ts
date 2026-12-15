@@ -666,6 +666,12 @@ export const EXCEPTIONS: readonly Exception[] = [
     reason: GOVERNANCE_SAMPLE,
   },
   {
+    file: "scripts/generate-governance-vectors.ts",
+    ids: ["redis"],
+    line: 'engine: "redis",',
+    reason: GOVERNANCE_SAMPLE,
+  },
+  {
     file: "src/components/admin/tabs/OverviewTab.tsx",
     ids: ["postgres"],
     line: '"postgres",',

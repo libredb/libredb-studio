@@ -402,6 +402,27 @@ const VECTORS: readonly VectorSpec[] = [
     plaintext: { password: 12345678, user: "app_reader" },
     expected: "PLAINTEXT_INVALID",
   },
+  {
+    id: "engine-credential-key",
+    description:
+      "A credential key outside the nine plaintext keys that the binding's engine lists among its credentials in the contract manifest opens beside them.",
+    binding: {
+      connectionId: "5d1f7e2a-8c4b-4f6d-a3e9-1b7c0d2e4f68",
+      level: "read",
+      engine: "redis",
+      definition: { masterName: "mymaster", sentinelNodes: "sentinel-0:26379,sentinel-1:26379", topology: "sentinel" },
+    },
+    plaintext: { password: "cache reader password", sentinelPassword: "sentinel password" },
+    expected: "ok",
+  },
+  {
+    id: "plaintext-credential-key-of-another-engine",
+    description:
+      "A credential key that another engine lists among its credentials in the contract manifest and the binding's engine does not fails with PLAINTEXT_INVALID.",
+    binding: APP_READ,
+    plaintext: { password: "app reader password", sentinelPassword: "sentinel password", user: "app_reader" },
+    expected: "PLAINTEXT_INVALID",
+  },
 ];
 
 /** One vector as the file records it: how it was sealed, what Studio is given, and what Studio answers. */
