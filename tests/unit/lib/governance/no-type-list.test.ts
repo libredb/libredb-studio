@@ -7,9 +7,7 @@
  * set: a copy is a second definition of "a provider this Studio has", which drifts from the first the day the two are
  * built differently.
  *
- * It reads every module under `src/lib/governance`, recursively, as text. `ALLOWED_ENGINES_DEFAULT` in `config.ts` is
- * a policy default that names no type id: it says which engines governance admits when the variable is unset, not
- * which type ids name a provider.
+ * It reads every module under `src/lib/governance`, recursively, as text.
  *
  * The scan matches names, so it sees a set built from either list `compatibility.ts` exports and a check declared
  * under the canonical name. A list built another way, such as from the keys of a per-engine table, is outside what a

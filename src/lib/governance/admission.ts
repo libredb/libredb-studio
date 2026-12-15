@@ -10,9 +10,9 @@
  *    skipped, because Studio cannot tell which one the control plane meant.
  * 2. The engine is one an admitted provider package serves (its engine record in the installed catalog, `serverEngine`
  *    in src/lib/db/server-catalog.ts), opens no file on Studio's host and keeps no single handle per file (its record's
- *    `grants.opensLocalFile` and `grants.singleWriterFile`), and `GOVERNANCE_ALLOWED_ENGINES` names it, skipped in that
- *    order as PROVIDER_UNKNOWN, ENGINE_UNSUPPORTED and ENGINE_NOT_ALLOWED. An engine only a refused package names is
- *    served by none, so it is PROVIDER_UNKNOWN. A single-writer engine is refused because its sessions are shared by
+ *    `grants.opensLocalFile` and `grants.singleWriterFile`), and `GOVERNANCE_ALLOWED_ENGINES`, where set, names it,
+ *    skipped in that order as PROVIDER_UNKNOWN, ENGINE_UNSUPPORTED and ENGINE_NOT_ALLOWED. An engine only a refused
+ *    package names is served by none, so it is PROVIDER_UNKNOWN. A single-writer engine is refused because its sessions are shared by
  *    every caller (`providerOwner` in src/lib/db/provider-cache-key.ts), so a per-user provider could not keep one
  *    governed user's session from another's.
  * 3. An engine whose provider reaches the whole server when the field that selects its database is empty (its engine
@@ -42,8 +42,8 @@
  * server-only marker `literal: true`, so a `${NAME}` or Vault reference in a value the control plane set stays text and
  * is never resolved against Studio's environment or Vault.
  *
- * Nothing here reads the environment or a keyring: the caller passes the engines `GOVERNANCE_ALLOWED_ENGINES` names and
- * the function that opens an envelope, which is `openGovernedSecret` in the snapshot loader.
+ * Nothing here reads the environment or a keyring: the caller passes what `GOVERNANCE_ALLOWED_ENGINES` admits and the
+ * function that opens an envelope, which is `openGovernedSecret` in the snapshot loader.
  */
 import type { z } from "zod";
 import type { EngineGrants } from "@/lib/db/claim-grants";
@@ -75,8 +75,8 @@ type SkipCode = SkippedItem["code"];
 type Level = SecretBinding["level"];
 
 export interface AdmissionOptions {
-  /** The connection type ids `GOVERNANCE_ALLOWED_ENGINES` names. */
-  readonly allowedEngines: readonly string[];
+  /** The connection type ids `GOVERNANCE_ALLOWED_ENGINES` names, or `null` for every engine an admitted package serves. */
+  readonly allowedEngines: readonly string[] | null;
   /**
    * Opens an envelope for its binding and returns the credential set it carries, admitting the credential keys of the
    * binding's engine beside the plaintext keys: `openGovernedSecret` in the loader.
@@ -402,7 +402,9 @@ function admitRow(row: ConnectionRow, repeated: ReadonlySet<unknown>, options: A
   const { id: engine, grants } = served.engine;
   const record = served.engine;
   if (grants.opensLocalFile || grants.singleWriterFile) return skipOf(id, { code: "ENGINE_UNSUPPORTED" });
-  if (!options.allowedEngines.includes(engine)) return skipOf(id, { code: "ENGINE_NOT_ALLOWED" });
+  if (options.allowedEngines !== null && !options.allowedEngines.includes(engine)) {
+    return skipOf(id, { code: "ENGINE_NOT_ALLOWED" });
+  }
   const definition = row.definition;
   if (!isPlainObject(definition)) return skipOf(id, { path: "definition", code: "DEFINITION_INVALID" });
   // An empty or absent value of the field the engine's server level names is the whole server.

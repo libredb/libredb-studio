@@ -347,7 +347,7 @@ describe("admitConnectionRows", () => {
     const fileRow = connectionRow({ id: "file", engine: FILE_ENGINE, definition: { database: "/srv/orders.acme" } });
     await governed(() => {
       // Named in GOVERNED_ENGINE's allow list or not, and with no allow list at all.
-      for (const allowedEngines of [[], [GOVERNED_ENGINE], [GOVERNED_ENGINE, FILE_ENGINE]]) {
+      for (const allowedEngines of [null, [], [GOVERNED_ENGINE], [GOVERNED_ENGINE, FILE_ENGINE]]) {
         const result = admit([fileRow], { allowedEngines });
         expect([allowedEngines, itemsOf(result)]).toEqual([allowedEngines, [skipItem("file", "ENGINE_UNSUPPORTED")]]);
       }
@@ -357,7 +357,7 @@ describe("admitConnectionRows", () => {
     // A record that keeps one handle per file, whose sessions a per-user provider would make a second handle on the
     // file, is skipped the same way, whether or not it also opens a local file.
     for (const change of [{ singleWriterFile: true }, { opensLocalFile: true }]) {
-      for (const allowedEngines of [[], [GOVERNED_ENGINE]]) {
+      for (const allowedEngines of [null, [], [GOVERNED_ENGINE]]) {
         const result = await governed(() => admit([connectionRow()], { allowedEngines }), change);
         expect([change, allowedEngines, itemsOf(result)]).toEqual([
           change,
@@ -378,13 +378,19 @@ describe("admitConnectionRows", () => {
       expect(itemsOf(admit(rows))).toEqual([skipItem("unnamed", "ENGINE_NOT_ALLOWED")]);
       expect(opened.map((binding) => binding.connectionId)).toEqual(["named"]);
 
-      // Every engine is left out while the allow list names none, the default.
+      // Every engine is left out of a set list that names none.
       opened.length = 0;
       expect(itemsOf(admit(rows, { allowedEngines: [] }))).toEqual([
         skipItem("unnamed", "ENGINE_NOT_ALLOWED"),
         skipItem("named", "ENGINE_NOT_ALLOWED"),
       ]);
       expect(opened).toEqual([]);
+
+      // With no list, the default, no engine an admitted package serves is left out.
+      opened.length = 0;
+      const unset = admit(rows, { allowedEngines: null });
+      expect(itemsOf(unset)).toEqual([]);
+      expect(unset.admitted.map((connection) => connection.id)).toEqual(["unnamed", "named"]);
 
       // Admitted once the allow list names it.
       const named = admit(rows, { allowedEngines: [GOVERNED_ENGINE, UNNAMED_ENGINE] });
@@ -398,7 +404,7 @@ describe("admitConnectionRows", () => {
 
   test("a row whose engine names no provider is PROVIDER_UNKNOWN, never ENGINE_UNSUPPORTED, before any envelope is opened, whatever GOVERNANCE_ALLOWED_ENGINES names", () => {
     const rows: readonly (readonly [string, unknown])[] = [["a typo of a type id", "postgress"], ...OUTSIDE_THE_UNION];
-    const allowedEngines = [...OPTIONS.allowedEngines, "postgress", "acmefoo", "constructor"];
+    const allowedEngines = [...(OPTIONS.allowedEngines ?? []), "postgress", "acmefoo", "constructor"];
     for (const [label, engine] of rows) {
       opened.length = 0;
       const result = admit([connectionRow({ columns: { engine } })], { allowedEngines });
@@ -410,7 +416,7 @@ describe("admitConnectionRows", () => {
 
   test("a row whose engine no admitted package serves, or only a refused package names, is PROVIDER_UNKNOWN", async () => {
     const engines = [REFUSED_ENGINE, "acmeabsent", "postgres", "constructor"];
-    const allowedEngines = [...OPTIONS.allowedEngines, ...engines];
+    const allowedEngines = [...(OPTIONS.allowedEngines ?? []), ...engines];
     await governed(() => {
       for (const engine of engines) {
         const result = admit([connectionRow({ engine })], { allowedEngines });
@@ -432,7 +438,7 @@ describe("admitConnectionRows", () => {
       .map((engine) => engine.id);
     expect(files.length).toBeGreaterThan(0);
     await withCatalog(published, () => {
-      for (const allowedEngines of [[], files]) {
+      for (const allowedEngines of [null, [], files]) {
         const result = admit(
           files.map((engine) =>
             connectionRow({ id: engine, engine, definition: { database: `/srv/orders.${engine}` } }),
