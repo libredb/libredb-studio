@@ -7,7 +7,11 @@ import * as fs from "node:fs";
 import path from "node:path";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { logger } from "@/lib/logger";
-import { forgetProviderInstallConfig, recordProviderInstallConfig } from "@/lib/provider-install/install-outcome";
+import {
+  forgetProviderInstallConfig,
+  providerInstallConfig,
+  recordProviderInstallConfig,
+} from "@/lib/provider-install/install-outcome";
 import type { StoredReplica } from "@/lib/storage/types";
 import {
   FakeProviderSetStore,
@@ -102,6 +106,28 @@ describe("GET /api/admin/providers/rollout", () => {
     expect(body.replicas[0].failure).toEqual(failure);
     expect(body.replicas[1].failure).toBeNull();
     expect(body.replicas[0]).not.toHaveProperty("detail");
+  });
+
+  test("a replica's refusal sentences are answered with the server's paths named, never spelled", async () => {
+    const { directory } = providerInstallConfig() as { directory: string };
+    await store.reportReplica({
+      ...replica("studio-0", null, "2026-12-15T09:59:00.000Z"),
+      state: "install-failed",
+      detail: JSON.stringify({
+        failedDigest: "f".repeat(64),
+        refusals: [
+          { rule: "install-directory-refused", sentence: `${directory}/studio-0/set-1: refused by /app/p/lock` },
+        ],
+        serving: "bundled",
+      }),
+    });
+    const body = await (await GET(request())).json();
+    expect(body.replicas[0].failure.refusals).toEqual([
+      {
+        rule: "install-directory-refused",
+        sentence: "<install directory>/studio-0/set-1: refused by <bundled directory>/lock",
+      },
+    ]);
   });
 
   test("a replica row whose failure the reader refuses is raised as a 500, never shown as served", async () => {

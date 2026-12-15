@@ -164,6 +164,21 @@ function answeredRefusals(refusals: readonly RunRefusal[], config: ProviderInsta
   }));
 }
 
+/**
+ * A boot install's failure as the screen answers it: each refusal sentence with the server's paths named, since boot
+ * admission's refusal of an installed set names its directory under the install directory.
+ */
+function answeredFailure(
+  failure: ProviderInstallFailure | null,
+  config: ProviderInstallConfig,
+): ProviderInstallFailure | null {
+  if (failure === null) return null;
+  return {
+    failedDigest: failure.failedDigest,
+    refusals: failure.refusals.map(({ rule, sentence }) => ({ rule, sentence: withoutPaths(sentence, config) })),
+  };
+}
+
 /** The 500 of an installer that cannot run, or null; the boot preflight refused it, so it changed since boot. */
 function installerRefusal(config: ProviderInstallConfig, deps: ScreenDependencies): ScreenAnswer | null {
   const problem = deps.installerProblem(config.installer);
@@ -545,7 +560,7 @@ export async function rolloutAnswer(deps: ScreenDependencies): Promise<ScreenAns
     runningVersion: replica.runningVersion,
     runningDigest: replica.runningDigest,
     state: replica.state,
-    failure: replicaFailure(replica),
+    failure: answeredFailure(replicaFailure(replica), mode.config),
     bootedAt: replica.bootedAt,
     seenAt: replica.seenAt,
     recent: now - Date.parse(replica.seenAt) <= RECENT_REPLICA_MS,
@@ -584,6 +599,6 @@ export async function installStatus(deps: Pick<ScreenDependencies, "store">): Pr
     mode: "store",
     desired: row === null ? null : summaryOf(row),
     served: outcome.served === null ? null : { version: outcome.served.version, digest: outcome.served.digest },
-    failure: outcome.failure,
+    failure: answeredFailure(outcome.failure, providerInstallConfig() as ProviderInstallConfig),
   };
 }

@@ -259,12 +259,24 @@ describe("GET /api/admin/providers", () => {
       installer: "/opt/i.mjs",
       bundledDirectory: "/app/p",
     });
-    const failure = { failedDigest: desired.digest, refusals: [{ rule: "install-integrity", sentence: "differs" }] };
+    // The refusal of an installed set boot admission refused names its directory, under the install directory.
+    const failure = {
+      failedDigest: desired.digest,
+      refusals: [{ rule: "install-directory-refused", sentence: `${scratch}/studio-0/set-1: differs` }],
+    };
     recordProviderInstallOutcome({ bootedAt: "2026-12-15T09:00:00.000Z", served: null, failure });
     try {
       const body = await parseResponseJSON<ProviderPackagesResponse>(await GET(request()));
       const { document: _document, ...summary } = desired;
-      expect(body.install).toEqual({ mode: "store", desired: summary, served: null, failure });
+      expect(body.install).toEqual({
+        mode: "store",
+        desired: summary,
+        served: null,
+        failure: {
+          failedDigest: desired.digest,
+          refusals: [{ rule: "install-directory-refused", sentence: "<install directory>/studio-0/set-1: differs" }],
+        },
+      });
       recordProviderInstallOutcome({
         bootedAt: "2026-12-15T09:00:00.000Z",
         served: { version: 2, digest: desired.digest, directory: "/var/lib/libredb/providers/studio-0/set-x" },
