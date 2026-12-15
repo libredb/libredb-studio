@@ -135,7 +135,8 @@ const UNREADABLE = new Set(["ENOENT", "EACCES", "EPERM"]);
 export function readMemoryLimit(file: string = CGROUP_MEMORY_MAX): MemoryLimit {
   let text: string;
   try {
-    text = fs.readFileSync(file, "utf8").trim();
+    // turbopackIgnore: the cgroup file, not a project file; storageLocation (src/lib/data-dir.ts) says why.
+    text = fs.readFileSync(/* turbopackIgnore: true */ file, "utf8").trim();
   } catch (error) {
     if (UNREADABLE.has((error as NodeJS.ErrnoException).code ?? "")) return { kind: "unknown" };
     throw error;

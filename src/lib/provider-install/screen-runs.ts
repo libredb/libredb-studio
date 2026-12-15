@@ -78,6 +78,10 @@ export function forgetScreenRuns(): void {
   delete (globalThis as StateHolder)[STATE_KEY];
 }
 
+// Every path below is under the operator's install directory, never a file of the build's project, so each `path.join`
+// carries `turbopackIgnore`, as the boot install's do (./boot-install.ts): unmarked, Turbopack's file tracing copies the
+// project files its pattern matches into .next/standalone.
+
 /** Runs `run` in a new scratch directory `<prefix><random>` of this replica's directory, removed afterwards. */
 async function inScratch<T>(
   config: ProviderInstallConfig,
@@ -85,9 +89,9 @@ async function inScratch<T>(
   prefix: string,
   run: (scratch: string) => Promise<T>,
 ): Promise<T> {
-  const scratch = fs.mkdtempSync(path.join(config.directory, deps.replica(), prefix));
+  const scratch = fs.mkdtempSync(path.join(/* turbopackIgnore: true */ config.directory, deps.replica(), prefix));
   try {
-    fs.mkdirSync(path.join(scratch, "tmp"));
+    fs.mkdirSync(path.join(/* turbopackIgnore: true */ scratch, "tmp"));
     return await run(scratch);
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
@@ -108,12 +112,12 @@ function ended(run: InstallerChildRun): string {
 
 async function runCatalog(config: ProviderInstallConfig, deps: ScreenRunDependencies): Promise<CatalogRead> {
   return inScratch(config, deps, ".catalog-", async (scratch) => {
-    const file = path.join(scratch, "catalog.json");
+    const file = path.join(/* turbopackIgnore: true */ scratch, "catalog.json");
     const run = await deps.runInstaller({
       installer: config.installer,
       command: "catalog",
       args: ["--report", file],
-      env: installerEnvironment(config.bundledDirectory, path.join(scratch, "tmp")),
+      env: installerEnvironment(config.bundledDirectory, path.join(/* turbopackIgnore: true */ scratch, "tmp")),
     });
     if (run.timedOut) return { ok: false, status: 504, reason: "catalog-timeout", refusals: [] };
     const report = reportAt(file, readCatalogReport);
@@ -153,8 +157,8 @@ export async function runTrial(
   runs.trialRunning = true;
   try {
     return await inScratch(config, deps, ".plan-", async (scratch) => {
-      const setFile = path.join(scratch, "set.json");
-      const file = path.join(scratch, "report.json");
+      const setFile = path.join(/* turbopackIgnore: true */ scratch, "set.json");
+      const file = path.join(/* turbopackIgnore: true */ scratch, "report.json");
       fs.writeFileSync(setFile, document);
       const run = await deps.runInstaller({
         installer: config.installer,
@@ -164,12 +168,12 @@ export async function runTrial(
           "--set",
           setFile,
           "--out",
-          path.join(scratch, "set"),
+          path.join(/* turbopackIgnore: true */ scratch, "set"),
           "--report",
           file,
           ...(config.grantsFile === null ? [] : ["--grants", config.grantsFile]),
         ],
-        env: installerEnvironment(config.bundledDirectory, path.join(scratch, "tmp")),
+        env: installerEnvironment(config.bundledDirectory, path.join(/* turbopackIgnore: true */ scratch, "tmp")),
       });
       if (run.timedOut) return { kind: "timeout" };
       const report = reportAt(file, readInstallReport);
