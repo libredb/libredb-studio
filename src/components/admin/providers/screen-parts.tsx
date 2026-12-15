@@ -54,7 +54,7 @@ export function FailureNotice({ failure, action }: { failure: ScreenFailure; act
       )}
       {failure.installerOutput.length > 0 && (
         <section aria-label="The installer's last lines" className="space-y-1">
-          <p className="text-xs font-medium">The installer's last lines</p>
+          <p className="text-xs font-medium">The installer&apos;s last lines</p>
           <pre className="max-h-64 overflow-auto rounded-md border border-danger-tint/20 bg-canvas p-2 font-mono text-xs whitespace-pre-wrap text-fg">
             {failure.installerOutput.join("\n")}
           </pre>

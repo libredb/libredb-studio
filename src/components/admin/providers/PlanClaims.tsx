@@ -38,7 +38,7 @@ export function PlanClaims({ claims }: { claims: readonly PackageClaims[] }) {
     <div className="space-y-3 text-sm">
       <p className="text-fg-secondary">
         Studio never writes grants. Each claim below is held at its restrictive value until the operator adds its
-        engine's row to the grants file named by LIBREDB_PROVIDER_GRANTS_FILE; plan again after that.
+        engine&apos;s row to the grants file named by LIBREDB_PROVIDER_GRANTS_FILE; plan again after that.
       </p>
       {rows.length > 0 && (
         <CopyButton text={rowText(rows)} testId="provider-plan-copy-all-rows" label="Copy all rows" />
