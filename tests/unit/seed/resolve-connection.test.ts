@@ -6,6 +6,7 @@ import { type DatabaseConnection, LITERAL_SEED_FILE } from "@/lib/types";
 import type { ManagedConnection } from "@/lib/seed/types";
 import { postgresService, writeDiscoveryExport, type DiscoveryExportFixture } from "../../helpers/discovery-fixture";
 import { randomUUID } from "node:crypto";
+import { withEgressFlag } from "../../helpers/egress-flag";
 import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
 import { admittedFor, admittedManifest, packageRow, withOperatorOnlyFields } from "../../helpers/package-catalog";
 import {
@@ -24,7 +25,9 @@ process.env.BOTH_PG_PASS = "both-secret";
 
 import * as seedIndex from "@/lib/seed";
 import { getManagedConnections, resetCache } from "@/lib/seed";
-import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
+import { type ConnectionBody, resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
+import type { Principal } from "@/lib/governance/visible";
+import { packageOpenContext } from "@/lib/provider-host/open-context";
 import { UnknownProviderError } from "@/lib/db/errors";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
 import { resetDiscoveryCache } from "@/lib/seed/discovery-loader";
@@ -55,6 +58,15 @@ afterAll(forgetServerCatalog);
 /** Runs `read` with `catalog` installed in place of this file's PostgreSQL catalog, which is installed again after. */
 const inPlaceOfFileCatalog = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
   withCatalogInPlaceOf(() => SERVED, catalog, read);
+
+/** Whether the open of the connection `body` names refuses private hosts while DB_HTTP_BLOCK_PRIVATE_HOSTS is on. */
+const privateHostsBlocked = (body: ConnectionBody, session: Principal): Promise<boolean> =>
+  withEgressFlag("true", async () => {
+    const { connection, engine } = await resolveServedConnection(body, session);
+    const { signal } = new AbortController();
+    const context = packageOpenContext({ connection, engine, execution: {}, deadline: Date.now() + 1000, signal });
+    return context.egress.blocksPrivateHosts;
+  });
 
 describe("resolve-connection", () => {
   beforeEach(() => {
@@ -739,6 +751,26 @@ describe("resolve-connection with discovered connections", () => {
     }
   });
 
+  it("with private hosts blocked, reaches them only for the operator's own entry: not for a literal-mode, a discovered or a caller's row", async () => {
+    const copy = { name: "Copy", type: "postgres", host: "10.0.0.1", createdAt: new Date(0) } as const;
+    expect(await privateHostsBlocked({ connectionId: "seed:caprover-x" }, ADMIN)).toBe(false);
+    // A body claiming the seed opens the operator's host, never its own.
+    const claimed: DatabaseConnection = { ...copy, id: "seed:caprover-x", seedId: "caprover-x" };
+    expect((await resolveServedConnection({ connection: claimed }, ADMIN)).connection.host).toBe("file-pg.internal");
+    // A copy of the seed under an id of its own is the caller's, whatever it says of itself.
+    const duplicate: DatabaseConnection = { ...copy, id: "mine", seedId: "caprover-x", managed: true };
+    expect(await privateHostsBlocked({ connection: duplicate }, ADMIN)).toBe(true);
+    // Another app on the platform network sets a discovered row's host.
+    expect(await privateHostsBlocked({ connectionId: "seed:caprover-pg" }, ADMIN)).toBe(true);
+    // A platform writes a literal-mode seed file from data its users control.
+    process.env.SEED_LITERAL_VALUES = "true";
+    try {
+      expect(await privateHostsBlocked({ connectionId: "seed:caprover-x" }, ADMIN)).toBe(true);
+    } finally {
+      delete process.env.SEED_LITERAL_VALUES;
+    }
+  });
+
   it("still resolves a seed-file connection whose id starts with caprover- through Vault", async () => {
     const { connection: result } = await resolveServedConnection({ connectionId: "seed:caprover-x" }, ADMIN);
     expect(result.password).toBe("vault-resolved-secret");
@@ -946,6 +978,11 @@ describe("resolve-connection under governance", () => {
     resetGovernanceState();
     clearRateLimitState();
     delete process.env.GOVERNANCE_SOURCE;
+  });
+
+  it("governance: with private hosts blocked, a governed connection's open refuses them, since a control plane set its host", async () => {
+    expect(await privateHostsBlocked({ connectionId: "seed:orders" }, ALICE)).toBe(true);
+    expect(await privateHostsBlocked({ connectionId: "seed:billing" }, ALICE)).toBe(true);
   });
 
   it("governance: an unknown id and a non-granted id answer the same 404 CONNECTION_NOT_FOUND and getSeedConnectionByIdUnfiltered is never called", async () => {

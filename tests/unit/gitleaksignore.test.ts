@@ -72,10 +72,13 @@ describe(".gitleaksignore", () => {
     // its two new lsb1 vectors, derived from the same published label. The PR
     // commit's own 2 went when that squash landed.
     //
+    // PR #3481's 2 are those same two vectors, re-presented by its merge of main.
+    // They go once its squash lands.
+    //
     // This number is the point of the test: a suppression is a decision someone
     // has to make on purpose, so both a line silently dropped and a line
     // silently added land here as a failing diff rather than as nothing.
-    expect(contentLines).toHaveLength(80);
+    expect(contentLines).toHaveLength(82);
   });
 
   test("every non-comment, non-blank line is a well-formed fingerprint", () => {

@@ -199,3 +199,8 @@ ce77d70597f4dd05fd43dbd474d828d22d705a2a:tests/fixtures/governance/lsb1-vectors.
 # check that does run the DDL draws a random password instead, so the literal
 # authenticates nothing.
 173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/unit/governance-fixture-ddl.test.ts:generic-api-key:28
+
+# The same two lsb1 vectors of #3585, re-presented by the commit that merged
+# main into #3481. They go once that pull request is squash-merged.
+93ee6d0c8eaea3882a0f37727038513a9c911972:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:982
+93ee6d0c8eaea3882a0f37727038513a9c911972:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:1024

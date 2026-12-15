@@ -7,7 +7,8 @@
  * legacy bridge answers for a connected provider.
  *
  * A provider is built from the connection's fields and from the marks core sets beside them under symbol keys: the
- * tunnel's far end and the literal seed-file mark (`WithTunnelFarEnd` and `WithLiteralSeedFile` in src/lib/types.ts).
+ * tunnel's far end, the literal seed-file mark and the operator's seed mark (`WithTunnelFarEnd`, `WithLiteralSeedFile`
+ * and `WithOperatorSeed` in src/lib/types.ts).
  * The connection census covers the fields and the mark census covers the marks. The files core admitted reach a
  * package's open as members of its context (`admittedFile` and `admittedHostPaths` in src/lib/db/provider-files.ts),
  * never as marks.
@@ -196,10 +197,11 @@ import type {
   SSLMode,
   TunnelFarEnd,
   WithLiteralSeedFile,
+  WithOperatorSeed,
   WithTunnelFarEnd,
 } from "@/lib/types";
 import type { getAppVersion } from "@/lib/app-version";
-import { LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
+import { LITERAL_SEED_FILE, OPERATOR_SEED, TUNNEL_FAR_END } from "@/lib/types";
 import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { shippedEngines } from "../../helpers/shipped-engines";
 import { sdkSchemaFile } from "../../helpers/sdk-files";
@@ -382,13 +384,14 @@ const CONNECTION_CENSUS = {
 
 /** The marks core sets on the connection a provider is built from, beside its fields: its symbol keys. */
 type ConnectionMark = Exclude<
-  keyof (DatabaseConnection & WithTunnelFarEnd & WithLiteralSeedFile),
+  keyof (DatabaseConnection & WithTunnelFarEnd & WithLiteralSeedFile & WithOperatorSeed),
   keyof DatabaseConnection
 >;
 
 const MARK_CENSUS = {
   [TUNNEL_FAR_END]: { where: "open-context", member: "tunnelFarEnd" },
   [LITERAL_SEED_FILE]: { where: "policy", member: "literalSeedFile" },
+  [OPERATOR_SEED]: { where: "open-context", member: "egress", note: "private hosts are reachable under the mark" },
 } as const satisfies { readonly [K in ConnectionMark]: InputPlacement };
 
 const OPTIONS_CENSUS = {
@@ -980,8 +983,8 @@ describe("the call surface census", () => {
     expect([...fieldNames].filter((name) => !connectionFields.includes(name))).toEqual([]);
     expect(Object.keys(BUILD_CONTEXT_CENSUS)).toContain("egress");
     expect(Object.keys(OPTIONS_CENSUS)).toEqual(["pool", "queryTimeout", "ssl", "timezone"]);
-    expect(Reflect.ownKeys(MARK_CENSUS)).toEqual([TUNNEL_FAR_END, LITERAL_SEED_FILE]);
-    expect(placements().filter(([census]) => census === "connection marks")).toHaveLength(2);
+    expect(Reflect.ownKeys(MARK_CENSUS)).toEqual([TUNNEL_FAR_END, LITERAL_SEED_FILE, OPERATOR_SEED]);
+    expect(placements().filter(([census]) => census === "connection marks")).toHaveLength(3);
   });
 
   test("every member of today's console answer and request has a place in the console calls", () => {
