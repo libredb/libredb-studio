@@ -1,0 +1,18 @@
+{{- /*
+The operator's grants for the admin screen's store mode (#3539), which the boot's installer reads as --grants through
+LIBREDB_PROVIDER_GRANTS_FILE. The screen never writes grants, so values are their only source. Rendered only with
+grants; quoted, so no trailing newline is added.
+*/}}
+{{- if include "libredb-studio.providersScreenEnabled" . }}
+{{- $grants := include "libredb-studio.providersScreenGrants" . }}
+{{- if ne $grants "[]" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "libredb-studio.fullname" . }}-provider-grants
+  labels:
+    {{- include "libredb-studio.labels" . | nindent 4 }}
+data:
+  grants.json: {{ $grants | quote }}
+{{- end }}
+{{- end }}

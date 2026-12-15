@@ -452,6 +452,25 @@ providers:
         memory: 320Mi
       limits:
         memory: 640Mi
+  screen:
+    # -- Install provider packages from the admin screen (#3539): the server keeps the provider set in
+    # its store, and every boot installs it from the npm registry into an emptyDir at /providers,
+    # running the installer inside Studio's container. false (the default) renders nothing of this
+    # block. true sets LIBREDB_PROVIDER_INSTALL=store and needs config.storageProvider sqlite or
+    # postgres, an image after 2.0.0, resources.limits.memory of at least 1088Mi, a startup budget
+    # (failureThreshold times periodSeconds) of at least 180 s, and neither providers.install nor
+    # governance (docs/HELM_CHART.md, "17. Provider install screen").
+    # An applied change takes effect at each pod's next start: the chart restarts nothing.
+    enabled: false
+    directory:
+      # -- Size limit of the emptyDir the boot installs into, which also holds a plan's trial
+      # install and a catalog read: 1.5 times the measured peak of 42.5 MiB, a 38-package set and
+      # a 38-package trial at once, rounded up (docs/HELM_CHART.md, "17. Provider install screen").
+      sizeLimit: 64Mi
+    # -- The operator's grants, a list of grant rows the installer reads as --grants
+    # (docs/PROVIDER_HOST.md, "Claims and grants"), mounted from a ConfigMap of their own. The
+    # screen never writes grants. Empty grants nothing, so every claim reads at its restrictive value.
+    grants: []
 
 # =============================================================================
 # Persistence — PVC for SQLite storage mode
