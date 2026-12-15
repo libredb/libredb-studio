@@ -160,6 +160,8 @@ describe("config.allowCustomConnections renders three-state", () => {
         "--set",
         "governance.enabled=true",
         "--set",
+        "governance.allowedEngines=postgres",
+        "--set",
         "config.allowCustomConnections=true",
         ...OIDC,
         "--set",

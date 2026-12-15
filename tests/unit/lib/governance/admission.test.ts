@@ -378,7 +378,7 @@ describe("admitConnectionRows", () => {
       expect(itemsOf(admit(rows))).toEqual([skipItem("unnamed", "ENGINE_NOT_ALLOWED")]);
       expect(opened.map((binding) => binding.connectionId)).toEqual(["named"]);
 
-      // Every engine is left out while the allow list names none, the default.
+      // Every engine is left out while the allow list names none of them.
       opened.length = 0;
       expect(itemsOf(admit(rows, { allowedEngines: [] }))).toEqual([
         skipItem("unnamed", "ENGINE_NOT_ALLOWED"),

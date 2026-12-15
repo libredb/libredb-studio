@@ -211,10 +211,14 @@ describe("GOVERNANCE_MAX_STALENESS_MS", () => {
 });
 
 describe("GOVERNANCE_ALLOWED_ENGINES", () => {
-  test("defaults to no engine: a governance install admits only the engines it names", () => {
-    expect(governanceAllowedEngines()).toEqual([]);
-    process.env.GOVERNANCE_ALLOWED_ENGINES = "  ";
-    expect(governanceAllowedEngines()).toEqual([]);
+  test("is required: unset or blank is refused, naming the variable and what to set", () => {
+    for (const value of [undefined, "", "  "]) {
+      if (value === undefined) delete process.env.GOVERNANCE_ALLOWED_ENGINES;
+      else process.env.GOVERNANCE_ALLOWED_ENGINES = value;
+      expect(() => governanceAllowedEngines(), JSON.stringify(value)).toThrow(
+        "GOVERNANCE_ALLOWED_ENGINES is not set: governance mode admits only the connection types it names, so set it to a comma list of the connection type ids this install governs",
+      );
+    }
   });
 
   test("a comma list is trimmed, drops empty entries and keeps each engine once, in order", () => {

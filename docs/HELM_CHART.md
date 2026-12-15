@@ -274,7 +274,7 @@ The MCP server is off by default, and the chart's job is to write nothing until 
 Governance is off by default, and the chart writes no `GOVERNANCE_*` variable, mounts no keyring and keeps readiness on `/api/db/health` until `governance.enabled` is true ([GOVERNANCE.md](./GOVERNANCE.md)).
 Enabled, the chart wires the environment that [Studio configuration](./GOVERNANCE.md#studio-configuration) describes:
 
-- The ConfigMap carries `GOVERNANCE_SOURCE=postgres`, `GOVERNANCE_POSTGRES_SCHEMA` (default `bridge`), `GOVERNANCE_PRIVATE_KEYS_FILE` and, only when set, `GOVERNANCE_REFRESH_MS`, `GOVERNANCE_MAX_STALENESS_MS` and `GOVERNANCE_ALLOWED_ENGINES`.
+- The ConfigMap carries `GOVERNANCE_SOURCE=postgres`, `GOVERNANCE_POSTGRES_SCHEMA` (default `bridge`), `GOVERNANCE_PRIVATE_KEYS_FILE`, `GOVERNANCE_ALLOWED_ENGINES` and, only when set, `GOVERNANCE_REFRESH_MS` and `GOVERNANCE_MAX_STALENESS_MS`.
 - `GOVERNANCE_POSTGRES_URL` is a mandatory `secretKeyRef` to the chart's Secret or to `secrets.existingSecret`, under the mapped key `governancePostgresUrl` (default `governance-postgres-url`).
 - The keyring comes from the same Secret, under the mapped key `governancePrivateKeys` (default `governance-private-keys`), as one file at `/etc/libredb/governance/keyring.json` in a read-only volume with `defaultMode` 0400, never as an environment variable.
   The file is root-owned, and the kubelet adds group read for `podSecurityContext.fsGroup`, which is how uid 1001 reads it, so the render fails without an `fsGroup` unless the OpenShift adaptation assigns one.
@@ -285,7 +285,7 @@ An installer therefore writes two Secret keys beyond the usual ones, `governance
 **Instance id.** `GOVERNANCE_INSTANCE_ID` is `governance.instanceId`, or the chart's fullname when it is empty, so a rollout or a recreated pod updates the same heartbeat row.
 With more than one replica each pod reports its own name through the downward API, because one shared id would merge the heartbeats of different pods, and a set `governance.instanceId` then fails the render.
 
-**Render guards.** A values set the boot preflight would refuse fails the render instead, naming the value: `authProvider` other than `oidc`, an empty `config.oidcRoleClaim`, `config.oidcUserRoles` or `config.storagePostgresSchema`, a governance URL or keyring with neither an inline value nor `secrets.existingSecret`, `seedConnections.enabled`, `mcp.enabled`, `agent.enabled=true`, a set `config.oidcRolePrefix` or `config.allowCustomConnections=true`, a set `secrets.adminPassword` or `secrets.userPassword`, or an `extraEnv` entry whose name starts with `GOVERNANCE_`.
+**Render guards.** A values set the boot preflight would refuse fails the render instead, naming the value: `authProvider` other than `oidc`, an empty `config.oidcRoleClaim`, `config.oidcUserRoles`, `config.storagePostgresSchema` or `governance.allowedEngines`, a governance URL or keyring with neither an inline value nor `secrets.existingSecret`, `seedConnections.enabled`, `mcp.enabled`, `agent.enabled=true`, a set `config.oidcRolePrefix` or `config.allowCustomConnections=true`, a set `secrets.adminPassword` or `secrets.userPassword`, or an `extraEnv` entry whose name starts with `GOVERNANCE_`.
 Under governance the chart also takes no `ADMIN_PASSWORD`, `USER_EMAIL` or `USER_PASSWORD` from `secrets.existingSecret`.
 
 **Replicas.** Studio keeps interactive transactions, rate limits and per-user providers in process memory, so `replicaCount` above 1 or `autoscaling.enabled` renders only with `stickySessions.enabled=true`.

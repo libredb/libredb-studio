@@ -122,7 +122,5 @@ data:
   {{ $name }}: {{ $value | toString | quote }}
   {{- end }}
   {{- end }}
-  {{- with get $gov "allowedEngines" }}
-  GOVERNANCE_ALLOWED_ENGINES: {{ . | quote }}
-  {{- end }}
+  GOVERNANCE_ALLOWED_ENGINES: {{ get $gov "allowedEngines" | quote }}
   {{- end }}

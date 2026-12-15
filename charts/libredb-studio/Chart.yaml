@@ -2,7 +2,7 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.130
+version: 0.1.131
 appVersion: "2.2.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
@@ -374,6 +374,10 @@ annotations:
   # each engine's own keys; a governed row whose host no open would take is now skipped at
   # admission instead of failing at every open. No template, value or default moves, so the
   # upgrade is the image.
+  # False: 0.1.131 changes one render guard - with governance.enabled, an empty
+  # governance.allowedEngines fails the render. Such an install ran with every governed
+  # connection skipped, so it must set the value before it upgrades; every other install
+  # renders as before.
   artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/images: |
     - name: libredb-studio
@@ -394,9 +398,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "Governance publishes an engine catalog in its contract, so a control plane can offer every governable engine with each key's rules"
-    - "A governed row is admitted with its own engine's definition and credential keys, and skipped when its host is one no open would take"
-    - "Track app release 2.2.0 (appVersion bump; default image tag follows)"
+    - "governance.allowedEngines is required with governance.enabled: an empty list fails the render, since Studio would skip every governed connection; set it to a comma list of the connection types the install governs before upgrading"
 dependencies:
   - name: postgresql
     version: "16.x.x"

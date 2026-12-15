@@ -64,7 +64,7 @@ const GOVERNED: Readonly<Record<string, string | undefined>> = {
   GOVERNANCE_POSTGRES_SCHEMA: undefined,
   GOVERNANCE_REFRESH_MS: undefined,
   GOVERNANCE_MAX_STALENESS_MS: undefined,
-  GOVERNANCE_ALLOWED_ENGINES: undefined,
+  GOVERNANCE_ALLOWED_ENGINES: "acmegov",
 };
 
 let saved: Record<string, string | undefined> = {};
