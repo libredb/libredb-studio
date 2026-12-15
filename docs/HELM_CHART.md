@@ -392,8 +392,14 @@ The chart computes nothing from the memory limit, so the rendered value is alway
 | `512Mi` (default) | `384` (default) |
 | `1Gi` | `640` |
 
-Each row was measured with 42 bundled packages: 200 requests a second for 150 s over Postgres, MongoDB, Redis and SQLite, under that memory limit, answered every request, at a peak of about 260 MB.
-That load leaves the live heap near 106 MB, so it shows each pair runs, not where the old-space limit binds.
+Measured on 2026-12-15 with 42 bundled packages and 100 signed-in users working on ten of the bundled engines, SQLite among them (#3541):
+- `512Mi` with `384` carries those users from the rate a browser trace measured, about 12 API requests a minute per working user, up to the default rate limit of 200 requests a second; in a `--memory 512m` container of the image the cgroup peaked at 342 MiB, with no error and no restart, and the live heap stayed near 125 MB at every rate.
+- `1Gi` with `640` is the row for about 150 installed packages beyond the bundled 42, or for governance with 100 users: each was measured over 512 MiB at the rate limit (516 MB plus 57 MB of SQLite children with 192 packages, 578 MB under governance).
+- Each installed package adds about 0.8 MB of live heap, 0.9 MB of resident memory and 7 ms of boot.
+- After a burst the resident memory stays near its peak while the server is idle, so size the limit on the peak.
+
+Under governance the databases' connection limits bind before memory: each user holds up to five connections per governed connection, and at 100 requests a second 100 users filled Postgres's 100 and MySQL's 151.
+Size each database's `max_connections` for that, or keep the request rate low.
 A limit not in the table has not been measured.
 
 The default memory request, `384Mi`, is what an idle server with 100 signed-in users holds.
