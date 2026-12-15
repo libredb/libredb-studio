@@ -13,10 +13,11 @@
  * (tests/helpers/reserved-file-paths.ts), so the reserved storage case reaches the same step on every platform and
  * nothing of the checkout is read as reserved. No file mode, link or line ending is relied on.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import * as dns from "node:dns";
 import type { LookupAddress } from "node:dns";
 import type { LookupFunction } from "node:net";
 import { parseGrantRegister } from "@/lib/grant-register";
@@ -63,6 +64,21 @@ import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
 import { nonEmptySubjects } from "../../../helpers/served-subjects";
 import { shippedEngines } from "../../../helpers/shipped-engines";
 import { withStudioVersion } from "../../../helpers/studio-version";
+
+/** A name that answers the instance metadata address, so the answer never depends on a platform's resolver. */
+const METADATA_NAME = "metadata.acme.example";
+const realDns = { ...dns };
+mock.module("node:dns", () => ({
+  ...realDns,
+  lookup(
+    hostname: string,
+    options: dns.LookupAllOptions,
+    callback: (error: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void,
+  ) {
+    if (hostname === METADATA_NAME) callback(null, [{ address: "169.254.169.254", family: 4 }]);
+    else realDns.lookup(hostname, options, callback);
+  },
+}));
 
 const scratch = takeReservedScratch("libredb-open-context-");
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
@@ -699,8 +715,8 @@ describe("the socket egress service of a package's open", () => {
     ]) {
       expect((thrownAt(service, host) as Error).message).toBe(LINK_LOCAL_HOST);
     }
-    // A name that resolves to one is refused at its answer: the runtime reads this spelling as 169.254.169.254.
-    const named = await answerOf(service.lookup("2852039166"), "2852039166");
+    // A name that resolves to one is refused at its answer.
+    const named = await answerOf(service.lookup(METADATA_NAME), METADATA_NAME);
     expect((named.error as Error).message).toBe(LINK_LOCAL_HOST);
     expect(named.addresses).toEqual([]);
 
