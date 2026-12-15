@@ -548,7 +548,7 @@ A control plane reads `bridge.studio_instance` to show its Studio instances:
 ## Versioning and upgrade order
 
 - `bridge.contract` keeps its shape forever.
-- Within a version the only changes allowed are nullable columns appended to a view with `CREATE OR REPLACE VIEW`, new engines, new allowlisted settings, new skip codes and new sources of rows with the same meaning.
+- Within a version the only changes allowed are nullable columns appended to a view with `CREATE OR REPLACE VIEW`, new engines, new definition and credential keys of an engine's catalog entry, new allowlisted settings, new skip codes and new sources of rows with the same meaning.
 - A new skip code can take over cases an older code covered, as `PROVIDER_UNKNOWN` took the engines that name no provider from `ENGINE_UNSUPPORTED`: the manifest of the release that first writes it lists it, the control plane vendors that release before Studio is upgraded, and an instance of an earlier release reports those rows under the older code until it is upgraded.
 - Anything else is a new version, published as `_v2` objects next to the `_v1` ones, with `bridge.contract` listing both.
 - Studio declares the versions it supports, `[1]` in this release, uses the highest version both sides have, and reports it in its heartbeat and in `GET /api/ready`.
@@ -574,7 +574,7 @@ Studio checks each `bridge.connections_v1` row in order and skips a row with a c
 
 A row reports only its first fault, checked in this order: the id, the engine, the definition, the read envelope with the record merged from it, then the write envelope with its record.
 Within the engine, one no admitted package serves is reported before one that opens a file on the host or keeps a single handle per file, and that before one outside `GOVERNANCE_ALLOWED_ENGINES`.
-Within the definition, a credential key, one of the keys refused below or a credential key of the row's engine, is reported as `DEFINITION_HAS_SECRET` before any other key is checked.
+Within the definition, a credential key of [sealed credentials](#sealed-credentials-lsb1), `agentUser`, `agentPassword`, `sshTunnel`, `ssl.clientKey` or a credential key of the row's engine is reported as `DEFINITION_HAS_SECRET` before any other key is checked; any other key the engine's entry does not list, such as `ssl.clientCert`, `queryTimeout` or `readOnly`, is `DEFINITION_INVALID`.
 A skip at the write level, one that carries `"level": "write"`, is the only one whose row stays admitted, with read access only; every other skip leaves the row out.
 
 | Code | Meaning |
@@ -606,7 +606,7 @@ The definition key allowlist of the first version 1 release, the manifest's `def
 | `ssl.caCert` | a string, a PEM certificate |
 
 A dotted key is a key of a nested object, as in `{"ssl": {"mode": "verify-full"}}`.
-Each of these keys that an engine takes is a definition key of that engine's catalog entry with the same domain, except that `ssl.mode` takes only the engine's TLS modes, so a row admitted under this list stays admitted; the list itself never grows.
+Each of these keys that an engine takes is a definition key of that engine's catalog entry with the same domain, except that `ssl.mode` takes only the engine's TLS modes, so a row admitted under this list stays admitted, except one that sets `ssl` for an engine with no TLS mode, which no connection of that engine could open; the list itself never grows.
 A definition never carries the credential keys of [sealed credentials](#sealed-credentials-lsb1), `agentUser`, `agentPassword`, `ssl.clientKey`, `ssl.clientCert`, `sshTunnel`, `queryTimeout` or `readOnly`, for any engine.
 
 ## Engine catalog
@@ -639,7 +639,8 @@ A field only Studio's operator sets, such as a path on Studio's host, is neither
 
 The catalog lists the engines of the bundled packages of the release.
 An engine Studio serves from a package installed from another source is admitted by that package's own record in the same way, and is not in the vendored manifest.
-A release that updates a bundled provider package can add, remove or reclassify a key, and the manifest of that release shows the change.
+A release that updates a bundled provider package can add a key, and the manifest of that release shows the change.
+One that removes a key, or turns a definition key into a credential, would skip rows a control plane already wrote, so it is a new contract version.
 
 ## Runtime settings
 
