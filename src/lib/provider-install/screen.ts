@@ -1,7 +1,7 @@
 /**
  * The provider install screen's answers (docs/PROVIDER_HOST.md, "Installing from the admin screen"), one function per
  * route under /api/admin/providers, each answering a status and a JSON body; the route files only guard the session and
- * the role (./screen-route.ts). Every answer first checks the mode: off mode answers 409 with the reason the screen is
+ * the role. Every answer first checks the mode: off mode answers 409 with the reason the screen is
  * read-only (./screen-guard.ts), and a mutating route records that refusal as a `provider_set` audit event.
  *
  * - `catalogAnswer`: the newest catalog the installer verified (./screen-runs.ts), each row with whether the desired set
@@ -401,8 +401,12 @@ export async function applyAnswer(
   }
   const store = await deps.store();
   const plan = PLAN_ID.test(id) ? await store.readProviderPlan(id) : null;
-  if (plan === null) return refusal(404, "plan-missing", CONFLICT_ANSWERS["plan-missing"].error);
+  if (plan === null) {
+    audit({ action: "apply", target: route, user, reason: "provider_set_conflict" });
+    return refusal(404, "plan-missing", CONFLICT_ANSWERS["plan-missing"].error);
+  }
   if (!planMatches(plan, removal)) {
+    audit({ action: "apply", target: plan.subject, user, reason: "provider_set_conflict" });
     return refusal(
       409,
       "plan-mismatch",
@@ -466,9 +470,10 @@ export async function rolloutAnswer(deps: ScreenDependencies): Promise<ScreenAns
   const row = await store.readDesiredProviderSet();
   let expected: string | null = null;
   if (row !== null) {
-    const read = readStoredSet(row);
-    if (Array.isArray(read)) throw new Error(`The desired set version ${row.version} is refused by the set reader`);
-    expected = read.set.packages.length === 0 ? null : read.digest;
+    const set = storedSet(row);
+    if ("status" in set) return set;
+    // The reader admitted the row, so its digest is its document's.
+    expected = set.packages.length === 0 ? null : row.digest;
   }
   const now = deps.now().getTime();
   const replicas = (await store.listReplicas()).map((replica) =>

@@ -13,8 +13,9 @@
  *   the install, shown as the trial's measured install time.
  * - `sqlite-store`: a SQLite store is not shared, so the deployment has one replica.
  * - `agent-local-ledger`: the agent runs on its local ledger, which forbids a second replica.
- * - `rolling-possible`: several recent replicas, the JWT secret from the environment, a Postgres store and no local
- *   agent ledger, so a rolling restart keeps the deployment serving.
+ * - `rolling-possible`: several recent replicas, the JWT secret from the environment, a Postgres store, no local
+ *   agent ledger and a sign-in other than OpenShift's, which allows one replica, so a rolling restart keeps the
+ *   deployment serving.
  *
  * And the memory a restart adds: the boot heap of each package added, measured at about 0.8 MB each (#3543); the boot
  * installer child's peak for a set of that size, measured as 152 MiB for 2 packages, 188 MiB for 10 and 248 MiB for 38
@@ -107,6 +108,7 @@ export function restartCost(facts: RestartFacts): RestartCost {
   if (facts.agentLocalLedger) cases.push({ case: "agent-local-ledger" });
   if (
     facts.recentReplicas > 1 &&
+    facts.authProvider !== "openshift" &&
     facts.authSecrets.jwtSecret === "environment" &&
     facts.storage === "postgres" &&
     !facts.agentLocalLedger

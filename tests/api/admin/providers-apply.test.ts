@@ -117,10 +117,19 @@ describe("POST /api/admin/providers/plans/[id]/apply", () => {
     );
   });
 
-  test("an unknown id, or one not of the form, is 404 plan-missing", async () => {
+  test("an unknown id, or one not of the form, is 404 plan-missing, audited", async () => {
     for (const id of ["f".repeat(32), "not-an-id"]) {
-      const res = await apply(...applyRequest(id));
+      const { value: res, lines } = await audited(() => apply(...applyRequest(id)));
       expect([res.status, (await res.json()).reason]).toEqual([404, "plan-missing"]);
+      expect(lines).toContainEqual(
+        expect.objectContaining({
+          event: "provider_set",
+          action: "apply",
+          outcome: "failure",
+          reason: "provider_set_conflict",
+          route: "POST /api/admin/providers/plans/[id]/apply",
+        }),
+      );
     }
   });
 
@@ -195,8 +204,16 @@ describe("POST /api/admin/providers/plans/[id]/apply", () => {
   test("a removal plan is 409 plan-mismatch: a removal is applied by DELETE", async () => {
     store.versions.push(setVersion(1, [REDIS_014]));
     const id = await planOf({ action: "remove", name: REDIS });
-    const res = await apply(...applyRequest(id));
+    const { value: res, lines } = await audited(() => apply(...applyRequest(id)));
     expect([res.status, (await res.json()).reason]).toEqual([409, "plan-mismatch"]);
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        action: "apply",
+        outcome: "failure",
+        reason: "provider_set_conflict",
+        route: `${REDIS}@0.1.4`,
+      }),
+    );
   });
 
   test("off mode is 409, audited; a user is 403", async () => {

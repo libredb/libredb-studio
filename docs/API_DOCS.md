@@ -77,7 +77,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/admin/governance` | GET | admin | The governance status. |
 | `/api/admin/providers` | GET | admin | The provider packages the server's boot admitted or refused, named only by their lock entries, and the provider install screen's state ([PROVIDER_HOST.md](PROVIDER_HOST.md)). |
 | `/api/admin/providers/catalog` | GET | admin | The newest provider catalog the installer verified, each row with whether this Studio could install it. |
-| `/api/admin/providers/plans` | POST | admin | Plans one install, upgrade, removal or revert of the provider set and tries it in an installer child. |
+| `/api/admin/providers/plans` | POST | admin | Plans one install, upgrade, removal or revert of the provider set and tries it in an installer child; the request waits for a catalog read and the trial, each bounded at 120 s, so a proxy in front must allow up to four minutes. |
 | `/api/admin/providers/plans/[id]/apply` | POST | admin | Applies a plan as the next provider set version. |
 | `/api/admin/providers/packages/[name]` | DELETE | admin | Applies a removal plan, `?plan=<id>`, of one provider package. |
 | `/api/admin/providers/rollout` | GET | admin | The desired provider set version, each replica's report and the set's history. |

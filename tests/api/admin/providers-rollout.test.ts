@@ -94,14 +94,10 @@ describe("GET /api/admin/providers/rollout", () => {
     expect((await (await GET(request())).json()).restartRequired).toBe(false);
   });
 
-  test("a desired version the strict reader refuses is raised as a 500", async () => {
+  test("a desired version the strict reader refuses is 409 with its rule, as the catalog and plans routes answer it", async () => {
     store.versions.push({ ...setVersion(1, []), digest: "0".repeat(64) });
-    const error = (await import("bun:test")).spyOn(console, "error").mockImplementation(() => {});
-    try {
-      expect((await GET(request())).status).toBe(500);
-    } finally {
-      error.mockRestore();
-    }
+    const res = await GET(request());
+    expect([res.status, (await res.json()).reason]).toEqual([409, "set-digest"]);
   });
 
   test("off mode is 409; a user is 403", async () => {

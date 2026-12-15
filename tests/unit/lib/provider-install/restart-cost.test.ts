@@ -72,6 +72,12 @@ describe("the cases", () => {
     );
   });
 
+  test("OpenShift with several recent replicas is openshift-single-replica, never rolling-possible, since its sign-in allows one", () => {
+    expect(caseIds({ ...rolling(), authProvider: "openshift", recentReplicas: 3 })).toEqual([
+      "openshift-single-replica",
+    ]);
+  });
+
   test("single-replica: one recent replica or none, the outage the trial's measured install time", () => {
     expect(restartCost({ ...rolling(), recentReplicas: 1 }).cases).toContainEqual({
       case: "single-replica",
