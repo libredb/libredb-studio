@@ -1260,6 +1260,23 @@ jobs:
           echo "COOKIE=$cookie" >> "$GITHUB_ENV"
           rm login-headers.txt
 
+      # Each replica writes its row once its boot install and admission are done, which waits for the bundled Postgres
+      # (up to 30 s), so both rows exist before the plan counts the replicas for the restart cost.
+      - name: Both replicas report, serving with no failed install
+        run: |
+          set -euo pipefail
+          check='($old | split(" ")) as $o
+            | [.replicas[] | select(.replica as $r | $o | index($r))]
+            | length == 2 and all(.[]; .recent and .state == "serving" and .failure == null)'
+          for attempt in $(seq 1 24); do
+            curl -sf --max-time 30 -H "Cookie: $COOKIE" http://127.0.0.1:18080/api/admin/providers/rollout > "$ANSWERS/rollout-boot.json"
+            echo "poll $attempt: $(jq '.replicas | length' "$ANSWERS/rollout-boot.json") replica rows"
+            if jq -e --arg old "$OLD_PODS" "$check" "$ANSWERS/rollout-boot.json" > /dev/null; then break; fi
+            sleep 5
+          done
+          jq '.replicas' "$ANSWERS/rollout-boot.json"
+          jq -e --arg old "$OLD_PODS" "$check" "$ANSWERS/rollout-boot.json"
+
       - name: Store mode is on and no set is desired yet
         run: |
           set -euo pipefail
