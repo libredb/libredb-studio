@@ -2,10 +2,11 @@
  * GET /api/admin/providers/rollout: the desired set version, every replica's report with whether it was seen in the
  * last ten minutes, whether a restart is still required, and the set's history for revert (#3539).
  */
-import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { logger } from "@/lib/logger";
 import { forgetProviderInstallConfig, recordProviderInstallConfig } from "@/lib/provider-install/install-outcome";
 import type { StoredReplica } from "@/lib/storage/types";
 import {
@@ -98,6 +99,20 @@ describe("GET /api/admin/providers/rollout", () => {
     store.versions.push({ ...setVersion(1, []), digest: "0".repeat(64) });
     const res = await GET(request());
     expect([res.status, (await res.json()).reason]).toEqual([409, "set-digest"]);
+  });
+
+  test("a store that cannot be read is 500 and logged, as every admin route answers an unexpected error", async () => {
+    store.readDesiredProviderSet = async () => {
+      throw new Error("connection refused");
+    };
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      const res = await GET(request());
+      expect(res.status).toBe(500);
+      expect(error).toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+    }
   });
 
   test("off mode is 409; a user is 403", async () => {
