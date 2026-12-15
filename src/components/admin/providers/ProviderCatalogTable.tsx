@@ -14,8 +14,11 @@ import type { CatalogAnswer, CatalogAnswerRow, Loadable, PlanRequestBody } from 
 /**
  * The newest provider catalog the installer verified (GET /api/admin/providers/catalog): one row per package, its version
  * picked from the catalog's own rows, newest first, so no version is typed by hand. Each row names what its action
- * plans: Install, Change to the picked version, or Remove a package the set holds. A package Studio's bundled set holds
- * is shown as Bundled, since it updates with Studio. A version this Studio would refuse shows the installer's reasons,
+ * plans: Install, Change to the picked version, or Remove a package the set holds. The packages that can be acted on
+ * come first: the installable ones, then the ones the set holds, then the ones refused for a reason other than Studio
+ * shipping them. A package Studio's bundled set holds is listed below them, in a section that starts collapsed, with the
+ * version this Studio ships as text and no action, since it updates with Studio. A version this Studio would refuse
+ * shows the installer's reasons,
  * sentence first and rule id second, and offers no action to plan it; whether a change is an upgrade or a downgrade is the server's
  * call, which asks for a downgrade to be confirmed.
  */
@@ -52,6 +55,29 @@ function megabytes(bytes: number): string {
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
 
+/** Whether a package of the catalog is one Studio's bundled set holds, which the installer refuses by its rule. */
+function isBundled(rows: readonly CatalogAnswerRow[]): boolean {
+  return rows.some(({ reasons }) => reasons.some(({ rule }) => rule === BUNDLED_NAME_RULE));
+}
+
+/** A package's place among the ones that can be acted on: installable, then in the set, then refused. */
+function actionRank(rows: readonly CatalogAnswerRow[]): number {
+  if (rows.some(({ inSet }) => inSet !== null)) return 1;
+  return rows.some(({ installable }) => installable) ? 0 : 2;
+}
+
+function BundledRow({ name, version, engines }: { name: string; version: string | undefined; engines: string }) {
+  return (
+    <TableRow data-testid="provider-catalog-bundled-row">
+      <TableCell className="font-mono text-xs">{name}</TableCell>
+      <TableCell className="font-mono text-xs">
+        {version ?? <span className="font-sans text-fg-muted">Not among this replica&apos;s packages</span>}
+      </TableCell>
+      <TableCell className="font-mono text-xs">{engines}</TableCell>
+    </TableRow>
+  );
+}
+
 function PackageRow({
   rows,
   busy,
@@ -69,10 +95,8 @@ function PackageRow({
   );
   const row = versions.find((candidate) => candidate.version === picked) as CatalogAnswerRow;
   const { name } = row;
-  const bundled = row.reasons.some(({ rule }) => rule === BUNDLED_NAME_RULE);
   let status: React.ReactNode = null;
-  if (bundled) status = <Badge className={MUTED}>Bundled</Badge>;
-  else if (row.withdrawn !== null) status = <Badge className={DANGER}>Withdrawn</Badge>;
+  if (row.withdrawn !== null) status = <Badge className={DANGER}>Withdrawn</Badge>;
   else if (row.inSet === "same") status = <Badge className={SUCCESS}>In set</Badge>;
   else if (inSet) status = <Badge className={MUTED}>Other version in set</Badge>;
   else if (!row.installable) status = <Badge className={MUTED}>Not installable</Badge>;
@@ -103,19 +127,15 @@ function PackageRow({
       <TableCell className="text-xs align-top">{row.stateDirectory ? "Yes" : "No"}</TableCell>
       <TableCell className="text-xs whitespace-normal align-top">
         {status}
-        {bundled ? (
-          <p className="mt-1 text-fg-muted">Ships with Studio; it updates when Studio is updated.</p>
-        ) : (
-          row.reasons.length > 0 && (
-            <ul className="mt-1 space-y-1 text-fg-muted">
-              {row.reasons.map(({ rule, sentence }) => (
-                <li key={rule}>
-                  <span className="block">{asSentence(sentence)}</span>
-                  <code className="block font-mono text-[11px] text-fg-subtle">{rule}</code>
-                </li>
-              ))}
-            </ul>
-          )
+        {row.reasons.length > 0 && (
+          <ul className="mt-1 space-y-1 text-fg-muted">
+            {row.reasons.map(({ rule, sentence }) => (
+              <li key={rule}>
+                <span className="block">{asSentence(sentence)}</span>
+                <code className="block font-mono text-[11px] text-fg-subtle">{rule}</code>
+              </li>
+            ))}
+          </ul>
         )}
       </TableCell>
       <TableCell className="space-x-2 text-right align-top whitespace-nowrap">
@@ -150,11 +170,14 @@ function PackageRow({
 }
 
 export function ProviderCatalogTable({
+  bundledVersions,
   state,
   busy,
   onPlan,
   onRefresh,
 }: {
+  /** The version of each package Studio's bundled providers directory holds, by name, as this replica's boot read it. */
+  bundledVersions: Readonly<Record<string, string>>;
   state: Loadable<CatalogAnswer>;
   /** A plan is running: nothing else is planned meanwhile. */
   busy: boolean;
@@ -184,7 +207,13 @@ export function ProviderCatalogTable({
     );
   }
   const { catalog, readAt, rows } = state.answer;
-  const names = [...new Set(rows.map(({ name }) => name))].sort();
+  const byName = new Map<string, CatalogAnswerRow[]>();
+  for (const row of rows) byName.set(row.name, [...(byName.get(row.name) ?? []), row]);
+  const names = [...byName.keys()].sort();
+  const bundled = names.filter((name) => isBundled(byName.get(name) as CatalogAnswerRow[]));
+  const actionable = names
+    .filter((name) => !bundled.includes(name))
+    .sort((a, b) => actionRank(byName.get(a) as CatalogAnswerRow[]) - actionRank(byName.get(b) as CatalogAnswerRow[]));
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
@@ -222,20 +251,51 @@ export function ProviderCatalogTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {names.length === 0 ? (
+            {actionable.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={8} className="text-sm text-fg-muted">
-                  The catalog holds no package.
+                  {names.length === 0
+                    ? "The catalog holds no package."
+                    : "The catalog holds no package beyond the ones bundled with this image."}
                 </TableCell>
               </TableRow>
             ) : (
-              names.map((name) => (
-                <PackageRow key={name} rows={rows.filter((row) => row.name === name)} busy={busy} onPlan={onPlan} />
+              actionable.map((name) => (
+                <PackageRow key={name} rows={byName.get(name) as CatalogAnswerRow[]} busy={busy} onPlan={onPlan} />
               ))
             )}
           </TableBody>
         </Table>
       </div>
+      {bundled.length > 0 && (
+        <details className="rounded-xl border border-hairline bg-panel">
+          <summary className="cursor-pointer px-4 py-2 text-sm font-medium text-fg">
+            {`Bundled with this image (${bundled.length})`}
+          </summary>
+          <div className="space-y-2 px-4 pb-3">
+            <p className="text-xs text-fg-muted">Ships with Studio; it updates when Studio is updated.</p>
+            <Table aria-label="Providers bundled with this image">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Package</TableHead>
+                  <TableHead>Version</TableHead>
+                  <TableHead>Engines</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {bundled.map((name) => (
+                  <BundledRow
+                    key={name}
+                    name={name}
+                    version={bundledVersions[name]}
+                    engines={(byName.get(name) as CatalogAnswerRow[])[0]!.engines.join(", ")}
+                  />
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </details>
+      )}
     </div>
   );
 }

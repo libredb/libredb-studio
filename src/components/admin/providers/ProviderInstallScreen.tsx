@@ -46,9 +46,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 export function ProviderInstallScreen({
+  bundledVersions,
   install,
   onApplied,
 }: {
+  /** The version of each package Studio's bundled providers directory holds, by name. */
+  bundledVersions: Readonly<Record<string, string>>;
   install: InstallStatus & { readonly mode: "store" };
   /** A set version was applied: the screen's state is read again. */
   onApplied: () => void;
@@ -95,6 +98,7 @@ export function ProviderInstallScreen({
       )}
       <Section title="Catalog">
         <ProviderCatalogTable
+          bundledVersions={bundledVersions}
           state={controller.catalog}
           busy={busy}
           onPlan={plan}

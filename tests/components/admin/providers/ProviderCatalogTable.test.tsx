@@ -17,11 +17,19 @@ afterEach(() => {
 });
 
 const noop = () => {};
+const BUNDLED = { rule: BUNDLED_NAME_RULE, sentence: "the bundled providers directory holds a package of this name" };
+const NATIVE = { rule: "install-native", sentence: "the catalog states a native addon for this version" };
 
 describe("ProviderCatalogTable", () => {
   test("loading is busy and says what it loads", () => {
     const { container } = render(
-      <ProviderCatalogTable state={{ kind: "loading" }} busy={false} onPlan={noop} onRefresh={noop} />,
+      <ProviderCatalogTable
+        bundledVersions={{}}
+        state={{ kind: "loading" }}
+        busy={false}
+        onPlan={noop}
+        onRefresh={noop}
+      />,
     );
     expect(container.querySelector('[aria-busy="true"]')?.textContent).toBe("Loading the provider catalog");
   });
@@ -30,6 +38,7 @@ describe("ProviderCatalogTable", () => {
     const onRefresh = mock(() => {});
     const { getByRole } = render(
       <ProviderCatalogTable
+        bundledVersions={{}}
         state={{
           kind: "failed",
           failure: {
@@ -68,7 +77,13 @@ describe("ProviderCatalogTable", () => {
       }),
     ]);
     const { getAllByTestId, getByRole, container } = render(
-      <ProviderCatalogTable state={{ kind: "ready", answer }} busy={false} onPlan={onPlan} onRefresh={noop} />,
+      <ProviderCatalogTable
+        bundledVersions={{}}
+        state={{ kind: "ready", answer }}
+        busy={false}
+        onPlan={onPlan}
+        onRefresh={noop}
+      />,
     );
     expect(container.textContent).toContain("Catalog 1.3.1, sequence 15, read at");
     const rows = getAllByTestId("provider-catalog-row");
@@ -105,7 +120,13 @@ describe("ProviderCatalogTable", () => {
       catalogRow({ version: "0.1.5", inSet: "other-version" }),
     ]);
     const { getByRole, getByText } = render(
-      <ProviderCatalogTable state={{ kind: "ready", answer }} busy={false} onPlan={onPlan} onRefresh={noop} />,
+      <ProviderCatalogTable
+        bundledVersions={{}}
+        state={{ kind: "ready", answer }}
+        busy={false}
+        onPlan={onPlan}
+        onRefresh={noop}
+      />,
     );
     expect(getByText("In set")).not.toBeNull();
     expect(getByRole("combobox").textContent).toBe("0.1.4");
@@ -126,7 +147,13 @@ describe("ProviderCatalogTable", () => {
   test("a set whose held version left the catalog shows the package as held at another version", () => {
     const answer = catalogAnswer([catalogRow({ version: "0.1.5", inSet: "other-version" })]);
     const { getByText, getByRole } = render(
-      <ProviderCatalogTable state={{ kind: "ready", answer }} busy={false} onPlan={noop} onRefresh={noop} />,
+      <ProviderCatalogTable
+        bundledVersions={{}}
+        state={{ kind: "ready", answer }}
+        busy={false}
+        onPlan={noop}
+        onRefresh={noop}
+      />,
     );
     expect(getByText("Other version in set")).not.toBeNull();
     expect(getByRole("button", { name: "Change @libredb/provider-redis to 0.1.5" })).not.toBeNull();
@@ -142,7 +169,13 @@ describe("ProviderCatalogTable", () => {
       }),
     ]);
     const { getByRole, getByText, queryByRole } = render(
-      <ProviderCatalogTable state={{ kind: "ready", answer }} busy={false} onPlan={noop} onRefresh={noop} />,
+      <ProviderCatalogTable
+        bundledVersions={{}}
+        state={{ kind: "ready", answer }}
+        busy={false}
+        onPlan={noop}
+        onRefresh={noop}
+      />,
     );
     expect(getByText("Withdrawn")).not.toBeNull();
     const reason = getByRole("listitem");
@@ -162,7 +195,13 @@ describe("ProviderCatalogTable", () => {
       }),
     ]);
     const { getByRole, queryByRole } = render(
-      <ProviderCatalogTable state={{ kind: "ready", answer }} busy={false} onPlan={noop} onRefresh={noop} />,
+      <ProviderCatalogTable
+        bundledVersions={{}}
+        state={{ kind: "ready", answer }}
+        busy={false}
+        onPlan={noop}
+        onRefresh={noop}
+      />,
     );
     fireEvent.keyDown(getByRole("combobox"), { key: "ArrowDown" });
     fireEvent.keyDown(getByRole("option", { name: "0.1.5" }), { key: "Enter" });
@@ -170,25 +209,94 @@ describe("ProviderCatalogTable", () => {
     expect(getByRole("button", { name: "Remove @libredb/provider-redis" })).not.toBeNull();
   });
 
-  test("a package in Studio's bundled set is shown as Bundled, with no refusal and no Install", () => {
+  test("packages that can be acted on come first: installable, then in the set, then refused other than bundled", () => {
+    const answer = catalogAnswer([
+      catalogRow({ name: "@libredb/provider-a-bundled", installable: false, reasons: [BUNDLED] }),
+      catalogRow({ name: "@libredb/provider-b-refused", installable: false, reasons: [NATIVE] }),
+      catalogRow({ name: "@libredb/provider-c-held", inSet: "same" }),
+      catalogRow({ name: "@libredb/provider-d-installable" }),
+      catalogRow({ name: "@libredb/provider-e-installable" }),
+    ]);
+    const { getAllByTestId } = render(
+      <ProviderCatalogTable
+        bundledVersions={{}}
+        state={{ kind: "ready", answer }}
+        busy={false}
+        onPlan={noop}
+        onRefresh={noop}
+      />,
+    );
+    expect(getAllByTestId("provider-catalog-row").map((row) => row.querySelector("td")?.textContent)).toEqual([
+      "@libredb/provider-d-installable",
+      "@libredb/provider-e-installable",
+      "@libredb/provider-c-held",
+      "@libredb/provider-b-refused",
+    ]);
+  });
+
+  test("a catalog of bundled packages alone says it holds nothing beyond them", () => {
+    const answer = catalogAnswer([catalogRow({ installable: false, reasons: [BUNDLED] })]);
+    const { getByRole } = render(
+      <ProviderCatalogTable
+        bundledVersions={{}}
+        state={{ kind: "ready", answer }}
+        busy={false}
+        onPlan={noop}
+        onRefresh={noop}
+      />,
+    );
+    expect(getByRole("table", { name: "Provider catalog" }).textContent).toContain(
+      "The catalog holds no package beyond the ones bundled with this image.",
+    );
+  });
+
+  test("bundled packages sit in a collapsed section below, each with the version Studio ships as text, no refusal and no action", () => {
     const answer = catalogAnswer([
       catalogRow({
+        name: "@libredb/provider-kafka",
+        version: "0.1.2",
+        engines: ["kafka"],
         installable: false,
-        reasons: [
-          { rule: BUNDLED_NAME_RULE, sentence: "the bundled providers directory holds a package of this name" },
-          { rule: "install-native", sentence: "the catalog states a native addon for this version" },
-        ],
+        reasons: [BUNDLED, NATIVE],
       }),
+      catalogRow({
+        name: "@libredb/provider-kafka",
+        version: "0.1.3",
+        engines: ["kafka"],
+        installable: false,
+        reasons: [BUNDLED],
+      }),
+      catalogRow({
+        name: "@libredb/provider-mqtt",
+        version: "0.1.4",
+        engines: ["mqtt"],
+        installable: false,
+        reasons: [BUNDLED],
+      }),
+      catalogRow({ name: "@libredb/provider-libsql", version: "0.1.3", engines: ["libsql"] }),
     ]);
-    const { getByText, queryByRole, queryByText } = render(
-      <ProviderCatalogTable state={{ kind: "ready", answer }} busy={false} onPlan={noop} onRefresh={noop} />,
+    const { getByText, getAllByTestId, queryByText } = render(
+      <ProviderCatalogTable
+        bundledVersions={{ "@libredb/provider-kafka": "0.1.3" }}
+        state={{ kind: "ready", answer }}
+        busy={false}
+        onPlan={noop}
+        onRefresh={noop}
+      />,
     );
-    expect(getByText("Bundled")).not.toBeNull();
-    expect(getByText("Ships with Studio; it updates when Studio is updated.")).not.toBeNull();
-    expect(queryByText("Not installable")).toBeNull();
+    expect(getAllByTestId("provider-catalog-row")).toHaveLength(1);
+    const details = getByText("Bundled with this image (2)").closest("details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain("Ships with Studio; it updates when Studio is updated.");
+    const rows = within(details).getAllByTestId("provider-catalog-bundled-row");
+    expect(rows.map((row) => Array.from(row.querySelectorAll("td")).map((cell) => cell.textContent))).toEqual([
+      ["@libredb/provider-kafka", "0.1.3", "kafka"],
+      ["@libredb/provider-mqtt", "Not among this replica's packages", "mqtt"],
+    ]);
+    expect(within(details).queryByRole("combobox")).toBeNull();
+    expect(within(details).queryByRole("button")).toBeNull();
     expect(queryByText(BUNDLED_NAME_RULE)).toBeNull();
-    expect(queryByRole("listitem")).toBeNull();
-    expect(queryByRole("button", { name: /^Install / })).toBeNull();
+    expect(queryByText("Not installable")).toBeNull();
   });
 
   test("any other refused version is Not installable; nothing is planned while a plan runs", () => {
@@ -199,14 +307,26 @@ describe("ProviderCatalogTable", () => {
       }),
     ]);
     const { getByRole, getByText, rerender } = render(
-      <ProviderCatalogTable state={{ kind: "ready", answer: refused }} busy={false} onPlan={noop} onRefresh={noop} />,
+      <ProviderCatalogTable
+        bundledVersions={{}}
+        state={{ kind: "ready", answer: refused }}
+        busy={false}
+        onPlan={noop}
+        onRefresh={noop}
+      />,
     );
     expect(getByText("Not installable")).not.toBeNull();
     expect(getByRole("listitem").firstElementChild?.textContent).toBe(
       "The bundled package x serves its engine id redis.",
     );
     rerender(
-      <ProviderCatalogTable state={{ kind: "ready", answer: catalogAnswer() }} busy onPlan={noop} onRefresh={noop} />,
+      <ProviderCatalogTable
+        bundledVersions={{}}
+        state={{ kind: "ready", answer: catalogAnswer() }}
+        busy
+        onPlan={noop}
+        onRefresh={noop}
+      />,
     );
     expect(getByRole("button", { name: "Install @libredb/provider-redis 0.1.4" }).hasAttribute("disabled")).toBe(true);
   });
@@ -215,6 +335,7 @@ describe("ProviderCatalogTable", () => {
     const onRefresh = mock(() => {});
     const { getByRole } = render(
       <ProviderCatalogTable
+        bundledVersions={{}}
         state={{ kind: "ready", answer: catalogAnswer([]) }}
         busy={false}
         onPlan={noop}

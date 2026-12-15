@@ -186,7 +186,15 @@ export function ProviderPackagesTab() {
           Provider set
         </h2>
         {install.mode === "store" ? (
-          <ProviderInstallScreen install={install} onApplied={() => setReload((value) => value + 1)} />
+          <ProviderInstallScreen
+            bundledVersions={Object.fromEntries(
+              read.packages
+                .filter(({ directory }) => directory === "bundled")
+                .map(({ name, version }) => [name, version]),
+            )}
+            install={install}
+            onApplied={() => setReload((value) => value + 1)}
+          />
         ) : (
           <ProviderInstallStatus install={install} revertTarget={null} busy={false} onRevert={() => {}} />
         )}
