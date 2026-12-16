@@ -86,8 +86,8 @@ export async function releaseAccountWorkspace(signOut: () => Promise<Response>):
 
   const sync = mountedSync;
   // A page with no sync (the admin dashboard) cannot push what an earlier sign-out kept, so it
-  // keeps the copy for this account rather than clear those changes. A copy the server keeps
-  // nothing for yet has no such changes: what was made in it stays in this browser until the
+  // keeps the copy for this account rather than clear those changes. A copy the server takes
+  // nothing from has no such changes: what was made in it stays in this browser until the
   // sign-out, as the notice says.
   let changesKept = !sync && hasUnsavedCollections() && !isServerStorageRefused();
   if (sync) {

@@ -22,8 +22,13 @@ function holdText({ reason, legacyKeys }: StorageHold): { title: string; text: s
       };
     case "unread":
       return {
-        title: "Your saved work could not be read.",
-        text: "The server did not say where it is filed, so nothing is read from or saved to the server. Until it does, changes you make stay in this browser only. Saved work on the server may replace them later.",
+        title: "Your saved work could not be read yet.",
+        text: "The server did not say where it is filed, and is asked again by itself. Until it answers, changes you make stay in this browser only. They are saved to the server afterwards, unless saved work from before the upgrade came back to this account: that replaces them.",
+      };
+    case "moved":
+      return {
+        title: "Your saved work is ready.",
+        text: "Saved work from before the upgrade came back to this account. Reload the page to use it. It replaces the changes you made in this browser, and signing out removes them.",
       };
   }
 }
@@ -69,7 +74,7 @@ export function StorageOwnerNotice({
           disabled={checking}
           onClick={() => void check()}
         >
-          Check again
+          {hold.reason === "moved" ? "Reload" : "Check again"}
         </Button>
       </div>
     );

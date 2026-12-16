@@ -189,43 +189,59 @@ export function hasUnsavedCollections(): boolean {
 }
 
 /**
- * Set while the copy must not reach the server, with why (docs/STORAGE.md, While saved work waits for a decision):
- * `pending`, the user's earlier rows wait for an administrator; `issuer`, the account comes from another issuer;
- * `unread`, the server has not said which. A reload reads it to let the rows that came back win over the copy.
+ * Why the server takes nothing from the copy (docs/STORAGE.md, While saved work waits for a decision): `pending`, the
+ * user's earlier rows wait for an administrator; `issuer`, the account comes from another issuer; `moved`, the earlier
+ * rows came back and replace the copy at the next load.
+ */
+export type OwnerRefusalReason = "pending" | "issuer" | "moved";
+
+/**
+ * Set to that reason while it holds. Only a sign-out on a page with no sync (the admin pages) reads it: the unsaved
+ * collections of such a copy never reach the server, so they are cleared with it rather than kept for the next sign-in.
  */
 const OWNER_HOLD_KEY = `${KEY_PREFIX}owner_hold`;
 
-export type OwnerHoldReason = "pending" | "issuer" | "unread";
-
-/** Record that the copy is held, while it is still this tab's. */
-export function holdBrowserCopy(reason: OwnerHoldReason): void {
+/** Record why the server takes nothing from the copy, or with null that it may, while the copy is still this tab's. */
+export function recordOwnerRefusal(reason: OwnerRefusalReason | null): void {
   if (!isClient() || !holdsAccountWorkspace()) return;
-  localStorage.setItem(OWNER_HOLD_KEY, reason);
+  if (reason === null) localStorage.removeItem(OWNER_HOLD_KEY);
+  else localStorage.setItem(OWNER_HOLD_KEY, reason);
 }
 
-/** The copy reaches the server again. */
-export function releaseBrowserCopy(): void {
-  if (!isClient() || !holdsAccountWorkspace()) return;
-  localStorage.removeItem(OWNER_HOLD_KEY);
-}
-
-export function isBrowserCopyHeld(): boolean {
+/** Whether the server takes nothing from the copy, so a sign-out has nothing to save. */
+export function isServerStorageRefused(): boolean {
   return isClient() && localStorage.getItem(OWNER_HOLD_KEY) !== null;
 }
 
-/** Whether the server said that it keeps nothing for this account yet, so a sign-out has nothing to save. */
-export function isServerStorageRefused(): boolean {
-  if (!isClient()) return false;
-  const reason = localStorage.getItem(OWNER_HOLD_KEY);
-  return reason === "pending" || reason === "issuer";
+/** One move of a user's earlier rows to the account: the earlier key and when it was decided. */
+export interface OwnerMove {
+  legacyKey: string;
+  decidedAt: string | null;
 }
 
 /**
- * Drop what was changed in a held copy, its unsaved collections and its first migration, right before the pulled rows
- * are written: a collection the server does not hold is gone too. Editor tabs and drafts stay, since no row replaces
- * them.
+ * The move the copy was pulled after. A copy that does not name the user's move was made without the rows that came
+ * back, so they replace it; one that does is sent as any other.
  */
-export function dropHeldCollections(): void {
+const PULLED_MOVE_KEY = `${KEY_PREFIX}pulled_move`;
+
+const moveRecord = ({ legacyKey, decidedAt }: OwnerMove) => JSON.stringify([legacyKey, decidedAt]);
+
+/** Record that the copy now holds the rows pulled after `move`, while it is still this tab's. */
+export function recordPulledMove(move: OwnerMove): void {
+  if (!isClient() || !holdsAccountWorkspace()) return;
+  localStorage.setItem(PULLED_MOVE_KEY, moveRecord(move));
+}
+
+export function isPulledAfter(move: OwnerMove): boolean {
+  return isClient() && localStorage.getItem(PULLED_MOVE_KEY) === moveRecord(move);
+}
+
+/**
+ * Drop the copy's collections, its unsaved ones and its first migration, right before the rows that came back are
+ * written: a collection the server does not hold is gone too. Editor tabs and drafts stay, since no row replaces them.
+ */
+export function dropCollections(): void {
   if (!isClient() || !holdsAccountWorkspace()) return;
   localStorage.setItem(SERVER_MIGRATED_KEY, new Date().toISOString());
   localStorage.removeItem(UNSAVED_COLLECTIONS_KEY);
@@ -262,7 +278,7 @@ export function holdsAccountWorkspace(storage: Pick<Storage, "getItem"> = localS
 
 /**
  * Every key that holds the signed-in account's browser copy: the synced collections, the
- * unsynced drafts and hints, and the keys that say whose copy it is and whether it is held. Per-browser
+ * unsynced drafts and hints, and the keys that say whose copy it is and what may be done with it. Per-browser
  * preferences (theme, line numbers, the star prompt counters) are not on it.
  */
 const ACCOUNT_KEYS: readonly string[] = [
@@ -271,6 +287,7 @@ const ACCOUNT_KEYS: readonly string[] = [
   AGENT_THREAD_KEY,
   UNSAVED_COLLECTIONS_KEY,
   OWNER_HOLD_KEY,
+  PULLED_MOVE_KEY,
   SERVER_MIGRATED_KEY,
   WORKSPACE_OWNER_KEY,
 ];

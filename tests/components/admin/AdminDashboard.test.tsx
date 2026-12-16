@@ -96,40 +96,6 @@ describe("AdminDashboard", () => {
     expect(await linked({ status: 500, json: { error: "down" } })).toBe("/admin/storage-owners");
   });
 
-  describe("an administrator whose own saved work waits", () => {
-    const HELD = "libredb_owner_hold";
-    beforeEach(() => localStorage.clear());
-    afterEach(() => localStorage.clear());
-
-    async function recordedFor(owners: MockFetchResponse, own: MockFetchResponse) {
-      localStorage.removeItem(HELD);
-      cleanup();
-      const fetchMock = mockGlobalFetch({ "/api/admin/storage-owners": owners, "/api/storage/owner": own });
-      await act(async () => {
-        render(<AdminDashboard>content</AdminDashboard>);
-      });
-      const asked = fetchMock.mock.calls.some(([input]) => String(input) === "/api/storage/owner");
-      return { asked, held: localStorage.getItem(HELD) };
-    }
-
-    test("has the browser copy recorded as held, since a setting changed here reaches the editor's first load", async () => {
-      const kept = { json: { keys: [], waiting: 1 } };
-      expect(await recordedFor(kept, { json: { state: "pending", claims: [] } })).toEqual({
-        asked: true,
-        held: "pending",
-      });
-      expect(await recordedFor(kept, { status: 500, json: {} })).toEqual({ asked: true, held: "unread" });
-      expect(await recordedFor(kept, { json: { state: "ready", claims: [] } })).toEqual({ asked: true, held: null });
-    });
-
-    test("is not asked for where no earlier key is decided", async () => {
-      expect(await recordedFor({ status: 404, json: {} }, { json: { state: "ready", claims: [] } })).toEqual({
-        asked: false,
-        held: null,
-      });
-    });
-  });
-
   test("marks active section from pathname", async () => {
     setMockPathname("/admin/operations");
     let renderResult: ReturnType<typeof render>;

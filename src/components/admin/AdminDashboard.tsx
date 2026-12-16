@@ -2,10 +2,9 @@
 
 import { appFetch } from "@/lib/config/base-path";
 import { releaseAccountWorkspace } from "@/lib/storage/sign-out";
-import { holdWaitingCopy } from "@/lib/storage/workspace-owner";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { type ReactNode, useEffect } from "react";
+import type { ReactNode } from "react";
 import { useStorageOwners } from "@/components/admin/storage-owners/use-storage-owners";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,10 +45,6 @@ export default function AdminDashboard({ children }: AdminDashboardProps) {
   const { view: owners } = useStorageOwners();
   // Only OIDC sign-in with a server store has earlier keys; a read that failed keeps the link, whose page says why.
   const ownersKept = owners.kind === "ready" || owners.kind === "failed";
-  // The administrator's own earlier rows can wait too, and these pages change the browser copy with no sync.
-  useEffect(() => {
-    if (ownersKept) void holdWaitingCopy();
-  }, [ownersKept]);
   const sections = ADMIN_SECTIONS.filter((section) => section !== "storage-owners" || ownersKept);
 
   const handleLogout = async () => {

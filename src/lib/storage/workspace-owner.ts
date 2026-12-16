@@ -6,8 +6,7 @@
  */
 
 import { appFetch } from "@/lib/config/base-path";
-import { logger } from "@/lib/logger";
-import { claimAccountWorkspace, holdBrowserCopy, SERVER_MIGRATED_KEY, WORKSPACE_OWNER_KEY } from "./local-storage";
+import { claimAccountWorkspace, SERVER_MIGRATED_KEY, WORKSPACE_OWNER_KEY } from "./local-storage";
 import type { SessionOwnerState } from "./session-owner";
 import type { StorageConfigResponse } from "./types";
 
@@ -47,23 +46,6 @@ export async function readStorageOwnerState(): Promise<SessionOwnerState> {
     throw new Error("Could not read the storage owner: no known state");
   }
   return body;
-}
-
-/**
- * For a page that changes the browser copy with no sync of its own (the admin pages): record that the copy is held
- * while the signed-in user's earlier rows wait, so the editor's next load lets the rows that came back win. A read
- * that fails records it too. An answer of `ready` leaves an earlier record for that load to settle.
- */
-export async function holdWaitingCopy(): Promise<void> {
-  try {
-    const { state } = await readStorageOwnerState();
-    if (state !== "ready") holdBrowserCopy(state);
-  } catch (err) {
-    logger.warn("Could not read whether saved work waits for a decision", {
-      error: err instanceof Error ? err.message : String(err),
-    });
-    holdBrowserCopy("unread");
-  }
 }
 
 /**

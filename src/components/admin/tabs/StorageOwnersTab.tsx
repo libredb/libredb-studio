@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { OwnerDecisionDialog } from "@/components/admin/storage-owners/OwnerDecisionDialog";
@@ -44,7 +44,22 @@ export function StorageOwnersTab() {
   const { view, refresh, decide } = useStorageOwners();
   const [asked, setAsked] = useState<AskedDecision | null>(null);
   const [report, setReport] = useState<Report | null>(null);
+  const openerRef = useRef<Element | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const close = () => setAsked(null);
+
+  function ask(decision: AskedDecision) {
+    openerRef.current = document.activeElement;
+    setAsked(decision);
+  }
+
+  // The dialog hands focus back to the button that opened it. A decision takes that button out of the list, before or
+  // after the dialog closes, and focus would fall to the page: the heading takes it instead.
+  useEffect(() => {
+    if (asked !== null || openerRef.current === null || openerRef.current.isConnected) return;
+    openerRef.current = null;
+    if (document.activeElement === document.body) headingRef.current?.focus();
+  }, [asked, view]);
 
   /** Sends a decision; `done` says what was made of it, and a refusal is handed back to the dialog. */
   async function settle(
@@ -166,7 +181,12 @@ export function StorageOwnersTab() {
     <section aria-labelledby="storage-owners-heading" className="space-y-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1">
-          <h2 id="storage-owners-heading" className="text-lg font-semibold tracking-tight text-fg">
+          <h2
+            id="storage-owners-heading"
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-lg font-semibold tracking-tight text-fg outline-none"
+          >
             Storage owners
           </h2>
           <p className="text-sm text-fg-muted">
@@ -187,7 +207,7 @@ export function StorageOwnersTab() {
                 type="button"
                 size="sm"
                 className="bg-brand-solid text-white hover:bg-brand-solid-hover"
-                onClick={() => setAsked({ action: "approve-uncontested", entries: uncontested })}
+                onClick={() => ask({ action: "approve-uncontested", entries: uncontested })}
               >
                 Approve all uncontested
               </Button>
@@ -227,7 +247,7 @@ export function StorageOwnersTab() {
               No saved work is filed under an earlier key.
             </p>
           ) : (
-            keys.map((entry) => <OwnerKeyCard key={entry.legacyKey} entry={entry} onAsk={setAsked} />)
+            keys.map((entry) => <OwnerKeyCard key={entry.legacyKey} entry={entry} onAsk={ask} />)
           )}
         </>
       )}

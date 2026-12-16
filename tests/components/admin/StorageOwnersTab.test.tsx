@@ -385,4 +385,65 @@ describe("StorageOwnersTab", () => {
       expect(names(await renderTab())).not.toContain("Approve all uncontested");
     });
   });
+
+  describe("focus after a decision", () => {
+    // Compared as text: a failed comparison of two elements prints the whole tree.
+    const focused = () => {
+      const element = document.activeElement as HTMLElement;
+      return `${element.tagName} ${element.getAttribute("aria-label") ?? element.textContent}`;
+    };
+
+    async function open(view: View, name: string) {
+      view.getByRole("button", { name }).focus();
+      await press(view, name);
+    }
+
+    test("goes to the heading once an approval removed its button", async () => {
+      const view = await renderTab();
+      await open(view, "Approve Ada for ada@example.com");
+      keys = [key("ada@example.com", { state: "moved", claimants: [claimant({ state: "moved" })] })];
+      await press(dialogOf(view), "Approve");
+      await waitFor(() => expect(focused()).toBe("H2 Storage owners"));
+    });
+
+    test("goes to the heading once a deletion removed its key", async () => {
+      keys = [key("old@example.com", { state: "unclaimed", claimants: [] })];
+      const view = await renderTab();
+      await open(view, "Delete the saved work under old@example.com");
+      fireEvent.change(dialogOf(view).getByRole("textbox"), { target: { value: "old@example.com" } });
+      keys = [];
+      await press(dialogOf(view), "Delete saved work");
+      await waitFor(() => expect(focused()).toBe("H2 Storage owners"));
+    });
+
+    test("goes to the heading when a refused decision's button is gone by the time its dialog closes", async () => {
+      const view = await renderTab();
+      await open(view, "Reject Ada for ada@example.com");
+      decisionAnswer = { status: 409, json: { error: "Already decided" } };
+      keys = [];
+      await press(dialogOf(view), "Reject");
+      expect(dialogOf(view).getByRole("alert").textContent).toBe("Already decided");
+      await press(dialogOf(view), "Cancel");
+      await waitFor(() => expect(focused()).toBe("H2 Storage owners"));
+    });
+
+    test("goes back to the button that is still there", async () => {
+      const view = await renderTab();
+      const name = "Reject Ada for ada@example.com";
+      await open(view, name);
+      await press(dialogOf(view), "Cancel");
+      await waitFor(() => expect(focused()).toBe(`BUTTON ${name}`));
+    });
+
+    test("stays where the administrator moved it before the list was read again", async () => {
+      const view = await renderTab();
+      await open(view, "Reject Ada for ada@example.com");
+      await press(dialogOf(view), "Cancel");
+      await waitFor(() => expect(focused()).toBe("BUTTON Reject Ada for ada@example.com"));
+      view.getByRole("button", { name: "Refresh" }).focus();
+      keys = [];
+      await press(view, "Refresh");
+      expect(focused()).toBe("BUTTON Refresh");
+    });
+  });
 });

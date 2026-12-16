@@ -1,132 +1,32 @@
 import "../setup-dom";
 
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { useStorageSync } from "@/hooks/use-storage-sync";
-import { holdWorkspaceOwner } from "@/lib/config/base-path";
 import { storage } from "@/lib/storage";
-import { releaseAccountWorkspace } from "@/lib/storage/sign-out";
-import type { SessionOwnerClaim, SessionOwnerState } from "@/lib/storage/session-owner";
-import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../helpers/mock-fetch";
+import type { MockFetchResponse } from "../helpers/mock-fetch";
+import {
+  approve,
+  claim,
+  EARLIER_KEY,
+  HELD_KEY,
+  load,
+  MIGRATED_KEY,
+  openOwnerServer,
+  pastDebounce,
+  query,
+  reload,
+  save,
+  savedIds,
+  server,
+  serverIds,
+  signOut,
+  UNSAVED_KEY,
+  USERNAME,
+} from "../helpers/storage-owner-browser";
 
-/**
- * The sync of a browser whose user's earlier rows wait for a decision, over the real storage facade and a server that
- * answers as the storage routes do: 409 while they wait, the moved rows once they moved (docs/STORAGE.md, While saved
- * work waits for a decision).
- */
-
-const USERNAME = "ada@example.com";
-const EARLIER_KEY = "ada@example.com";
-const HELD_KEY = "libredb_owner_hold";
-const UNSAVED_KEY = "libredb_unsaved_collections";
-const MIGRATED_KEY = "libredb_server_migrated";
-
-const query = (id: string) => ({
-  id,
-  name: id,
-  query: `SELECT '${id}'`,
-  createdAt: "2026-12-01",
-  updatedAt: "2026-12-01",
-});
-
-/** Longer than the sync's debounce, so a push it armed would have been sent. */
-const pastDebounce = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 700)));
-
-const claim = (state: SessionOwnerClaim["state"], legacyKey = EARLIER_KEY): SessionOwnerClaim => ({
-  legacyKey,
-  state,
-  offeredAt: "2026-12-16T09:00:00.000Z",
-  decidedAt: state === "pending" ? null : "2026-12-16T10:00:00.000Z",
-});
-
-interface Server {
-  owner: SessionOwnerState;
-  /** What GET /api/storage/owner answers in place of `owner`, such as a failure. */
-  ownerAnswer: (() => MockFetchResponse | Promise<MockFetchResponse>) | null;
-  /** What GET /api/storage answers in place of the rows. */
-  pullAnswer: (() => MockFetchResponse | Promise<MockFetchResponse>) | null;
-  username: string;
-  rows: Record<string, unknown>;
-  /** The storage requests it was sent, in order. */
-  requests: string[];
-}
-
-let server: Server;
-const reload = mock(() => {});
-const originalReload = window.location.reload;
-
-async function answer(req: Request): Promise<MockFetchResponse> {
-  const { pathname } = new URL(req.url);
-  if (pathname === "/api/storage/config") return { json: { provider: "sqlite", serverMode: true } };
-  if (pathname === "/api/auth/me") return { json: { user: { username: server.username, role: "user" } } };
-  server.requests.push(`${req.method} ${pathname}`);
-  if (pathname === "/api/storage/owner") return server.ownerAnswer?.() ?? { json: server.owner };
-  if (server.owner.state !== "ready") {
-    const code = server.owner.state === "pending" ? "STORAGE_OWNER_PENDING" : "STORAGE_OWNER_ISSUER";
-    return { status: 409, json: { error: "Refused", code, statusCode: 409 } };
-  }
-  if (pathname === "/api/storage" && server.pullAnswer !== null) return server.pullAnswer();
-  if (pathname === "/api/storage") return { json: server.rows };
-  if (pathname === "/api/storage/migrate") {
-    Object.assign(server.rows, await req.json());
-    return { json: { ok: true } };
-  }
-  const { data } = (await req.json()) as { data: unknown };
-  server.rows[pathname.slice("/api/storage/".length)] = data;
-  return { json: { ok: true } };
-}
-
-const savedIds = () => storage.getSavedQueries().map(({ id }) => id);
-const serverIds = () => (server.rows.saved_queries as { id: string }[] | undefined)?.map(({ id }) => id);
-
-/** Loads the page: a new tab holds no claim of its own yet. */
-async function load() {
-  cleanup();
-  holdWorkspaceOwner(null);
-  server.requests = [];
-  const { result } = renderHook(() => useStorageSync());
-  await waitFor(() => expect(result.current.isReady).toBe(true));
-  return result;
-}
-
-const save = (id: string) => act(() => storage.saveQuery(query(id) as never));
-
-/** Signs out as the editor and the admin dashboard do. */
-async function signOut(status = 200) {
-  let result!: Awaited<ReturnType<typeof releaseAccountWorkspace>>;
-  await act(async () => {
-    result = await releaseAccountWorkspace(async () => new Response("{}", { status }));
-  });
-  return result;
-}
-
-/** The decision for the caller: the earlier rows are served from now on. */
-function approve() {
-  server.owner = { state: "ready", claims: [claim("moved")] };
-  server.rows = { saved_queries: [query("moved")] };
-}
-
-beforeEach(() => {
-  localStorage.clear();
-  reload.mockClear();
-  Object.defineProperty(window.location, "reload", { value: reload, configurable: true });
-  server = {
-    owner: { state: "pending", claims: [claim("pending")] },
-    ownerAnswer: null,
-    pullAnswer: null,
-    username: USERNAME,
-    rows: {},
-    requests: [],
-  };
-  mockGlobalFetch({ "/api/": answer });
-});
-
-afterEach(() => {
-  cleanup();
-  restoreGlobalFetch();
-  holdWorkspaceOwner(null);
-  Object.defineProperty(window.location, "reload", { value: originalReload, configurable: true });
-});
+/** docs/STORAGE.md, While saved work waits for a decision. */
+openOwnerServer();
 
 describe("useStorageSync while the user's earlier rows wait for a decision", () => {
   test("a change made while waiting never replaces the rows that come back", async () => {
@@ -295,8 +195,8 @@ describe("useStorageSync while the user's earlier rows wait for a decision", () 
     await pastDebounce();
 
     expect(server.requests).toEqual(["GET /api/storage/owner"]);
-    // Recorded, so a reload before the answer does not push it over rows that came back.
-    expect(localStorage.getItem(HELD_KEY)).toBe("unread");
+    // Named as unsaved, so a page closed before the answer pushes it at the next load.
+    expect(JSON.parse(localStorage.getItem(UNSAVED_KEY)!)).toEqual(["saved_queries"]);
 
     release();
     await waitFor(() => expect(result.current.isReady).toBe(true));
@@ -338,7 +238,7 @@ describe("useStorageSync while the user's earlier rows wait for a decision", () 
 
       expect(server.requests).toEqual(["GET /api/storage/owner"]);
       expect(result.current.hold).toEqual({ reason: "unread", legacyKeys: [] });
-      expect(localStorage.getItem(HELD_KEY)).toBe("unread");
+      expect(localStorage.getItem(HELD_KEY)).toBeNull();
 
       server.ownerAnswer = null;
       approve();
@@ -372,7 +272,7 @@ describe("useStorageSync while the user's earlier rows wait for a decision", () 
       expect(await signOut()).toMatchObject({ signedOut: true, changesKept: true });
       expect(server.requests).toEqual(["GET /api/storage/owner"]);
       expect(savedIds()).toEqual(["held"]);
-      expect(localStorage.getItem(HELD_KEY)).toBe("unread");
+      expect(localStorage.getItem(HELD_KEY)).toBeNull();
     });
 
     test.each([

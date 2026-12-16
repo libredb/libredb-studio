@@ -2101,9 +2101,9 @@ interface StorageSyncState {
   isReady: boolean;          // Init complete (config fetched + initial pull done)?
   lastSyncedAt: Date | null; // Last successful sync timestamp
   syncError: string | null;  // Last error message (null = healthy)
-  hold: StorageHold | null;  // Why nothing is sent or read: "pending", "issuer" or "unread", with the earlier keys
+  hold: StorageHold | null;  // Why nothing is sent or read: "pending", "issuer", "moved" or "unread", with the earlier keys
   refusedKeys: string[];     // Earlier keys that went to another account, on the one load that says so
-  checkHold(): Promise<void>; // Asks again, and reloads the page once the copy is no longer held
+  checkHold(): Promise<void>; // Asks again, and reloads the page when only a load can end the hold
 }
 ```
 
@@ -2131,12 +2131,14 @@ App Mount
   │                          │
   │   ┌──────────────────────▼──────────────────────┐
   │   │ Hold: GET /api/storage/owner                │
-  │   │  ├─ ready → go on                           │
-  │   │  ├─ ready, the copy was held and the        │
-  │   │  │   user's rows moved → pull only, and the │
-  │   │  │   answer replaces the copy               │
+  │   │  ├─ ready, the user's rows moved and the    │
+  │   │  │   copy does not name that move → pull    │
+  │   │  │   only: the answer replaces the copy,    │
+  │   │  │   which then names the move              │
+  │   │  ├─ ready otherwise → go on                 │
   │   │  └─ pending, issuer or no answer → hold:    │
-  │   │      nothing is migrated, pushed or pulled  │
+  │   │      nothing is migrated, pushed or pulled; │
+  │   │      no answer is asked for again           │
   │   └──────────────────────┬──────────────────────┘
   │                          │
   │   ┌──────────────────────▼──────────────────────┐
@@ -2185,22 +2187,33 @@ In every other sign-in mode the answer is always `ready`, and the order is the u
 |---|---|---|
 | `pending` | Works on the browser copy alone | Which earlier key the saved work is filed under, and that an administrator has to confirm it |
 | `issuer` | Works on the browser copy alone | That the account comes from another issuer than `OIDC_ISSUER` |
-| An error, no answer, or a state this version does not know | Works on the browser copy alone | That the server did not say where the saved work is |
+| An error, no answer, or a state this version does not know (`unread`) | Works on the browser copy alone, and asks again by itself | That the server did not say where the saved work is |
 
-- The notice also says that changes made meanwhile stay in this browser only, and that saved work replaces them later.
-- `libredb_owner_hold` records the hold in the copy, so a reload knows about it.
-  There is no timer: the copy stays held until the page is loaded again, and **Check again** asks the server and reloads the page once the copy is no longer held.
-- A push answered 409 `STORAGE_OWNER_PENDING` or `STORAGE_OWNER_ISSUER` holds the copy of an open page the same way and is not retried.
-- **The rows moved:** the next load only pulls, and what it pulls replaces every collection of the held copy.
-  Until that pull succeeds the copy stays held.
+The notice also says what happens to the changes made meanwhile, which stay in this browser only.
+
+**Which side wins.** `libredb_pulled_move` names the move the copy was pulled after: the earlier key and the time of the decision.
+It is written only once every row of a pull that followed the move is in the copy.
+
+- **The user's rows moved and the copy does not name that move:** the load only pulls, and what it pulls replaces every collection of the copy, changes not yet pushed included.
+  This covers a copy that was held, a browser the user has not used before, and a tab that was open over the move.
+  Until that pull succeeds nothing is sent.
   Open editor tabs and object-source drafts stay, since no row replaces them.
-- **Every offer was refused:** nothing comes back, so the next load migrates, pushes and pulls as usual, and what was made meanwhile is saved.
-  One line, shown once in a browser, says which key belongs to another account.
-- **Sign-out:** with `pending` or `issuer` nothing is pushed and the copy is cleared, the changes made meanwhile with it.
-  With no answer from the server the changes are kept for this account, as after a push that did not land.
-- **A different account** clears the copy and the record.
+- **No rows moved, or the copy names the move:** the load migrates, pushes and pulls as usual, so changes made while the server did not answer are saved.
 
-The admin pages change masking rules and thresholds in the browser copy without the hook, so where earlier keys are decided they ask the same question and record the hold too.
+**How a hold ends.**
+
+- **`unread`** is temporary: the owner is asked for again after 1 second, then with twice the delay each time up to 30 seconds, as a failed push is, and **Check again** asks at once.
+  Once the answer is `ready`, the hold ends without a reload and the changes are pushed.
+  When the rows that moved have to replace the copy, nothing is written under the open page: the copy stays held (`moved`), and the notice asks for the reload.
+  When the answer is `pending` or `issuer`, that hold takes over.
+- **`pending` and `issuer`** have no timer: the copy stays held until the page is loaded again, and **Check again** asks the server and reloads the page once the answer is `ready`.
+- A push answered 409 `STORAGE_OWNER_PENDING` or `STORAGE_OWNER_ISSUER` holds the copy of an open page the same way and is not retried.
+- **Every offer was refused:** nothing comes back, so what was made meanwhile is saved at the next load.
+  One line, shown once in a browser, says which key belongs to another account.
+- **Sign-out:** with `pending`, `issuer` or `moved` nothing is pushed and the copy is cleared, the changes made meanwhile with it.
+  `libredb_owner_hold` records these three in the copy, for a sign-out on an admin page, which has no sync to ask.
+  With no answer from the server the changes are kept for this account, as after a push that did not land.
+- **A different account** clears the copy and both records.
 
 ### The Browser Copy Belongs to the Signed-In Account
 
@@ -2209,7 +2222,7 @@ Every page that reads it (the editor, the admin dashboard and the monitoring pag
 The settings pages (`/settings/mcp`, `/settings/authenticator`) do not read the copy but render inside the gate too, because a sign-in can land on them, and the gate records the owner there.
 While the check runs, those pages show a loading indicator; when the signed-in account cannot be read, they show a message instead of the copy.
 They show it too when `GET /api/storage/config` cannot be read and the copy carries an owner or the migration flag, both written only in server mode; a copy with neither renders as it is, so local mode does not change.
-The copy is every synced collection, the editor tabs (never stored on the server), the object-source drafts, the agent thread hint, the names of the collections a sign-out could not push, the record that the copy is held, the migration flag and the owner key itself; per-browser preferences such as the theme and line numbers are not part of it.
+The copy is every synced collection, the editor tabs (never stored on the server), the object-source drafts, the agent thread hint, the names of the collections a sign-out could not push, the record that the copy is held, the name of the move it was pulled after, the migration flag and the owner key itself; per-browser preferences such as the theme and line numbers are not part of it.
 `clearAccountWorkspace()` in `src/lib/storage/local-storage.ts` holds that list.
 
 - **Same account:** the copy is kept, the collections a sign-out could not push are pushed, and the pull overwrites each collection the server holds, except one still waiting to be pushed; a collection the server does not hold yet stays local.
@@ -2264,7 +2277,8 @@ When a user first enables server mode (or a new user logs in for the first time)
    b. POST /api/storage/migrate with the collected payload
    c. Server calls provider.mergeData(): upserts each collection as a whole blob in one transaction
    d. Sets 'libredb_server_migrated' flag in localStorage
-   Steps 3 and 4 wait until GET /api/storage/owner answers that no saved work of the user waits for a decision
+   Steps 3 and 4 wait until GET /api/storage/owner answers that no saved work of the user waits for a decision,
+   and do not run when saved work that came back replaces the copy
 5. Pull: GET /api/storage → overwrite localStorage with server data, unless a sign-out cleared the copy while the pull was out
 6. Subsequent mutations sync normally via push
 ```
