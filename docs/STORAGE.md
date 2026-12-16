@@ -637,8 +637,9 @@ A statement confirmed in the safety dialog runs only on the connection it was co
 A Save Query dialog saves the text it was opened on, under the type of the connection it was opened for.
 An import run while no connection is open imports nothing, and the import dialog stays open and says why.
 A statement the Test Data dialog sends while no connection is open is not run, and the tab says why.
-A statement an Import or Test Data dialog sends runs only while the connection the dialog was opened on is the open one: otherwise nothing is run, the tab says why, and the Import dialog stays open and says why too, while the Test Data dialog closes on Execute as it always does.
+A statement an Import or Test Data dialog sends runs only while the connection the dialog was opened on is the open one: otherwise nothing is run, the tab says why, and both dialogs stay open and say why too.
 An Import the host fails keeps its dialog open with the host's words, so the file and its mapping are kept.
+A Test Data run waits for the host's answer: a run the host refuses with a sentence or fails keeps the dialog open with the message, the statement and the row count, and a host that reports no outcome closes it as before.
 The published `ConnectionModal`, handed such a connection to edit, shows the same notice in place of its form when it opens and offers only Close, so nothing is tested or saved under another type.
 Handed such a connection while closed, it draws nothing and does not fail.
 The published `QuerySafetyDialog` and `TestDataGenerator` take the connection's type as a plain `databaseType` string.

@@ -256,8 +256,8 @@ export function useQueryAdapter({
        *
        * Not called for a run that did not fail at all: a run handed to the safety dialog (which runs it on Proceed,
        * through `proceedSafetyCheck`), a cancel, a run a newer one superseded, or an empty statement. Those resolve
-       * `false` with no message, and the import dialog closes for them, so the statement the safety dialog runs is
-       * never offered a second time. Kept out of `executionOptions`, which is carried to the host verbatim.
+       * `false` with no message, and the Import and Test Data dialogs close for them, so the statement the safety dialog
+       * runs is never offered a second time. Kept out of `executionOptions`, which is carried to the host verbatim.
        */
       onFailure?: (message: string) => void,
     ): Promise<boolean> => {

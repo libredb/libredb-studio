@@ -1,9 +1,10 @@
 /**
  * The published embedded workspace's dialogs that run a statement for the user: the Import dialog's statement reaches
  * the host's `onQueryExecute`, and a run the host fails keeps the dialog open with the host's own words and the mapping
- * the user made, as the standalone shell's import does. The Import and Test Data dialogs' statements run only on the
- * connection each dialog was opened on: where the host's list closed it meanwhile and the shell fell back to another
- * one, nothing runs and the reason is said, in the Import dialog and on the tab the Test Data dialog closes onto.
+ * the user made, as the standalone shell's import does. Both dialogs stay open when a run is refused with a sentence
+ * or fails (#3316), so the Test Data dialog says why inside itself too. Their statements run only on the connection
+ * each dialog was opened on: where the host's list closed it meanwhile and the shell fell back to another one, nothing
+ * runs and the reason is said in both dialogs and on the tab.
  *
  * The engine is planted (tests/helpers/planted-sql-engine.ts with its SQL writing rows), no engine id of Studio's, and
  * the host's failure sentence is generated at run time. The query editor and the panel library are replaced as
@@ -194,7 +195,7 @@ describe("a statement an embedded dialog runs for the user", () => {
     expect(screen.getByRole("dialog")).toBe(dialog);
   });
 
-  test("a test data statement left open while the host drops its connection runs nothing on the connection the shell falls back to, and says why on the tab", async () => {
+  test("a test data statement left open while the host drops its connection runs nothing on the connection the shell falls back to, keeps its dialog open with the sentence, and says why on the tab", async () => {
     const { calls, run } = answeringHost();
     const schemaReads: string[] = [];
     const { rerender } = render(workspace([FIRST, SECOND], run, schemaReads));
@@ -207,7 +208,10 @@ describe("a statement an embedded dialog runs for the user", () => {
       fireEvent.click(screen.getByText("Execute"));
     });
 
-    await screen.findByText(DIALOG_ELSEWHERE_SENTENCE);
+    const dialog = screen.getByRole("dialog");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(DIALOG_ELSEWHERE_SENTENCE);
+    // The tab the dialog was opened over says why as well, as a refused statement is drawn there.
+    expect(screen.getAllByText(DIALOG_ELSEWHERE_SENTENCE)).toHaveLength(2);
     expect(calls).toEqual([]);
   });
 
@@ -238,6 +242,42 @@ describe("a statement an embedded dialog runs for the user", () => {
     });
     await waitFor(() => expect(calls).toHaveLength(1));
 
+    expect(calls).toEqual([[FIRST.id, expect.stringContaining("INSERT INTO")]]);
+  });
+
+  test("a test data statement the host lands closes the dialog", async () => {
+    const { calls, run } = answeringHost();
+    const schemaReads: string[] = [];
+    render(workspace([FIRST, SECOND], run, schemaReads));
+    await waitFor(() => expect(schemaReads).toEqual([FIRST.id]));
+    await testDataFromTheTree();
+
+    await act(async () => {
+      fireEvent.click(screen.getByText("Execute"));
+    });
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls).toEqual([[FIRST.id, expect.stringContaining("INSERT INTO")]]);
+  });
+
+  test("a test data statement the host fails keeps its dialog open with the host's own words", async () => {
+    const message = `The host refused the rows (${randomUUID()}).`;
+    const calls: [string, string][] = [];
+    const run = async (id: string, sql: string): Promise<WorkspaceQueryResult> => {
+      calls.push([id, sql]);
+      throw new Error(message);
+    };
+    const schemaReads: string[] = [];
+    render(workspace([FIRST, SECOND], run, schemaReads));
+    await waitFor(() => expect(schemaReads).toEqual([FIRST.id]));
+    await testDataFromTheTree();
+
+    await act(async () => {
+      fireEvent.click(screen.getByText("Execute"));
+    });
+
+    const dialog = screen.getByRole("dialog");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(message);
     expect(calls).toEqual([[FIRST.id, expect.stringContaining("INSERT INTO")]]);
   });
 });

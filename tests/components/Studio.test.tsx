@@ -1587,7 +1587,10 @@ describe("Studio", () => {
     await act(async () => {
       await (capturedTestDataProps.onExecuteQuery as (sql: string) => unknown)("INSERT 1");
     });
-    expect(mockExecuteQuery).toHaveBeenLastCalledWith("INSERT 1", undefined, false, { catalog: "shop" });
+    expect(mockExecuteQuery).toHaveBeenLastCalledWith("INSERT 1", undefined, false, {
+      catalog: "shop",
+      onFailure: undefined,
+    });
 
     // A table created from a folder in another database is created there too, not where the
     // test data above went.
@@ -3584,6 +3587,52 @@ describe("Studio", () => {
     render(<Studio />);
     expect(Object.hasOwn(capturedTestDataProps, "writeTestDataRequest")).toBe(true);
     expect(capturedTestDataProps.writeTestDataRequest).toBeUndefined();
+  });
+
+  test("runTestData hands the Test Data dialog's failure channel to the run", async () => {
+    connMgrOverride = { activeConnection: pgConn };
+    render(<Studio />);
+    act(() => sidebarActions().onGenerateTestData?.({ path: ["app", "users"], name: "users", kind: "table" }));
+    const onFailure = mock((_message: string) => {});
+
+    await act(async () => {
+      await (capturedTestDataProps.onExecuteQuery as (sql: string, onFailure?: (message: string) => void) => unknown)(
+        "INSERT 1",
+        onFailure,
+      );
+    });
+
+    const options = (mockExecuteQuery.mock.calls.at(-1) as unknown[])[3] as { onFailure?: unknown };
+    expect(options.onFailure).toBe(onFailure);
+  });
+
+  test("runTestData answers the run's outcome, so a refusal reaches the dialog", async () => {
+    connMgrOverride = { activeConnection: pgConn };
+    render(<Studio />);
+    act(() => sidebarActions().onGenerateTestData?.({ path: ["app", "users"], name: "users", kind: "table" }));
+    const failures: string[] = [];
+    const onFailure = (message: string) => failures.push(message);
+    const run = capturedTestDataProps.onExecuteQuery as (
+      sql: string,
+      onFailure?: (message: string) => void,
+    ) => Promise<boolean | void> | void;
+
+    // The mock is declared `() => void`; the run hands it the shell's four arguments, so it is read
+    // through the slot that receives them.
+    const executeMock = mockExecuteQuery as unknown as {
+      mockImplementationOnce: (fn: (...args: unknown[]) => unknown) => void;
+    };
+    executeMock.mockImplementationOnce(async (_sql: unknown, _tab: unknown, _explain: unknown, options: unknown) => {
+      (options as { onFailure?: (message: string) => void }).onFailure?.("The engine refused the rows.");
+      return false;
+    });
+    const refused = await run("INSERT 1", onFailure);
+    expect(refused).toBe(false);
+    expect(failures).toEqual(["The engine refused the rows."]);
+
+    executeMock.mockImplementationOnce(async () => true);
+    const landed = await run("INSERT 1", onFailure);
+    expect(landed).toBe(true);
   });
 
   test("QueryEditor onExplain executes explain query", () => {

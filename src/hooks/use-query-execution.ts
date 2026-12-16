@@ -59,8 +59,8 @@ export interface QueryExecutionOptions {
    * Not called for a run that did not fail, nor for one that did not fail AT ALL: a run handed to
    * the safety dialog (which runs it on Proceed, through `proceedSafetyCheck`), a cancel, or a run a
    * newer one superseded. Those resolve `false` with no message, and a caller that keeps a dialog
-   * open on a failure must tell them apart by that: the import dialog closes for them, so the
-   * statement the safety dialog runs is never offered a second time.
+   * open on a failure must tell them apart by that: the Import and Test Data dialogs close for them
+   * (#1396, #3316), so the statement the safety dialog runs is never offered a second time.
    */
   onFailure?: (message: string) => void;
   /**

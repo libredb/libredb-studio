@@ -1357,8 +1357,39 @@ describe("StudioWorkspace", () => {
 
     expect(mockExecuteDialogStatement.mock.calls).toEqual([
       ["INSERT INTO t VALUES (1)", dbConn.id, undefined],
-      ["INSERT INTO t VALUES (2)", dbConn.id],
+      ["INSERT INTO t VALUES (2)", dbConn.id, undefined],
     ] as never);
+  });
+
+  test("the Test Data dialog's failure channel reaches the adapter with the connection its dialog was opened on", async () => {
+    renderWorkspace();
+    act(() => sidebarActions().onGenerateTestData?.(usersObject));
+    const onFailure = mock((_message: string) => {});
+
+    await act(async () => {
+      await (
+        capturedTestDataGeneratorProps.onExecuteQuery as (
+          sql: string,
+          onFailure?: (message: string) => void,
+        ) => Promise<unknown>
+      )("INSERT INTO t VALUES (2)", onFailure);
+    });
+
+    expect(mockExecuteDialogStatement).toHaveBeenCalledWith("INSERT INTO t VALUES (2)", dbConn.id, onFailure);
+  });
+
+  test("the Test Data run answers the adapter's outcome", async () => {
+    renderWorkspace();
+    act(() => sidebarActions().onGenerateTestData?.(usersObject));
+    const run = capturedTestDataGeneratorProps.onExecuteQuery as (
+      sql: string,
+      onFailure?: (message: string) => void,
+    ) => Promise<boolean>;
+
+    mockExecuteDialogStatement.mockImplementationOnce(async () => false);
+    expect(await run("INSERT INTO t VALUES (2)", () => {})).toBe(false);
+    mockExecuteDialogStatement.mockImplementationOnce(async () => true);
+    expect(await run("INSERT INTO t VALUES (2)", () => {})).toBe(true);
   });
 
   test("the import modal's run is refused through its failure channel while no connection is open", async () => {
