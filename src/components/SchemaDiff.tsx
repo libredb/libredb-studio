@@ -50,6 +50,7 @@ import { useEngineCatalog } from "@/hooks/use-client-catalog";
 interface SchemaDiffProps {
   schema: readonly DetailedObject[];
   connection: DatabaseConnection | null;
+  onOpenInEditor?: (sql: string) => void;
 }
 
 /**
@@ -294,7 +295,7 @@ async function readLiveSchema(
   return { objects: [...detailedObjects(data.objects ?? [], data.details ?? [])], scopes };
 }
 
-export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
+export function SchemaDiff({ schema, connection, onOpenInEditor }: SchemaDiffProps) {
   const engineCatalog = useEngineCatalog();
   const [snapshots, setSnapshots] = useState<SchemaSnapshot[]>(() => storage.getSchemaSnapshots());
   const [sourceId, setSourceId] = useState<string>("current");
@@ -917,7 +918,11 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
   // (`migrationWrittenOnServer`): the panel posts the diff to POST /api/db/sql-writing (`httpSqlWriter`) and shows the
   // text it answered for that diff, or its refusal as one comment line, and writes nothing of it in the browser.
   const serverWritesMigration = migrationWrittenOnServer(migrationEngine);
-  const [serverMigration, setServerMigration] = useState<{ diff: SchemaDiffType; text: string } | null>(null);
+  const [serverMigration, setServerMigration] = useState<{
+    diff: SchemaDiffType;
+    text: string;
+    refused?: boolean;
+  } | null>(null);
   useEffect(() => {
     if (!serverWritesMigration || connection === null || !diff || !diff.hasChanges) return;
     let current = true;
@@ -929,7 +934,13 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
         },
         (error: unknown) => {
           const sentence = error instanceof Error ? error.message : String(error);
-          if (current) setServerMigration({ diff, text: `-- ${sentence.replace(/[\r\n\u2028\u2029]+/g, " ")}` });
+          if (current) {
+            setServerMigration({
+              diff,
+              text: `-- ${sentence.replace(/[\r\n\u2028\u2029]+/g, " ")}`,
+              refused: true,
+            });
+          }
         },
       );
     return () => {
@@ -955,6 +966,15 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
     if (!showMigration || !migrationSQL || !diff || !diff.hasChanges) return null;
     return migrationSafety(diff, migrationSQL, migrationEngine, connection?.name, connection?.environment);
   }, [showMigration, migrationSQL, diff, migrationEngine, connection]);
+
+  const serverMigrationRefused =
+    serverWritesMigration && serverMigration !== null && serverMigration.diff === diff && Boolean(serverMigration.refused);
+  const hasMigrationToOpen =
+    Boolean(migrationSQL) &&
+    migrationSQL !== SERVER_MIGRATION_PENDING &&
+    !serverMigrationRefused &&
+    migrationSafetyResult?.status !== "none";
+  const sourceIsCurrent = sourceId === "current";
 
   // Get all connections for cross-connection comparison
   const { connections: allConnections } = useAllConnections();
@@ -1448,6 +1468,25 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
                 Pinned `absolute top-3 right-3` over a `div.relative` with `max-h-[50vh]` on the
                 scrollable `pre` (#1080) so the button does not scroll away with long migrations.
               */}
+              {onOpenInEditor && hasMigrationToOpen && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={!sourceIsCurrent}
+                  title={
+                    sourceIsCurrent
+                      ? "Open migration in a new editor tab"
+                      : "Switch the source to Current Schema to open this migration in the active connection's editor"
+                  }
+                  onClick={() => onOpenInEditor(migrationSQL)}
+                  data-testid="schema-diff-migration-open-editor"
+                  className="absolute top-3 right-24 h-auto gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs"
+                >
+                  <FileCode strokeWidth={1.5} className="w-3.5 h-3.5" />
+                  Open in Editor
+                </Button>
+              )}
               <CopyButton
                 text={migrationSQL}
                 testId="schema-diff-migration-copy"

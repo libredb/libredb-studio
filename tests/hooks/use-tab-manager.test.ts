@@ -3273,4 +3273,25 @@ describe("a package engine whose requests its package writes on the server", () 
     await settle();
     expect(executeFn).not.toHaveBeenCalled();
   });
+
+  test("openQueryTab adds an active tab with the given SQL and sends no query", () => {
+    const { result } = renderHook(() =>
+      useTabManager({
+        activeConnection: makeConnection({ type: "postgres" }),
+        metadata: null,
+        schema: [],
+      }),
+    );
+
+    const sql = "CREATE TABLE new_table (id integer);";
+    act(() => {
+      result.current.openQueryTab(sql);
+    });
+
+    expect(result.current.tabs).toHaveLength(2);
+    expect(result.current.activeTabId).toBe(result.current.tabs[1].id);
+    expect(result.current.tabs[1].query).toBe(sql);
+    expect(result.current.tabs[1].type).toBe("sql");
+    expect(result.current.tabs[1].isExecuting).toBe(false);
+  });
 });

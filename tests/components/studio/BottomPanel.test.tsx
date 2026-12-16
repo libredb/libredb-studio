@@ -146,8 +146,11 @@ mock.module("@/components/DatabaseDocs", () => ({
   },
 }));
 
+let capturedSchemaDiffProps: Record<string, unknown> = {};
+
 mock.module("@/components/SchemaDiff", () => ({
   SchemaDiff: (props: Record<string, unknown>) => {
+    capturedSchemaDiffProps = props;
     // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     if (throwsOnSchema(props.schema) || (props.connection as { type?: string } | null)?.type === TYPE_THROWS) {
@@ -889,6 +892,13 @@ describe("BottomPanel", () => {
     const props = createDefaultProps({ mode: "schemadiff" });
     const { queryByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
     expect(queryByTestId("schemadiff")).not.toBeNull();
+  });
+
+  test("Diff tab forwards onOpenMigrationInEditor to SchemaDiff as onOpenInEditor", () => {
+    const onOpenMigrationInEditor = mock(() => {});
+    const props = createDefaultProps({ mode: "schemadiff", onOpenMigrationInEditor });
+    render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+    expect(capturedSchemaDiffProps.onOpenInEditor).toBe(onOpenMigrationInEditor);
   });
 
   test('Explain tab renders VisualExplain when mode="explain" even with result=null (real explain-run shape)', () => {

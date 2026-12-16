@@ -1902,6 +1902,7 @@ export default function Studio() {
                         onCopyResults={copyResults}
                         agentArtifact={agentArtifact.artifact}
                         onDismissAgentArtifact={agentArtifact.dismiss}
+                        onOpenMigrationInEditor={tabMgr.openQueryTab}
                       />
                     </ResizablePanel>
                   </ResizablePanelGroup>

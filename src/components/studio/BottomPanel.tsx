@@ -290,6 +290,7 @@ interface BottomPanelProps {
    */
   agentArtifact?: AgentArtifactHydration | null;
   onDismissAgentArtifact?: () => void;
+  onOpenMigrationInEditor?: (sql: string) => void;
 }
 
 export const BottomPanel = React.memo(function BottomPanel({
@@ -322,6 +323,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   onCopyResults,
   agentArtifact = null,
   onDismissAgentArtifact,
+  onOpenMigrationInEditor,
 }: BottomPanelProps) {
   const engineCatalog = useEngineCatalog();
   // The active engine's dialect row, as its catalog entry states it: whether the export menus offer the SQL formats.
@@ -714,7 +716,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                 maskingConfig={maskingConfig}
               />
             ) : mode === "schemadiff" ? (
-              <SchemaDiff schema={schema} connection={activeConnection} />
+              <SchemaDiff schema={schema} connection={activeConnection} onOpenInEditor={onOpenMigrationInEditor} />
             ) : mode === "dashboard" ? (
               <ChartDashboard
                 result={result}

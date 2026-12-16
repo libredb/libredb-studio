@@ -2723,6 +2723,52 @@ describe("SchemaDiff", () => {
       expect(parentWrapper!.contains(pre!)).toBe(true);
     });
 
+    test("schema-diff-migration-open-editor is omitted when onOpenInEditor is not provided", () => {
+      const { getByText, queryByTestId } = renderWithDiff();
+      fireEvent.click(getByText("SQL Migration"));
+      expect(queryByTestId("schema-diff-migration-open-editor")).toBeNull();
+    });
+
+    test("schema-diff-migration-open-editor hands the exact migration SQL to onOpenInEditor", () => {
+      const onOpenInEditor = mock((sql: string) => {
+        void sql;
+      });
+      const { getByText, getByTestId } = renderDiff({ onOpenInEditor });
+      changeTarget("snap-1");
+      fireEvent.click(getByText("SQL Migration"));
+
+      const openBtn = getByTestId("schema-diff-migration-open-editor") as HTMLButtonElement;
+      expect(openBtn.disabled).toBe(false);
+      expect(openBtn.textContent).toContain("Open in Editor");
+
+      fireEvent.click(openBtn);
+      expect(onOpenInEditor).toHaveBeenCalledTimes(1);
+      expect(onOpenInEditor).toHaveBeenCalledWith("CREATE TABLE new_table (\n  id integer\n);\nDROP TABLE old_table;");
+    });
+
+    test("schema-diff-migration-open-editor is disabled when source is not Current Schema", () => {
+      const onOpenInEditor = mock(() => {});
+      const { getByText, getByTestId } = renderDiff({ onOpenInEditor });
+      changeSource("snap-1");
+      changeTarget("current");
+      fireEvent.click(getByText("SQL Migration"));
+
+      const openBtn = getByTestId("schema-diff-migration-open-editor") as HTMLButtonElement;
+      expect(openBtn.disabled).toBe(true);
+      expect(openBtn.title).toContain("Current Schema");
+      fireEvent.click(openBtn);
+      expect(onOpenInEditor).not.toHaveBeenCalled();
+    });
+
+    test("schema-diff-migration-open-editor is omitted when migration is comments-only (pending/refused)", () => {
+      mockGenerateMigrationSQL.mockReturnValueOnce("-- Studio's server is writing this migration.");
+      const onOpenInEditor = mock(() => {});
+      const { getByText, queryByTestId } = renderDiff({ onOpenInEditor });
+      changeTarget("snap-1");
+      fireEvent.click(getByText("SQL Migration"));
+      expect(queryByTestId("schema-diff-migration-open-editor")).toBeNull();
+    });
+
     describe("migration safety summary", () => {
       const destructiveDiff = {
         tables: [

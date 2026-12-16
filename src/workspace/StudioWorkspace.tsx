@@ -1462,6 +1462,7 @@ function StudioWorkspaceView({
                         isLoadingMore={tabMgr.currentTab.isLoadingMore}
                         onExportResults={exportResults}
                         onCopyResults={copyResults}
+                        onOpenMigrationInEditor={tabMgr.openQueryTab}
                       />
                     </ResizablePanel>
                   </ResizablePanelGroup>
