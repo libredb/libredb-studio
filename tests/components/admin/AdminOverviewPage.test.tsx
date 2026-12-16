@@ -245,7 +245,7 @@ describe("AdminOverviewPage", () => {
     test("is not shown when none waits or no earlier key is decided", async () => {
       expect(await card({ json: { keys: [], waiting: 0 } })).toBeNull();
       cleanup();
-      expect(await card({ status: 404, json: { error: "Not kept" } })).toBeNull();
+      expect(await card({ json: { keys: null } })).toBeNull();
     });
 
     test("says when the keys could not be read", async () => {

@@ -2068,6 +2068,7 @@ A claim's `state` is `pending`, `moved` or `refused`; a blocked one reads as `pe
   "waiting": 1
 }
 ```
+Where no earlier key is decided (without OIDC sign-in, without a server store, or under governance) it answers `{ "keys": null }`.
 
 **POST /api/admin/storage-owners**
 ```json
@@ -2080,7 +2081,7 @@ A claim's `state` is `pending`, `moved` or `refused`; a blocked one reads as `pe
 
 A decision the store refuses answers 409 with `error` and `reason`: `claim-missing`, `claim-settled`, `claim-open`, `subject-bound`, `contested`, `key-empty`, `subject-has-rows`, or `blocked` with the `claim` whose `blockedReason` names the values.
 `approve-uncontested` answers 200 and gives each key's `outcome`: `moved`, `blocked`, or `conflict` with its `reason`.
-Both methods answer 404 where no earlier key is decided: without OIDC sign-in, without a server store, or under governance.
+Where no earlier key is decided it answers 404.
 
 When `STORAGE_PROVIDER=local`, all data routes return `404 Not Found` (config route always works).
 

@@ -73,7 +73,7 @@ describe("who may ask", () => {
     ["STORAGE_PROVIDER", "local"],
     ["GOVERNANCE_SOURCE", "postgres"],
   ] as const) {
-    test(`with ${key}=${value} there are no earlier keys to decide: 404, and no row is deleted`, async () => {
+    test(`with ${key}=${value} there are no earlier keys to decide: the list says so with a 200, and a decision is 404 and deletes nothing`, async () => {
       await fileUnder(KEY, randomUUID());
       const token = await signJWT({ role: "admin", username: ADMIN, idpSubject: "sub-admin", idpIssuer: ISSUER });
       cookieJar.set("auth-token", { value: token });
@@ -84,6 +84,8 @@ describe("who may ask", () => {
       });
       expect((await route.POST(request)).status).toBe(404);
       expect(owners()).toEqual([KEY]);
+      const listed = await answerOf(await route.GET(new Request("http://localhost/api/admin/storage-owners")));
+      expect([listed.status, listed.body]).toEqual([200, { keys: null }]);
     });
   }
 });

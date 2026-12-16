@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { appFetch } from "@/lib/config/base-path";
-import type { OwnerBulkResult, OwnerDecision, OwnerKeyList } from "@/lib/storage/owner-decisions";
+import type { OwnerBulkResult, OwnerDecision, OwnerKeyAnswer, OwnerKeyList } from "@/lib/storage/owner-decisions";
 
 const PATH = "/api/admin/storage-owners";
 
-/** `absent`: the route answers 404, where no earlier key is decided (local sign-in, no server store, governance). */
+/** `absent`: no earlier key is decided here (local sign-in, no server store, governance). */
 export type StorageOwnersView =
   | { kind: "loading" }
   | { kind: "absent" }
@@ -25,9 +25,9 @@ export interface DecisionResult {
 async function readOwners(): Promise<StorageOwnersView> {
   try {
     const res = await appFetch(PATH);
-    if (res.status === 404) return { kind: "absent" };
     if (!res.ok) return { kind: "failed", message: `HTTP ${res.status}` };
-    return { kind: "ready", list: (await res.json()) as OwnerKeyList };
+    const answer = (await res.json()) as OwnerKeyAnswer;
+    return answer.keys === null ? { kind: "absent" } : { kind: "ready", list: answer };
   } catch (error) {
     return { kind: "failed", message: error instanceof Error ? error.message : String(error) };
   }
