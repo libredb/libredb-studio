@@ -968,7 +968,10 @@ export function SchemaDiff({ schema, connection, onOpenInEditor }: SchemaDiffPro
   }, [showMigration, migrationSQL, diff, migrationEngine, connection]);
 
   const serverMigrationRefused =
-    serverWritesMigration && serverMigration !== null && serverMigration.diff === diff && Boolean(serverMigration.refused);
+    serverWritesMigration &&
+    serverMigration !== null &&
+    serverMigration.diff === diff &&
+    Boolean(serverMigration.refused);
   const hasMigrationToOpen =
     Boolean(migrationSQL) &&
     migrationSQL !== SERVER_MIGRATION_PENDING &&
