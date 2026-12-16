@@ -6,6 +6,7 @@
  */
 
 import { appFetch } from "@/lib/config/base-path";
+import { type SessionIdentity, sessionPrincipal } from "@/lib/session-principal";
 import { claimAccountWorkspace, SERVER_MIGRATED_KEY, WORKSPACE_OWNER_KEY } from "./local-storage";
 import type { SessionOwnerState } from "./session-owner";
 import type { StorageConfigResponse } from "./types";
@@ -19,19 +20,21 @@ export class SessionEndedError extends Error {
 }
 
 /**
- * The signed-in account's username, from GET /api/auth/me. Throws when it cannot be read:
+ * The name the browser copy is kept under for the signed-in account, from GET /api/auth/me: its username, or the
+ * identity provider's subject at its issuer where the session has one, since two people can share a username there
+ * (src/lib/session-principal.ts). The proxy compares the owner header with the same value. Throws when it cannot be read:
  * `SessionEndedError` when the session has ended, an ordinary error otherwise.
  */
 export async function readSignedInUsername(): Promise<string> {
   const res = await appFetch("/api/auth/me");
   if (res.status === 401) throw new SessionEndedError();
   if (!res.ok) throw new Error(`Could not read the signed-in account: HTTP ${res.status}`);
-  const body = (await res.json()) as { user?: { username?: unknown } };
-  const username = body.user?.username;
+  const body = (await res.json()) as { user?: Partial<SessionIdentity> };
+  const { username, idpSubject, idpIssuer } = body.user ?? {};
   if (typeof username !== "string" || username === "") {
     throw new Error("Could not read the signed-in account: no username");
   }
-  return username;
+  return sessionPrincipal({ username, idpSubject, idpIssuer });
 }
 
 /**

@@ -571,7 +571,10 @@ export type AgentRunStopReason =
  * request body.
  */
 export interface AgentRunActor {
+  /** The principal of the session that started it (src/lib/session-principal.ts): whose run this is. */
   readonly sessionId: string;
+  /** That session's display name, for log lines, written only where it is not the principal itself. */
+  readonly username?: string;
   readonly role: Role;
 }
 

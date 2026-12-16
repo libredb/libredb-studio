@@ -1100,7 +1100,11 @@ describe("POST /api/db/maintenance", () => {
 
     beforeEach(() => {
       mockGetSession.mockImplementation(
-        async () => ({ role: "admin", username: "ada", idpSubject: SUBJECT }) as { role: string; username: string },
+        async () =>
+          ({ role: "admin", username: "ada", idpSubject: SUBJECT, idpIssuer: "https://idp.example.test" }) as {
+            role: string;
+            username: string;
+          },
       );
     });
 

@@ -617,7 +617,7 @@ describe("POST /api/db/objects/edit-apply on a provider package's engine", () =>
     try {
       for (const other of [
         { ...builder, username: "auditor" },
-        { ...builder, idpSubject: randomUUID() },
+        { ...builder, idpSubject: randomUUID(), idpIssuer: "https://idp.example.test" },
       ]) {
         studio.session = other;
         expect(await post(applyRoute, applyBody(reopened(connection), built))).toEqual({

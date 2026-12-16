@@ -452,13 +452,13 @@ export function objectRouteErrorBody(error: ObjectRouteError): {
  * grant of the engine's own words (`providerSentence` in src/lib/db/operations/provider-text.ts), which the key scan
  * reads its page's sentences under on either arm.
  *
- * The session is a read-only view of the three `UserPayload` fields a consumer reads: the role and
- * username an audit line writes, and the identity provider subject a query event names its caller
- * by (docs/GOVERNANCE.md#query-events), so this interface moves only when a consumer needs another field.
+ * The session is a read-only view of the four `UserPayload` fields a consumer reads: the role and
+ * username an audit line writes, the identity provider subject a query event names its caller
+ * by (docs/GOVERNANCE.md#query-events), and its issuer, which the edit plan's seal names with it, so this interface moves only when a consumer needs another field.
  */
 export interface ObjectRequestContext {
   readonly connection: DatabaseConnection;
-  readonly session: Readonly<Pick<UserPayload, "role" | "username" | "idpSubject">>;
+  readonly session: Readonly<Pick<UserPayload, "role" | "username" | "idpSubject" | "idpIssuer">>;
   readonly route: string;
   readonly scrub: ProviderTextScrub;
   readonly words: ProviderWords;

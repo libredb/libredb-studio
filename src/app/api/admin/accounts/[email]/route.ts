@@ -11,7 +11,7 @@ async function requireAdmin(request: Request, route: string) {
   const guard = await guardRoute({ route, bucket: "query", request });
   if ("response" in guard) return guard;
   if (guard.session.role !== "admin") {
-    auditRoleDenial({ route, user: guard.session.username, request });
+    auditRoleDenial({ route, session: guard.session, request });
     return { response: adminRequiredResponse() };
   }
   return guard;

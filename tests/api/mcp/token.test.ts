@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SignJWT } from "jose";
+import { decodeJwt, SignJWT } from "jose";
 import type { SeedEntry } from "../../helpers/mcp-fixtures";
 import type { UserPayload } from "@/lib/auth";
 
@@ -323,6 +323,7 @@ describe("POST /api/mcp/token", () => {
       const identity = { idpSubject: "subject-carol", idpIssuer: "https://sso.example.com" };
       await signIn("carol", "user", { claimRoles: ["team-billing"], ...identity });
       const { token } = (await (await POST(mintRequest())).json()) as { token: string };
+      expect(decodeJwt(token)).toMatchObject({ sub: "carol", ...identity });
       const session = await harness.connectClient(harness.routeServe(mcpRoute), { token });
       try {
         const result = await session.client.callTool({ name: "list_connections", arguments: {} });

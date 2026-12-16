@@ -379,7 +379,7 @@ function recordOutcome(
  * INLINE caller-supplied connection object verbatim, so a connection whose `name` is empty is the
  * caller's to send, and both the database arm and the `"unknown"` arm are driven by
  * `tests/api/db/objects/edit-apply.test.ts`. `user`'s arm has NONE: `guardRoute` keys the rate
- * limiter on `session.username` before this handler runs, and a session without one dies at
+ * limiter on the session's principal before this handler runs, and a session without one dies at
  * `truncatedKey` in `src/lib/api/rate-limit.ts` with
  * `TypeError: undefined is not an object (evaluating 'key.slice')`, which is what a draft of that
  * test MEASURED. `SessionPayload.username` is a required `string`, so the fallback here is an

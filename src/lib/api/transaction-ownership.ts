@@ -29,11 +29,10 @@
  * Without that, the reconcile below would drop the record because the NEW provider holds no transaction, and the old
  * one would stay open under a credential its owner no longer holds, on a provider their requests no longer reach.
  *
- * SESSION means the authenticated account, `UserPayload.username` from the JWT the route already
- * has through `guardRoute`. That is the only stable identity field in the payload - the comment in
- * `require-session.ts` says so, and the rate limiter is keyed on it for the same reason. Under
- * governance it is the identity provider subject instead, which the record keeps beside the
- * username, because there the username is a display label that can change (docs/GOVERNANCE.md#row-semantics). There is
+ * SESSION means the authenticated person, the principal of the session the route already has through `guardRoute`
+ * (src/lib/session-principal.ts), which the rate limiter is keyed on too: the identity provider's subject at its issuer
+ * where the session carries one, because there the username is a display label that can change and that two people can
+ * share, and the account's username otherwise. There is
  * no per-tab or per-browser identifier anywhere in the token or the cookie, so two tabs of ONE
  * account share a transaction, deliberately: that is the same person, and the alternative would be
  * inventing an id the product does not have.
@@ -120,13 +119,9 @@ export interface TransactionEventScope {
 export type TransactionEnd = Exclude<TransactionOutcome, "open">;
 
 export interface TransactionOwner {
-  /** `UserPayload.username` of the session that ran the successful `begin`. */
-  username: string;
-  /**
-   * Under governance, the identity provider subject of that session, the owner its key frames: the
-   * identity the route compares, since a username is only a display label there. Absent without
-   * governance.
-   */
+  /** The principal of the session that ran the successful `begin`, the identity the route compares. */
+  principal: string;
+  /** Under governance, the identity provider subject of that session, the owner its key frames. Absent without it. */
   subject?: string;
   /**
    * Under governance, the cache key of the provider that `begin` ran on, which frames the credential of the owner's
@@ -284,7 +279,7 @@ export function transactionOwner(connectionId: string): TransactionOwner | null 
 }
 
 /**
- * Record `username`, and under governance its identity provider `subject`, the `providerKey` of the provider the
+ * Record `principal`, and under governance its identity provider `subject`, the `providerKey` of the provider the
  * transaction runs on, the scope of its query `events` and the `providerScrub` of that provider's credential, as the
  * owner, with a new `transactionId`. Called only after `beginTransaction()` has actually succeeded. Returns the record.
  *
@@ -294,7 +289,7 @@ export function transactionOwner(connectionId: string): TransactionOwner | null 
  */
 export function claimTransaction(
   connectionId: string,
-  username: string,
+  principal: string,
   subject?: string,
   providerKey?: string,
   events?: TransactionEventScope,
@@ -306,7 +301,7 @@ export function claimTransaction(
   }
   const now = Date.now();
   const owner: TransactionOwner = {
-    username,
+    principal,
     subject,
     providerKey,
     providerScrub,

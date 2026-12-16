@@ -10,8 +10,9 @@ import { createErrorResponse } from "@/lib/api/errors";
 import { consumeRateLimit, RateLimitError } from "@/lib/api/rate-limit";
 import { emitAuditEvent } from "@/lib/audit";
 import { logger } from "@/lib/logger";
+import { sessionPrincipal } from "@/lib/session-principal";
 import { newMcpCorrelationId, recordMcpDecision } from "./audit";
-import { mcpCaller } from "./context";
+import { type McpCaller, mcpCaller } from "./context";
 import { isMcpToolName, mcpToolInputSchemas, type McpToolName } from "./tools";
 
 /**
@@ -74,8 +75,8 @@ function isBase64Sentinel(value: string): boolean {
   return value.startsWith("=?base64?") && value.endsWith("?=");
 }
 
-function meter(request: Request, username: string): Response | null {
-  const decision = consumeRateLimit("query", username);
+function meter(request: Request, caller: McpCaller): Response | null {
+  const decision = consumeRateLimit("query", sessionPrincipal(caller));
   if (decision.allowed) return null;
   if (decision.tripped) {
     // Isolated, as guardRoute isolates it: the 429 below is already decided.
@@ -84,7 +85,7 @@ function meter(request: Request, username: string): Response | null {
         type: "rate_limit_exceeded",
         action: "throttled",
         target: MCP_POST_ROUTE,
-        user: username,
+        user: caller.username,
         result: "failure",
         reason: "rate_limited",
         ip: clientAddress(request),
@@ -139,7 +140,7 @@ async function invalidArgumentsTool(body: Record<string, unknown>): Promise<McpT
 
 /** Steps 0 to 8, in that order. Reads the request body. */
 export async function preprocessMcpPost(request: Request, authInfo: AuthInfo): Promise<McpPreprocessOutcome> {
-  const throttled = meter(request, mcpCaller(authInfo).username);
+  const throttled = meter(request, mcpCaller(authInfo));
   if (throttled !== null) return refused(throttled);
 
   if (!isJsonContentType(request.headers.get("content-type"))) {

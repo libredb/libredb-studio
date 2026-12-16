@@ -10,8 +10,9 @@
  * leave out. Null when the value is not a URL.
  */
 export function comparableIssuer(value: string): string | null {
-  const href = URL.parse(value)?.href;
-  if (href === undefined) return null;
+  // canParse, not URL.parse: the browser reads this too (src/lib/session-principal.ts), and Next polyfills only canParse.
+  if (!URL.canParse(value)) return null;
+  const { href } = new URL(value);
   return href.endsWith("/") ? href.slice(0, -1) : href;
 }
 
@@ -52,8 +53,8 @@ export function emailMarkedVerified(value: unknown): boolean {
 
 /**
  * The session's `username` from a token's claims, or null when no claim can carry it. `username` names the person in
- * the audit lines and the admin views and keys their rate limit, and never their saved work, which the subject keys
- * (src/lib/storage/owner-key.ts). It still comes only from a claim another person cannot copy:
+ * the audit lines and the admin views, and keys nothing: their saved work is the subject's
+ * (src/lib/storage/owner-key.ts), and so is everything else kept per user (src/lib/session-principal.ts). It still comes only from a claim another person cannot copy:
  * the `email`, unless the provider marks it unverified (`email_verified: false`), else a `preferred_username` that is
  * not email-shaped, because a provider may let a user choose that one freely, and `bob@example.com` chosen as a
  * username would otherwise read as Bob.

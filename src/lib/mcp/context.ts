@@ -49,6 +49,8 @@ export interface McpCaller {
   readonly username: string;
   readonly role: Role;
   readonly claimRoles?: readonly string[];
+  readonly idpSubject?: string;
+  readonly idpIssuer?: string;
 }
 
 /**
@@ -67,6 +69,8 @@ export function mcpCaller(authInfo: AuthInfo): McpCaller {
   const username = authInfo.extra?.username;
   const role = authInfo.extra?.role;
   const claimRoles = authInfo.extra?.claimRoles;
+  // The verifier hands both over or neither (./token.ts).
+  const { idpSubject, idpIssuer } = (authInfo.extra ?? {}) as Pick<McpCaller, "idpSubject" | "idpIssuer">;
   if (typeof username !== "string" || username === "" || (role !== "admin" && role !== "user")) {
     throw new Error("The verified MCP identity carries no username and role");
   }
@@ -74,6 +78,7 @@ export function mcpCaller(authInfo: AuthInfo): McpCaller {
     username,
     role,
     ...(Array.isArray(claimRoles) ? { claimRoles: claimRoles as string[] } : {}),
+    ...(idpSubject === undefined ? {} : { idpSubject, idpIssuer }),
   };
 }
 

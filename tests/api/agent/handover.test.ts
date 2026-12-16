@@ -22,6 +22,7 @@
  */
 
 import { describe, test, expect, mock, beforeEach, afterEach, spyOn, beforeAll, afterAll } from "bun:test";
+import { sessionPrincipal } from "@/lib/session-principal";
 import { randomUUID } from "node:crypto";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
@@ -70,7 +71,10 @@ afterAll(forgetHostCore);
 const ANSWER_SQL = "SELECT region, SUM(net_total) AS net_total FROM orders GROUP BY region";
 
 const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "ada" }),
+  async (): Promise<{ role: string; username: string; idpSubject?: string; idpIssuer?: string } | null> => ({
+    role: "user",
+    username: "ada",
+  }),
 );
 
 function answerEvent(overrides: Record<string, unknown> = {}) {
@@ -90,14 +94,17 @@ function answerEvent(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function fakeRun(events: unknown[] = [answerEvent()]) {
+function fakeRun(
+  events: unknown[] = [answerEvent()],
+  actor: { sessionId: string; username?: string; role: string } = { sessionId: "ada", role: "user" },
+) {
   return {
     runId: "arun_1",
     mode: "agent",
     workflowType: "data-analysis",
     status: "succeeded",
     autoExecute: true,
-    actor: { sessionId: "ada", role: "user" },
+    actor,
     connectionId: "seed:sales",
     objective: "which region sells most",
     events: [{ kind: "run-started", atMs: 1, mode: "agent" }, ...events],
@@ -278,6 +285,20 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
 
     expect(res.status).toBe(404);
     expect(mockOpenStatements).not.toHaveBeenCalled();
+  });
+
+  test("the owner's subject replays it, and the connection is resolved under its display name", async () => {
+    const identity = { username: "chef", idpSubject: "s-1", idpIssuer: "https://idp.example.test" };
+    const actor = { sessionId: sessionPrincipal(identity), username: "chef", role: "user" };
+    runs.set("arun_1", fakeRun([answerEvent()], actor));
+    mockGetSession.mockResolvedValue({ role: "user", ...identity });
+
+    await POST(request(), params());
+
+    expect(mockResolveConnection).toHaveBeenCalledWith(
+      { connectionId: "seed:sales" },
+      { role: "user", username: "chef" },
+    );
   });
 
   test("an admin is not exempt", async () => {

@@ -19,7 +19,10 @@ import * as realAuth from "@/lib/auth";
 import * as realRuntime from "@/lib/agent/runtime";
 
 const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "ada" }),
+  async (): Promise<{ role: string; username: string; idpSubject?: string; idpIssuer?: string } | null> => ({
+    role: "user",
+    username: "ada",
+  }),
 );
 
 const mockListConversations = mock(
@@ -104,6 +107,19 @@ describe("GET /api/agent/runs", () => {
     await GET(createMockRequest("/api/agent/runs"));
 
     expect(mockListConversations.mock.calls[0]?.[0]).toBe("grace");
+  });
+
+  test("two subjects that share one display name list two histories", async () => {
+    const shared = { role: "user", username: "chef", idpIssuer: "https://idp.example.test" };
+    mockGetSession.mockResolvedValue({ ...shared, idpSubject: "s-1" });
+    await GET(createMockRequest("/api/agent/runs"));
+    mockGetSession.mockResolvedValue({ ...shared, idpSubject: "s-2" });
+    await GET(createMockRequest("/api/agent/runs"));
+
+    const [first, second] = mockListConversations.mock.calls.map((call) => call[0]);
+    expect(first).not.toBe(second);
+    // A history an earlier release kept under the display name is nobody's.
+    expect([first, second]).not.toContain("chef");
   });
 
   test("passes a valid cursor through and clamps the limit", async () => {

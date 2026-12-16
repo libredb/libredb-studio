@@ -36,6 +36,27 @@ describe("claimWorkspaceForSignedInAccount", () => {
     expect(localStorage.getItem(WORKSPACE_OWNER_KEY)).toBe("user@libredb.org");
   });
 
+  test("server mode: a subject's copy is cleared for another subject with the same display name", async () => {
+    const signedInAs = (idpSubject: string) =>
+      mockGlobalFetch({
+        ...SERVER_MODE,
+        "/api/auth/me": { json: { user: { username: "chef", idpSubject, idpIssuer: "https://idp.example.test" } } },
+      });
+    // The copy an earlier release kept under the display name is nobody's, so it is cleared once.
+    localStorage.setItem(WORKSPACE_OWNER_KEY, "chef");
+    signedInAs("s-1");
+    const first = await claimWorkspaceForSignedInAccount();
+    expect(localStorage.getItem("libredb_connections")).toBeNull();
+
+    localStorage.setItem("libredb_connections", JSON.stringify([{ id: "c1" }]));
+    expect(await claimWorkspaceForSignedInAccount()).toBe(first);
+    expect(localStorage.getItem("libredb_connections")).not.toBeNull();
+
+    signedInAs("s-2");
+    expect(await claimWorkspaceForSignedInAccount()).not.toBe(first);
+    expect(localStorage.getItem("libredb_connections")).toBeNull();
+  });
+
   test("server mode: the same account keeps its copy", async () => {
     mockGlobalFetch({ ...SERVER_MODE, "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } } });
 
