@@ -4,6 +4,20 @@
  */
 
 import { accountFromRow, type AccountRow } from "../account-row";
+import {
+  assertLegacyKey,
+  claimOfOffer,
+  claimToMove,
+  OWNER_CLAIM_COLUMNS,
+  OWNER_CLAIM_ORDER,
+  ownerClaimFromRow,
+  type OwnerClaimRow,
+  ownerClaimValues,
+  ownerKeysOf,
+  type OwnerRow,
+  undecidedClaim,
+} from "../owner-claim-row";
+import { subjectOwnerKey } from "../owner-key";
 import { PASSKEY_COLUMNS, PASSKEY_COLUMNS_OF_C, passkeyFromRow, type PasskeyRow } from "../passkey-row";
 import {
   connectionEnginesOf,
@@ -25,6 +39,10 @@ import {
 import type {
   AccountUpdateOptions,
   AccountWriteOptions,
+  OwnerClaimOffer,
+  OwnerClaimRefusal,
+  OwnerConnectionsReseal,
+  OwnerRowsMove,
   PasskeyMatch,
   PasskeyRegistrationWrite,
   PasskeyRemovalWrite,
@@ -40,6 +58,8 @@ import type {
   StoredConnectionEngines,
   StoredCredentialRewrite,
   StoredCredentialRewriteResult,
+  StoredOwnerClaim,
+  StoredOwnerKey,
   StoredPasskey,
   StoredProviderPlan,
   StoredReplica,
@@ -51,6 +71,7 @@ import {
   envelopeStateOf,
   RETIRED_ENVELOPE_MARKER,
   LastAdminError,
+  OwnerClaimConflict,
   PasskeyRegistrationConflict,
   PasskeyRemovalConflict,
   PasskeySignInConflict,
@@ -66,15 +87,28 @@ let Pool: typeof import("pg").Pool;
 type PoolClient = import("pg").PoolClient;
 
 const PERMISSION_PROBLEM =
-  "PostgreSQL storage cannot create or check its tables: the user in STORAGE_POSTGRES_URL lacks a privilege. It needs CREATE on the schema, and REFERENCES on accounts to create the passkey tables, or a DBA creates passkey_users, passkey_credentials and passkey_spent_challenges with their two indexes first (docs/STORAGE.md, Manual Table Creation).";
+  "PostgreSQL storage cannot create or check its tables: the user in STORAGE_POSTGRES_URL lacks a privilege. It needs CREATE on the schema, and REFERENCES on accounts to create the passkey tables, or a DBA creates passkey_users, passkey_credentials, passkey_spent_challenges and storage_owner_claims with their two indexes each first (docs/STORAGE.md, Manual Table Creation).";
 
 // PostgreSQL checks that the caller owns the table before it honours IF NOT EXISTS on CREATE
 // INDEX, so an app user that does not own a DBA-created table fails on an index that exists.
 // initialize() therefore creates an index only when the schema lacks it.
-// Each index with the table and column it covers; an index always lives in its table's schema.
-const PASSKEY_INDEXES: Record<string, { table: string; column: string }> = {
+// Each index with the table and column it covers; an index always lives in its table's schema. The two `moved`
+// indexes are what keeps one earlier key with one subject, and one subject with one earlier key.
+const STORE_INDEXES: Record<string, { table: string; column: string; unique?: true; where?: string }> = {
   passkey_credentials_account: { table: "passkey_credentials", column: "account_email" },
   passkey_spent_challenges_expiry: { table: "passkey_spent_challenges", column: "expires_at" },
+  storage_owner_claims_moved_key: {
+    table: "storage_owner_claims",
+    column: "legacy_key",
+    unique: true,
+    where: "state = 'moved'",
+  },
+  storage_owner_claims_moved_subject: {
+    table: "storage_owner_claims",
+    column: "subject",
+    unique: true,
+    where: "state = 'moved'",
+  },
 };
 
 /**
@@ -91,6 +125,7 @@ const STORE_TABLES = [
   "provider_set_versions",
   "provider_set_plans",
   "provider_replicas",
+  "storage_owner_claims",
 ] as const;
 
 /** A backup label becomes part of a table name, so it is held to letters, digits and dashes. */
@@ -128,6 +163,7 @@ export class PostgresStorageProvider implements SealableStorageProvider {
     providerSetVersions: string;
     providerSetPlans: string;
     providerReplicas: string;
+    ownerClaims: string;
   };
 
   constructor(connectionString?: string) {
@@ -143,6 +179,7 @@ export class PostgresStorageProvider implements SealableStorageProvider {
       providerSetVersions: this.qualify("provider_set_versions"),
       providerSetPlans: this.qualify("provider_set_plans"),
       providerReplicas: this.qualify("provider_replicas"),
+      ownerClaims: this.qualify("storage_owner_claims"),
     };
   }
 
@@ -287,6 +324,19 @@ export class PostgresStorageProvider implements SealableStorageProvider {
           detail          TEXT,
           booted_at       TEXT NOT NULL,
           seen_at         TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS ${this.tables.ownerClaims} (
+          legacy_key     TEXT NOT NULL,
+          issuer         TEXT NOT NULL,
+          subject        TEXT NOT NULL,
+          display_name   TEXT NOT NULL,
+          evidence       TEXT NOT NULL,
+          state          TEXT NOT NULL,
+          blocked_reason TEXT,
+          offered_at     TEXT NOT NULL,
+          decided_at     TEXT,
+          decided_by     TEXT,
+          PRIMARY KEY (legacy_key, subject)
         )
       `);
         if (existing.rows.length === 0) {
@@ -295,13 +345,13 @@ export class PostgresStorageProvider implements SealableStorageProvider {
             RETIRED_ENVELOPE_MARKER,
           ]);
         }
-        // The passkey indexes under the same lock, for the same reason: two sessions creating one missing index at
+        // The indexes under the same lock, for the same reason: two sessions creating one missing index at
         // once fail on a unique index of pg_class. Keyed by the name to_regclass() looks up, which carries the schema
         // when one is set; only the missing ones are created, because CREATE INDEX checks table ownership first.
         const indexes = new Map(
-          Object.entries(PASSKEY_INDEXES).map(([index, { table, column }]) => [
+          Object.entries(STORE_INDEXES).map(([index, { table, column, unique, where }]) => [
             this.qualify(index),
-            `CREATE INDEX IF NOT EXISTS ${index} ON ${this.qualify(table)} (${column})`,
+            `CREATE ${unique ? "UNIQUE " : ""}INDEX IF NOT EXISTS ${index} ON ${this.qualify(table)} (${column})${where ? ` WHERE ${where}` : ""}`,
           ]),
         );
         const missing = await client.query(
@@ -897,6 +947,169 @@ export class PostgresStorageProvider implements SealableStorageProvider {
       `SELECT user_id, data FROM ${this.tables.userStorage} WHERE collection = 'connections' ORDER BY user_id`,
     );
     return connectionEnginesOf(rows as { user_id: string; data: string }[]);
+  }
+
+  async listOwnerKeys(): Promise<StoredOwnerKey[]> {
+    this.ensurePool();
+    const { rows } = await this.pool!.query(
+      `SELECT user_id, collection, updated_at FROM ${this.tables.userStorage} ORDER BY user_id, collection`,
+    );
+    return ownerKeysOf(rows as OwnerRow[]);
+  }
+
+  async recordOwnerClaims(offers: readonly OwnerClaimOffer[]): Promise<void> {
+    this.ensurePool();
+    await this.claimWrite(async (client) => {
+      for (const offer of offers) {
+        assertLegacyKey(offer.legacyKey);
+        // oxlint-disable-next-line no-await-in-loop -- one statement at a time on the transaction's client.
+        if (!(await this.hasRows(client, offer.legacyKey))) continue;
+        // oxlint-disable-next-line no-await-in-loop -- one statement at a time on the transaction's client.
+        const movedAway = await client.query(
+          `SELECT 1 FROM ${this.tables.ownerClaims} WHERE legacy_key = $1 AND subject <> $2 AND state = 'moved'`,
+          [offer.legacyKey, offer.subject],
+        );
+        // oxlint-disable-next-line no-await-in-loop -- one statement at a time on the transaction's client.
+        await client.query(
+          `INSERT INTO ${this.tables.ownerClaims} AS claim (${OWNER_CLAIM_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           ON CONFLICT (legacy_key, subject) DO UPDATE SET issuer = EXCLUDED.issuer, display_name = EXCLUDED.display_name,
+             evidence = EXCLUDED.evidence, offered_at = EXCLUDED.offered_at
+           WHERE claim.state IN ('pending', 'blocked')`,
+          ownerClaimValues(claimOfOffer(offer, movedAway.rows.length > 0)),
+        );
+      }
+    });
+  }
+
+  async listOwnerClaims(): Promise<StoredOwnerClaim[]> {
+    this.ensurePool();
+    const { rows } = await this.pool!.query(
+      `SELECT ${OWNER_CLAIM_COLUMNS} FROM ${this.tables.ownerClaims} ORDER BY ${OWNER_CLAIM_ORDER}`,
+    );
+    return (rows as OwnerClaimRow[]).map(ownerClaimFromRow);
+  }
+
+  async readOwnerClaims(subject: string): Promise<StoredOwnerClaim[]> {
+    this.ensurePool();
+    const { rows } = await this.pool!.query(
+      `SELECT ${OWNER_CLAIM_COLUMNS} FROM ${this.tables.ownerClaims} WHERE subject = $1 ORDER BY ${OWNER_CLAIM_ORDER}`,
+      [subject],
+    );
+    return (rows as OwnerClaimRow[]).map(ownerClaimFromRow);
+  }
+
+  async refuseOwnerClaim(refusal: OwnerClaimRefusal): Promise<StoredOwnerClaim> {
+    this.ensurePool();
+    return this.claimWrite(async (client) => {
+      const { rows } = await client.query(
+        `SELECT ${OWNER_CLAIM_COLUMNS} FROM ${this.tables.ownerClaims} WHERE legacy_key = $1 AND subject = $2`,
+        [refusal.legacyKey, refusal.subject],
+      );
+      const claim = undecidedClaim((rows as OwnerClaimRow[]).map(ownerClaimFromRow)[0]);
+      return this.writeClaimState(client, {
+        ...claim,
+        state: "refused",
+        blockedReason: null,
+        decidedAt: refusal.decidedAt,
+        decidedBy: refusal.decidedBy,
+      });
+    });
+  }
+
+  async deleteOwnerRows(legacyKey: string): Promise<number> {
+    this.ensurePool();
+    assertLegacyKey(legacyKey);
+    return this.claimWrite(async (client) => {
+      const open = await client.query(
+        `SELECT 1 FROM ${this.tables.ownerClaims} WHERE legacy_key = $1 AND state IN ('pending', 'blocked')`,
+        [legacyKey],
+      );
+      if (open.rows.length > 0) throw new OwnerClaimConflict("claim-open");
+      const deleted = await client.query(`DELETE FROM ${this.tables.userStorage} WHERE user_id = $1`, [legacyKey]);
+      return deleted.rowCount ?? 0;
+    });
+  }
+
+  /**
+   * `SealableStorageProvider.moveResealedOwnerRows`: one transaction that holds the claims (`claimWrite`), then the
+   * earlier key's rows (`FOR UPDATE`), so a second move waits for this one to commit and then reads the claims it
+   * settled, and no row changes between its re-seal and its move. Only the rows locked here move: one an older server
+   * writes under the earlier key meanwhile stays there, since it was not re-sealed. A row written under the subject's key
+   * meanwhile fails the update on the primary key, which rolls everything back.
+   */
+  async moveResealedOwnerRows(move: OwnerRowsMove, reseal: OwnerConnectionsReseal): Promise<StoredOwnerClaim> {
+    this.ensurePool();
+    return this.claimWrite(async (client) => {
+      const claims = await client.query(
+        `SELECT ${OWNER_CLAIM_COLUMNS} FROM ${this.tables.ownerClaims} WHERE legacy_key = $1 OR subject = $2`,
+        [move.legacyKey, move.subject],
+      );
+      const claim = claimToMove((claims.rows as OwnerClaimRow[]).map(ownerClaimFromRow), move);
+      const held = await client.query(
+        `SELECT collection, data FROM ${this.tables.userStorage} WHERE user_id = $1 ORDER BY collection FOR UPDATE`,
+        [move.legacyKey],
+      );
+      const rows = held.rows as { collection: string; data: string }[];
+      if (rows.length === 0) throw new OwnerClaimConflict("key-empty");
+      const owner = subjectOwnerKey(move.subject);
+      if (await this.hasRows(client, owner)) throw new OwnerClaimConflict("subject-has-rows");
+      const stored = rows.find((row) => row.collection === "connections");
+      if (stored !== undefined) {
+        const resealed = reseal(stored.data);
+        if (resealed.kind === "blocked") {
+          return this.writeClaimState(client, { ...claim, state: "blocked", blockedReason: resealed.reason });
+        }
+        await client.query(
+          `UPDATE ${this.tables.userStorage} SET data = $1 WHERE user_id = $2 AND collection = 'connections'`,
+          [resealed.data, move.legacyKey],
+        );
+      }
+      await client.query(
+        `UPDATE ${this.tables.userStorage} SET user_id = $1 WHERE user_id = $2 AND collection = ANY($3::text[])`,
+        [owner, move.legacyKey, rows.map((row) => row.collection)],
+      );
+      await client.query(
+        `UPDATE ${this.tables.ownerClaims} SET state = 'refused', blocked_reason = NULL, decided_at = $1, decided_by = $2
+         WHERE legacy_key = $3 AND subject <> $4 AND state IN ('pending', 'blocked')`,
+        [move.decidedAt, move.decidedBy, move.legacyKey, move.subject],
+      );
+      return this.writeClaimState(client, {
+        ...claim,
+        state: "moved",
+        blockedReason: null,
+        decidedAt: move.decidedAt,
+        decidedBy: move.decidedBy,
+      });
+    });
+  }
+
+  /**
+   * Run a claim write in one transaction holding `storage_owner_claims` in EXCLUSIVE mode: reads go on, and every other
+   * claim write waits until this one commits. A row lock would not do, since a claim another subject is about to insert
+   * is no row yet. Every claim write takes this lock before any `user_storage` row, and the re-seal only reads the
+   * table, so no two wait on each other.
+   */
+  private async claimWrite<T>(write: (client: PoolClient) => Promise<T>): Promise<T> {
+    return this.transaction(async (client) => {
+      await client.query(`LOCK TABLE ${this.tables.ownerClaims} IN EXCLUSIVE MODE`);
+      return write(client);
+    });
+  }
+
+  /** Inside a claim write: write the claim's state and decision columns, and return it as stored. */
+  private async writeClaimState(client: PoolClient, claim: StoredOwnerClaim): Promise<StoredOwnerClaim> {
+    await client.query(
+      `UPDATE ${this.tables.ownerClaims} SET state = $1, blocked_reason = $2, decided_at = $3, decided_by = $4
+       WHERE legacy_key = $5 AND subject = $6`,
+      [claim.state, claim.blockedReason, claim.decidedAt, claim.decidedBy, claim.legacyKey, claim.subject],
+    );
+    return claim;
+  }
+
+  /** Inside a claim write: whether `owner` has any `user_storage` row. */
+  private async hasRows(client: PoolClient, owner: string): Promise<boolean> {
+    const { rows } = await client.query(`SELECT 1 FROM ${this.tables.userStorage} WHERE user_id = $1 LIMIT 1`, [owner]);
+    return rows.length > 0;
   }
 
   /** Inside a transaction: purge old spent rows, then spend this one; false when it was spent. */

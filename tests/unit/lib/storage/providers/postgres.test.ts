@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import type { ServerStorageProvider } from "@/lib/storage/types";
+import type { OwnerClaimOffer, OwnerRowsMove, StoredOwnerClaim } from "@/lib/storage/types";
 import { logger } from "@/lib/logger";
 
 // ── Mock pg ──────────────────────────────────────────────────────────────────
@@ -66,6 +66,7 @@ import {
 import {
   AccountWriteConflict,
   LastAdminError,
+  OwnerClaimConflict,
   PasskeyRegistrationConflict,
   PasskeyRemovalConflict,
   PasskeySignInConflict,
@@ -74,7 +75,7 @@ import {
 } from "@/lib/storage/types";
 
 describe("PostgresStorageProvider", () => {
-  let provider: ServerStorageProvider;
+  let provider: PostgresStorageProvider;
 
   beforeEach(() => {
     mockQuery.mockClear();
@@ -256,7 +257,7 @@ describe("PostgresStorageProvider", () => {
       return { rows: [] };
     });
     try {
-      const encrypted = withCredentialEncryption(provider as PostgresStorageProvider);
+      const encrypted = withCredentialEncryption(provider);
       await encrypted.initialize();
       const connections = SINGLE_ENGINE_TYPES.map((type) => singleEngineConnection(type));
       await encrypted.setCollection("u@example.org", "connections", connections);
@@ -837,10 +838,15 @@ describe("PostgresStorageProvider", () => {
     expect(sql).not.toContain("CREATE INDEX");
   });
 
-  test("initialize creates only the passkey indexes the schema lacks", async () => {
+  test("initialize creates only the indexes the schema lacks", async () => {
     const lookup =
       "SELECT index_name FROM unnest($1::text[]) AS wanted(index_name) WHERE to_regclass(index_name) IS NULL";
-    const indexes = ["passkey_credentials_account", "passkey_spent_challenges_expiry"];
+    const indexes = [
+      "passkey_credentials_account",
+      "passkey_spent_challenges_expiry",
+      "storage_owner_claims_moved_key",
+      "storage_owner_claims_moved_subject",
+    ];
 
     /** The index lookup and the index DDL initialize sends, with the lookup answering `missing`. */
     async function afterTables(missing: string[]): Promise<unknown[][]> {
@@ -856,10 +862,10 @@ describe("PostgresStorageProvider", () => {
         mockQuery.mockImplementation(async () => ({ rows: [] }));
       }
       const calls = mockQuery.mock.calls as unknown[][];
-      return calls.filter((call) => call[0] === lookup || String(call[0]).startsWith("CREATE INDEX"));
+      return calls.filter((call) => call[0] === lookup || /^CREATE (UNIQUE )?INDEX/.test(String(call[0])));
     }
 
-    // A DBA-managed schema that already has both: nothing but the lookup after the tables.
+    // A DBA-managed schema that already has them all: nothing but the lookup after the tables.
     expect(await afterTables([])).toEqual([[lookup, [indexes]]]);
 
     // A schema missing one creates exactly that one.
@@ -868,11 +874,13 @@ describe("PostgresStorageProvider", () => {
       "CREATE INDEX IF NOT EXISTS passkey_spent_challenges_expiry ON passkey_spent_challenges (expires_at)",
     ]);
 
-    // A fresh schema creates both, in order.
+    // A fresh schema creates each, in order.
     expect((await afterTables(indexes)).map((call) => call[0])).toEqual([
       lookup,
       "CREATE INDEX IF NOT EXISTS passkey_credentials_account ON passkey_credentials (account_email)",
       "CREATE INDEX IF NOT EXISTS passkey_spent_challenges_expiry ON passkey_spent_challenges (expires_at)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_key ON storage_owner_claims (legacy_key) WHERE state = 'moved'",
+      "CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_subject ON storage_owner_claims (subject) WHERE state = 'moved'",
     ]);
   });
 
@@ -925,7 +933,7 @@ describe("PostgresStorageProvider", () => {
         (error: unknown) => error as Error,
       );
       expect(failure?.message).toBe(
-        "PostgreSQL storage cannot create or check its tables: the user in STORAGE_POSTGRES_URL lacks a privilege. It needs CREATE on the schema, and REFERENCES on accounts to create the passkey tables, or a DBA creates passkey_users, passkey_credentials and passkey_spent_challenges with their two indexes first (docs/STORAGE.md, Manual Table Creation).",
+        "PostgreSQL storage cannot create or check its tables: the user in STORAGE_POSTGRES_URL lacks a privilege. It needs CREATE on the schema, and REFERENCES on accounts to create the passkey tables, or a DBA creates passkey_users, passkey_credentials, passkey_spent_challenges and storage_owner_claims with their two indexes each first (docs/STORAGE.md, Manual Table Creation).",
       );
       expect(failure?.cause).toBe(denied);
       expect(errorSpy).toHaveBeenCalledTimes(1);
@@ -1089,6 +1097,7 @@ describe("PostgresStorageProvider", () => {
     "provider_set_versions",
     "provider_set_plans",
     "provider_replicas",
+    "storage_owner_claims",
   ];
 
   test("initialize creates storage_meta with the other tables", async () => {
@@ -1988,6 +1997,227 @@ describe("PostgresStorageProvider", () => {
 
   // ── STORAGE_POSTGRES_SCHEMA ──────────────────────────────────────────────────
 
+  // ── Owner claims ─────────────────────────────────────────────────────────────
+  // The driver mechanics only: tests/live/owner-claim-store-postgres.ts runs the contract, concurrent moves included,
+  // against a real PostgreSQL.
+
+  const OFFER: OwnerClaimOffer = {
+    legacyKey: "chef@example.test",
+    issuer: "https://idp.example.test",
+    subject: "s1",
+    displayName: "Chef",
+    evidence: "email",
+    offeredAt: "2026-12-16T00:00:00.000Z",
+  };
+  const MOVE: OwnerRowsMove = {
+    legacyKey: OFFER.legacyKey,
+    subject: OFFER.subject,
+    decidedAt: "2026-12-16T00:10:00.000Z",
+    decidedBy: "admin@example.test",
+    onlyUncontested: false,
+  };
+  const PENDING: StoredOwnerClaim = {
+    ...OFFER,
+    state: "pending",
+    blockedReason: null,
+    decidedAt: null,
+    decidedBy: null,
+  };
+  const CLAIM_ROW = {
+    legacy_key: OFFER.legacyKey,
+    issuer: OFFER.issuer,
+    subject: OFFER.subject,
+    display_name: OFFER.displayName,
+    evidence: OFFER.evidence,
+    state: "pending",
+    blocked_reason: null,
+    offered_at: OFFER.offeredAt,
+    decided_at: null,
+    decided_by: null,
+  };
+  const CLAIMS_LOCK = "LOCK TABLE storage_owner_claims IN EXCLUSIVE MODE";
+
+  /** Answers a claim write of OFFER's claim: the claim is pending, its key has two rows and its subject none. */
+  function ownerReplies(sql: string, params: unknown[] = []): Reply {
+    if (sql.includes("SELECT legacy_key")) return { rows: [CLAIM_ROW] };
+    if (sql.startsWith("SELECT collection, data")) {
+      return {
+        rows: [
+          { collection: "connections", data: "[1]" },
+          { collection: "history", data: "[]" },
+        ],
+      };
+    }
+    if (sql.startsWith("SELECT 1 FROM user_storage") && params[0] === OFFER.legacyKey) return { rows: [{}] };
+    return {};
+  }
+
+  test("owner keys and claims are read through the pool, in order, with the write time of a key as ISO text", async () => {
+    await provider.initialize();
+    mockQuery.mockClear();
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        { user_id: "chef", collection: "connections", updated_at: new Date("2026-12-02T00:00:00.000Z") },
+        { user_id: "chef", collection: "history", updated_at: new Date("2026-12-01T00:00:00.000Z") },
+      ],
+    });
+    expect(await provider.listOwnerKeys()).toEqual([
+      { key: "chef", collections: ["connections", "history"], updatedAt: "2026-12-02T00:00:00.000Z" },
+    ]);
+    mockQuery.mockResolvedValueOnce({ rows: [CLAIM_ROW] });
+    expect(await provider.listOwnerClaims()).toEqual([PENDING]);
+    mockQuery.mockResolvedValueOnce({ rows: [CLAIM_ROW] });
+    expect(await provider.readOwnerClaims("s1")).toEqual([PENDING]);
+    const calls = mockQuery.mock.calls as unknown as [string, unknown[]?][];
+    expect(calls[0][0]).toContain("FROM user_storage ORDER BY user_id, collection");
+    expect(calls[1][0]).toContain("FROM storage_owner_claims ORDER BY legacy_key, offered_at, subject");
+    expect(calls[2]).toEqual([expect.stringContaining("WHERE subject = $1 ORDER BY"), ["s1"]]);
+  });
+
+  test("recordOwnerClaims holds the claims, then records each offer whose key has rows, refused when the key moved away", async () => {
+    await provider.initialize();
+    for (const moved of [false, true]) {
+      const client = scriptedClient((sql, params) =>
+        sql.startsWith("SELECT 1 FROM storage_owner_claims") && moved ? { rows: [{}] } : ownerReplies(sql, params),
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one scripted client at a time.
+      await provider.recordOwnerClaims([{ ...OFFER, legacyKey: "absent" }, OFFER]);
+      expect(heads(client.sql(), 4)).toEqual([
+        "BEGIN",
+        "LOCK TABLE storage_owner_claims IN",
+        "SELECT 1 FROM user_storage",
+        "SELECT 1 FROM user_storage",
+        "SELECT 1 FROM storage_owner_claims",
+        "INSERT INTO storage_owner_claims AS",
+        "COMMIT",
+      ]);
+      expect(client.statements[5].sql).toContain("WHERE claim.state IN ('pending', 'blocked')");
+      expect(client.statements[5].params).toEqual([
+        OFFER.legacyKey,
+        OFFER.issuer,
+        OFFER.subject,
+        OFFER.displayName,
+        OFFER.evidence,
+        moved ? "refused" : "pending",
+        null,
+        OFFER.offeredAt,
+        moved ? OFFER.offeredAt : null,
+        null,
+      ]);
+    }
+  });
+
+  test("moveResealedOwnerRows holds the claims, then the key's rows, and moves exactly the rows it holds", async () => {
+    await provider.initialize();
+    const client = scriptedClient(ownerReplies);
+    const moved = await provider.moveResealedOwnerRows(MOVE, (stored) => ({ kind: "resealed", data: `${stored}!` }));
+    const decision = { decidedAt: MOVE.decidedAt, decidedBy: MOVE.decidedBy };
+    expect(moved).toEqual({ ...PENDING, state: "moved", ...decision });
+    expect(client.statements.map(({ sql, params }) => [sql.replace(/\s+/g, " "), params])).toEqual([
+      ["BEGIN", []],
+      [CLAIMS_LOCK, []],
+      [expect.stringContaining("WHERE legacy_key = $1 OR subject = $2"), [MOVE.legacyKey, "s1"]],
+      ["SELECT collection, data FROM user_storage WHERE user_id = $1 ORDER BY collection FOR UPDATE", [MOVE.legacyKey]],
+      ["SELECT 1 FROM user_storage WHERE user_id = $1 LIMIT 1", ["sub:s1"]],
+      ["UPDATE user_storage SET data = $1 WHERE user_id = $2 AND collection = 'connections'", ["[1]!", MOVE.legacyKey]],
+      [
+        "UPDATE user_storage SET user_id = $1 WHERE user_id = $2 AND collection = ANY($3::text[])",
+        ["sub:s1", MOVE.legacyKey, ["connections", "history"]],
+      ],
+      [
+        expect.stringContaining("WHERE legacy_key = $3 AND subject <> $4 AND state IN ('pending', 'blocked')"),
+        [MOVE.decidedAt, MOVE.decidedBy, MOVE.legacyKey, "s1"],
+      ],
+      [
+        expect.stringContaining("UPDATE storage_owner_claims SET state = $1"),
+        ["moved", null, MOVE.decidedAt, MOVE.decidedBy, MOVE.legacyKey, "s1"],
+      ],
+      ["COMMIT", []],
+    ]);
+  });
+
+  test("a key with no connections row moves without a re-seal", async () => {
+    await provider.initialize();
+    const client = scriptedClient((sql, params) =>
+      sql.startsWith("SELECT collection, data")
+        ? { rows: [{ collection: "history", data: "[]" }] }
+        : ownerReplies(sql, params),
+    );
+    const reseal = mock(() => ({ kind: "blocked" as const, reason: "never asked" }));
+    expect((await provider.moveResealedOwnerRows(MOVE, reseal)).state).toBe("moved");
+    expect(reseal).not.toHaveBeenCalled();
+    expect(client.sql().some((sql) => sql.includes("SET data"))).toBe(false);
+  });
+
+  test("a re-seal that answers blocked commits the claim's reason and touches no row", async () => {
+    await provider.initialize();
+    const client = scriptedClient(ownerReplies);
+    const blocked = await provider.moveResealedOwnerRows(MOVE, () => ({ kind: "blocked", reason: "c1 password" }));
+    expect(blocked).toEqual({ ...PENDING, state: "blocked", blockedReason: "c1 password" });
+    expect(client.sql().some((sql) => sql.startsWith("UPDATE user_storage"))).toBe(false);
+    expect(client.statements.at(-2)?.params).toEqual(["blocked", "c1 password", null, null, MOVE.legacyKey, "s1"]);
+    expect(client.sql().at(-1)).toBe("COMMIT");
+  });
+
+  test("a move the store's rows forbid, and one whose re-seal or last statement fails, rolls back", async () => {
+    await provider.initialize();
+    const failure = new Error("statement refused");
+    const cases: [(sql: string, params: unknown[]) => Reply | undefined, () => never, unknown][] = [
+      [(sql) => (sql.startsWith("SELECT collection, data") ? { rows: [] } : undefined), unasked, "key-empty"],
+      [
+        (sql) => (sql.startsWith("SELECT 1 FROM user_storage") ? { rows: [{}] } : undefined),
+        unasked,
+        "subject-has-rows",
+      ],
+      [() => undefined, unasked, failure],
+      [(sql) => (sql.includes("SET user_id") ? failure : undefined), resealed, failure],
+    ];
+    function unasked(): never {
+      throw failure;
+    }
+    function resealed(): never {
+      return { kind: "resealed", data: "[]" } as never;
+    }
+    for (const [reply, reseal, expected] of cases) {
+      const client = scriptedClient((sql, params) => reply(sql, params) ?? ownerReplies(sql, params));
+      // oxlint-disable-next-line no-await-in-loop -- one scripted client at a time.
+      const error = await provider.moveResealedOwnerRows(MOVE, reseal).then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+      expect(error instanceof OwnerClaimConflict ? error.reason : error).toBe(expected as never);
+      expect(client.sql().at(-1)).toBe("ROLLBACK");
+    }
+  });
+
+  test("refuseOwnerClaim decides a pending claim under the claims lock, and refuses a missing one", async () => {
+    await provider.initialize();
+    const refusal = { legacyKey: OFFER.legacyKey, subject: "s1", decidedAt: MOVE.decidedAt, decidedBy: "admin" };
+    const client = scriptedClient(ownerReplies);
+    const decided = { decidedAt: MOVE.decidedAt, decidedBy: "admin" };
+    expect(await provider.refuseOwnerClaim(refusal)).toEqual({ ...PENDING, state: "refused", ...decided });
+    expect(client.sql()[1]).toBe(CLAIMS_LOCK);
+    const none = scriptedClient();
+    await expect(provider.refuseOwnerClaim(refusal)).rejects.toThrow("claim-missing");
+    expect(none.sql().at(-1)).toBe("ROLLBACK");
+  });
+
+  test("deleteOwnerRows counts the rows it deletes, and deletes none while a claim on the key waits", async () => {
+    await provider.initialize();
+    const counts: (number | null)[] = [2, null];
+    for (const rowCount of counts) {
+      const client = scriptedClient((sql) => (sql.startsWith("DELETE") ? { rowCount } : {}));
+      // oxlint-disable-next-line no-await-in-loop -- one scripted client at a time.
+      expect(await provider.deleteOwnerRows("chef")).toBe(rowCount ?? 0);
+      expect(client.statements[3]).toEqual({ sql: "DELETE FROM user_storage WHERE user_id = $1", params: ["chef"] });
+    }
+    const waiting = scriptedClient((sql) =>
+      sql.startsWith("SELECT 1 FROM storage_owner_claims") ? { rows: [{}] } : {},
+    );
+    await expect(provider.deleteOwnerRows("chef")).rejects.toThrow("claim-open");
+    expect(waiting.sql().some((sql) => sql.startsWith("DELETE"))).toBe(false);
+  });
+
   const STORAGE_TABLES = [
     "storage_meta",
     "user_storage",
@@ -1998,6 +2228,7 @@ describe("PostgresStorageProvider", () => {
     "provider_set_versions",
     "provider_set_plans",
     "provider_replicas",
+    "storage_owner_claims",
   ];
 
   /** Run `body` with STORAGE_POSTGRES_SCHEMA set, then restore the variable and the pool's default reply. */
@@ -2015,10 +2246,15 @@ describe("PostgresStorageProvider", () => {
 
   test("with STORAGE_POSTGRES_SCHEMA=studio every statement the pool receives qualifies user_storage, accounts and the passkey tables with the studio schema", async () => {
     await withStorageSchema("studio", async () => {
-      const qualifiedIndexes = ['"studio".passkey_credentials_account', '"studio".passkey_spent_challenges_expiry'];
+      const qualifiedIndexes = [
+        '"studio".passkey_credentials_account',
+        '"studio".passkey_spent_challenges_expiry',
+        '"studio".storage_owner_claims_moved_key',
+        '"studio".storage_owner_claims_moved_subject',
+      ];
       mockQuery.mockImplementation(async (sql: string) => {
         if (sql.includes("pg_namespace")) return { rows: [{ role: "libredb_studio", present: true }] };
-        // A fresh schema: both indexes are missing, so initialize() creates them.
+        // A fresh schema: every index is missing, so initialize() creates them.
         if (sql.includes("to_regclass(index_name) IS NULL")) {
           return { rows: qualifiedIndexes.map((index_name) => ({ index_name })) };
         }
@@ -2033,7 +2269,7 @@ describe("PostgresStorageProvider", () => {
         if (sql.includes("FOR UPDATE") && sql.includes("session_version")) return { rows: [{ session_version: 3 }] };
         if (sql.includes('FROM "studio".provider_set_plans')) return { rows: [PLAN_ROW] };
         if (sql.includes("MAX(version)")) return { rows: [{ version: 1 }] };
-        return {};
+        return ownerReplies(sql);
       });
       await qualified.getAllData(ACCOUNT.email);
       await qualified.getCollection(ACCOUNT.email, "connections");
@@ -2084,6 +2320,13 @@ describe("PostgresStorageProvider", () => {
       await qualified.listReplicas();
       await qualified.pruneReplicas(PLAN.createdAt);
       await qualified.listConnectionEngines();
+      await qualified.listOwnerKeys();
+      await qualified.listOwnerClaims();
+      await qualified.readOwnerClaims(OFFER.subject);
+      await qualified.recordOwnerClaims([OFFER]);
+      await qualified.moveResealedOwnerRows(MOVE, (data) => ({ kind: "resealed", data }));
+      await qualified.refuseOwnerClaim({ ...MOVE, decidedBy: "admin" });
+      await qualified.deleteOwnerRows("sous");
       expect(
         await qualified.rewriteStoredCredentials(
           { connections: () => null, factors: () => null, beforeRetire: () => {} },
@@ -2122,9 +2365,11 @@ describe("PostgresStorageProvider", () => {
       expect(presence[1]).toEqual([STORAGE_TABLES.map((table) => `"studio".${table}`)]);
       const lookup = poolCalls.findIndex((call) => String(call[0]).includes("to_regclass(index_name) IS NULL"));
       expect(poolCalls[lookup][1]).toEqual([qualifiedIndexes]);
-      expect(poolCalls.slice(lookup + 1, lookup + 3).map((call) => call[0])).toEqual([
+      expect(poolCalls.slice(lookup + 1, lookup + 5).map((call) => call[0])).toEqual([
         'CREATE INDEX IF NOT EXISTS passkey_credentials_account ON "studio".passkey_credentials (account_email)',
         'CREATE INDEX IF NOT EXISTS passkey_spent_challenges_expiry ON "studio".passkey_spent_challenges (expires_at)',
+        `CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_key ON "studio".storage_owner_claims (legacy_key) WHERE state = 'moved'`,
+        `CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_subject ON "studio".storage_owner_claims (subject) WHERE state = 'moved'`,
       ]);
     });
   });

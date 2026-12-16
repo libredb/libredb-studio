@@ -23,6 +23,17 @@ import { governanceEnabled } from "@/lib/governance/config";
 // One line, never a concatenation across lines: bun's line coverage under-counts the continuation lines of a message
 // built that way.
 const SUBJECT_PREFIX = "sub:";
+
+/** The key a subject's rows are filed under. */
+export function subjectOwnerKey(subject: string): string {
+  return `${SUBJECT_PREFIX}${subject}`;
+}
+
+/** Whether `key` is in the namespace of subjects, which no earlier key is. */
+export function isSubjectOwnerKey(key: string): boolean {
+  return key.startsWith(SUBJECT_PREFIX);
+}
+
 const RESERVED_USERNAME_MESSAGE = `A username that starts with "${SUBJECT_PREFIX}" cannot use server storage: the prefix is reserved for identity provider subjects under governance`;
 const SUBJECT_MISSING_MESSAGE = `Server storage under governance or openshift sign-in is keyed by the identity provider's subject, and this session carries none`;
 
@@ -30,12 +41,12 @@ export function storageOwnerKey(session: UserPayload): string {
   // openshift sign-in files rows under the user's uid as governance does under the subject: a user re-created under
   // the same name, or a name equal to a username of an earlier mode, starts over instead of reading those rows.
   if (!governanceEnabled() && authProvider() !== "openshift") {
-    if (session.username.startsWith(SUBJECT_PREFIX)) throw new Error(RESERVED_USERNAME_MESSAGE);
+    if (isSubjectOwnerKey(session.username)) throw new Error(RESERVED_USERNAME_MESSAGE);
     return session.username;
   }
   const subject = session.idpSubject;
   // getSession() refuses a session without a subject under governance (src/lib/local-accounts.ts), so one that gets
   // here is an error, never a reason to file the rows under the username.
   if (typeof subject !== "string" || subject === "") throw new Error(SUBJECT_MISSING_MESSAGE);
-  return `${SUBJECT_PREFIX}${subject}`;
+  return subjectOwnerKey(subject);
 }

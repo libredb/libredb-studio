@@ -4,11 +4,11 @@
  * Uses singleton pattern — one provider instance per process.
  */
 
-import type { ServerStorageProvider, StorageConfigResponse } from "./types";
+import type { SealedStorageProvider, StorageConfigResponse } from "./types";
 import { withCredentialEncryption } from "./encrypting-provider";
 import { getStorageProviderType } from "./provider-type";
 
-let _provider: ServerStorageProvider | null = null;
+let _provider: SealedStorageProvider | null = null;
 let _initialized = false;
 /**
  * The in-flight initialization, if any. The first caller to arrive when no
@@ -18,7 +18,7 @@ let _initialized = false;
  * each construct and initialize a provider, and the second assignment silently
  * overwrites the first mid-initialize, leaking its connections.
  */
-let _initPromise: Promise<ServerStorageProvider | null> | null = null;
+let _initPromise: Promise<SealedStorageProvider | null> | null = null;
 
 /**
  * Check if server-side storage is enabled.
@@ -43,7 +43,7 @@ export function getStorageConfig(): StorageConfigResponse {
  * Returns null if STORAGE_PROVIDER is 'local' or not set.
  * The provider is automatically initialized on first call.
  */
-export async function getStorageProvider(): Promise<ServerStorageProvider | null> {
+export async function getStorageProvider(): Promise<SealedStorageProvider | null> {
   const providerType = getStorageProviderType();
 
   if (providerType === "local") return null;

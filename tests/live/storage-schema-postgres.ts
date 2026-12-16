@@ -26,7 +26,7 @@
  * initialize at once on a store without storage_meta, which all must survive and none of which may record version 1
  * as retired there; a store initialize creates from nothing records it at once.
  * First of all, six replicas initialize at once on an empty schema, in five rounds: every one must survive, because the
- * tables and the passkey indexes are created under one lock, and the store must hold exactly one marker row.
+ * tables and their indexes are created under one lock, and the store must hold exactly one marker row.
  *
  * It is NOT in `bun run test`: the runner excludes `tests/live/` by name (`EXCLUDED` in
  * `tests/runner/discover.ts`). CI runs it in the "Functional Smoke (PostgreSQL, RabbitMQ)" job of
@@ -57,6 +57,7 @@ const TABLES = [
   "provider_set_versions",
   "provider_set_plans",
   "provider_replicas",
+  "storage_owner_claims",
 ];
 
 function superuserUrl(): string {
@@ -221,6 +222,18 @@ async function exerciseTables(url: string, superuser: string): Promise<void> {
     });
     reads.provider_replicas = (await provider.listReplicas())[0]?.runningVersion === 1;
 
+    await provider.recordOwnerClaims([
+      {
+        legacyKey: email,
+        issuer: "https://idp.example.com",
+        subject: "schema-check",
+        displayName: "Schema check",
+        evidence: "email",
+        offeredAt: now,
+      },
+    ]);
+    reads.storage_owner_claims = (await provider.readOwnerClaims("schema-check"))[0]?.state === "pending";
+
     const placed = await asSuperuser(superuser, async (client) => {
       const { rows } = await client.query(
         "SELECT table_schema, table_name FROM information_schema.tables WHERE table_name = ANY($1::text[])",
@@ -346,7 +359,7 @@ async function storeState(superuser: string) {
 }
 
 /**
- * Replicas of this version starting together on an empty schema: every table and both passkey indexes are missing,
+ * Replicas of this version starting together on an empty schema: every table and every index is missing,
  * and initialize's advisory lock lets every one of them create or find them, the indexes included.
  */
 async function exerciseConcurrentCreation(url: string, superuser: string): Promise<void> {
@@ -643,6 +656,7 @@ async function exerciseReseal(url: string, superuser: string): Promise<void> {
     "provider_set_versions",
     "provider_set_plans",
     "provider_replicas",
+    "storage_owner_claims",
   ];
   const restorer = new Client({ connectionString: url });
   await restorer.connect();

@@ -348,6 +348,40 @@ export function decryptConnections(
   return { connections: opened, omitted };
 }
 
+export type ConnectionRebindResult =
+  | { kind: "rebound"; connections: DatabaseConnection[] }
+  /** `unbindable` are list indexes of records with no binding; `omitted` the values of the others no read hands back. */
+  | { kind: "refused"; unbindable: number[]; omitted: OmittedSecret[] };
+
+/**
+ * The list of `from`'s row as `to`'s row holds it: each secret opened as a read for `from` opens it, in the store's
+ * envelope `state`, and sealed for the same record under `to`. A read omits a value that does not open and keeps the
+ * record, so that its owner can enter it again; here one such value, or one record with no binding
+ * (`connectionBindingProblem`), refuses the whole list, so no credential is lost by a move.
+ */
+export function rebindConnections(
+  from: string,
+  to: string,
+  connections: DatabaseConnection[],
+  state: CredentialEnvelopeState,
+  classesOf: StoredFieldClassesOf,
+): ConnectionRebindResult {
+  const classes = (connection: DatabaseConnection) => storedRecordClasses(connection, classesOf(connection.type));
+  const unbindable = connections.flatMap((connection, index) =>
+    isConnectionRecord(connection) && connectionBindingProblem(connection, classes(connection)) !== null ? [index] : [],
+  );
+  const bindable = connections.filter((_, index) => !unbindable.includes(index));
+  const read = decryptConnections(from, bindable, state, classesOf);
+  if (unbindable.length > 0 || read.omitted.length > 0) return { kind: "refused", unbindable, omitted: read.omitted };
+  const rebound = read.connections.map((connection) => {
+    if (!isConnectionRecord(connection)) return connection;
+    const binding = connectionBinding(to, connection, classes(connection));
+    return walkSecretFields(connection, (value, path) => sealSecret(value, binding.field(path)), classes(connection))
+      .connection;
+  });
+  return { kind: "rebound", connections: rebound };
+}
+
 /** How a value of an opaque record is stored, where retiring version 1 would change how its engine reads it. */
 export type UnservedValueShape = "version-1" | "unsealed" | "unclassified-text";
 

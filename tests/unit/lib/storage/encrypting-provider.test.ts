@@ -953,3 +953,27 @@ describe("account factors", () => {
     expect((await (await ready(inner)).getAccount(row.email))?.totpSecret).toBe(TOTP_SECRET);
   });
 });
+
+describe("a move between owners", () => {
+  const MOVE = {
+    legacyKey: "chef@example.test",
+    subject: "s1",
+    decidedAt: "2026-12-16T00:00:00.000Z",
+    decidedBy: null,
+    onlyUncontested: true,
+  };
+
+  // tests/unit/lib/storage/providers/sqlite-owner-claims.test.ts runs the move itself over a real store.
+  test("is refused before initialize, and without usable key material, before the store is asked", async () => {
+    const moveResealedOwnerRows = mock(async () => ({}));
+    const inner = stubProvider({ moveResealedOwnerRows } as never);
+    await expect(withCredentialEncryption(inner).moveOwnerRows(MOVE)).rejects.toThrow("before initialize");
+
+    const provider = withCredentialEncryption(inner);
+    await provider.initialize();
+    process.env.STORAGE_ENCRYPTION_KEY = "short";
+    resetStorageEncryptionKey();
+    await expect(provider.moveOwnerRows(MOVE)).rejects.toThrow("STORAGE_ENCRYPTION_KEY is too short");
+    expect(moveResealedOwnerRows).not.toHaveBeenCalled();
+  });
+});

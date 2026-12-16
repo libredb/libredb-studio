@@ -184,6 +184,32 @@ class CaptureProvider implements SealableStorageProvider {
   listConnectionEngines(): never {
     return this.noProviderSet("listConnectionEngines");
   }
+  // The owner claims hold no credential; tests/unit/lib/storage/providers/sqlite-owner-claims.test.ts covers them, and
+  // the credentials a move seals again.
+  private noOwnerClaims(method: string): never {
+    throw new Error(`CaptureProvider does not model the owner claims (${method})`);
+  }
+  listOwnerKeys(): never {
+    return this.noOwnerClaims("listOwnerKeys");
+  }
+  recordOwnerClaims(): never {
+    return this.noOwnerClaims("recordOwnerClaims");
+  }
+  listOwnerClaims(): never {
+    return this.noOwnerClaims("listOwnerClaims");
+  }
+  readOwnerClaims(): never {
+    return this.noOwnerClaims("readOwnerClaims");
+  }
+  refuseOwnerClaim(): never {
+    return this.noOwnerClaims("refuseOwnerClaim");
+  }
+  deleteOwnerRows(): never {
+    return this.noOwnerClaims("deleteOwnerRows");
+  }
+  moveResealedOwnerRows(): never {
+    return this.noOwnerClaims("moveResealedOwnerRows");
+  }
 
   /** Everything this store holds, as the bytes a dump would contain. */
   persisted(): string {
