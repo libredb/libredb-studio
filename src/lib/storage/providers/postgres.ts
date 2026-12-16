@@ -957,6 +957,11 @@ export class PostgresStorageProvider implements SealableStorageProvider {
     return ownerKeysOf(rows as OwnerRow[]);
   }
 
+  async hasOwnerRows(owner: string): Promise<boolean> {
+    this.ensurePool();
+    return this.hasRows(this.pool!, owner);
+  }
+
   async recordOwnerClaims(offers: readonly OwnerClaimOffer[]): Promise<void> {
     this.ensurePool();
     await this.claimWrite(async (client) => {
@@ -964,6 +969,8 @@ export class PostgresStorageProvider implements SealableStorageProvider {
         assertLegacyKey(offer.legacyKey);
         // oxlint-disable-next-line no-await-in-loop -- one statement at a time on the transaction's client.
         if (!(await this.hasRows(client, offer.legacyKey))) continue;
+        // oxlint-disable-next-line no-await-in-loop -- one statement at a time on the transaction's client.
+        if (await this.hasRows(client, subjectOwnerKey(offer.subject))) continue;
         // oxlint-disable-next-line no-await-in-loop -- one statement at a time on the transaction's client.
         const movedAway = await client.query(
           `SELECT 1 FROM ${this.tables.ownerClaims} WHERE legacy_key = $1 AND subject <> $2 AND state = 'moved'`,
@@ -1106,8 +1113,8 @@ export class PostgresStorageProvider implements SealableStorageProvider {
     return claim;
   }
 
-  /** Inside a claim write: whether `owner` has any `user_storage` row. */
-  private async hasRows(client: PoolClient, owner: string): Promise<boolean> {
+  /** Whether `owner` has any `user_storage` row, asked on `client`, a claim write's own or the pool. */
+  private async hasRows(client: Pick<PoolClient, "query">, owner: string): Promise<boolean> {
     const { rows } = await client.query(`SELECT 1 FROM ${this.tables.userStorage} WHERE user_id = $1 LIMIT 1`, [owner]);
     return rows.length > 0;
   }

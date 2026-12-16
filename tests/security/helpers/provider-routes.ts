@@ -65,6 +65,8 @@ export const ROUTES_WITHOUT_A_PROVIDER: Record<string, string> = {
     "reads the provider set versions and the replicas' reports from the app's own storage backend; no database or LLM provider and no package code (GET, no POST export). It still calls guardRoute with the query bucket and answers 403 to a non-admin (tests/api/admin/providers-rollout.test.ts)",
   "admin/seed-sources":
     "reads the operator seed sources' status for the admin Overview card: seed files on disk and the process environment, and never a database or LLM provider (GET, no POST export). It still calls guardRoute with the query bucket and answers 403 to a non-admin (tests/api/admin/seed-sources.test.ts)",
+  "admin/storage-owners":
+    "lists and decides who the storage rows of earlier releases belong to, in the app's own storage backend (STORAGE_PROVIDER), not a user database or LLM provider. It calls guardRoute with the query bucket, answers 401 without a session and 403 to a non-admin (tests/api/admin/storage-owners.test.ts)",
   "agent/config":
     "answers whether the agent runtime is enabled, from process.env alone; no database or LLM provider (GET, no POST export). It still requires a session — a bare getSession() like connections/managed, because metering a visibility probe out of the ai bucket would spend a run's budget on rendering a panel — and tests/api/agent/config.test.ts proves an unauthenticated caller learns nothing about the flag",
   "agent/drive":
@@ -104,6 +106,8 @@ export const ROUTES_WITHOUT_A_PROVIDER: Record<string, string> = {
   storage: "reaches the app's own storage backend (STORAGE_PROVIDER), not a user database or LLM provider (GET only)",
   "storage/[collection]": "same storage backend as above, scoped to the caller's own data (PUT, no POST export)",
   "storage/config": "publicly documents whether server storage is enabled; no session, no provider (GET only)",
+  "storage/owner":
+    "same storage backend as above: the caller's own earlier storage keys and what became of them (GET, no POST export)",
   "storage/migrate": "same storage backend as above; its own 401 body differs from guardRoute's on purpose",
 };
 

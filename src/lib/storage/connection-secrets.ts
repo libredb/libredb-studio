@@ -349,8 +349,9 @@ export function decryptConnections(
 }
 
 export type ConnectionRebindResult =
-  | { kind: "rebound"; connections: DatabaseConnection[] }
-  /** `unbindable` are list indexes of records with no binding; `omitted` the values of the others no read hands back. */
+  /** `omitted` are the values left out, none unless the caller asked to leave out what does not open. */
+  | { kind: "rebound"; connections: DatabaseConnection[]; omitted: OmittedSecret[] }
+  /** `unbindable` are list indexes of records with no binding; `omitted` the values of the others that stand in the way. */
   | { kind: "refused"; unbindable: number[]; omitted: OmittedSecret[] };
 
 /**
@@ -358,6 +359,10 @@ export type ConnectionRebindResult =
  * envelope `state`, and sealed for the same record under `to`. A read omits a value that does not open and keeps the
  * record, so that its owner can enter it again; here one such value, or one record with no binding
  * (`connectionBindingProblem`), refuses the whole list, so no credential is lost by a move.
+ *
+ * With `omitUnreadable`, an administrator's explicit choice, the values a read omits are left out as a read leaves them
+ * out, and named. What has no binding still refuses the list: a record that cannot be bound, and one whose engine this
+ * server does not serve, which a read hands back as stored instead of omitting anything.
  */
 export function rebindConnections(
   from: string,
@@ -365,6 +370,7 @@ export function rebindConnections(
   connections: DatabaseConnection[],
   state: CredentialEnvelopeState,
   classesOf: StoredFieldClassesOf,
+  omitUnreadable: boolean,
 ): ConnectionRebindResult {
   const classes = (connection: DatabaseConnection) => storedRecordClasses(connection, classesOf(connection.type));
   const unbindable = connections.flatMap((connection, index) =>
@@ -372,14 +378,17 @@ export function rebindConnections(
   );
   const bindable = connections.filter((_, index) => !unbindable.includes(index));
   const read = decryptConnections(from, bindable, state, classesOf);
-  if (unbindable.length > 0 || read.omitted.length > 0) return { kind: "refused", unbindable, omitted: read.omitted };
+  const inTheWay = read.omitted.filter(
+    ({ reason }) => !omitUnreadable || reason === "engine-unserved" || reason === "unbindable",
+  );
+  if (unbindable.length > 0 || inTheWay.length > 0) return { kind: "refused", unbindable, omitted: inTheWay };
   const rebound = read.connections.map((connection) => {
     if (!isConnectionRecord(connection)) return connection;
     const binding = connectionBinding(to, connection, classes(connection));
     return walkSecretFields(connection, (value, path) => sealSecret(value, binding.field(path)), classes(connection))
       .connection;
   });
-  return { kind: "rebound", connections: rebound };
+  return { kind: "rebound", connections: rebound, omitted: read.omitted };
 }
 
 /** How a value of an opaque record is stored, where retiring version 1 would change how its engine reads it. */

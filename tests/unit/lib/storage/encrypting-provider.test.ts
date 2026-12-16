@@ -961,6 +961,7 @@ describe("a move between owners", () => {
     decidedAt: "2026-12-16T00:00:00.000Z",
     decidedBy: null,
     onlyUncontested: true,
+    omitUnreadable: false,
   };
 
   // tests/unit/lib/storage/providers/sqlite-owner-claims.test.ts runs the move itself over a real store.

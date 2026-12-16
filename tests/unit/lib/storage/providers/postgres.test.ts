@@ -2015,6 +2015,7 @@ describe("PostgresStorageProvider", () => {
     decidedAt: "2026-12-16T00:10:00.000Z",
     decidedBy: "admin@example.test",
     onlyUncontested: false,
+    omitUnreadable: false,
   };
   const PENDING: StoredOwnerClaim = {
     ...OFFER,
@@ -2087,12 +2088,19 @@ describe("PostgresStorageProvider", () => {
         "LOCK TABLE storage_owner_claims IN",
         "SELECT 1 FROM user_storage",
         "SELECT 1 FROM user_storage",
+        "SELECT 1 FROM user_storage",
         "SELECT 1 FROM storage_owner_claims",
         "INSERT INTO storage_owner_claims AS",
         "COMMIT",
       ]);
-      expect(client.statements[5].sql).toContain("WHERE claim.state IN ('pending', 'blocked')");
-      expect(client.statements[5].params).toEqual([
+      // The second and third questions are the offer's: its earlier key has rows, and its subject none of its own.
+      expect(client.statements.slice(2, 5).map(({ params }) => params)).toEqual([
+        ["absent"],
+        [OFFER.legacyKey],
+        ["sub:s1"],
+      ]);
+      expect(client.statements[6].sql).toContain("WHERE claim.state IN ('pending', 'blocked')");
+      expect(client.statements[6].params).toEqual([
         OFFER.legacyKey,
         OFFER.issuer,
         OFFER.subject,
@@ -2105,6 +2113,17 @@ describe("PostgresStorageProvider", () => {
         null,
       ]);
     }
+  });
+
+  test("recordOwnerClaims records nothing for a subject that has rows, and hasOwnerRows asks the pool", async () => {
+    await provider.initialize();
+    const client = scriptedClient((sql) => (sql.startsWith("SELECT 1 FROM user_storage") ? { rows: [{}] } : {}));
+    await provider.recordOwnerClaims([OFFER]);
+    expect(client.sql().some((sql) => sql.startsWith("INSERT"))).toBe(false);
+    mockQuery.mockClear();
+    mockQuery.mockResolvedValueOnce({ rows: [{}] });
+    expect([await provider.hasOwnerRows("sub:s1"), await provider.hasOwnerRows("sub:s2")]).toEqual([true, false]);
+    expect(mockQuery.mock.calls.map((call) => (call as unknown[])[1])).toEqual([["sub:s1"], ["sub:s2"]]);
   });
 
   test("moveResealedOwnerRows holds the claims, then the key's rows, and moves exactly the rows it holds", async () => {
@@ -2321,6 +2340,7 @@ describe("PostgresStorageProvider", () => {
       await qualified.pruneReplicas(PLAN.createdAt);
       await qualified.listConnectionEngines();
       await qualified.listOwnerKeys();
+      await qualified.hasOwnerRows("sub:s1");
       await qualified.listOwnerClaims();
       await qualified.readOwnerClaims(OFFER.subject);
       await qualified.recordOwnerClaims([OFFER]);

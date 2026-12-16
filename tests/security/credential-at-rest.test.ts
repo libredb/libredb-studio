@@ -192,6 +192,9 @@ class CaptureProvider implements SealableStorageProvider {
   listOwnerKeys(): never {
     return this.noOwnerClaims("listOwnerKeys");
   }
+  hasOwnerRows(): never {
+    return this.noOwnerClaims("hasOwnerRows");
+  }
   recordOwnerClaims(): never {
     return this.noOwnerClaims("recordOwnerClaims");
   }

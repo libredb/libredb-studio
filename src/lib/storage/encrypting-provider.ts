@@ -13,6 +13,7 @@ import type {
   OwnerClaimOffer,
   OwnerClaimRefusal,
   OwnerRowsMove,
+  OwnerRowsMoveResult,
   PasskeyMatch,
   PasskeyRegistrationWrite,
   PasskeyRemovalWrite,
@@ -160,25 +161,33 @@ function storedConnectionList(userId: string, stored: string | null): unknown {
 
 /**
  * The `connections` row of `from`, `stored` as the store holds it, sealed again for `to` (`rebindConnections`), or why
- * it is not: every connection and field that stands in the way, or the row itself when it holds no list.
+ * it is not: every connection and field that stands in the way, or the row itself when it holds no list. `omitted` names
+ * each value left out, which only `omitUnreadable` allows.
  */
 function resealForOwner(
   from: string,
   to: string,
   stored: string,
   state: CredentialEnvelopeState,
-): ResealedOwnerConnections {
+  omitUnreadable: boolean,
+): { row: ResealedOwnerConnections; omitted: string[] } {
+  const blocked = (reason: string) => ({ row: { kind: "blocked" as const, reason }, omitted: [] });
   let list: unknown;
   try {
     list = JSON.parse(stored);
   } catch {
-    return { kind: "blocked", reason: "the connections row does not parse as JSON" };
+    return blocked("the connections row does not parse as JSON");
   }
-  if (!Array.isArray(list)) return { kind: "blocked", reason: "the connections row is not a list" };
-  const result = rebindConnections(from, to, list as DatabaseConnection[], state, storedFieldClasses);
-  if (result.kind === "rebound") return { kind: "resealed", data: JSON.stringify(result.connections) };
+  if (!Array.isArray(list)) return blocked("the connections row is not a list");
+  const result = rebindConnections(from, to, list as DatabaseConnection[], state, storedFieldClasses, omitUnreadable);
+  if (result.kind === "rebound") {
+    return {
+      row: { kind: "resealed", data: JSON.stringify(result.connections) },
+      omitted: result.omitted.map(omittedName),
+    };
+  }
   const unbindable = result.unbindable.map((index) => `connections[${index}] (unbindable)`);
-  return { kind: "blocked", reason: [...unbindable, ...result.omitted.map(omittedName)].join(", ") };
+  return blocked([...unbindable, ...result.omitted.map(omittedName)].join(", "));
 }
 
 /**
@@ -443,6 +452,10 @@ class CredentialEncryptingProvider implements SealedStorageProvider {
     return this.inner.listOwnerKeys();
   }
 
+  hasOwnerRows(owner: string): Promise<boolean> {
+    return this.inner.hasOwnerRows(owner);
+  }
+
   recordOwnerClaims(offers: readonly OwnerClaimOffer[]): Promise<void> {
     return this.inner.recordOwnerClaims(offers);
   }
@@ -468,11 +481,17 @@ class CredentialEncryptingProvider implements SealedStorageProvider {
    * as the operator re-seal does (./reseal.ts): without usable key material every value would read as unopenable and the
    * claim would be recorded as blocked over a setting, so the move throws by name instead.
    */
-  async moveOwnerRows(move: OwnerRowsMove): Promise<StoredOwnerClaim> {
+  async moveOwnerRows(move: OwnerRowsMove): Promise<OwnerRowsMoveResult> {
     const state = this.envelopeState();
     requireStorageEncryptionKey();
     const to = subjectOwnerKey(move.subject);
-    return this.inner.moveResealedOwnerRows(move, (stored) => resealForOwner(move.legacyKey, to, stored, state));
+    let omitted: string[] = [];
+    const claim = await this.inner.moveResealedOwnerRows(move, (stored) => {
+      const resealed = resealForOwner(move.legacyKey, to, stored, state, move.omitUnreadable);
+      omitted = resealed.omitted;
+      return resealed.row;
+    });
+    return { claim, omitted };
   }
 }
 

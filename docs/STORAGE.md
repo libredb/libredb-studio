@@ -1094,6 +1094,7 @@ On PostgreSQL the re-seal blocks writes, not reads, for its duration; a start pr
 | `STORAGE_POSTGRES_URL` | **Yes** (postgres mode) | none | PostgreSQL connection string. **No default: the app will error without it.** |
 | `STORAGE_POSTGRES_SCHEMA` | No | unset | Schema that holds the storage tables, such as `studio`. The schema must exist. Unset keeps the tables unqualified. See [A Named Schema](#a-named-schema-storage_postgres_schema). |
 | `STORAGE_ENCRYPTION_RESEAL` | No | unset | `true`, `1` or `on` re-seals every stored credential at start, after a complete backup, and retires version 1 envelopes, refusing over a version 1 value the key in use does not open and over a version 1 or unsealed value of a connection whose engine the server does not serve; `leave-unopened` retires version 1 over the first kind only. Set it for one start without `STORAGE_ENCRYPTION_REQUIRE_V2`, then remove it. See [Re-sealing the store](#re-sealing-the-store). |
+| `STORAGE_LEGACY_OWNER_PROOF` | No | unset | With OIDC sign-in, which email claim of an ID token proves that rows an earlier release filed under that address are the user's: `verified-email`, or `email` for one with no `email_verified` too. Unset, an administrator confirms each one. See [Rows filed under an earlier key](#rows-filed-under-an-earlier-key). |
 | `STORAGE_ENCRYPTION_REQUIRE_V2` | No | unset | `true`, `1` or `on` reads no version 1 or unsealed value whatever the store records, and refuses the start unless the store records version 1 as retired, checked before any re-seal step, so the re-seal runs only on a store that records it; the re-seal stays the one step that converts such values. Set it for every start after the re-sealing one. See [Requiring version 2](#requiring-version-2-storage_encryption_require_v2). |
 
 > These are **server-side only** variables (no `NEXT_PUBLIC_` prefix). The client discovers the mode at runtime via `GET /api/storage/config`. This means one Docker image works for all modes. See [Why Not `NEXT_PUBLIC_*`?](#why-not-next_public_) for the rationale.
@@ -1510,8 +1511,7 @@ Upgrading again finds the rows and installs the desired set at the next start.
 ### The owner claims table
 
 `storage_owner_claims` records which provider subject the `user_storage` rows filed under an earlier owner key (an email, a username or a bare subject) belong to, so they can be filed under that subject's key, `sub:` followed by the subject.
-Every server store creates the table.
-No route or sign-in writes a claim or moves a row yet.
+Every server store creates the table, and it is written only with OIDC sign-in and no governance: [Rows filed under an earlier key](#rows-filed-under-an-earlier-key) says by whom and when.
 
 | Column | Meaning |
 |--------|---------|
@@ -1523,7 +1523,7 @@ No route or sign-in writes a claim or moves a row yet.
 | `blocked_reason` | Why the last move moved nothing, naming connection ids and field paths and never a value; empty unless `blocked` |
 | `offered_at`, `decided_at`, `decided_by` | When the user last offered, and when and by which administrator the claim was decided; `decided_by` stays empty for a decision no administrator made |
 
-A claim is recorded only for a key that has rows.
+A claim is recorded only for a key that has rows, and only for a subject that has none under its own key, since a move into rows that exist is refused.
 A later offer by the same subject refreshes the claim while it is `pending` or `blocked`, and changes nothing once it is decided.
 
 A move is one transaction.
@@ -1532,13 +1532,15 @@ A plain `UPDATE user_storage SET user_id = ...` is no substitute: a sealed crede
 When a credential does not open, or a connection cannot be bound, no row moves and the claim reads `blocked` with the reason.
 That covers a value the store refuses as `retired`, and a connection whose engine this server does not serve.
 A blocked claim can be moved again once the cause is gone.
+An administrator can also move it without the credentials that do not open: each of those is left out of its connection, which keeps every other field, and is named in the answer and the audit trail.
+A connection that cannot be bound, or whose engine this server does not serve, still blocks that move.
 
 One key moves to at most one subject, and one subject receives at most one key; the two partial unique indexes hold this for any writer.
 A move is refused when the subject has rows of its own, since the two would have to be merged.
 Two servers that decide the same key at once cannot both win: the second waits and reads the claim the first one settled.
 On PostgreSQL every claim write holds the table with `LOCK TABLE ... IN EXCLUSIVE MODE`, so reads go on; on SQLite the write lock of an immediate transaction does the same.
 
-An older Studio does not read this table, nor a row filed under `sub:` unless governance or OpenShift sign-in is on, so a user whose rows moved finds an empty workspace there.
+A Studio of version 2.3.0 or earlier does not read this table, nor a row filed under `sub:` unless governance or OpenShift sign-in is on, so a user whose rows moved finds an empty workspace there.
 If it writes rows under a moved key again, they stay there: a new offer for the key by another subject is recorded as `refused`, and the rows can only be deleted.
 
 ---
@@ -1554,7 +1556,7 @@ This part describes the internals of the storage abstraction layer: design goals
 | **Zero breaking changes** | All 16+ consumer components keep the same synchronous `storage.*` API |
 | **Zero-config default** | `localStorage` works out of the box, no database, no env vars needed |
 | **Single image, all modes** | Runtime config via env var, not build-time `NEXT_PUBLIC_*` |
-| **Per-user isolation** | Server storage scoped by JWT `username`, no cross-user leaks |
+| **Per-user isolation** | Server storage scoped by the session: its account in local mode, its provider subject in every other |
 | **Graceful degradation** | If server is unreachable, `localStorage` continues to work |
 | **Extensible** | Adding a new backend (e.g., MySQL, DynamoDB) requires one provider file and its registration in `provider-type.ts` and `factory.ts` |
 
@@ -1745,6 +1747,12 @@ src/lib/storage/
 ├── provider-type.ts      # getStorageProviderType(), import-free so the proxy can read it
 ├── factory.ts            # Env-based provider instantiation (singleton)
 ├── owner-key.ts          # storageOwnerKey(): the user_id a session's rows are filed under
+├── session-owner.ts      # That key for a storage route, or why the caller gets no server storage yet
+├── owner-refusal.ts      # The two refusals, STORAGE_OWNER_PENDING and STORAGE_OWNER_ISSUER
+├── legacy-owner.ts       # The earlier keys an ID token names, and what a sign-in offers and moves
+├── legacy-owner-preflight.ts # STORAGE_LEGACY_OWNER_PROOF at start
+├── owner-decisions.ts    # What an administrator lists and decides of earlier keys
+├── owner-audit.ts        # The storage_owner_claim audit events
 ├── owner-claim-row.ts    # storage_owner_claims rows, and the rules both providers decide a claim by
 ├── passkey-row.ts        # passkey_credentials row to StoredPasskey, refusing a malformed row
 ├── provider-set-row.ts   # provider set rows, refusing an unknown value, and the connection engine listing
@@ -1768,6 +1776,7 @@ src/app/api/storage/
 ├── config/route.ts       # GET: storage mode discovery (public)
 ├── route.ts              # GET: fetch all user data (auth required)
 ├── [collection]/route.ts # PUT: update single collection (auth required)
+├── owner/route.ts        # GET: the caller's own earlier keys (auth required)
 └── migrate/route.ts      # POST: localStorage → server migration (auth required)
 ```
 
@@ -1991,7 +2000,7 @@ Provider classes are **dynamically imported**: SQLite and PostgreSQL dependencie
 ## 8. API Routes
 
 All routes (except `/config`) require JWT authentication.
-The `user_id` for storage scoping is the authenticated user's `username` (email), or under governance `sub:` followed by the identity provider's subject ([Governance Mode](#governance-mode)).
+The `user_id` for storage scoping comes from the session: the account's email in local mode, and `sub:` followed by the identity provider's subject in every other ([Per-User Isolation](#per-user-isolation)).
 
 | Endpoint | Method | Auth | Purpose |
 |----------|--------|------|---------|
@@ -1999,6 +2008,8 @@ The `user_id` for storage scoping is the authenticated user's `username` (email)
 | `/api/storage` | GET | JWT | Fetch all collections for the authenticated user |
 | `/api/storage/[collection]` | PUT | JWT | Update a single collection |
 | `/api/storage/migrate` | POST | JWT | Merge localStorage dump into server storage |
+| `/api/storage/owner` | GET | JWT | Whether the caller's earlier rows wait for a decision |
+| `/api/admin/storage-owners` | GET, POST | JWT, admin | List and decide whose the rows under earlier keys are |
 
 ### Response Examples
 
@@ -2027,6 +2038,48 @@ The `user_id` for storage scoping is the authenticated user's `username` (email)
 // Request: { "connections": [...], "history": [...], ... }
 // Response: { "ok": true, "migrated": ["connections", "history"] }
 ```
+
+**GET /api/storage/owner**
+```json
+{
+  "state": "pending",
+  "claims": [{ "legacyKey": "ada@example.com", "state": "pending", "offeredAt": "2026-12-16T09:00:00.000Z", "decidedAt": null }]
+}
+```
+
+`state` is `ready`, `pending` (the storage routes answer 409 `STORAGE_OWNER_PENDING`) or `issuer` (409 `STORAGE_OWNER_ISSUER`).
+A claim's `state` is `pending`, `moved` or `refused`; a blocked one reads as `pending`.
+
+**GET /api/admin/storage-owners**
+```json
+{
+  "keys": [{
+    "legacyKey": "ada@example.com",
+    "state": "pending",
+    "collections": ["connections", "history"],
+    "updatedAt": "2026-12-01T10:00:00.000Z",
+    "claimants": [{
+      "subject": "6f1c2b7e", "issuer": "https://idp.example.com/realms/team", "displayName": "ada@example.com",
+      "evidence": "verified-email", "state": "pending", "blockedReason": null,
+      "offeredAt": "2026-12-16T09:00:00.000Z", "decidedAt": null, "decidedBy": null
+    }]
+  }],
+  "waiting": 1
+}
+```
+
+**POST /api/admin/storage-owners**
+```json
+// { "action": "approve", "legacyKey": "...", "subject": "..." }                    -> { "claim": {...}, "omitted": [] }
+// { "action": "approve-without-unreadable", "legacyKey": "...", "subject": "..." } -> { "claim": {...}, "omitted": ["c2 password (unopenable)"] }
+// { "action": "reject", "legacyKey": "...", "subject": "..." }                     -> { "claim": {...} }
+// { "action": "delete", "legacyKey": "..." }                                       -> { "deleted": 2 }
+// { "action": "approve-uncontested" } -> { "results": [{ "legacyKey": "...", "subject": "...", "outcome": "moved" }] }
+```
+
+A decision the store refuses answers 409 with `error` and `reason`: `claim-missing`, `claim-settled`, `claim-open`, `subject-bound`, `contested`, `key-empty`, `subject-has-rows`, or `blocked` with the `claim` whose `blockedReason` names the values.
+`approve-uncontested` answers 200 and gives each key's `outcome`: `moved`, `blocked`, or `conflict` with its `reason`.
+Both methods answer 404 where no earlier key is decided: without OIDC sign-in, without a server store, or under governance.
 
 When `STORAGE_PROVIDER=local`, all data routes return `404 Not Found` (config route always works).
 
@@ -2191,6 +2244,7 @@ This ensures existing localStorage data is preserved when transitioning to serve
 | `STORAGE_PROVIDER` | `local` | No | Storage backend: `local`, `sqlite`, or `postgres` |
 | `STORAGE_SQLITE_PATH` | `./data/libredb-storage.db` | No | Path to SQLite database file |
 | `STORAGE_POSTGRES_URL` | none | If `postgres` | PostgreSQL connection string (`sslmode=disable` local, `sslmode=require` cloud) |
+| `STORAGE_LEGACY_OWNER_PROOF` | unset | No | With OIDC sign-in, which email claim moves the rows of an earlier release at sign-in: `verified-email` or `email` ([Rows filed under an earlier key](#rows-filed-under-an-earlier-key)) |
 
 ### Why Not `NEXT_PUBLIC_*`?
 
@@ -2214,9 +2268,10 @@ Every row in `user_storage` is scoped by `user_id`:
 (user@libredb.org,  connections) → [{"id":"c2", "name":"Dev DB"...}]
 ```
 
-- `user_id` = JWT session `username` (email address), or under governance `sub:` followed by the identity provider's subject ([Governance Mode](#governance-mode))
+- In local mode `user_id` is the JWT session's `username`, the account's email address.
+- In every other mode it is `sub:` followed by the identity provider's subject: [OIDC Users](#oidc-users), [Governance Mode](#governance-mode) and [OPENSHIFT.md](./OPENSHIFT.md).
 - **Client never sends `user_id`**: server always extracts from JWT cookie
-- Every query includes `WHERE user_id = $username`, no cross-user access possible
+- Every query includes `WHERE user_id = ...` with that key
 
 ### Authentication
 
@@ -2226,7 +2281,59 @@ Every row in `user_storage` is scoped by `user_id`:
 
 ### OIDC Users
 
-OIDC users (Auth0, Keycloak, Okta, Azure AD) have their email claim, else their `preferred_username`, mapped to the same `username` field used as `user_id`, under the rule in [OIDC.md](./OIDC.md#session-identity). See [OIDC.md](./OIDC.md) for SSO configuration; it pairs well with server storage for team deployments.
+With `NEXT_PUBLIC_AUTH_PROVIDER=oidc` every row is filed under `sub:` followed by the session's `idpSubject`, the provider's subject for the user ([OIDC.md](./OIDC.md#session-identity)).
+The email and `preferred_username` name the user on screen and in the audit trail, and never their rows, so a changed email keeps the same rows and an email given to someone else opens none.
+
+A subject is unique only within its issuer.
+A session whose `idpIssuer` is not `OIDC_ISSUER`, as a multi-tenant provider endpoint allows, signs in but gets no server storage: the storage routes answer 409 `STORAGE_OWNER_ISSUER`.
+Set `OIDC_ISSUER` to the issuer the users' tokens carry.
+
+The subject must stay the same for a user.
+Before you recreate the provider's client or change how it builds subjects, note that a new subject is a new user here and starts with nothing.
+
+### Rows filed under an earlier key
+
+Studio 2.3.0 and earlier filed an OIDC user's rows under the email, the `preferred_username` or the bare subject, and a deployment that moved from local accounts has rows under their emails.
+Nothing in the store says which subject wrote them, so Studio serves such a row to nobody until it is confirmed whose it is.
+
+At each sign-in Studio looks at the keys the ID token names, and offers for each that has rows, unless the user already has rows of their own:
+
+| The key is the token's | Evidence | Moves at sign-in |
+|---|---|---|
+| `sub` | `subject` | Yes |
+| `email`, marked verified | `verified-email` | With `STORAGE_LEGACY_OWNER_PROOF=verified-email` or `email` |
+| `email`, with no `email_verified` | `email` | With `STORAGE_LEGACY_OWNER_PROOF=email` |
+| `email`, marked unverified | `unverified-email` | No |
+| `preferred_username` | `username` | No |
+
+- A key two claims name is offered once, on the stronger evidence, the first in the table.
+- Nothing moves at sign-in when another user offered for the same key too, or when the user has more than one open offer: an administrator decides those.
+- Set `STORAGE_LEGACY_OWNER_PROOF` only when the provider never gives an address to another person, and use `email` only when every address it sends is one it controls.
+  Any other value stops the start, and so does the variable where no sign-in reads it: without OIDC sign-in, without a server store, or under governance.
+
+While an offer is open and none of the user's has moved, the storage routes answer that user 409 `STORAGE_OWNER_PENDING`, reading and writing nothing, because a move never merges rows.
+`GET /api/storage/owner` tells them which keys they wait for.
+
+An administrator decides with `/api/admin/storage-owners` ([API Routes](#8-api-routes)):
+
+- **Approve** files the key's rows under one user who offered, and refuses every other offer for it.
+- **Approve all uncontested** does it for each key that one user alone ever offered for, when that user waits for no other key.
+- **Approve without the unreadable values** is for a move that was blocked because a credential does not open, such as after a key change: restore the key and approve again, or approve this way and have the user enter those credentials again.
+- **Reject** ends one user's offer; with no offer left open that user starts with nothing.
+- **Delete** removes the rows of a key no open offer is on.
+
+Confirm with the person before you approve: the evidence says what the token claimed, not who wrote the rows.
+Each decision, and each move at sign-in, is a `storage_owner_claim` event in the audit trail, with the earlier key, the subject's key and what was left out.
+
+**Upgrading.**
+Stop every server of the earlier release before this one starts, since it keeps writing under the earlier keys.
+Every OIDC user is signed out once, because a session from before carries no sign of the offer (`ownerRule`), and signs in again.
+A server that stops during a sign-in leaves at most an open offer and no session, and the next sign-in settles it.
+Rows an earlier release writes under a key that already moved are offered to nobody; the list shows the key as `reappeared`, and they can only be deleted.
+Going back to 2.3.0 or earlier, a user whose rows moved finds an empty workspace there ([The owner claims table](#the-owner-claims-table)), so take a backup first.
+
+Native clients that sign in with an access token are filed under the same subject.
+Such a request makes no offer, so let a user with earlier rows sign in on the web once before the client writes.
 
 ### Governance Mode
 
@@ -2245,8 +2352,7 @@ Studio files every row under `sub:` followed by the session's `idpSubject`, the 
 - The prefix keeps subjects apart from usernames.
   Rows a store filed under a username before governance was switched on stay under that username, and governance mode neither reads nor moves them.
 - Under governance sign-in refuses a session without a subject, and a storage route that meets one answers 500 rather than file rows under the username.
-- `src/lib/storage/owner-key.ts` builds the key.
-  Without governance it is the username exactly as before, also for an OIDC session that carries a subject.
+- `src/lib/storage/owner-key.ts` builds the key, the same one OIDC sign-in uses without governance.
 
 ### Accounts
 

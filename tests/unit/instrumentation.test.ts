@@ -85,6 +85,7 @@ const ENV_KEYS = [
   "STORAGE_ENCRYPTION_RESEAL",
   "STORAGE_ENCRYPTION_REQUIRE_V2",
   "STORAGE_PROVIDER",
+  "STORAGE_LEGACY_OWNER_PROOF",
   "LIBREDB_PROVIDER_INSTALL",
   "LIBREDB_PROVIDER_INSTALL_DIR",
   "LIBREDB_PROVIDER_GRANTS_FILE",
@@ -672,6 +673,22 @@ describe("instrumentation register()", () => {
     } finally {
       errorSpy.mockRestore();
       install.mockRestore();
+    }
+    expect(hostInstalled()).toBe(false);
+  });
+
+  test("register() refuses a STORAGE_LEGACY_OWNER_PROOF that cannot be used, before the host core", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.JWT_SECRET = randomUUID();
+    process.env.STORAGE_LEGACY_OWNER_PROOF = "username";
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { exits } = await withSignalListeners(() => register());
+      expect(exits).toEqual([1]);
+      expect(errorSpy.mock.calls.flat().join("\n")).toContain("STORAGE_LEGACY_OWNER_PROOF cannot be used");
+    } finally {
+      errorSpy.mockRestore();
     }
     expect(hostInstalled()).toBe(false);
   });
