@@ -2117,16 +2117,16 @@ App Mount
   │   └─ serverMode: true ──┐
   │                          │
   │   ┌──────────────────────▼──────────────────────┐
-  │   │ Owner: GET /api/auth/me → username          │
+  │   │ Owner: GET /api/auth/me → account           │
   │   │  ├─ Unreadable → syncError, isReady stays   │
   │   │  │   false, nothing is pulled or pushed     │
-  │   │  ├─ libredb_workspace_owner = username      │
+  │   │  ├─ libredb_workspace_owner = account       │
   │   │  │   → keep the browser copy                │
   │   │  ├─ No owner, never migrated → keep it,     │
-  │   │  │   owner = username (local-mode data,     │
+  │   │  │   owner = account (local-mode data,      │
   │   │  │   migrated below into this account only) │
   │   │  └─ Otherwise → clear the browser copy,     │
-  │   │      mark it migrated, owner = username     │
+  │   │      mark it migrated, owner = account      │
   │   └──────────────────────┬──────────────────────┘
   │                          │
   │   ┌──────────────────────▼──────────────────────┐
@@ -2152,7 +2152,7 @@ App Mount
   │   ┌──────────────────────▼──────────────────────┐
   │   │ Pull: GET /api/storage                      │
   │   │  → Write server data into localStorage,     │
-  │   │    only while the owner is still username   │
+  │   │    only while the owner is still account    │
   │   │  → Components re-render from localStorage   │
   │   └──────────────────────┬──────────────────────┘
   │                          │
@@ -2217,7 +2217,9 @@ It is written only once every row of a pull that followed the move is in the cop
 
 ### The Browser Copy Belongs to the Signed-In Account
 
-In server mode the browser copy is bound to the account that signed in: `libredb_workspace_owner` holds its username, and it is compared with `GET /api/auth/me` before any page reads the copy.
+In server mode the browser copy is bound to the account that signed in: `libredb_workspace_owner` names it, and it is compared with `GET /api/auth/me` before any page reads the copy.
+The name is the username in local mode, and the identity provider's subject with its issuer wherever the session carries one (OIDC and OpenShift sign-in, and governance), because two people can share a username there.
+A copy an earlier release kept under an OIDC user's username is cleared at the first sign-in after the upgrade, open editor tabs and unsaved drafts included, and the user's rows are pulled from the server again.
 Every page that reads it (the editor, the admin dashboard and the monitoring page) renders inside `WorkspaceOwnerGate`, which runs that check first; the lifecycle above runs it again when it starts, before anything is migrated or pulled, and from then on every request names the owner (see below).
 The settings pages (`/settings/mcp`, `/settings/authenticator`) do not read the copy but render inside the gate too, because a sign-in can land on them, and the gate records the owner there.
 While the check runs, those pages show a loading indicator; when the signed-in account cannot be read, they show a message instead of the copy.
@@ -2270,7 +2272,7 @@ When a user first enables server mode (or a new user logs in for the first time)
 
 ```
 1. Hook detects serverMode = true
-2. Reads the signed-in username (GET /api/auth/me), clears a browser copy that belongs to another account, and sets 'libredb_workspace_owner' to the username
+2. Reads the signed-in account (GET /api/auth/me), clears a browser copy that belongs to another account, and sets 'libredb_workspace_owner' to the signed-in one
 3. Checks localStorage('libredb_server_migrated') flag
 4. If not migrated:
    a. Reads whichever of the 13 collections exist in localStorage (a fresh browser with none simply sets the flag and skips)
@@ -2415,8 +2417,8 @@ Studio files every row under `sub:` followed by the session's `idpSubject`, the 
 
 - The subject is the key a control plane writes the user's grants under, and it stays when the email changes.
   So a later email change does not move a user's storage: the next sign-in reads and writes the same rows.
-- The username keeps its other uses: display, rate limiting and the owner of the browser copy, so the `X-LibreDB-Workspace-Owner` header still names it ([The Browser Copy Belongs to the Signed-In Account](#the-browser-copy-belongs-to-the-signed-in-account)).
-  After an email change the next sign-in finds a copy owned by the old address, clears it, and pulls the same rows from the server again.
+- The username is for display only.
+  The owner of the browser copy and of everything else kept per user is the subject with its issuer ([The Browser Copy Belongs to the Signed-In Account](#the-browser-copy-belongs-to-the-signed-in-account)), so the copy stays after an email change too.
 - The prefix keeps subjects apart from usernames.
   Rows a store filed under a username before governance was switched on stay under that username, and governance mode neither reads nor moves them.
 - Under governance sign-in refuses a session without a subject, and a storage route that meets one answers 500 rather than file rows under the username.

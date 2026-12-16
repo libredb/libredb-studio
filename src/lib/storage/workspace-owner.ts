@@ -25,7 +25,7 @@ export class SessionEndedError extends Error {
  * (src/lib/session-principal.ts). The proxy compares the owner header with the same value. Throws when it cannot be read:
  * `SessionEndedError` when the session has ended, an ordinary error otherwise.
  */
-export async function readSignedInUsername(): Promise<string> {
+export async function readSignedInOwner(): Promise<string> {
   const res = await appFetch("/api/auth/me");
   if (res.status === 401) throw new SessionEndedError();
   if (!res.ok) throw new Error(`Could not read the signed-in account: HTTP ${res.status}`);
@@ -76,9 +76,9 @@ export async function readServerMode(): Promise<boolean> {
  */
 export async function claimWorkspaceForSignedInAccount(): Promise<string | null> {
   if (!(await readServerMode())) return null;
-  const username = await readSignedInUsername();
-  claimAccountWorkspace(username);
-  return username;
+  const owner = await readSignedInOwner();
+  claimAccountWorkspace(owner);
+  return owner;
 }
 
 function isServerBoundCopy(): boolean {

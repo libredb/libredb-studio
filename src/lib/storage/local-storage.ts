@@ -129,7 +129,8 @@ export function removeWorkspaceTabs(connectionId: string): void {
 }
 
 /**
- * The signed-in username the browser copy belongs to. Written in server storage mode only, by
+ * The signed-in account the browser copy belongs to: its username, or the identity provider's subject at its issuer
+ * where the session has one (src/lib/session-principal.ts). Written in server storage mode only, by
  * `claimAccountWorkspace` and `resetAccountWorkspace` (from `WorkspaceOwnerGate`, `useStorageSync`
  * and the sign-out), which compare it with the signed-in account before the copy is used.
  */
@@ -329,15 +330,15 @@ export function resetAccountWorkspace(owner: string | null): void {
  * `useStorageSync` to migrate into that account alone (docs/STORAGE.md). Anything else is
  * cleared, and the signed-in account starts from its own server data.
  */
-export function claimAccountWorkspace(username: string): void {
+export function claimAccountWorkspace(account: string): void {
   if (!isClient()) return;
   // Every request this tab sends from now on names the account it claimed the copy for.
-  holdWorkspaceOwner(username);
+  holdWorkspaceOwner(account);
   const owner = localStorage.getItem(WORKSPACE_OWNER_KEY);
-  if (owner === username) return;
+  if (owner === account) return;
   if (owner === null && localStorage.getItem(SERVER_MIGRATED_KEY) === null) {
-    localStorage.setItem(WORKSPACE_OWNER_KEY, username);
+    localStorage.setItem(WORKSPACE_OWNER_KEY, account);
     return;
   }
-  resetAccountWorkspace(username);
+  resetAccountWorkspace(account);
 }

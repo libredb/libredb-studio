@@ -16,7 +16,7 @@
  */
 
 import { hasUnsavedCollections, isServerStorageRefused, resetAccountWorkspace } from "./local-storage";
-import { readServerMode, readSignedInUsername, SessionEndedError } from "./workspace-owner";
+import { readServerMode, readSignedInOwner, SessionEndedError } from "./workspace-owner";
 
 /** The mounted sync, as a sign-out sees it. */
 export interface WorkspaceSync {
@@ -49,7 +49,7 @@ export function registerWorkspaceSync(sync: WorkspaceSync): () => void {
 /** Whether GET /api/auth/me says no session is left. Not knowing counts as a session that goes on. */
 async function sessionHasEnded(): Promise<boolean> {
   try {
-    await readSignedInUsername();
+    await readSignedInOwner();
     return false;
   } catch (err) {
     return err instanceof SessionEndedError;
