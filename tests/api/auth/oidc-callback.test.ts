@@ -233,6 +233,17 @@ describe("GET /api/auth/oidc/callback", () => {
     expect(setCookies.has("auth-token")).toBe(false);
   });
 
+  // Every request in oidc mode reads a session without a subject as signed out (src/lib/auth.ts), so none is minted.
+  test("an ID token with an empty sub redirects to /login?error=oidc_no_claims and sets no auth-token", async () => {
+    mockExchangeCode.mockImplementationOnce(async () => exchanged({ ...defaultClaims, sub: "" }));
+
+    const res = await GET(new Request("http://localhost:3000/api/auth/oidc/callback?code=auth-code&state=test-state"));
+
+    expect(res.headers.get("location")).toBe("http://localhost:3000/login?error=oidc_no_claims");
+    expect(setCookies.has("auth-token")).toBe(false);
+    expect(mockCookieStore.delete).toHaveBeenCalledWith({ name: "oidc-state", path: "/" });
+  });
+
   // The return path from the session-ended redirect (#1420) rode through the provider in the
   // signed state; it is checked again here before it becomes a Location.
   test("returns to the page the session ended on, inside the mount", async () => {

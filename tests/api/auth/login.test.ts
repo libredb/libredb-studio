@@ -687,15 +687,17 @@ describe("POST /api/auth/login", () => {
   });
 });
 
-// In openshift sign-in mode the cluster is the only way in: the password route refuses every caller before it reads
-// the body, with the governance refusal's message and audit reason.
-describe("POST /api/auth/login in openshift sign-in mode", () => {
+// In oidc mode the identity provider is the only sign-in, and in openshift mode the cluster is: the password route
+// refuses every caller before it reads the body, with the governance refusal's message and audit reason.
+describe.each(["oidc", "openshift"])("POST /api/auth/login in %s sign-in mode", (mode) => {
   const DISABLED_MESSAGE = "Password sign-in is disabled: this server signs in through the identity provider only";
   const savedMode = process.env.NEXT_PUBLIC_AUTH_PROVIDER;
   let logSpy: ReturnType<typeof spyOn<Console, "log">>;
 
   beforeEach(() => {
-    process.env.NEXT_PUBLIC_AUTH_PROVIDER = "openshift";
+    process.env.NEXT_PUBLIC_AUTH_PROVIDER = mode;
+    clearRateLimitState();
+    mockLogin.mockClear();
     logSpy = spyOn(console, "log").mockImplementation(() => {});
   });
 
@@ -720,6 +722,29 @@ describe("POST /api/auth/login in openshift sign-in mode", () => {
     expect(request.bodyUsed).toBe(false);
     expect(mockLogin).not.toHaveBeenCalled();
     const lines = logSpy.mock.calls.map((call) => JSON.parse(String(call[0])) as Record<string, unknown>);
-    expect(lines.map((line) => line.reason)).toEqual(["password_login_disabled"]);
+    expect(lines).toEqual([
+      expect.objectContaining({
+        event: "login_failure",
+        outcome: "failure",
+        actor: "anonymous",
+        route: "POST /api/auth/login",
+        reason: "password_login_disabled",
+        ip: "203.0.113.91",
+      }),
+    ]);
+  });
+
+  test("each refusal spends the client budget, so the sixth attempt from one address is answered 429", async () => {
+    const attempt = () =>
+      POST(
+        new Request("http://localhost:3000/api/auth/login", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.92" },
+          body: "not-json",
+        }) as never,
+      );
+    // RATE_LIMIT_LOGIN_MAX defaults to 5.
+    for (let i = 0; i < 5; i += 1) expect((await attempt()).status).toBe(403);
+    expect((await attempt()).status).toBe(429);
   });
 });

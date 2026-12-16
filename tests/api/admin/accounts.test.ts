@@ -478,6 +478,8 @@ describe("stored local accounts", () => {
 
   test("oidc mode and local storage mode both refuse the registry", async () => {
     process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
+    const identity = { idpSubject: "subject-admin", idpIssuer: "https://sso.example.com" };
+    cookieStore["auth-token"] = { value: await signJWT({ role: "admin", username: "admin@libredb.org", ...identity }) };
     const oidc = await GET(request("GET", "/api/admin/accounts"));
     expect(oidc.status).toBe(409);
     expect((await oidc.json()) as { error: string }).toEqual({
@@ -490,7 +492,7 @@ describe("stored local accounts", () => {
           request("POST", "/api/auth/login", { email: "admin@libredb.org", password: adminPassword }) as never,
         )
       ).status,
-    ).toBe(200);
+    ).toBe(403);
 
     process.env.NEXT_PUBLIC_AUTH_PROVIDER = "local";
     delete process.env.STORAGE_PROVIDER;

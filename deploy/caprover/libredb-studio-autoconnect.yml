@@ -236,14 +236,14 @@ caproverOneClickApp:
 
             To enable SSO (Auth0/Keycloak/Okta/Azure AD), set
             NEXT_PUBLIC_AUTH_PROVIDER to oidc and add the OIDC_* environment
-            variables under the app's "App Configs" tab. That variable decides
-            only what the sign-in page offers, and there are two things it does
-            not do. It does not hold the OIDC_* variables back: your provider's
-            sign-in route answers as soon as they are set, and OIDC_ADMIN_ROLES
-            then decides who arrives as an admin, so add them when you mean to
-            accept those logins and not before. And it does not close the
-            password route: setting it to oidc takes the password form off the
-            page while the two logins above keep working.
+            variables under the app's "App Configs" tab. That variable does not
+            hold the OIDC_* variables back: your provider's sign-in route
+            answers as soon as they are set, and OIDC_ADMIN_ROLES then decides
+            who arrives as an admin, so add them when you mean to accept those
+            logins and not before. Setting it to oidc takes the password form
+            off the page. In image versions after 2.3.0 your provider is then
+            the only sign-in and the two logins above are refused; up to 2.3.0
+            they keep working.
             To change AI settings later, add or edit the LLM_* variables in the
             same tab.
             See https://github.com/libredb/libredb-studio

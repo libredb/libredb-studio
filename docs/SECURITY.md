@@ -305,12 +305,8 @@ Two qualifiers the grade rests on, both deliberate and documented at each call s
 Verification is RFC 6238 with HMAC-SHA-1, six digits, a 30-second step and one step of skew either
 side. Three things are worth stating precisely.
 
-It guards `POST /api/auth/login`, and that route is **not** disabled by
-`NEXT_PUBLIC_AUTH_PROVIDER=oidc`: the provider setting changes what the login page renders, not
-what the API accepts. A deployment that runs OIDC while still setting `ADMIN_PASSWORD` therefore
-keeps a way in that never reaches the issuer, and so never meets the MFA policy configured there;
-these variables are honoured in that mode too, which is how it is closed
-([`docs/MFA.md`](./MFA.md), [`docs/OIDC.md`](./OIDC.md)).
+It guards `POST /api/auth/login` in local sign-in mode.
+Under `NEXT_PUBLIC_AUTH_PROVIDER=oidc` the identity provider is the only sign-in: that route answers 403 before it reads the body, whether or not `ADMIN_PASSWORD` is set, and a session cookie without the provider's subject reads as signed out, so the second factor is the provider's to require ([`docs/MFA.md`](./MFA.md), [`docs/OIDC.md`](./OIDC.md#session-identity)).
 
 Replies distinguish "code required" from "invalid code", which is not the enumeration oracle 1.5
 removes: both are reachable only with a correct password, and without MFA that same request would

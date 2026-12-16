@@ -8,8 +8,8 @@ verified against RFC 6238 - so any standard authenticator app works: Google Auth
 > **Using SSO instead?** For most teams that is the better answer: under
 > `NEXT_PUBLIC_AUTH_PROVIDER=oidc` the login page shows no password form, and your identity
 > provider already enforces MFA, passkeys, device trust and conditional access - Studio consumes
-> the result. See [`docs/OIDC.md`](OIDC.md). Note that switching to OIDC does not *disable*
-> `POST /api/auth/login`; see [Running both](#running-both) below.
+> the result. See [`docs/OIDC.md`](OIDC.md). Password sign-in is off in that mode; see
+> [With OIDC](#with-oidc) below.
 
 ---
 
@@ -17,7 +17,7 @@ verified against RFC 6238 - so any standard authenticator app works: Google Auth
 
 - [Quick Start](#quick-start)
 - [Configuration Reference](#configuration-reference)
-  - [Running both](#running-both)
+  - [With OIDC](#with-oidc)
 - [Deploying with Docker](#deploying-with-docker)
 - [Deploying with Helm](#deploying-with-helm)
 - [How it works](#how-it-works)
@@ -132,17 +132,11 @@ OIDC mode does not enrol here.
 In the server store an account can also sign in with a passkey, which never asks for the code: a passkey requires user verification on the device, so it replaces both the password and the code.
 An account with both keeps its code for password sign-in only; see [PASSKEYS.md](./PASSKEYS.md).
 
-### Running both
+### With OIDC
 
-`NEXT_PUBLIC_AUTH_PROVIDER=oidc` changes what the login page renders; it does not disable
-`POST /api/auth/login`. If a deployment sets `ADMIN_PASSWORD` *and* runs OIDC, that route remains a
-working way in - one that never touches your identity provider, and so never meets the MFA policy
-you configured there. Two ways to close it, and they compose:
-
-- Leave `ADMIN_PASSWORD` unset under OIDC. Nothing generates it in OIDC mode, and with no password
-  the route can only answer `503`.
-- Set `ADMIN_TOTP_SECRET` anyway. These variables are honoured in every mode, so the local route
-  keeps a second factor even when the intended path is SSO.
+Under `NEXT_PUBLIC_AUTH_PROVIDER=oidc` the identity provider is the only sign-in.
+`POST /api/auth/login` answers `403` before it reads the body, whether or not `ADMIN_PASSWORD` is set, so `ADMIN_TOTP_SECRET` and `USER_TOTP_SECRET` are not read.
+Require the second factor at the identity provider.
 
 ---
 
@@ -248,9 +242,7 @@ short" means the value decodes to fewer than the 128 bits RFC 4226 requires; gen
 with the command in step 1 rather than padding the old one out.
 
 **The code field never appears.** The account has no secret configured, or the deployment runs
-`NEXT_PUBLIC_AUTH_PROVIDER=oidc`, where the login page renders no password form for the field to
-follow. The variables are still honoured in that mode: `POST /api/auth/login` stays guarded, there
-is simply no page step to show. See [Running both](#running-both).
+`NEXT_PUBLIC_AUTH_PROVIDER=oidc`, where password sign-in is off. See [With OIDC](#with-oidc).
 
 **Nothing happens after a correct code.** Check for a `429`: the client bucket may have tripped from
 earlier wrong codes. It clears on its own within the window.

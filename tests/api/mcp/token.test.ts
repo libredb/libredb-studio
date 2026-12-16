@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SignJWT } from "jose";
 import type { SeedEntry } from "../../helpers/mcp-fixtures";
+import type { UserPayload } from "@/lib/auth";
 
 let cookieStore: Record<string, { value: string } | undefined> = {};
 let requestHeaders = new Headers();
@@ -43,10 +44,10 @@ const SEED_UNREADABLE =
   "The seed connection file could not be read, so the connections an MCP token reaches are unknown; the server log names the cause";
 let restoreChannel: () => void = () => {};
 
-async function signIn(username: string, role: "admin" | "user", claimRoles?: string[]): Promise<void> {
+async function signIn(username: string, role: "admin" | "user", claims: Partial<UserPayload> = {}): Promise<void> {
   cookieStore = {
     "auth-token": {
-      value: await signJWT({ username, role, ...(claimRoles ? { claimRoles } : {}) }),
+      value: await signJWT({ username, role, ...claims }),
     },
   };
 }
@@ -319,7 +320,8 @@ describe("POST /api/mcp/token", () => {
         seed("billing", { roles: ["team-billing"], mcp: true }),
         seed("analytics", { roles: ["team-analytics"], mcp: true }),
       ]);
-      await signIn("carol", "user", ["team-billing"]);
+      const identity = { idpSubject: "subject-carol", idpIssuer: "https://sso.example.com" };
+      await signIn("carol", "user", { claimRoles: ["team-billing"], ...identity });
       const { token } = (await (await POST(mintRequest())).json()) as { token: string };
       const session = await harness.connectClient(harness.routeServe(mcpRoute), { token });
       try {
