@@ -2722,6 +2722,250 @@ describe("SchemaDiff", () => {
       expect(parentWrapper!.className).toContain("relative");
       expect(parentWrapper!.contains(pre!)).toBe(true);
     });
+
+    describe("migration safety summary", () => {
+      const destructiveDiff = {
+        tables: [
+          {
+            action: "removed",
+            tableName: "legacy_orders",
+            columns: [{ action: "removed", columnName: "total", sourceType: "numeric", changes: [] }],
+            indexes: [],
+            foreignKeys: [],
+          },
+          {
+            action: "added",
+            tableName: "new_table",
+            columns: [{ action: "added", columnName: "id", targetType: "integer", changes: [] }],
+            indexes: [],
+            foreignKeys: [],
+          },
+          {
+            action: "modified",
+            tableName: "users",
+            columns: [
+              { action: "removed", columnName: "legacy_email", sourceType: "text", changes: [] },
+              {
+                action: "modified",
+                columnName: "email",
+                sourceType: "varchar(100)",
+                targetType: "varchar(255)",
+                changes: ["Type changed: varchar(100) → varchar(255)"],
+              },
+            ],
+            indexes: [],
+            foreignKeys: [],
+          },
+        ],
+        summary: { added: 1, removed: 1, modified: 1 },
+        hasChanges: true,
+      };
+      const destructiveSQL = [
+        "-- Migration generated at 2026-12-16T00:00:00.000Z",
+        "-- Dialect: postgres",
+        "BEGIN;",
+        'DROP TABLE IF EXISTS "legacy_orders";',
+        'CREATE TABLE "new_table" ("id" integer);',
+        'ALTER TABLE "users" DROP COLUMN "legacy_email";',
+        'ALTER TABLE "users" ALTER COLUMN "email" TYPE varchar(255);',
+        "COMMIT;",
+      ].join("\n");
+
+      test("shows one warning for each dropped table, dropped column and type change, naming the object", () => {
+        mockDiffSchemas.mockImplementation(() => structuredClone(destructiveDiff));
+        mockGenerateMigrationSQL.mockImplementation(() => destructiveSQL);
+
+        const { getByText, getByTestId, getAllByTestId, container } = renderWithDiff();
+        fireEvent.click(getByText("SQL Migration"));
+
+        const summary = getByTestId("schema-diff-safety-summary");
+        expect(summary.textContent).toContain("6 statements");
+        expect(summary.textContent).toContain("new_table");
+        expect(summary.textContent).toContain("users");
+        expect(summary.textContent).toContain("legacy_orders");
+
+        const warnings = getAllByTestId("schema-diff-safety-warning");
+        expect(warnings).toHaveLength(3);
+        expect(warnings[0].textContent).toContain("legacy_orders");
+        expect(warnings[1].textContent).toContain("legacy_email");
+        expect(warnings[2].textContent).toContain("email");
+        expect(warnings[2].textContent).toMatch(/may lose data/i);
+
+        const pre = container.querySelector("pre")!;
+        expect(pre.contains(summary)).toBe(false);
+        expect(summary.compareDocumentPosition(pre) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      });
+
+      test("shows counts and no warning when the migration only adds objects", () => {
+        const diff = {
+          tables: [
+            {
+              action: "added",
+              tableName: "new_table",
+              columns: [{ action: "added", columnName: "id", targetType: "integer", changes: [] }],
+              indexes: [],
+              foreignKeys: [],
+            },
+            {
+              action: "modified",
+              tableName: "users",
+              columns: [{ action: "added", columnName: "nickname", targetType: "text", changes: [] }],
+              indexes: [],
+              foreignKeys: [],
+            },
+          ],
+          summary: { added: 1, removed: 0, modified: 1 },
+          hasChanges: true,
+        };
+        mockDiffSchemas.mockImplementation(() => structuredClone(diff));
+        mockGenerateMigrationSQL.mockImplementation(() =>
+          ['CREATE TABLE "new_table" ("id" integer);', 'ALTER TABLE "users" ADD COLUMN "nickname" text;'].join("\n"),
+        );
+
+        const { getByText, getByTestId, queryAllByTestId, queryByTestId } = renderWithDiff();
+        fireEvent.click(getByText("SQL Migration"));
+
+        const summary = getByTestId("schema-diff-safety-summary");
+        expect(summary.textContent).toContain("2 statements");
+        expect(summary.textContent).toContain("new_table");
+        expect(summary.textContent).toContain("users");
+        expect(queryAllByTestId("schema-diff-safety-warning")).toHaveLength(0);
+        expect(queryByTestId("schema-diff-safety-warnings")).toBeNull();
+      });
+
+      test("says the analysis is unavailable for an engine whose statements Studio cannot analyse", () => {
+        const planted = plantedSqlEngine({ reviewed: false });
+        const connection = {
+          ...mockPostgresConnection,
+          id: "pkg-unanalysable",
+          type: planted.engine.id,
+        } as unknown as DatabaseConnection;
+        mockGenerateMigrationSQL.mockImplementation(() => 'CREATE TABLE "new_table" ("id" integer);');
+
+        const { getByText, getByTestId, queryByTestId } = render(
+          <SchemaDiff schema={mockSchema} connection={connection} />,
+          {
+            catalog: planted.catalog,
+          },
+        );
+        changeTarget("snap-1");
+        fireEvent.click(getByText("SQL Migration"));
+
+        const unavailable = getByTestId("schema-diff-safety-unavailable");
+        expect(unavailable.textContent?.toLowerCase()).toContain("unavailable");
+        expect(unavailable.textContent).not.toMatch(/no (risk|destructive)/i);
+        expect(queryByTestId("schema-diff-safety-summary")).toBeNull();
+      });
+
+      test("counts a one-statement migration and reports that none needs confirmation", () => {
+        const diff = {
+          tables: [
+            {
+              action: "added",
+              tableName: "new_table",
+              columns: [{ action: "added", columnName: "id", targetType: "integer", changes: [] }],
+              indexes: [],
+              foreignKeys: [],
+            },
+          ],
+          summary: { added: 1, removed: 0, modified: 0 },
+          hasChanges: true,
+        };
+        mockDiffSchemas.mockImplementation(() => structuredClone(diff));
+        mockGenerateMigrationSQL.mockImplementation(() => 'CREATE TABLE "new_table" ("id" integer);');
+
+        const { getByText, getByTestId, queryAllByTestId } = renderWithDiff();
+        fireEvent.click(getByText("SQL Migration"));
+
+        const summary = getByTestId("schema-diff-safety-summary");
+        expect(summary.textContent).toContain("1 statement");
+        expect(summary.textContent).toContain("Needs confirmation: 0 of 1");
+        expect(summary.textContent).toContain("Creates: new_table");
+        expect(summary.textContent).toContain("Alters: none");
+        expect(summary.textContent).toContain("Drops: none");
+        expect(queryAllByTestId("schema-diff-safety-warning")).toHaveLength(0);
+      });
+
+      test("shows no summary while Studio's server is still writing the migration", async () => {
+        const planted = plantedSqlEngine({
+          functions: { acmeColumn: () => "x" },
+          edit: (engine) => {
+            (engine.migrationDdl as Record<string, unknown>).columnDef = "acmeColumn";
+          },
+        });
+        const orig = globalThis.fetch;
+        globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+          if (String(url).endsWith("/api/db/sql-writing")) return new Promise<Response>(() => {});
+          return orig(url, init);
+        }) as unknown as typeof fetch;
+        try {
+          const connection = {
+            ...mockPostgresConnection,
+            id: "pkg-pending-safety",
+            type: planted.engine.id,
+          } as unknown as DatabaseConnection;
+          const { getByText, container, queryByTestId } = render(
+            <SchemaDiff schema={mockSchema} connection={connection} />,
+            { catalog: planted.catalog },
+          );
+          changeTarget("snap-1");
+          fireEvent.click(getByText("SQL Migration"));
+          await waitFor(() =>
+            expect(container.querySelector("pre")?.textContent).toContain("Studio's server is writing this migration."),
+          );
+          expect(queryByTestId("schema-diff-safety-summary")).toBeNull();
+          expect(queryByTestId("schema-diff-safety-unavailable")).toBeNull();
+        } finally {
+          globalThis.fetch = orig;
+        }
+      });
+
+      test("shows no summary when Studio's server refuses the migration", async () => {
+        const planted = plantedSqlEngine({
+          functions: { acmeColumn: () => "x" },
+          edit: (engine) => {
+            (engine.migrationDdl as Record<string, unknown>).columnDef = "acmeColumn";
+          },
+        });
+        const marker = randomUUID();
+        const orig = globalThis.fetch;
+        globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+          if (!String(url).endsWith("/api/db/sql-writing")) return orig(url, init);
+          return new Response(JSON.stringify({ error: `Refused ${marker}.\nDROP TABLE users;` }), { status: 422 });
+        }) as unknown as typeof fetch;
+        try {
+          const connection = {
+            ...mockPostgresConnection,
+            id: "pkg-refused-safety",
+            type: planted.engine.id,
+          } as unknown as DatabaseConnection;
+          const { getByText, container, queryByTestId } = render(
+            <SchemaDiff schema={mockSchema} connection={connection} />,
+            { catalog: planted.catalog },
+          );
+          changeTarget("snap-1");
+          fireEvent.click(getByText("SQL Migration"));
+          await waitFor(() =>
+            expect(container.querySelector("pre")?.textContent).toBe(`-- Refused ${marker}. DROP TABLE users;`),
+          );
+          expect(queryByTestId("schema-diff-safety-summary")).toBeNull();
+          expect(queryByTestId("schema-diff-safety-unavailable")).toBeNull();
+        } finally {
+          globalThis.fetch = orig;
+        }
+      });
+
+      test("shows no summary when the migration generator refuses the migration", () => {
+        mockGenerateMigrationSQL.mockImplementation(
+          () => "-- Migration generated at 2026-12-16T00:00:00.000Z\n-- This engine declines migration DDL.",
+        );
+        const { getByText, queryByTestId } = renderWithDiff();
+        fireEvent.click(getByText("SQL Migration"));
+
+        expect(queryByTestId("schema-diff-safety-summary")).toBeNull();
+        expect(queryByTestId("schema-diff-safety-unavailable")).toBeNull();
+      });
+    });
   });
 
   // ═══════════════════════════════════════════════════════════════════════════

@@ -34,6 +34,11 @@ import { logger } from "@/lib/logger";
 import { useAllConnections } from "@/hooks/use-all-connections";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
 import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
+import {
+  migrationSafety,
+  type MigrationSafetySummary,
+  type MigrationSafetyWarning,
+} from "@/lib/schema-diff/migration-safety";
 import { migrationWrittenOnServer } from "@/lib/db/migration-ddl";
 import { httpSqlWriter } from "@/hooks/server-request";
 import type { SchemaDiff as SchemaDiffType, TableDiff } from "@/lib/schema-diff/types";
@@ -943,6 +948,14 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
     return generateMigrationSQL(diff, migrationEngine);
   }, [diff, migrationEngine, serverWritesMigration, serverMigration]);
 
+  // The safety summary above the migration text (#3593). It is read only while the migration view is
+  // shown, from the final text and the diff, through the same statement analysis the editor uses.
+  // Pending and refused migrations are comments-only text, so `migrationSafety` answers "none" for them.
+  const migrationSafetyResult = useMemo(() => {
+    if (!showMigration || !migrationSQL || !diff || !diff.hasChanges) return null;
+    return migrationSafety(diff, migrationSQL, migrationEngine, connection?.name, connection?.environment);
+  }, [showMigration, migrationSQL, diff, migrationEngine, connection]);
+
   // Get all connections for cross-connection comparison
   const { connections: allConnections } = useAllConnections();
   const [fetchingRemote, setFetchingRemote] = useState(false);
@@ -1411,6 +1424,18 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
           </div>
         ) : showMigration && migrationSQL ? (
           <div className="flex-1 overflow-auto p-4">
+            {migrationSafetyResult?.status === "summary" && (
+              <MigrationSafetySummaryView summary={migrationSafetyResult.summary} />
+            )}
+            {migrationSafetyResult?.status === "unavailable" && (
+              <div
+                data-testid="schema-diff-safety-unavailable"
+                className="mb-3 flex items-center gap-2 rounded-lg border border-hairline bg-raised p-3 text-xs text-fg-muted"
+              >
+                <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 shrink-0 text-warning" />
+                <span>{"Migration safety analysis is unavailable for this engine."}</span>
+              </div>
+            )}
             <div className="relative">
               <pre className="text-xs font-mono text-fg-secondary bg-raised border border-hairline-strong rounded-lg p-4 overflow-auto max-h-[50vh] whitespace-pre-wrap">
                 {migrationSQL}
@@ -1481,6 +1506,61 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function tableNames(tables: readonly string[]): string {
+  return tables.length === 0 ? "none" : tables.join(", ");
+}
+
+function safetyWarningText(warning: MigrationSafetyWarning): string {
+  switch (warning.kind) {
+    case "dropped-table":
+      return `Dropped table ${warning.table}`;
+    case "dropped-column":
+      return `Dropped column ${warning.table}.${warning.column}`;
+    case "type-change":
+      return `Column ${warning.table}.${warning.column} changes from ${warning.fromType} to ${warning.toType}: this may lose data`;
+  }
+}
+
+/** The safety summary drawn above the generated migration's SQL (#3593). */
+function MigrationSafetySummaryView({ summary }: { summary: MigrationSafetySummary }) {
+  return (
+    <div
+      data-testid="schema-diff-safety-summary"
+      className="mb-3 rounded-lg border border-hairline bg-raised p-3 text-xs"
+    >
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <TriangleAlert strokeWidth={1.5} className="h-3.5 w-3.5 shrink-0 text-warning" />
+        <span className="font-medium text-fg">{"Migration safety"}</span>
+        <span className="text-fg-muted" data-testid="schema-diff-safety-statement-count">
+          {`${summary.statementCount} ${summary.statementCount === 1 ? "statement" : "statements"}`}
+        </span>
+        <span className="text-fg-subtle">
+          {`Needs confirmation: ${summary.confirmationCount} of ${summary.statementCount}`}
+        </span>
+      </div>
+      <div className="mt-1.5 space-y-0.5 text-fg-muted">
+        <div>{`Creates: ${tableNames(summary.createdTables)}`}</div>
+        <div>{`Alters: ${tableNames(summary.alteredTables)}`}</div>
+        <div>{`Drops: ${tableNames(summary.droppedTables)}`}</div>
+      </div>
+      {summary.warnings.length > 0 && (
+        <ul data-testid="schema-diff-safety-warnings" className="mt-2 space-y-1">
+          {summary.warnings.map((warning, index) => (
+            <li
+              key={`${warning.kind}-${warning.table}-${index}`}
+              data-testid="schema-diff-safety-warning"
+              className="flex items-start gap-1.5 text-warning"
+            >
+              <TriangleAlert strokeWidth={1.5} className="mt-0.5 h-3 w-3 shrink-0" />
+              <span>{safetyWarningText(warning)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
