@@ -555,6 +555,21 @@ describe("the embedded workspace reads an object's source through the host", () 
     expect(screen.queryByRole("button", { name: "RUN" })).toBeNull();
   });
 
+  test("a migration opened from Schema Diff adds one active query tab and runs nothing (#3592)", async () => {
+    const executed: string[] = [];
+    render(workspace({ reader: { ...treeReader(), readObjectSource: async () => readableDocument }, executed }));
+    await openTree();
+    await viewSource();
+    await waitFor(() => expect(screen.getByTestId("source-editor")).toBeTruthy());
+    act(() => (capturedBottomPanelProps.onOpenMigrationInEditor as (sql: string) => void)("DROP TABLE app.orders;"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("DROP TABLE app.orders;"),
+    );
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(executed).toEqual([]);
+  });
+
   test("the bottom panel's query loaders write into a query tab and never into a Source tab", async () => {
     /*
      * The one statement entry point in this shell that the editor pane's branch cannot cover
@@ -2096,6 +2111,26 @@ describe("the embedded shell refuses a tab-opening gesture while a host apply is
 
     await waitFor(() => expect(tabNamesInDom()).toEqual(["Query 1", "Source: app.order_total(integer)", "orders"]));
     await waitFor(() => expect(executed).toEqual(["SELECT * FROM app.orders;"]));
+  });
+
+  test("opening a migration from Schema Diff is refused too, and opens once the apply has answered", async () => {
+    await confirmAndHold();
+    const openMigration = () =>
+      act(() => (capturedBottomPanelProps.onOpenMigrationInEditor as (sql: string) => void)("DROP TABLE app.orders;"));
+
+    openMigration();
+
+    expect(tabNamesInDom()).toEqual(["Query 1", "Source: app.order_total(integer)"]);
+    expect(screen.getByTestId("object-source-apply-dialog")).toBeTruthy();
+    expect(screen.getByTestId("workspace-apply-refusal").textContent).toContain(
+      "Opening a tab would close this dialog before the apply reports",
+    );
+
+    await release(CONFLICT);
+    await waitFor(() => expect(screen.getByTestId("object-source-apply-conflict")).toBeTruthy());
+
+    openMigration();
+    await waitFor(() => expect(tabNamesInDom()).toEqual(["Query 1", "Source: app.order_total(integer)", "Query 3"]));
   });
 
   test("a SECOND routine's row opens no Source tab while the apply is in flight", async () => {

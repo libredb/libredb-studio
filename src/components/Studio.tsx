@@ -420,7 +420,7 @@ export default function Studio() {
     setApplyInFlight(inFlight);
   }, []);
 
-  const { addTab } = tabMgr;
+  const { addTab, openQueryTab } = tabMgr;
 
   /**
    * The one refusal both tab-opening gestures share while an apply is in flight (D82).
@@ -512,6 +512,18 @@ export default function Studio() {
     }
     addTab();
   }, [addTab, applyInFlight, refuseWhileApplying]);
+
+  /** Schema Diff's "Open in Editor" (#3592). It opens and activates a tab, so it is refused on the same rule. */
+  const openMigrationInEditor = useCallback(
+    (sql: string) => {
+      if (applyInFlight) {
+        refuseWhileApplying();
+        return;
+      }
+      openQueryTab(sql);
+    },
+    [openQueryTab, applyInFlight, refuseWhileApplying],
+  );
 
   // 5. Query Execution
   const queryExec = useQueryExecution({
@@ -1911,6 +1923,7 @@ export default function Studio() {
                         onCopyResults={copyResults}
                         agentArtifact={agentArtifact.artifact}
                         onDismissAgentArtifact={agentArtifact.dismiss}
+                        onOpenMigrationInEditor={openMigrationInEditor}
                       />
                     </ResizablePanel>
                   </ResizablePanelGroup>

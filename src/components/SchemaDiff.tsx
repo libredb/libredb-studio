@@ -50,6 +50,7 @@ import { useEngineCatalog } from "@/hooks/use-client-catalog";
 interface SchemaDiffProps {
   schema: readonly DetailedObject[];
   connection: DatabaseConnection | null;
+  onOpenInEditor?: (sql: string) => void;
 }
 
 /**
@@ -294,7 +295,7 @@ async function readLiveSchema(
   return { objects: [...detailedObjects(data.objects ?? [], data.details ?? [])], scopes };
 }
 
-export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
+export function SchemaDiff({ schema, connection, onOpenInEditor }: SchemaDiffProps) {
   const engineCatalog = useEngineCatalog();
   const [snapshots, setSnapshots] = useState<SchemaSnapshot[]>(() => storage.getSchemaSnapshots());
   const [sourceId, setSourceId] = useState<string>("current");
@@ -956,6 +957,11 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
     return migrationSafety(diff, migrationSQL, migrationEngine, connection?.name, connection?.environment);
   }, [showMigration, migrationSQL, diff, migrationEngine, connection]);
 
+  // "none" is a text with no statement in it: a pending or refused migration, or one the engine declined whole.
+  const hasMigrationToOpen = migrationSafetyResult !== null && migrationSafetyResult.status !== "none";
+  // The migration changes the source side, and an editor tab runs on the active connection (#3592).
+  const sourceIsCurrent = sourceId === "current";
+
   // Get all connections for cross-connection comparison
   const { connections: allConnections } = useAllConnections();
   const [fetchingRemote, setFetchingRemote] = useState(false);
@@ -1446,13 +1452,35 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
                 clipboard wherever `navigator.clipboard` is absent — plain HTTP off loopback,
                 which several distribution channels are.
                 Pinned `absolute top-3 right-3` over a `div.relative` with `max-h-[50vh]` on the
-                scrollable `pre` (#1080) so the button does not scroll away with long migrations.
+                scrollable `pre` (#1080) so the buttons do not scroll away with long migrations.
               */}
-              <CopyButton
-                text={migrationSQL}
-                testId="schema-diff-migration-copy"
-                className="absolute top-3 right-3 gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs"
-              />
+              <div className="absolute top-3 right-3 flex items-center gap-2">
+                {onOpenInEditor && hasMigrationToOpen && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={!sourceIsCurrent}
+                    title={
+                      sourceIsCurrent
+                        ? "Open migration in a new editor tab"
+                        : "Switch the source to Current Schema to open this migration in the active connection's editor"
+                    }
+                    onClick={() => onOpenInEditor(migrationSQL)}
+                    data-testid="schema-diff-migration-open-editor"
+                    // Pointer events stay on while disabled, or the title that says why would never show.
+                    className="h-auto gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs disabled:pointer-events-auto"
+                  >
+                    <FileCode strokeWidth={1.5} className="w-3.5 h-3.5" />
+                    Open in Editor
+                  </Button>
+                )}
+                <CopyButton
+                  text={migrationSQL}
+                  testId="schema-diff-migration-copy"
+                  className="gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs"
+                />
+              </div>
             </div>
           </div>
         ) : diff && diff.hasChanges ? (

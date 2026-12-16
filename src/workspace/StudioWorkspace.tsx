@@ -938,7 +938,7 @@ function StudioWorkspaceView({
     if (!inFlight) setRefusedWhileApplying(false);
   }, []);
 
-  const { addTab } = tabMgr;
+  const { addTab, openQueryTab } = tabMgr;
 
   /**
    * The new-tab shortcut, REFUSED while an object apply is in flight, and answered out loud (D82).
@@ -1033,6 +1033,15 @@ function StudioWorkspaceView({
     if (refuseWhileApplying()) return;
     addTab();
   }, [addTab, refuseWhileApplying]);
+
+  /** Schema Diff's "Open in Editor" (#3592). It opens and activates a tab, so it is refused on the same rule. */
+  const openMigrationInEditor = useCallback(
+    (sql: string) => {
+      if (refuseWhileApplying()) return;
+      openQueryTab(sql);
+    },
+    [openQueryTab, refuseWhileApplying],
+  );
 
   /**
    * The row menu's actions in THIS shell, which is four of the six (U22, #789).
@@ -1462,6 +1471,7 @@ function StudioWorkspaceView({
                         isLoadingMore={tabMgr.currentTab.isLoadingMore}
                         onExportResults={exportResults}
                         onCopyResults={copyResults}
+                        onOpenMigrationInEditor={openMigrationInEditor}
                       />
                     </ResizablePanel>
                   </ResizablePanelGroup>
