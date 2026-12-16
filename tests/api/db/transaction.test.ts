@@ -40,6 +40,7 @@ import {
   runConfirmationIssuerForSession,
 } from "@/lib/api/run-confirmation-token";
 import { servingCommittedPackageOver, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
+import { placedProviderError } from "../../helpers/placed-provider-error";
 
 // ─── Create mock provider with transaction methods ──────────────────────────
 const baseMockProvider = createMockProvider();
@@ -805,6 +806,27 @@ describe("POST /api/db/transaction", () => {
     );
     expect((await send("relation users does not exist")).error).toBe("relation users does not exist");
   });
+
+  test.each([
+    ["a statement", { sql: "SELECT nocol FROM users" }],
+    ["one with blank lines and a comment around it", { sql: "\n\n  SELECT nocol FROM users; -- note" }],
+    ["one after a comment that ends in a terminator", { sql: "/* note */;\n SELECT nocol FROM users" }],
+    ["one with bound values", { sql: "\n SELECT nocol FROM users WHERE id = $1", params: [1] }],
+  ])(
+    "%s that fails inside the transaction answers the fault's position in the request's own text",
+    async (_what, body) => {
+      (mockTxProvider.queryInTransaction as ReturnType<typeof mock>).mockImplementationOnce(async (sent: string) => {
+        throw placedProviderError({ message: "the engine's words", position: sent.indexOf("nocol") + 1 });
+      });
+      const req = createMockRequest("/api/db/transaction", {
+        method: "POST",
+        body: { connection: validConnection, action: "query", ...body },
+      });
+      const data = await parseResponseJSON<{ error: string; details?: unknown }>(await POST(req as never));
+
+      expect([data.error, data.details]).toEqual(["the engine's words", { position: body.sql.indexOf("nocol") + 1 }]);
+    },
+  );
 
   test("query action with sql returns result with pagination", async () => {
     const req = createMockRequest("/api/db/transaction", {

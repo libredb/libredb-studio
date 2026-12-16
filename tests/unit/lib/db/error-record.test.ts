@@ -27,6 +27,7 @@ import {
   errorKind,
   errorOutcome,
   packageErrorKind,
+  packageErrorPosition,
   readErrorRecord,
 } from "@/lib/db/error-record";
 import * as errorsModule from "@/lib/db/errors";
@@ -67,6 +68,7 @@ import {
 import { TransportError } from "@/lib/db/http/node-transport";
 import { errorRecord, isStudioRefusal, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
+import { placedProviderError } from "../../../helpers/placed-provider-error";
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
@@ -563,6 +565,33 @@ describe("a provider package's record", () => {
     ];
     for (const [name, value] of internal)
       expect({ name, read: packageErrorKind(value) }).toEqual({ name, read: { kind: "internal" } });
+    expect(reads).toBe(0);
+  });
+
+  test("the position a package's query error states is read beside its kind, and one that is no whole number from 1 is left out with the kind kept", () => {
+    const stated = placedProviderError({ message: randomMarker(), sqlState: "42703", position: 8 });
+    expect([packageErrorKind(stated), packageErrorPosition(stated)]).toEqual([{ kind: "query", sqlState: "42703" }, 8]);
+    expect(packageErrorPosition(placedProviderError({ message: randomMarker(), position: 1 }))).toBe(1);
+    expect(packageErrorPosition(providerError("query", { message: randomMarker() }))).toBeUndefined();
+
+    // A position no package states through the SDK, a getter's never run.
+    let reads = 0;
+    const refused: [string, PropertyDescriptor][] = [
+      ["zero", { value: 0 }],
+      ["a fraction", { value: 1.5 }],
+      ["a number past the safe ones", { value: 2 ** 53 }],
+      ["text", { value: "8" }],
+      ["an accessor", { get: () => (reads += 1) }],
+    ];
+    for (const [name, place] of refused) {
+      const raised = branded({ kind: "query" }) as Error;
+      Object.defineProperty(raised, Symbol.for("libredb.provider-error-position"), place);
+      expect([name, packageErrorKind(raised), packageErrorPosition(raised)]).toEqual([
+        name,
+        { kind: "query" },
+        undefined,
+      ]);
+    }
     expect(reads).toBe(0);
   });
 

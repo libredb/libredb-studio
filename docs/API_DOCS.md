@@ -33,7 +33,7 @@ An error is answered with a JSON body and the HTTP status:
 - `error` is always present; `code` is one of `ApiErrorCode` ([`src/lib/api/error-codes.ts`](../src/lib/api/error-codes.ts)) where the route names one.
 - `retryable: true` marks an error worth retrying as it is, such as a timeout or a lost connection.
 - A database error also carries `kind` and `outcome`, its error record: what kind of failure it was and whether the statement may have reached the database ([`src/lib/api/error-body.ts`](../src/lib/api/error-body.ts)).
-- `details` carries what a route adds, such as a statement error's position.
+- `details` carries what a route adds. Where the database refuses a request's one statement, `details.position` is where its engine places the fault in the request's `sql`: from 1, in UTF-16 code units, one past the last where the statement ends too early. It is left out where the engine's provider package states no place, where the engine's grant does not let Studio answer the engine's own words, and where the place is in text Studio added to the statement, such as its row limit. An engine counts a few faults in a text of its own, such as the definition of an index it rebuilds, and their place is answered as the engine gave it.
 
 | Status | Meaning |
 |---|---|

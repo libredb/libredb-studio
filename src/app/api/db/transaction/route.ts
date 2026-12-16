@@ -779,6 +779,7 @@ export async function POST(req: NextRequest) {
         // The splitter reads the grammar the engine's record states; a record that states no SQL text states none, and
         // its text is sent as one statement.
         let statementSql: string = sql;
+        let statementStart = 0;
         const grammar = engine.statementGrammar;
         if (bound.params === undefined && grammar !== null) {
           const units = splitExecutionUnits(sql, grammar).filter((unit) => countCodeStatements(unit.sql, grammar) > 0);
@@ -799,14 +800,23 @@ export async function POST(req: NextRequest) {
               confirmation,
             });
           }
-          if (units.length === 1) statementSql = units[0].sql;
+          if (units.length === 1) {
+            statementSql = units[0].sql;
+            statementStart = units[0].start;
+          }
         }
 
         // One statement runs through the provider host, its page held to the host's page budget as on
         // POST /api/db/query, and answers the session state after it (`runInTransaction`).
         const ran = await runInTransaction(
           target,
-          { statement: statementSql, params: bound.params, options, scrub: connectionScrub },
+          {
+            statement: statementSql,
+            inRequest: (position) => statementStart + position,
+            params: bound.params,
+            options,
+            scrub: connectionScrub,
+          },
           caller,
         );
         if (ran.kind !== "answered") {

@@ -796,17 +796,42 @@ export function appendedBoundNote(addition: string): string {
 }
 
 /**
- * The text `sent` carries that `written` does not: what lies between their longest common prefix and suffix,
- * trimmed. The limiter only ever inserts one clause (`LIMIT n [OFFSET m]` at the end, or `TOP n` where a dialect
- * writes it), so this is that clause; empty when nothing was added.
+ * The clause the limiter added to `written` in `sent`: where it starts there, from 0, and its text, opening with the
+ * blank the limiter puts before it. Undefined where nothing was added, and where `sent` is not `written` with one
+ * clause in it.
+ *
+ * The limiter drops the blank space around a statement (`limitUnderGrammar`). What follows its clause may open as the
+ * clause does, with a blank or with its first letters (`LOCK IN SHARE MODE` after `LIMIT 501`), so the clause starts at
+ * the last blank up to which the two texts agree, and the rest must agree too.
  */
-function addedText(written: string, sent: string): string {
-  let prefix = 0;
-  while (prefix < written.length && prefix < sent.length && written[prefix] === sent[prefix]) prefix++;
-  let suffix = 0;
-  const room = Math.min(written.length, sent.length) - prefix;
-  while (suffix < room && written[written.length - 1 - suffix] === sent[sent.length - 1 - suffix]) suffix++;
-  return sent.slice(prefix, sent.length - suffix).trim();
+function addedClause(written: string, sent: string): { start: number; text: string } | undefined {
+  const own = written.trim();
+  let same = 0;
+  while (same < own.length && own[same] === sent[same]) same++;
+  const start = sent.lastIndexOf(" ", same);
+  const end = start + sent.length - own.length;
+  if (start < 0 || end <= start || sent.slice(end) !== own.slice(start)) return undefined;
+  return { start, text: sent.slice(start, end) };
+}
+
+/**
+ * The place in `written` of `position`, a place in `sent`, where `sent` is `written` with one text of Studio's added:
+ * before it, as a plan statement adds its `EXPLAIN`, or inside or after it, as the limiter adds its clause
+ * (`addedClause`). Both count from 1, and the end of a text is the place after its last character. Undefined for a
+ * place in the added text, which is none of the writer's, for one beyond the end of `sent`, and where `sent` is no such
+ * text.
+ */
+export function writtenPosition(position: number, written: string, sent: string): number | undefined {
+  if (position > sent.length + 1) return undefined;
+  if (sent.endsWith(written)) {
+    const own = position - (sent.length - written.length);
+    return own > 0 ? own : undefined;
+  }
+  const clause = addedClause(written, sent);
+  if (clause === undefined) return undefined;
+  const leading = written.length - written.trimStart().length;
+  if (position <= clause.start) return leading + position;
+  return position > clause.start + clause.text.length ? leading + position - clause.text.length : undefined;
 }
 
 /**
@@ -837,8 +862,8 @@ function pointsAt(message: string, token: string): boolean {
  * the note, or when it is not a syntax error that points at one of the addition's words or numbers (`pointsAt`).
  */
 export function appendedBoundNoteOf(message: string, written: string, sent: string): string | undefined {
-  const addition = addedText(written, sent);
-  if (addition === "") return undefined;
+  const addition = addedClause(written, sent.trim())?.text.trim();
+  if (addition === undefined) return undefined;
   const note = appendedBoundNote(addition);
   if (message.includes(note)) return undefined;
   const tokens = addition.match(/[A-Za-z_]+|\d+/g) ?? [];

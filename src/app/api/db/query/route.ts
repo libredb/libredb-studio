@@ -19,6 +19,7 @@ import { planOf, planStatementOf } from "@/lib/plan/server-plan";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
 import { hasLoneCarriageReturnInLineComment, hasUnterminatedSpan } from "@/lib/sql/spans";
 import type { QueryPrepareOptions } from "@/lib/db/types";
+import { writtenPosition } from "@/lib/db/utils/query-limiter";
 import { admitQueryExecution } from "@/lib/query-events/admission";
 import { gateHttpRun } from "@/lib/api/run-confirmation";
 import { runConfirmationIssuerForSession } from "@/lib/api/run-confirmation-token";
@@ -329,6 +330,8 @@ export async function POST(req: NextRequest) {
     // (`src/lib/api/editor-query.ts`), on what the open answered.
     const { body: answered } = await runEditorQuery(target, {
       statement,
+      // The engine counts in the statement sent, a plan's with its prefix, and the answer counts in the request's text.
+      inRequest: (position) => writtenPosition(position, sql, statement),
       ...(planFormat !== undefined && offer?.asked === "statement" && { composed: true as const }),
       ...(planFormat !== undefined && offer?.asked === "request" && { plan: true as const }),
       options,
