@@ -5,7 +5,7 @@
  *
  * The command is a pure function over a planted `Io`, as the core engine prose guard is, so every case here plants a
  * small tree in memory: manifests made from the SDK's smallest valid manifest, each package's package.json and each
- * engine's document, and the nine READMEs with their markers. The last case measures the working tree.
+ * engine's document, and the ten READMEs with their markers. The last case measures the working tree.
  */
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
@@ -320,7 +320,7 @@ describe("the generated provider list", () => {
     expect(run.errors.every((line) => line.includes("--write") && line.includes("--check"))).toBe(true);
   });
 
-  test("the working tree's generated list and nine README blocks are current", () => {
+  test("the working tree's generated list and ten README blocks are current", () => {
     const io = realIo(ROOT);
     const errors: string[] = [];
     const code = main(["--check"], {
@@ -333,6 +333,6 @@ describe("the generated provider list", () => {
     });
     expect(errors).toEqual([]);
     expect(code).toBe(0);
-    expect(README_FILES).toHaveLength(9);
+    expect(README_FILES).toHaveLength(10);
   });
 });
