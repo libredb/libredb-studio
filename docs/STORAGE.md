@@ -1752,6 +1752,7 @@ src/lib/storage/
 ├── legacy-owner.ts       # The earlier keys an ID token names, and what a sign-in offers and moves
 ├── legacy-owner-preflight.ts # STORAGE_LEGACY_OWNER_PROOF at start
 ├── owner-decisions.ts    # What an administrator lists and decides of earlier keys
+├── owner-sentences.ts    # Why the store refused a decision, for the route and the tab
 ├── owner-audit.ts        # The storage_owner_claim audit events
 ├── owner-claim-row.ts    # storage_owner_claims rows, and the rules both providers decide a claim by
 ├── passkey-row.ts        # passkey_credentials row to StoredPasskey, refusing a malformed row
@@ -2100,6 +2101,9 @@ interface StorageSyncState {
   isReady: boolean;          // Init complete (config fetched + initial pull done)?
   lastSyncedAt: Date | null; // Last successful sync timestamp
   syncError: string | null;  // Last error message (null = healthy)
+  hold: StorageHold | null;  // Why nothing is sent or read: "pending", "issuer" or "unread", with the earlier keys
+  refusedKeys: string[];     // Earlier keys that went to another account, on the one load that says so
+  checkHold(): Promise<void>; // Asks again, and reloads the page once the copy is no longer held
 }
 ```
 
@@ -2123,6 +2127,16 @@ App Mount
   │   │  │   migrated below into this account only) │
   │   │  └─ Otherwise → clear the browser copy,     │
   │   │      mark it migrated, owner = username     │
+  │   └──────────────────────┬──────────────────────┘
+  │                          │
+  │   ┌──────────────────────▼──────────────────────┐
+  │   │ Hold: GET /api/storage/owner                │
+  │   │  ├─ ready → go on                           │
+  │   │  ├─ ready, the copy was held and the        │
+  │   │  │   user's rows moved → pull only, and the │
+  │   │  │   answer replaces the copy               │
+  │   │  └─ pending, issuer or no answer → hold:    │
+  │   │      nothing is migrated, pushed or pulled  │
   │   └──────────────────────┬──────────────────────┘
   │                          │
   │   ┌──────────────────────▼──────────────────────┐
@@ -2161,6 +2175,33 @@ When any `storage.*` mutation fires:
    - Reads each pending collection from `localStorage`
    - Sends `PUT /api/storage/[collection]` for each
 
+### While saved work waits for a decision
+
+With OIDC sign-in a user's earlier rows can wait for an administrator ([Rows filed under an earlier key](#rows-filed-under-an-earlier-key)).
+The browser copy must not replace them when they come back, so the hook asks `GET /api/storage/owner` before it sends or reads anything, and holds the copy on any answer but `ready`.
+In every other sign-in mode the answer is always `ready`, and the order is the usual one after this one read.
+
+| Answer | What the editor does | What the notice says |
+|---|---|---|
+| `pending` | Works on the browser copy alone | Which earlier key the saved work is filed under, and that an administrator has to confirm it |
+| `issuer` | Works on the browser copy alone | That the account comes from another issuer than `OIDC_ISSUER` |
+| An error, no answer, or a state this version does not know | Works on the browser copy alone | That the server did not say where the saved work is |
+
+- The notice also says that changes made meanwhile stay in this browser only, and that saved work replaces them later.
+- `libredb_owner_hold` records the hold in the copy, so a reload knows about it.
+  There is no timer: the copy stays held until the page is loaded again, and **Check again** asks the server and reloads the page once the copy is no longer held.
+- A push answered 409 `STORAGE_OWNER_PENDING` or `STORAGE_OWNER_ISSUER` holds the copy of an open page the same way and is not retried.
+- **The rows moved:** the next load only pulls, and what it pulls replaces every collection of the held copy.
+  Until that pull succeeds the copy stays held.
+  Open editor tabs and object-source drafts stay, since no row replaces them.
+- **Every offer was refused:** nothing comes back, so the next load migrates, pushes and pulls as usual, and what was made meanwhile is saved.
+  One line, shown once in a browser, says which key belongs to another account.
+- **Sign-out:** with `pending` or `issuer` nothing is pushed and the copy is cleared, the changes made meanwhile with it.
+  With no answer from the server the changes are kept for this account, as after a push that did not land.
+- **A different account** clears the copy and the record.
+
+The admin pages change masking rules and thresholds in the browser copy without the hook, so where earlier keys are decided they ask the same question and record the hold too.
+
 ### The Browser Copy Belongs to the Signed-In Account
 
 In server mode the browser copy is bound to the account that signed in: `libredb_workspace_owner` holds its username, and it is compared with `GET /api/auth/me` before any page reads the copy.
@@ -2168,7 +2209,7 @@ Every page that reads it (the editor, the admin dashboard and the monitoring pag
 The settings pages (`/settings/mcp`, `/settings/authenticator`) do not read the copy but render inside the gate too, because a sign-in can land on them, and the gate records the owner there.
 While the check runs, those pages show a loading indicator; when the signed-in account cannot be read, they show a message instead of the copy.
 They show it too when `GET /api/storage/config` cannot be read and the copy carries an owner or the migration flag, both written only in server mode; a copy with neither renders as it is, so local mode does not change.
-The copy is every synced collection, the editor tabs (never stored on the server), the object-source drafts, the agent thread hint, the names of the collections a sign-out could not push, the migration flag and the owner key itself; per-browser preferences such as the theme and line numbers are not part of it.
+The copy is every synced collection, the editor tabs (never stored on the server), the object-source drafts, the agent thread hint, the names of the collections a sign-out could not push, the record that the copy is held, the migration flag and the owner key itself; per-browser preferences such as the theme and line numbers are not part of it.
 `clearAccountWorkspace()` in `src/lib/storage/local-storage.ts` holds that list.
 
 - **Same account:** the copy is kept, the collections a sign-out could not push are pushed, and the pull overwrites each collection the server holds, except one still waiting to be pushed; a collection the server does not hold yet stays local.
@@ -2223,6 +2264,7 @@ When a user first enables server mode (or a new user logs in for the first time)
    b. POST /api/storage/migrate with the collected payload
    c. Server calls provider.mergeData(): upserts each collection as a whole blob in one transaction
    d. Sets 'libredb_server_migrated' flag in localStorage
+   Steps 3 and 4 wait until GET /api/storage/owner answers that no saved work of the user waits for a decision
 5. Pull: GET /api/storage → overwrite localStorage with server data, unless a sign-out cleared the copy while the pull was out
 6. Subsequent mutations sync normally via push
 ```
@@ -2312,15 +2354,27 @@ At each sign-in Studio looks at the keys the ID token names, and offers for each
   Any other value stops the start, and so does the variable where no sign-in reads it: without OIDC sign-in, without a server store, or under governance.
 
 While an offer is open and none of the user's has moved, the storage routes answer that user 409 `STORAGE_OWNER_PENDING`, reading and writing nothing, because a move never merges rows.
-`GET /api/storage/owner` tells them which keys they wait for.
+`GET /api/storage/owner` tells them which keys they wait for, and the editor shows it and works on the browser copy alone ([While saved work waits for a decision](#while-saved-work-waits-for-a-decision)).
 
-An administrator decides with `/api/admin/storage-owners` ([API Routes](#8-api-routes)):
+An administrator decides under **Admin, Storage owners**, or with `/api/admin/storage-owners` ([API Routes](#8-api-routes)).
+The tab is shown only where earlier keys are decided, and the Overview shows how many keys wait.
+It lists each key with what is saved under it, who signed in with it and what that proves:
+
+| Evidence | Shown as | Why |
+|---|---|---|
+| `subject` | Strong evidence | The key is the user's own id at the provider |
+| `verified-email` | Some evidence | The provider does not say who had the address before |
+| `email` | Weak evidence | The provider does not say whether the address is verified |
+| `unverified-email` | Proves nothing | Anyone may have entered the address |
+| `username` | Proves nothing | Users can often choose it |
+
+Each decision is confirmed first, since none can be undone:
 
 - **Approve** files the key's rows under one user who offered, and refuses every other offer for it.
 - **Approve all uncontested** does it for each key that one user alone ever offered for, when that user waits for no other key.
 - **Approve without the unreadable values** is for a move that was blocked because a credential does not open, such as after a key change: restore the key and approve again, or approve this way and have the user enter those credentials again.
 - **Reject** ends one user's offer; with no offer left open that user starts with nothing.
-- **Delete** removes the rows of a key no open offer is on.
+- **Delete** removes the rows of a key no open offer is on, after the key is typed.
 
 Confirm with the person before you approve: the evidence says what the token claimed, not who wrote the rows.
 Each decision, and each move at sign-in, is a `storage_owner_claim` event in the audit trail, with the earlier key, the subject's key and what was left out.

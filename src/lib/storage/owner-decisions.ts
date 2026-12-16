@@ -1,6 +1,7 @@
 import { auditOwnerDecision, auditOwnerMove } from "./owner-audit";
 import { isUndecidedClaim } from "./owner-claim-row";
 import { isSubjectOwnerKey } from "./owner-key";
+import { OWNER_CONFLICT_SENTENCES } from "./owner-sentences";
 import {
   OwnerClaimConflict,
   type OwnerClaimConflictReason,
@@ -109,16 +110,6 @@ export function readOwnerDecision(body: Record<string, unknown> | null): OwnerDe
   if (action !== "approve" && action !== "approve-without-unreadable" && action !== "reject") return null;
   return isText(subject) ? { action, legacyKey, subject } : null;
 }
-
-const OWNER_CONFLICT_SENTENCES: Record<OwnerClaimConflictReason, string> = {
-  "claim-missing": "No sign-in has offered this claim.",
-  "claim-settled": "This claim is decided already.",
-  "claim-open": "A claim on this key still waits for a decision. Approve or reject it first.",
-  "subject-bound": "This user already received the rows of another key, and a user receives one key only.",
-  contested: "Another user offered for this key too, so it is approved for one of them by name.",
-  "key-empty": "This key has no saved work.",
-  "subject-has-rows": "This user has saved work of their own already, and the two are never merged.",
-};
 
 const BLOCKED_SENTENCE =
   "Nothing moved: some saved credentials do not open here, or a connection cannot be sealed again. The claim names them.";

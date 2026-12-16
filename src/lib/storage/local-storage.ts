@@ -189,6 +189,66 @@ export function hasUnsavedCollections(): boolean {
 }
 
 /**
+ * Set while the copy must not reach the server, with why (docs/STORAGE.md, While saved work waits for a decision):
+ * `pending`, the user's earlier rows wait for an administrator; `issuer`, the account comes from another issuer;
+ * `unread`, the server has not said which. A reload reads it to let the rows that came back win over the copy.
+ */
+const OWNER_HOLD_KEY = `${KEY_PREFIX}owner_hold`;
+
+export type OwnerHoldReason = "pending" | "issuer" | "unread";
+
+/** Record that the copy is held, while it is still this tab's. */
+export function holdBrowserCopy(reason: OwnerHoldReason): void {
+  if (!isClient() || !holdsAccountWorkspace()) return;
+  localStorage.setItem(OWNER_HOLD_KEY, reason);
+}
+
+/** The copy reaches the server again. */
+export function releaseBrowserCopy(): void {
+  if (!isClient() || !holdsAccountWorkspace()) return;
+  localStorage.removeItem(OWNER_HOLD_KEY);
+}
+
+export function isBrowserCopyHeld(): boolean {
+  return isClient() && localStorage.getItem(OWNER_HOLD_KEY) !== null;
+}
+
+/** Whether the server said that it keeps nothing for this account yet, so a sign-out has nothing to save. */
+export function isServerStorageRefused(): boolean {
+  if (!isClient()) return false;
+  const reason = localStorage.getItem(OWNER_HOLD_KEY);
+  return reason === "pending" || reason === "issuer";
+}
+
+/**
+ * Drop what was changed in a held copy, its unsaved collections and its first migration, right before the pulled rows
+ * are written: a collection the server does not hold is gone too. Editor tabs and drafts stay, since no row replaces
+ * them.
+ */
+export function dropHeldCollections(): void {
+  if (!isClient() || !holdsAccountWorkspace()) return;
+  localStorage.setItem(SERVER_MIGRATED_KEY, new Date().toISOString());
+  localStorage.removeItem(UNSAVED_COLLECTIONS_KEY);
+  for (const collection of STORAGE_COLLECTIONS) localStorage.removeItem(getKey(collection));
+}
+
+/**
+ * The decision times of the refused claims this browser has told its user about, comma separated. Not part of the
+ * account's copy: it names nobody, and a sign-out must not make the line show again.
+ */
+const REFUSALS_SHOWN_KEY = `${KEY_PREFIX}owner_refusals_shown`;
+
+/** Those of `claims` whose refusal this browser has not shown yet, recorded as shown. */
+export function takeUnshownRefusals<T extends { decidedAt: string | null }>(claims: readonly T[]): T[] {
+  const shown = (localStorage.getItem(REFUSALS_SHOWN_KEY) ?? "").split(",");
+  const unshown = claims.filter(({ decidedAt }) => !shown.includes(String(decidedAt)));
+  if (unshown.length > 0) {
+    localStorage.setItem(REFUSALS_SHOWN_KEY, [...shown, ...unshown.map(({ decidedAt }) => decidedAt)].join(","));
+  }
+  return unshown;
+}
+
+/**
  * Whether this tab may write the browser copy. Before a claim, and so always in local mode, it
  * may. In server storage mode it may only while the copy still belongs to the account this tab
  * claimed it for: once another tab of the browser profile has cleared it or recorded a different
@@ -202,7 +262,7 @@ export function holdsAccountWorkspace(storage: Pick<Storage, "getItem"> = localS
 
 /**
  * Every key that holds the signed-in account's browser copy: the synced collections, the
- * unsynced drafts and hints, and the two keys that say whose copy it is. Per-browser
+ * unsynced drafts and hints, and the keys that say whose copy it is and whether it is held. Per-browser
  * preferences (theme, line numbers, the star prompt counters) are not on it.
  */
 const ACCOUNT_KEYS: readonly string[] = [
@@ -210,6 +270,7 @@ const ACCOUNT_KEYS: readonly string[] = [
   SOURCE_DRAFTS_KEY,
   AGENT_THREAD_KEY,
   UNSAVED_COLLECTIONS_KEY,
+  OWNER_HOLD_KEY,
   SERVER_MIGRATED_KEY,
   WORKSPACE_OWNER_KEY,
 ];

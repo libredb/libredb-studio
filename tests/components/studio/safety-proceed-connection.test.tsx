@@ -199,6 +199,9 @@ mock.module("@/hooks/use-storage-sync", () => ({
     isReady: true,
     lastSyncedAt: null,
     syncError: null,
+    hold: null,
+    refusedKeys: [],
+    checkHold: async () => {},
   })),
 }));
 

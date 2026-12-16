@@ -6,7 +6,9 @@
  */
 
 import { appFetch } from "@/lib/config/base-path";
-import { claimAccountWorkspace, SERVER_MIGRATED_KEY, WORKSPACE_OWNER_KEY } from "./local-storage";
+import { logger } from "@/lib/logger";
+import { claimAccountWorkspace, holdBrowserCopy, SERVER_MIGRATED_KEY, WORKSPACE_OWNER_KEY } from "./local-storage";
+import type { SessionOwnerState } from "./session-owner";
 import type { StorageConfigResponse } from "./types";
 
 /** GET /api/auth/me answered 401: there is no session any more, so no account is signed in. */
@@ -31,6 +33,37 @@ export async function readSignedInUsername(): Promise<string> {
     throw new Error("Could not read the signed-in account: no username");
   }
   return username;
+}
+
+/**
+ * Whether the signed-in user's earlier rows wait for a decision, from GET /api/storage/owner. Throws when the server
+ * does not say: the caller must not guess, since a push could then replace rows that are about to come back.
+ */
+export async function readStorageOwnerState(): Promise<SessionOwnerState> {
+  const res = await appFetch("/api/storage/owner");
+  if (!res.ok) throw new Error(`Could not read the storage owner: HTTP ${res.status}`);
+  const body = (await res.json()) as SessionOwnerState;
+  if (body.state !== "ready" && body.state !== "pending" && body.state !== "issuer") {
+    throw new Error("Could not read the storage owner: no known state");
+  }
+  return body;
+}
+
+/**
+ * For a page that changes the browser copy with no sync of its own (the admin pages): record that the copy is held
+ * while the signed-in user's earlier rows wait, so the editor's next load lets the rows that came back win. A read
+ * that fails records it too. An answer of `ready` leaves an earlier record for that load to settle.
+ */
+export async function holdWaitingCopy(): Promise<void> {
+  try {
+    const { state } = await readStorageOwnerState();
+    if (state !== "ready") holdBrowserCopy(state);
+  } catch (err) {
+    logger.warn("Could not read whether saved work waits for a decision", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    holdBrowserCopy("unread");
+  }
 }
 
 /**
