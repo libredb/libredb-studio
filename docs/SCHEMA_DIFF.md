@@ -15,11 +15,12 @@ A generated migration is not an idempotent script.
 
 The migration view draws a safety summary above the SQL once the migration is final. It splits the
 text under the engine's own grammar and asks `statementVerdict` about each executable statement:
-the summary reports how many statements the migration holds and how many the engine would ask to
-confirm, the tables the diff creates, alters and drops, and one warning for each dropped table,
+the summary reports how many statements the migration holds and how many would not run
+without confirmation, the tables the diff creates, alters and drops, and one warning for each dropped table,
 dropped column and column type change. The table and column names come from the diff, not from
 reading the SQL again, and every type change is reported because Studio has no engine-neutral rule
-for which conversions are safe. An engine whose statements Studio cannot analyse shows that the
+for which conversions are safe. A change the engine's migration declines in a comment is in the diff,
+so it is warned about too. An engine whose statements Studio cannot analyse shows that the
 analysis is unavailable rather than a clean result; a pending or refused migration shows no
 summary.
 

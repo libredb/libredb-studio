@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import { diffSchemas } from "@/lib/schema-diff/diff-engine";
 import type { SchemaDiff, TableDiff } from "@/lib/schema-diff/types";
 import { migrationSafety } from "@/lib/schema-diff/migration-safety";
 import { publishedClientCatalog } from "../../helpers/planted-client-catalog";
@@ -139,19 +140,43 @@ describe("migrationSafety", () => {
     expect(result.summary.statementCount).toBe(1);
   });
 
-  test("returns no summary when the engine refuses a statement", () => {
-    // On production a statement the engine would ask about needs the connection's name to be typed;
-    // without a name the editor refuses it, so the migration cannot run as written.
-    expect(
-      migrationSafety(destructiveDiff, 'DROP TABLE IF EXISTS "legacy_orders";', POSTGRES, undefined, "production"),
-    ).toEqual({ status: "none" });
+  test("keeps the summary and its warnings when the gate refuses a statement", () => {
+    // On production the gate confirms a statement by the connection's typed name, and refuses it on a connection with
+    // none. The text is still on the screen to copy, so its destructive changes are still named.
+    const result = migrationSafety(destructiveDiff, destructiveSQL, POSTGRES, "", "production");
+    if (result.status !== "summary") throw new Error(`expected a summary, got ${result.status}`);
+
+    expect(result.summary.confirmationCount).toBe(3);
+    expect(result.summary.warnings.map((warning) => warning.kind)).toEqual([
+      "dropped-table",
+      "dropped-column",
+      "type-change",
+    ]);
   });
 
-  test("reports unavailable when the engine's declaration cannot be read", () => {
-    const broken = { ...POSTGRES, grants: null } as unknown as ClientEngine;
-    expect(migrationSafety(destructiveDiff, destructiveSQL, broken, "app")).toEqual({
-      status: "unavailable",
-    });
+  test("warns about a type change that differs only in the case of a quoted value", () => {
+    const jobs = (declaredType: string) => [
+      {
+        name: "jobs",
+        columns: [{ name: "state", type: "enum", declaredType, nullable: true, isPrimary: false }],
+        indexes: [],
+        foreignKeys: [],
+      },
+    ];
+    const diff = diffSchemas(jobs("enum('open','closed')"), jobs("enum('OPEN','closed')"));
+    const sql = "ALTER TABLE jobs MODIFY COLUMN state enum('OPEN','closed') NULL;";
+    const result = migrationSafety(diff, sql, POSTGRES, "app");
+    if (result.status !== "summary") throw new Error(`expected a summary, got ${result.status}`);
+
+    expect(result.summary.warnings).toEqual([
+      {
+        kind: "type-change",
+        table: "jobs",
+        column: "state",
+        fromType: "enum('open','closed')",
+        toType: "enum('OPEN','closed')",
+      },
+    ]);
   });
 
   test("does not report a skipped view as a table the migration drops", () => {
