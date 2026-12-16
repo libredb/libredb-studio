@@ -2,15 +2,8 @@ import type { ColumnSchema, IndexSchema, ForeignKeySchema } from "@/lib/types";
 import { displayedColumnType, type StoredObject } from "@/lib/db/detailed-object";
 import { resolveObjectAddress } from "@/lib/db/object-address";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
+import { normalizedType } from "./normalized-type";
 import type { SchemaDiff, TableDiff, ColumnDiff, IndexDiff, ForeignKeyDiff } from "./types";
-
-function normalizedType(type: string): string {
-  // A backslash escapes the next character; a doubled quote joins two adjacent quoted spans.
-  return type.replace(
-    /'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|([^'"]+)/g,
-    (part, unquoted: string | undefined) => (unquoted === undefined ? part : unquoted.toLowerCase()),
-  );
-}
 
 /**
  * The types of a column both readings hold, as the diff carries them: `changed` says whether the type changed, and
