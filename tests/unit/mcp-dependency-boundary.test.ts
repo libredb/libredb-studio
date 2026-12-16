@@ -69,8 +69,8 @@ describe("bun.lock resolves the SDK onto one core and the root zod", () => {
   });
 
   test.each(["server", "client", "core"])("no nested zod copy sits under @modelcontextprotocol/%s", (name) => {
-    // The control: bun.lock names a nested copy by this key shape, as it does for @vercel/cli-auth.
-    expect(lockfile).toContain('"@vercel/cli-auth/zod": [');
+    // The control: bun.lock still names a scoped package's nested copy by this key shape, whichever package has one.
+    expect(lockfile).toMatch(/^ {4}"@[^/"]+\/[^/"]+\/[^"]+": \[/m);
     expect(lockfile).not.toContain(`"@modelcontextprotocol/${name}/zod": [`);
   });
 });

@@ -36,13 +36,14 @@ const manifest: PackageManifest = JSON.parse(
 
 /**
  * Exact versions ratified by the owner when the runtime spike closed; `ai` was raised on 2026-10-19 and on 2026-12-12 with
- * the providers below, and `workflow` with its two worlds moved to 5.x on 2026-12-12, when the owner asked for it.
+ * the providers below, and `workflow` with its two worlds moved to 5.x on 2026-12-12 and were raised
+ * on 2026-12-16, each time when the owner asked for it.
  */
 const RATIFIED_RUNTIME: Readonly<Record<string, string>> = {
   ai: "7.1.5",
-  workflow: "5.10.1",
-  "@workflow/world-local": "5.6.6",
-  "@workflow/world-postgres": "5.6.3",
+  workflow: "5.12.0",
+  "@workflow/world-local": "5.7.1",
+  "@workflow/world-postgres": "5.8.0",
 };
 
 /**
