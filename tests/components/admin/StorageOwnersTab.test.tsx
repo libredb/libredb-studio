@@ -94,7 +94,7 @@ describe("StorageOwnersTab", () => {
     });
 
     test("says where no earlier key is decided", async () => {
-      listAnswer = { status: 404, json: { error: "Not kept" } };
+      listAnswer = { json: { keys: null } };
       const view = await renderTab();
       expect(view.getByTestId("storage-owners-absent").textContent).toBe(
         "Earlier keys are decided only with OIDC sign-in, a server store and no governance.",

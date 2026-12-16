@@ -381,7 +381,7 @@ const CASES: readonly LiveCase[] = [
   {
     name: "deleting a grant row makes resolveServedConnection answer 404 after the next load",
     run: async ({ superuser }) => {
-      const bob = { role: "user", username: "bob@example.com", idpSubject: "bob@example.com" };
+      const bob = { role: "user", username: "bob@example.com", idpSubject: "bob@example.com", idpIssuer: OIDC_ISSUER };
       const { connection: opened } = await resolveServedConnection({ connectionId: "seed:live-both" }, bob);
       same([opened.user, opened.password], [READ.user, READ.password], "the credential Bob's read grant opens");
 
@@ -451,7 +451,12 @@ const CASES: readonly LiveCase[] = [
   {
     name: "deleting a grant makes resolveServedConnection answer 404 within 1 s with no explicit reload",
     run: async ({ superuser }) => {
-      const alice = { role: "user", username: "alice@example.com", idpSubject: "alice@example.com" };
+      const alice = {
+        role: "user",
+        username: "alice@example.com",
+        idpSubject: "alice@example.com",
+        idpIssuer: OIDC_ISSUER,
+      };
       await resolveServedConnection({ connectionId: "seed:live-both" }, alice);
 
       const deletedAt = Date.now();
@@ -557,7 +562,12 @@ const CASES: readonly LiveCase[] = [
   {
     name: "revoking a grant during an open transaction on a governed connection to the fixture server removes the uncommitted row within 2 s",
     run: async ({ superuser, key, fixtureUrl }) => {
-      const alice = { role: "user", username: "alice@example.com", idpSubject: "alice@example.com" };
+      const alice = {
+        role: "user",
+        username: "alice@example.com",
+        idpSubject: "alice@example.com",
+        idpIssuer: OIDC_ISSUER,
+      };
       const credential = { user: TARGET_ROLE, password: randomBytes(16).toString("hex") };
       // The fixture server itself, as Studio reaches it, so the governed connection really opens.
       const server = new URL(fixtureUrl);

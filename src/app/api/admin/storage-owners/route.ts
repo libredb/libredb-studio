@@ -4,7 +4,7 @@ import { createErrorResponse } from "@/lib/api/errors";
 import { INVALID_REQUEST_BODY, readJsonObject } from "@/lib/api/json-object-body";
 import { adminRequiredResponse, auditRoleDenial, guardRoute } from "@/lib/api/require-session";
 import { getStorageProvider } from "@/lib/storage/factory";
-import { decideOwner, listEarlierKeys, readOwnerDecision } from "@/lib/storage/owner-decisions";
+import { decideOwner, listEarlierKeys, type OwnerKeyAnswer, readOwnerDecision } from "@/lib/storage/owner-decisions";
 import { ownerClaimsApply } from "@/lib/storage/owner-key";
 
 const GET_ROUTE = "GET /api/admin/storage-owners";
@@ -20,15 +20,17 @@ async function requireAdmin(request: Request, route: string) {
     auditRoleDenial({ route, session: guard.session, request });
     return { response: adminRequiredResponse() };
   }
-  // In local sign-in mode every account's key would read as an earlier one, so nothing is listed or deleted there.
-  if (!ownerClaimsApply()) return { response: NextResponse.json({ error: NOT_KEPT }, { status: 404 }) };
   return guard;
 }
 
-/** The earlier storage keys and who offered for each (src/lib/storage/owner-decisions.ts). */
+/**
+ * The earlier storage keys and who offered for each (src/lib/storage/owner-decisions.ts). Every admin page asks, so a
+ * mode without earlier keys is answered as `{ keys: null }` and not as an error.
+ */
 export async function GET(request: Request) {
   const guard = await requireAdmin(request, GET_ROUTE);
   if ("response" in guard) return guard.response;
+  if (!ownerClaimsApply()) return NextResponse.json({ keys: null } satisfies OwnerKeyAnswer);
   try {
     // Not null: ownerClaimsApply() answers true only with a server store configured.
     return NextResponse.json(await listEarlierKeys((await getStorageProvider())!));
@@ -41,6 +43,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const guard = await requireAdmin(request, POST_ROUTE);
   if ("response" in guard) return guard.response;
+  // In local sign-in mode every account's key would read as an earlier one, so nothing is decided or deleted there.
+  if (!ownerClaimsApply()) return NextResponse.json({ error: NOT_KEPT }, { status: 404 });
   try {
     const decision = readOwnerDecision(await readJsonObject(request));
     if (decision === null) return NextResponse.json({ error: INVALID_REQUEST_BODY }, { status: 400 });

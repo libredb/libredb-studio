@@ -90,7 +90,7 @@ describe("AdminDashboard", () => {
       });
       return view.queryByText("Storage owners")?.closest("a")?.getAttribute("href") ?? null;
     };
-    expect(await linked({ status: 404, json: { error: "Not kept" } })).toBeNull();
+    expect(await linked({ json: { keys: null } })).toBeNull();
     expect(await linked({ json: { keys: [], waiting: 0 } })).toBe("/admin/storage-owners");
     // The page behind the link says why the list could not be read.
     expect(await linked({ status: 500, json: { error: "down" } })).toBe("/admin/storage-owners");

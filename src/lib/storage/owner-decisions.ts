@@ -49,7 +49,12 @@ export interface OwnerKeyEntry {
   claimants: OwnerKeyClaimant[];
 }
 
-/** The body of `GET /api/admin/storage-owners`. */
+/**
+ * The body of `GET /api/admin/storage-owners`: the list, or null keys where no earlier key is decided (local sign-in, no
+ * server store, governance).
+ */
+export type OwnerKeyAnswer = OwnerKeyList | { keys: null };
+
 export interface OwnerKeyList {
   keys: OwnerKeyEntry[];
   /** How many of them wait for a decision. */
