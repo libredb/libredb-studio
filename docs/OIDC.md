@@ -451,7 +451,7 @@ The value is trimmed and case-insensitive.
 Any other value, `none` included, is a configuration error: sign-in lands on `/login?error=oidc_config`.
 `none` is refused because the provider answers it with `login_required` whenever there is no session, which leaves the user on an error instead of a sign-in form.
 
-> Storage configuration (`STORAGE_PROVIDER` etc.) is independent of auth. See [STORAGE.md](./STORAGE.md).
+> Storage configuration (`STORAGE_PROVIDER` etc.) is described in [STORAGE.md](./STORAGE.md), with the one variable that concerns OIDC users: `STORAGE_LEGACY_OWNER_PROOF`, for the rows an earlier release filed ([Rows filed under an earlier key](./STORAGE.md#rows-filed-under-an-earlier-key)).
 
 ### Automatic redirect to the provider
 
@@ -572,9 +572,12 @@ A session signed in through OIDC also carries the provider's identifiers for the
 
 `openid-client` accepts an ID token only when its `iss` is exactly the issuer that discovery at `OIDC_ISSUER` returned, and discovery accepts only an issuer that equals `OIDC_ISSUER` once both are normalized as URLs.
 So for a Keycloak realm `idpIssuer` equals `OIDC_ISSUER`, while an issuer that is a bare host, such as Auth0's, ends in a slash that `OIDC_ISSUER` may leave out.
-`username` keeps its meaning, for display, rate limiting and, without governance, as the key of the user's saved work: the email, unless the provider marks it unverified (`email_verified` is `false`, or the string `"false"` some providers send), else a `preferred_username` that is not email-shaped, else `sub`.
+The subject is the key of the user's saved work on a server store, and a session of another issuer than `OIDC_ISSUER` gets none ([STORAGE.md](./STORAGE.md#oidc-users)).
+The subject at its issuer is also what everything else the server keeps per user belongs to: the request budgets, an open transaction, agent runs and their history, run confirmations, and the owner of the browser copy (`src/lib/session-principal.ts`).
+Two people whose `username` is the same share none of it, and one person keeps it when their `username` changes.
+`username` is for display and the audit trail: the email, unless the provider marks it unverified (`email_verified` is `false`, or the string `"false"` some providers send), else a `preferred_username` that is not email-shaped, else `sub`.
 A provider that sends no `email_verified`, such as Microsoft Entra ID, marks nothing, so its email is taken; there the provider's own control over the `email` claim is what keeps it from being copied.
-An unverified email and an email-shaped `preferred_username` are passed over because a provider may let a user set either freely, and `bob@example.com` chosen that way would otherwise open Bob's workspace.
+An unverified email and an email-shaped `preferred_username` are passed over because a provider may let a user set either freely, and `bob@example.com` chosen that way would otherwise read as Bob.
 A provider that marks its users' emails unverified, as Keycloak does for an account created without verification, therefore names them by `preferred_username`; set Email verified on those accounts to keep the email.
 The registered JWT claims `sub` and `iss` stay unused, because MCP tokens already put the username in `sub`.
 Password, passkey and launch sessions carry neither claim.
@@ -587,7 +590,13 @@ In `oidc` mode the identity provider is the only sign-in:
 - `POST /api/auth/login` answers 403 with `Password sign-in is disabled: this server signs in through the identity provider only` before it reads the body, whether or not `ADMIN_PASSWORD` is set, and the audit trail records `login_failure` with reason `password_login_disabled`.
   Each refusal spends the client's sign-in rate limit, so further attempts answer 429.
 - A session cookie without an `idpSubject`, such as one from local mode before a switch to `oidc`, reads as signed out and is cleared at its next request.
-- An MCP token keeps the role it was minted with until it expires or `LIBREDB_MCP_TOKEN_LABEL` changes, so change the label after a switch to `oidc` to end the tokens minted in local mode.
+- With a server store and no governance, so is one without the private claim `ownerRule`, which the callback adds once it has offered for the rows an earlier release filed under the user's email, username or bare subject ([STORAGE.md](./STORAGE.md#rows-filed-under-an-earlier-key)).
+  After an upgrade from 2.3.0 or earlier each user therefore signs in once more.
+- An MCP token names its owner's `idpSubject` and `idpIssuer` beside the username, and one without them, minted in local mode or by 2.3.0 or earlier, answers 401: its owner mints another on the MCP settings screen.
+  A token keeps the role it was minted with until it expires or `LIBREDB_MCP_TOKEN_LABEL` changes.
+- After an upgrade from 2.3.0 or earlier, what those releases kept in `oidc` mode under a `username` is served to nobody, because nothing in it says which subject it belongs to.
+  Agent runs started before the upgrade stay in the ledger, and a running one runs to its end, but no one can open, pause or cancel it, and the earlier run history is no longer listed.
+  In server storage mode each browser starts again from the server's data, so editor tabs, unsaved object-source drafts and changes a sign-out could not push are dropped from that browser.
 
 `ADMIN_PASSWORD` and `USER_PASSWORD` are not needed in `oidc` mode: the server starts without them, generates none, and ignores them when they are set, except that [governance mode](#governance-mode) and the Kubernetes access review refuse to start with either.
 To get in while the identity provider is unavailable, set `NEXT_PUBLIC_AUTH_PROVIDER=local` with `ADMIN_PASSWORD` and restart.
@@ -651,7 +660,7 @@ Studio accepts an access token only when all of these hold:
 - It is not an ID token: its `aud` does not contain `OIDC_CLIENT_ID`, it carries no `nonce`, `at_hash` or `c_hash`, Keycloak's `typ` claim is not `ID`, and its `typ` header is absent, `JWT` or `at+jwt`.
   For the same reason `OIDC_BEARER_AUDIENCE` equal to `OIDC_CLIENT_ID` is a configuration error.
 - With `OIDC_BEARER_CLIENT_IDS` set, its `azp`, else its `client_id`, is one of them.
-- It carries a non-empty `sub`, and a username under the rule of [Session Identity](#session-identity): an `email` the provider does not mark unverified, else a `preferred_username` that is not email-shaped; there is no fallback to `sub`, because `username` keys the user's saved work, so a token that named the person differently would open a second, empty workspace.
+- It carries a non-empty `sub`, and a username under the rule of [Session Identity](#session-identity): an `email` the provider does not mark unverified, else a `preferred_username` that is not email-shaped; there is no fallback to `sub`, because `username` names the person in the audit trail, where a token that named them differently would read as someone else.
   The provider must put the claim the ID token carries in the access token too.
 - `OIDC_ROLE_CLAIM`, `OIDC_ADMIN_ROLES` and `OIDC_USER_ROLES` map a role from the access token's claims, as at sign-in.
   With `OIDC_USER_ROLES` unset every holder of a token for the audience is at least a `user`, so set `OIDC_BEARER_CLIENT_IDS`, `OIDC_USER_ROLES`, or both.
@@ -1087,7 +1096,7 @@ The same decision (`secureCookieDecision()` in `src/lib/auth-cookies.ts`) sets t
 
 The optional `username` parameter was added for OIDC: local login passes the email, while the OIDC callback resolves it with `oidcUsername()` (`src/lib/oidc-identity.ts`), falling back to `claims.sub`, then the role: the email unless `email_verified` is `false`, else a `preferred_username` without an `@` (so a username is always set regardless of which claims the provider returns, and never one a user could copy from someone else).
 
-The optional `identity` is passed by the OIDC callback, as `{ subject: claims.sub, issuer: claims.iss }`, and by the OpenShift callback, and becomes the private claims `idpSubject` and `idpIssuer` described under [Session Identity](#session-identity).
+The optional `identity` is passed by the OIDC callback, as `{ subject: claims.sub, issuer: claims.iss }`, with the `ownerRule` described there, and by the OpenShift callback, and becomes the private claims `idpSubject` and `idpIssuer` described under [Session Identity](#session-identity).
 Every other caller passes none, so password, passkey and launch sessions sign exactly `role`, `username` and `sessionVersion`.
 
 ### `src/proxy.ts`

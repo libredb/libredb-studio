@@ -9,6 +9,7 @@ import { SignJWT } from "jose";
 import { proxy } from "@/proxy";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { resetBearerKeys } from "@/lib/oidc-bearer";
+import { sessionPrincipal } from "@/lib/session-principal";
 import {
   bearerClaims,
   nowSeconds,
@@ -268,13 +269,13 @@ describe("proxy with the bearer channel on", () => {
 
   test("the workspace owner header is checked against the access token's user", async () => {
     const token = await signBearer();
-    const mine = await proxy(request("/api/db/query", { authorization: `Bearer ${token}`, owner: "ada@example.test" }));
-    const theirs = await proxy(
-      request("/api/db/query", { authorization: `Bearer ${token}`, owner: "bob@example.test" }),
-    );
+    const { sub, iss } = bearerClaims() as { sub: string; iss: string };
+    const naming = (owner: string) => proxy(request("/api/db/query", { authorization: `Bearer ${token}`, owner }));
+    const ada = { username: "ada@example.test", idpSubject: sub, idpIssuer: iss };
 
-    expect(passedThrough(mine)).toBe(true);
-    expect(theirs.status).toBe(409);
+    expect(passedThrough(await naming(sessionPrincipal(ada)))).toBe(true);
+    expect((await naming(sessionPrincipal({ ...ada, idpSubject: "another-subject" }))).status).toBe(409);
+    expect((await naming("ada@example.test")).status).toBe(409);
   });
 });
 

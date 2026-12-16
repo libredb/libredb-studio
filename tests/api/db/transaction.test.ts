@@ -77,7 +77,7 @@ const mockNonTxProvider = createMockProvider();
 const mockGetOrCreateProvider = mock<(...args: unknown[]) => Promise<never>>(async () => mockTxProvider as never);
 
 /** A session as `getSession` answers it; under governance it carries the identity provider subject too. */
-type MockSession = { role: string; username: string; idpSubject?: string };
+type MockSession = { role: string; username: string; idpSubject?: string; idpIssuer?: string };
 
 const mockGetSession = mock(async (): Promise<MockSession | null> => ({ role: "admin", username: "admin" }));
 
@@ -1183,6 +1183,30 @@ describe("POST /api/db/transaction", () => {
     expect(mockTxProvider.rollbackTransaction).not.toHaveBeenCalled();
   });
 
+  test("a session that shares the owner's display name under another subject does not own the transaction", async () => {
+    openableProvider();
+    const as = (idpSubject: string, username = "chef") =>
+      mockGetSession.mockImplementation(async () => ({
+        role: "user",
+        username,
+        idpSubject,
+        idpIssuer: "https://idp.example.test",
+      }));
+
+    as("s-1");
+    expect((await call("principal-tx", { action: "begin" })).status).toBe(200);
+
+    as("s-2");
+    const refused = await call("principal-tx", { action: "rollback" });
+    expect(refused.status).toBe(409);
+    expect((await parseResponseJSON<{ code: string }>(refused)).code).toBe("TRANSACTION_NOT_OWNED");
+    expect(mockTxProvider.rollbackTransaction).not.toHaveBeenCalled();
+
+    // The subject keeps it when its display name changes.
+    as("s-1", "chef.renamed");
+    expect((await call("principal-tx", { action: "rollback" })).status).toBe(200);
+  });
+
   test("a second session cannot begin, query or commit on another session's transaction", async () => {
     openableProvider();
 
@@ -2214,7 +2238,8 @@ describe("POST /api/db/transaction under governance", () => {
   }
 
   function as(username: string, idpSubject: string) {
-    mockGetSession.mockImplementation(async () => ({ role: "user", username, idpSubject }));
+    const idpIssuer = "https://idp.example.test";
+    mockGetSession.mockImplementation(async () => ({ role: "user", username, idpSubject, idpIssuer }));
   }
 
   /** `user` is the database user of the credential the caller's grant level resolves, absent for the tests above. */

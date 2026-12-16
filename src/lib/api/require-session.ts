@@ -8,6 +8,7 @@ import { ApiErrorCode } from "@/lib/api/error-codes";
 import { emitAuditEvent } from "@/lib/audit";
 import { runtimeSetting } from "@/lib/governance/settings";
 import { sessionRequiredBody } from "@/lib/api/session-ended";
+import { sessionPrincipal } from "@/lib/session-principal";
 import { logger } from "@/lib/logger";
 
 /**
@@ -86,10 +87,11 @@ export async function guardRoute(opts: {
     };
   }
 
-  // Keyed on username, the JWT payload's only stable identity field. role is available but is
-  // deliberately unused: there is no admin/user budget tiering in Phase 1, because two tiers would
+  // Keyed on the session's principal, the provider's subject where it has one, since two people can
+  // share a username there (src/lib/session-principal.ts). role is available but is deliberately
+  // unused: there is no admin/user budget tiering in Phase 1, because two tiers would
   // double the test matrix against the 100 percent coverage gate for no measured need.
-  const decision = consumeRateLimit(opts.bucket, session.username);
+  const decision = consumeRateLimit(opts.bucket, sessionPrincipal(session));
   if (!decision.allowed) {
     if (decision.tripped) {
       // Isolated for the same reason as the no_session branch above: the 429 below is already
@@ -134,21 +136,22 @@ export function adminRequiredResponse(): NextResponse {
  * denial is unconditional, only its record is bounded. Holding a signed non-admin token bounds how
  * many IDENTITIES can reach this branch, not how many requests each one makes - a single session,
  * stolen or not, can poll an admin route in a loop, and every line would both fill a container log
- * volume and evict real events from the 1000-entry ring the admin UI reads. Keyed on the username
- * rather than the address so one account cannot buy more lines by rotating `X-Forwarded-For`.
+ * volume and evict real events from the 1000-entry ring the admin UI reads. Keyed on the
+ * session's principal rather than the address so one account cannot buy more lines by rotating
+ * `X-Forwarded-For`.
  *
  * Isolated in its own try/catch for the same reason guardRoute isolates its emits: the 403 is
  * already decided, and a broken audit sink must never turn a denial into an unrelated 500.
  */
-export function auditRoleDenial(opts: { route: string; user: string; request: Request }): void {
-  const notice = consumeRateLimit("anon", opts.user);
+export function auditRoleDenial(opts: { route: string; session: UserPayload; request: Request }): void {
+  const notice = consumeRateLimit("anon", sessionPrincipal(opts.session));
   if (!notice.allowed && !notice.tripped) return;
   try {
     emitAuditEvent({
       type: "permission_denied",
       action: "denied",
       target: opts.route,
-      user: opts.user,
+      user: opts.session.username,
       result: "failure",
       reason: "insufficient_role",
       ip: clientAddress(opts.request),

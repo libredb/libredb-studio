@@ -41,7 +41,7 @@ An error is answered with a JSON body and the HTTP status:
 | 401 | No session, or the database refused the credentials (`AUTH_ERROR`, sometimes with a `fixStatement`) |
 | 403 | Not allowed: the role, the origin, or the database's own permission |
 | 404 | No such route or record, or a feature this server has turned off |
-| 409 | The browser's workspace belongs to another account than the one signed in (`WORKSPACE_OWNER_MISMATCH`) |
+| 409 | The browser's workspace belongs to another account than the one signed in (`WORKSPACE_OWNER_MISMATCH`), or a storage route has nothing to serve an OIDC user yet (`STORAGE_OWNER_PENDING`, `STORAGE_OWNER_ISSUER`, [STORAGE.md](STORAGE.md#oidc-users)) |
 | 413 | The body is larger than the route reads |
 | 429 | Rate limited (`RATE_LIMITED`) |
 | 499 | The query was cancelled (`QUERY_CANCELLED`) |
@@ -82,6 +82,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/admin/providers/packages/[name]` | DELETE | admin | Applies a removal plan, `?plan=<id>`, of one provider package. |
 | `/api/admin/providers/rollout` | GET | admin | The desired provider set version, each replica's report with its failed install, if any, and the set's history. |
 | `/api/admin/seed-sources` | GET | admin | The operator's seed sources and what each loaded ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md)). |
+| `/api/admin/storage-owners` | GET, POST | admin | Lists the storage rows an earlier release filed under an OIDC user's claims and who offered for them; approves, rejects or deletes them ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |
 | `/api/engines` | GET | session | The engine catalog the browser reads: every engine the server serves, with its declared data. |
 | `/api/connections/managed` | GET | session | The connections the operator seeded that this user may use. |
 | `/api/connections/policy` | GET | session | What the server allows this user to do with connections. |
@@ -130,3 +131,4 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/storage` | GET | session | All of the user's stored collections. |
 | `/api/storage/[collection]` | PUT | session | Replaces one stored collection. |
 | `/api/storage/migrate` | POST | session | Moves the browser's stored collections to the server. |
+| `/api/storage/owner` | GET | session | Whether the user's earlier rows wait for an administrator ([STORAGE.md](STORAGE.md#8-api-routes)). |

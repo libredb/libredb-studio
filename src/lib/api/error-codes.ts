@@ -239,6 +239,19 @@ export const ApiErrorCode = {
    */
   AGENT_RUN_UNAVAILABLE: "AGENT_RUN_UNAVAILABLE",
 
+  /**
+   * In oidc mode, rows an earlier release filed under a claim of the caller's ID token wait for a decision (409,
+   * `StorageOwnerRefused`): the storage routes read and write nothing for the caller until an administrator decides,
+   * so a move never meets rows to merge. `GET /api/storage/owner` names the caller's own keys.
+   */
+  STORAGE_OWNER_PENDING: "STORAGE_OWNER_PENDING",
+
+  /**
+   * In oidc mode, the session was signed in by another issuer than `OIDC_ISSUER` (409, `StorageOwnerRefused`), as a
+   * multi-tenant provider endpoint allows, and a subject is unique only within its issuer, so no row is filed for it.
+   */
+  STORAGE_OWNER_ISSUER: "STORAGE_OWNER_ISSUER",
+
   // Application rate limiting (distinct from LLM_RATE_LIMIT, which is the provider's limit)
   RATE_LIMITED: "RATE_LIMITED",
 

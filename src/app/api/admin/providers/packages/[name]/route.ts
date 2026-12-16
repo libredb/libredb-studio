@@ -14,7 +14,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ n
   const guard = await guardRoute({ route: DELETE_ROUTE, bucket: "query", request });
   if ("response" in guard) return guard.response;
   if (guard.session.role !== "admin") {
-    auditRoleDenial({ route: DELETE_ROUTE, user: guard.session.username, request });
+    auditRoleDenial({ route: DELETE_ROUTE, session: guard.session, request });
     return adminRequiredResponse();
   }
   try {

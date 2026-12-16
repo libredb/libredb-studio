@@ -110,6 +110,7 @@ describe("SQLite owner claims", () => {
     decidedAt: OFFER.offeredAt,
     decidedBy: null,
     onlyUncontested: true,
+    omitUnreadable: false,
   };
 
   test("a move whose last statement fails leaves every row and the claim as they were", async () => {

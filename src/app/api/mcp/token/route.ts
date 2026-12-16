@@ -113,6 +113,8 @@ export async function POST(request: Request): Promise<Response> {
     role: guard.session.role,
     sessionVersion: guard.session.sessionVersion,
     claimRoles: guard.session.claimRoles,
+    idpSubject: guard.session.idpSubject,
+    idpIssuer: guard.session.idpIssuer,
   });
   return NextResponse.json(
     { token: minted.token, expiresAt: minted.expiresAt.toISOString(), url: minted.url },

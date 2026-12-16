@@ -4,11 +4,13 @@
  * steps 1 to 8 read the body under the SDK's bound and answer what the SDK does not enforce.
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { clearRateLimitState } from "@/lib/api/rate-limit";
+import type { AuthInfo } from "@modelcontextprotocol/server";
+import { clearRateLimitState, consumeRateLimit } from "@/lib/api/rate-limit";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { preprocessMcpPost, recordInvalidArguments } from "@/lib/mcp/preprocess";
 import { mcpStatementSurface } from "@/lib/mcp/tools/statement-arms";
+import { sessionPrincipal } from "@/lib/session-principal";
 import { MCP_TEST_URL, testAuthInfo } from "../../helpers/mcp-harness";
 import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
@@ -105,6 +107,18 @@ describe("step 0, the query budget", () => {
     await preprocessMcpPost(post(), alice);
     expect((await preprocessMcpPost(post(), alice)).kind).toBe("refused");
     expect((await preprocessMcpPost(post(), bob)).kind).toBe("dispatch");
+  });
+
+  test("is kept per subject where two users share one display name, and is the session's own budget", async () => {
+    const as = (idpSubject: string) => ({ username: "chef", idpSubject, idpIssuer: "https://idp.example.test" });
+    const info = (idpSubject: string): AuthInfo => ({
+      ...alice,
+      extra: { role: "user", ...as(idpSubject) },
+    });
+    expect((await preprocessMcpPost(post(), info("s-1"))).kind).toBe("dispatch");
+    expect((await preprocessMcpPost(post(), info("s-1"))).kind).toBe("refused");
+    expect((await preprocessMcpPost(post(), info("s-2"))).kind).toBe("dispatch");
+    expect(consumeRateLimit("query", sessionPrincipal(as("s-2"))).allowed).toBe(false);
   });
 
   test("RATE_LIMIT_QUERY_MAX=0 means unlimited", async () => {

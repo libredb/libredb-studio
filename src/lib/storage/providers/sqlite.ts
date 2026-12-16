@@ -812,12 +812,17 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
     return ownerKeysOf(rows);
   }
 
+  async hasOwnerRows(owner: string): Promise<boolean> {
+    this.ensureDb();
+    return this.hasRows(owner);
+  }
+
   async recordOwnerClaims(offers: readonly OwnerClaimOffer[]): Promise<void> {
     this.ensureDb();
     const record = this.db!.transaction(() => {
       for (const offer of offers) {
         assertLegacyKey(offer.legacyKey);
-        if (!this.hasRows(offer.legacyKey)) continue;
+        if (!this.hasRows(offer.legacyKey) || this.hasRows(subjectOwnerKey(offer.subject))) continue;
         const movedAway = this.db!.prepare(
           "SELECT 1 FROM storage_owner_claims WHERE legacy_key = ? AND subject <> ? AND state = 'moved'",
         ).get(offer.legacyKey, offer.subject);
@@ -931,7 +936,7 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
     return claim;
   }
 
-  /** Inside a write transaction: whether `owner` has any `user_storage` row. */
+  /** Whether `owner` has any `user_storage` row. */
   private hasRows(owner: string): boolean {
     return this.db!.prepare("SELECT 1 FROM user_storage WHERE user_id = ? LIMIT 1").get(owner) !== undefined;
   }

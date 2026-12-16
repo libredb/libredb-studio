@@ -129,7 +129,8 @@ export function removeWorkspaceTabs(connectionId: string): void {
 }
 
 /**
- * The signed-in username the browser copy belongs to. Written in server storage mode only, by
+ * The signed-in account the browser copy belongs to: its username, or the identity provider's subject at its issuer
+ * where the session has one (src/lib/session-principal.ts). Written in server storage mode only, by
  * `claimAccountWorkspace` and `resetAccountWorkspace` (from `WorkspaceOwnerGate`, `useStorageSync`
  * and the sign-out), which compare it with the signed-in account before the copy is used.
  */
@@ -189,6 +190,82 @@ export function hasUnsavedCollections(): boolean {
 }
 
 /**
+ * Why the server takes nothing from the copy (docs/STORAGE.md, While saved work waits for a decision): `pending`, the
+ * user's earlier rows wait for an administrator; `issuer`, the account comes from another issuer; `moved`, the earlier
+ * rows came back and replace the copy at the next load.
+ */
+export type OwnerRefusalReason = "pending" | "issuer" | "moved";
+
+/**
+ * Set to that reason while it holds. Only a sign-out on a page with no sync (the admin pages) reads it: the unsaved
+ * collections of such a copy never reach the server, so they are cleared with it rather than kept for the next sign-in.
+ */
+const OWNER_HOLD_KEY = `${KEY_PREFIX}owner_hold`;
+
+/** Record why the server takes nothing from the copy, or with null that it may, while the copy is still this tab's. */
+export function recordOwnerRefusal(reason: OwnerRefusalReason | null): void {
+  if (!isClient() || !holdsAccountWorkspace()) return;
+  if (reason === null) localStorage.removeItem(OWNER_HOLD_KEY);
+  else localStorage.setItem(OWNER_HOLD_KEY, reason);
+}
+
+/** Whether the server takes nothing from the copy, so a sign-out has nothing to save. */
+export function isServerStorageRefused(): boolean {
+  return isClient() && localStorage.getItem(OWNER_HOLD_KEY) !== null;
+}
+
+/** One move of a user's earlier rows to the account: the earlier key and when it was decided. */
+export interface OwnerMove {
+  legacyKey: string;
+  decidedAt: string | null;
+}
+
+/**
+ * The move the copy was pulled after. A copy that does not name the user's move was made without the rows that came
+ * back, so they replace it; one that does is sent as any other.
+ */
+const PULLED_MOVE_KEY = `${KEY_PREFIX}pulled_move`;
+
+const moveRecord = ({ legacyKey, decidedAt }: OwnerMove) => JSON.stringify([legacyKey, decidedAt]);
+
+/** Record that the copy now holds the rows pulled after `move`, while it is still this tab's. */
+export function recordPulledMove(move: OwnerMove): void {
+  if (!isClient() || !holdsAccountWorkspace()) return;
+  localStorage.setItem(PULLED_MOVE_KEY, moveRecord(move));
+}
+
+export function isPulledAfter(move: OwnerMove): boolean {
+  return isClient() && localStorage.getItem(PULLED_MOVE_KEY) === moveRecord(move);
+}
+
+/**
+ * Drop the copy's collections, its unsaved ones and its first migration, right before the rows that came back are
+ * written: a collection the server does not hold is gone too. Editor tabs and drafts stay, since no row replaces them.
+ */
+export function dropCollections(): void {
+  if (!isClient() || !holdsAccountWorkspace()) return;
+  localStorage.setItem(SERVER_MIGRATED_KEY, new Date().toISOString());
+  localStorage.removeItem(UNSAVED_COLLECTIONS_KEY);
+  for (const collection of STORAGE_COLLECTIONS) localStorage.removeItem(getKey(collection));
+}
+
+/**
+ * The decision times of the refused claims this browser has told its user about, comma separated. Not part of the
+ * account's copy: it names nobody, and a sign-out must not make the line show again.
+ */
+const REFUSALS_SHOWN_KEY = `${KEY_PREFIX}owner_refusals_shown`;
+
+/** Those of `claims` whose refusal this browser has not shown yet, recorded as shown. */
+export function takeUnshownRefusals<T extends { decidedAt: string | null }>(claims: readonly T[]): T[] {
+  const shown = (localStorage.getItem(REFUSALS_SHOWN_KEY) ?? "").split(",");
+  const unshown = claims.filter(({ decidedAt }) => !shown.includes(String(decidedAt)));
+  if (unshown.length > 0) {
+    localStorage.setItem(REFUSALS_SHOWN_KEY, [...shown, ...unshown.map(({ decidedAt }) => decidedAt)].join(","));
+  }
+  return unshown;
+}
+
+/**
  * Whether this tab may write the browser copy. Before a claim, and so always in local mode, it
  * may. In server storage mode it may only while the copy still belongs to the account this tab
  * claimed it for: once another tab of the browser profile has cleared it or recorded a different
@@ -202,7 +279,7 @@ export function holdsAccountWorkspace(storage: Pick<Storage, "getItem"> = localS
 
 /**
  * Every key that holds the signed-in account's browser copy: the synced collections, the
- * unsynced drafts and hints, and the two keys that say whose copy it is. Per-browser
+ * unsynced drafts and hints, and the keys that say whose copy it is and what may be done with it. Per-browser
  * preferences (theme, line numbers, the star prompt counters) are not on it.
  */
 const ACCOUNT_KEYS: readonly string[] = [
@@ -210,6 +287,8 @@ const ACCOUNT_KEYS: readonly string[] = [
   SOURCE_DRAFTS_KEY,
   AGENT_THREAD_KEY,
   UNSAVED_COLLECTIONS_KEY,
+  OWNER_HOLD_KEY,
+  PULLED_MOVE_KEY,
   SERVER_MIGRATED_KEY,
   WORKSPACE_OWNER_KEY,
 ];
@@ -251,15 +330,15 @@ export function resetAccountWorkspace(owner: string | null): void {
  * `useStorageSync` to migrate into that account alone (docs/STORAGE.md). Anything else is
  * cleared, and the signed-in account starts from its own server data.
  */
-export function claimAccountWorkspace(username: string): void {
+export function claimAccountWorkspace(account: string): void {
   if (!isClient()) return;
   // Every request this tab sends from now on names the account it claimed the copy for.
-  holdWorkspaceOwner(username);
+  holdWorkspaceOwner(account);
   const owner = localStorage.getItem(WORKSPACE_OWNER_KEY);
-  if (owner === username) return;
+  if (owner === account) return;
   if (owner === null && localStorage.getItem(SERVER_MIGRATED_KEY) === null) {
-    localStorage.setItem(WORKSPACE_OWNER_KEY, username);
+    localStorage.setItem(WORKSPACE_OWNER_KEY, account);
     return;
   }
-  resetAccountWorkspace(username);
+  resetAccountWorkspace(account);
 }

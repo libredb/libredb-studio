@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
   // is read and before a connection is resolved, and is audited as the maintenance route's is. Without governance every
   // session keeps the access it always had.
   if (governanceEnabled() && guard.session.role !== "admin") {
-    auditRoleDenial({ route: "POST /api/db/monitoring", user: guard.session.username, request: req });
+    auditRoleDenial({ route: "POST /api/db/monitoring", session: guard.session, request: req });
     return adminRequiredResponse();
   }
 

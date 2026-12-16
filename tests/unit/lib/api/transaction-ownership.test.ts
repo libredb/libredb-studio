@@ -104,7 +104,7 @@ describe("transaction ownership records", () => {
     );
 
     expect(transactionOwner(GOVERNED)).toMatchObject({
-      username: "alice@example.com",
+      principal: "alice@example.com",
       subject: "alice-subject",
       providerKey: "provider-key-of-the-write-credential",
       providerScrub: WRITE_SCRUB,
@@ -113,7 +113,7 @@ describe("transaction ownership records", () => {
     // Without governance a record names neither a subject nor a provider key, as before owners existed.
     claimTransaction(SHARED, "alice");
     const shared = transactionOwner(SHARED);
-    expect(shared?.username).toBe("alice");
+    expect(shared?.principal).toBe("alice");
     expect(shared?.subject).toBeUndefined();
     expect(shared?.providerKey).toBeUndefined();
     expect(shared?.providerScrub).toBeUndefined();
@@ -156,7 +156,7 @@ describe("transaction ownership records", () => {
     claimTransaction(SHARED, "alice");
 
     expect(releaseIfProviderChanged(SHARED, "provider-key-of-the-read-credential")).toBeNull();
-    expect(transactionOwner(SHARED)?.username).toBe("alice");
+    expect(transactionOwner(SHARED)?.principal).toBe("alice");
   });
 });
 

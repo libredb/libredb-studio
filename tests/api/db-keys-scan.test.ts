@@ -994,7 +994,12 @@ describe("POST /api/db/keys/scan under governance", () => {
     }
     recordedEvents.length = 0;
     sinkState = IDLE_SINK;
-    mockGetSession.mockImplementation(async () => ({ role: "user", username: "alice", idpSubject: SUBJECT }));
+    mockGetSession.mockImplementation(async () => ({
+      role: "user",
+      username: "alice",
+      idpSubject: SUBJECT,
+      idpIssuer: "https://idp.example.test",
+    }));
   });
 
   afterEach(() => {

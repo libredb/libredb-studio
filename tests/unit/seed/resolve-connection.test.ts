@@ -927,8 +927,9 @@ describe("resolve-connection under governance", () => {
   const T = Date.parse("2026-10-15T08:00:00.000Z");
   const ORDERS = admittedConnection("orders", { write: true });
   const BILLING = admittedConnection("billing");
-  const ALICE = { role: "user", username: "alice@example.com", idpSubject: "alice-subject" };
-  const BOB = { role: "admin", username: "bob@example.com", idpSubject: "bob-subject" };
+  const ISSUER = "https://idp.example.test";
+  const ALICE = { role: "user", username: "alice@example.com", idpSubject: "alice-subject", idpIssuer: ISSUER };
+  const BOB = { role: "admin", username: "bob@example.com", idpSubject: "bob-subject", idpIssuer: ISSUER };
   const NOT_FOUND = {
     name: "SeedConnectionError",
     message: "Connection not found: it does not exist or is not granted to you",
@@ -1072,6 +1073,11 @@ describe("resolve-connection under governance", () => {
     expect(await failureOf(resolveServedConnection({ connectionId: "seed:crm" }, ALICE))).toMatchObject(NOT_FOUND);
     expect(auditLines()).toHaveLength(7);
     expect(auditLines()[6]).toMatchObject({ actor: "alice@example.com", connection: "crm" });
+    // So are another subject's that shares the display name.
+    const namesake = { ...BOB, idpSubject: "carol-subject" };
+    expect(await failureOf(resolveServedConnection({ connectionId: "seed:crm" }, namesake))).toMatchObject(NOT_FOUND);
+    expect(auditLines()).toHaveLength(8);
+    expect(auditLines()[7]).toMatchObject({ actor: "bob@example.com", connection: "crm" });
   });
 
   it("governance: a broken audit sink still answers the 404", async () => {

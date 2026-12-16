@@ -18,6 +18,7 @@ import {
 } from "@/components/studio/index";
 import { cancelControlMode } from "@/components/studio/QueryToolbar";
 import { StudioModals } from "@/components/studio/StudioModals";
+import { StorageOwnerNotice } from "@/components/studio/StorageOwnerNotice";
 import { StudioOverlays } from "@/components/studio/StudioOverlays";
 import { AgentRail } from "@/components/agent/AgentRail";
 import { DatabaseConnection, type ColumnSchema, SavedQuery } from "@/lib/types";
@@ -144,7 +145,13 @@ export default function Studio() {
   const { user, isAdmin, handleLogout } = useAuth();
 
   // 1.5. Storage sync (write-through cache for server mode)
-  const { isReady: storageReady, syncError: storageSyncError } = useStorageSync();
+  const {
+    isReady: storageReady,
+    syncError: storageSyncError,
+    hold: storageHold,
+    refusedKeys,
+    checkHold,
+  } = useStorageSync();
 
   // 2. Connection Manager + Provider Metadata
   const conn = useConnectionManager(storageReady);
@@ -1619,6 +1626,8 @@ export default function Studio() {
                 {STATEMENT_CAPTURE_NOTICE}
               </p>
             )}
+
+            <StorageOwnerNotice hold={storageHold} refusedKeys={refusedKeys} onCheck={checkHold} />
 
             {storageSyncError !== null && (
               <div

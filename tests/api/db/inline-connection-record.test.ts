@@ -229,6 +229,7 @@ describe("POST /api/db/disconnect, where the record check does not reach", () =>
         role: "admin",
         username: "admin",
         idpSubject: "admin-subject",
+        idpIssuer: "https://idp.example.test",
       }));
       try {
         const { result, built } = await counted(() => answer("db/disconnect", { connection: record }));

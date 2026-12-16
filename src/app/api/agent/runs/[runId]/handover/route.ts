@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { AGENT_HANDOVER_BUDGET, AGENT_HANDOVER_READ_ALLOWANCE } from "@/lib/agent/execution-policy";
+import { runActorIdentity } from "@/lib/agent/run-actor";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { accessAgentRun } from "@/lib/api/agent-run-access";
 import { readOnlyStatementSession } from "@/lib/api/editor-provider";
@@ -118,7 +119,7 @@ export async function POST(req: Request, context?: HandoverParams) {
   try {
     const resolved = await resolveServedConnection(
       { connectionId: record.connectionId },
-      { role: record.actor.role, username: record.actor.sessionId },
+      runActorIdentity(record.actor),
     );
     engine = resolved.engine;
     // A run recorded with a database (#1530) replays in that database, on the connection naming it. One whose

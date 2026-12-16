@@ -101,6 +101,13 @@ export async function register(): Promise<void> {
   const { verifyAccessReviewEnvAtBoot } = await import("@/lib/kubernetes-access/preflight");
   if (!verifyAccessReviewEnvAtBoot()) return;
 
+  // Earlier storage keys preflight (docs/STORAGE.md, Rows filed under an earlier key):
+  // STORAGE_LEGACY_OWNER_PROOF states which claim of an ID token proves whose saved work is
+  // whose, so a value that is none of its own, or one set where no sign-in reads it, refuses
+  // the boot by name. It checks nothing while the variable is unset.
+  const { verifyLegacyOwnerProofAtBoot } = await import("@/lib/storage/legacy-owner-preflight");
+  if (!verifyLegacyOwnerProofAtBoot()) return;
+
   // Provider install preflight (docs/PROVIDER_HOST.md, "Installing from the admin screen"), the last, so governance's
   // own refusals print first: an unknown LIBREDB_PROVIDER_INSTALL refuses the boot by name, and store mode refuses
   // local storage, governance, LIBREDB_PROVIDERS_DIR, an install directory it cannot write and an installer or grants

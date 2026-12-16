@@ -1,6 +1,7 @@
 import { INVALID_REQUEST_BODY, readJsonObject } from "@/lib/api/json-object-body";
 import { pageOptionError } from "@/lib/api/page-probe";
 import { NextRequest, NextResponse } from "next/server";
+import { sessionPrincipal } from "@/lib/session-principal";
 import { editorCacheKey } from "@/lib/db/factory";
 import type { QueryPrepareOptions } from "@/lib/db/types";
 import { createErrorResponse } from "@/lib/api/errors";
@@ -593,10 +594,8 @@ export async function POST(req: NextRequest) {
       // still runs no read releases it, whatever state it finds.
       owner = resolveTransaction(owned, owner, sessionState, readMark);
     }
-    // Under governance the owner is the subject, and the username a display label that can change
-    // (docs/GOVERNANCE.md#row-semantics).
-    const ownedByYou =
-      owner !== null && (subject === undefined ? owner.username === guard.session.username : owner.subject === subject);
+    const principal = sessionPrincipal(guard.session);
+    const ownedByYou = owner !== null && owner.principal === principal;
     const heldByAnother = owner !== null && !ownedByYou;
 
     if (owner !== null && !ownedByYou && action !== "status") {
@@ -663,7 +662,7 @@ export async function POST(req: NextRequest) {
             subject === undefined ? undefined : transactionEventScope(guard.session, subject, connection, req);
           const claimed = claimTransaction(
             owned,
-            guard.session.username,
+            principal,
             subject,
             providerKey,
             events,

@@ -10,12 +10,30 @@
  * leave out. Null when the value is not a URL.
  */
 export function comparableIssuer(value: string): string | null {
-  const href = URL.parse(value)?.href;
-  if (href === undefined) return null;
+  // canParse, not URL.parse: the browser reads this too (src/lib/session-principal.ts), and Next polyfills only canParse.
+  if (!URL.canParse(value)) return null;
+  const { href } = new URL(value);
   return href.endsWith("/") ? href.slice(0, -1) : href;
 }
 
-function nonEmptyString(value: unknown): string | null {
+/**
+ * Whether a token's subject and issuer identify someone here: the governed sign-in rule (docs/GOVERNANCE.md#sign-in),
+ * and the rule for filing an OIDC user's storage rows under the subject (src/lib/storage/owner-key.ts). The subject must
+ * be a non-empty string, because openid-client accepts `sub: ""`, and the issuer must be the identity provider at
+ * `OIDC_ISSUER`, because openid-client accepts another `iss` for Microsoft Entra ID and Azure AD B2C, and a subject is
+ * unique only within its issuer. With `OIDC_ISSUER` unset or not a URL no issuer matches it.
+ *
+ * `storedAccountAllows()` (src/lib/local-accounts.ts) applies it to a session's `idpSubject` and `idpIssuer`, which only
+ * the OIDC callback and a native client's access token (src/lib/oidc-bearer.ts) write, and the callback applies it to
+ * the ID token before it mints a session, so under governance it never mints one that is refused.
+ */
+export function governedIdentityAccepted(subject: unknown, issuer: unknown): boolean {
+  if (typeof subject !== "string" || subject === "" || typeof issuer !== "string") return false;
+  const comparable = comparableIssuer(issuer);
+  return comparable !== null && comparable === comparableIssuer(process.env.OIDC_ISSUER ?? "");
+}
+
+export function nonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
@@ -24,16 +42,22 @@ function nonEmptyString(value: unknown): string | null {
  * boolean. A provider that sends no `email_verified` at all, such as Microsoft Entra ID, marks nothing, and its email
  * is taken as it was before this rule.
  */
-function emailMarkedUnverified(value: unknown): boolean {
+export function emailMarkedUnverified(value: unknown): boolean {
   return value === false || (typeof value === "string" && value.trim().toLowerCase() === "false");
 }
 
+/** Whether the provider marks the email verified: `true`, or the string "true". */
+export function emailMarkedVerified(value: unknown): boolean {
+  return value === true || value === "true";
+}
+
 /**
- * The session's `username` from a token's claims, or null when no claim can carry it. Without governance `username`
- * keys the person's saved work, rate limit and audit lines, so it comes only from a claim another person cannot copy:
- * the `email`, unless the provider marks it unverified (`email_verified: false`), else a `preferred_username` that is
- * not email-shaped, because a provider may let a user choose that one freely, and `bob@example.com` chosen as a
- * username would otherwise open Bob's workspace.
+ * The session's `username` from a token's claims, or null when no claim can carry it. `username` names the person in
+ * the audit lines and the admin views, and keys nothing: their saved work is the subject's
+ * (src/lib/storage/owner-key.ts), and so is everything else kept per user (src/lib/session-principal.ts). It still
+ * comes only from a claim another person cannot copy: the `email`, unless the provider marks it unverified
+ * (`email_verified: false`), else a `preferred_username` that is not email-shaped, because a provider may let a user
+ * choose that one freely, and `bob@example.com` chosen as a username would otherwise read as Bob.
  */
 export function oidcUsername(claims: Record<string, unknown>): string | null {
   const email = nonEmptyString(claims.email);
@@ -59,8 +83,7 @@ export function emailDomainOf(claims: Record<string, unknown>, issuer: string): 
   if (isGoogleIssuer(issuer)) return hosted || null;
 
   const email = nonEmptyString(claims.email);
-  const verified = claims.email_verified === true || claims.email_verified === "true";
-  if (email === null || !verified) return null;
+  if (email === null || !emailMarkedVerified(claims.email_verified)) return null;
   const at = email.lastIndexOf("@");
   if (at === -1) return null;
   const domain = email

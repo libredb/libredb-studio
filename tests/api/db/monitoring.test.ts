@@ -581,10 +581,11 @@ describe("POST /api/db/monitoring", () => {
       // A governed session always carries its identity provider subject, which names the owner of
       // the provider the request runs on (docs/GOVERNANCE.md#per-user-providers).
       mockGetSession.mockImplementation(
-        async (): Promise<{ role: string; username: string; idpSubject?: string } | null> => ({
+        async (): Promise<{ role: string; username: string; idpSubject?: string; idpIssuer?: string } | null> => ({
           role: "admin",
           username: "admin",
           idpSubject: "sub-admin",
+          idpIssuer: "https://idp.example.test",
         }),
       );
       const res = await POST(

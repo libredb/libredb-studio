@@ -177,6 +177,23 @@ describe("driveAgentRun", () => {
     );
   });
 
+  test("resolves the connection under the display name a run keeps beside its subject", async () => {
+    await (await getAgentRunService()).start({
+      mode: "agent",
+      actor: { sessionId: "subject-key", username: "chef", role: "user" },
+      connectionId: "seed:sales",
+      objective: "why is checkout slow",
+      runId: "arun_subject",
+    });
+
+    await driveAgentRun("arun_subject");
+
+    expect(mockResolveConnection).toHaveBeenCalledWith(
+      { connectionId: "seed:sales" },
+      { role: "user", username: "chef" },
+    );
+  });
+
   test("scopes the run to its own connection and reaches the database through the profiled seam", async () => {
     await openRun("arun_scope");
 

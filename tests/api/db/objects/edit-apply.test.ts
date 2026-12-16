@@ -548,7 +548,12 @@ describe("POST /api/db/objects/edit-apply under governance", () => {
     await resetHarness();
     mockRecordQueryEvent.mockClear();
     mockAdmitQueryExecution.mockReset();
-    mockGetSession.mockImplementation(async () => ({ role: "user", username: "ada", idpSubject: SUBJECT }));
+    mockGetSession.mockImplementation(async () => ({
+      role: "user",
+      username: "ada",
+      idpSubject: SUBJECT,
+      idpIssuer: "https://idp.example.test",
+    }));
     mockResolveConnection.mockImplementation(async () => GOVERNED);
   });
 

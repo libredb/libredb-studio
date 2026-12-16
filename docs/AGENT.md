@@ -151,6 +151,7 @@ The routes and the rail read the ledger, not process memory, so a run started by
 
 `WORKFLOW_LOCAL_DATA_DIR` defaults to `.workflow-data` under the working directory.
 The container image sets it to `/app/data/workflow`, `docker-compose.yml` restates it, and the npx launcher uses `~/.libredb-studio/workflow-data`.
+With OIDC sign-in a run and the history belong to the identity provider's subject, not to the display name ([OIDC.md](./OIDC.md#session-identity)).
 The run history lists each user's 50 newest finished conversations; older ones leave the listing, not the ledger.
 
 Runs stored by the `local` backend of workflow 4 are not read after the upgrade to workflow 5.

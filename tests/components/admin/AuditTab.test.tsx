@@ -466,6 +466,20 @@ describe("AuditTab", () => {
     expect(queryByText("All Types")).not.toBeNull();
   });
 
+  test("the type filter asks for storage owner decisions", async () => {
+    const user = userEvent.setup();
+    const asked: string[] = [];
+    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
+      asked.push(String(input));
+      return new Response(JSON.stringify({ events: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const view = render(<AuditTab />);
+    await user.click(view.getAllByRole("combobox")[0]);
+    await user.click(await view.findByRole("option", { name: "Storage Owners" }));
+
+    await waitFor(() => expect(asked.at(-1)).toContain("type=storage_owner_claim"));
+  });
+
   test("shows empty state when audit fetch fails", async () => {
     // Override the fetch installed in beforeEach with one that rejects,
     // exercising the catch path (setEvents([])) and the empty-state UI.

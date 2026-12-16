@@ -4,6 +4,7 @@ export const ADMIN_SECTIONS = [
   "monitoring",
   "security",
   "accounts",
+  "storage-owners",
   "audit",
   "providers",
 ] as const;

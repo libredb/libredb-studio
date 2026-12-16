@@ -5,11 +5,7 @@ import { ViewLoading } from "@/components/LazyView";
 import { reportSessionEnded } from "@/lib/config/base-path";
 import { logger } from "@/lib/logger";
 import { WORKSPACE_OWNER_KEY } from "@/lib/storage/local-storage";
-import {
-  claimWorkspaceForSignedInAccount,
-  readSignedInUsername,
-  SessionEndedError,
-} from "@/lib/storage/workspace-owner";
+import { claimWorkspaceForSignedInAccount, readSignedInOwner, SessionEndedError } from "@/lib/storage/workspace-owner";
 
 /**
  * Renders a page that reads this browser's copy of the workspace only once the copy is the
@@ -59,9 +55,9 @@ export function WorkspaceOwnerGate({ children }: Readonly<{ children: ReactNode 
         };
         const onShown = () => {
           if (document.visibilityState !== "visible") return;
-          readSignedInUsername().then(
-            (username) => {
-              if (username !== owner) leave();
+          readSignedInOwner().then(
+            (signedIn) => {
+              if (signedIn !== owner) leave();
             },
             // Not knowing the account now says nothing about a switch: this page stays as it
             // is, and the next request a page sends meets the session check as usual. A session

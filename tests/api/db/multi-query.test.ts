@@ -1716,7 +1716,12 @@ const { logger } = await import("@/lib/logger");
  */
 describe("POST /api/db/multi-query: query events under governance", () => {
   const SUBJECT = "8d0f6a4e-2b1c-4f3a-9e7d-5c6b4a3f2e1d";
-  const governedSession = { role: "user", username: "alice@example.com", idpSubject: SUBJECT };
+  const governedSession = {
+    role: "user",
+    username: "alice@example.com",
+    idpSubject: SUBJECT,
+    idpIssuer: "https://idp.example.test",
+  };
   /** A governed record as `resolveServedConnection` hands it out under a read grant. */
   const governedConnection = {
     id: "seed:orders",

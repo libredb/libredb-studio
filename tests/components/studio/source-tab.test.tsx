@@ -258,6 +258,9 @@ const storageSyncAnswer = {
   isReady: true,
   lastSyncedAt: null,
   syncError: null,
+  hold: null,
+  refusedKeys: [],
+  checkHold: async () => {},
 };
 mock.module("@/hooks/use-storage-sync", () => ({ useStorageSync: () => storageSyncAnswer }));
 

@@ -6,7 +6,9 @@
  */
 
 import { appFetch } from "@/lib/config/base-path";
+import { type SessionIdentity, sessionPrincipal } from "@/lib/session-principal";
 import { claimAccountWorkspace, SERVER_MIGRATED_KEY, WORKSPACE_OWNER_KEY } from "./local-storage";
+import type { SessionOwnerState } from "./session-owner";
 import type { StorageConfigResponse } from "./types";
 
 /** GET /api/auth/me answered 401: there is no session any more, so no account is signed in. */
@@ -18,19 +20,35 @@ export class SessionEndedError extends Error {
 }
 
 /**
- * The signed-in account's username, from GET /api/auth/me. Throws when it cannot be read:
+ * The name the browser copy is kept under for the signed-in account, from GET /api/auth/me: its username, or the
+ * identity provider's subject at its issuer where the session has one, since two people can share a username there
+ * (src/lib/session-principal.ts). The proxy compares the owner header with the same value. Throws when it cannot be read:
  * `SessionEndedError` when the session has ended, an ordinary error otherwise.
  */
-export async function readSignedInUsername(): Promise<string> {
+export async function readSignedInOwner(): Promise<string> {
   const res = await appFetch("/api/auth/me");
   if (res.status === 401) throw new SessionEndedError();
   if (!res.ok) throw new Error(`Could not read the signed-in account: HTTP ${res.status}`);
-  const body = (await res.json()) as { user?: { username?: unknown } };
-  const username = body.user?.username;
+  const body = (await res.json()) as { user?: Partial<SessionIdentity> };
+  const { username, idpSubject, idpIssuer } = body.user ?? {};
   if (typeof username !== "string" || username === "") {
     throw new Error("Could not read the signed-in account: no username");
   }
-  return username;
+  return sessionPrincipal({ username, idpSubject, idpIssuer });
+}
+
+/**
+ * Whether the signed-in user's earlier rows wait for a decision, from GET /api/storage/owner. Throws when the server
+ * does not say: the caller must not guess, since a push could then replace rows that are about to come back.
+ */
+export async function readStorageOwnerState(): Promise<SessionOwnerState> {
+  const res = await appFetch("/api/storage/owner");
+  if (!res.ok) throw new Error(`Could not read the storage owner: HTTP ${res.status}`);
+  const body = (await res.json()) as SessionOwnerState;
+  if (body.state !== "ready" && body.state !== "pending" && body.state !== "issuer") {
+    throw new Error("Could not read the storage owner: no known state");
+  }
+  return body;
 }
 
 /**
@@ -58,9 +76,9 @@ export async function readServerMode(): Promise<boolean> {
  */
 export async function claimWorkspaceForSignedInAccount(): Promise<string | null> {
   if (!(await readServerMode())) return null;
-  const username = await readSignedInUsername();
-  claimAccountWorkspace(username);
-  return username;
+  const owner = await readSignedInOwner();
+  claimAccountWorkspace(owner);
+  return owner;
 }
 
 function isServerBoundCopy(): boolean {
