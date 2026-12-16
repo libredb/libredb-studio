@@ -66,7 +66,7 @@ export async function POST(request: Request) {
   if ("response" in guard) return guard.response;
 
   if (guard.session.role !== "admin") {
-    auditRoleDenial({ route: "POST /api/admin/fleet-health", user: guard.session.username, request });
+    auditRoleDenial({ route: "POST /api/admin/fleet-health", session: guard.session, request });
     return adminRequiredResponse();
   }
 

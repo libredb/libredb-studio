@@ -1002,7 +1002,12 @@ describe("POST /api/db/profile under governance", () => {
     }
     recordedEvents.length = 0;
     sinkState = { queued: 0, dropped: 0, rejected: 0, lastFlushAt: null, backingOff: false, lastSqlstate: null };
-    mockGetSession.mockImplementation(async () => ({ role: "user", username: "alice", idpSubject: SUBJECT }));
+    mockGetSession.mockImplementation(async () => ({
+      role: "user",
+      username: "alice",
+      idpSubject: SUBJECT,
+      idpIssuer: "https://idp.example.test",
+    }));
   });
 
   afterEach(() => {

@@ -59,6 +59,8 @@ interface Forged {
   readonly alg?: "HS256" | "HS512";
   readonly sv?: unknown;
   readonly claimRoles?: unknown;
+  readonly idpSubject?: unknown;
+  readonly idpIssuer?: unknown;
 }
 
 async function forge(change: Forged = {}): Promise<string> {
@@ -69,6 +71,8 @@ async function forge(change: Forged = {}): Promise<string> {
     scope: change.scope ?? MCP_TOKEN_SCOPE,
     ...(change.sv === undefined ? {} : { sv: change.sv }),
     ...(change.claimRoles === undefined ? {} : { claimRoles: change.claimRoles }),
+    ...(change.idpSubject === undefined ? {} : { idpSubject: change.idpSubject }),
+    ...(change.idpIssuer === undefined ? {} : { idpIssuer: change.idpIssuer }),
   })
     .setProtectedHeader(typ === null ? { alg } : { alg, typ })
     .setSubject(change.sub ?? "alice")
@@ -253,6 +257,24 @@ describe("the SDK token verifier", () => {
       role: "user",
       claimRoles: ["team-billing", "team-dev"],
     });
+  });
+
+  test("carries the owner's provider subject and issuer from mint to AuthInfo, beside the display name", async () => {
+    const identity = { idpSubject: "s-1", idpIssuer: "https://idp.example.test" };
+    const token = await mintTestToken({ username: "chef", role: "user", ...identity });
+    expect(decodeJwt(token)).toMatchObject({ sub: "chef", ...identity });
+    expect((await mcpTokenVerifier.verifyAccessToken(token)).extra).toEqual({
+      username: "chef",
+      role: "user",
+      ...identity,
+    });
+  });
+
+  test("refuses a token that carries half an identity, or one that is not text", async () => {
+    await expectRefused(await forge({ idpSubject: "s-1" }));
+    await expectRefused(await forge({ idpIssuer: "https://idp.example.test" }));
+    await expectRefused(await forge({ idpSubject: "", idpIssuer: "https://idp.example.test" }));
+    await expectRefused(await forge({ idpSubject: 1, idpIssuer: "https://idp.example.test" }));
   });
 
   test("refuses a token with malformed claimRoles", async () => {

@@ -25,7 +25,7 @@ import {
 } from "@/lib/storage/local-storage";
 import { registerWorkspaceSync } from "@/lib/storage/sign-out";
 import type { SessionOwnerState } from "@/lib/storage/session-owner";
-import { readSignedInUsername, readStorageOwnerState } from "@/lib/storage/workspace-owner";
+import { readSignedInOwner, readStorageOwnerState } from "@/lib/storage/workspace-owner";
 import { logger } from "@/lib/logger";
 
 const DEBOUNCE_MS = 500;
@@ -469,9 +469,9 @@ export function useStorageSync(): StorageSyncState {
         if (config.serverMode && !cancelled) {
           // The browser copy belongs to the signed-in account. Without the account's name the
           // copy cannot be matched to it, so it is neither used nor pushed: isReady stays false.
-          let username: string;
+          let owner: string;
           try {
-            username = await readSignedInUsername();
+            owner = await readSignedInOwner();
           } catch (err) {
             ready = false;
             const message = err instanceof Error ? err.message : String(err);
@@ -483,7 +483,7 @@ export function useStorageSync(): StorageSyncState {
           // The page's owner check claimed the copy for another account than the one signed in
           // now: the page reloads, so the check runs again for this one.
           const held = heldWorkspaceOwner();
-          if (held !== null && held !== username) {
+          if (held !== null && held !== owner) {
             ready = false;
             window.location.reload();
             return;
@@ -492,8 +492,8 @@ export function useStorageSync(): StorageSyncState {
           setIsServerMode(true);
           serverModeRef.current = true;
 
-          // Records `username` as the owner of the copy it keeps or clears.
-          claimAccountWorkspace(username);
+          // Records the account as the owner of the copy it keeps or clears.
+          claimAccountWorkspace(owner);
           const { hold: ownerHold, claims } = await readHold();
           if (cancelled) return;
           if (ownerHold !== null) {
@@ -503,14 +503,14 @@ export function useStorageSync(): StorageSyncState {
           setRefusedKeys(newlyRefusedKeys(claims));
           const move = moveToPull(claims);
           if (move !== null) {
-            const replaced = await pullFromServer(username, move);
+            const replaced = await pullFromServer(owner, move);
             // The rows are there but were not read: pushing the copy now would replace them.
             if (!replaced && !cancelled) holdCopy({ reason: "unread", legacyKeys: [] });
             return;
           }
           await openCopy();
           if (!cancelled) {
-            await pullFromServer(username, null);
+            await pullFromServer(owner, null);
           }
         }
       } catch {

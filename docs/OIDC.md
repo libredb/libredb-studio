@@ -573,7 +573,9 @@ A session signed in through OIDC also carries the provider's identifiers for the
 `openid-client` accepts an ID token only when its `iss` is exactly the issuer that discovery at `OIDC_ISSUER` returned, and discovery accepts only an issuer that equals `OIDC_ISSUER` once both are normalized as URLs.
 So for a Keycloak realm `idpIssuer` equals `OIDC_ISSUER`, while an issuer that is a bare host, such as Auth0's, ends in a slash that `OIDC_ISSUER` may leave out.
 The subject is the key of the user's saved work on a server store, and a session of another issuer than `OIDC_ISSUER` gets none ([STORAGE.md](./STORAGE.md#oidc-users)).
-`username` is for display, rate limiting and the audit trail: the email, unless the provider marks it unverified (`email_verified` is `false`, or the string `"false"` some providers send), else a `preferred_username` that is not email-shaped, else `sub`.
+The subject at its issuer is also what everything else the server keeps per user belongs to: the request budgets, an open transaction, agent runs and their history, run confirmations, and the owner of the browser copy (`src/lib/session-principal.ts`).
+Two people whose `username` is the same share none of it, and one person keeps it when their `username` changes.
+`username` is for display and the audit trail: the email, unless the provider marks it unverified (`email_verified` is `false`, or the string `"false"` some providers send), else a `preferred_username` that is not email-shaped, else `sub`.
 A provider that sends no `email_verified`, such as Microsoft Entra ID, marks nothing, so its email is taken; there the provider's own control over the `email` claim is what keeps it from being copied.
 An unverified email and an email-shaped `preferred_username` are passed over because a provider may let a user set either freely, and `bob@example.com` chosen that way would otherwise read as Bob.
 A provider that marks its users' emails unverified, as Keycloak does for an account created without verification, therefore names them by `preferred_username`; set Email verified on those accounts to keep the email.
@@ -590,7 +592,11 @@ In `oidc` mode the identity provider is the only sign-in:
 - A session cookie without an `idpSubject`, such as one from local mode before a switch to `oidc`, reads as signed out and is cleared at its next request.
 - With a server store and no governance, so is one without the private claim `ownerRule`, which the callback adds once it has offered for the rows an earlier release filed under the user's email, username or bare subject ([STORAGE.md](./STORAGE.md#rows-filed-under-an-earlier-key)).
   After an upgrade from 2.3.0 or earlier each user therefore signs in once more.
-- An MCP token keeps the role it was minted with until it expires or `LIBREDB_MCP_TOKEN_LABEL` changes, so change the label after a switch to `oidc` to end the tokens minted in local mode.
+- An MCP token names its owner's `idpSubject` and `idpIssuer` beside the username, and one without them, minted in local mode or by 2.3.0 or earlier, answers 401: its owner mints another on the MCP settings screen.
+  A token keeps the role it was minted with until it expires or `LIBREDB_MCP_TOKEN_LABEL` changes.
+- After an upgrade from 2.3.0 or earlier, what those releases kept in `oidc` mode under a `username` is served to nobody, because nothing in it says which subject it belongs to.
+  Agent runs started before the upgrade stay in the ledger, and a running one runs to its end, but no one can open, pause or cancel it, and the earlier run history is no longer listed.
+  In server storage mode each browser starts again from the server's data, so editor tabs, unsaved object-source drafts and changes a sign-out could not push are dropped from that browser.
 
 `ADMIN_PASSWORD` and `USER_PASSWORD` are not needed in `oidc` mode: the server starts without them, generates none, and ignores them when they are set, except that [governance mode](#governance-mode) and the Kubernetes access review refuse to start with either.
 To get in while the identity provider is unavailable, set `NEXT_PUBLIC_AUTH_PROVIDER=local` with `ADMIN_PASSWORD` and restart.

@@ -8,6 +8,7 @@ import { ApiErrorCode } from "@/lib/api/error-codes";
 import { guardRoute } from "@/lib/api/require-session";
 import type { UserPayload } from "@/lib/auth";
 import { logger } from "@/lib/logger";
+import { sessionPrincipal } from "@/lib/session-principal";
 
 /**
  * The one gate every per-run route passes through (#329 T9): session, availability,
@@ -95,13 +96,13 @@ export async function accessAgentRun(opts: {
       return { response: notFound() };
     }
     if (error instanceof AgentRunUnavailableError) {
-      if (error.actor.sessionId !== guard.session.username) return { response: notFound() };
+      if (error.actor.sessionId !== sessionPrincipal(guard.session)) return { response: notFound() };
       return { response: agentRunUnavailableResponse(error, opts.route) };
     }
     throw error;
   }
 
-  if (report === null || report.record.actor.sessionId !== guard.session.username) {
+  if (report === null || report.record.actor.sessionId !== sessionPrincipal(guard.session)) {
     return { response: notFound() };
   }
 

@@ -59,6 +59,7 @@ The screen calls `POST /api/mcp/token`, which:
 - records the mint in the audit log, then shows the token once.
 
 A token carries its owner's role at minting time and is valid until it expires or the label changes.
+With OIDC sign-in it also names its owner's subject at the identity provider, and a token without one, such as one 2.3.0 or an earlier release minted, answers 401: mint another.
 Nothing about a token is stored, so there is no list of tokens and no per-token revocation.
 Changing `LIBREDB_MCP_TOKEN_LABEL` revokes every token at once.
 A token outlives a deleted or disabled account, so to offboard a person, stop them signing in, then change the label once ten minutes have passed.

@@ -62,6 +62,7 @@ import { servedAvailabilityTables } from "./languages/server";
 import { startRefusalSentence } from "./posture";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { AgentRepairLedger } from "./repair-ledger";
+import { runActorIdentity } from "./run-actor";
 import { AgentRunService, AgentRunServiceError } from "./run-service";
 import { AgentRunStore, resolveAgentLedgerWorld } from "./run-store";
 import { AGENT_WORKFLOW_SENDS_STATEMENTS, type AgentRunFailureReason } from "./types";
@@ -219,7 +220,7 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
     // The persisted actor is the sole authority: the role that decides which managed
     // connections are visible is the one recorded when the run was opened. The served resolve answers the record of
     // the connection's engine too.
-    const resolved = await resolveServedConnection({ connectionId }, { role: actor.role, username: actor.sessionId });
+    const resolved = await resolveServedConnection({ connectionId }, runActorIdentity(actor));
     engine = resolved.engine;
     // On a server-level connection the run reads the one database it opened on (#1530). A session in that database IS
     // the connection naming it (`catalogSessionConnection`), so from here on this is a single-database run. A run

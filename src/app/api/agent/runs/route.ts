@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sessionPrincipal } from "@/lib/session-principal";
 import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
 import { admitAgentModel } from "@/lib/agent/capability-gate";
 import { isAgentRuntimeEnabled, isThreadContextEnabled } from "@/lib/agent/config";
@@ -13,6 +14,7 @@ import { threadContextMaxCharsFor } from "@/lib/agent/models";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { startRefusalSentence } from "@/lib/agent/posture";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
+import { runActorOf } from "@/lib/agent/run-actor";
 import type { AgentRunStatusReport } from "@/lib/agent/run-service";
 import { AgentRunStoreError, AgentRunUnavailableError } from "@/lib/agent/run-store";
 import { driveAgentRun, getAgentRunService } from "@/lib/agent/runtime";
@@ -194,7 +196,7 @@ export async function GET(req: Request) {
 
   try {
     const service = await getAgentRunService();
-    const page = await service.listConversations(guard.session.username, { limit, cursor });
+    const page = await service.listConversations(sessionPrincipal(guard.session), { limit, cursor });
     return NextResponse.json({ conversations: page.conversations, nextCursor: page.nextCursor });
   } catch (error) {
     return createErrorResponse(error, { route: "api/agent/runs" });
@@ -534,7 +536,7 @@ export async function POST(req: Request) {
           // run, and anyone else's run that is not theirs: its persisted actor decides,
           // so the 202 body tells no one else that such a run exists.
           if (error instanceof AgentRunUnavailableError) {
-            failed = error.actor.sessionId === guard.session.username ? "error" : "unavailable";
+            failed = error.actor.sessionId === sessionPrincipal(guard.session) ? "error" : "unavailable";
           } else if (error instanceof AgentRunStoreError && error.reasonCode === "INVALID_RUN_ID") {
             failed = "unavailable";
           } else {
@@ -544,7 +546,7 @@ export async function POST(req: Request) {
         if (
           failed === null &&
           (previous === null ||
-            previous.record.actor.sessionId !== guard.session.username ||
+            previous.record.actor.sessionId !== sessionPrincipal(guard.session) ||
             previous.record.connectionId !== connection.id ||
             !AGENT_TERMINAL_STATUSES.has(previous.record.status))
         ) {
@@ -595,7 +597,7 @@ export async function POST(req: Request) {
       // The connection's engine, and the language and the verifier the run was opened under,
       // the last two written only where they differ from what their absence reads as.
       ...persistedRunFacts(mode as AgentRunMode, requestedWorkflow, connection.type, availability),
-      actor: { sessionId: guard.session.username, role: guard.session.role },
+      actor: runActorOf(guard.session),
       connectionId: connection.id,
       // The database this run is ACTUALLY reading, written unconditionally - including
       // on a run whose conversation was just declined as `"repointed"`. That is what

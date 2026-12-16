@@ -58,7 +58,7 @@ export class McpConfigError extends Error {
 
 /**
  * Whether governance mode holds MCP off (docs/GOVERNANCE.md). This version does not run MCP under
- * governance: a token carries no identity provider subject to resolve its owner's grants by. So with
+ * governance: nothing resolves a token owner's grants yet. So with
  * GOVERNANCE_SOURCE set the switch answers off, the endpoint answers 404 and no token is minted,
  * also where the boot preflight that refuses LIBREDB_MCP_ENABLED was bypassed. The switch and the
  * governance status both ask this one predicate, so the release that runs MCP under governance

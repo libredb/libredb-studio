@@ -59,7 +59,10 @@ afterAll(forgetServerCatalog);
 // ─── Session ────────────────────────────────────────────────────────────────
 
 const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "ada" }),
+  async (): Promise<{ role: string; username: string; idpSubject?: string; idpIssuer?: string } | null> => ({
+    role: "user",
+    username: "ada",
+  }),
 );
 
 // ─── The connection the run is opened against ───────────────────────────────
@@ -160,10 +163,11 @@ const mockStart = mock(
   },
 );
 
-const mockStatus = mock(async (runId: string) => {
+const realStatus = async (runId: string) => {
   const record = runs.get(runId);
   return record === undefined ? null : { record, cancellationRequested: false };
-});
+};
+const mockStatus = mock(realStatus);
 
 const mockCancel = mock(async (runId: string) => {
   const record = runs.get(runId);
@@ -1396,6 +1400,74 @@ describe("POST /api/agent/runs", () => {
     );
 
     expect(res.status).toBe(400);
+  });
+});
+
+describe("agent runs of two subjects that share one display name", () => {
+  const FIRST = { role: "user", username: "chef", idpSubject: "s-1", idpIssuer: "https://idp.example.test" };
+  const SECOND = { ...FIRST, idpSubject: "s-2" };
+
+  /** Starts a run as `FIRST` and keeps it, ended, under the actor the route recorded. */
+  async function startedByFirst(): Promise<void> {
+    mockGetSession.mockResolvedValue(FIRST);
+    expect((await POST(startRequest(VALID_BODY))).status).toBe(202);
+    const [{ actor }] = mockStart.mock.calls.at(-1) as unknown as [Pick<FakeRun, "actor">];
+    runs.set("arun_first", fakeRun({ runId: "arun_first", status: "succeeded", actor }));
+  }
+
+  test("a run is its subject's alone, also after the display name changes", async () => {
+    await startedByFirst();
+    const read = () => GET(createMockRequest("/api/agent/runs/arun_first"), params("arun_first"));
+
+    expect((await read()).status).toBe(200);
+    mockGetSession.mockResolvedValue({ ...FIRST, username: "chef.renamed" });
+    expect((await read()).status).toBe(200);
+    mockGetSession.mockResolvedValue(SECOND);
+    expect((await read()).status).toBe(404);
+  });
+
+  test("the run keeps the display name beside the subject, for the log lines of its drive", async () => {
+    await startedByFirst();
+
+    expect(mockStart.mock.calls.at(-1)?.[0]).toMatchObject({ actor: { role: "user", username: "chef" } });
+  });
+
+  test("the other subject's run is no conversation to continue", async () => {
+    await startedByFirst();
+    mockGetSession.mockResolvedValue(SECOND);
+
+    expect((await POST(startRequest({ ...VALID_BODY, previousRunId: "arun_first" }))).status).toBe(202);
+    expect(mockStart.mock.calls.at(-1)?.[0].thread).toMatchObject({ declined: "unavailable" });
+  });
+
+  test("the other subject is not told of a run this build cannot read", async () => {
+    await startedByFirst();
+    const { actor } = runs.get("arun_first") as FakeRun;
+    const refusal = { field: "workflowType", reason: "unknown", sentence: "unreadable" } as never;
+    mockStatus.mockImplementation(async () => {
+      throw new AgentRunUnavailableError("arun_first", actor as never, refusal);
+    });
+    try {
+      mockGetSession.mockResolvedValue(SECOND);
+      expect((await POST(startRequest({ ...VALID_BODY, previousRunId: "arun_first" }))).status).toBe(202);
+      expect(mockStart.mock.calls.at(-1)?.[0].thread).toMatchObject({ declined: "unavailable" });
+      expect((await GET(createMockRequest("/api/agent/runs/arun_first"), params("arun_first"))).status).toBe(404);
+
+      mockGetSession.mockResolvedValue(FIRST);
+      expect((await GET(createMockRequest("/api/agent/runs/arun_first"), params("arun_first"))).status).toBe(409);
+    } finally {
+      mockStatus.mockImplementation(realStatus);
+    }
+  });
+
+  test("a run an earlier release recorded under the display name is served to neither", async () => {
+    runs.set("arun_old", fakeRun({ runId: "arun_old", actor: { sessionId: "chef", role: "user" } }));
+
+    for (const session of [FIRST, SECOND]) {
+      mockGetSession.mockResolvedValue(session);
+      // oxlint-disable-next-line no-await-in-loop -- one session at a time, as the mock holds one.
+      expect((await GET(createMockRequest("/api/agent/runs/arun_old"), params("arun_old"))).status).toBe(404);
+    }
   });
 });
 

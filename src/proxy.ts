@@ -7,6 +7,7 @@ import { clientAddress } from "@/lib/api/client-address";
 import { checkOrigin } from "@/lib/api/origin-check";
 import { SESSION_COOKIE, cookieScope, secureCookieDecision } from "@/lib/auth-cookies";
 import { consumeRateLimit } from "@/lib/api/rate-limit";
+import { type SessionIdentity, sessionPrincipal } from "@/lib/session-principal";
 import { emitAuditEvent, MAX_AUDIT_FIELD_LENGTH } from "@/lib/audit";
 import { readLaunchConfig } from "@/lib/launch/config";
 import { logger } from "@/lib/logger";
@@ -253,7 +254,7 @@ export async function proxy(request: NextRequest) {
     const { payload } = await jwtVerify(token, jwtSecret());
     const role = payload.role as string;
 
-    const ownerMismatch = workspaceOwnerMismatch(request, payload.username);
+    const ownerMismatch = workspaceOwnerMismatch(request, payload as unknown as SessionIdentity);
     if (ownerMismatch !== null) return withSecurityHeaders(ownerMismatch);
 
     // RBAC: /admin only for admin
@@ -262,10 +263,10 @@ export async function proxy(request: NextRequest) {
       // token this server signed bounds how many IDENTITIES reach this branch, not how many
       // requests each one makes: one session, stolen or not, can poll /admin in a loop, and every
       // line would both fill a container log volume and evict real events from the 1000-entry ring
-      // the admin UI reads. Keyed on the username, not the address, so rotating `X-Forwarded-For`
+      // the admin UI reads. Keyed on the session's principal, not the address, so rotating `X-Forwarded-For`
       // buys no extra lines. The REDIRECT stays unconditional; only its record is bounded.
       const username = (payload.username as string) || "unknown";
-      const notice = consumeRateLimit("anon", username);
+      const notice = consumeRateLimit("anon", sessionPrincipal({ ...payload, username }));
       // Isolated in its own try/catch for the same reason as every other emit here - the redirect
       // is already decided.
       if (notice.allowed || notice.tripped) {
@@ -298,9 +299,9 @@ export async function proxy(request: NextRequest) {
  * account than the session's is answered here, before any route runs, and the tab reloads to claim the copy again. A
  * request without the header (MCP, the agent drive callback, an external client, local mode) is not checked.
  */
-function workspaceOwnerMismatch(request: NextRequest, username: unknown): NextResponse | null {
+function workspaceOwnerMismatch(request: NextRequest, session: SessionIdentity): NextResponse | null {
   const claimed = request.headers.get(WORKSPACE_OWNER_HEADER);
-  if (claimed === null || decodedOwner(claimed) === username) return null;
+  if (claimed === null || decodedOwner(claimed) === sessionPrincipal(session)) return null;
   return NextResponse.json(WORKSPACE_OWNER_MISMATCH_BODY, { status: 409 });
 }
 
@@ -337,7 +338,7 @@ async function apiBearer(request: NextRequest, pathname: string): Promise<TakenB
  */
 function bearerAnswer(request: NextRequest, pathname: string, bearer: TakenBearer): NextResponse {
   if (bearer.kind === "authenticated") {
-    return workspaceOwnerMismatch(request, bearer.session.username) ?? NextResponse.next();
+    return workspaceOwnerMismatch(request, bearer.session) ?? NextResponse.next();
   }
   if (bearer.kind === "fault") {
     logger.error("Could not verify a bearer access token", bearer.error, { route: "proxy" });

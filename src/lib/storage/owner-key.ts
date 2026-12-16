@@ -19,8 +19,8 @@
  * In oidc mode rows an earlier release filed under an email, a username or a bare subject stay where they are until
  * they are confirmed to be a subject's (./legacy-owner.ts). No session is ever served such a key.
  *
- * The browser copy's owner stays the username: it tells the browser whose copy it holds, and the server files every
- * row under this key.
+ * The browser copy's owner is the session's principal (src/lib/session-principal.ts), which names the issuer too: it
+ * tells the browser whose copy it holds, and the server files every row under this key.
  */
 import type { UserPayload } from "@/lib/auth";
 import { authProvider } from "@/lib/config/auth-provider";

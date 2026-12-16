@@ -6,6 +6,7 @@ import { SignJWT } from "jose";
 import { config, proxy } from "@/proxy";
 import { AGENT_DRIVE_HEADER, AGENT_DRIVE_PATH, mintAgentDriveToken } from "@/lib/agent/drive-token";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { sessionPrincipal } from "@/lib/session-principal";
 import { resetLaunchConfigWarning } from "@/lib/launch/config";
 
 // ─── JWT helpers ────────────────────────────────────────────────────────────
@@ -493,6 +494,27 @@ describe("proxy", () => {
       }
     });
 
+    test("the redirects of one subject do not use up the audit lines of another with the same display name", async () => {
+      const tokenOf = (idpSubject: string) =>
+        new SignJWT({ role: "user", username: "chef", idpSubject, idpIssuer: "https://idp.example.test" })
+          .setProtectedHeader({ alg: "HS256" })
+          .setIssuedAt()
+          .setExpirationTime("1h")
+          .sign(JWT_SECRET);
+      const [first, second] = [await tokenOf("s-1"), await tokenOf("s-2")];
+      const spy = spyOn(console, "log").mockImplementation(() => {});
+      try {
+        for (let i = 0; i < 8; i++) await proxy(createNextRequest("/admin", first));
+        expect(spy.mock.calls).toHaveLength(6);
+        await proxy(createNextRequest("/admin", second));
+        expect(spy.mock.calls).toHaveLength(7);
+        expect(JSON.parse(spy.mock.calls[6][0] as string)).toMatchObject({ actor: "chef" });
+      } finally {
+        spy.mockRestore();
+        clearRateLimitState();
+      }
+    });
+
     test("a broken audit sink still redirects rather than failing the request", async () => {
       const token = await createToken("user");
       const logSpy = spyOn(console, "log").mockImplementation(() => {
@@ -616,6 +638,22 @@ describe("proxy", () => {
       const token = await tokenFor("bob@libredb.org");
 
       await expectOwnerMismatch(await proxy(request("/api/storage", token, encodeURIComponent("ana@libredb.org"))));
+    });
+
+    test("the owner of a session with a provider subject is that subject, never the display name", async () => {
+      const identity = { idpSubject: "s-1", idpIssuer: "https://idp.example.test" };
+      const token = await new SignJWT({ role: "user", username: "chef", ...identity })
+        .setProtectedHeader({ alg: "HS256" })
+        .setIssuedAt()
+        .setExpirationTime("1h")
+        .sign(JWT_SECRET);
+      const naming = (owner: string) => proxy(request("/api/storage", token, encodeURIComponent(owner)));
+
+      expect(reachesRoute(await naming(sessionPrincipal({ username: "chef", ...identity })))).toBe(true);
+      const other = sessionPrincipal({ username: "chef", ...identity, idpSubject: "s-2" });
+      await expectOwnerMismatch(await naming(other));
+      // A tab an earlier release opened names the display name: it reloads and claims the copy again.
+      await expectOwnerMismatch(await naming("chef"));
     });
 
     test("an owner that does not decode is not the signed-in account", async () => {

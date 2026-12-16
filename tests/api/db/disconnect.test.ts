@@ -48,7 +48,7 @@ mock.module("@/lib/logger", () => ({
 }));
 
 /** A session as `getSession` answers it; under governance it carries the identity provider subject too. */
-type MockSession = { role: string; username: string; idpSubject?: string };
+type MockSession = { role: string; username: string; idpSubject?: string; idpIssuer?: string };
 
 const mockGetSession = mock(async (): Promise<MockSession | null> => ({ role: "admin", username: "admin" }));
 
@@ -358,7 +358,7 @@ describe("POST /api/db/disconnect under governance", () => {
       { connectionId: "seed:orders", owner: "bob-subject" },
       { connectionId: "seed:billing", owner: "bob-subject" },
     ]);
-    as({ role: "user", username: "bob@example.com", idpSubject: "bob-subject" });
+    as({ role: "user", username: "bob@example.com", idpSubject: "bob-subject", idpIssuer: "https://idp.example.test" });
 
     const res = await disconnect("seed:orders");
 
@@ -382,7 +382,12 @@ describe("POST /api/db/disconnect under governance", () => {
       { connectionId: "seed:orders", owner: "alice-subject" },
       { connectionId: "seed:orders", owner: "admin-subject" },
     ]);
-    as({ role: "admin", username: "admin@example.com", idpSubject: "admin-subject" });
+    as({
+      role: "admin",
+      username: "admin@example.com",
+      idpSubject: "admin-subject",
+      idpIssuer: "https://idp.example.test",
+    });
 
     expect((await disconnect("seed:orders")).status).toBe(200);
 

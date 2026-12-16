@@ -5,6 +5,7 @@ import { logger } from "@/lib/logger";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { type EngineConnection, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { consumeRateLimit } from "@/lib/api/rate-limit";
+import { sessionPrincipal } from "@/lib/session-principal";
 import { emitAuditEvent } from "@/lib/audit";
 import { CUSTOM_CONNECTIONS_DISABLED_MESSAGE, customConnectionsAllowed } from "@/lib/config/custom-connections";
 import { governanceEnabled } from "@/lib/governance/config";
@@ -59,20 +60,20 @@ async function visibleSeedConnection(session: Principal, seedId: string, options
  * The audit line of a uniform miss, under governance or the Kubernetes access review, which is the only record of one:
  * the 404 it answers is the same for every miss.
  *
- * METERED on the `anon` bucket and keyed on the username, as `auditRoleDenial` in src/lib/api/require-session.ts is
+ * METERED on the `anon` bucket and keyed on the session's principal, as `auditRoleDenial` in src/lib/api/require-session.ts is
  * and for its reason: a signed-in session can probe ids in a loop, and every line would fill a container log volume
  * and push real events out of the ring the admin UI reads. The refusal is unconditional; only its record is bounded.
  * Isolated in its own try/catch, so a broken audit sink never turns the decided 404 into a 500.
  */
-function auditUniformMiss(seedId: string, username: string, target: string): void {
-  const notice = consumeRateLimit("anon", username);
+function auditUniformMiss(seedId: string, session: Principal, target: string): void {
+  const notice = consumeRateLimit("anon", sessionPrincipal(session));
   if (!notice.allowed && !notice.tripped) return;
   try {
     emitAuditEvent({
       type: "permission_denied",
       action: "denied",
       target,
-      user: username,
+      user: session.username,
       result: "failure",
       reason: "connection_not_granted",
       connectionName: seedId,
@@ -262,7 +263,7 @@ function resolveInlineConnection(connection: DatabaseConnection, session: Princi
  */
 async function seedMissRefusal(seedId: string, session: Principal): Promise<SeedConnectionError> {
   if (governanceEnabled() || accessReviewEnabled()) {
-    auditUniformMiss(seedId, session.username, governanceEnabled() ? GOVERNED_MISS_TARGET : REVIEWED_MISS_TARGET);
+    auditUniformMiss(seedId, session, governanceEnabled() ? GOVERNED_MISS_TARGET : REVIEWED_MISS_TARGET);
     return new SeedConnectionError(CONNECTION_NOT_FOUND_MESSAGE, 404, ApiErrorCode.CONNECTION_NOT_FOUND);
   }
   const exists = await getSeedConnectionByIdUnfiltered(seedId);

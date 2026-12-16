@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   const guard = await guardRoute({ route: GET_ROUTE, bucket: "query", request });
   if ("response" in guard) return guard.response;
   if (guard.session.role !== "admin") {
-    auditRoleDenial({ route: GET_ROUTE, user: guard.session.username, request });
+    auditRoleDenial({ route: GET_ROUTE, session: guard.session, request });
     return adminRequiredResponse();
   }
   try {

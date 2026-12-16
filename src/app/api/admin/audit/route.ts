@@ -11,7 +11,7 @@ export async function GET(request: Request) {
     const session = await getSession();
     if (!session) return NextResponse.json(sessionRequiredBody("Authentication required"), { status: 401 });
     if (session.role !== "admin") {
-      auditRoleDenial({ route: "GET /api/admin/audit", user: session.username, request });
+      auditRoleDenial({ route: "GET /api/admin/audit", session, request });
       return adminRequiredResponse();
     }
 
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json(sessionRequiredBody("Authentication required"), { status: 401 });
   if (session.role !== "admin") {
-    auditRoleDenial({ route: "POST /api/admin/audit", user: session.username, request });
+    auditRoleDenial({ route: "POST /api/admin/audit", session, request });
     return adminRequiredResponse();
   }
 

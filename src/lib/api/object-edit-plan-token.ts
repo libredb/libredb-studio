@@ -14,6 +14,7 @@
  * in that set this may be a genuinely new capability and the token is a real boundary.
  */
 import { SignJWT, jwtVerify } from "jose";
+import { sessionPrincipal } from "@/lib/session-principal";
 import { getJwtSecret } from "@/lib/config/auth-env";
 import type { ObjectEditPlan } from "@/lib/db/types";
 import { sha256Hex } from "@/lib/api/utf16-digest";
@@ -129,12 +130,18 @@ export async function digestPlan(plan: ObjectEditPlan): Promise<string> {
 // the routes only VERIFY it. Two definitions of one digest is two chances for them to disagree.
 
 /**
- * The Studio session a plan is built and applied in, as the seal names it: its username, and the identity provider's
- * subject where the session has one, so a plan built in one Studio session applies only in that session.
+ * The Studio session a plan is built and applied in, as the seal names it: its username, and its principal
+ * (src/lib/session-principal.ts) where the session has an identity provider's subject, so a plan built in one Studio session applies only in that session.
  */
 export interface PlanSealSession {
   readonly username: string;
   readonly idpSubject?: string;
+  readonly idpIssuer?: string;
+}
+
+/** The claim beside the username: the principal of a session with a provider subject, and none for any other. */
+function sealedSubject(session: PlanSealSession): string | undefined {
+  return session.idpSubject === undefined ? undefined : sessionPrincipal(session);
 }
 
 /**
@@ -177,6 +184,7 @@ export async function mintPlanToken(
   clock: () => number = Date.now,
 ): Promise<string> {
   const issuedAt = Math.floor(clock() / 1000);
+  const subject = sealedSubject(seal.session);
   // The DIGEST rather than the plan's bytes, so the token stays a few hundred bytes whatever the
   // plan weighs, and a maximal plan does not become a maximal header. The session's subject and the
   // preimage are claims only where they have a value, so a verify reads an absent claim as absent.
@@ -185,7 +193,7 @@ export async function mintPlanToken(
     fingerprint: plan.connectionFingerprint,
     planVersion: plan.planVersion,
     user: seal.session.username,
-    ...(seal.session.idpSubject === undefined ? {} : { subject: seal.session.idpSubject }),
+    ...(subject === undefined ? {} : { subject }),
     ...(seal.preimage === undefined ? {} : { preimage: seal.preimage }),
   })
     .setProtectedHeader({ alg: "HS256" })
@@ -229,7 +237,7 @@ export async function verifyPlanToken(
   if (claims.planVersion !== 1 || plan.planVersion !== 1) {
     return { valid: false, reason: "this preview was issued by a different version of this server" };
   }
-  if (claims.user !== session.username || claims.subject !== session.idpSubject) {
+  if (claims.user !== session.username || claims.subject !== sealedSubject(session)) {
     return { valid: false, reason: "this preview was built in another Studio session" };
   }
   const { preimage } = claims;
