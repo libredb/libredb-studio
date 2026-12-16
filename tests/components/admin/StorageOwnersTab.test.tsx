@@ -193,23 +193,31 @@ describe("StorageOwnersTab", () => {
           key: "f-blocked",
           state: "Blocked",
           actions: [
-            "Approve Ada for f-blocked",
-            "Approve without the unreadable values: Ada for f-blocked",
-            "Reject Ada for f-blocked",
+            "Approve Ada (s-ada) for f-blocked",
+            "Approve without the unreadable values: Ada (s-ada) for f-blocked",
+            "Reject Ada (s-ada) for f-blocked",
           ],
         },
         {
           key: "e-contested",
           state: "Contested",
           actions: [
-            "Approve Ada for e-contested",
-            "Reject Ada for e-contested",
-            "Approve Grace for e-contested",
-            "Reject Grace for e-contested",
+            "Approve Ada (s-ada) for e-contested",
+            "Reject Ada (s-ada) for e-contested",
+            "Approve Grace (s-grace) for e-contested",
+            "Reject Grace (s-grace) for e-contested",
           ],
         },
-        { key: "d-pending", state: "Waiting", actions: ["Approve Ada for d-pending", "Reject Ada for d-pending"] },
-        { key: "g-empty", state: "Waiting", actions: ["Approve Ada for g-empty", "Reject Ada for g-empty"] },
+        {
+          key: "d-pending",
+          state: "Waiting",
+          actions: ["Approve Ada (s-ada) for d-pending", "Reject Ada (s-ada) for d-pending"],
+        },
+        {
+          key: "g-empty",
+          state: "Waiting",
+          actions: ["Approve Ada (s-ada) for g-empty", "Reject Ada (s-ada) for g-empty"],
+        },
         { key: "c-reappeared", state: "Rows reappeared", actions: ["Delete the saved work under c-reappeared"] },
         { key: "b-unclaimed", state: "Unclaimed", actions: ["Delete the saved work under b-unclaimed"] },
         { key: "a-moved", state: "Moved", actions: [] },
@@ -235,7 +243,7 @@ describe("StorageOwnersTab", () => {
     test("Approve asks first, names the user, the key and the evidence, and reads the list again", async () => {
       decisionAnswer = { json: { claim: {}, omitted: [] } };
       const view = await renderTab();
-      await press(view, "Approve Ada for ada@example.com");
+      await press(view, "Approve Ada (s-ada) for ada@example.com");
       const dialog = dialogOf(view);
       expect(dialog.getByText("Approve this user?")).not.toBeNull();
       expect(view.getByRole("alertdialog").textContent).toContain("does not say whether it is verified");
@@ -250,15 +258,33 @@ describe("StorageOwnersTab", () => {
 
     test("Cancel decides nothing", async () => {
       const view = await renderTab();
-      await press(view, "Reject Ada for ada@example.com");
+      await press(view, "Reject Ada (s-ada) for ada@example.com");
       await press(dialogOf(view), "Cancel");
       await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
       expect(decisions).toEqual([]);
     });
 
+    test("two users with one name are told apart by their subject, in the button and in the dialog", async () => {
+      const twin = claimant({ subject: "s-other" });
+      keys = [key("ada@example.com", { state: "contested", claimants: [claimant(), twin] })];
+      const view = await renderTab();
+      expect(view.getByText(/look each subject up at the identity provider/i)).not.toBeNull();
+      await press(view, "Approve Ada (s-other) for ada@example.com");
+      expect(dialogOf(view).getByText("s-other")).not.toBeNull();
+      await press(dialogOf(view), "Approve");
+      expect(decisions).toEqual([{ action: "approve", legacyKey: "ada@example.com", subject: "s-other" }]);
+    });
+
+    test("a rejection names the subject too", async () => {
+      keys = [key("ada@example.com", { claimants: [claimant()] })];
+      const view = await renderTab();
+      await press(view, "Reject Ada (s-ada) for ada@example.com");
+      expect(dialogOf(view).getByText("s-ada")).not.toBeNull();
+    });
+
     test("Reject says what the user is left with", async () => {
       const view = await renderTab();
-      await press(view, "Reject Ada for ada@example.com");
+      await press(view, "Reject Ada (s-ada) for ada@example.com");
       expect(view.getByRole("alertdialog").textContent).toContain("starts with nothing");
       await press(dialogOf(view), "Reject");
       expect(decisions).toEqual([{ action: "reject", legacyKey: "ada@example.com", subject: "s-ada" }]);
@@ -268,7 +294,7 @@ describe("StorageOwnersTab", () => {
     test("a refused decision stays in the dialog, and the list is read again", async () => {
       decisionAnswer = { status: 409, json: { error: "This claim is decided already.", reason: "claim-settled" } };
       const view = await renderTab();
-      await press(view, "Approve Ada for ada@example.com");
+      await press(view, "Approve Ada (s-ada) for ada@example.com");
       await press(dialogOf(view), "Approve");
       expect(dialogOf(view).getByRole("alert").textContent).toBe("This claim is decided already.");
       expect(mockToastSuccess).not.toHaveBeenCalled();
@@ -283,7 +309,7 @@ describe("StorageOwnersTab", () => {
       async (_name, answer, text) => {
         decisionAnswer = answer;
         const view = await renderTab();
-        await press(view, "Approve Ada for ada@example.com");
+        await press(view, "Approve Ada (s-ada) for ada@example.com");
         await press(dialogOf(view), "Approve");
         expect(dialogOf(view).getByRole("alert").textContent).toContain(text);
       },
@@ -298,7 +324,7 @@ describe("StorageOwnersTab", () => {
       ];
       decisionAnswer = { json: { claim: {}, omitted: ["c1 password (unopenable)"] } };
       const view = await renderTab();
-      await press(view, "Approve without the unreadable values: Ada for ada@example.com");
+      await press(view, "Approve without the unreadable values: Ada (s-ada) for ada@example.com");
       expect(view.getByRole("alertdialog").textContent).toContain("has to enter them again");
       await press(dialogOf(view), "Approve without them");
 
@@ -400,7 +426,7 @@ describe("StorageOwnersTab", () => {
 
     test("goes to the heading once an approval removed its button", async () => {
       const view = await renderTab();
-      await open(view, "Approve Ada for ada@example.com");
+      await open(view, "Approve Ada (s-ada) for ada@example.com");
       keys = [key("ada@example.com", { state: "moved", claimants: [claimant({ state: "moved" })] })];
       await press(dialogOf(view), "Approve");
       await waitFor(() => expect(focused()).toBe("H2 Storage owners"));
@@ -418,7 +444,7 @@ describe("StorageOwnersTab", () => {
 
     test("goes to the heading when a refused decision's button is gone by the time its dialog closes", async () => {
       const view = await renderTab();
-      await open(view, "Reject Ada for ada@example.com");
+      await open(view, "Reject Ada (s-ada) for ada@example.com");
       decisionAnswer = { status: 409, json: { error: "Already decided" } };
       keys = [];
       await press(dialogOf(view), "Reject");
@@ -429,7 +455,7 @@ describe("StorageOwnersTab", () => {
 
     test("goes back to the button that is still there", async () => {
       const view = await renderTab();
-      const name = "Reject Ada for ada@example.com";
+      const name = "Reject Ada (s-ada) for ada@example.com";
       await open(view, name);
       await press(dialogOf(view), "Cancel");
       await waitFor(() => expect(focused()).toBe(`BUTTON ${name}`));
@@ -437,9 +463,9 @@ describe("StorageOwnersTab", () => {
 
     test("stays where the administrator moved it before the list was read again", async () => {
       const view = await renderTab();
-      await open(view, "Reject Ada for ada@example.com");
+      await open(view, "Reject Ada (s-ada) for ada@example.com");
       await press(dialogOf(view), "Cancel");
-      await waitFor(() => expect(focused()).toBe("BUTTON Reject Ada for ada@example.com"));
+      await waitFor(() => expect(focused()).toBe("BUTTON Reject Ada (s-ada) for ada@example.com"));
       view.getByRole("button", { name: "Refresh" }).focus();
       keys = [];
       await press(view, "Refresh");

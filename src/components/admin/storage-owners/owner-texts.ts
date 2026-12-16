@@ -52,7 +52,7 @@ export const KEY_STATES: Record<OwnerKeyState, Label & { text: string }> = {
   contested: {
     label: "Contested",
     className: WARNING,
-    text: "More than one user signed in with this key. Find out whose saved work it is, and approve only that user.",
+    text: "More than one user signed in with this key, and their names can be the same. Look each subject up at the identity provider, find out whose saved work it is, and approve only that user.",
   },
   pending: {
     label: "Waiting",

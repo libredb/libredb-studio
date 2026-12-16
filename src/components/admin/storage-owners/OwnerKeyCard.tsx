@@ -34,6 +34,8 @@ function Claimant({
   onAsk: (decision: AskedDecision) => void;
 }) {
   const { displayName, subject, issuer, state } = claimant;
+  // Two users can share a name, so a button names the subject too.
+  const person = `${displayName} (${subject})`;
   const evidence = EVIDENCE[claimant.evidence];
   const decided = decidedText(claimant);
   const open = state === "pending" || state === "blocked";
@@ -66,7 +68,7 @@ function Claimant({
             variant="outline"
             size="sm"
             className={OUTLINE}
-            aria-label={`Approve ${displayName} for ${legacyKey}`}
+            aria-label={`Approve ${person} for ${legacyKey}`}
             onClick={() => onAsk({ action: "approve", legacyKey, claimant })}
           >
             Approve
@@ -77,7 +79,7 @@ function Claimant({
               variant="outline"
               size="sm"
               className={OUTLINE}
-              aria-label={`Approve without the unreadable values: ${displayName} for ${legacyKey}`}
+              aria-label={`Approve without the unreadable values: ${person} for ${legacyKey}`}
               onClick={() => onAsk({ action: "approve-without-unreadable", legacyKey, claimant })}
             >
               Approve without the unreadable values
@@ -88,7 +90,7 @@ function Claimant({
             variant="outline"
             size="sm"
             className={DANGER_OUTLINE}
-            aria-label={`Reject ${displayName} for ${legacyKey}`}
+            aria-label={`Reject ${person} for ${legacyKey}`}
             onClick={() => onAsk({ action: "reject", legacyKey, claimant })}
           >
             Reject

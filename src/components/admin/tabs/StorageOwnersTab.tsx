@@ -113,6 +113,12 @@ export function StorageOwnersTab() {
     }
     const { action, legacyKey, claimant } = decision;
     const { displayName, subject } = claimant;
+    // Two users can share a name, so the confirmation names the subject it is about.
+    const subjectLine = (
+      <p className="text-sm text-fg-secondary">
+        Subject: <span className="font-mono break-all">{subject}</span>
+      </p>
+    );
     if (action === "reject") {
       return (
         <OwnerDecisionDialog
@@ -126,7 +132,9 @@ export function StorageOwnersTab() {
             )
           }
           onClose={close}
-        />
+        >
+          {subjectLine}
+        </OwnerDecisionDialog>
       );
     }
     const without = action === "approve-without-unreadable";
@@ -153,6 +161,7 @@ export function StorageOwnersTab() {
         }
         onClose={close}
       >
+        {subjectLine}
         <p className="text-sm text-fg-secondary">{EVIDENCE[claimant.evidence].text}</p>
       </OwnerDecisionDialog>
     );
