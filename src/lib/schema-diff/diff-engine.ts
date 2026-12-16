@@ -4,6 +4,14 @@ import { resolveObjectAddress } from "@/lib/db/object-address";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import type { SchemaDiff, TableDiff, ColumnDiff, IndexDiff, ForeignKeyDiff } from "./types";
 
+function normalizedType(type: string): string {
+  // A backslash escapes the next character; a doubled quote joins two adjacent quoted spans.
+  return type.replace(
+    /'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|([^'"]+)/g,
+    (part, unquoted: string | undefined) => (unquoted === undefined ? part : unquoted.toLowerCase()),
+  );
+}
+
 /**
  * The types of a column both readings hold, as the diff carries them: `changed` says whether the type changed, and
  * `source` and `target` are the two types a migration compares and writes.
@@ -25,10 +33,10 @@ function comparedTypes(
 ): { changed: boolean; source: string; target: string } {
   const written = displayedColumnType(target);
   if (source.declaredType !== undefined && target.declaredType !== undefined) {
-    const changed = source.declaredType.toLowerCase() !== target.declaredType.toLowerCase();
+    const changed = normalizedType(source.declaredType) !== normalizedType(target.declaredType);
     return { changed, source: source.declaredType, target: written };
   }
-  const changed = source.type.toLowerCase() !== target.type.toLowerCase();
+  const changed = normalizedType(source.type) !== normalizedType(target.type);
   return { changed, source: source.type === target.type ? written : displayedColumnType(source), target: written };
 }
 
