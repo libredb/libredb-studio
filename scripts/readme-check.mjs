@@ -53,6 +53,7 @@ export const LOCALIZED = [
   "README_pt.md",
   "README_ru.md",
   "README_ko.md",
+  "README_id.md",
 ];
 
 /** The variable the quickstart warning must name. */
