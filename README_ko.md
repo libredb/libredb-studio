@@ -17,7 +17,8 @@
   <a href="README_hi.md">हिन्दी</a> ·
   <b>한국어</b> ·
   <a href="README_pt.md">Português</a> ·
-  <a href="README_ru.md">Русский</a>
+  <a href="README_ru.md">Русский</a> ·
+  <a href="README_id.md">Bahasa Indonesia</a>
 </p>
 
 <p align="center">
