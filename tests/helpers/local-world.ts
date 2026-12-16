@@ -11,8 +11,7 @@ import { createWorld, type LocalWorld } from "@workflow/world-local";
  * test that removes its folder with a world still open fails only there, with `EBUSY`. A test makes its folders with
  * `ledgerFolder`, its worlds with `localWorldAt`, and ends with `releaseLedgerFolders`, which closes every world this
  * module made, reads what is still open under each folder, removes the folders, and returns that list for the test to
- * assert empty; `releaseLedgerFolder` does the same for one folder and throws instead. Closing releases the files
- * under Bun only with the patch docs/TOOLCHAIN.md describes ("The local world patch").
+ * assert empty; `releaseLedgerFolder` does the same for one folder and throws instead.
  */
 
 /** Every world `localWorldAt` made and nothing has closed yet, with its data directory. */

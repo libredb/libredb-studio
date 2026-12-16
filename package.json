@@ -267,8 +267,8 @@
     "@types/react-dom": "^19.3.0",
     "@types/ssh2": "^1.15.6",
     "@typescript/typescript6": "^6.0.2",
-    "@workflow/world-local": "5.6.6",
-    "@workflow/world-postgres": "5.6.3",
+    "@workflow/world-local": "5.7.1",
+    "@workflow/world-postgres": "5.8.0",
     "acorn": "8.19.2",
     "ai": "7.1.5",
     "ajv": "^8.17.1",
@@ -284,9 +284,6 @@
     "tailwindcss": "^4.3.5",
     "tsup": "^9.0.0",
     "typescript": "^7.0.2",
-    "workflow": "5.10.1"
-  },
-  "patchedDependencies": {
-    "@workflow/world-local@5.6.6": "patches/@workflow%2Fworld-local@5.6.6.patch"
+    "workflow": "5.12.0"
   }
 }

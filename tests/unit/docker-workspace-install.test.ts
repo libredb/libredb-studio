@@ -35,7 +35,12 @@ function fileDependencyDirectories(manifest: Record<string, unknown>): string[] 
     .map((specifier) => path.posix.normalize(specifier.slice("file:".length)));
 }
 
-/** The COPY line each `file:` dependency's directory needs before the install, for every one the text lacks. */
+/** The directory of every patch file a manifest's `patchedDependencies` names, each once. */
+function patchDirectories(manifest: { patchedDependencies?: Record<string, string> }): string[] {
+  return [...new Set(Object.values(manifest.patchedDependencies ?? {}).map((patch) => path.posix.dirname(patch)))];
+}
+
+/** The COPY line each `file:` dependency's or patch's directory needs before the install, for every one the text lacks. */
 function missingDirectoryCopies(text: string, directories: readonly string[]): string[] {
   const before = linesBeforeInstall(text);
   return directories.map((directory) => `COPY ${directory}/ ./${directory}/`).filter((line) => !before.includes(line));
@@ -69,15 +74,22 @@ describe("the image installs its dependencies as a checkout does", () => {
     expect(missingDirectoryCopies(`${text}\nCOPY src/lib/planted/ ./src/lib/planted/`, directories)).toHaveLength(1);
   });
 
+  // The root patches no dependency today, so the planted manifest below is what proves the check.
   test.each(DOCKERFILES)("%s copies every patch directory before its dependency install", (file) => {
     const manifest = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as {
       patchedDependencies?: Record<string, string>;
     };
-    const directories = [
-      ...new Set(Object.values(manifest.patchedDependencies ?? {}).map((patch) => path.posix.dirname(patch))),
-    ];
-    expect(directories).toEqual(["patches"]);
 
-    expect(missingDirectoryCopies(readFileSync(path.join(ROOT, file), "utf8"), directories)).toEqual([]);
+    expect(missingDirectoryCopies(readFileSync(path.join(ROOT, file), "utf8"), patchDirectories(manifest))).toEqual([]);
+  });
+
+  test("the patch check names a planted patch's missing COPY line", () => {
+    const directories = patchDirectories({
+      patchedDependencies: { "a@1.0.0": "patches/a@1.0.0.patch", "b@2.0.0": "patches/b@2.0.0.patch" },
+    });
+    expect(directories).toEqual(["patches"]);
+    const text = ["FROM oven/bun AS deps", "COPY package.json bun.lock ./", INSTALL].join("\n");
+
+    expect(missingDirectoryCopies(text, directories)).toEqual(["COPY patches/ ./patches/"]);
   });
 });

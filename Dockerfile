@@ -12,9 +12,6 @@ RUN apt-get update && apt-get install -y python3 make g++ --no-install-recommend
 # The provider loader is a file: dependency, copied whole: without its directory the frozen install fails, and with only
 # its package.json the install exits 0 with no code (docs/TOOLCHAIN.md, "The provider loader").
 COPY src/lib/provider-loader/ ./src/lib/provider-loader/
-# The patches package.json's patchedDependencies names: without them the frozen install fails
-# (docs/TOOLCHAIN.md, "The local world patch").
-COPY patches/ ./patches/
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 

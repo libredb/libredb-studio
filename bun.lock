@@ -87,8 +87,8 @@
         "@types/react-dom": "^19.3.0",
         "@types/ssh2": "^1.15.6",
         "@typescript/typescript6": "^6.0.2",
-        "@workflow/world-local": "5.6.6",
-        "@workflow/world-postgres": "5.6.3",
+        "@workflow/world-local": "5.7.1",
+        "@workflow/world-postgres": "5.8.0",
         "acorn": "8.19.2",
         "ai": "7.1.5",
         "ajv": "^8.17.1",
@@ -104,7 +104,7 @@
         "tailwindcss": "^4.3.5",
         "tsup": "^9.0.0",
         "typescript": "^7.0.2",
-        "workflow": "5.10.1",
+        "workflow": "5.12.0",
       },
       "peerDependencies": {
         "react": "^19.3.1",
@@ -116,9 +116,6 @@
     "esbuild",
     "ssh2",
   ],
-  "patchedDependencies": {
-    "@workflow/world-local@5.6.6": "patches/@workflow%2Fworld-local@5.6.6.patch",
-  },
   "overrides": {
     "dompurify": "^3.5.0",
     "source-map-js": "^1.2.2",
@@ -347,6 +344,32 @@
     "@monaco-editor/loader": ["@monaco-editor/loader@1.7.0", "", { "dependencies": { "state-local": "^1.0.6" } }, "sha512-gIwR1HrJrrx+vfyOhYmCZ0/JcWqG5kbfG7+d3f/C1LXk2EvzAbHSg3MQ5lO2sMlo9izoAZ04shohfKLVT6crVA=="],
 
     "@monaco-editor/react": ["@monaco-editor/react@4.7.0", "", { "dependencies": { "@monaco-editor/loader": "^1.5.0" }, "peerDependencies": { "monaco-editor": ">= 0.25.0 < 1", "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0", "react-dom": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0" } }, "sha512-cyzXQCtO47ydzxpQtCGSQGOC8Gk3ZUeBXFAxD+CWXYFo5OqZyZUonFl0DwUlTyAfRHntBfw2p3w4s9R6oe1eCA=="],
+
+    "@napi-rs/keyring": ["@napi-rs/keyring@1.2.0", "", { "optionalDependencies": { "@napi-rs/keyring-darwin-arm64": "1.2.0", "@napi-rs/keyring-darwin-x64": "1.2.0", "@napi-rs/keyring-freebsd-x64": "1.2.0", "@napi-rs/keyring-linux-arm-gnueabihf": "1.2.0", "@napi-rs/keyring-linux-arm64-gnu": "1.2.0", "@napi-rs/keyring-linux-arm64-musl": "1.2.0", "@napi-rs/keyring-linux-riscv64-gnu": "1.2.0", "@napi-rs/keyring-linux-x64-gnu": "1.2.0", "@napi-rs/keyring-linux-x64-musl": "1.2.0", "@napi-rs/keyring-win32-arm64-msvc": "1.2.0", "@napi-rs/keyring-win32-ia32-msvc": "1.2.0", "@napi-rs/keyring-win32-x64-msvc": "1.2.0" } }, "sha512-d0d4Oyxm+v980PEq1ZH2PmS6cvpMIRc17eYpiU47KgW+lzxklMu6+HOEOPmxrpnF/XQZ0+Q78I2mgMhbIIo/dg=="],
+
+    "@napi-rs/keyring-darwin-arm64": ["@napi-rs/keyring-darwin-arm64@1.2.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-CA83rDeyONDADO25JLZsh3eHY8yTEtm/RS6ecPsY+1v+dSawzT9GywBMu2r6uOp1IEhQs/xAfxgybGAFr17lSA=="],
+
+    "@napi-rs/keyring-darwin-x64": ["@napi-rs/keyring-darwin-x64@1.2.0", "", { "os": "darwin", "cpu": "x64" }, "sha512-dBHjtKRCj4ByfnfqIKIJLo3wueQNJhLRyuxtX/rR4K/XtcS7VLlRD01XXizjpre54vpmObj63w+ZpHG+mGM8uA=="],
+
+    "@napi-rs/keyring-freebsd-x64": ["@napi-rs/keyring-freebsd-x64@1.2.0", "", { "os": "freebsd", "cpu": "x64" }, "sha512-DPZFr11pNJSnaoh0dzSUNF+T6ORhy3CkzUT3uGixbA71cAOPJ24iG8e8QrLOkuC/StWrAku3gBnth2XMWOcR3Q=="],
+
+    "@napi-rs/keyring-linux-arm-gnueabihf": ["@napi-rs/keyring-linux-arm-gnueabihf@1.2.0", "", { "os": "linux", "cpu": "arm" }, "sha512-8xv6DyEMlvRdqJzp4F39RLUmmTQsLcGYYv/3eIfZNZN1O5257tHxTrFYqAsny659rJJK2EKeSa7PhrSibQqRWQ=="],
+
+    "@napi-rs/keyring-linux-arm64-gnu": ["@napi-rs/keyring-linux-arm64-gnu@1.2.0", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-Pu2V6Py+PBt7inryEecirl+t+ti8bhZphjP+W68iVaXHUxLdWmkgL9KI1VkbRHbx5k8K5Tew9OP218YfmVguIA=="],
+
+    "@napi-rs/keyring-linux-arm64-musl": ["@napi-rs/keyring-linux-arm64-musl@1.2.0", "", { "os": "linux", "cpu": "arm64", "libc": "musl" }, "sha512-8TDymrpC4P1a9iDEaegT7RnrkmrJN5eNZh3Im3UEV5PPYGtrb82CRxsuFohthCWQW81O483u1bu+25+XA4nKUw=="],
+
+    "@napi-rs/keyring-linux-riscv64-gnu": ["@napi-rs/keyring-linux-riscv64-gnu@1.2.0", "", { "os": "linux", "cpu": "none", "libc": "glibc" }, "sha512-awsB5XI1MYL7fwfjMDGmKOWvNgJEO7mM7iVEMS0fO39f0kVJnOSjlu7RHcXAF0LOx+0VfF3oxbWqJmZbvRCRHw=="],
+
+    "@napi-rs/keyring-linux-x64-gnu": ["@napi-rs/keyring-linux-x64-gnu@1.2.0", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-8E+7z4tbxSJXxIBqA+vfB1CGajpCDRyTyqXkBig5NtASrv4YXcntSo96Iah2QDR5zD3dSTsmbqJudcj9rKKuHQ=="],
+
+    "@napi-rs/keyring-linux-x64-musl": ["@napi-rs/keyring-linux-x64-musl@1.2.0", "", { "os": "linux", "cpu": "x64", "libc": "musl" }, "sha512-8RZ8yVEnmWr/3BxKgBSzmgntI7lNEsY7xouNfOsQkuVAiCNmxzJwETspzK3PQ2FHtDxgz5vHQDEBVGMyM4hUHA=="],
+
+    "@napi-rs/keyring-win32-arm64-msvc": ["@napi-rs/keyring-win32-arm64-msvc@1.2.0", "", { "os": "win32", "cpu": "arm64" }, "sha512-AoqaDZpQ6KPE19VBLpxyORcp+yWmHI9Xs9Oo0PJ4mfHma4nFSLVdhAubJCxdlNptHe5va7ghGCHj3L9Akiv4cQ=="],
+
+    "@napi-rs/keyring-win32-ia32-msvc": ["@napi-rs/keyring-win32-ia32-msvc@1.2.0", "", { "os": "win32", "cpu": "ia32" }, "sha512-EYL+EEI6bCsYi3LfwcQdnX3P/R76ENKNn+3PmpGheBsUFLuh0gQuP7aMVHM4rTw6UVe+L3vCLZSptq/oeacz0A=="],
+
+    "@napi-rs/keyring-win32-x64-msvc": ["@napi-rs/keyring-win32-x64-msvc@1.2.0", "", { "os": "win32", "cpu": "x64" }, "sha512-xFlx/TsmqmCwNU9v+AVnEJgoEAlBYgzFF5Ihz1rMpPAt4qQWWkMd4sCyM1gMJ1A/GnRqRegDiQpwaxGUHFtFbA=="],
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.7", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3", "@emnapi/runtime": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3" } }, "sha512-zJccwplOAbgfZju95IUHazLnx9RAPtPN2YGJXI6UbrgeaR9QfPjGrQL6ERkSAtnVCA4Q+83ApGyaX5zdpCaKkQ=="],
 
@@ -914,7 +937,7 @@
 
     "@typescript/typescript6": ["@typescript/typescript6@6.0.2", "", { "dependencies": { "@typescript/old": "npm:typescript@^6" }, "bin": { "tsc6": "bin/tsc6" } }, "sha512-mbCddXd+jm7hfx7w2YU64/Av4/NqqeG3GoRZgxPcgoTxYjhrcfJRw9ULch71SS4G+Q3bOXFhRvPqjguN0Hyp5w=="],
 
-    "@vercel/cli-auth": ["@vercel/cli-auth@0.0.1", "", { "dependencies": { "async-listen": "3.0.0", "open": "8.4.0", "xdg-app-paths": "5", "zod": "4.1.11" } }, "sha512-CnqiuMlZ4pjs2LCPYiR6aLKPPd3Xb8SBI1Y7eotXKgpx6qgrGNY+E7EIyUt5ErGHJGIrCZyGG5WEo4bHtVmz2Q=="],
+    "@vercel/cli-auth": ["@vercel/cli-auth@0.4.4", "", { "dependencies": { "@napi-rs/keyring": "1.2.0", "@vercel/cli-config": "0.5.0", "async-listen": "3.0.0", "open": "8.4.0", "zod": "^4.6.6" }, "peerDependencies": { "koffi": "3.3.3" }, "optionalPeers": ["koffi"] }, "sha512-+EfsS9hSFXbmBoNW1I5RtmdNj3VW9zsOX6y1nGtxvBNRXb4SVzzVz2B0i2gi5M39EAfvjJbyek1karAsUGHDRA=="],
 
     "@vercel/cli-config": ["@vercel/cli-config@0.5.0", "", { "dependencies": { "xdg-app-paths": "5.1.0", "zod": "^4.6.6" } }, "sha512-ERn+yBAmw/SpMRZnA1CAIUxG2RfA+KbQqLtN41AltXxZSyTDVHfXoZprmXrCVIEQmYdWOQ7grmfyESTAS+K7yA=="],
 
@@ -928,29 +951,29 @@
 
     "@vscode/diff": ["@vscode/diff@0.0.2-145", "", {}, "sha512-atPcmNrAU4B8OsbrmqYlHbZREt//m8z52o400YA8uuvq3Be5wnmIhLoLqhMum7Jv7kRC0FE+m3WAUbaZF681wg=="],
 
-    "@workflow/astro": ["@workflow/astro@5.0.23", "", { "dependencies": { "@workflow/builders": "5.2.2", "@workflow/rollup": "5.0.23", "@workflow/vite": "5.0.23" } }, "sha512-J910LQvQUQpHS5YHkvkNUypUrVOpWkc9DIUHjnuMxPeYwyqvapaj/Ew72MOJgjriRpAvwb63kswJM9R3bPbuVQ=="],
+    "@workflow/astro": ["@workflow/astro@5.0.25", "", { "dependencies": { "@workflow/builders": "5.3.0", "@workflow/rollup": "5.0.25", "@workflow/vite": "5.1.0" } }, "sha512-fD/e9M/fiLkfL1NsVYIpQG6cP1D8NpNFcwDkO7bWhdJ4b830FyNtLDiwKGydVgCtHnFyxkunury6zcQVbSUgTA=="],
 
-    "@workflow/builders": ["@workflow/builders@5.2.2", "", { "dependencies": { "@swc/core": "1.16.30", "@workflow/core": "5.10.1", "@workflow/errors": "5.2.5", "@workflow/swc-plugin": "5.1.1", "@workflow/utils": "5.2.1", "acorn": "8.19.0", "builtin-modules": "5.5.0", "chalk": "5.6.2", "enhanced-resolve": "5.26.2", "esbuild": "^0.28.2", "find-up": "7.0.0", "json5": "2.2.3", "tinyglobby": "0.2.17" } }, "sha512-XK4z1fosML3RLWc2oSn2bjjYEs/kODp9C8zqOG2BYDzm6YHtg4yE0KOr23KnWBV5S2xLwjnLZDJLtmyDYJDBaA=="],
+    "@workflow/builders": ["@workflow/builders@5.3.0", "", { "dependencies": { "@swc/core": "1.16.30", "@workflow/core": "5.12.0", "@workflow/errors": "5.3.1", "@workflow/swc-plugin": "5.1.1", "@workflow/utils": "5.2.1", "acorn": "8.19.0", "builtin-modules": "5.5.0", "chalk": "5.6.2", "enhanced-resolve": "5.26.2", "esbuild": "^0.28.2", "find-up": "7.0.0", "json5": "2.2.3", "tinyglobby": "0.2.17" }, "peerDependencies": { "workflow": "^5.0.0" } }, "sha512-SRIZB9St3rlCAz3Cm/cNE+GwK3YodHvfSmD5Ducdtgj4Y2i/M3Efyu8a3jeJMZlaa36HXomHvii2xibFQwG4ag=="],
 
-    "@workflow/cli": ["@workflow/cli@5.4.4", "", { "dependencies": { "@oclif/core": "4.11.4", "@oclif/plugin-help": "6.2.37", "@vercel/cli-auth": "0.0.1", "@workflow/builders": "5.2.2", "@workflow/core": "5.10.1", "@workflow/errors": "5.2.5", "@workflow/utils": "5.2.1", "@workflow/web": "5.6.5", "@workflow/world": "5.4.5", "@workflow/world-local": "5.6.6", "@workflow/world-vercel": "5.10.1", "boxen": "8.0.1", "chalk": "5.6.2", "dotenv": "^17.4.2", "easy-table": "1.2.0", "open": "10.2.0", "terminal-link": "5.0.0", "tinyglobby": "0.2.17", "xdg-app-paths": "5.5.1", "zod": "~4.6.7" }, "peerDependencies": { "typescript": ">=5.0.0" }, "optionalPeers": ["typescript"], "bin": { "wf": "./bin/run.js", "workflow": "./bin/run.js", "vercel-workflow": "./bin/vercel-workflow.js" } }, "sha512-K0XLviXJ70n5StKo3jNtaluAzoBAbMkpxJXi/TMUAXUUKsXytTtire0XmXki0RrlCCGGFg2MVOFljJrgao8DuA=="],
+    "@workflow/cli": ["@workflow/cli@5.4.6", "", { "dependencies": { "@oclif/core": "4.11.4", "@oclif/plugin-help": "6.2.37", "@vercel/cli-auth": "0.4.4", "@vercel/cli-config": "0.5.0", "@workflow/builders": "5.3.0", "@workflow/core": "5.12.0", "@workflow/errors": "5.3.1", "@workflow/utils": "5.2.1", "@workflow/web": "5.6.7", "@workflow/world": "5.5.1", "@workflow/world-local": "5.7.1", "@workflow/world-vercel": "5.12.0", "boxen": "8.0.1", "chalk": "5.6.2", "dotenv": "^17.4.2", "easy-table": "1.2.0", "open": "10.2.0", "terminal-link": "5.0.0", "tinyglobby": "0.2.17", "xdg-app-paths": "5.5.1", "zod": "~4.6.7" }, "peerDependencies": { "typescript": ">=5.0.0" }, "optionalPeers": ["typescript"], "bin": { "wf": "./bin/run.js", "workflow": "./bin/run.js", "vercel-workflow": "./bin/vercel-workflow.js" } }, "sha512-TxMc4EHnFcsqJKVZTgN0EEU415XmwjvkJu6jWsyCjdPfOGR3dys2oNWZdIt/b6RqPYtpOVGHB839zBWS3N9Gxg=="],
 
-    "@workflow/core": ["@workflow/core@5.10.1", "", { "dependencies": { "@jridgewell/trace-mapping": "0.3.31", "@standard-schema/spec": "1.1.0", "@types/ms": "2.1.0", "@vercel/functions": "^3.11.4", "@workflow/errors": "5.2.5", "@workflow/serde": "5.0.1", "@workflow/utils": "5.2.1", "@workflow/world": "5.4.5", "@workflow/world-local": "5.6.6", "@workflow/world-vercel": "5.10.1", "acorn": "8.19.0", "devalue": "6.0.4", "ms": "2.1.3", "quickjs-wasi": "3.7.1", "seedrandom": "3.0.5", "semver": "7.8.6", "ulid": "~3.0.2", "zod": "~4.6.7" }, "peerDependencies": { "@opentelemetry/api": "1" }, "optionalPeers": ["@opentelemetry/api"] }, "sha512-zfDKRGJc3vOjQ/4+C9WrJw///2SPhppxsJrJa5GH5Gs4knmkbC7g0m7Tdk5SKkj2u+uNadNv0auD7frbV/NKsw=="],
+    "@workflow/core": ["@workflow/core@5.12.0", "", { "dependencies": { "@jridgewell/trace-mapping": "0.3.31", "@standard-schema/spec": "1.1.0", "@types/ms": "2.1.0", "@vercel/functions": "^3.11.4", "@workflow/errors": "5.3.1", "@workflow/serde": "5.0.1", "@workflow/utils": "5.2.1", "@workflow/world": "5.5.1", "@workflow/world-local": "5.7.1", "@workflow/world-vercel": "5.12.0", "acorn": "8.19.0", "devalue": "6.0.4", "ms": "2.1.3", "quickjs-wasi": "3.10.0", "seedrandom": "3.0.5", "semver": "7.8.6", "ulid": "~3.0.2", "zod": "~4.6.7" }, "peerDependencies": { "@opentelemetry/api": "1" }, "optionalPeers": ["@opentelemetry/api"] }, "sha512-rpmBDvhgQcQleEnRV0xMF/4p6rg9QpyLvygOHF2U1Da0rPlZkd2zRudic7O0ItMY4pRvSNaN3rXZcVr15KpXwQ=="],
 
-    "@workflow/errors": ["@workflow/errors@5.2.5", "", { "dependencies": { "@workflow/utils": "5.2.1", "@workflow/world": "5.4.5", "ms": "2.1.3" } }, "sha512-ur26BRI4Yg3WZdU4KslhXvv8rh6HlBmQwctV9rfva4mGn+WTrobUM1R31fZVzFrMZcFdSCNJ897X9p2a6JiQ9A=="],
+    "@workflow/errors": ["@workflow/errors@5.3.1", "", { "dependencies": { "@workflow/utils": "5.2.1", "@workflow/world": "5.5.1", "ms": "2.1.3" } }, "sha512-hBFMNTS+CSX9M+Gl3q1mF5E+1ktTYH+W2xBzxp+WWUt9hi/ymoFpCXtckfkBZajMaBi1q6vlEbD0jOu+6VH9IA=="],
 
-    "@workflow/nest": ["@workflow/nest@5.2.5", "", { "dependencies": { "@swc/core": "1.16.30", "@workflow/builders": "5.2.2", "@workflow/swc-plugin": "5.1.1", "@workflow/utils": "5.2.1", "esbuild": "^0.28.2", "pathe": "2.0.3" }, "peerDependencies": { "@nestjs/common": ">=10.0.0", "@nestjs/core": ">=10.0.0", "@swc/cli": ">=0.4.0" }, "optionalPeers": ["@nestjs/common", "@nestjs/core", "@swc/cli"], "bin": { "workflow-nest": "./dist/cli.js" } }, "sha512-EfguCmj8/4kBJ2vcZp97oyzlqAqHYSsCAQ/xIx4vlmnyNRSysTpz05O/kwtTwAneO/hpNTknndrBCtZpggTtuA=="],
+    "@workflow/nest": ["@workflow/nest@5.2.7", "", { "dependencies": { "@swc/core": "1.16.30", "@workflow/builders": "5.3.0", "@workflow/swc-plugin": "5.1.1", "@workflow/utils": "5.2.1", "esbuild": "^0.28.2", "pathe": "2.0.3" }, "peerDependencies": { "@nestjs/common": ">=10.0.0", "@nestjs/core": ">=10.0.0", "@swc/cli": ">=0.4.0" }, "optionalPeers": ["@nestjs/common", "@nestjs/core", "@swc/cli"], "bin": { "workflow-nest": "./dist/cli.js" } }, "sha512-iZ4qTfj/oBWrZ8WMOQEwhgJwtVy1n1LgGiGCbrthX6Zwn4CNGRt+jh9OxnvnV33Kllpt+wTzfBc4vo2GfKJ5ww=="],
 
-    "@workflow/next": ["@workflow/next@5.1.14", "", { "dependencies": { "@swc/core": "1.16.30", "@workflow/builders": "5.2.2", "@workflow/core": "5.10.1", "@workflow/swc-plugin": "5.1.1", "ignore": "7.0.17", "semver": "7.8.6", "watchpack": "2.6.4" }, "peerDependencies": { "next": ">13" }, "optionalPeers": ["next"] }, "sha512-LQpRJC9THrWfShjt6OEPswrOdfqpzHMdAR/jk8zQTqyqyQQuqdSOd5Txrp4Uj+dD3cROuCLhvGSzs0TLFM4gyA=="],
+    "@workflow/next": ["@workflow/next@5.1.16", "", { "dependencies": { "@swc/core": "1.16.30", "@workflow/builders": "5.3.0", "@workflow/core": "5.12.0", "@workflow/swc-plugin": "5.1.1", "ignore": "7.0.17", "semver": "7.8.6", "watchpack": "2.6.4" }, "peerDependencies": { "next": ">13", "workflow": "^5.0.0" }, "optionalPeers": ["next"] }, "sha512-HvPvZ5ov3XQexXAbDmC8WOaVLLpayHv/yL1gNGhwLWleX35x3P8Tb+qncWdOkUfQhrTYAzhWLWLsz+uOg9PAgg=="],
 
-    "@workflow/nitro": ["@workflow/nitro@5.0.23", "", { "dependencies": { "@workflow/builders": "5.2.2", "@workflow/core": "5.10.1", "@workflow/rollup": "5.0.23", "@workflow/vite": "5.0.23", "@workflow/web": "5.6.5", "pathe": "2.0.3" } }, "sha512-s5rwkIWd5PBvxPYI/bpK0uGRC1CSJqbkp36cuqYo5+Cvd8fpWpSTHiFw7GrSrpxj0vECuQAcsL2QrSOrjCFV1g=="],
+    "@workflow/nitro": ["@workflow/nitro@5.0.25", "", { "dependencies": { "@workflow/builders": "5.3.0", "@workflow/core": "5.12.0", "@workflow/rollup": "5.0.25", "@workflow/vite": "5.1.0", "@workflow/web": "5.6.7", "pathe": "2.0.3" } }, "sha512-epwqWGQeUGtRmryp07GYxDrd+PRoSjl6hEXIZF0Lj6Ldd1y53yTKWNRCpHfyU5AiXu9Mt0BRIfxx/6dIjE8hqA=="],
 
-    "@workflow/nuxt": ["@workflow/nuxt@5.0.23", "", { "dependencies": { "@workflow/nitro": "5.0.23" }, "peerDependencies": { "@nuxt/kit": "^3.0.0 || ^4.0.0 || ^5.0.0-0" }, "optionalPeers": ["@nuxt/kit"] }, "sha512-eJCPdXg+3mM/g0rbfWId8vrFjVgTOInWXStfoOdcF/zmFYayYKjEGZDPGLWkPoSGc1jkCV/QZrEExBPeL/ZxuA=="],
+    "@workflow/nuxt": ["@workflow/nuxt@5.0.25", "", { "dependencies": { "@workflow/nitro": "5.0.25" }, "peerDependencies": { "@nuxt/kit": "^3.0.0 || ^4.0.0 || ^5.0.0-0" }, "optionalPeers": ["@nuxt/kit"] }, "sha512-xfWmLTeHBbTsEMzAeBzahwhXiJbMn26dGhwRSf2HSz12gzvYDMPCKwD/BFBVlOTA4nNMTyB2394gv56k/ycLsg=="],
 
-    "@workflow/rollup": ["@workflow/rollup@5.0.23", "", { "dependencies": { "@swc/core": "1.16.30", "@workflow/builders": "5.2.2", "@workflow/swc-plugin": "5.1.1", "exsolve": "1.2.0" } }, "sha512-T7py+dl26Cm6Zd+sNXSBhTw6Aj7Tt33+IcXFcQUGBhGrWdVjH1BKvLozd6bn/r3xKD3ofcemDe+kM4n6PCCu1Q=="],
+    "@workflow/rollup": ["@workflow/rollup@5.0.25", "", { "dependencies": { "@swc/core": "1.16.30", "@workflow/builders": "5.3.0", "@workflow/swc-plugin": "5.1.1", "exsolve": "1.2.0" } }, "sha512-Bjgs/uz5CBmjS2Xl04Um+HNIVESVtaQNMDu4KInQIhBuLfeN/PJEVaLox90LvpFIlQh3yj/xSXKV5qgIIeUqMw=="],
 
     "@workflow/serde": ["@workflow/serde@4.1.0", "", {}, "sha512-pav4F2BoirECWR7Nf1TKt+2eETcBj7jj4cBefQ8VXQCA6NPkaKeLfj/zMgi+3zYV5ZIBT4GuUiphsj0/b9hPQQ=="],
 
-    "@workflow/sveltekit": ["@workflow/sveltekit@5.0.23", "", { "dependencies": { "@sveltejs/load-config": "^0.2.3", "@workflow/builders": "5.2.2", "@workflow/rollup": "5.0.23", "@workflow/vite": "5.0.23", "fs-extra": "^11.4.1" } }, "sha512-/UEfC10+zgFSt49rkv2Ok92OVqH69UOfa9NM99jff/Kj4SJPpjOTb4Pb3VJOSp7wZqqNmJI1LTzDIpkxX6ZSFg=="],
+    "@workflow/sveltekit": ["@workflow/sveltekit@5.0.25", "", { "dependencies": { "@sveltejs/load-config": "^0.2.3", "@workflow/builders": "5.3.0", "@workflow/rollup": "5.0.25", "@workflow/vite": "5.1.0", "fs-extra": "^11.4.1" } }, "sha512-YUNbSsSzejxBlhrxlbcLo7eZDcdbf0ckn8DtK3fz1+niwjIhnNQbqZ71ifHFYWhoX9ySdH12LWJuLt3/AdQiGg=="],
 
     "@workflow/swc-plugin": ["@workflow/swc-plugin@5.1.1", "", { "peerDependencies": { "@swc/core": ">=1.15.0 <1.17.0" } }, "sha512-zrwOEI/PS87IslMdVBIQcWwlEvg3MBnGcEYWC9sJmAlGiJAKrBdbrWHzq7avOOYLdT1vTN5AV9CSrGjencFJdg=="],
 
@@ -958,17 +981,17 @@
 
     "@workflow/utils": ["@workflow/utils@5.2.1", "", { "dependencies": { "ms": "2.1.3" } }, "sha512-XGNgQ0jhNZOU7v7ncUjgVIkw12gwIu6XaKvJe4dOmhHu2Lyu1+Q7Wne/kKyVB6qogpaQENwZb8JB1Tc3QyMaRw=="],
 
-    "@workflow/vite": ["@workflow/vite@5.0.23", "", { "dependencies": { "@workflow/builders": "5.2.2" } }, "sha512-thq/0aozGsaM0cJ6WCCnZCxmCaTCcrHSFCyog/ddIR9vSMX97oHBv+EwGdOQWnfkytzFfDtSoy30MaEWoGE2lw=="],
+    "@workflow/vite": ["@workflow/vite@5.1.0", "", { "dependencies": { "@workflow/builders": "5.3.0" } }, "sha512-dLk3sfA5l71Z+SSt1MGS9k4yko+2qUuHQXRdcLVLGKCbpemtekyMHe/K0Room4cQwsV++TUwVMOex3zwKpstCw=="],
 
-    "@workflow/web": ["@workflow/web@5.6.5", "", { "dependencies": { "@workflow/world-local": "5.6.6", "jose": "^5.10.0", "srvx": "^0.12.4" } }, "sha512-+FKcf43Empx7oY1ZOj5rvKqK8ktbFAaVq1qVzvS+tcV6usEdxpI1f5zPF8rm65wc5vddVyR1Dwg5lUog7DXp2w=="],
+    "@workflow/web": ["@workflow/web@5.6.7", "", { "dependencies": { "@workflow/world-local": "5.7.1", "jose": "^5.10.0", "srvx": "^0.12.4" } }, "sha512-9wxoVcEXp8kv+7eI4aI59+aqTBlHYRX/lY30dCVKMGvhgTb50cSlTIhM93EG2GNQG5eARAUlNGgZvbXxseWDdA=="],
 
-    "@workflow/world": ["@workflow/world@5.4.5", "", { "dependencies": { "@workflow/utils": "5.2.1", "ulid": "~3.0.2", "zod": "~4.6.7" } }, "sha512-xaPxsHicOmTKJjW5r+kX+zHHXm/yEniGCvCratMrmO24XIBIXgC0V4xZWwcDVt2A0jqVAokv60dH9fIlozKHvA=="],
+    "@workflow/world": ["@workflow/world@5.5.1", "", { "dependencies": { "@workflow/utils": "5.2.1", "ulid": "~3.0.2", "zod": "~4.6.7" } }, "sha512-K+PQAvdDmfaqG5GFxykXLK1W2/j40Smjl7+s3iX2p+hlXifSvcT5y0Amx56cRigTzFG4XQpEo1o1LZFibqJxMQ=="],
 
-    "@workflow/world-local": ["@workflow/world-local@5.6.6", "", { "dependencies": { "@workflow/errors": "5.2.5", "@workflow/utils": "5.2.1", "@workflow/world": "5.4.5", "async-sema": "3.1.1", "ulid": "~3.0.2", "undici": "7.30.5", "zod": "~4.6.7" }, "peerDependencies": { "@opentelemetry/api": "1" }, "optionalPeers": ["@opentelemetry/api"] }, "sha512-R6/gp+L0xsmkxM/iasdnrjrllm44+alUfJqAMc8fkLIoSEbBma87nC8lVa4cxX+YnANtF2E3DcsQu0xWTflCPg=="],
+    "@workflow/world-local": ["@workflow/world-local@5.7.1", "", { "dependencies": { "@workflow/errors": "5.3.1", "@workflow/utils": "5.2.1", "@workflow/world": "5.5.1", "async-sema": "3.1.1", "ulid": "~3.0.2", "undici": "7.30.5", "zod": "~4.6.7" }, "peerDependencies": { "@opentelemetry/api": "1" }, "optionalPeers": ["@opentelemetry/api"] }, "sha512-dZFT0poPB+g5E/O7Kl9dg9S/4ZRfNI0oohGBTyLZsL6Hy95ccVduy1x6epIMaMukNQIWkfH98O4Xqm4EhJIPcg=="],
 
-    "@workflow/world-postgres": ["@workflow/world-postgres@5.6.3", "", { "dependencies": { "@workflow/errors": "5.2.5", "@workflow/utils": "5.2.1", "@workflow/world": "5.4.5", "@workflow/world-local": "5.6.6", "cbor-x": "1.6.9", "dotenv": "17.4.2", "drizzle-orm": "0.45.4", "graphile-worker": "0.16.6", "pg": "8.23.1", "ulid": "~3.0.2", "zod": "~4.6.7" }, "bin": { "bootstrap": "./bin/setup.js", "workflow-postgres-prune": "./bin/prune.js", "workflow-postgres-setup": "./bin/setup-deprecated.js" } }, "sha512-fpOv2rGaQl5EquaOpHfohrr8NlrzL7WSLsrGCSfOzy3sO3QdXJlpS8NVatfs6BxchF12+ZX/UJNi+bUEAClMzA=="],
+    "@workflow/world-postgres": ["@workflow/world-postgres@5.8.0", "", { "dependencies": { "@workflow/errors": "5.3.1", "@workflow/utils": "5.2.1", "@workflow/world": "5.5.1", "@workflow/world-local": "5.7.1", "cbor-x": "1.6.9", "dotenv": "17.4.2", "drizzle-orm": "0.45.4", "graphile-worker": "0.16.6", "pg": "8.23.1", "ulid": "~3.0.2", "zod": "~4.6.7" }, "bin": { "bootstrap": "./bin/setup.js", "workflow-postgres-prune": "./bin/prune.js", "workflow-postgres-setup": "./bin/setup-deprecated.js" } }, "sha512-ZfUs/IVcOsIpJrxATnL+iLhzz+V1qwv8C3MGxr/WN62BBKwOWLTi0qEVh6th7H8pbkWR+dYjRyRgzBuW4nk4ZQ=="],
 
-    "@workflow/world-vercel": ["@workflow/world-vercel@5.10.1", "", { "dependencies": { "@vercel/functions": "^3.11.4", "@vercel/oidc": "5.0.2", "@vercel/queue": "0.11.1", "@workflow/errors": "5.2.5", "@workflow/utils": "5.2.1", "@workflow/world": "5.4.5", "cbor-x": "1.6.9", "ulid": "~3.0.2", "undici": "7.30.5", "ws": "^8.23.1", "zod": "~4.6.7" }, "peerDependencies": { "@opentelemetry/api": "1" }, "optionalPeers": ["@opentelemetry/api"] }, "sha512-w98U75gX17wgeIs+AVHNV3N5HJGB4Byd/4ZPq4Hn7qBLwvpizLx4Ub5reH1R3DbTQWFx32ovP4Ml179QHBTiQw=="],
+    "@workflow/world-vercel": ["@workflow/world-vercel@5.12.0", "", { "dependencies": { "@vercel/functions": "^3.11.4", "@vercel/oidc": "5.0.2", "@vercel/queue": "0.11.1", "@workflow/errors": "5.3.1", "@workflow/utils": "5.2.1", "@workflow/world": "5.5.1", "cbor-x": "1.6.9", "ulid": "~3.0.2", "undici": "7.30.5", "ws": "^8.23.1", "zod": "~4.6.7" }, "peerDependencies": { "@opentelemetry/api": "1" }, "optionalPeers": ["@opentelemetry/api"] }, "sha512-Ltl81EJXkjpXN7l9nCJs17DhL9+oxMWdRVUZ/U6F9iaCui2qWcg7LZ8qd/Ru+FrmNWtwrQ3q9oJavXIJWC3KaA=="],
 
     "@xyflow/react": ["@xyflow/react@13.1.0", "", { "dependencies": { "@xyflow/system": "1.0.2", "classcat": "^5.0.5", "react-compiler-runtime": "^1.0.0", "zustand": "^5.0.15" }, "peerDependencies": { "@types/react": ">=18", "@types/react-dom": ">=18", "react": ">=18", "react-dom": ">=18" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-oghKYdtrt8SksOILgBuyxUJTG/0GRMnDvL6w/2gRk+V2MtPd598YqB3m+tP2BtLP7WpshSnfSutbuApfKigjLQ=="],
 
@@ -1502,7 +1525,7 @@
 
     "qrcode.react": ["qrcode.react@4.2.0", "", { "peerDependencies": { "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0" } }, "sha512-QpgqWi8rD9DsS9EP3z7BT+5lY5SFhsqGjpgW5DY/i3mK4M9DTBNz3ErMi8BWYEfI3L0d8GIbGmcdFAS1uIRGjA=="],
 
-    "quickjs-wasi": ["quickjs-wasi@3.7.1", "", {}, "sha512-AvvDOUb3vKb58DvoR3CdzbstkgKyJEnIbGWSACDfN/2KoSGIGnqEVC2/7XNF4erCPs3i6sHtJO9xFWzIMb8R/Q=="],
+    "quickjs-wasi": ["quickjs-wasi@3.10.0", "", {}, "sha512-+qCDxjbYcxIuIeIv0M/LTL7tePYFwvEhmuhZzhAzjLUtWQLkNE+UVOC+rBQXUXiK0hl4E8gAYk9UjWYSWk8Vqw=="],
 
     "railroad-diagrams": ["railroad-diagrams@1.0.0", "", {}, "sha512-cz93DjNeLY0idrCNOH6PviZGRN9GJhsdm9hpn1YCS879fj4W+x5IFJhhkRZcwVgMmFF7R82UA/7Oh+R8lLZg6A=="],
 
@@ -1680,7 +1703,7 @@
 
     "wordwrap": ["wordwrap@1.0.0", "", {}, "sha512-gvVzJFlPycKc5dZN4yPkP8w7Dc37BtP1yczEneOb4uq34pXZcvrtRTmWV8W+Ume+XCxKgbjM+nevkyFPMybd4Q=="],
 
-    "workflow": ["workflow@5.10.1", "", { "dependencies": { "@workflow/astro": "5.0.23", "@workflow/cli": "5.4.4", "@workflow/core": "5.10.1", "@workflow/errors": "5.2.5", "@workflow/nest": "5.2.5", "@workflow/next": "5.1.14", "@workflow/nitro": "5.0.23", "@workflow/nuxt": "5.0.23", "@workflow/rollup": "5.0.23", "@workflow/sveltekit": "5.0.23", "@workflow/typescript-plugin": "5.0.1", "@workflow/utils": "5.2.1", "ms": "2.1.3" }, "peerDependencies": { "@opentelemetry/api": "1" }, "optionalPeers": ["@opentelemetry/api"], "bin": { "wf": "./bin/run.js", "workflow": "./bin/run.js", "vercel-workflow": "./bin/vercel-workflow.js" } }, "sha512-gBowRmKc0uoKlKwQiDnZWzB2uj9IU9HRxsTCMtIzLQMH4rkonRSYi2AZbdtEavtUde74dKdjuOV0YV1AjkTsUQ=="],
+    "workflow": ["workflow@5.12.0", "", { "dependencies": { "@workflow/astro": "5.0.25", "@workflow/cli": "5.4.6", "@workflow/core": "5.12.0", "@workflow/errors": "5.3.1", "@workflow/nest": "5.2.7", "@workflow/next": "5.1.16", "@workflow/nitro": "5.0.25", "@workflow/nuxt": "5.0.25", "@workflow/rollup": "5.0.25", "@workflow/sveltekit": "5.0.25", "@workflow/typescript-plugin": "5.0.1", "@workflow/utils": "5.2.1", "ms": "2.1.3" }, "peerDependencies": { "@opentelemetry/api": "1" }, "optionalPeers": ["@opentelemetry/api"], "bin": { "wf": "./bin/run.js", "workflow": "./bin/run.js", "vercel-workflow": "./bin/vercel-workflow.js" } }, "sha512-Z25waKN1Se6VKZSRlEgag0AewucrY3uUp7aVOiSSkcB9b6xSJDPEeen9vrgKh9cexEUiY8xf4Tjew9nzutbwQQ=="],
 
     "wrap-ansi": ["wrap-ansi@7.0.0", "", { "dependencies": { "ansi-styles": "^4.0.0", "string-width": "^4.1.0", "strip-ansi": "^6.0.0" } }, "sha512-YVGIj2kamLSTxw6NsZjoBxfSwsn0ycdesmc4p+Q21c5zPuZ1pl+NfxVdxPtdHvmNVOQ6XSYG4AUtyt/Fi7D16Q=="],
 
@@ -1739,8 +1762,6 @@
     "@types/ssh2/@types/node": ["@types/node@18.19.130", "", { "dependencies": { "undici-types": "~5.26.4" } }, "sha512-GRaXQx6jGfL8sKfaIDD6OupbIHBr9jv7Jnaml9tB7l4v068PAOXqfcujMMo5PhbIs6ggR1XODELqahT2R8v0fg=="],
 
     "@vercel/cli-auth/open": ["open@8.4.0", "", { "dependencies": { "define-lazy-prop": "^2.0.0", "is-docker": "^2.1.1", "is-wsl": "^2.2.0" } }, "sha512-XgFPPM+B28FtCCgSb9I+s9szOC1vZRSwgWsRUA5ylIxRTgKozqjOCrVOqGsYABPYK5qnfqClxZTFBa8PKt2v6Q=="],
-
-    "@vercel/cli-auth/zod": ["zod@4.1.11", "", {}, "sha512-WPsqwxITS2tzx1bzhIKsEs19ABD5vmCVa4xBo2tq/SrV4RNZtfws1EnCWQXM6yh8bD08a1idvkB5MZSBiZsjwg=="],
 
     "@vercel/cli-config/xdg-app-paths": ["xdg-app-paths@5.1.0", "", { "dependencies": { "xdg-portable": "^7.0.0" } }, "sha512-RAQ3WkPf4KTU1A8RtFx3gWywzVKe00tfOPFfl2NDGqbIFENQO4kqAJp7mhQjNj/33W5x5hiWWUdyfPq/5SU3QA=="],
 

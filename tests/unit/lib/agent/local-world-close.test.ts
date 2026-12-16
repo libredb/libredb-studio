@@ -12,7 +12,7 @@ import {
 } from "../../../helpers/local-world";
 
 // Closing a local world is what lets a test remove its data folder on Windows, where an open file cannot be removed.
-// Under Bun both properties below hold only with the patch docs/TOOLCHAIN.md describes ("The local world patch").
+// Under Bun, @workflow/world-local before 5.7.1 failed both properties below (vercel/workflow#6092).
 
 afterEach(async () => {
   expect(await releaseLedgerFolders()).toEqual([]);

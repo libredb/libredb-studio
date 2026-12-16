@@ -156,8 +156,9 @@ The run history lists each user's 50 newest finished conversations; older ones l
 Runs stored by the `local` backend of workflow 4 are not read after the upgrade to workflow 5.
 When the 5.x backend creates `world.db` in a directory that still holds them, it logs once that runs recorded by an earlier version are no longer read and that their files can be deleted.
 Those files are the `streams/` directory under `WORKFLOW_LOCAL_DATA_DIR`, which can be removed.
-A `@workflow/world-postgres` deployment runs that package's `bootstrap` command against its database (`npx --package=@workflow/world-postgres@5.6.3 bootstrap`, which reads `WORKFLOW_POSTGRES_URL`) before the upgraded Studio starts.
+A `@workflow/world-postgres` deployment runs that package's `bootstrap` command against its database (`npx --package=@workflow/world-postgres@5.8.0 bootstrap`, which reads `WORKFLOW_POSTGRES_URL`) before the upgraded Studio starts.
 Downgrading Studio to a release on workflow 4 is not supported.
+An upgrade can also raise the schema of `world.db`, and an earlier release then refuses the file and names both schema versions, so copy `WORKFLOW_LOCAL_DATA_DIR` before an upgrade you may need to undo.
 
 A run whose process died is resumed by a sweep on the `local` backend.
 The sweep finds runs in the `agent-runs` stream, which holds the id of every run opened and nothing else.
