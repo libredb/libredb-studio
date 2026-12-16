@@ -469,22 +469,7 @@ export function useTabManager({
     [activeTabId, updateTabById],
   );
 
-  const addTab = useCallback(() => {
-    const newId = newLocalId();
-    setTabs((prev) => [
-      ...prev,
-      {
-        id: newId,
-        name: `Query ${prev.length + 1}`,
-        query: "",
-        result: null,
-        isExecuting: false,
-        type: tabTypeOf(activeEngine),
-      },
-    ]);
-    setActiveTabId(newId);
-  }, [activeEngine]);
-
+  /** Open a new active tab that holds `query`. Nothing is run. */
   const openQueryTab = useCallback(
     (query: string) => {
       const newId = newLocalId();
@@ -503,6 +488,8 @@ export function useTabManager({
     },
     [activeEngine],
   );
+
+  const addTab = useCallback(() => openQueryTab(""), [openQueryTab]);
 
   /*
    * The Undo toasts still on screen, and the workspace the hook is showing (#747).

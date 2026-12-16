@@ -941,6 +941,19 @@ describe("no statement runs while the tab on screen is a definition", () => {
     expect(screen.queryByTestId("query-editor")).toBeNull();
   });
 
+  test("a migration opened from Schema Diff adds one active query tab and runs nothing (#3592)", async () => {
+    // From a Source tab too: the migration gets a tab of its own, so the definition on screen is not written over.
+    render(<Studio />);
+    await openSourceTab();
+    fire(capturedBottomPanelProps, "onOpenMigrationInEditor", "DROP TABLE app.orders;");
+
+    await waitFor(() =>
+      expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("DROP TABLE app.orders;"),
+    );
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(mockExecuteQuery).not.toHaveBeenCalled();
+  });
+
   test("the agent rail's Apply and Run write into a query tab and never into a Source tab", async () => {
     /*
      * The rail is the one entry point in this class that both WRITES and EXECUTES: `onRunStatement`
@@ -1897,6 +1910,34 @@ describe("the new-tab shortcut cannot unmount an apply that is in flight", () =>
 
     pressNewTab(document.body);
 
+    await waitFor(() => expect(tabNames()).toEqual(["Query 1", "Source: app.order_total(integer)", "Query 3"]));
+  });
+
+  test("opening a migration from Schema Diff is refused in the same window, and opens once the answer is on screen", async () => {
+    applyAnswer = { status: 200, body: CONFLICT };
+    await confirmAndHold();
+    const openMigration = () =>
+      act(() => {
+        (capturedBottomPanelProps.onOpenMigrationInEditor as (sql: string) => void)("DROP TABLE app.orders;");
+      });
+
+    openMigration();
+
+    expect(tabNamesInDom()).toEqual(["Query 1", "Source: app.order_total(integer)"]);
+    expect(screen.getByTestId("object-source-apply-dialog")).toBeTruthy();
+    expect(mockToast).toHaveBeenCalledWith({
+      title: "Waiting for the apply to answer",
+      description:
+        "Opening a tab would close this dialog before the apply reports. Try again once you have read the answer.",
+    });
+
+    await act(async () => {
+      releaseApply?.();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getByTestId("object-source-apply-conflict")).toBeTruthy());
+
+    openMigration();
     await waitFor(() => expect(tabNames()).toEqual(["Query 1", "Source: app.order_total(integer)", "Query 3"]));
   });
 

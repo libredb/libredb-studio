@@ -918,11 +918,7 @@ export function SchemaDiff({ schema, connection, onOpenInEditor }: SchemaDiffPro
   // (`migrationWrittenOnServer`): the panel posts the diff to POST /api/db/sql-writing (`httpSqlWriter`) and shows the
   // text it answered for that diff, or its refusal as one comment line, and writes nothing of it in the browser.
   const serverWritesMigration = migrationWrittenOnServer(migrationEngine);
-  const [serverMigration, setServerMigration] = useState<{
-    diff: SchemaDiffType;
-    text: string;
-    refused?: boolean;
-  } | null>(null);
+  const [serverMigration, setServerMigration] = useState<{ diff: SchemaDiffType; text: string } | null>(null);
   useEffect(() => {
     if (!serverWritesMigration || connection === null || !diff || !diff.hasChanges) return;
     let current = true;
@@ -934,13 +930,7 @@ export function SchemaDiff({ schema, connection, onOpenInEditor }: SchemaDiffPro
         },
         (error: unknown) => {
           const sentence = error instanceof Error ? error.message : String(error);
-          if (current) {
-            setServerMigration({
-              diff,
-              text: `-- ${sentence.replace(/[\r\n\u2028\u2029]+/g, " ")}`,
-              refused: true,
-            });
-          }
+          if (current) setServerMigration({ diff, text: `-- ${sentence.replace(/[\r\n\u2028\u2029]+/g, " ")}` });
         },
       );
     return () => {
@@ -967,13 +957,9 @@ export function SchemaDiff({ schema, connection, onOpenInEditor }: SchemaDiffPro
     return migrationSafety(diff, migrationSQL, migrationEngine, connection?.name, connection?.environment);
   }, [showMigration, migrationSQL, diff, migrationEngine, connection]);
 
-  const serverMigrationRefused =
-    serverWritesMigration && serverMigration !== null && serverMigration.diff === diff && Boolean(serverMigration.refused);
-  const hasMigrationToOpen =
-    Boolean(migrationSQL) &&
-    migrationSQL !== SERVER_MIGRATION_PENDING &&
-    !serverMigrationRefused &&
-    migrationSafetyResult?.status !== "none";
+  // "none" is a text with no statement in it: a pending or refused migration, or one the engine declined whole.
+  const hasMigrationToOpen = migrationSafetyResult !== null && migrationSafetyResult.status !== "none";
+  // The migration changes the source side, and an editor tab runs on the active connection (#3592).
   const sourceIsCurrent = sourceId === "current";
 
   // Get all connections for cross-connection comparison
@@ -1466,32 +1452,35 @@ export function SchemaDiff({ schema, connection, onOpenInEditor }: SchemaDiffPro
                 clipboard wherever `navigator.clipboard` is absent — plain HTTP off loopback,
                 which several distribution channels are.
                 Pinned `absolute top-3 right-3` over a `div.relative` with `max-h-[50vh]` on the
-                scrollable `pre` (#1080) so the button does not scroll away with long migrations.
+                scrollable `pre` (#1080) so the buttons do not scroll away with long migrations.
               */}
-              {onOpenInEditor && hasMigrationToOpen && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={!sourceIsCurrent}
-                  title={
-                    sourceIsCurrent
-                      ? "Open migration in a new editor tab"
-                      : "Switch the source to Current Schema to open this migration in the active connection's editor"
-                  }
-                  onClick={() => onOpenInEditor(migrationSQL)}
-                  data-testid="schema-diff-migration-open-editor"
-                  className="absolute top-3 right-24 h-auto gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs"
-                >
-                  <FileCode strokeWidth={1.5} className="w-3.5 h-3.5" />
-                  Open in Editor
-                </Button>
-              )}
-              <CopyButton
-                text={migrationSQL}
-                testId="schema-diff-migration-copy"
-                className="absolute top-3 right-3 gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs"
-              />
+              <div className="absolute top-3 right-3 flex items-center gap-2">
+                {onOpenInEditor && hasMigrationToOpen && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={!sourceIsCurrent}
+                    title={
+                      sourceIsCurrent
+                        ? "Open migration in a new editor tab"
+                        : "Switch the source to Current Schema to open this migration in the active connection's editor"
+                    }
+                    onClick={() => onOpenInEditor(migrationSQL)}
+                    data-testid="schema-diff-migration-open-editor"
+                    // Pointer events stay on while disabled, or the title that says why would never show.
+                    className="h-auto gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs disabled:pointer-events-auto"
+                  >
+                    <FileCode strokeWidth={1.5} className="w-3.5 h-3.5" />
+                    Open in Editor
+                  </Button>
+                )}
+                <CopyButton
+                  text={migrationSQL}
+                  testId="schema-diff-migration-copy"
+                  className="gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs"
+                />
+              </div>
             </div>
           </div>
         ) : diff && diff.hasChanges ? (

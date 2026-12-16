@@ -2618,14 +2618,16 @@ describe("SchemaDiff", () => {
           id: "pkg-refused",
           type: planted.engine.id,
         } as unknown as DatabaseConnection;
-        const { getByText, container } = render(<SchemaDiff schema={mockSchema} connection={connection} />, {
-          catalog: planted.catalog,
-        });
+        const { getByText, container, queryByTestId } = render(
+          <SchemaDiff schema={mockSchema} connection={connection} onOpenInEditor={() => {}} />,
+          { catalog: planted.catalog },
+        );
         changeTarget("snap-1");
         fireEvent.click(getByText("SQL Migration"));
         await waitFor(() =>
           expect(container.querySelector("pre")?.textContent).toBe(`-- Refused ${marker}. DROP TABLE users;`),
         );
+        expect(queryByTestId("schema-diff-migration-open-editor")).toBeNull();
       } finally {
         globalThis.fetch = orig;
       }
@@ -2715,9 +2717,10 @@ describe("SchemaDiff", () => {
       // pinned absolutely over the relative wrapper container.
       expect(pre!.className).toContain("overflow-auto");
       expect(pre!.className).toContain("max-h-");
-      expect(copyBtn.className).toContain("absolute");
+      const pinned = copyBtn.parentElement;
+      expect(pinned!.className).toContain("absolute");
 
-      const parentWrapper = copyBtn.parentElement;
+      const parentWrapper = pinned!.parentElement;
       expect(parentWrapper).toBeTruthy();
       expect(parentWrapper!.className).toContain("relative");
       expect(parentWrapper!.contains(pre!)).toBe(true);
@@ -2756,11 +2759,14 @@ describe("SchemaDiff", () => {
       const openBtn = getByTestId("schema-diff-migration-open-editor") as HTMLButtonElement;
       expect(openBtn.disabled).toBe(true);
       expect(openBtn.title).toContain("Current Schema");
+      // `Button` turns pointer events off while disabled, and then the title never shows.
+      expect(openBtn.className).toContain("disabled:pointer-events-auto");
+      expect(openBtn.className).not.toContain("disabled:pointer-events-none");
       fireEvent.click(openBtn);
       expect(onOpenInEditor).not.toHaveBeenCalled();
     });
 
-    test("schema-diff-migration-open-editor is omitted when migration is comments-only (pending/refused)", () => {
+    test("schema-diff-migration-open-editor is omitted when the migration is comments only", () => {
       mockGenerateMigrationSQL.mockReturnValueOnce("-- Studio's server is writing this migration.");
       const onOpenInEditor = mock(() => {});
       const { getByText, queryByTestId } = renderDiff({ onOpenInEditor });
@@ -2951,7 +2957,7 @@ describe("SchemaDiff", () => {
             type: planted.engine.id,
           } as unknown as DatabaseConnection;
           const { getByText, container, queryByTestId } = render(
-            <SchemaDiff schema={mockSchema} connection={connection} />,
+            <SchemaDiff schema={mockSchema} connection={connection} onOpenInEditor={() => {}} />,
             { catalog: planted.catalog },
           );
           changeTarget("snap-1");
@@ -2961,6 +2967,7 @@ describe("SchemaDiff", () => {
           );
           expect(queryByTestId("schema-diff-safety-summary")).toBeNull();
           expect(queryByTestId("schema-diff-safety-unavailable")).toBeNull();
+          expect(queryByTestId("schema-diff-migration-open-editor")).toBeNull();
         } finally {
           globalThis.fetch = orig;
         }
