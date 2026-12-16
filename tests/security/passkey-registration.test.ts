@@ -363,7 +363,10 @@ describe("passkey registration security properties", () => {
     const adminPassword = process.env.ADMIN_PASSWORD as string;
     const before = rowCounts();
     process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
-    cookieJar.set("auth-token", { value: await signJWT({ role: "admin", username: "admin@libredb.org" }) });
+    const identity = { idpSubject: "subject-admin", idpIssuer: "https://sso.example.com" };
+    cookieJar.set("auth-token", {
+      value: await signJWT({ role: "admin", username: "admin@libredb.org", ...identity }),
+    });
 
     const got = await status();
     expect(got.status).toBe(200);

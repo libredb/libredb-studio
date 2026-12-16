@@ -241,7 +241,8 @@ describe("a live session follows its stored account", () => {
   test("OIDC sessions are not checked against the registry", async () => {
     process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
     try {
-      presentCookie(await signJWT({ role: "user", username: "issuer-only@example.com" }));
+      const identity = { idpSubject: "issuer-only", idpIssuer: "https://sso.example.com" };
+      presentCookie(await signJWT({ role: "user", username: "issuer-only@example.com", ...identity }));
       expect((await whoami()).status).toBe(200);
       expect((await storageRoute.GET(request("GET", "/api/storage") as never)).status).toBe(200);
     } finally {

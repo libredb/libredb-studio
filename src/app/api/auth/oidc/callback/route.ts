@@ -125,6 +125,15 @@ export async function GET(request: Request) {
       return NextResponse.redirect(`${origin}${withBasePath("/login")}?error=oidc_config`);
     }
 
+    // openid-client accepts `sub: ""`, and every request in oidc mode reads a session without a subject as signed out
+    // (src/lib/auth.ts), so none is minted here, for the same reason as above.
+    if (claims.sub === "") {
+      logger.warn("OIDC callback: the ID token's sub is empty", { route: "oidc/callback" });
+      cookieStore.delete(cookieDeletion(stateScope));
+      auditFailure("oidc_no_claims", ip);
+      return NextResponse.redirect(`${origin}${withBasePath("/login")}?error=oidc_no_claims`);
+    }
+
     const identity = oidcUsername(claims as Record<string, unknown>) ?? claims.sub;
 
     // OIDC_ALLOWED_EMAIL_DOMAINS narrows admission before any role is read. Unset, every account the provider

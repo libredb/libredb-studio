@@ -19,6 +19,7 @@ installNextHeadersMock();
 
 const passkeyRoute = await import("@/app/api/auth/passkey/route");
 const { POST: loginRoute } = await import("@/app/api/auth/login/route");
+const { signJWT } = await import("@/lib/auth");
 const { clearRateLimitState } = await import("@/lib/api/rate-limit");
 const { clearTotpReplayState } = await import("@/lib/totp");
 const { ACCOUNT_CHANGED, listPublicAccounts } = await import("@/lib/local-accounts");
@@ -313,8 +314,9 @@ describe("the passkey management route", () => {
   });
 
   test("OIDC mode and local storage answer 409 with the reason", async () => {
-    await signIn(ALICE, ALICE_PASSWORD);
     process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
+    const identity = { idpSubject: "subject-alice", idpIssuer: "https://sso.example.com" };
+    cookieJar.set("auth-token", { value: await signJWT({ role: "user", username: ALICE, ...identity }) });
     const oidc = await post({ action: "register-options", password: ALICE_PASSWORD });
     expect(oidc.status).toBe(409);
     expect(await oidc.json()).toEqual({ error: PASSKEYS_OIDC });

@@ -171,6 +171,10 @@ async function sessionWithRecord(
   if (authProvider() === "openshift") return openShiftSessionWithRole(cookieStore, session, marker);
   // A session openshift sign-in minted reads as signed out in every other mode: no marker, the cookie cleared.
   if (session.sessionHandle !== undefined) return null;
+  // In oidc mode the identity provider is the only sign-in, so a session without its subject, such as one minted in
+  // local mode before a switch to oidc, reads as signed out. Checked here, on the cookie, and not in
+  // storedAccountAllows(), which also answers for MCP tokens (src/lib/mcp/account-check.ts), and those carry no subject.
+  if (authProvider() === "oidc" && !session.idpSubject) return null;
   if (!accessReviewEnabled()) return session;
   // With the Kubernetes access review on, no review runs without the groups record of the session's subject, which
   // only this process's memory holds: a session that lost it signs in again, and one without a subject has none

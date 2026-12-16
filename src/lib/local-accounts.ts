@@ -401,7 +401,8 @@ function reconcileOnce(provider: ServerStorageProvider): Promise<void> {
 
 /**
  * Who local login may compare against.
- * OIDC and `STORAGE_PROVIDER=local` stay on the env accounts. A server store is the registry.
+ * `STORAGE_PROVIDER=local` stays on the env accounts. A server store is the registry. In the other sign-in modes the
+ * login route refuses before it asks, and this answers the env accounts without opening the store.
  */
 export async function resolveLocalAuthUsers(): Promise<AuthUser[]> {
   // OIDC returns before the store is opened, so a stored role cannot affect an issuer session.
@@ -472,9 +473,9 @@ export function governedSignInRevoked(subject: string): boolean {
  * launch session never reaches a route, even when the boot check was bypassed, and neither does a
  * session minted for another issuer or one issued at or before its subject's `revoked_before`.
  *
- * Otherwise, OIDC and `STORAGE_PROVIDER=local` sessions have no row to consult and pass. In store mode the
- * account must exist, be enabled, hold the role the token names, and carry the token's session
- * version. A token with no version predates the registry and matches nothing: its holder signs in
+ * Otherwise, OIDC and `STORAGE_PROVIDER=local` sessions have no row to consult and pass; src/lib/auth.ts refuses an
+ * oidc-mode cookie session that carries no subject. In store mode the account must exist, be enabled, hold the role the
+ * token names, and carry the token's session version. A token with no version predates the registry and matches nothing: its holder signs in
  * once more.
  */
 export async function storedAccountAllows(session: VerifiedSession): Promise<boolean> {

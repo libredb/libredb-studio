@@ -50,7 +50,9 @@ beforeEach(async () => {
   cookieWrites = [];
   requestHeaders = {};
   // A valid cookie session for someone else, so every case shows which credential decided.
-  cookieStore = { "auth-token": { value: await signJWT({ role: "admin", username: "cookie@example.test" }) } };
+  const identity = { idpSubject: "cookie-subject", idpIssuer: BEARER_ISSUER };
+  const token = await signJWT({ role: "admin", username: "cookie@example.test", ...identity });
+  cookieStore = { "auth-token": { value: token } };
 });
 
 afterEach(() => {

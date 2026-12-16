@@ -580,7 +580,17 @@ The registered JWT claims `sub` and `iss` stay unused, because MCP tokens alread
 Password, passkey and launch sessions carry neither claim.
 A session a native client's access token stands for carries both, from the access token ([Bearer access tokens for native clients](#bearer-access-tokens-for-native-clients)).
 `GET /api/auth/me` answers with the session payload, so for an OIDC session its `user` object includes `idpSubject` and `idpIssuer`.
-An ID token without a string `sub` or `iss` signs no one in: the callback redirects to `/login?error=oidc_no_claims`.
+An ID token without a string `sub` or `iss`, or with an empty `sub`, signs no one in: the callback redirects to `/login?error=oidc_no_claims`.
+
+In `oidc` mode the identity provider is the only sign-in:
+
+- `POST /api/auth/login` answers 403 with `Password sign-in is disabled: this server signs in through the identity provider only` before it reads the body, whether or not `ADMIN_PASSWORD` is set, and the audit trail records `login_failure` with reason `password_login_disabled`.
+  Each refusal spends the client's sign-in rate limit, so further attempts answer 429.
+- A session cookie without an `idpSubject`, such as one from local mode before a switch to `oidc`, reads as signed out and is cleared at its next request.
+- An MCP token keeps the role it was minted with until it expires or `LIBREDB_MCP_TOKEN_LABEL` changes, so change the label after a switch to `oidc` to end the tokens minted in local mode.
+
+`ADMIN_PASSWORD` and `USER_PASSWORD` are not needed in `oidc` mode: the server starts without them, generates none, and ignores them when they are set, except that [governance mode](#governance-mode) and the Kubernetes access review refuse to start with either.
+To get in while the identity provider is unavailable, set `NEXT_PUBLIC_AUTH_PROVIDER=local` with `ADMIN_PASSWORD` and restart.
 
 ### Governance mode
 
@@ -775,6 +785,7 @@ Any other value stops the server at boot, so a typo never falls back to local si
 
 The `local` and `oidc` modes use the same JWT session after authentication, and the middleware, hooks, protected routes, and RBAC work identically in both; an `openshift` session is reviewed again on every request ([OPENSHIFT.md](OPENSHIFT.md)).
 A session minted in `openshift` mode reads as signed out in the other modes, and a local or OIDC session reads as signed out in `openshift` mode, so switching to or from it signs everyone out once.
+A local session reads as signed out in `oidc` mode too ([Session Identity](#session-identity)).
 
 ---
 
@@ -1435,7 +1446,7 @@ Both OIDC routes redirect to `/login?error=<code>` on failure, and record the sa
 | `oidc_discovery` | login | Any other error before discovery answered | Issuer does not resolve, TLS failure, response is not JSON or names a different issuer |
 | `oidc_state_missing` | callback | `oidc-state` (`__Host-oidc-state` on HTTPS) cookie not found | Cookie expired (>5 min) or blocked by browser, or a sign-in started before the cookie's name changed (an upgrade, or a change of `AUTH_COOKIE_SECURE`) |
 | `oidc_state_invalid` | callback | State decryption failed or state mismatch | Tampered cookie, wrong JWT_SECRET, or CSRF attempt |
-| `oidc_no_claims` | callback | Token exchange returned no claims, or no string `sub` or `iss` | Provider returned invalid/empty ID token |
+| `oidc_no_claims` | callback | Token exchange returned no claims, no string `sub` or `iss`, or an empty `sub` | Provider returned invalid/empty ID token |
 | `oidc_no_role` | callback | `mapOIDCRole()` returned null: `OIDC_USER_ROLES` is set and the role claim holds no admin or user role | The account has no role at the provider; no session is created, and the audit record names the account |
 | `oidc_domain_not_allowed` | callback | `isEmailDomainAllowed()` returned false: `OIDC_ALLOWED_EMAIL_DOMAINS` is set and the token speaks for another domain, or names none | The account is outside the domains the operator listed; no session is created, and the audit record names the account |
 | `oidc_role_overflow` | callback | `mapOIDCClaimRoles()` returned overflow: matching roles exceed 20 or any role exceeds 64 bytes in UTF-8 | The account carries too many or excessively long roles; no session is created, and the audit record names the account |
