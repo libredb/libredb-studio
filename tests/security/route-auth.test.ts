@@ -492,8 +492,14 @@ describe("routes that reach a provider require a session", () => {
       "reads the Kubernetes discovery export file the kubelet projects from the exporter's Secret and builds its status; opens nothing, never a database or LLM provider",
     "@/lib/seed/operator-loader": `reads the operator seed sources (seed files on disk and the process environment), resolves \${ENV} references and keeps the result and its status in process memory, and it ${PROVIDER_NAMING_HELPER} (@/lib/db/type-id) for quoteTypeId and unknownTypeSentence alone, string helpers that open nothing; never a database or LLM provider`,
     "@/lib/storage/factory": "the app's own storage backend (STORAGE_PROVIDER), not a user database",
+    "@/lib/storage/legacy-owner":
+      "offers for and moves the rows earlier releases filed under an ID token's claims, in the app's own storage backend",
+    "@/lib/storage/owner-decisions":
+      "reads and decides the claims on earlier storage keys through the storage provider it is handed, the app's own backend",
     "@/lib/storage/owner-key":
-      "derives the storage row key from the session, the username or under governance sub: and the identity provider's subject, reading GOVERNANCE_SOURCE through @/lib/governance/config; opens nothing",
+      "derives the storage row key from the session and reads whether earlier keys are decided here, both from the environment; opens nothing",
+    "@/lib/storage/session-owner":
+      "derives the storage row key and reads the caller's own claims through the storage provider it is handed",
     "@/lib/storage/types": "the storage backend's interfaces",
     "@/lib/studio-cookie": "reads the request's Host and x-forwarded-proto headers to scope a cookie; opens nothing",
     "@/lib/totp": "second-factor verification: an HMAC over the submitted code and an in-process spent-step map",

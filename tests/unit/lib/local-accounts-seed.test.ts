@@ -60,6 +60,7 @@ function stub(overrides: Partial<ServerStorageProvider>): ServerStorageProvider 
     pruneReplicas: unmodelled("pruneReplicas"),
     listConnectionEngines: unmodelled("listConnectionEngines"),
     listOwnerKeys: unmodelled("listOwnerKeys"),
+    hasOwnerRows: unmodelled("hasOwnerRows"),
     recordOwnerClaims: unmodelled("recordOwnerClaims"),
     listOwnerClaims: unmodelled("listOwnerClaims"),
     readOwnerClaims: unmodelled("readOwnerClaims"),

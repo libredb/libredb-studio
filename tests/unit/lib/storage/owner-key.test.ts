@@ -1,32 +1,32 @@
 /**
  * The key a session's server storage rows are filed under (docs/STORAGE.md, docs/GOVERNANCE.md).
  *
- * Under governance it is `sub:` and the identity provider's subject, the key a control plane writes grants under, so
- * a user whose email changes keeps their storage. Without governance it is the session's username exactly as before,
- * also for an OIDC session that carries a subject.
+ * In local mode it is the session's username. In oidc and openshift mode and under governance it is `sub:` and the
+ * identity provider's subject, the key a control plane writes grants under, so a user whose email changes keeps their
+ * storage and no one else is ever filed under it.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { UserPayload } from "@/lib/auth";
-import { storageOwnerKey } from "@/lib/storage/owner-key";
+import { ownerRuleMissing, storageOwnerKey } from "@/lib/storage/owner-key";
+import { StorageOwnerRefused } from "@/lib/storage/owner-refusal";
 
 const ISSUER = "https://idp.example/realms/libredb";
 const SUBJECT_MISSING = "is keyed by the identity provider's subject, and this session carries none";
 
-let savedSource: string | undefined;
-let savedMode: string | undefined;
+const KEYS = ["GOVERNANCE_SOURCE", "NEXT_PUBLIC_AUTH_PROVIDER", "OIDC_ISSUER", "STORAGE_PROVIDER"] as const;
+let saved: (string | undefined)[];
 
 beforeEach(() => {
-  savedSource = process.env.GOVERNANCE_SOURCE;
-  savedMode = process.env.NEXT_PUBLIC_AUTH_PROVIDER;
-  delete process.env.GOVERNANCE_SOURCE;
-  delete process.env.NEXT_PUBLIC_AUTH_PROVIDER;
+  saved = KEYS.map((key) => process.env[key]);
+  for (const key of KEYS) delete process.env[key];
 });
 
 afterEach(() => {
-  if (savedSource === undefined) delete process.env.GOVERNANCE_SOURCE;
-  else process.env.GOVERNANCE_SOURCE = savedSource;
-  if (savedMode === undefined) delete process.env.NEXT_PUBLIC_AUTH_PROVIDER;
-  else process.env.NEXT_PUBLIC_AUTH_PROVIDER = savedMode;
+  KEYS.forEach((key, index) => {
+    const value = saved[index];
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  });
 });
 
 /** A session the OIDC callback mints: the username for display, the provider's subject and issuer for identity. */
@@ -35,7 +35,7 @@ function oidcSession(overrides: Partial<UserPayload> = {}): UserPayload {
 }
 
 describe("storageOwnerKey", () => {
-  test("without governance the key is the session's username, also for a session that carries an IdP subject", () => {
+  test("in local mode the key is the session's username, also for a session that carries an IdP subject", () => {
     expect(storageOwnerKey({ role: "admin", username: "admin@libredb.org" })).toBe("admin@libredb.org");
     expect(storageOwnerKey(oidcSession())).toBe("alice@example.com");
     // An empty GOVERNANCE_SOURCE leaves governance off, as an unset one does.
@@ -43,8 +43,8 @@ describe("storageOwnerKey", () => {
     expect(storageOwnerKey(oidcSession())).toBe("alice@example.com");
   });
 
-  test("without governance a username that starts with sub: is refused for server storage", () => {
-    // Governance files a user's rows under sub: and the subject, so a username of that shape could later read or
+  test("a username that starts with sub: is refused for server storage", () => {
+    // The other modes file a user's rows under sub: and the subject, so a username of that shape could later read or
     // overwrite the rows of the user whose subject it names.
     expect(() => storageOwnerKey({ role: "user", username: "sub:kc-user-1" })).toThrow(
       'A username that starts with "sub:" cannot use server storage',
@@ -117,11 +117,59 @@ describe("storageOwnerKey in openshift sign-in mode", () => {
     expect(() => storageOwnerKey(openShiftSession({ idpSubject: undefined }))).toThrow(SUBJECT_MISSING);
     expect(() => storageOwnerKey(openShiftSession({ idpSubject: "" }))).toThrow(SUBJECT_MISSING);
   });
+});
 
-  test("local and oidc without governance keep the username", () => {
-    for (const mode of ["local", "oidc"]) {
-      process.env.NEXT_PUBLIC_AUTH_PROVIDER = mode;
-      expect(storageOwnerKey(oidcSession())).toBe("alice@example.com");
+describe("storageOwnerKey in oidc sign-in mode", () => {
+  beforeEach(() => {
+    process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
+    process.env.OIDC_ISSUER = ISSUER;
+  });
+
+  test("keys by sub: and the subject, whatever the username says", () => {
+    expect(storageOwnerKey(oidcSession())).toBe("sub:kc-user-1");
+    expect(storageOwnerKey(oidcSession({ username: "sub:someone-else" }))).toBe("sub:kc-user-1");
+  });
+
+  test("throws for a session without a subject instead of falling back to the username", () => {
+    expect(() => storageOwnerKey(oidcSession({ idpSubject: undefined }))).toThrow(SUBJECT_MISSING);
+    expect(() => storageOwnerKey(oidcSession({ idpSubject: "" }))).toThrow(SUBJECT_MISSING);
+  });
+
+  test("refuses a session of another issuer, whose subject may name someone else", () => {
+    const refusal = (session: UserPayload) => {
+      try {
+        return storageOwnerKey(session);
+      } catch (error) {
+        return error instanceof StorageOwnerRefused ? error.code : error;
+      }
+    };
+    expect(refusal(oidcSession({ idpIssuer: "https://idp.example/realms/other" }))).toBe("STORAGE_OWNER_ISSUER");
+    expect(refusal(oidcSession({ idpIssuer: undefined }))).toBe("STORAGE_OWNER_ISSUER");
+  });
+});
+
+describe("ownerRuleMissing", () => {
+  beforeEach(() => {
+    process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
+    process.env.OIDC_ISSUER = ISSUER;
+    process.env.STORAGE_PROVIDER = "sqlite";
+  });
+
+  test("holds an oidc session to the rule only where earlier keys are offered, and only for the provider's own issuer", () => {
+    expect(ownerRuleMissing(oidcSession())).toBe(true);
+    expect(ownerRuleMissing(oidcSession({ ownerRule: 2 }))).toBe(false);
+    expect(ownerRuleMissing(oidcSession({ idpIssuer: "https://idp.example/realms/other" }))).toBe(false);
+    for (const [key, value] of [
+      ["STORAGE_PROVIDER", "local"],
+      ["GOVERNANCE_SOURCE", "postgres"],
+      ["NEXT_PUBLIC_AUTH_PROVIDER", "openshift"],
+      ["NEXT_PUBLIC_AUTH_PROVIDER", "local"],
+    ] as const) {
+      const before = process.env[key];
+      process.env[key] = value;
+      expect([key, value, ownerRuleMissing(oidcSession())]).toEqual([key, value, false]);
+      if (before === undefined) delete process.env[key];
+      else process.env[key] = before;
     }
   });
 });

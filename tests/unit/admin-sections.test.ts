@@ -15,6 +15,7 @@ describe("admin-sections", () => {
       "monitoring",
       "security",
       "accounts",
+      "storage-owners",
       "audit",
       "providers",
     ]);

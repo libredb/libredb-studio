@@ -60,7 +60,15 @@ function pending(fields: Partial<OwnerClaimOffer> = {}): StoredOwnerClaim {
 }
 
 function move(fields: Partial<OwnerRowsMove> = {}): OwnerRowsMove {
-  return { legacyKey: CHEF, subject: "s1", decidedAt: T1, decidedBy: ADMIN, onlyUncontested: false, ...fields };
+  return {
+    legacyKey: CHEF,
+    subject: "s1",
+    decidedAt: T1,
+    decidedBy: ADMIN,
+    onlyUncontested: false,
+    omitUnreadable: false,
+    ...fields,
+  };
 }
 
 function connection(id: string, fields: Record<string, unknown> = {}): DatabaseConnection {
@@ -261,7 +269,8 @@ export const OWNER_CLAIM_STORE_CONTRACT: OwnerClaimContractCase[] = [
           decidedAt: T0,
           decidedBy: "other-admin",
         });
-        const moved = await provider.moveOwnerRows(move());
+        const { claim: moved, omitted } = await provider.moveOwnerRows(move());
+        assert.deepEqual(omitted, []);
         const decided = { blockedReason: null, decidedAt: T1, decidedBy: ADMIN };
         assert.deepEqual(moved, { ...offer(), state: "moved", ...decided });
         assert.deepEqual(await provider.listOwnerClaims(), [
@@ -284,7 +293,7 @@ export const OWNER_CLAIM_STORE_CONTRACT: OwnerClaimContractCase[] = [
       withStore(open, async ({ provider }) => {
         await provider.setCollection(CHEF, "dismissed_seeds", ["seed-1"]);
         await provider.recordOwnerClaims([offer()]);
-        const moved = await provider.moveOwnerRows(move({ decidedBy: null, onlyUncontested: true }));
+        const { claim: moved } = await provider.moveOwnerRows(move({ decidedBy: null, onlyUncontested: true }));
         assert.deepEqual([moved.state, moved.decidedBy], ["moved", null]);
         assert.deepEqual(await provider.getAllData("sub:s1"), { dismissed_seeds: ["seed-1"] });
       }),
@@ -305,7 +314,7 @@ export const OWNER_CLAIM_STORE_CONTRACT: OwnerClaimContractCase[] = [
           ]),
         );
         await accepting.recordOwnerClaims([offer()]);
-        assert.equal((await accepting.moveOwnerRows(move())).state, "moved");
+        assert.equal((await accepting.moveOwnerRows(move())).claim.state, "moved");
         const opened = await accepting.getCollection("sub:s1", "connections");
         assert.deepEqual(
           opened?.map((each) => each.password),
@@ -329,7 +338,8 @@ export const OWNER_CLAIM_STORE_CONTRACT: OwnerClaimContractCase[] = [
           await store.provider.setCollection(CHEF, "dismissed_seeds", ["seed-1"]);
           await store.provider.recordOwnerClaims([offer(), offer({ subject: "s2" })]);
           const before = await rowsOf(store);
-          const claim = await store.provider.moveOwnerRows(move());
+          const { claim, omitted } = await store.provider.moveOwnerRows(move());
+          assert.deepEqual(omitted, []);
           assert.deepEqual(claim, { ...pending(), state: "blocked", blockedReason: blocked.reason });
           assert.deepEqual(await rowsOf(store), before);
           assert.deepEqual(await store.provider.listOwnerClaims(), [claim, pending({ subject: "s2" })]);
@@ -338,18 +348,96 @@ export const OWNER_CLAIM_STORE_CONTRACT: OwnerClaimContractCase[] = [
     }),
   ),
   {
+    name: "a subject that has rows of its own makes no offer, and whether an owner has rows is answered by key",
+    run: (open) =>
+      withStore(open, async (store) => {
+        const { provider } = store;
+        await provider.setCollection(CHEF, "history", []);
+        await provider.setCollection("sub:s1", "dismissed_seeds", []);
+        await provider.recordOwnerClaims([offer(), offer({ subject: "s2" })]);
+        assert.deepEqual(await provider.listOwnerClaims(), [pending({ subject: "s2" })]);
+        assert.deepEqual([await provider.hasOwnerRows("sub:s1"), await provider.hasOwnerRows("sub:s2")], [true, false]);
+      }),
+  },
+  {
+    name: "a move that leaves out unreadable values keeps every record and the values that open, and names the rest",
+    run: (open) =>
+      withStore(open, async (store) => {
+        const { provider } = store;
+        const secret = randomUUID();
+        const lost = `canary-${randomUUID()}`;
+        await provider.setCollection(CHEF, "connections", [connection("c1", { password: secret })]);
+        const [row] = await rowsOf(store);
+        const [readable] = JSON.parse(row.data as string) as DatabaseConnection[];
+        await store.sql("DELETE FROM user_storage");
+        await putConnections(
+          store,
+          CHEF,
+          JSON.stringify([
+            readable,
+            connection("c2", { password: `v2:AAAAAAAAAAAAAAAA:${Buffer.from(lost).toString("base64url")}` }),
+            connection("c3", { ssl: { mode: "require", clientKey: lost } }),
+            { ...connection("c4"), password: [lost] },
+          ]),
+        );
+        await provider.recordOwnerClaims([offer()]);
+        const read = (await provider.getAllData(CHEF)).connections;
+        assert.equal((await provider.moveOwnerRows(move())).claim.state, "blocked");
+        const { claim, omitted } = await provider.moveOwnerRows(move({ omitUnreadable: true }));
+        assert.deepEqual([claim.state, claim.blockedReason], ["moved", null]);
+        assert.deepEqual(omitted, ["c2 password (unopenable)", "c3 ssl.clientKey (retired)", "c4 password (not-text)"]);
+        assert.deepEqual((await provider.getAllData("sub:s1")).connections, read);
+        assert.equal(read?.[0].password, secret);
+        assert.equal(JSON.stringify(await rowsOf(store)).includes(lost), false);
+      }),
+  },
+  {
+    name: "a record that cannot be bound, or a row that is no list, blocks a move that leaves out unreadable values too",
+    run: (open) =>
+      withStore(open, async (store) => {
+        const secret = `canary-${randomUUID()}`;
+        let deep: unknown = secret;
+        for (let level = 0; level < 40; level += 1) deep = [deep];
+        const rows: [string, string][] = [
+          [
+            JSON.stringify([
+              { ...connection("c1"), password: [secret] },
+              { ...connection("c2"), id: deep },
+              connection("c3", { type: "unserved-engine", engineToken: secret }),
+            ]),
+            "connections[1] (unbindable), c3 engineToken (engine-unserved)",
+          ],
+          ["{}", "the connections row is not a list"],
+          ["[", "the connections row does not parse as JSON"],
+        ];
+        for (const [data, reason] of rows) {
+          // oxlint-disable-next-line no-await-in-loop -- one case at a time on one store.
+          await store.sql("DELETE FROM user_storage");
+          // oxlint-disable-next-line no-await-in-loop -- one case at a time on one store.
+          await putConnections(store, CHEF, data);
+          // oxlint-disable-next-line no-await-in-loop -- one case at a time on one store.
+          await store.provider.recordOwnerClaims([offer()]);
+          // oxlint-disable-next-line no-await-in-loop -- one case at a time on one store.
+          const { claim, omitted } = await store.provider.moveOwnerRows(move({ omitUnreadable: true }));
+          assert.deepEqual([claim.state, claim.blockedReason, omitted], ["blocked", reason, []]);
+          // oxlint-disable-next-line no-await-in-loop -- one case at a time on one store.
+          assert.equal((await rowsOf(store))[0].data, data);
+        }
+      }),
+  },
+  {
     name: "a blocked claim moves once its row opens, and reads no reason then",
     run: (open) =>
       withStore(open, async (store) => {
         await putConnections(store, CHEF, "[");
         await store.provider.recordOwnerClaims([offer()]);
-        assert.equal((await store.provider.moveOwnerRows(move())).state, "blocked");
+        assert.equal((await store.provider.moveOwnerRows(move())).claim.state, "blocked");
         // A later sign-in refreshes what the offer says and not what the move found.
         await store.provider.recordOwnerClaims([offer({ displayName: "Head chef" })]);
         const [blocked] = await store.provider.listOwnerClaims();
         assert.deepEqual([blocked.state, blocked.displayName], ["blocked", "Head chef"]);
         await store.sql("UPDATE user_storage SET data = '[]'");
-        const moved = await store.provider.moveOwnerRows(move());
+        const { claim: moved } = await store.provider.moveOwnerRows(move());
         assert.deepEqual([moved.state, moved.blockedReason], ["moved", null]);
       }),
   },
@@ -358,7 +446,7 @@ export const OWNER_CLAIM_STORE_CONTRACT: OwnerClaimContractCase[] = [
     run: (open) =>
       withStore(open, async (store) => {
         const { provider } = store;
-        for (const key of [CHEF, SOUS, "pastry", "sub:s4"]) {
+        for (const key of [CHEF, SOUS, "pastry"]) {
           // oxlint-disable-next-line no-await-in-loop -- one row at a time.
           await provider.setCollection(key, "dismissed_seeds", [key]);
         }
@@ -369,6 +457,8 @@ export const OWNER_CLAIM_STORE_CONTRACT: OwnerClaimContractCase[] = [
           offer({ legacyKey: SOUS, subject: "s4" }),
           offer({ legacyKey: "pastry", subject: "s5" }),
         ]);
+        // Written by a request that read the claims before the offer was recorded.
+        await provider.setCollection("sub:s4", "dismissed_seeds", []);
         await provider.moveOwnerRows(move());
         await provider.deleteOwnerRows(CHEF);
         await store.sql("DELETE FROM user_storage WHERE user_id = 'pastry'");
@@ -395,7 +485,7 @@ export const OWNER_CLAIM_STORE_CONTRACT: OwnerClaimContractCase[] = [
         await changesNothing(store, () => refusedAs(provider.moveOwnerRows(automatic), "contested"));
         await provider.refuseOwnerClaim({ legacyKey: CHEF, subject: "s2", decidedAt: T1, decidedBy: ADMIN });
         await changesNothing(store, () => refusedAs(provider.moveOwnerRows(automatic), "contested"));
-        assert.equal((await provider.moveOwnerRows(move())).state, "moved");
+        assert.equal((await provider.moveOwnerRows(move())).claim.state, "moved");
       }),
   },
   {
@@ -447,7 +537,7 @@ export const OWNER_CLAIM_STORE_CONTRACT: OwnerClaimContractCase[] = [
         const { provider } = store;
         await provider.setCollection(CHEF, "history", []);
         await provider.recordOwnerClaims([offer()]);
-        const moved = await provider.moveOwnerRows(move());
+        const { claim: moved } = await provider.moveOwnerRows(move());
         await provider.setCollection(CHEF, "history", []);
         await provider.recordOwnerClaims([offer({ offeredAt: T1 }), offer({ subject: "s2", offeredAt: T1 })]);
         const late = {
@@ -473,7 +563,7 @@ export const OWNER_CLAIM_STORE_CONTRACT: OwnerClaimContractCase[] = [
         const results = await Promise.allSettled(
           providers.map((provider, index) => provider.moveOwnerRows(move({ subject: `s${index}` }))),
         );
-        const won = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+        const won = results.flatMap((result) => (result.status === "fulfilled" ? [result.value.claim] : []));
         assert.equal(won.length, 1);
         assert.equal(won[0].state, "moved");
         for (const result of results) {
@@ -505,7 +595,7 @@ export const OWNER_CLAIM_STORE_CONTRACT: OwnerClaimContractCase[] = [
         const results = await Promise.allSettled(
           providers.map((provider, index) => provider.moveOwnerRows(move({ legacyKey: keys[index] }))),
         );
-        const won = results.flatMap((result) => (result.status === "fulfilled" ? [result.value.legacyKey] : []));
+        const won = results.flatMap((result) => (result.status === "fulfilled" ? [result.value.claim.legacyKey] : []));
         assert.equal(won.length, 1);
         for (const result of results) {
           if (result.status === "fulfilled") continue;

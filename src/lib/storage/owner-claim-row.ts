@@ -91,10 +91,15 @@ export function assertLegacyKey(key: string): void {
   }
 }
 
+/** Whether a claim still waits for a decision. */
+export function isUndecidedClaim(claim: StoredOwnerClaim): boolean {
+  return claim.state === "pending" || claim.state === "blocked";
+}
+
 /** `claim` while it is undecided, the only claim a move or a refusal may decide. */
 export function undecidedClaim(claim: StoredOwnerClaim | undefined): StoredOwnerClaim {
   if (claim === undefined) throw new OwnerClaimConflict("claim-missing");
-  if (claim.state === "moved" || claim.state === "refused") throw new OwnerClaimConflict("claim-settled");
+  if (!isUndecidedClaim(claim)) throw new OwnerClaimConflict("claim-settled");
   return claim;
 }
 

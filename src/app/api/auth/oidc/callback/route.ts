@@ -23,7 +23,7 @@ import {
   getPublicOrigin,
   readOidcPublicOrigin,
 } from "@/lib/oidc";
-import { isEmailDomainAllowed, oidcUsername } from "@/lib/oidc-identity";
+import { governedIdentityAccepted, isEmailDomainAllowed, oidcUsername } from "@/lib/oidc-identity";
 import { logger } from "@/lib/logger";
 import { clientAddress } from "@/lib/api/client-address";
 import { emitAuditEvent, type AuditReason } from "@/lib/audit";
@@ -32,7 +32,8 @@ import { governanceEnabled } from "@/lib/governance/config";
 import { accessReviewEnabled } from "@/lib/kubernetes-access/config";
 import { accessReviewSignInRole } from "@/lib/kubernetes-access/gate";
 import { readGroupsClaim, recordGroups } from "@/lib/kubernetes-access/groups";
-import { governedIdentityAccepted, governedSignInRevoked } from "@/lib/local-accounts";
+import { governedSignInRevoked } from "@/lib/local-accounts";
+import { offerEarlierKeys } from "@/lib/storage/legacy-owner";
 
 const ROUTE = "GET /api/auth/oidc/callback";
 
@@ -211,11 +212,14 @@ export async function GET(request: Request) {
     // Create local JWT session (same as password login). `username` keeps its display meaning, and the provider's
     // subject and issuer travel as the session's idpSubject and idpIssuer.
     const username = identity || role;
+    // Before the session exists: its storage rows are its subject's alone, so rows an earlier release filed under a
+    // claim of this token are offered for, and moved when proven (docs/STORAGE.md, Rows filed under an earlier key).
+    const ownerRule = await offerEarlierKeys({ claims, displayName: username, ip });
     await login(
       role,
       username,
       undefined,
-      { subject: claims.sub, issuer: claims.iss },
+      { subject: claims.sub, issuer: claims.iss, ownerRule },
       claimRoles.length > 0 ? claimRoles : undefined,
     );
 

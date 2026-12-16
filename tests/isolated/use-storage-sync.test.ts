@@ -63,9 +63,13 @@ const USERNAME = "user@libredb.org";
 const STORE_FAILURE_MESSAGE = "The storage server could not save the change. It is retried.";
 const UNREACHABLE_MESSAGE = "The storage server could not be reached. The change is retried.";
 
-/** GET /api/auth/me for the signed-in account; every server-mode route map carries it. */
+/**
+ * GET /api/auth/me for the signed-in account, whose earlier rows do not wait for a decision; every server-mode route
+ * map carries both. tests/isolated/use-storage-sync-owner.test.ts covers rows that wait.
+ */
 const SIGNED_IN = {
   "/api/auth/me": { ok: true, status: 200, json: { authenticated: true, user: { username: USERNAME, role: "user" } } },
+  "/api/storage/owner": { ok: true, status: 200, json: { state: "ready", claims: [] } },
 };
 
 function setupLocalMode() {
@@ -1315,6 +1319,9 @@ describe("useStorageSync", () => {
         isReady: false,
         lastSyncedAt: null,
         syncError: null,
+        hold: null,
+        refusedKeys: [],
+        checkHold: expect.any(Function),
       });
     });
 
@@ -1950,7 +1957,9 @@ describe("useStorageSync", () => {
       await act(async () => await new Promise((r) => setTimeout(r, 700)));
 
       expect(
-        calledPaths(fetchMock).filter((p) => p.startsWith("/api/storage/") && p !== "/api/storage/config"),
+        calledPaths(fetchMock).filter(
+          (p) => p.startsWith("/api/storage/") && p !== "/api/storage/config" && p !== "/api/storage/owner",
+        ),
       ).toEqual([]);
     });
 

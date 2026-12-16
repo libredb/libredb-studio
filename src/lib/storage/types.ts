@@ -172,10 +172,12 @@ export interface SealedStorageProvider extends ServerStorageProvider {
    * File every `user_storage` row of `move.legacyKey` under `move.subject`'s key, its credentials sealed again for that
    * key, in one transaction: the claim becomes `moved` and every undecided claim of another subject on the key becomes
    * `refused`. When a credential does not open, or a connection cannot be bound, no row moves, the claim becomes
-   * `blocked` with the reason, and it can be moved again later. The resolved claim's `state` says which of the two
-   * happened. Anything else that forbids the move is an `OwnerClaimConflict`, and nothing is written.
+   * `blocked` with the reason, and it can be moved again later. With `move.omitUnreadable` a credential that does not
+   * open is left out of its connection instead, and named in `omitted`; a connection that cannot be bound still blocks.
+   * The resolved claim's `state` says which of the two happened. Anything else that forbids the move is an
+   * `OwnerClaimConflict`, and nothing is written.
    */
-  moveOwnerRows(move: OwnerRowsMove): Promise<StoredOwnerClaim>;
+  moveOwnerRows(move: OwnerRowsMove): Promise<OwnerRowsMoveResult>;
 }
 
 /**
@@ -667,6 +669,14 @@ export interface OwnerRowsMove {
   decidedBy: string | null;
   /** Refuse the move as `contested` when any other subject ever offered for the key, whatever became of that claim. */
   onlyUncontested: boolean;
+  /** Leave out the credentials a read would omit, instead of blocking on them: an administrator's explicit choice. */
+  omitUnreadable: boolean;
+}
+
+export interface OwnerRowsMoveResult {
+  claim: StoredOwnerClaim;
+  /** Each value left out, as `<connection id> <field path> (<reason>)`; empty unless `omitUnreadable` left any. */
+  omitted: string[];
 }
 
 export interface OwnerClaimRefusal {
@@ -712,10 +722,13 @@ export class OwnerClaimConflict extends Error {
 export interface OwnerClaimStore {
   /** Every owner that has rows, ordered by key, each with its collections in order. */
   listOwnerKeys(): Promise<StoredOwnerKey[]>;
+  /** Whether `owner`, a subject's key or an earlier one, has any row. */
+  hasOwnerRows(owner: string): Promise<boolean>;
   /**
-   * In one transaction, for each offer whose earlier key has rows: insert a `pending` claim, or a `refused` one when the
-   * key already moved to another subject, or refresh the issuer, display name, evidence and time of the claim the
-   * subject already has while it is undecided. An offer for a key with no rows, or on a decided claim, changes nothing.
+   * In one transaction, for each offer whose earlier key has rows and whose subject has none of its own: insert a
+   * `pending` claim, or a `refused` one when the key already moved to another subject, or refresh the issuer, display
+   * name, evidence and time of the claim the subject already has while it is undecided. Any other offer, and one on a
+   * decided claim, changes nothing.
    * Throws, and records none of them, when an offer names a subject's own key.
    */
   recordOwnerClaims(offers: readonly OwnerClaimOffer[]): Promise<void>;

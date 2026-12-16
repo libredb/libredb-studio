@@ -20,6 +20,7 @@ import {
 import { RateLimitError } from "@/lib/api/rate-limit";
 import { SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { VaultError } from "@/lib/seed/vault-client";
+import { StorageOwnerRefused } from "@/lib/storage/owner-refusal";
 import { ConnectionWriteRefused, StoredConnectionsUnreadable } from "@/lib/storage/types";
 
 // ============================================================================
@@ -110,6 +111,18 @@ export function createErrorResponse(
   if (error instanceof StoredConnectionsUnreadable) {
     if (logs) logger.error(error.message, undefined, { route, userId: error.userId });
     return NextResponse.json({ error: error.message, statusCode: 409 }, { status: 409 });
+  }
+
+  // --- Storage: a user who gets no server storage yet ---
+  // Their earlier rows wait for an administrator, or they were signed in by another issuer. 409 and not a 5xx: no retry
+  // settles either. The sentence names no user and no key, and a pending user's every sync meets it, so it is logged at
+  // debug only: the administrator reads who waits under Storage owners.
+  if (error instanceof StorageOwnerRefused) {
+    if (logs) logger.debug("Storage owner refused", { route, code: error.code });
+    return NextResponse.json(
+      { error: error.message, code: ApiErrorCode[error.code], statusCode: 409 },
+      { status: 409 },
+    );
   }
 
   // --- DB: every DatabaseError class, answered by the Next-free error body ---

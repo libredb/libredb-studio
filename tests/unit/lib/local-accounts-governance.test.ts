@@ -23,7 +23,8 @@ import {
   recordGovernanceSnapshot,
   resetGovernanceState,
 } from "@/lib/governance/state";
-import { governedIdentityAccepted, storedAccountAllows } from "@/lib/local-accounts";
+import { storedAccountAllows } from "@/lib/local-accounts";
+import { governedIdentityAccepted } from "@/lib/oidc-identity";
 import { closeStorageProvider } from "@/lib/storage/factory";
 import { grantedSnapshot } from "../../helpers/governance/granted-snapshot";
 

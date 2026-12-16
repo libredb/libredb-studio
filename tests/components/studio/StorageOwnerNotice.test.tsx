@@ -1,0 +1,98 @@
+import "../../setup-dom";
+
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { StorageOwnerNotice } from "@/components/studio/StorageOwnerNotice";
+import type { StorageHold } from "@/hooks/use-storage-sync";
+
+const noCheck = async () => {};
+const KEY = "ada@example.com";
+
+describe("StorageOwnerNotice", () => {
+  afterEach(cleanup);
+
+  test("shows nothing when nothing waits and nothing was refused", () => {
+    const { container } = render(<StorageOwnerNotice hold={null} refusedKeys={[]} onCheck={noCheck} />);
+    expect(container.innerHTML).toBe("");
+  });
+
+  const texts: [string, StorageHold, string][] = [
+    [
+      "pending",
+      { reason: "pending", legacyKeys: [KEY] },
+      `Your saved work waits for confirmation. Saved work from before the upgrade is filed under ${KEY}. An administrator has to confirm it belongs to this account. Until then, changes you make stay in this browser only. They are replaced once the saved work is confirmed, and signing out removes them.`,
+    ],
+    [
+      "pending under several keys",
+      { reason: "pending", legacyKeys: [KEY, "ada"] },
+      `Your saved work waits for confirmation. Saved work from before the upgrade is filed under ${KEY}, ada. An administrator has to confirm it belongs to this account. Until then, changes you make stay in this browser only. They are replaced once the saved work is confirmed, and signing out removes them.`,
+    ],
+    [
+      "pending with no key named",
+      { reason: "pending", legacyKeys: [] },
+      "Your saved work waits for confirmation. Saved work from before the upgrade is filed under an earlier name. An administrator has to confirm it belongs to this account. Until then, changes you make stay in this browser only. They are replaced once the saved work is confirmed, and signing out removes them.",
+    ],
+    [
+      "issuer",
+      { reason: "issuer", legacyKeys: [] },
+      "This account has no server storage. It was signed in by another issuer than the one OIDC_ISSUER names. Ask your administrator to set OIDC_ISSUER to the issuer of your account. Until then, changes you make stay in this browser only. Saved work on the server may replace them later, and signing out removes them.",
+    ],
+    [
+      "unread",
+      { reason: "unread", legacyKeys: [] },
+      "Your saved work could not be read yet. The server did not say where it is filed, and is asked again by itself. Until it answers, changes you make stay in this browser only. They are saved to the server afterwards, unless saved work from before the upgrade came back to this account: that replaces them.",
+    ],
+    [
+      "moved",
+      { reason: "moved", legacyKeys: [] },
+      "Your saved work is ready. Saved work from before the upgrade came back to this account. Reload the page to use it. It replaces the changes you made in this browser, and signing out removes them.",
+    ],
+  ];
+  test.each(texts)("says why the copy is held: %s", (_name, hold, text) => {
+    const { getByTestId } = render(<StorageOwnerNotice hold={hold} refusedKeys={[]} onCheck={noCheck} />);
+    const notice = getByTestId("storage-owner-hold");
+    expect(notice.querySelector("output")?.textContent).toBe(text);
+  });
+
+  test("Check again asks once at a time and says when it last asked", async () => {
+    let answer = () => {};
+    const onCheck = mock(() => new Promise<void>((resolve) => (answer = resolve)));
+    const { getByRole, getByTestId } = render(
+      <StorageOwnerNotice hold={{ reason: "pending", legacyKeys: [KEY] }} refusedKeys={[]} onCheck={onCheck} />,
+    );
+    const button = getByRole("button", { name: "Check again" }) as HTMLButtonElement;
+    expect(getByTestId("storage-owner-hold").textContent).not.toContain("Last checked");
+
+    fireEvent.click(button);
+    expect(button.disabled).toBe(true);
+    await act(async () => answer());
+
+    expect(onCheck).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(false);
+    expect(getByTestId("storage-owner-hold").querySelector("output")?.textContent).toMatch(/ Last checked at .+\.$/);
+  });
+
+  test("offers the reload once the saved work came back", async () => {
+    const onCheck = mock(noCheck);
+    const { getByRole, queryByRole } = render(
+      <StorageOwnerNotice hold={{ reason: "moved", legacyKeys: [] }} refusedKeys={[]} onCheck={onCheck} />,
+    );
+    expect(queryByRole("button", { name: "Check again" })).toBeNull();
+    await act(async () => {
+      fireEvent.click(getByRole("button", { name: "Reload" }));
+    });
+    expect(onCheck).toHaveBeenCalledTimes(1);
+  });
+
+  test("tells which keys belong to another account until it is dismissed", () => {
+    const { getByTestId, getByRole, queryByTestId } = render(
+      <StorageOwnerNotice hold={null} refusedKeys={[KEY, "ada"]} onCheck={noCheck} />,
+    );
+    const notice = getByTestId("storage-owner-refused");
+    expect(notice.querySelector("output")?.textContent).toBe(
+      `Saved work filed under ${KEY}, ada belongs to another account.`,
+    );
+    fireEvent.click(getByRole("button", { name: "Dismiss" }));
+    expect(queryByTestId("storage-owner-refused")).toBeNull();
+  });
+});

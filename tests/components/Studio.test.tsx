@@ -292,6 +292,9 @@ mock.module("@/hooks/use-storage-sync", () => ({
     isReady: true,
     lastSyncedAt: null,
     syncError: null,
+    hold: null,
+    refusedKeys: [],
+    checkHold: async () => {},
     ...storageSyncOverride,
   })),
 }));
@@ -769,6 +772,24 @@ describe("Studio", () => {
   test("shows no storage sync error without one", () => {
     const { queryByTestId } = render(<Studio />);
     expect(queryByTestId("storage-sync-error")).toBeNull();
+  });
+
+  test("shows why the saved work is held, above the editor, and asks again on request", async () => {
+    const checkHold = mock(async () => {});
+    storageSyncOverride = { hold: { reason: "pending", legacyKeys: ["ada@example.com"] }, checkHold };
+    const { getByTestId, getByRole, queryByTestId } = render(<Studio />);
+    expect(getByTestId("storage-owner-hold").textContent).toContain("ada@example.com");
+    expect(queryByTestId("storage-sync-error")).toBeNull();
+    await act(async () => {
+      fireEvent.click(getByRole("button", { name: "Check again" }));
+    });
+    expect(checkHold).toHaveBeenCalledTimes(1);
+  });
+
+  test("shows the earlier key that belongs to another account", () => {
+    storageSyncOverride = { refusedKeys: ["ada@example.com"] };
+    const { getByTestId } = render(<Studio />);
+    expect(getByTestId("storage-owner-refused").textContent).toContain("belongs to another account");
   });
 
   test("shows query toolbar", () => {

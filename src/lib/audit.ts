@@ -71,7 +71,13 @@ export type AuditEventType =
    * plan's subject, a package name and version or `version <n>`; `details` is server text, the set action, base or
    * version and digest. Never a request body, a report, a path, a grant or a connection name.
    */
-  | "provider_set";
+  | "provider_set"
+  /**
+   * What became of the storage rows an earlier release filed under an OIDC user's email, username or bare subject
+   * (src/lib/storage/owner-audit.ts): moved at sign-in, or approved, rejected or deleted by the administrator in `user`.
+   * `target` is the earlier key and `owner` the subject's key whose claim was decided.
+   */
+  | "storage_owner_claim";
 
 /**
  * Why a reason is a closed union and never free text: it is the mechanism that makes redaction
@@ -79,6 +85,17 @@ export type AuditEventType =
  * a request header into an audit record, because there is no field that would accept one.
  */
 export type AuditReason =
+  // What became of an earlier storage key (`storage_owner_claim` events).
+  /** Its rows were filed under the subject's key. */
+  | "owner_rows_moved"
+  /** Nothing moved: a credential does not open, or a connection cannot be bound. The claim holds which. */
+  | "owner_rows_blocked"
+  /** An administrator rejected the subject's claim on it. */
+  | "owner_claim_rejected"
+  /** An administrator deleted its rows. */
+  | "owner_rows_deleted"
+  /** An administrator's decision the store refused, because the claims or rows no longer allow it. */
+  | "owner_claim_conflict"
   // The provider install screen's refusals (`provider_set` events).
   /** The screen may not write the set here: the switch is off, governance holds it or no server store keeps it. */
   | "provider_install_unavailable"
@@ -414,6 +431,13 @@ export interface AuditEvent {
   correlationId?: string;
   /** The internal id of the passkey the event concerns, never the WebAuthn credential ID. */
   passkey?: string;
+  /** The subject's storage key a `storage_owner_claim` event decided a claim of, `sub:` and the subject. */
+  owner?: string;
+  /**
+   * The credentials a `storage_owner_claim` move left out because they do not open, each as its connection id, field
+   * path and reason, never a value. Set only where an administrator approved leaving them out.
+   */
+  omitted?: string;
 }
 
 const MAX_EVENTS = 1000;
@@ -734,6 +758,8 @@ interface AuditLogLine {
   bucket?: string;
   correlation_id?: string;
   passkey?: string;
+  owner?: string;
+  omitted?: string;
 }
 
 function toAuditLine(event: AuditEvent): AuditLogLine {
@@ -756,6 +782,9 @@ function toAuditLine(event: AuditEvent): AuditLogLine {
     ...(event.engineUser ? { engine_user: event.engineUser } : {}),
     // Omitted when unset, like container: most events concern no passkey.
     ...(event.passkey ? { passkey: event.passkey } : {}),
+    // Omitted when unset too: only a storage owner decision sets them.
+    ...(event.owner ? { owner: event.owner } : {}),
+    ...(event.omitted ? { omitted: event.omitted } : {}),
     ...(event.bucket ? { bucket: event.bucket } : {}),
     ...(event.correlationId ? { correlation_id: event.correlationId } : {}),
     // Number.isFinite excludes NaN and +/-Infinity: JSON.stringify(NaN) silently produces `null`,
