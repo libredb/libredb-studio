@@ -1,7 +1,7 @@
 "use client";
 
 import { appFetch } from "@/lib/config/base-path";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import type { DatabaseConnection } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { ApiErrorCode } from "@/lib/api/error-codes";
@@ -14,8 +14,8 @@ import { buildConnectionPayload, catalogField } from "./use-connection-payload";
  * (docs/GOVERNANCE.md#per-user-providers), or a 400 QUERY_ERROR whose sentence is `NO_ACTIVE_TRANSACTION`, which the
  * provider answers after it rolled the transaction back on its own five-minute timer and the route answers under
  * governance for a caller who owns no transaction there, or a 503 TRANSACTION_LOST, after which the provider holds no
- * transaction because the database session it ran on ended. Any other refusal leaves the transaction open on the
- * server, so the editor keeps it.
+ * transaction because the database session it ran on ended. No other refusal says so by its code: whether a COMMIT or
+ * ROLLBACK that failed ended the transaction is the answer's `inTransaction`, which `handleTransaction` reads.
  */
 export function transactionGone(answer: { code?: unknown; error?: unknown }): boolean {
   return (
@@ -38,10 +38,16 @@ export function useTransactionControl({ activeConnection, catalog }: UseTransact
   // from the route), so nothing Studio reads can confirm what a ROLLBACK discarded.
   const [stateUnreported, setStateUnreported] = useState(false);
   const { toast } = useToast();
+  // How many transactions the BEGIN button has opened, which tells the one open now from one opened before it.
+  const begunRef = useRef(0);
 
   const handleTransaction = useCallback(
     async (action: "begin" | "commit" | "rollback") => {
       if (!activeConnection) return;
+      // A COMMIT or ROLLBACK ends only the transaction it was pressed in. By the time it is answered the user may have
+      // begun another one, on another connection or in another database of this one, and that one is still open.
+      const pressedIn = begunRef.current;
+      const begunSince = () => begunRef.current !== pressedIn;
 
       try {
         const res = await appFetch("/api/db/transaction", {
@@ -56,13 +62,23 @@ export function useTransactionControl({ activeConnection, catalog }: UseTransact
 
         const data = await res.json();
         if (!res.ok) {
-          if (transactionGone(data)) setTransactionActive(false);
-          toast({ title: "Transaction Error", description: data.error, variant: "destructive" });
+          // A COMMIT or ROLLBACK that fails can end the transaction all the same: an engine rolls back a transaction
+          // whose COMMIT it refuses, as for a deferred constraint. `inTransaction: false` is the state the server read
+          // after the failure. The title says it, since the engine's sentence often names only the cause and what runs
+          // next is saved on its own.
+          const ended = !begunSince() && (data.inTransaction === false || transactionGone(data));
+          if (ended) setTransactionActive(false);
+          toast({
+            title: ended ? "Transaction Ended" : "Transaction Error",
+            description: data.error,
+            variant: "destructive",
+          });
           return;
         }
 
         if (action === "begin") {
           const unreported = data.stateReported === false;
+          begunRef.current += 1;
           setTransactionActive(true);
           setStateUnreported(unreported);
           toast({
@@ -72,7 +88,7 @@ export function useTransactionControl({ activeConnection, catalog }: UseTransact
               : "BEGIN — all queries will run in this transaction until you COMMIT or ROLLBACK.",
           });
         } else if (action === "commit") {
-          setTransactionActive(false);
+          if (!begunSince()) setTransactionActive(false);
           toast(
             stateUnreported
               ? {
@@ -82,7 +98,7 @@ export function useTransactionControl({ activeConnection, catalog }: UseTransact
               : { title: "Transaction Committed", description: "All changes have been saved." },
           );
         } else if (action === "rollback") {
-          setTransactionActive(false);
+          if (!begunSince()) setTransactionActive(false);
           toast(
             stateUnreported
               ? {

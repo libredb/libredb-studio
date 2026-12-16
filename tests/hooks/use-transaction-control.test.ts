@@ -258,12 +258,12 @@ describe("useTransactionControl", () => {
 
       expect(result.current.transactionActive).toBe(false);
       expect(mockToastError).toHaveBeenCalledWith(
-        "Transaction Error",
+        "Transaction Ended",
         expect.objectContaining({ description: answer.json.error }),
       );
     }
 
-    // Any other refusal leaves the transaction to the user: it is still open on the server.
+    // Any other refusal leaves the transaction to the user: nothing in it says the transaction is gone.
     mockGlobalFetch({ "/api/db/transaction": { ok: true, status: 200, json: { status: "active" } } });
     const { result } = renderHook(() => useTransactionControl({ activeConnection: connection }));
     await act(async () => {
@@ -272,14 +272,205 @@ describe("useTransactionControl", () => {
     mockGlobalFetch({
       "/api/db/transaction": {
         ok: false,
-        status: 400,
-        json: { error: 'deferred constraint "fk" violated', code: "QUERY_ERROR" },
+        status: 409,
+        json: { error: "The COMMIT was not sent.", code: "TRANSACTION_CALL_RUNNING" },
       },
     });
     await act(async () => {
       await result.current.handleTransaction("commit");
     });
     expect(result.current.transactionActive).toBe(true);
+    expect(mockToastError).toHaveBeenLastCalledWith(
+      "Transaction Error",
+      expect.objectContaining({ description: "The COMMIT was not sent." }),
+    );
+  });
+
+  test("a COMMIT or ROLLBACK that fails ends the editor transaction only when the server says none is open", async () => {
+    // PostgreSQL ends a transaction whose COMMIT it refuses, as for a deferred constraint. The route answers the state
+    // it read after the failure: false for none open, true for one still open, null for a state it could not read. The
+    // toast's title says that the transaction ended, since the engine's sentence often names only the cause and what
+    // runs next is saved on its own.
+    const connection = makeConnection();
+    const refusal = 'insert or update on table "child" violates foreign key constraint "child_parent_fkey"';
+    const cases = (["commit", "rollback"] as const).flatMap((action) =>
+      ([false, true, null] as const).map((inTransaction) => ({ action, inTransaction })),
+    );
+    for (const { action, inTransaction } of cases) {
+      mockToastError.mockClear();
+      mockGlobalFetch({ "/api/db/transaction": { ok: true, status: 200, json: { status: "active" } } });
+      const { result } = renderHook(() => useTransactionControl({ activeConnection: connection }));
+      // oxlint-disable-next-line no-await-in-loop -- one answer at a time, each on a fresh hook.
+      await act(async () => {
+        await result.current.handleTransaction("begin");
+      });
+
+      mockGlobalFetch({
+        "/api/db/transaction": { ok: false, status: 400, json: { error: refusal, code: "QUERY_ERROR", inTransaction } },
+      });
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      await act(async () => {
+        await result.current.handleTransaction(action);
+      });
+
+      expect([action, inTransaction, result.current.transactionActive]).toEqual([
+        action,
+        inTransaction,
+        inTransaction !== false,
+      ]);
+      expect(mockToastError).toHaveBeenLastCalledWith(
+        inTransaction === false ? "Transaction Ended" : "Transaction Error",
+        expect.objectContaining({ description: refusal }),
+      );
+    }
+  });
+
+  test("a COMMIT or ROLLBACK answered after the user left its connection keeps the transaction open on the next one", async () => {
+    const left = makeConnection({ id: "left" });
+    const next = makeConnection({ id: "next" });
+    const answers = [
+      ["commit", { ok: false, status: 400, json: { error: "refused", code: "QUERY_ERROR", inTransaction: false } }],
+      ["commit", { ok: false, status: 503, json: { error: "lost", code: "TRANSACTION_LOST" } }],
+      ["commit", { ok: true, status: 200, json: { status: "committed" } }],
+      ["rollback", { ok: true, status: 200, json: { status: "rolled_back" } }],
+    ] as const;
+    for (const [action, answer] of answers) {
+      const late = Promise.withResolvers<(typeof answers)[number][1]>();
+      const begun = { ok: true, status: 200, json: { status: "active" } };
+      mockGlobalFetch({
+        "/api/db/transaction": async (req) => {
+          const sent = (await req.json()) as { action: string };
+          return sent.action === "begin" ? begun : late.promise;
+        },
+      });
+      const { result, rerender } = renderHook(({ activeConnection }) => useTransactionControl({ activeConnection }), {
+        initialProps: { activeConnection: left },
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one answer at a time, each on a fresh hook.
+      await act(async () => {
+        await result.current.handleTransaction("begin");
+      });
+      const pending = result.current.handleTransaction(action);
+      // The connection switch, as Studio makes it: the controls reset, then a transaction on the next connection.
+      rerender({ activeConnection: next });
+      act(() => result.current.resetTransactionState());
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      await act(async () => {
+        await result.current.handleTransaction("begin");
+      });
+
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      await act(async () => {
+        late.resolve(answer);
+        await pending;
+      });
+
+      expect([action, answer.status, result.current.transactionActive]).toEqual([action, answer.status, true]);
+      // Nor does its toast say that the transaction ended, which would be read as the one open here. A refusal is still
+      // told: what was pressed on the other connection was not saved.
+      expect(mockToastError).not.toHaveBeenCalledWith("Transaction Ended", expect.anything());
+      if (!answer.ok) {
+        expect(mockToastError).toHaveBeenLastCalledWith(
+          "Transaction Error",
+          expect.objectContaining({ description: answer.json.error }),
+        );
+      }
+    }
+  });
+
+  test("a COMMIT answered after the user came back to its connection and began again leaves the new transaction open", async () => {
+    // A connection can hold a transaction in each of its databases, so the connection an answer is about does not tell
+    // which transaction it is about.
+    const connection = makeConnection();
+    const late = Promise.withResolvers<{ ok: boolean; status: number; json: unknown }>();
+    mockGlobalFetch({
+      "/api/db/transaction": async (req) => {
+        const sent = (await req.json()) as { action: string };
+        return sent.action === "begin" ? { ok: true, status: 200, json: { status: "active" } } : late.promise;
+      },
+    });
+    const { result, rerender } = renderHook((props) => useTransactionControl(props), {
+      initialProps: { activeConnection: connection, catalog: "first" },
+    });
+    await act(async () => {
+      await result.current.handleTransaction("begin");
+    });
+    const pending = result.current.handleTransaction("commit");
+    rerender({ activeConnection: makeConnection({ id: "other" }), catalog: "other" });
+    act(() => result.current.resetTransactionState());
+    rerender({ activeConnection: connection, catalog: "second" });
+    act(() => result.current.resetTransactionState());
+    await act(async () => {
+      await result.current.handleTransaction("begin");
+    });
+
+    await act(async () => {
+      late.resolve({ ok: false, status: 400, json: { error: "refused", code: "QUERY_ERROR", inTransaction: false } });
+      await pending;
+    });
+
+    expect(result.current.transactionActive).toBe(true);
+    expect(mockToastError).toHaveBeenLastCalledWith(
+      "Transaction Error",
+      expect.objectContaining({ description: "refused" }),
+    );
+  });
+
+  test("a COMMIT refused after the user left its connection says that the transaction ended when none was begun since", async () => {
+    const late = Promise.withResolvers<{ ok: boolean; status: number; json: unknown }>();
+    mockGlobalFetch({
+      "/api/db/transaction": async (req) => {
+        const sent = (await req.json()) as { action: string };
+        return sent.action === "begin" ? { ok: true, status: 200, json: { status: "active" } } : late.promise;
+      },
+    });
+    const { result, rerender } = renderHook(({ activeConnection }) => useTransactionControl({ activeConnection }), {
+      initialProps: { activeConnection: makeConnection({ id: "left" }) },
+    });
+    await act(async () => {
+      await result.current.handleTransaction("begin");
+    });
+    const pending = result.current.handleTransaction("commit");
+    rerender({ activeConnection: makeConnection({ id: "next" }) });
+    act(() => result.current.resetTransactionState());
+
+    await act(async () => {
+      late.resolve({ ok: false, status: 400, json: { error: "refused", code: "QUERY_ERROR", inTransaction: false } });
+      await pending;
+    });
+
+    expect(result.current.transactionActive).toBe(false);
+    expect(mockToastError).toHaveBeenLastCalledWith(
+      "Transaction Ended",
+      expect.objectContaining({ description: "refused" }),
+    );
+  });
+
+  test("a COMMIT answered after its connection was removed still ends the editor transaction", async () => {
+    // With no connection open there is no other transaction the answer could be mistaken for.
+    const late = Promise.withResolvers<{ ok: boolean; status: number; json: unknown }>();
+    mockGlobalFetch({
+      "/api/db/transaction": async (req) => {
+        const sent = (await req.json()) as { action: string };
+        return sent.action === "begin" ? { ok: true, status: 200, json: { status: "active" } } : late.promise;
+      },
+    });
+    const { result, rerender } = renderHook(({ activeConnection }) => useTransactionControl({ activeConnection }), {
+      initialProps: { activeConnection: makeConnection() as DatabaseConnection | null },
+    });
+    await act(async () => {
+      await result.current.handleTransaction("begin");
+    });
+    const pending = result.current.handleTransaction("commit");
+    rerender({ activeConnection: null });
+    expect(result.current.transactionActive).toBe(true);
+
+    await act(async () => {
+      late.resolve({ ok: true, status: 200, json: { status: "committed" } });
+      await pending;
+    });
+
+    expect(result.current.transactionActive).toBe(false);
   });
 
   test("handleTransaction shows destructive toast on network error", async () => {

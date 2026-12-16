@@ -1542,6 +1542,158 @@ describe("POST /api/db/transaction", () => {
     });
   });
 
+  describe("a statement, COMMIT or ROLLBACK that fails answers whether the transaction is still open", () => {
+    const refusal = 'insert or update on table "child" violates foreign key constraint "child_parent_fkey"';
+    const failing = [
+      ["statement", "query", mockTxProvider.queryInTransaction],
+      ["COMMIT", "commit", mockTxProvider.commitTransaction],
+      ["ROLLBACK", "rollback", mockTxProvider.rollbackTransaction],
+    ] as const;
+
+    /** Opens a transaction on `connectionId` and answers the provider's own end of it, with no call of Studio's. */
+    async function begun(connectionId: string) {
+      const provider = openableProvider();
+      asSession("alice");
+      expect((await call(connectionId, { action: "begin" })).status).toBe(200);
+      return provider;
+    }
+
+    /** What an error answer says of the failure and of the transaction. */
+    async function saidOf(response: Response) {
+      const body = await parseResponseJSON<{ code?: string; error?: string; inTransaction?: boolean | null }>(response);
+      return {
+        status: response.status,
+        code: body.code,
+        error: body.error,
+        inTransaction: body.inTransaction,
+      };
+    }
+
+    for (const [name, action, method] of failing) {
+      const request = { action, ...(action === "query" ? { sql: "COMMIT" } : {}) };
+
+      test(`a ${name} that fails and ends the transaction answers inTransaction false`, async () => {
+        const provider = await begun(`open-after-${action}-ended`);
+        // PostgreSQL ends a transaction whose COMMIT it refuses, as for a deferred constraint.
+        method.mockImplementationOnce(async () => {
+          provider.expire();
+          throw new QueryError(refusal, "postgres");
+        });
+
+        expect(await saidOf(await call(`open-after-${action}-ended`, request))).toEqual({
+          status: 400,
+          code: "QUERY_ERROR",
+          error: refusal,
+          inTransaction: false,
+        });
+      });
+
+      test(`a ${name} that fails and leaves the transaction open answers inTransaction true`, async () => {
+        await begun(`open-after-${action}-open`);
+        method.mockImplementationOnce(async () => {
+          throw new QueryError(refusal, "postgres");
+        });
+
+        expect(await saidOf(await call(`open-after-${action}-open`, request))).toEqual({
+          status: 400,
+          code: "QUERY_ERROR",
+          error: refusal,
+          inTransaction: true,
+        });
+      });
+
+      test(`a ${name} that fails and leaves a state Studio cannot read answers inTransaction null`, async () => {
+        const provider = await begun(`open-after-${action}-unread`);
+        method.mockImplementationOnce(async () => {
+          provider.expire();
+          mockTxProvider.isInTransaction.mockImplementationOnce(() => {
+            throw new DatabaseError("The session state could not be read", "postgres");
+          });
+          throw new QueryError(refusal, "postgres");
+        });
+
+        expect(await saidOf(await call(`open-after-${action}-unread`, request))).toEqual({
+          status: 400,
+          code: "QUERY_ERROR",
+          error: refusal,
+          inTransaction: null,
+        });
+      });
+    }
+
+    test("a COMMIT that ends the transaction with a failure that is no database error answers it on the 500 too", async () => {
+      const provider = await begun("open-after-internal");
+      mockTxProvider.commitTransaction.mockImplementationOnce(async () => {
+        provider.expire();
+        throw new TypeError("Cannot read properties of undefined (reading 'command')");
+      });
+
+      const said = await saidOf(await call("open-after-internal", { action: "commit" }));
+
+      expect([said.status, said.inTransaction]).toEqual([500, false]);
+    });
+
+    test("a COMMIT that ends a transaction whose owner's lease has lapsed answers inTransaction false too", async () => {
+      const provider = await begun("open-after-lapsed");
+      // A session without an idle timer of its own still holds the transaction when the five-minute lease lapses.
+      const realNow = Date.now;
+      Date.now = () => realNow() + 6 * 60 * 1000;
+      try {
+        mockTxProvider.commitTransaction.mockImplementationOnce(async () => {
+          expect(transactionOwner(transactionKey("open-after-lapsed"))).toBeNull();
+          provider.expire();
+          throw new QueryError(refusal, "postgres");
+        });
+
+        expect(await saidOf(await call("open-after-lapsed", { action: "commit" }))).toEqual({
+          status: 400,
+          code: "QUERY_ERROR",
+          error: refusal,
+          inTransaction: false,
+        });
+      } finally {
+        Date.now = realNow;
+      }
+    });
+
+    test("a COMMIT Studio stopped waiting for, and one it never sent, answer inTransaction null", async () => {
+      await begun("open-after-no-answer");
+      const commitAnswered = (record: Awaited<ReturnType<HostCore["transactionCall"]>>) =>
+        withCore(
+          (real) => ({
+            ...real,
+            transactionCall: async (session, request, ctx, ports) =>
+              request.action === "commit" ? record : real.transactionCall(session, request, ctx, ports),
+          }),
+          async () => saidOf(await call("open-after-no-answer", { action: "commit" })),
+        );
+
+      const stopped = await commitAnswered({ kind: "stopped", reason: deadlineReason(), settled: Promise.resolve() });
+      const notSent = await commitAnswered({
+        kind: "refused",
+        called: false,
+        refusals: [{ rule: "call-deadline-passed", pointer: "/deadline" }],
+      });
+
+      for (const said of [stopped, notSent]) {
+        expect([said.status, said.code, said.inTransaction]).toEqual([504, "TIMEOUT_ERROR", null]);
+      }
+    });
+
+    test("a refusal before any statement is sent says nothing of the transaction", async () => {
+      await begun("open-after-refused");
+      mockTxProvider.beginTransaction.mockImplementationOnce(async () => {
+        throw new QueryError("Transaction already active", "postgres");
+      });
+
+      const begin = await saidOf(await call("open-after-refused", { action: "begin" }));
+      const unnamed = await saidOf(await call("open-after-refused", { action: "query" }));
+
+      expect([begin.status, begin.inTransaction]).toEqual([400, undefined]);
+      expect([unnamed.status, unnamed.inTransaction]).toEqual([400, undefined]);
+    });
+  });
+
   describe("an unknown session state keeps the transaction and its owner (E21-K2, Q3)", () => {
     interface ErrorBody {
       readonly code: string;
