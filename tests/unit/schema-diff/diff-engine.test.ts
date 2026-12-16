@@ -701,6 +701,30 @@ describe("diffSchemas: a column's type is its declaration where the provider rea
   const name30 = declared("name", "character varying", "character varying(30)");
   const nameBare = declared("name", "character varying");
 
+  test.each([
+    ["enum", "'open','closed'", "'OPEN','closed'"],
+    ["set", "'can''t edit','read'", "'can''t EDIT','read'"],
+    ["enum", "'can\\'t edit','read'", "'can\\'t EDIT','read'"],
+    ["set", "'path\\\\','read'", "'path\\\\','READ'"],
+    ["enum", '"open","closed"', '"OPEN","closed"'],
+  ])("%s preserves case inside %s", (keyword, members, changedMembers) => {
+    const sourceType = `${keyword}(${members})`;
+    const targetType = `${keyword.toUpperCase()}(${changedMembers})`;
+    for (const field of ["declaredType", "type"] as const) {
+      const jobs = (value: string) => [
+        makeTable({ name: "jobs", columns: [{ ...declared("state", keyword), [field]: value }] }),
+      ];
+      const source = jobs(sourceType);
+      expect(diffSchemas(source, jobs(`${keyword.toUpperCase()}(${members})`)).hasChanges).toBe(false);
+      expect(diffSchemas(source, jobs(targetType)).tables[0]?.columns[0]).toMatchObject({
+        action: "modified",
+        columnName: "state",
+        sourceType,
+        targetType,
+      });
+    }
+  });
+
   test("an added table's columns carry the declaration, and a column with none its type", () => {
     const diff = diffSchemas(
       [],
