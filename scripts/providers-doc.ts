@@ -26,7 +26,7 @@
  *   nothing at all is written: no engine is listed without its document's link;
  * - in each of `README_FILES`, the lines from the line `BLOCK_START` to the line `BLOCK_END`, both included: a table of
  *   the engine names, each with the products its compatibility rows name besides its own display name, and a link to
- *   the list. The block is byte-identical in the nine files, so a translation never restates an engine by hand. A
+ *   the list. The block is byte-identical in the ten files, so a translation never restates an engine by hand. A
  *   README that does not hold each marker exactly once, as a line of its own, start before end, is refused by name,
  *   and nothing at all is written.
  *
