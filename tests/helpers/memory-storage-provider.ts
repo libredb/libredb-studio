@@ -19,7 +19,7 @@ import type { DatabaseConnection } from "@/lib/types";
  * the stored connection list and writes nothing when its callback throws, as the shipped providers' transaction does.
  *
  * For the decorator, re-seal and security tests, which need the store's behaviour without a database. Passkeys are not
- * modelled, nor is the provider set: each of their methods throws, by name.
+ * modelled, nor are the provider set and the owner claims: each of their methods throws, by name.
  */
 export class MemoryStorageProvider implements SealableStorageProvider {
   /** `${owner}\u0000${collection}` to the stored JSON text. */
@@ -238,5 +238,37 @@ export class MemoryStorageProvider implements SealableStorageProvider {
 
   listConnectionEngines(): never {
     return this.noProviderSet("listConnectionEngines");
+  }
+
+  private noOwnerClaims(method: string): never {
+    throw new Error(`MemoryStorageProvider does not model owner claims (${method})`);
+  }
+
+  listOwnerKeys(): never {
+    return this.noOwnerClaims("listOwnerKeys");
+  }
+
+  recordOwnerClaims(): never {
+    return this.noOwnerClaims("recordOwnerClaims");
+  }
+
+  listOwnerClaims(): never {
+    return this.noOwnerClaims("listOwnerClaims");
+  }
+
+  readOwnerClaims(): never {
+    return this.noOwnerClaims("readOwnerClaims");
+  }
+
+  refuseOwnerClaim(): never {
+    return this.noOwnerClaims("refuseOwnerClaim");
+  }
+
+  deleteOwnerRows(): never {
+    return this.noOwnerClaims("deleteOwnerRows");
+  }
+
+  moveResealedOwnerRows(): never {
+    return this.noOwnerClaims("moveResealedOwnerRows");
   }
 }

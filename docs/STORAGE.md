@@ -108,7 +108,7 @@ On the first API request, the SQLite provider:
 2. **Creates the database file**: `libredb-storage.db` is created by `better-sqlite3`
 3. **Enables WAL mode**: Write-Ahead Logging for better concurrent read performance
 4. **Turns foreign keys on**: `PRAGMA foreign_keys = ON`, read back, so passkeys follow their account; the start fails if the engine does not enable it
-5. **Creates the tables**: `storage_meta`, `user_storage`, `accounts`, the three passkey tables and the three provider set tables, with the schema below
+5. **Creates the tables**: `storage_meta`, `user_storage`, `accounts`, the three passkey tables, the three provider set tables and `storage_owner_claims`, with the schema below
 
 No manual setup, no migrations, no SQL scripts needed.
 
@@ -252,6 +252,23 @@ CREATE TABLE IF NOT EXISTS provider_replicas (
   booted_at       TEXT NOT NULL,
   seen_at         TEXT NOT NULL
 );
+
+-- Owner claims: see "The owner claims table" below.
+CREATE TABLE IF NOT EXISTS storage_owner_claims (
+  legacy_key     TEXT NOT NULL,
+  issuer         TEXT NOT NULL,
+  subject        TEXT NOT NULL,
+  display_name   TEXT NOT NULL,
+  evidence       TEXT NOT NULL,
+  state          TEXT NOT NULL,
+  blocked_reason TEXT,
+  offered_at     TEXT NOT NULL,
+  decided_at     TEXT,
+  decided_by     TEXT,
+  PRIMARY KEY (legacy_key, subject)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_key ON storage_owner_claims (legacy_key) WHERE state = 'moved';
+CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_subject ON storage_owner_claims (subject) WHERE state = 'moved';
 ```
 
 ---
@@ -293,7 +310,7 @@ On the first API request, the PostgreSQL provider:
 
 1. **Creates a connection pool**: max 5 connections, 30s idle timeout
 2. **Handles idle-client failures**: the pool gets an `error` listener immediately (see below)
-3. **Creates the tables**: `storage_meta`, `user_storage`, `accounts`, the three passkey tables and the three provider set tables, with the schema below, via `CREATE TABLE IF NOT EXISTS` on every start
+3. **Creates the tables**: `storage_meta`, `user_storage`, `accounts`, the three passkey tables, the three provider set tables and `storage_owner_claims`, with the schema below, via `CREATE TABLE IF NOT EXISTS` on every start
 
 The database itself must already exist. The **tables** are auto-created, but the **database** is not.
 
@@ -312,11 +329,11 @@ The PostgreSQL user specified in `STORAGE_POSTGRES_URL` needs:
 |-----------|-----|
 | `CREATE` on the schema | Every start runs `CREATE TABLE IF NOT EXISTS`, and PostgreSQL checks this privilege even when the table already exists |
 | `REFERENCES` on `accounts` | The passkey tables' foreign keys, only while the app creates those tables itself |
-| `SELECT`, `INSERT`, `UPDATE`, `DELETE` | Read and write the nine tables; deleting an account or a passkey, purging spent passkey challenges, applying or purging a provider set plan and pruning a replica row delete rows. Applying a plan takes `LOCK TABLE provider_set_versions IN EXCLUSIVE MODE`, which `UPDATE` covers. The credential re-seal also takes `LOCK TABLE ... IN EXCLUSIVE MODE` on `storage_meta`, `accounts` and `user_storage`, which `UPDATE` covers, and creates its backup tables with the `CREATE` above ([Re-sealing the store](#re-sealing-the-store)) |
+| `SELECT`, `INSERT`, `UPDATE`, `DELETE` | Read and write the ten tables; deleting an account or a passkey, deleting the rows of an earlier owner key, purging spent passkey challenges, applying or purging a provider set plan and pruning a replica row delete rows. Applying a plan takes `LOCK TABLE provider_set_versions IN EXCLUSIVE MODE`, which `UPDATE` covers, and every write of an owner claim takes the same lock on `storage_owner_claims`. The credential re-seal also takes `LOCK TABLE ... IN EXCLUSIVE MODE` on `storage_meta`, `accounts` and `user_storage`, which `UPDATE` covers, and creates its backup tables with the `CREATE` above ([Re-sealing the store](#re-sealing-the-store)) |
 
 The app user owns the tables it creates, which covers the data privileges on them.
 A default PostgreSQL 17 `public` schema grants other roles no `CREATE`, so grant it explicitly (`GRANT CREATE ON SCHEMA public TO libredb_app;`) when the app user does not own the schema.
-A missing privilege stops the start with an error that names the passkey tables, the privileges and the manual DDL below.
+A missing privilege stops the start with an error that names the passkey tables and `storage_owner_claims`, the privileges and the manual DDL below.
 Measured on PostgreSQL 17.11; which earlier versions check `CREATE` the same way was not measured.
 
 ### A Named Schema (`STORAGE_POSTGRES_SCHEMA`)
@@ -516,11 +533,28 @@ CREATE TABLE IF NOT EXISTS provider_replicas (
   booted_at       TEXT NOT NULL,
   seen_at         TEXT NOT NULL
 );
+
+-- Owner claims: see "The owner claims table" below.
+CREATE TABLE IF NOT EXISTS storage_owner_claims (
+  legacy_key     TEXT NOT NULL,
+  issuer         TEXT NOT NULL,
+  subject        TEXT NOT NULL,
+  display_name   TEXT NOT NULL,
+  evidence       TEXT NOT NULL,
+  state          TEXT NOT NULL,
+  blocked_reason TEXT,
+  offered_at     TEXT NOT NULL,
+  decided_at     TEXT,
+  decided_by     TEXT,
+  PRIMARY KEY (legacy_key, subject)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_key ON storage_owner_claims (legacy_key) WHERE state = 'moved';
+CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_subject ON storage_owner_claims (subject) WHERE state = 'moved';
 ```
 
 #### Minimal Privileges (When Table Already Exists)
 
-If a DBA creates all nine tables, the app user needs no `REFERENCES`, but it still needs `CREATE` on the schema, because every start runs `CREATE TABLE IF NOT EXISTS` and PostgreSQL checks that privilege even for a table that exists:
+If a DBA creates all ten tables, the app user needs no `REFERENCES`, but it still needs `CREATE` on the schema, because every start runs `CREATE TABLE IF NOT EXISTS` and PostgreSQL checks that privilege even for a table that exists:
 
 ```sql
 GRANT CREATE ON SCHEMA public TO libredb_app;
@@ -535,10 +569,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON passkey_spent_challenges TO libredb_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON provider_set_versions TO libredb_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON provider_set_plans TO libredb_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON provider_replicas TO libredb_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON storage_owner_claims TO libredb_app;
 ```
 
 The earlier claim that data grants alone suffice does not hold where the schema gives the app user no `CREATE`, as on a default PostgreSQL 17.
-The app user need not own the tables: Studio creates a passkey index only when it is missing, because PostgreSQL checks ownership before it honours `IF NOT EXISTS` on `CREATE INDEX`, so the DBA creates both passkey indexes with the tables.
+The app user need not own the tables: Studio creates an index only when it is missing, because PostgreSQL checks ownership before it honours `IF NOT EXISTS` on `CREATE INDEX`, so the DBA creates the two passkey indexes and the two owner claim indexes with the tables.
 A start that needs no `CREATE` at all is backlog PK9.
 
 ---
@@ -967,6 +1002,7 @@ With `<stamp>` the backup's suffix and every name schema-qualified when `STORAGE
 
 ```sql
 BEGIN;
+DELETE FROM storage_owner_claims;
 DELETE FROM provider_replicas;
 DELETE FROM provider_set_plans;
 DELETE FROM provider_set_versions;
@@ -985,6 +1021,7 @@ INSERT INTO passkey_spent_challenges SELECT * FROM passkey_spent_challenges_pre_
 INSERT INTO provider_set_versions SELECT * FROM provider_set_versions_pre_reseal_<stamp>;
 INSERT INTO provider_set_plans SELECT * FROM provider_set_plans_pre_reseal_<stamp>;
 INSERT INTO provider_replicas SELECT * FROM provider_replicas_pre_reseal_<stamp>;
+INSERT INTO storage_owner_claims SELECT * FROM storage_owner_claims_pre_reseal_<stamp>;
 COMMIT;
 ```
 
@@ -1183,7 +1220,7 @@ For the third, stop every older server, then re-enter the affected credentials; 
 
 ## Database Schema Reference
 
-Both SQLite and PostgreSQL use the same nine tables. They are auto-created on first request, but the full DDL is provided here for reference. `storage_meta` holds facts about the store itself. `user_storage` holds each person's product data. `accounts` holds local email/password identities when the server store is on. `passkey_users`, `passkey_credentials` and `passkey_spent_challenges` hold passkeys ([PASSKEYS.md](./PASSKEYS.md)). `provider_set_versions`, `provider_set_plans` and `provider_replicas` hold the deployment's provider set ([The provider set tables](#the-provider-set-tables)).
+Both SQLite and PostgreSQL use the same ten tables. They are auto-created on first request, but the full DDL is provided here for reference. `storage_meta` holds facts about the store itself. `user_storage` holds each person's product data. `accounts` holds local email/password identities when the server store is on. `passkey_users`, `passkey_credentials` and `passkey_spent_challenges` hold passkeys ([PASSKEYS.md](./PASSKEYS.md)). `provider_set_versions`, `provider_set_plans` and `provider_replicas` hold the deployment's provider set ([The provider set tables](#the-provider-set-tables)). `storage_owner_claims` records which provider subject the rows filed under an earlier owner key belong to ([The owner claims table](#the-owner-claims-table)).
 
 ### SQLite
 
@@ -1275,6 +1312,23 @@ CREATE TABLE IF NOT EXISTS provider_replicas (
   booted_at       TEXT NOT NULL,
   seen_at         TEXT NOT NULL
 );
+
+-- Owner claims: see "The owner claims table" below.
+CREATE TABLE IF NOT EXISTS storage_owner_claims (
+  legacy_key     TEXT NOT NULL,
+  issuer         TEXT NOT NULL,
+  subject        TEXT NOT NULL,
+  display_name   TEXT NOT NULL,
+  evidence       TEXT NOT NULL,
+  state          TEXT NOT NULL,
+  blocked_reason TEXT,
+  offered_at     TEXT NOT NULL,
+  decided_at     TEXT,
+  decided_by     TEXT,
+  PRIMARY KEY (legacy_key, subject)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_key ON storage_owner_claims (legacy_key) WHERE state = 'moved';
+CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_subject ON storage_owner_claims (subject) WHERE state = 'moved';
 ```
 
 ### PostgreSQL
@@ -1366,6 +1420,23 @@ CREATE TABLE IF NOT EXISTS provider_replicas (
   booted_at       TEXT NOT NULL,
   seen_at         TEXT NOT NULL
 );
+
+-- Owner claims: see "The owner claims table" below.
+CREATE TABLE IF NOT EXISTS storage_owner_claims (
+  legacy_key     TEXT NOT NULL,
+  issuer         TEXT NOT NULL,
+  subject        TEXT NOT NULL,
+  display_name   TEXT NOT NULL,
+  evidence       TEXT NOT NULL,
+  state          TEXT NOT NULL,
+  blocked_reason TEXT,
+  offered_at     TEXT NOT NULL,
+  decided_at     TEXT,
+  decided_by     TEXT,
+  PRIMARY KEY (legacy_key, subject)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_key ON storage_owner_claims (legacy_key) WHERE state = 'moved';
+CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_subject ON storage_owner_claims (subject) WHERE state = 'moved';
 ```
 
 ### Schema Explanation
@@ -1435,6 +1506,40 @@ The removal warning reads the owner, id, name and type of every stored connectio
 An older Studio never names these tables: it creates none, reads none, installs no stored set, and its re-seal backs up only the six tables it knows.
 Downgrading therefore leaves the rows in place, and the replicas of the older version stop reporting, so the rollout view shows their rows as not seen since.
 Upgrading again finds the rows and installs the desired set at the next start.
+
+### The owner claims table
+
+`storage_owner_claims` records which provider subject the `user_storage` rows filed under an earlier owner key (an email, a username or a bare subject) belong to, so they can be filed under that subject's key, `sub:` followed by the subject.
+Every server store creates the table.
+No route or sign-in writes a claim or moves a row yet.
+
+| Column | Meaning |
+|--------|---------|
+| `legacy_key` | The earlier key, the `user_id` the rows are filed under. A key that starts with `sub:` is never one |
+| `issuer`, `subject` | The identity provider and its subject for the user who offered, without the `sub:` prefix |
+| `display_name` | The user's display name when they offered |
+| `evidence` | What in the token names the key: `subject`, `verified-email`, `email` (no marker), `unverified-email` or `username` |
+| `state` | `pending`, `blocked`, `moved` or `refused` |
+| `blocked_reason` | Why the last move moved nothing, naming connection ids and field paths and never a value; empty unless `blocked` |
+| `offered_at`, `decided_at`, `decided_by` | When the user last offered, and when and by which administrator the claim was decided; `decided_by` stays empty for a decision no administrator made |
+
+A claim is recorded only for a key that has rows.
+A later offer by the same subject refreshes the claim while it is `pending` or `blocked`, and changes nothing once it is decided.
+
+A move is one transaction.
+It files every row of the key under the subject, seals each credential again for the new key ([Where a sealed value opens](#where-a-sealed-value-opens)), marks the claim `moved`, and marks every undecided claim of another subject on that key `refused`.
+A plain `UPDATE user_storage SET user_id = ...` is no substitute: a sealed credential does not open under another owner.
+When a credential does not open, or a connection cannot be bound, no row moves and the claim reads `blocked` with the reason.
+That covers a value the store refuses as `retired`, and a connection whose engine this server does not serve.
+A blocked claim can be moved again once the cause is gone.
+
+One key moves to at most one subject, and one subject receives at most one key; the two partial unique indexes hold this for any writer.
+A move is refused when the subject has rows of its own, since the two would have to be merged.
+Two servers that decide the same key at once cannot both win: the second waits and reads the claim the first one settled.
+On PostgreSQL every claim write holds the table with `LOCK TABLE ... IN EXCLUSIVE MODE`, so reads go on; on SQLite the write lock of an immediate transaction does the same.
+
+An older Studio does not read this table, nor a row filed under `sub:` unless governance or OpenShift sign-in is on, so a user whose rows moved finds an empty workspace there.
+If it writes rows under a moved key again, they stay there: a new offer for the key by another subject is recorded as `refused`, and the rows can only be deleted.
 
 ---
 
@@ -1526,7 +1631,7 @@ this product does not rewrite it in place.
 
 ### 3.2 Server Database Schema
 
-Both SQLite and PostgreSQL use the same logical schema: `user_storage` holds collection-based JSON blobs, `accounts` holds the local identity registry, and the provider set tables hold the deployment's provider set:
+Both SQLite and PostgreSQL use the same logical schema: `user_storage` holds collection-based JSON blobs, `accounts` holds the local identity registry, the provider set tables hold the deployment's provider set, and `storage_owner_claims` holds which subject an earlier owner key belongs to:
 
 ```sql
 CREATE TABLE IF NOT EXISTS storage_meta (
@@ -1590,6 +1695,14 @@ CREATE TABLE IF NOT EXISTS provider_replicas (    -- what each server process ru
   replica TEXT PRIMARY KEY,                       -- host name
   ...                                             -- running version and digest, state, detail, booted_at, seen_at
 );
+
+CREATE TABLE IF NOT EXISTS storage_owner_claims ( -- which subject an earlier owner key's rows belong to
+  legacy_key TEXT NOT NULL,                       -- the user_id the rows are filed under
+  subject    TEXT NOT NULL,                       -- they move to the key sub:<subject>
+  state      TEXT NOT NULL,                       -- pending, blocked, moved or refused
+  ...                                             -- issuer, display name, evidence, blocked reason, times, decider
+  PRIMARY KEY (legacy_key, subject)
+);
 ```
 
 `user_storage` is intentionally simple:
@@ -1626,19 +1739,20 @@ connection_groups → libredb_connection_groups
 ```
 src/lib/storage/
 ├── index.ts              # Barrel export, preserves @/lib/storage import path
-├── types.ts              # StorageData, StorageCollection, ServerStorageProvider, PasskeyStore, ProviderSetStore
+├── types.ts              # StorageData, StorageCollection, ServerStorageProvider, PasskeyStore, ProviderSetStore, OwnerClaimStore
 ├── local-storage.ts      # Pure localStorage CRUD (SSR-safe)
 ├── storage-facade.ts     # Public storage object with domain methods
 ├── provider-type.ts      # getStorageProviderType(), import-free so the proxy can read it
 ├── factory.ts            # Env-based provider instantiation (singleton)
 ├── owner-key.ts          # storageOwnerKey(): the user_id a session's rows are filed under
+├── owner-claim-row.ts    # storage_owner_claims rows, and the rules both providers decide a claim by
 ├── passkey-row.ts        # passkey_credentials row to StoredPasskey, refusing a malformed row
 ├── provider-set-row.ts   # provider set rows, refusing an unknown value, and the connection engine listing
 ├── secret-fields.ts      # Which connection fields are secret or identity, and the one walk over them
 ├── encryption.ts         # The key, and sealSecret / openSecret / readStoredSecret under a binding
 ├── envelope-binding.ts   # Where a v2 envelope opens: owner, record, field and identity digest
 ├── envelope-claim.ts     # isEnvelopeClaim(): the version-tag shape rule, import-free
-├── connection-secrets.ts # Seals, opens and re-seals a connection list for its owner
+├── connection-secrets.ts # Seals, opens and re-seals a connection list for its owner, or for a new one
 ├── encrypting-provider.ts # withCredentialEncryption(): the decorator the factory installs
 ├── envelope-settings.ts  # STORAGE_ENCRYPTION_RESEAL and STORAGE_ENCRYPTION_REQUIRE_V2, parsed
 ├── reseal.ts             # resealStore(): the operator re-seal's rule for each stored value
@@ -1723,7 +1837,7 @@ All read methods are **synchronous**: they read from `localStorage` only. No net
 **File:** `src/lib/storage/types.ts`
 
 ```typescript
-interface ServerStorageProvider extends PasskeyStore, ProviderSetStore {
+interface ServerStorageProvider extends PasskeyStore, ProviderSetStore, OwnerClaimStore {
   initialize(): Promise<void>;
   getAllData(userId: string): Promise<Partial<StorageData>>;
   getCollection<K extends StorageCollection>(
@@ -1761,6 +1875,14 @@ interface SealableStorageProvider extends ServerStorageProvider {
     data: Omit<Partial<StorageData>, "connections">,
     connections: (stored: string | null) => DatabaseConnection[]
   ): Promise<void>;
+  // moveOwnerRows below, with the connections row sealed again by `reseal` inside the transaction, or blocked by it.
+  moveResealedOwnerRows(move: OwnerRowsMove, reseal: OwnerConnectionsReseal): Promise<StoredOwnerClaim>;
+}
+
+// What getStorageProvider() returns: the store behind the credential decorator, which alone can move sealed rows.
+interface SealedStorageProvider extends ServerStorageProvider {
+  // Resolves to the claim, "moved" or "blocked"; any other obstacle is an OwnerClaimConflict and writes nothing.
+  moveOwnerRows(move: OwnerRowsMove): Promise<StoredOwnerClaim>;
 }
 
 interface AccountUpdateOptions {
@@ -1795,6 +1917,16 @@ interface ProviderSetStore {
   pruneReplicas(seenBefore: string): Promise<number>;
   // Owner, id, name and type of every stored connection, read without opening anything; unreadable rows named.
   listConnectionEngines(): Promise<StoredConnectionEngines>;
+}
+
+// The owner claims table; the credential decorator forwards every method unchanged.
+interface OwnerClaimStore {
+  listOwnerKeys(): Promise<StoredOwnerKey[]>;                        // every user_id with rows, subjects' keys included
+  recordOwnerClaims(offers: readonly OwnerClaimOffer[]): Promise<void>; // only for keys that have rows
+  listOwnerClaims(): Promise<StoredOwnerClaim[]>;
+  readOwnerClaims(subject: string): Promise<StoredOwnerClaim[]>;
+  refuseOwnerClaim(refusal: OwnerClaimRefusal): Promise<StoredOwnerClaim>; // "claim-missing" or "claim-settled"
+  deleteOwnerRows(legacyKey: string): Promise<number>;               // "claim-open" while a claim on it is undecided
 }
 ```
 

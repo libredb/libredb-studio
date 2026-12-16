@@ -18,10 +18,10 @@ function restore(keys: string[]) {
   }
 }
 
-/** A provider set method the seed never calls: it fails by name if it ever does. */
+/** A provider set or owner claim method the seed never calls: it fails by name if it ever does. */
 function unmodelled(method: string): () => Promise<never> {
   return async () => {
-    throw new Error(`the seed stub does not model the provider set (${method})`);
+    throw new Error(`the seed stub does not model ${method}`);
   };
 }
 
@@ -59,6 +59,12 @@ function stub(overrides: Partial<ServerStorageProvider>): ServerStorageProvider 
     listReplicas: unmodelled("listReplicas"),
     pruneReplicas: unmodelled("pruneReplicas"),
     listConnectionEngines: unmodelled("listConnectionEngines"),
+    listOwnerKeys: unmodelled("listOwnerKeys"),
+    recordOwnerClaims: unmodelled("recordOwnerClaims"),
+    listOwnerClaims: unmodelled("listOwnerClaims"),
+    readOwnerClaims: unmodelled("readOwnerClaims"),
+    refuseOwnerClaim: unmodelled("refuseOwnerClaim"),
+    deleteOwnerRows: unmodelled("deleteOwnerRows"),
     ...overrides,
   };
 }

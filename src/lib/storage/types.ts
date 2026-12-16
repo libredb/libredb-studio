@@ -80,7 +80,7 @@ export const STORAGE_COLLECTIONS: StorageCollection[] = [
  * Server-side storage provider interface.
  * Implements the Strategy Pattern — SQLite and PostgreSQL both implement this.
  */
-export interface ServerStorageProvider extends PasskeyStore, ProviderSetStore {
+export interface ServerStorageProvider extends PasskeyStore, ProviderSetStore, OwnerClaimStore {
   /** Create tables if they don't exist */
   initialize(): Promise<void>;
   /** Get all collections for a user */
@@ -154,6 +154,28 @@ export interface SealableStorageProvider extends ServerStorageProvider {
     data: Omit<Partial<StorageData>, "connections">,
     connections: (stored: string | null) => DatabaseConnection[],
   ): Promise<void>;
+  /**
+   * `SealedStorageProvider.moveOwnerRows`, with `reseal` called inside the transaction on the earlier key's
+   * `connections` row as stored, when it has one: its `data` replaces the row's, and its `reason` moves nothing and is
+   * recorded on the claim. A throw from it writes nothing and is rethrown. It is here, and not on
+   * `ServerStorageProvider`, because a row moved without the re-seal holds credentials that no longer open.
+   */
+  moveResealedOwnerRows(move: OwnerRowsMove, reseal: OwnerConnectionsReseal): Promise<StoredOwnerClaim>;
+}
+
+/**
+ * The store as the factory hands it out (./factory.ts): behind the credential decorator, which alone can move rows to
+ * another owner, since every sealed credential is bound to the owner it is stored under (./envelope-binding.ts).
+ */
+export interface SealedStorageProvider extends ServerStorageProvider {
+  /**
+   * File every `user_storage` row of `move.legacyKey` under `move.subject`'s key, its credentials sealed again for that
+   * key, in one transaction: the claim becomes `moved` and every undecided claim of another subject on the key becomes
+   * `refused`. When a credential does not open, or a connection cannot be bound, no row moves, the claim becomes
+   * `blocked` with the reason, and it can be moved again later. The resolved claim's `state` says which of the two
+   * happened. Anything else that forbids the move is an `OwnerClaimConflict`, and nothing is written.
+   */
+  moveOwnerRows(move: OwnerRowsMove): Promise<StoredOwnerClaim>;
 }
 
 /**
@@ -590,4 +612,122 @@ export interface ProviderSetStore {
   pruneReplicas(seenBefore: string): Promise<number>;
   /** Every stored connection's owner, id, name and type, read without opening anything, and the rows that do not read. */
   listConnectionEngines(): Promise<StoredConnectionEngines>;
+}
+
+/**
+ * What in a user's token names an earlier key: its subject, its email marked verified, its email with no marker, its
+ * email marked unverified, or its username. A row holding any other value is refused by name when read.
+ */
+export const OWNER_CLAIM_EVIDENCE = ["subject", "verified-email", "email", "unverified-email", "username"] as const;
+export type OwnerClaimEvidence = (typeof OWNER_CLAIM_EVIDENCE)[number];
+
+/**
+ * `pending` waits for a decision; `blocked` waits too, after a move that found a credential it could not seal again;
+ * `moved` and `refused` are decided. A row holding any other value is refused by name when read.
+ */
+export const OWNER_CLAIM_STATES = ["pending", "blocked", "moved", "refused"] as const;
+export type OwnerClaimState = (typeof OWNER_CLAIM_STATES)[number];
+
+/** One sign-in's statement that rows filed under an earlier key may be its user's. Times are ISO-8601 text. */
+export interface OwnerClaimOffer {
+  /** The `user_id` the rows are filed under: an email, a username or a bare subject, never a subject's own key. */
+  legacyKey: string;
+  issuer: string;
+  /** The provider's subject, without the `sub:` prefix of its key. */
+  subject: string;
+  displayName: string;
+  evidence: OwnerClaimEvidence;
+  offeredAt: string;
+}
+
+/** One row of `storage_owner_claims`, at most one per earlier key and subject. */
+export interface StoredOwnerClaim extends OwnerClaimOffer {
+  state: OwnerClaimState;
+  /** Why the rows did not move, naming connection ids and field paths and never a value; null unless `blocked`. */
+  blockedReason: string | null;
+  /** Null until the claim is decided. */
+  decidedAt: string | null;
+  /** The administrator who decided; null until then, and for a decision no administrator made. */
+  decidedBy: string | null;
+}
+
+/** One owner that has `user_storage` rows, a subject's key or an earlier one. */
+export interface StoredOwnerKey {
+  key: string;
+  collections: string[];
+  /** The time of the newest write among its rows. */
+  updatedAt: string;
+}
+
+export interface OwnerRowsMove {
+  legacyKey: string;
+  subject: string;
+  decidedAt: string;
+  /** The administrator who approved the move, or null for one made at sign-in. */
+  decidedBy: string | null;
+  /** Refuse the move as `contested` when any other subject ever offered for the key, whatever became of that claim. */
+  onlyUncontested: boolean;
+}
+
+export interface OwnerClaimRefusal {
+  legacyKey: string;
+  subject: string;
+  decidedAt: string;
+  decidedBy: string;
+}
+
+/** A `connections` row sealed again for its new owner, or why it cannot be (`StoredOwnerClaim.blockedReason`). */
+export type ResealedOwnerConnections = { kind: "resealed"; data: string } | { kind: "blocked"; reason: string };
+export type OwnerConnectionsReseal = (stored: string) => ResealedOwnerConnections;
+
+/**
+ * `claim-missing`: no such claim. `claim-settled`: it is moved or refused already. `claim-open`: a claim on the key
+ * waits for a decision, so its rows are not deleted. `subject-bound`: the subject already received another key.
+ * `contested`: another subject offered for the key. `key-empty`: the earlier key has no rows. `subject-has-rows`: the
+ * subject has rows of its own, which a move would have to merge.
+ */
+export type OwnerClaimConflictReason =
+  | "claim-missing"
+  | "claim-settled"
+  | "claim-open"
+  | "subject-bound"
+  | "contested"
+  | "key-empty"
+  | "subject-has-rows";
+
+/** An owner claim write the store refused on its own invariants. Nothing was written. */
+export class OwnerClaimConflict extends Error {
+  constructor(readonly reason: OwnerClaimConflictReason) {
+    super(`owner claim refused: ${reason}`);
+    this.name = "OwnerClaimConflict";
+  }
+}
+
+/**
+ * Which subject the rows filed under an earlier key belong to (docs/STORAGE.md, "The owner claims table"). Every write
+ * holds the claims against every other claim write, so decisions on one key or one subject are made one at a time. The
+ * rows carry no credential, so the credential decorator forwards every method unchanged; the move itself is
+ * `SealedStorageProvider.moveOwnerRows`.
+ */
+export interface OwnerClaimStore {
+  /** Every owner that has rows, ordered by key, each with its collections in order. */
+  listOwnerKeys(): Promise<StoredOwnerKey[]>;
+  /**
+   * In one transaction, for each offer whose earlier key has rows: insert a `pending` claim, or a `refused` one when the
+   * key already moved to another subject, or refresh the issuer, display name, evidence and time of the claim the
+   * subject already has while it is undecided. An offer for a key with no rows, or on a decided claim, changes nothing.
+   * Throws, and records none of them, when an offer names a subject's own key.
+   */
+  recordOwnerClaims(offers: readonly OwnerClaimOffer[]): Promise<void>;
+  /** Every claim, ordered by earlier key, then offer time, then subject. */
+  listOwnerClaims(): Promise<StoredOwnerClaim[]>;
+  /** The claims of one subject, in the same order. */
+  readOwnerClaims(subject: string): Promise<StoredOwnerClaim[]>;
+  /** Decide an undecided claim as `refused`; otherwise `OwnerClaimConflict` `claim-missing` or `claim-settled`. */
+  refuseOwnerClaim(refusal: OwnerClaimRefusal): Promise<StoredOwnerClaim>;
+  /**
+   * Delete every row of an earlier key and resolve to how many; `OwnerClaimConflict` `claim-open` while a claim on it is
+   * undecided. Throws for a subject's own key. The claims stay, as the record of what was decided.
+   */
+  deleteOwnerRows(legacyKey: string): Promise<number>;
 }
