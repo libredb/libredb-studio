@@ -4,6 +4,7 @@ import { logger } from "@/lib/logger";
 import { derivedSigningKey } from "@/lib/config/auth-env";
 import { getBasePath } from "@/lib/config/base-path";
 import { AuthConfigError } from "@/lib/auth-errors";
+import { configuredHosts } from "@/lib/api/origin-check";
 import { readTrustProxyHeaders } from "@/lib/security/config";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -378,6 +379,13 @@ export async function decryptState(token: string): Promise<OIDCState> {
 
 // ─── Public Origin (reverse proxy / PaaS) ──────────────────────────────────
 
+let warnedUnlistedForwardedHost = false;
+
+/** Test seam: clears the warn-once latch so each case observes a fresh process. */
+export function resetOidcOriginWarnings(): void {
+  warnedUnlistedForwardedHost = false;
+}
+
 /** Read the browser-facing Studio URL and return its origin for use with withBasePath(). */
 export function readOidcPublicOrigin(): string | undefined {
   const configured = process.env.OIDC_PUBLIC_URL?.trim();
@@ -427,9 +435,26 @@ export function getPublicOrigin(request: Request): string {
     : undefined;
   const proto = forwardedProto === "http" || forwardedProto === "https" ? forwardedProto : null;
 
+  const requestHost = request.headers.get("host")?.trim();
+  if (forwardedHost && !warnedUnlistedForwardedHost) {
+    const allowedHosts = configuredHosts();
+    const normalizedForwarded = forwardedHost.toLowerCase();
+    if (
+      allowedHosts.length > 0 &&
+      normalizedForwarded !== requestHost?.toLowerCase() &&
+      !allowedHosts.includes(normalizedForwarded)
+    ) {
+      warnedUnlistedForwardedHost = true;
+      logger.warn(
+        "Derived OIDC redirect origin from X-Forwarded-Host outside ALLOWED_ORIGINS; set OIDC_PUBLIC_URL to pin the public origin.",
+        { route: "oidc", forwardedHost },
+      );
+    }
+  }
+
   const candidates = [
     [forwardedHost, "https"],
-    [request.headers.get("host")?.trim(), requestUrl.protocol === "https:" ? "https" : "http"],
+    [requestHost, requestUrl.protocol === "https:" ? "https" : "http"],
   ] as const;
 
   for (const [host, fallbackProto] of candidates) {
