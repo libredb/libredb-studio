@@ -1,6 +1,7 @@
 import { INVALID_REQUEST_BODY, readJsonObject } from "@/lib/api/json-object-body";
 import { pageOptionError } from "@/lib/api/page-probe";
 import { NextRequest, NextResponse } from "next/server";
+import type { SessionState } from "@libredb/provider-sdk/errors";
 import { sessionPrincipal } from "@/lib/session-principal";
 import { editorCacheKey } from "@/lib/db/factory";
 import type { QueryPrepareOptions } from "@/lib/db/types";
@@ -292,6 +293,7 @@ function eventError(scrub: ProviderTextScrub, error: unknown): { errorCode?: str
  * transaction left, the record released and the terminal event `closedEnd`, or `unknown` on an unresolved record. The
  * read settles the record only when it is unchanged since `call`'s mark, taken right after its own count
  * (`settleTransaction`); a call Studio stopped waiting for moves from in flight to unsettled (`stopOwnerCall`).
+ * Returns the state the call left, unknown where none was read after it, which the error answer carries.
  */
 function settleFailure(
   owned: string,
@@ -300,17 +302,18 @@ function settleFailure(
   failure: FailedCall | UnansweredCall | NotSentCall,
   detail: TransactionEventDetail,
   closedEnd: TransactionEnd,
-): void {
+): SessionState {
+  const state = failure.kind === "failed" ? failure.sessionState : "unknown";
   if (failure.kind === "not-sent") {
     if (owner !== null) recordTransactionStatement(owner, detail);
-    return;
+    return state;
   }
-  const state = failure.kind === "failed" ? failure.sessionState : "unknown";
   settleTransaction(owned, state, call.mark);
   if (failure.kind === "unanswered") stopOwnerCall(owned, call, failure.settled);
-  if (owner === null) return;
+  if (owner === null) return state;
   if (state === "not-in-transaction") endTransactionEvent(owner, endAsSeen(owner, closedEnd), detail);
   else recordTransactionStatement(owner, detail);
+  return state;
 }
 
 /**
@@ -397,6 +400,9 @@ export async function POST(req: NextRequest) {
   // The caller's call on its transaction's record, counted from before it is sent until it answers (`startOwnerCall`);
   // held out here so the `finally` below drops its count on every path, after the answer settled the record.
   let counted: OwnerCall | undefined;
+  // The session state a statement, COMMIT or ROLLBACK that failed left, held out here for the `catch` below: until one
+  // fails there is none to answer.
+  let stateAfterFailure: SessionState | undefined;
   try {
     // A body that is not a JSON object is a malformed request, refused before any connection resolves.
     const body = await readJsonObject(req);
@@ -707,7 +713,7 @@ export async function POST(req: NextRequest) {
         const ended = await endTransaction(target, "commit", caller);
         if (ended.kind !== "answered") {
           const failure = answering.answer("transaction", ended.error);
-          settleFailure(
+          stateAfterFailure = settleFailure(
             owned,
             ownCall,
             owner,
@@ -733,7 +739,7 @@ export async function POST(req: NextRequest) {
         const ended = await endTransaction(target, "rollback", caller);
         if (ended.kind !== "answered") {
           const failure = answering.answer("transaction", ended.error);
-          settleFailure(
+          stateAfterFailure = settleFailure(
             owned,
             ownCall,
             owner,
@@ -814,7 +820,7 @@ export async function POST(req: NextRequest) {
           // (TRANSACTION_LOST), or the statement was a COMMIT the server ended in failure. The record goes now, with
           // the transaction's terminal event, so the next request's reconcile does not record it as timed out.
           const failure = answering.answer("execute", ran.error);
-          settleFailure(
+          stateAfterFailure = settleFailure(
             owned,
             ownCall,
             owner,
@@ -881,7 +887,15 @@ export async function POST(req: NextRequest) {
         );
     }
   } catch (error) {
-    return createErrorResponse(error, { route: ROUTE, scrub, logged: answers?.logged(error) === true });
+    const answer = createErrorResponse(error, { route: ROUTE, scrub, logged: answers?.logged(error) === true });
+    if (stateAfterFailure === undefined) return answer;
+    // As a statement that answered says whether the transaction is still open, so does one that failed: a COMMIT the
+    // server refused has usually ended it, and without this the editor would offer COMMIT and ROLLBACK on a
+    // transaction that is gone (`handleTransaction` in src/hooks/use-transaction-control.ts).
+    return NextResponse.json(
+      { ...(await answer.json()), inTransaction: inTransactionAnswer(stateAfterFailure) },
+      { status: answer.status },
+    );
   } finally {
     if (counted !== undefined) finishOwnerCall(counted);
   }
