@@ -530,14 +530,16 @@ function StudioWorkspaceView({
     [importOpenedOn, conn.activeConnection, queryExec.executeDialogStatement],
   );
   /**
-   * The Test Data dialog's run, only on the connection the dialog was opened on. The dialog closes on Execute by its
-   * own contract, so a statement the adapter refuses says why on the tab it closes onto.
+   * The Test Data dialog's run, only on the connection the dialog was opened on. It answers as the import dialog's run
+   * does (#1396, #3316): a run the host failed or the adapter refused, another connection being the open one included,
+   * hands the dialog its sentence through `onFailure`, so the dialog stays open with the statement, the row count and
+   * the words, and any other run closes it.
    */
   const runTestData = useCallback(
-    (sql: string) => {
+    (sql: string, onFailure?: (message: string) => void) => {
       // The dialog is drawn only while it holds what it was opened on, so this is a caller that bypassed it.
       if (testDataDraft === null) throw new Error("The Test Data dialog ran a statement without being opened.");
-      return queryExec.executeDialogStatement(sql, testDataDraft.connectionId);
+      return queryExec.executeDialogStatement(sql, testDataDraft.connectionId, onFailure);
     },
     [testDataDraft, queryExec.executeDialogStatement],
   );

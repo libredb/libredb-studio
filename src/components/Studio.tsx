@@ -970,8 +970,10 @@ export default function Studio() {
       path === null || metadata === null ? undefined : catalogOfPath(metadata.capabilities, path),
     [metadata],
   );
+  // Both dialogs stay open on a failure and show its message (#1396, #3316), so each is handed the failure channel.
   const runTestData = useCallback(
-    (sql: string) => executeQuery(sql, undefined, false, catalogField(catalogOfObject(testDataPath))),
+    (sql: string, onFailure?: (message: string) => void) =>
+      executeQuery(sql, undefined, false, { ...catalogField(catalogOfObject(testDataPath)), onFailure }),
     [executeQuery, catalogOfObject, testDataPath],
   );
   const runCreateTable = useCallback(

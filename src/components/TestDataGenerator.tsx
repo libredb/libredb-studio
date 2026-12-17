@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useState, useMemo } from "react";
-import { WandSparkles, X, Play, RefreshCw } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LoaderCircle, Play, RefreshCw, TriangleAlert, WandSparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CopyButton } from "@/components/copy-button";
 import type { DetailedObject } from "@/lib/db/detailed-object";
@@ -29,6 +29,12 @@ import {
  */
 const TEST_DATA_REQUEST_UNAVAILABLE_SENTENCE =
   "Studio cannot ask for this engine's test data request here: its provider package writes it on Studio's server, and this page offers no way to ask for it.";
+
+/**
+ * The sentence the dialog draws when a host's run rejects without a message of its own, so the refusal its author
+ * wrote is never replaced by nothing (#3316).
+ */
+const TEST_DATA_RUN_FAILED_SENTENCE = "The test data statement failed and the host gave no message.";
 
 export interface TestDataGeneratorProps {
   isOpen: boolean;
@@ -65,7 +71,15 @@ export interface TestDataGeneratorProps {
    * is drawn the reason in place of the request and offered neither Copy nor Execute. Not read for any other engine.
    */
   writeTestDataRequest?: TestDataRequestWriter;
-  onExecuteQuery: (query: string) => void;
+  /**
+   * Runs the statement the dialog hands over, and says how it went (#3316). The contract is the Import dialog's
+   * (#1396): `onFailure` beside the statement, and `false` together with a message handed to it keeps this dialog open
+   * with the statement, the row count and the message shown; anything else closes it, a host that reports no outcome
+   * and a `false` with no message (a run handed to the safety dialog or cancelled) included. A rejection is a failure:
+   * the dialog stays open with the error's message, or {@link TEST_DATA_RUN_FAILED_SENTENCE} where it carries none.
+   * Both are optional, so a host that takes today's one argument and returns nothing keeps today's behaviour.
+   */
+  onExecuteQuery: (query: string, onFailure?: (message: string) => void) => Promise<boolean | void> | void;
 }
 
 export function TestDataGenerator({
@@ -89,6 +103,29 @@ export function TestDataGenerator({
   const capabilitiesKey = capabilities === undefined ? undefined : JSON.stringify(capabilities);
   const [rowCount, setRowCount] = useState(10);
   const [refreshKey, setRefreshKey] = useState(0);
+  // The run's own state (#3316): whether one is in flight, the refusal it ended in, and a counter bumped by every
+  // close, so an answer that settles after the dialog was closed or opened again changes nothing.
+  const [isRunning, setIsRunning] = useState(false);
+  const [failureMessage, setFailureMessage] = useState<string | null>(null);
+  const openingRef = useRef(0);
+
+  /** Closes the dialog, forgetting the run in flight so an outcome that arrives after it is dropped. */
+  const handleClose = useCallback(() => {
+    openingRef.current += 1;
+    setIsRunning(false);
+    setFailureMessage(null);
+    onClose();
+  }, [onClose]);
+
+  // A host that closes the dialog on its own (`isOpen` falls) drops the run in flight as well.
+  useEffect(() => {
+    if (!isOpen) {
+      openingRef.current += 1;
+      // oxlint-disable-next-line react/set-state-in-effect -- the close is the host's own `isOpen` prop, an event no handler of this component carries.
+      setIsRunning(false);
+      setFailureMessage(null);
+    }
+  }, [isOpen]);
   // Why `databaseType` is refused, or null for an engine the page's catalog serves and for no connection at all (FND-1):
   // capabilities without a type are refused too. The statement checks it before any writing rule is read, so a refused
   // value never reaches a per-engine table, and a declaration never reaches a generator without its engine.
@@ -287,11 +324,45 @@ export function TestDataGenerator({
     ? packageColumns.length
     : columnConfigs.filter((c) => !LEFT_OUT_GENERATORS.has(c.faker.generator)).length;
 
+  /**
+   * Runs the statement shown, waits for the host's answer and keeps the dialog when that answer is a refusal with a
+   * message or a rejection (#3316). Only `false` beside a message keeps it open: every other outcome, the empty one
+   * of an old one-argument host included, closes the dialog as before.
+   */
+  const handleExecute = async () => {
+    const statement = shownRequest;
+    setIsRunning(true);
+    setFailureMessage(null);
+    const opening = openingRef.current;
+    let failure: string | undefined;
+    try {
+      const outcome = await onExecuteQuery(statement, (message) => {
+        failure = message;
+      });
+      if (outcome !== false) failure = undefined;
+    } catch (error) {
+      failure = error instanceof Error && error.message !== "" ? error.message : TEST_DATA_RUN_FAILED_SENTENCE;
+    }
+    if (opening !== openingRef.current) return;
+    if (failure === undefined) {
+      handleClose();
+      return;
+    }
+    setIsRunning(false);
+    setFailureMessage(failure);
+  };
+
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div className="bg-overlay border border-hairline-strong rounded-xl shadow-2xl w-full max-w-2xl mx-4 max-h-[85vh] flex flex-col overflow-hidden">
+      <div
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a layer on the fixed overlay; `<dialog open>` keeps its UA position and margin here, and showModal would take the page's focus from the shell.
+        role="dialog"
+        aria-modal="true"
+        aria-label="Test Data Generator"
+        className="bg-overlay border border-hairline-strong rounded-xl shadow-2xl w-full max-w-2xl mx-4 max-h-[85vh] flex flex-col overflow-hidden"
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3 border-b border-hairline">
           <div className="flex items-center gap-2">
@@ -300,7 +371,7 @@ export function TestDataGenerator({
             <span className="text-xs text-fg-muted font-mono">{tableName}</span>
           </div>
           <button
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close"
             title="Close"
             className="p-1 rounded hover:bg-fill text-fg-muted"
@@ -389,6 +460,19 @@ export function TestDataGenerator({
           )}
         </div>
 
+        {/* Why the last run did not land, where the results pane under the dialog cannot say it (#3316) */}
+        {failureMessage !== null && (
+          <div className="px-5 pb-3">
+            <div
+              role="alert"
+              className="p-3 rounded-lg bg-danger-tint/10 border border-danger-tint/20 flex items-start gap-2"
+            >
+              <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 text-danger shrink-0 mt-0.5" />
+              <span className="text-xs text-danger whitespace-pre-wrap break-words">{failureMessage}</span>
+            </div>
+          </div>
+        )}
+
         {/* Actions */}
         <div className="flex items-center justify-between px-5 py-3 border-t border-hairline bg-surface">
           <p className="text-xs text-fg-subtle">
@@ -409,13 +493,19 @@ export function TestDataGenerator({
                   className="gap-1.5 px-3 py-1.5 rounded-lg bg-fill text-xs font-medium hover:bg-fill-strong"
                 />
                 <button
-                  onClick={() => {
-                    onExecuteQuery(shownRequest);
-                    onClose();
-                  }}
-                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-warning-solid hover:bg-warning-solid-hover text-white text-xs font-medium transition-colors"
+                  onClick={handleExecute}
+                  disabled={isRunning || shownRequest.trim() === ""}
+                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-warning-solid hover:bg-warning-solid-hover text-white text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <Play strokeWidth={1.5} className="w-3 h-3 fill-current" /> Execute
+                  {isRunning ? (
+                    <>
+                      <LoaderCircle strokeWidth={1.5} className="w-3 h-3 animate-spin" /> Running...
+                    </>
+                  ) : (
+                    <>
+                      <Play strokeWidth={1.5} className="w-3 h-3 fill-current" /> Execute
+                    </>
+                  )}
                 </button>
               </>
             )}
