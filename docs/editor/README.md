@@ -33,7 +33,7 @@ Statements are split under the engine's grammar by the SDK's splitter (`@libredb
 
 ## Row bounds and paging
 
-A read is bounded before it is sent: `DEFAULT_QUERY_LIMIT` is 500 rows, and Load all raises the bound to `MAX_UNLIMITED_ROWS`, 100,000, after a warning (`src/lib/db/utils/query-limiter.ts`).
+A read is bounded before it is sent: `DEFAULT_QUERY_LIMIT` is 500 rows (`src/lib/db/utils/query-limiter.ts`).
 Where an engine's record declares paging, Studio writes the bound into the SELECT under the engine's grammar (`prepareHostPage` in `src/lib/db/host-paging.ts`); a statement with its own bound, more than one statement, or anything that is not a SELECT is sent as written.
 An engine that declares no paging bounds the page in its own session.
 The statement that runs asks for one row past the page (`src/lib/api/page-probe.ts`), and that extra row, never shown, is what says a next page exists.
