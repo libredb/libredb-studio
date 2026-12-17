@@ -321,3 +321,22 @@ export function packageErrorKind(error: unknown): PackageErrorKind {
     ...(fixStatement === undefined ? {} : { fixStatement }),
   };
 }
+
+/**
+ * The registered key under which a provider package's `query` error states its position, beside the record: the
+ * `PROVIDER_ERROR_POSITION_KEY` of libredb/libredb-studio-plugins#89, written out here because SDK 0.5.0 does not
+ * export it.
+ */
+const PROVIDER_ERROR_POSITION_KEY = Symbol.for("libredb.provider-error-position");
+
+/**
+ * Where a provider package's `error` says the fault lies in the statement it was sent, from 1 in UTF-16 code units: the
+ * position it states under `PROVIDER_ERROR_POSITION_KEY`, read as `packageErrorKind` reads the record, from an own data
+ * property only. Undefined where it states none, or a value that is no whole number from 1, which costs the failure its
+ * position and never its kind. It counts in the statement as sent, so only the reader that holds the request's own text
+ * may answer it (`notePackageBound` in src/lib/api/package-errors.ts).
+ */
+export function packageErrorPosition(error: Error): number | undefined {
+  const position = ownData(error, PROVIDER_ERROR_POSITION_KEY)?.value;
+  return typeof position === "number" && Number.isSafeInteger(position) && position >= 1 ? position : undefined;
+}

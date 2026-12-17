@@ -18,6 +18,7 @@ import { type CallRefusal, callRefusalSentence } from "@libredb/provider-sdk/cal
 import { createErrorResponse } from "@/lib/api/errors";
 import {
   isPackageFailure,
+  notePackageBound,
   PACKAGE_DEFECT_PREFIX,
   packageAnswers,
   packageFailureAnswer,
@@ -57,10 +58,12 @@ import { errorCode, errorKind, errorOutcome } from "@/lib/db/error-record";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
+import { appendedBoundNote } from "@/lib/db/utils/query-limiter";
 import { logger } from "@/lib/logger";
 import { HOST_DEFECT_PREFIX, HostDefectError, refusalError } from "@/lib/provider-host/access";
 import type { DatabaseConnection } from "@/lib/types";
 import { parseResponseJSON } from "../../../helpers/mock-next";
+import { placedProviderError } from "../../../helpers/placed-provider-error";
 
 const ROUTE = "api/db/query";
 const secret = randomUUID();
@@ -640,6 +643,52 @@ describe("a provider package's raised kind", () => {
     const holding = providerError("authentication", { message: words, fixStatement: `${fixStatement} -- ${secret}` });
     const withheld = answered(GRANTED, "open", holding).answer as AuthenticationError;
     expect([withheld.message, Object.hasOwn(withheld, "fixStatement")]).toEqual([words, false]);
+  });
+
+  test("the position a package's query error states is answered as a place in the request's text, only where a row grants its words, and never for a statement no request wrote", async () => {
+    const written = "\nSELECT nocol FROM t";
+    const sent = "SELECT nocol FROM t LIMIT 501";
+    const raised = () =>
+      placedProviderError({ message: `no such column ${randomUUID()}`, position: sent.indexOf("nocol") + 1 });
+    const answerOf = (engine: EngineRecord, error: unknown) => answered(engine, "execute", error).answer as QueryError;
+
+    const granted = answerOf(GRANTED, notePackageBound(raised(), written, sent));
+    const response = createErrorResponse(granted, { route: ROUTE, scrub, logged: true });
+    const body = await parseResponseJSON<Record<string, unknown>>(response as Response);
+    expect([response.status, body.code, body.details]).toEqual([
+      400,
+      "QUERY_ERROR",
+      { position: written.indexOf("nocol") + 1 },
+    ]);
+
+    // Studio's sentence carries nothing the package chose.
+    expect(answerOf(CODE_ONLY, notePackageBound(raised(), written, sent)).position).toBeUndefined();
+    // No text of the request's was named, as for a read the data profile composed.
+    expect(answerOf(GRANTED, raised()).position).toBeUndefined();
+    // One error thrown for two statements keeps nothing of the first.
+    const again = raised();
+    notePackageBound(again, written, sent);
+    expect(answerOf(GRANTED, notePackageBound(again, "SELECT 1", "SELECT 2")).position).toBeUndefined();
+  });
+
+  test("a fault a package places at a word of the request's own is not blamed on the clause Studio added, though the clause holds that word", () => {
+    const written = "SELECT id, LIMIT FROM t";
+    const sent = `${written} LIMIT 501`;
+    const message = 'syntax error at or near "LIMIT"';
+    const own = placedProviderError({ message, position: sent.indexOf("LIMIT") + 1 });
+    expect(notePackageBound(own, written, sent)).toBe(own);
+    const added = placedProviderError({ message, position: sent.lastIndexOf("LIMIT") + 1 });
+    expect((notePackageBound(added, written, sent) as Error).message).toBe(
+      `${message} ${appendedBoundNote("LIMIT 501")}`,
+    );
+  });
+
+  test("Studio's own failure, and an error whose message is no string, are answered as themselves, with no note", () => {
+    const own = new QueryError('syntax error at or near "LIMIT"');
+    const wordless = Object.assign(new Error(), { message: 7 });
+    for (const error of [own, wordless]) {
+      expect(notePackageBound(error, "SELECT * FROM", "SELECT * FROM LIMIT 501")).toBe(error);
+    }
   });
 
   test("a package's error of each provider kind answers that kind's class and code on open and execute, by grant", () => {

@@ -10,7 +10,7 @@ import {
   executeViewsFor,
   hostPorts,
 } from "@/lib/api/editor-query";
-import { notePackageBound } from "@/lib/api/package-errors";
+import { notePackageBound, type RequestPosition } from "@/lib/api/package-errors";
 import { type ConsoleTarget, markedCall, type StatementForm } from "@/lib/api/session-target";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { DatabaseError, markNotSent, StudioOffsetRefusal, waitedSeconds } from "@/lib/db/errors";
@@ -110,6 +110,8 @@ export type StatementOutcome =
 /** One statement inside the transaction: its text, its bound params, its page options and the connection's scrub. */
 export interface TransactionStatement {
   readonly statement: string;
+  /** Where `statement` is a part of the request's own text: the place there a failure's position is answered as. */
+  readonly inRequest?: RequestPosition;
   readonly params?: readonly unknown[];
   readonly options: QueryPrepareOptions;
   readonly scrub: ProviderTextScrub;
@@ -360,7 +362,7 @@ export async function runInTransaction(
       );
     } catch (error) {
       // An error that names the bound Studio wrote says so; a statement sent as written gets no note.
-      const noted = notePackageBound(error, run.statement, form.statement);
+      const noted = notePackageBound(error, run.statement, form.statement, run.inRequest);
       return { kind: "failed", error: noted, sessionState: await readTransactionStateOrUnknown(target, caller) };
     }
     return answeredStatement(record, form.body, views);

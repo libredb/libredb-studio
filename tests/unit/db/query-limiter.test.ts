@@ -12,6 +12,7 @@ import {
   isSelectQuery,
   type ParsedQueryInfo,
   type QueryLimitOptions,
+  writtenPosition,
 } from "@/lib/db/utils/query-limiter";
 import { QueryError } from "@/lib/db/errors";
 import { plantedSqlGrammar } from "../../helpers/planted-sql-grammar";
@@ -2148,6 +2149,60 @@ describe("PostgreSQL's LIMIT ALL is the statement's own unlimited bound (#1926)"
   });
 });
 
+describe("a position in the statement sent is answered in the statement written", () => {
+  /** The position of the first `token` in `text`, as an engine names it: from 1. */
+  const placeOf = (text: string, token: string) => text.indexOf(token) + 1;
+
+  test.each([
+    ["a plain read", "SELECT nocol FROM t", "nocol"],
+    ["blank lines before it", "\n\n  SELECT nocol FROM t", "nocol"],
+    ["a comment, a terminator and blank lines after it", "SELECT nocol FROM t -- note\n;\n\n", "nocol"],
+    ["a wrong last word the bound ends in too", "SELECT a FROM t WHERE a 501", "501"],
+    ["a clause after the bound that opens as the bound does", "SELECT a FROM t LOCK IN SHARE MODE", "LOCK"],
+  ])("under a bound Studio wrote: %s", (_what, written, token) => {
+    const { sql: sent } = limitMysql(written, 501);
+    expect(sent).toContain(" LIMIT 501");
+    expect(writtenPosition(placeOf(sent, token), written, sent)).toBe(placeOf(written, token));
+  });
+
+  test("every place: the statement's own keep their character, and each in text Studio added, or past the end, is none", () => {
+    const places = (written: string, sent: string) =>
+      Array.from({ length: sent.length + 2 }, (_, at) => writtenPosition(at + 1, written, sent));
+    const none = (count: number) => Array.from({ length: count }, () => undefined);
+
+    expect(places("\nt", "\nt")).toEqual([1, 2, 3, ...none(1)]);
+    // A plan's prefix.
+    expect(places("\nt", "EXPLAIN \nt")).toEqual([...none(8), 1, 2, 3, ...none(1)]);
+    // The limiter drops the leading line break and puts its clause before the terminator.
+    expect(applyQueryLimit("\nSELECT t;", 5).sql).toBe("SELECT t LIMIT 5;");
+    expect(places("\nSELECT t;", "SELECT t LIMIT 5;")).toEqual([
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      ...none(8),
+      10,
+      11,
+      ...none(1),
+    ]);
+  });
+
+  test("a text that is not the statement with one text added has no place in it", () => {
+    for (const [written, sent] of [
+      ["SELECT nocol FROM t", "SELECT other, nocol FROM s LIMIT 501"],
+      // A plan statement that cuts the statement's own last clause.
+      ["SELECT nocol FROM t FORMAT JSON", "EXPLAIN json = 1 SELECT nocol FROM t"],
+    ] as const) {
+      const placed = Array.from(sent, (_, at) => writtenPosition(at + 1, written, sent)).filter(Boolean);
+      expect([sent, placed]).toEqual([sent, []]);
+    }
+  });
+});
+
 describe("an error that points into the bound Studio added says so (SF-022)", () => {
   const written = "SELECT * FROM D_PARENT WHERE";
   const sent = "SELECT * FROM D_PARENT WHERE LIMIT 501";
@@ -2230,6 +2285,26 @@ describe("an error that points into the bound Studio added says so (SF-022)", ()
     expect(noted("unexpected '500'", "SELECT 1 -- note\n", "SELECT 1 LIMIT 501 OFFSET 500 -- note\n")).toEndWith(
       appendedBoundNote("LIMIT 501 OFFSET 500"),
     );
+  });
+
+  test("the blank space around a statement, which the limiter drops, is no part of the clause the note names", () => {
+    for (const statement of [
+      "\n\nSELECT * FROM t WHERE",
+      "SELECT * FROM t WHERE -- note\n",
+      " SELECT * FROM t WHERE ;\n",
+    ]) {
+      const bounded = applyQueryLimit(statement, 501).sql;
+      expect(noted('syntax error at or near "LIMIT"', statement, bounded)).toEndWith(appendedBoundNote("LIMIT 501"));
+      expect(noted('syntax error at or near "WHERE"', statement, bounded)).toBe('syntax error at or near "WHERE"');
+    }
+  });
+
+  test("a clause of the statement's own that opens as the bound does hides no bound from the note", () => {
+    const statement = "SELECT * FROM t WHERE LOCK IN SHARE MODE";
+    const { sql: bounded } = limitMysql(statement, 501);
+    expect(
+      noted("the right syntax to use near 'LIMIT 501 LOCK IN SHARE MODE' at line 1", statement, bounded),
+    ).toEndWith(appendedBoundNote("LIMIT 501"));
   });
 
   test("nothing changes when nothing was added, or it is not an Error", () => {

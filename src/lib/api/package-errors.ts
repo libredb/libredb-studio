@@ -50,7 +50,13 @@
  */
 import { type CallRefusal, type CallRefusalRule, callRefusalSentence, type Warning } from "@libredb/provider-sdk/calls";
 import { type ProviderErrorKind, type ProviderProfileDenyCode, providerError } from "@libredb/provider-sdk/errors";
-import { type ErrorRecordCode, errorCode, type PackageErrorKind, packageErrorKind } from "@/lib/db/error-record";
+import {
+  type ErrorRecordCode,
+  errorCode,
+  type PackageErrorKind,
+  packageErrorKind,
+  packageErrorPosition,
+} from "@/lib/db/error-record";
 import {
   AuthenticationError,
   ByteBudgetRefusal,
@@ -82,7 +88,7 @@ import {
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import { appendedBoundNoteOf } from "@/lib/db/utils/query-limiter";
+import { appendedBoundNoteOf, writtenPosition } from "@/lib/db/utils/query-limiter";
 import { logger } from "@/lib/logger";
 import { HostDefectError } from "@/lib/provider-host/access";
 import { recordedReadAllowanceRefusal } from "@/lib/provider-host/package-read-allowance";
@@ -227,7 +233,8 @@ function packageErrorSentence(call: string, code: ErrorRecordCode): string {
  * `PROVIDER_PROFILE_DENY_CODES`, each one of Studio's own codes, so the agent run's reason and repair sentence follow
  * it), and `PROFILE_UNSUPPORTED_BY_PROVIDER`, the code Studio answers for a package
  * that cannot serve a statement profile, where it states none. `authentication` takes `fixStatement`, the statement
- * `raisedKindAnswer` carries, as an `AuthenticationError`'s own. The provider is left undefined, as on every answer of
+ * `raisedKindAnswer` carries, as an `AuthenticationError`'s own, and `query` takes `position`, the place
+ * `raisedKindAnswer` carries, as a `QueryError`'s own. The provider is left undefined, as on every answer of
  * a package's failure.
  */
 function kindErrorBuilder(
@@ -235,6 +242,7 @@ function kindErrorBuilder(
   notSent: boolean,
   reasonCode: ProviderProfileDenyCode | undefined,
   fixStatement: string | undefined,
+  position: number | undefined,
 ): (message: string) => DatabaseError | ExecutionProfileError {
   switch (kind) {
     case "database":
@@ -254,7 +262,7 @@ function kindErrorBuilder(
     case "pool-exhausted":
       return (message) => new PoolExhaustedError(message);
     case "query":
-      return (message) => new QueryError(message);
+      return (message) => new QueryError(message, undefined, undefined, position);
     case "offset-unsupported":
       return (message) => new OffsetUnsupportedError(message);
     case "refused-before-send":
@@ -279,15 +287,23 @@ function kindErrorBuilder(
 }
 
 /**
+ * The place of each failure `notePackageBound` answered in the text its user wrote: the request's own, or one statement
+ * of a script, whose answer carries its words alone. The position a package states counts in the statement it was sent,
+ * which Studio may have written, so a failure with no entry here, such as one of a statement the data profile composed,
+ * is answered without one.
+ */
+const REQUEST_POSITIONS = new WeakMap<Error, number | undefined>();
+
+/**
  * The answer of `error`, a provider package's failure of `call` raising `raised`, a kind it may raise: a fresh error of
  * that kind's class (`kindErrorBuilder`), so nothing of the raised value but what is read here reaches a client, its
  * `name` and any other member included. Where `granted`, the engine's register row grants its words: its message is
  * the error's own through core's scrub, and the record's SQLSTATE and engine code are carried, each dropped where it
  * holds a form of the connection's credential (`recordedProviderCode`), and so is the fix statement an authentication
  * refusal states, which Test Connection draws to copy, left out where it holds a form of the credential
- * (`scrubProviderText`). Where not, its message is Studio's sentence naming the class's own code, and no code or
- * statement the package chose is carried. An open's answer is marked not-sent, as the host marks every failure of a
- * connect.
+ * (`scrubProviderText`), and the place a statement's failure has in the request's text (`REQUEST_POSITIONS`). Where
+ * not, its message is Studio's sentence naming the class's own code, and no code, statement or position the package
+ * chose is carried. An open's answer is marked not-sent, as the host marks every failure of a connect.
  */
 function raisedKindAnswer(
   call: PackageCall,
@@ -302,7 +318,8 @@ function raisedKindAnswer(
     scrubProviderText(scrub, raised.fixStatement) === raised.fixStatement
       ? raised.fixStatement
       : undefined;
-  const build = kindErrorBuilder(raised.kind, raised.outcome === "not-sent", raised.reasonCode, fixStatement);
+  const position = granted ? REQUEST_POSITIONS.get(error) : undefined;
+  const build = kindErrorBuilder(raised.kind, raised.outcome === "not-sent", raised.reasonCode, fixStatement, position);
   const answer = build(
     granted ? scrubProviderText(scrub, error.message) : packageErrorSentence(call, errorCode(build(""))),
   );
@@ -368,17 +385,43 @@ export function studioFailureAnswer(error: unknown): unknown {
 }
 
 /**
- * The failure a provider package's statement answers where Studio wrote a bound into it: `error`, the package's failure
- * of the statement `sent` that Studio wrote for the user's `written`, noted where its message points into that bound
- * (`appendedBoundNoteOf`). The package's object is
+ * The place in the request's own text of a place in the statement a run was handed for it, both from 1 in UTF-16 code
+ * units, or undefined where it has none there: the relation a route states where the two texts differ, as it does for a
+ * plan statement and for the one statement of a longer text.
+ */
+export type RequestPosition = (position: number) => number | undefined;
+
+/**
+ * The failure a provider package's statement answers, read against the text it was written for: `error`, the package's
+ * failure of the statement `sent` that Studio wrote for the user's `written`. Where the package states a position in
+ * `sent` that has a place in `written` (`writtenPosition`), that place in the request's own text (`inRequest`, for a
+ * `written` that is another text) is kept for `raisedKindAnswer` to answer (`REQUEST_POSITIONS`). Any other failure has
+ * no position to answer, and its words are noted where they point into a bound Studio added (`notedFailure`), which a
+ * fault placed in the user's own text does not, whatever word it is at. Any value that is no `Error` and Studio's own
+ * failure (`isStudioFailure`), whose sentence names no token of the bound, pass as themselves.
+ */
+export function notePackageBound(
+  error: unknown,
+  written: string,
+  sent: string,
+  inRequest: RequestPosition = (position) => position,
+): unknown {
+  if (!(error instanceof Error) || isStudioFailure(error)) return error;
+  const stated = packageErrorPosition(error);
+  const place = stated === undefined ? undefined : writtenPosition(stated, written, sent);
+  REQUEST_POSITIONS.set(error, place === undefined ? undefined : inRequest(place));
+  return place === undefined ? notedFailure(error, written, sent) : error;
+}
+
+/**
+ * `error`, a package's failure of the statement `sent` that Studio wrote for `written`, noted where its message points
+ * into the bound Studio added (`appendedBoundNoteOf`). The package's object is
  * never written to, a frozen one included: the noted failure is a new plain `Error` of its message and the note, with
  * the package's error as its cause and the kind it raised as data raised again under the same record (`providerError`),
- * so `packageFailureAnswer` answers it in the class and the words grant it answers the package's own. Any other value,
- * an `Error` whose message is no string, and Studio's own failure (`isStudioFailure`), whose sentence names no token
- * of the bound, pass as themselves, and so does every failure of a statement sent as written.
+ * so `packageFailureAnswer` answers it in the class and the words grant it answers the package's own. An `Error` whose
+ * message is no string passes as itself, and so does every failure of a statement sent as written.
  */
-export function notePackageBound(error: unknown, written: string, sent: string): unknown {
-  if (!(error instanceof Error) || isStudioFailure(error)) return error;
+function notedFailure(error: Error, written: string, sent: string): Error {
   const { message } = error;
   if (typeof message !== "string") return error;
   const note = appendedBoundNoteOf(message, written, sent);

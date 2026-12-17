@@ -12,7 +12,7 @@ import {
   type Warning,
 } from "@libredb/provider-sdk/calls";
 import { callStudioVersion } from "@/lib/app-version";
-import { notePackageBound, packageWarnings } from "@/lib/api/package-errors";
+import { notePackageBound, packageWarnings, type RequestPosition } from "@/lib/api/package-errors";
 import { packageRows } from "@/lib/api/package-rows";
 import { packageColumnChannels } from "@/lib/api/package-result-columns";
 import type { ConsoleTarget } from "@/lib/api/session-target";
@@ -140,6 +140,8 @@ export interface EditorQueryRun {
    * code only, never from a request field.
    */
   plan?: true;
+  /** Where `statement` is not the request's own text: the place in that text a failure's position is answered as. */
+  inRequest?: RequestPosition;
   /** The page bounds, already passed by `checkEditorQuery`. */
   options: QueryPrepareOptions;
   /** Bound params, bound to `statement` as written. */
@@ -625,7 +627,7 @@ export async function runEditorQuery(target: ConsoleTarget, run: EditorQueryRun)
       await end();
       // An error that names the bound Studio wrote says so, rather than pointing into text the user never wrote; a
       // statement sent as written gets no note, and the package's own error object is never written to.
-      throw notePackageBound(error, run.statement, form.statement);
+      throw notePackageBound(error, run.statement, form.statement, run.inRequest);
     }
     const openTransaction = await endAfterRun(record, end, run.route);
     if (record.kind === "refused") throw refusalError(record, views.view);

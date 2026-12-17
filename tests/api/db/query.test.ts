@@ -22,6 +22,7 @@ import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseConnection } from "@/lib/types";
 import type { DatabaseProvider } from "@/lib/db/types";
+import { appendedBoundNote } from "@/lib/db/utils/query-limiter";
 import type { CachedSession } from "@/lib/db/factory";
 import type { QueryEventRow } from "@/lib/query-events/types";
 import type { QueryEventBatchWrite, QueryEventWriteFailure } from "@/lib/query-events/postgres-sink";
@@ -42,6 +43,7 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { servingCommittedPackageOver, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 import { withEngineRecord } from "../../helpers/package-catalog";
+import { placedProviderError } from "../../helpers/placed-provider-error";
 
 // The editor query reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -619,6 +621,52 @@ describe("POST /api/db/query", () => {
     expect((await send("Object 'D_PARENT' does not exist or not authorized.")).data.error).toBe(
       "Object 'D_PARENT' does not exist or not authorized.",
     );
+  });
+
+  /**
+   * The answer to `body`, its engine refusing the statement Studio sent it at the first `token` of it: the place a
+   * package states counts from 1 in UTF-16 code units.
+   */
+  const refusedAt = async (
+    token: string,
+    body: { sql: string } & Record<string, unknown>,
+    message = "the engine's words",
+  ) => {
+    (mockProvider.query as ReturnType<typeof mock>).mockImplementationOnce(async (sent: string) => {
+      throw placedProviderError({ message, position: sent.indexOf(token) + 1 });
+    });
+    const req = createMockRequest("/api/db/query", { method: "POST", body: { connection: validConnection, ...body } });
+    const res = await POST(req as never);
+    const { error, details } = await parseResponseJSON<{ error: string; details?: unknown }>(res);
+    return [res.status, error, details];
+  };
+
+  test.each([
+    ["a statement Studio wrote its page into", { sql: "SELECT '\u{1F600}', nocol FROM users" }],
+    ["one with blank lines around it, which the page writer drops", { sql: "\n\n  SELECT nocol FROM users -- note\n" }],
+    ["one sent as written", { sql: "\n SELECT nocol FROM users LIMIT 5 \n" }],
+    ["one with bound values", { sql: "\n SELECT nocol FROM users WHERE id = $1", params: [1] }],
+    ["a plan", { sql: "\n SELECT nocol FROM users;\n", explain: { mode: "estimate" } }],
+  ])("%s that fails answers the fault's position in the request's own text", async (_what, body) => {
+    expect(await refusedAt("nocol", body)).toEqual([
+      400,
+      "the engine's words",
+      { position: body.sql.indexOf("nocol") + 1 },
+    ]);
+  });
+
+  test("a fault in text Studio wrote around the request's answers no position, and at its row limit the note", async () => {
+    const atLimit = 'syntax error at or near "LIMIT"';
+    expect(await refusedAt("LIMIT", { sql: "\nSELECT * FROM" }, atLimit)).toEqual([
+      400,
+      `${atLimit} ${appendedBoundNote("LIMIT 501")}`,
+      undefined,
+    ]);
+    expect(await refusedAt("FORMAT", { sql: "SELECT 1", explain: { mode: "estimate" } })).toEqual([
+      400,
+      "the engine's words",
+      undefined,
+    ]);
   });
 
   test("returns 504 for TimeoutError", async () => {
