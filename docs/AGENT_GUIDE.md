@@ -640,9 +640,8 @@ the run itself, and no later request can widen a run the server already holds. S
 means starting another run. (The same field is accepted by `POST /api/agent/runs` as `autoExecute`,
 absent meaning off.)
 
-**The re-run is at the editor's default 500 rows even if you had widened this tab.** "Show unlimited
-rows" is a choice you made about a statement you wrote; a statement the run hands over does not
-inherit it, and it is run at the default limit whatever the tab was last set to.
+**The re-run is at the editor's default 500 rows even if you had loaded more rows in this tab.** A
+statement the run hands over does not inherit how many rows the tab had loaded.
 
 **A statement is only run for you when all three of these hold:**
 

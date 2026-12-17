@@ -38,7 +38,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 
 - **Data grid:** virtualized, so a large result scrolls smoothly; columns resize and sort, numbers sort as numbers.
 - **Row bounds and paging:** a read is bounded to a page, and the next page is offered only when the engine can fetch it and one exists.
-- **Load all:** up to 100,000 rows, after a warning.
+- **More than a page:** on engines that allow it, a statement that sets its own row limit can bring more than one page in one result.
 - **Cell selection and copy:** ranges, rows and columns are selected with mouse or keyboard and copied as text a spreadsheet pastes.
 - **Row detail:** a row opens in a side sheet.
 - **Column filters:** a text filter per column.
