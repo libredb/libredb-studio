@@ -5,6 +5,7 @@ Set `OIDC_PUBLIC_URL` to the HTTP(S) URL people open Studio at, including the bu
 For this example, use `OIDC_PUBLIC_URL=https://studio.example.com/tools`.
 This pins the public URL for sign-in, code exchange and logout.
 Leave it unset to derive the origin from each request.
+If `OIDC_PUBLIC_URL` is unset while `ALLOWED_ORIGINS` is set and a request arrives with an `X-Forwarded-Host` that is neither in `ALLOWED_ORIGINS` nor equal to `Host`, Studio logs a warning once recommending `OIDC_PUBLIC_URL` to pin the origin.
 
 Next.js fills in absent `X-Forwarded-*` headers from the request Studio receives.
 
