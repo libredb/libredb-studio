@@ -85,6 +85,7 @@ import { isPackageFailure, type PackageAnswers, packageAnswers, packageFailureAn
 import { hostCore } from "@/lib/provider-host/instance";
 import { driveCaller, type GrantedRead, readGrantedHealth, readGrantedPanel } from "@/lib/api/provider-monitoring";
 import { runComposedSessionStatement } from "@/lib/api/composed-statement";
+import { withoutJsonTexts } from "@/lib/api/json-texts";
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
 import { type AuditReason, emitAuditEvent } from "@/lib/audit";
 import type { PanelMember } from "@/lib/db/engine-facets/monitoring";
@@ -1761,13 +1762,21 @@ export async function executeAgentOperation(
   });
 }
 
-/** `result` with the rows `mapRows` turns its rows into, and the columns and the count those rows carry. */
+/**
+ * `result` with the rows `mapRows` turns its rows into, the columns and the count those rows carry, and no text of a
+ * cell they replace.
+ */
 function withMappedRows(
   result: QueryResult,
   mapRows: (rows: readonly Record<string, unknown>[]) => AgentCatalogRows,
 ): QueryResult {
   const mapped = mapRows(result.rows);
-  return { ...result, rows: [...mapped.rows], fields: [...mapped.fields], rowCount: mapped.rows.length };
+  return {
+    ...withoutJsonTexts(result),
+    rows: [...mapped.rows],
+    fields: [...mapped.fields],
+    rowCount: mapped.rows.length,
+  };
 }
 
 /** The row mapper of `dialect`'s catalog read for one kind, or undefined where its statement answers the rows itself. */

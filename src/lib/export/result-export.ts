@@ -11,6 +11,7 @@ import { unwrappedNumericType } from "@/lib/db/sql-writing/export-shared";
 import type { ExportSpec, ExportTypeVocabulary, InferredKind, SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import { typedLiteral, UnwritableValue } from "./typed-literals";
 import { isNonFiniteWord, nonFiniteWord, type NonFiniteWord } from "@/lib/non-finite";
+import { engineText } from "@/lib/results/json-texts";
 
 /**
  * Turning a result grid into a file the user keeps.
@@ -341,9 +342,10 @@ function sqlValue(value: unknown, writing: SqlWritingSpec, floatColumn = false):
   // successfully - its binary type's escape input format accepts the text, so nothing failed.
   const bytes = asBytes(value);
   if (bytes !== undefined) return exportSpec.binaryLiteral(bytes);
-  // `jsonText`, not `JSON.stringify`: a bigint or a cycle inside the value would
-  // otherwise throw out of the click handler and produce no file at all.
-  if (typeof value === "object") return writing.escapeLiteral(jsonText(value));
+  // The engine's own text of a document whose numbers a parse changed, so a replay stores
+  // the document it was read from. Otherwise `jsonText`, not `JSON.stringify`: a bigint or
+  // a cycle inside the value would throw out of the click handler and produce no file at all.
+  if (typeof value === "object") return writing.escapeLiteral(engineText(value) ?? jsonText(value));
   return writing.escapeLiteral(String(value));
 }
 

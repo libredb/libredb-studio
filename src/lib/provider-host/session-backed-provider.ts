@@ -47,6 +47,8 @@
  * cancels, so the package's `console.cancel` is sent the run id `query` sent; `queryReadOnly` through `runReadOnlyExecute`; the tree reads through `objectTree`; `readObjectSource`
  * through `objectSource`; `scanKeysPage` through `keyScanPage`; `getHealth`, `getMonitoringData` and each panel
  * member through `providerMonitoring`; `runMaintenance` and `previewMaintenance` through `providerMaintenance`.
+ * `query` and `queryReadOnly` answer no text of a JSON document (`QueryResult.jsonTexts`): a host may mask or drop a cell
+ * of the rows it is answered, and the text is that cell as the engine sent it.
  * `getCapabilities` answers what `POST /api/db/provider-meta` answers: for the record before any open (`recordCapabilities`
  * of its declared model, calls and maintenance), and while a session is held, with that session's own run controls
  * (`sessionRunControls`), since its open may withdraw `console.cancel` or state that it runs on the host's thread; `getLabels` the record's declared labels, `engineUser` the engine user the
@@ -147,6 +149,7 @@ import type { KeyScanRequest } from "@libredb/provider-sdk/calls";
 import { callDeadline } from "@/lib/provider-host/core/call-deadline";
 import { callStudioVersion } from "@/lib/app-version";
 import { cancelEditorRun, runEditorQuery } from "@/lib/api/editor-query";
+import { withoutJsonTexts } from "@/lib/api/json-texts";
 import { type ObjectTree, objectTree } from "@/lib/api/object-tree";
 import { objectSource } from "@/lib/api/object-source";
 import {
@@ -697,6 +700,7 @@ function providerOver(
         const { body } = await runEditorQuery(entryConsoleTarget(entry(), connection), {
           statement: sql,
           options: {},
+          withoutJsonTexts: true,
           ...(params === undefined ? {} : { params }),
           ...(queryId === undefined ? {} : { queryId }),
           signal: NEVER_ABORTED,
@@ -737,7 +741,7 @@ function providerOver(
         const current = entry();
         if (!readOnlyStatementSession) throw notSent(new QueryError(NOT_READ_ONLY, undefined, statement));
         try {
-          return await runReadOnlyExecute(entryReadOnlyTarget(current, connection, scrub), {
+          const answer = await runReadOnlyExecute(entryReadOnlyTarget(current, connection, scrub), {
             type: engine.id,
             statement,
             budget,
@@ -745,6 +749,7 @@ function providerOver(
             caller: NEVER_ABORTED,
             route: route("queryReadOnly"),
           });
+          return withoutJsonTexts(answer);
         } catch (error) {
           throw withholdProviderError(scrub, error);
         }

@@ -485,7 +485,7 @@ describe("assertPersistableState — RAW_RESULT_SET", () => {
     expect(error.path).toBe("run.artifact.rows");
   });
 
-  test.each(["rows", "explainPlan", "allRows", "Rows"])("refuses the result-payload field %p", (key) => {
+  test.each(["rows", "explainPlan", "jsonTexts", "allRows", "Rows"])("refuses the result-payload field %p", (key) => {
     expect(captureRefusal({ [key]: [] }).reasonCode).toBe("RAW_RESULT_SET");
   });
 

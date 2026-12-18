@@ -107,6 +107,7 @@ import { committedPackageCatalog, opensFile, PACKAGE_ENGINE, plantedPackageCatal
 import {
   PLANTED_CELL_COLUMNS,
   PLANTED_CELL_INSTANT,
+  PLANTED_CELL_TEXTS,
   PLANTED_CELLS_STATEMENT,
   PLANTED_CONTAINER,
   PLANTED_FAILURE_CUES,
@@ -1660,6 +1661,7 @@ describe("a provider package's engine", () => {
       idle,
     );
     assert.deepEqual(page.fields, [...PLANTED_CELL_COLUMNS]);
+    assert.deepEqual(page.jsonTexts, [...PLANTED_CELL_TEXTS]);
     // The JSON-RPC text the child writes: each cell as a legacy provider's row of the same data is written, a blob as
     // the Buffer's JSON, a non-finite number as its word, a 64-bit integer as its digits and an instant as its ISO text.
     const blob = '{"type":"Buffer","data":[222,173,190,239]}';

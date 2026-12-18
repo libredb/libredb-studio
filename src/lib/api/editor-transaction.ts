@@ -360,12 +360,13 @@ export async function runInTransaction(
       record = await withCallContext(executeDeadlineFor(target.timeout(), now), caller.signal, target, (ctx) =>
         core.executeCall(form.session, request, ctx, form.pumpLimits, hostPorts(caller.route)),
       );
+      // The package makes each of the page's JSON texts as the body walks them, so it can fail here too.
+      return answeredStatement(record, form.body, views);
     } catch (error) {
       // An error that names the bound Studio wrote says so; a statement sent as written gets no note.
       const noted = notePackageBound(error, run.statement, form.statement, run.inRequest);
       return { kind: "failed", error: noted, sessionState: await readTransactionStateOrUnknown(target, caller) };
     }
-    return answeredStatement(record, form.body, views);
   } finally {
     target.ended(record);
   }

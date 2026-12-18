@@ -55,6 +55,7 @@ import {
   packageWarningsByGrant,
   pageBound,
 } from "@/lib/api/editor-query";
+import { rowsHeldWithTexts } from "@/lib/api/json-texts";
 import { packageRows } from "@/lib/api/package-rows";
 import { packageColumnChannels } from "@/lib/api/package-result-columns";
 import type { CachedSession } from "@/lib/db/factory";
@@ -569,10 +570,12 @@ function packageReadForm(form: StatementForm): TargetReadForm {
  * applied no page (`rowsOfPage`). On an engine whose record states
  * `paging`, `bounded` writes the last unit's text, its last read bounded by Studio
  * (`hostScriptUnitText` for the editor's script, `hostTransactionUnitText` inside a transaction), every unit is sent as
- * every row and never probed, and the pump takes every row within the page's 32 MiB. Its result is the page's result (`packagePageResult`), and its warnings as `warnings` answers them,
- * present only where it answers at least one. A unit inside a transaction is handed no `warnings`, since the
- * transaction route's answer reads none. A page the host cut by bytes is `StudioByteBudgetRefusal` in the unit's own
- * sentence, outcome unknown, since the statement ran, naming none of its rows: never a shorter result.
+ * every row and never probed, and the pump takes every row within the page's 32 MiB. Its result is the page's result
+ * (`packagePageResult`) with the texts of its documents (`rowsHeldWithTexts`), and its warnings as `warnings` answers
+ * them and Studio's own where it goes without those texts, present only where there is one. A unit inside a transaction
+ * is handed no `warnings`, since the transaction route answers none of the package's. A page the host cut by bytes is
+ * `StudioByteBudgetRefusal` in the unit's own sentence, outcome unknown, since the statement ran, naming none of its
+ * rows: never a shorter result.
  */
 function packageScriptUnit(
   entry: TargetEntry,
@@ -598,8 +601,13 @@ function packageScriptUnit(
     },
     answered: (record) => {
       const result = packagePageResult(record, columns, UNIT_OVER_PAGE_SENTENCE);
-      const answered = warnings?.(record) ?? [];
-      return { ...result, ...(answered.length > 0 && { warnings: answered }) };
+      const { jsonTexts, warnings: own } = rowsHeldWithTexts(record, result.rows.length, PAGE_MAX_BYTES, false);
+      const answered = [...(warnings?.(record) ?? []), ...own];
+      return {
+        ...result,
+        ...(jsonTexts.length > 0 && { jsonTexts }),
+        ...(answered.length > 0 && { warnings: answered }),
+      };
     },
   };
 }

@@ -3,7 +3,8 @@
  *
  * Same value contract as the CSV writer (`renderValue` in `csv.ts`): absent is empty,
  * a date is its ISO text, a binary value is the shared `\x…` hex and a structured value
- * is `jsonText`. On top of that contract a Markdown cell has its own grammar to respect:
+ * is `jsonText`, or `exactJson` where it arrived with the engine's text. On top of that
+ * contract a Markdown cell has its own grammar to respect:
  *
  * - `\` first, because it is Markdown's escape character. A cell holding a literal `\|`
  *   would otherwise look already-escaped to a renderer, so the backslash is doubled

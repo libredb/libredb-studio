@@ -18,8 +18,9 @@ import { assertEditorFieldsOffered, editorTarget } from "@/lib/api/editor-provid
 import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { rowTextByteLimit } from "@/lib/db/statement-language-row";
-import type { QueryResult, QueryWarning } from "@/lib/types";
+import type { JsonCellText, QueryResult, QueryWarning } from "@/lib/types";
 import { openWithinBudget, queryTimeoutError } from "@/lib/api/editor-query";
+import { withoutJsonTexts } from "@/lib/api/json-texts";
 import { type EditorScript, openEditorScript } from "@/lib/api/editor-script";
 import type { OpenQueryTransactionOutcome } from "@/lib/db/types";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
@@ -58,6 +59,8 @@ export interface StatementResult {
    */
   warnings?: QueryWarning[];
   columnTypes?: Record<string, string>;
+  /** The texts of its rows' JSON documents (`QueryResult.jsonTexts`), which the answer states in its main result alone. */
+  jsonTexts?: readonly JsonCellText[];
 }
 
 /**
@@ -66,12 +69,13 @@ export interface StatementResult {
  * alone, so an empty array would announce one with nothing in it (#285).
  *
  * Shared by the per-statement result and the main one, which is why it takes the
- * fields rather than a whole result: both shapes have exactly these two.
+ * fields rather than a whole result: both shapes have exactly these three.
  */
-function carriedChannels(source: Pick<StatementResult, "warnings" | "columnTypes"> | undefined) {
+function carriedChannels(source: Pick<StatementResult, "warnings" | "columnTypes" | "jsonTexts"> | undefined) {
   return {
     ...(source?.warnings && { warnings: source.warnings }),
     ...(source?.columnTypes && { columnTypes: source.columnTypes }),
+    ...(source?.jsonTexts && { jsonTexts: source.jsonTexts }),
   };
 }
 
@@ -150,7 +154,11 @@ async function runStatement(
       rows: rowsWithNonFiniteWords(shown.rows),
       executionTime: Math.round(performance.now() - startTime),
       // A warning field that holds a credential of the connection is withheld; the main result reuses these.
-      ...carriedChannels({ warnings: withScrubbedWarnings(scrub, result).warnings, columnTypes }),
+      ...carriedChannels({
+        warnings: withScrubbedWarnings(scrub, result).warnings,
+        columnTypes,
+        jsonTexts: result.jsonTexts,
+      }),
     };
   });
   if (outcome.kind === "answered") return outcome.value;
@@ -165,9 +173,13 @@ async function runStatement(
   };
 }
 
-/** What a script's run answers: every unit's outcome, their summed time, and what became of its transaction. */
+/**
+ * What a script's run answers: every unit's outcome, the last successful one again with its JSON texts, their summed
+ * time, and what became of its transaction.
+ */
 interface ScriptRun {
   readonly results: StatementResult[];
+  readonly shown?: StatementResult;
   readonly totalExecutionTime: number;
   readonly openTransaction: OpenQueryTransactionOutcome;
 }
@@ -227,6 +239,7 @@ async function runScript(
   signal: AbortSignal,
 ): Promise<ScriptRun> {
   const results: StatementResult[] = [];
+  let shown: StatementResult | undefined;
   let totalExecutionTime = 0;
   let openTransaction: OpenQueryTransactionOutcome = "none";
   try {
@@ -236,9 +249,12 @@ async function runScript(
       // oxlint-disable-next-line no-await-in-loop -- a script's order is its meaning.
       const outcome = await runStatement(script, unit, index, events, scrub, answers);
       totalExecutionTime += outcome.executionTime;
-      results.push(outcome);
+      // The rows of the statement shown are in the answer twice, and the screen reads them in the main result. Its texts
+      // are sent there alone, and those of a statement before it are let go here: they are as large as the rows.
+      results.push(withoutJsonTexts(outcome));
       // Stop execution on error
       if (outcome.status === "error") break;
+      shown = outcome;
     }
   } finally {
     const ended = await script.end().catch((error: unknown) => {
@@ -246,7 +262,7 @@ async function runScript(
     });
     if (ended.offered) openTransaction = ended.openTransaction;
   }
-  return { results, totalExecutionTime, openTransaction };
+  return { results, shown, totalExecutionTime, openTransaction };
 }
 
 /** Studio's sentence for a script on an engine whose record states no SQL text, which no grammar can split. */
@@ -431,20 +447,17 @@ export async function POST(req: NextRequest) {
       route: ROUTE,
       scrub: connectionScrub,
     });
-    const { results, totalExecutionTime, openTransaction } = await runScript(
-      script,
-      statements,
-      unitEvents,
-      connectionScrub,
-      answering,
-      req.signal,
-    );
-
-    // Return the last successful result as the main result (for ResultsGrid). A statement
+    // The last successful result is the main result (for ResultsGrid). A statement
     // that succeeded with no rows - an empty SELECT or a write - is the script's own
     // outcome (#2271); requiring rows here resurrected an earlier statement's data and
     // dropped the final one's columns.
-    const activeResult = [...results].reverse().find((r) => r.status === "success");
+    const {
+      results,
+      shown: activeResult,
+      totalExecutionTime,
+      openTransaction,
+    } = await runScript(script, statements, unitEvents, connectionScrub, answering, req.signal);
+
     const hasError = results.some((r) => r.status === "error");
 
     return NextResponse.json({
@@ -454,13 +467,13 @@ export async function POST(req: NextRequest) {
       rowCount: activeResult?.rowCount ?? 0,
       executionTime: totalExecutionTime,
       // The main result shows one statement's rows, so it carries that statement's
-      // notices and declared types and no others. Merging every statement's
+      // notices, declared types and JSON texts and no others. Merging every statement's
       // warnings here would attribute one run's notice to another run's rows.
       ...carriedChannels(activeResult),
       // Multi-statement metadata
       multiStatement: true,
       // Present only when there was a transaction to end, following the same rule as the
-      // two channels above: the client renders the notice from the field's presence
+      // channels above: the client renders the notice from the field's presence
       // alone, so an always-present "none" would announce something that did not happen.
       ...(openTransaction === "rolled-back" && { openTransaction }),
       statementCount: statements.length,

@@ -19,6 +19,7 @@
  */
 import { sqlWrittenOnServer } from "@/lib/db/sql-writing";
 import type { SqlWritingAnswerOf, SqlWritingInput } from "@/lib/db/types";
+import { engineText } from "@/lib/results/json-texts";
 import { cellOf, resolveColumns } from "./csv";
 import {
   buildResultExport,
@@ -85,6 +86,16 @@ function sampleRow(rows: readonly Record<string, unknown>[], columns: readonly s
 }
 
 /**
+ * `row` as the server is sent it. The request is JSON and would carry only the parsed document, so a document that
+ * arrived with the engine's text is replaced by that text, which `sqlValue` quotes as it quotes any text. A row with no
+ * such document is sent as it is, so a large result is not held twice.
+ */
+function sentRow(row: Record<string, unknown>): Record<string, unknown> {
+  if (!Object.values(row).some(engineText)) return row;
+  return Object.fromEntries(Object.entries(row).map(([column, value]) => [column, engineText(value) ?? value]));
+}
+
+/**
  * The SQL form `format` of `source` as Studio's server writes it through `writer`: the CREATE TABLE in one write from
  * the sample row, the INSERT statements in row chunks under `writer.inputBytes`, their texts joined by line breaks.
  *
@@ -121,7 +132,8 @@ async function serverSqlExport(
     chunk = [];
     bytes = empty;
   };
-  for (const row of source.rows) {
+  for (const read of source.rows) {
+    const row = sentRow(read);
     // A row's share of the body: its JSON and the comma before it.
     const share = utf8Bytes(JSON.stringify(row)) + 1;
     if (empty + share > writer.inputBytes) throw new SqlExportUnavailableError(SQL_EXPORT_ROW_TOO_LARGE_SENTENCE);

@@ -13,6 +13,7 @@ import { AgentRepairLedger, fingerprintStatement } from "@/lib/agent/repair-ledg
 import {
   AGENT_TOOL_DEFINITIONS,
   type AgentToolContext,
+  type AgentToolOutcome,
   agentToolDefinition,
   comparePlansTool,
   composeReportTool,
@@ -7815,6 +7816,42 @@ describe("a provider that answers past the run's budget", () => {
       });
       expect(run.context.artifacts.size).toBe(0);
       expect(mapped.calls.filter(({ name }) => name === "mapRows")).toEqual([]);
+    });
+  });
+
+  test("a read's artifact keeps the texts of its documents, which the model is not shown, and a catalog read whose rows are mapped keeps none", async () => {
+    const text = '{"n": 9007199254740993}';
+    const jsonTexts = [{ row: 0, column: 1, text }];
+    const mapped = plantedSqlOverlay({
+      mapRows: (_kind, given) => ({
+        fields: ["table_name"],
+        rows: given.map((row) => ({ table_name: row.TABLE_NAME ?? null })),
+      }),
+    });
+    const columns = [{ name: "TABLE_NAME" }, { name: "DOC" }];
+    await withPlanted(mapped.catalog, async () => {
+      const run = plantedOverlayRun(mapped, {
+        mode: "agent",
+        answer: async () => ({
+          results: [{ ...rowsSource(columns, [["logs", { n: "9007199254740993" }]]), jsonTexts }],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+      });
+      const storedOf = (outcome: AgentToolOutcome) => {
+        if (outcome.kind !== "completed") throw new Error(`expected completed, got ${outcome.kind}`);
+        return run.context.artifacts.get(outcome.artifact.correlationId, 1_000)?.value;
+      };
+
+      const read = await runReadQueryTool(run.context, { sql: "SELECT * FROM logs" });
+      expect(storedOf(read)?.jsonTexts).toEqual(jsonTexts);
+      expect("modelText" in read && read.modelText.includes(text)).toBe(false);
+      expect("modelText" in read && read.modelText.includes("9007199254740993")).toBe(true);
+
+      const catalog = storedOf(await readCatalogForGrounding(run.context, { kind: "columns" }));
+      expect(catalog?.rows).toEqual([{ table_name: "logs" }]);
+      expect(Object.hasOwn(catalog ?? {}, "jsonTexts")).toBe(false);
     });
   });
 

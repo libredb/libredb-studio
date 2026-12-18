@@ -432,6 +432,11 @@ const RESULT_CENSUS = {
   warnings: { where: "execute-answer", member: "warnings" },
   columnTypes: { where: "column", member: "type" },
   vectorColumns: { where: "column", member: "vector" },
+  jsonTexts: {
+    where: "host",
+    reason:
+      "A package lists it on the first result's source, a member the pinned SDK's ResultSource does not declare yet; the host core reads it there and drops an entry that is no text of a cell.",
+  },
   resultSets: { where: "execute-answer", member: "results", note: "one result source per result set, in order" },
 } as const satisfies { readonly [K in keyof Required<QueryResult>]: ConsolePlacement };
 

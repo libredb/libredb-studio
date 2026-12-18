@@ -146,6 +146,9 @@ export const PLANTED_VERSION_STATEMENT = "planted-studio-version";
 /** The columns the cells statement answers, in its row's order. */
 export const PLANTED_CELL_COLUMNS = Object.freeze(["blob", "nan", "inf", "ninf", "big", "at", "doc", "nested"]);
 
+/** The text the cells statement's answer states of its `nested` document. */
+export const PLANTED_CELL_TEXTS = Object.freeze([{ row: 0, column: 7, text: '{"n": 9007199254740993}' }]);
+
 /** The instant of the cells statement's instant cells, as `toISOString` writes it. */
 export const PLANTED_CELL_INSTANT = "2026-11-30T12:00:00.000Z";
 
@@ -407,6 +410,7 @@ function entryOf(manifest: Record<string, unknown>, pkg: PlantedPackage): string
     "  let sent = false;",
     "  return {",
     "    columns: cellColumns,",
+    `    jsonTexts: ${JSON.stringify(PLANTED_CELL_TEXTS)},`,
     "    next: () => {",
     "      const batch = sent ? [] : [cellRow()];",
     "      sent = true;",

@@ -654,6 +654,59 @@ describe("POST /api/db/transaction", () => {
       expect(data.rowCount).toBe(0);
     });
 
+    test("a statement alone and a script's main result carry the texts of their documents, and no statement's entry carries any", async () => {
+      const textOf = (n: string) => [{ row: 0, column: 0, text: `{"n": ${n}}` }];
+      const answers = (...numbers: string[]) => {
+        for (const n of numbers) {
+          const answer = {
+            rows: [{ doc: { n } }],
+            fields: ["doc"],
+            rowCount: 1,
+            executionTime: 1,
+            jsonTexts: textOf(n),
+          };
+          mockTxProvider.queryInTransaction.mockImplementationOnce(async () => answer as never);
+        }
+      };
+      type Texts = { jsonTexts?: unknown; statements: { jsonTexts?: unknown }[] };
+
+      answers("9007199254740993");
+      const single = (await run("SELECT doc FROM a")).data as unknown as Texts;
+      expect(single.jsonTexts).toEqual(textOf("9007199254740993"));
+
+      answers("9007199254740993", "9007199254740995");
+      const both = (await run("SELECT doc FROM a; SELECT doc FROM b")).data as unknown as Texts;
+      expect(both.jsonTexts).toEqual(textOf("9007199254740995"));
+      expect(both.statements.map((statement) => "jsonTexts" in statement)).toEqual([false, false]);
+
+      answers("9007199254740993");
+      const first = (await run("SELECT doc FROM a; SELECT id FROM b")).data as unknown as Texts;
+      expect("jsonTexts" in first).toBe(false);
+    });
+
+    test("a script's result too large to carry its documents' texts says so, and a result beside it says nothing", async () => {
+      // Two documents whose rows and texts are each 18 MB, over the 32 MiB a result may take.
+      const documents = ["9007199254740993", "9007199254740995"].map((n) => ({ n, s: "x".repeat(9_000_000) }));
+      const updated = { rows: [], fields: [], rowCount: 1, executionTime: 1 };
+      mockTxProvider.queryInTransaction.mockImplementationOnce(async () => updated);
+      mockTxProvider.queryInTransaction.mockImplementationOnce(
+        async () =>
+          ({
+            rows: documents.map((doc) => ({ doc })),
+            fields: ["doc"],
+            rowCount: 2,
+            executionTime: 1,
+            jsonTexts: documents.map(({ n, s }, row) => ({ row, column: 0, text: `{"n": ${n}, "s": "${s}"}` })),
+          }) as never,
+      );
+      const { data } = await run("UPDATE a SET id = 1; SELECT doc FROM a");
+      const said = [{ message: expect.stringContaining("too large to carry the engine's own text") }];
+      expect(data.rows).toHaveLength(2);
+      expect(data).toMatchObject({ warnings: said, statements: [{ status: "success" }, { warnings: said }] });
+      expect(data.statements.map((statement) => "warnings" in statement)).toEqual([false, true]);
+      expect("jsonTexts" in data || data.statements.some((statement) => "jsonTexts" in statement)).toBe(false);
+    });
+
     test("stops at the first failure and names it", async () => {
       mockTxProvider.queryInTransaction.mockImplementationOnce(async () => {
         throw new Error("Duplicate entry '1' for key 'PRIMARY'");

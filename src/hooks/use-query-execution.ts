@@ -27,6 +27,7 @@ import {
 } from "@/lib/confirmation-connection";
 import { newLocalId } from "@/lib/ids";
 import { appendResultPage } from "@/lib/results/append-page";
+import { keepJsonTexts } from "@/lib/results/json-texts";
 import { classifySelectPrefix } from "@/lib/sql/select-prefix";
 import { maybeInviteToStar } from "@/lib/community/star-prompt-toast";
 import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
@@ -1025,7 +1026,7 @@ export function useQueryExecution({
           throw new Error(errorMessage);
         }
 
-        const resultData = answered;
+        const resultData: typeof answered = keepJsonTexts(answered);
 
         // Only add to history for new queries (not load more)
         if (!isLoadMore) {
@@ -1428,7 +1429,7 @@ export function useQueryExecution({
           throw new Error(payload.error || "The hand-over could not be run");
         }
 
-        const result = payload.result;
+        const result = keepJsonTexts(payload.result);
         storage.addToHistory({
           id: newLocalId(),
           connectionId: activeConnection.id,

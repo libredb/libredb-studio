@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "bun:test";
 import { hydrateAgentArtifact } from "@/components/agent/hydration";
+import { engineText } from "@/lib/results/json-texts";
 
 function payload(overrides: Record<string, unknown> = {}): unknown {
   return {
@@ -46,6 +47,23 @@ describe("hydrateAgentArtifact", () => {
       { id: 2, total: 20 },
     ]);
     expect(hydrated?.explainPlan).toBeNull();
+  });
+
+  test("an artifact's documents keep the texts the server sent beside them, in the grid and under a chart", () => {
+    const text = '{"n": 9007199254740993}';
+    const read = () => ({
+      rows: [{ doc: { n: "9007199254740993" } }],
+      fields: ["doc"],
+      rowCount: 1,
+      executionTime: 12,
+      jsonTexts: [{ row: 0, column: 0, text }],
+    });
+    const chart = { type: "bar", x: "doc", y: ["doc"], caption: "documents" } as const;
+    for (const spec of [undefined, chart]) {
+      const result = hydrateAgentArtifact(payload({ result: read() }), spec)?.result;
+      expect(engineText(result?.rows[0]?.doc)).toBe(text);
+      expect("jsonTexts" in (result ?? {})).toBe(false);
+    }
   });
 
   /*

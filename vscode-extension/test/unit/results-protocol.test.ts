@@ -56,6 +56,7 @@ const fullPage = () => ({
   ],
   columnTypes: { n: "int4" },
   vectorColumns: { n: { kind: "dense" as const, dtype: "float32" as const, dimension: 3 } },
+  jsonTexts: [{ row: 0, column: 0, text: '{"n": 9007199254740993}' }],
   rolledBack: false,
   openTransaction: "rolled-back" as const,
   resultSetCount: 2,
@@ -253,6 +254,7 @@ describe("the results protocol", () => {
     { field: "page.warnings", base: succeeded, bad: [{}], optional: true },
     { field: "page.columnTypes", base: succeeded, bad: [[]], optional: true },
     { field: "page.vectorColumns", base: succeeded, bad: [[], "v"], optional: true },
+    { field: "page.jsonTexts", base: succeeded, bad: [{}, "t"], optional: true },
     { field: "page.rolledBack", base: succeeded, bad: ["yes"], optional: true },
     { field: "page.openTransaction", base: succeeded, bad: ["committed"], optional: true },
     { field: "page.resultSetCount", base: succeeded, bad: [1, 2.5, "3"], optional: true },
@@ -298,6 +300,15 @@ describe("the results protocol", () => {
 
   it("names the item that failed inside an array or a record", () => {
     refused(() => parseHostMessage(at(succeeded(), "page.rows", [1])), "page.rows.0");
+    const text = { row: 0, column: 0, text: "{}" };
+    for (const [key, bad] of [
+      ["row", -1],
+      ["column", 0.5],
+      ["text", 1],
+    ] as const) {
+      const jsonTexts = [text, { ...text, [key]: bad }];
+      refused(() => parseHostMessage(at(succeeded(), "page.jsonTexts", jsonTexts)), `page.jsonTexts.1.${key}`);
+    }
     refused(() => parseHostMessage(at(succeeded(), "page.rows", [{ n: 1 }, []])), "page.rows.1");
     refused(() => parseHostMessage(at(succeeded(), "page.fields", [1])), "page.fields.0");
     refused(() => parseHostMessage(at(succeeded(), "page.warnings", [{}])), "page.warnings.0.message");
