@@ -21,7 +21,7 @@ import type {
   ProviderLabels,
   TransactionProvider,
 } from "@/lib/db/types";
-import { DEFAULT_QUERY_TIMEOUT, isTransactionProvider } from "@/lib/db/types";
+import { DEFAULT_QUERY_TIMEOUT } from "@/lib/db/types";
 import type { PoolStats } from "@libredb/provider-sdk/calls";
 import type { QueryResult, DatabaseConnection } from "@/lib/types";
 import type {
@@ -253,6 +253,17 @@ function poolReaderOf(provider: DatabaseProvider): (() => PoolStats | Promise<Po
 /** The double's `inventoryNeedsConfiguration`, where a test states one: `DatabaseProvider` does not declare it. */
 function configurationAskerOf(provider: DatabaseProvider): (() => Promise<string | undefined>) | undefined {
   return (provider as { inventoryNeedsConfiguration?: () => Promise<string | undefined> }).inventoryNeedsConfiguration;
+}
+
+/** Whether the double holds a transaction session: it states begin, commit and rollback. */
+function isTransactionProvider(provider: unknown): provider is TransactionProvider {
+  return (
+    typeof provider === "object" &&
+    provider !== null &&
+    "beginTransaction" in provider &&
+    "commitTransaction" in provider &&
+    "rollbackTransaction" in provider
+  );
 }
 
 /**

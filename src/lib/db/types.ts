@@ -343,52 +343,8 @@ export function maintenanceControl(
   };
 }
 
-/** The placements of one maintenance operation a connected server accepted, as a provider measured them (#1387). */
-export type MeasuredMaintenancePlacements = Readonly<Record<MaintenancePlacement, boolean>>;
-
 /** The maintenance half of `ProviderCapabilities`: the operations and how each is targeted. */
 export type MaintenanceDeclaration = Pick<ProviderCapabilities, "maintenanceOperations" | "maintenanceOperationSpecs">;
-
-/**
- * A provider's declared maintenance narrowed to what the connected server accepted (#1387).
- *
- * One type id may serve a family of wire-compatible engines, and the declaration is then the
- * engine-family default, which a wire-compatible server may refuse part of. A provider that
- * measures its server at connect hands the answer here, one entry per operation it asked about, and
- * the declaration loses every placement the server refused. An operation left with no placement
- * leaves the list, so the gate both surfaces ask (`maintenanceControl`) offers it nowhere and the
- * route refuses it before the engine is reached.
- *
- * An operation the measurement does not name keeps its declaration: `kill` takes a session id and
- * no probe here can ask about it. `measured` undefined is "not measured", the unconnected provider
- * `POST /api/db/provider-meta` reads, and answers the declaration unchanged.
- *
- * A connection's narrowing is the provider's answer for that connection, which no member of the engine declaration
- * states.
- */
-export function narrowMaintenance(
-  declared: Required<MaintenanceDeclaration>,
-  measured: Partial<Record<MaintenanceOperation, MeasuredMaintenancePlacements>> | undefined,
-): Required<MaintenanceDeclaration> {
-  if (measured === undefined) return declared;
-  const maintenanceOperations: MaintenanceOperation[] = [];
-  const maintenanceOperationSpecs: Partial<Record<MaintenanceOperation, MaintenanceOperationSpec>> = {};
-  for (const operation of declared.maintenanceOperations) {
-    const spec = declared.maintenanceOperationSpecs[operation];
-    const accepted = measured[operation];
-    if (spec === undefined || accepted === undefined) {
-      maintenanceOperations.push(operation);
-      if (spec !== undefined) maintenanceOperationSpecs[operation] = spec;
-      continue;
-    }
-    const perEntity = spec.perEntity && accepted.perEntity;
-    const global = spec.global && accepted.global;
-    if (!perEntity && !global) continue;
-    maintenanceOperations.push(operation);
-    maintenanceOperationSpecs[operation] = { ...spec, perEntity, global };
-  }
-  return { maintenanceOperations, maintenanceOperationSpecs };
-}
 
 /**
  * Declared capabilities with the CONNECTED provider's maintenance laid over them (#1387).
@@ -1229,9 +1185,8 @@ export interface ProviderCapabilities {
    *
    * Never read from a provider's own declaration: `/api/db/provider-meta` stamps it, over any
    * value a provider declares, from the same shape check the cancel route and the query route
-   * make (`supportsQueryCancel` in `src/lib/db/query-cancel.ts`), so the declaration and the
-   * route cannot disagree, which a second, hand-written declaration of the same fact would
-   * allow. For a provider package's engine it answers it from the session's declared
+   * make, so the declaration and the route cannot disagree, which a second, hand-written
+   * declaration of the same fact would allow. For a provider package's engine it answers it from the session's declared
    * `console.cancel` call (`recordCapabilities` in `src/lib/db/client-capabilities.ts`), the
    * offer the cancel route checks, before the editor's session is open, and from that open
    * session's own calls once it is (`sessionRunControls` in the same file).
@@ -1391,9 +1346,7 @@ export interface ProviderCapabilities {
   /**
    * What this provider can write, per write path: whether each Studio route that can change the engine has no code
    * here that sends a write (`absent`), is refused by a named gate while read-only mode holds (`gated`), or sends
-   * writes no Studio gate refuses (`open`). `summarizeWriteReach` in `src/lib/db/write-reach.ts` folds it into one
-   * value, and `tests/unit/db/write-reach-capability.test.ts` holds Studio's review row of each shipped engine's write
-   * reach equal to that value for every shipped type-id.
+   * writes no Studio gate refuses (`open`).
    *
    * A frozen module constant of static strings, never built from the connection: `GET /api/db/provider-meta` sends
    * the capabilities to the browser, so nothing a connection supplies may reach this field.
@@ -1671,8 +1624,9 @@ export interface ProviderCapabilities {
    * container holding nothing.
    *
    * Read it through `acceptedContainerShapes()` in `src/lib/db/object-kinds.ts` and never
-   * directly, so the provider's own refusal (`assertContainerPathShape`) and the HTTP object routes
-   * in `src/lib/api/object-route.ts` apply one rule to one declaration. It governs an address, the
+   * directly, as the HTTP object routes in `src/lib/api/object-route.ts` do; the host core's tree
+   * request check (`checkTreeRequest` in `treeCall`, src/lib/provider-host/core/objects.ts) refuses a
+   * path the object model does not state for every caller. It governs an address, the
    * `container` a count or a listing names; the `parent` a container listing starts from is a tree
    * cursor and keeps the depth ceiling on every engine.
    *
@@ -1993,51 +1947,6 @@ export interface ReadOnlyStatementBudget {
 }
 
 /**
- * What the agent's catalog read asks of `readCatalogReadOnly`: one container's objects, or one object's description.
- */
-export interface ReadOnlyCatalogSelector {
-  /**
-   * The container to read. Absent or empty reads the container the provider is bound to, so the agent layer never
-   * guesses one; a container the provider is not bound to is refused, never read.
-   */
-  readonly container?: string;
-  /**
-   * One object in the container, by the name the engine holds it under, taken whole and never split on a separator
-   * (a document collection may be named `fs.files`). Absent lists the container's objects.
-   */
-  readonly object?: string;
-}
-
-/**
- * What `readCatalogReadOnly` answers. `container` is the container actually read: an absent or empty selector container
- * resolves to the bound one. A listed object's `kind`, and a described one's `objectKind`, are ids of the provider's
- * declared object kinds, as the engine's own catalog classifies the object, so a view is never described as the
- * collection underneath it.
- *
- * `described` carries both halves, columns and indexes, so the caller presents whichever one it was asked for and
- * neither is ever answered empty for not having been read. Its columns are inferred from a sample of the object's own
- * records, because an engine answering this read declares no columns, and `sampled` is how many records that sample
- * held: no columns with `sampled: 0` is an object whose sample held nothing. `not-found` is the only answer for an
- * object the container does not hold.
- */
-export type ReadOnlyCatalogReading =
-  | {
-      readonly kind: "listed";
-      readonly container: string;
-      readonly objects: readonly { readonly name: string; readonly kind: string }[];
-    }
-  | {
-      readonly kind: "described";
-      readonly container: string;
-      readonly object: string;
-      readonly objectKind: string;
-      readonly columns: readonly { readonly name: string; readonly type: string }[];
-      readonly indexes: readonly { readonly name: string; readonly columns: readonly string[] }[];
-      readonly sampled: number;
-    }
-  | { readonly kind: "not-found"; readonly container: string; readonly object: string };
-
-/**
  * What the caller wants out of the one statement it is sending: the statement's own
  * result, or the engine's ESTIMATE of how it would be run.
  *
@@ -2126,20 +2035,6 @@ export interface TransactionProvider {
   rollbackTransaction(): Promise<void>;
   isInTransaction(): boolean;
   queryInTransaction(sql: string, params?: unknown[]): Promise<QueryResult>;
-}
-
-/**
- * Whether `provider` holds the transaction session `POST /api/db/transaction` drives: the duck typing of begin, commit
- * and rollback the route read before every engine moved into a provider package.
- */
-export function isTransactionProvider(provider: unknown): provider is TransactionProvider {
-  return (
-    typeof provider === "object" &&
-    provider !== null &&
-    "beginTransaction" in provider &&
-    "commitTransaction" in provider &&
-    "rollbackTransaction" in provider
-  );
 }
 
 /**
@@ -2265,7 +2160,7 @@ export interface DatabaseProvider {
    * provider types that lack it rather than falling back to `query()` (fail closed).
    *
    * Implementing it is required and never sufficient: the acquisition and the core read path
-   * (`runReadOnlyReading`) also require the engine on Studio's review record
+   * (`runReadOnlyPage` in src/lib/api/read-only-execute.ts) also require the engine on Studio's review record
    * (the `agentExecution` grant of its engine record, `assertStatementsReviewed`), and refuse one off it by name with
    * `PROFILE_ENGINE_NOT_REVIEWED` before this method is reached.
    */
@@ -2274,17 +2169,6 @@ export interface DatabaseProvider {
     budget: ReadOnlyStatementBudget,
     mode?: ReadOnlyStatementMode,
   ): Promise<QueryResult>;
-
-  /**
-   * One container's objects, or one object's columns and indexes, for the agent's catalog read on an engine whose
-   * catalog is not a statement the agent composes (`inspect_schema`). Optional: only a provider whose agent catalog
-   * read needs it has it, and it answers only where `queryReadOnly` on the same provider would, bounded by `budget`
-   * as `queryReadOnly` is. The editor's `listObjects` and `describeObject` are unchanged by it.
-   */
-  readCatalogReadOnly?(
-    selector: ReadOnlyCatalogSelector,
-    budget: ReadOnlyStatementBudget,
-  ): Promise<ReadOnlyCatalogReading>;
 
   /**
    * End a transaction that a statement run through `query()` left open on the session
@@ -2491,7 +2375,7 @@ export interface DatabaseProvider {
    * provider either writes the method or the property is `undefined`.
    *
    * ONE OPTIONS OBJECT and not four positional arguments, and the reason is measured in this
-   * repository rather than aesthetic: `requireSourceKind` takes its engine as
+   * repository rather than aesthetic: `requireEditableKind` takes its engine as
    * `{ displayName, type }` because "both are strings, a positional pair of them can be swapped
    * silently, and an object at the call site names each one". `(path, kind, partId, text)` is
    * three adjacent strings, two of them swappable with no compile error and one of them the
@@ -2680,9 +2564,6 @@ export interface ProviderOptions {
  * For an embedder of `@libredb/studio/providers` the posture is a behaviour change: a
  * factory called without a context opens a provider that reads the posture with file access denied, see
  * `allowExternalFileAccess`.
- *
- * A provider built with this context is handed a copy of it with core's egress decision and, for the engines that take
- * it, core's trust material added, as `ProviderBuildContext`.
  */
 export interface ProviderExecutionContext {
   /**
@@ -2786,7 +2667,7 @@ export type EditorExecutionContext = Pick<
 /**
  * The egress decision: which way the process decided `DB_HTTP_BLOCK_PRIVATE_HOSTS`, and whether that is the
  * documented default (an unset, empty or blank variable). Core takes it once per process (`./egress-decision`); it
- * lives here, beside `ProviderBuildContext`, so a provider names the type without importing the module that reads the
+ * lives here, so a provider names the type without importing the module that reads the
  * variable.
  */
 export interface EgressDecision {
@@ -2798,34 +2679,11 @@ export interface EgressDecision {
  * The trust material: the certificate blocks of the file `NODE_EXTRA_CA_CERTS` names, in the file's order, each from its
  * `-----BEGIN CERTIFICATE-----` line through its `-----END CERTIFICATE-----` line, with every other text of the file
  * dropped; no certificate when the variable is unset or empty. Core reads it once per process (`./trust-material`); it
- * lives here, beside `ProviderBuildContext`, so a provider names the type without importing the module that reads the
+ * lives here, so a provider names the type without importing the module that reads the
  * file. It holds certificates only, never the path. Frozen, with its list.
  */
 export interface TrustMaterial {
   readonly certificates: readonly string[];
-}
-
-/**
- * What a provider built in process is handed as its context argument: the caller's execution context, `egress`, the
- * egress decision core took, and `trust`, the trust material core read (FND-2, the provider plugins design section
- * 0.1). Core builds it; `egress`
- * and `trust` are always core's, never a caller's. A provider whose
- * connections pass the shared egress guard keeps `egress` and, when it builds its origin, transport or dial, hands
- * `requireEgressDecision(context.egress)` from `./http/egress-policy` to the guard, so a provider built without a
- * decision refuses by name and dials nothing.
- * Internal: the package exports `ProviderExecutionContext`, not this type.
- */
-export interface ProviderBuildContext extends ProviderExecutionContext {
-  readonly egress?: EgressDecision;
-  /**
-   * Core's trust material, for an engine whose declaration reads it (`connection.readsTrustMaterial`), the engines
-   * whose TLS library does not read Node.js's trust store and so never sees `NODE_EXTRA_CA_CERTS` on its own;
-   * `undefined` for every other engine, whose TLS Node.js already gives the variable's certificates. Such a
-   * provider hands `requireTrustMaterial(context.trust)` from `./utils/require-trust-material` to its TLS wherever a
-   * connection verifies against the system trust store, so built without it the provider refuses by name and dials
-   * nothing.
-   */
-  readonly trust?: TrustMaterial;
 }
 
 /**
@@ -3563,8 +3421,8 @@ export interface ObjectReadOptions {
  * would buy accuracy on two engines by making the comparison conditional on every engine.
  *
  * `reason` is ONE SENTENCE for one event across every engine, and that is a rule rather
- * than a convention: build the caller's half with `callerBoundTruncationReason()` in
- * `src/lib/db/object-kinds.ts` and never spell it per provider. Eleven implementers wrote
+ * than a convention: the caller's half reads "the bulk column read was bounded at <limit>
+ * objects by its caller" and is never spelled per provider. Eleven implementers wrote
  * three unrelated phrasings for the same bound before this was written down, so the same
  * event read three ways depending on which engine was open, and once the flat surface is
  * gone this sentence is the only thing explaining a short answer. A provider that applies
@@ -3901,8 +3759,7 @@ export type ObjectEditSegment =
  * position takes no bind on any engine and a routine body is not a value, so nothing is lost.
  *
  * `text` is AUTHORITATIVE and is what executes, per ruling 1a. `segments` is the coordinate map
- * and never a second source of the bytes, and `renderSegments` in `src/lib/db/object-edit.ts`
- * pins them together.
+ * and never a second source of the bytes.
  */
 export interface ObjectEditStep {
   readonly text: string;
@@ -4314,7 +4171,7 @@ export type ObjectEditOutcome =
    * closed the transaction itself, which is `transactional-replace`.
    *
    * There is NO `retryable` field on this type and no retry advice in it. MEASURED on the general
-   * query path (`POST /api/db/query`), which routes through `mapDatabaseError`: since #1145 a
+   * query path (`POST /api/db/query`): since #1145 a
    * statement timeout answers HTTP 504 `TIMEOUT_ERROR` `retryable: true`, the same as a provider
    * package's failure of the `timeout` kind. The apply route
    * (`edit-apply/route.ts`) deliberately does NOT inherit that 504: it always answers 200 and never

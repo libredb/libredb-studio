@@ -1,7 +1,6 @@
 import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { ApiErrorCode } from "../src/lib/api/error-codes";
-import { plaintextSecretRefusal } from "../src/lib/db/http/endpoint";
 import { openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
@@ -162,14 +161,9 @@ test.describe("Apache Spark in the connection dialog", () => {
     await dialog.locator("#host").fill("spark.example.internal");
     await dialog.locator("#password").fill("e2e-test-value");
     await dialog.getByRole("button", { name: "Test Connection" }).click();
-    const sentence = plaintextSecretRefusal({
-      host: "spark.example.internal",
-      tunnelled: false,
-      tls: false,
-      hasSecret: true,
-      secretLabel: "token",
-    });
-    await expect(dialog.getByText(sentence ?? "")).toBeVisible({ timeout: 15000 });
+    const sentence =
+      "This connection would send its token without TLS to a host that is not this machine, where anyone on the path can read it. Choose an SSL mode under SSL / TLS, connect through an SSH tunnel, or, if authentication is off on this server, clear the token.";
+    await expect(dialog.getByText(sentence)).toBeVisible({ timeout: 15000 });
   });
 
   test("6. a port nothing listens on answers the not-connected sentence from the real route", async ({ page }) => {

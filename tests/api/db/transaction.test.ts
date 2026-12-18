@@ -23,7 +23,6 @@ import {
   NO_TRANSACTION_OPENED,
   ProviderTextWithheldError,
 } from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { markNotSent, waitedSeconds } from "@/lib/db/errors";
 import { EXECUTE_SLACK_MS, queryTimeoutError } from "@/lib/api/editor-query";
 import type { ExecuteRequest } from "@libredb/provider-sdk/calls";
@@ -2971,11 +2970,9 @@ describe("POST /api/db/transaction under governance", () => {
     // A deferred unique constraint fails the COMMIT, which PostgreSQL answers by ending the transaction.
     provider?.commitTransaction.mockImplementationOnce(async () => {
       await provider.rollbackTransaction();
-      throw mapDatabaseError(
-        Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" }),
-        "postgres",
-        "COMMIT",
-      );
+      throw Object.assign(new QueryError("duplicate key value violates unique constraint", "postgres", "COMMIT"), {
+        sqlstate: "23505",
+      });
     });
     expect((await send({ action: "commit" })).status).toBe(400);
 

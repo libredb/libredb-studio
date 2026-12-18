@@ -1,26 +1,15 @@
 /**
  * Core's console readers are the SDK's (`@libredb/provider-sdk/console`) with core's error class added: every refusal
- * the SDK's grammar raises reaches a legacy provider as core's `ConsoleRefusal`, a `QueryError` with the same reason,
+ * the SDK's grammar raises through them reaches core as `ConsoleRefusal`, a `QueryError` with the same reason,
  * message, place and key, and the SDK's refusal as its `cause`; any other throw passes as it is.
  */
 import { describe, expect, test } from "bun:test";
 import * as sdk from "@libredb/provider-sdk/console";
-import type { ConsoleDialectSpec, RouteSpec } from "@/lib/db/console/dialect";
+import type { ConsoleDialectSpec } from "@/lib/db/console/dialect";
 import { RequestRefusal } from "@/lib/db/console/dialect";
-import {
-  ConsoleRefusal,
-  type ConsoleRefusalCode,
-  consoleTokens,
-  parseConsole,
-  readConsoleBody,
-} from "@/lib/db/console/parser";
+import { ConsoleRefusal, type ConsoleRefusalCode, consoleTokens, readConsoleBody } from "@/lib/db/console/parser";
 import { QueryError } from "@/lib/db/errors";
-import {
-  GET_POST_STAND_IN,
-  GET_POST_STAND_IN_ROUTES,
-  POST_STAND_IN,
-  POST_STAND_IN_ROUTES,
-} from "../../../helpers/console-stand-ins";
+import { GET_POST_STAND_IN, POST_STAND_IN } from "../../../helpers/console-stand-ins";
 
 /** The GET and POST stand-in with bounds small enough to cross in one line. */
 const SMALL: ConsoleDialectSpec = {
@@ -33,40 +22,25 @@ const SMALL: ConsoleDialectSpec = {
 };
 const QUERY = "POST collections/c/points/query\n";
 
-/** One text per refusal reason, with the dialect and table it is read against. */
-const CASES: readonly [ConsoleRefusalCode, ConsoleDialectSpec, readonly RouteSpec[], string][] = [
-  ["empty", SMALL, GET_POST_STAND_IN_ROUTES, " \n\t"],
-  ["too-large", SMALL, GET_POST_STAND_IN_ROUTES, `GET collections\n${" ".repeat(5_000)}`],
-  ["too-deep", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a": [[[1]]]}`],
-  [
-    "too-many-nodes",
-    SMALL,
-    GET_POST_STAND_IN_ROUTES,
-    `${QUERY}{"a": {}, "b": {}, "c": {}, "d": {}, "e": {}, "f": {}, "g": {}, "h": {}}`,
-  ],
-  ["too-many-numbers", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a": [1, 2, 3, 4, 5]}`],
-  ["too-many-scalars", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a": ["a", "b", "c", "d", "e"]}`],
-  ["no-request", SMALL, GET_POST_STAND_IN_ROUTES, "# only a comment"],
-  ["second-request", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections\nGET collections"],
-  ["comment-position", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections # note"],
-  ["body-comment", POST_STAND_IN, POST_STAND_IN_ROUTES, "POST entities/search\n{} // note"],
-  ["unknown-method", SMALL, GET_POST_STAND_IN_ROUTES, "DELETE collections"],
-  ["unknown-route", SMALL, GET_POST_STAND_IN_ROUTES, "POST collections"],
-  ["absolute-url", SMALL, GET_POST_STAND_IN_ROUTES, "GET //elsewhere.example/collections"],
-  ["header-line", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}Accept: anything\n{}`],
-  ["fragment", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections#top"],
-  ["query-key", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections?x=1"],
-  ["query-value", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections/c/points/1?timeout=0"],
-  ["path-template", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections/{collection_name}"],
-  ["path-param", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections/c/points/abc"],
-  ["body-not-allowed", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections\n{}"],
-  ["body-required", SMALL, GET_POST_STAND_IN_ROUTES, "POST collections/c/points/query"],
-  ["malformed-json", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a" 1}`],
-  ["unterminated-string", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a": "x\n}`],
-  ["ellipsis", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a": ...}`],
-  ["trailing-comma", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a": 1,}`],
-  ["duplicate-key", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a": 1, "a": 2}`],
-  ["prototype-key", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"__proto__": 1}`],
+/** One text per refusal reason the two readers raise, with the dialect it is read against. */
+const CASES: readonly [ConsoleRefusalCode, ConsoleDialectSpec, string][] = [
+  ["empty", SMALL, " \n\t"],
+  ["too-large", SMALL, `GET collections\n${" ".repeat(5_000)}`],
+  ["too-deep", SMALL, `${QUERY}{"a": [[[1]]]}`],
+  ["too-many-nodes", SMALL, `${QUERY}{"a": {}, "b": {}, "c": {}, "d": {}, "e": {}, "f": {}, "g": {}, "h": {}}`],
+  ["too-many-numbers", SMALL, `${QUERY}{"a": [1, 2, 3, 4, 5]}`],
+  ["too-many-scalars", SMALL, `${QUERY}{"a": ["a", "b", "c", "d", "e"]}`],
+  ["no-request", SMALL, "# only a comment"],
+  ["second-request", SMALL, "GET collections\nGET collections"],
+  ["comment-position", SMALL, "GET collections # note"],
+  ["body-comment", POST_STAND_IN, "POST entities/search\n{} // note"],
+  ["header-line", SMALL, `${QUERY}Accept: anything\n{}`],
+  ["malformed-json", SMALL, `${QUERY}{"a" 1}`],
+  ["unterminated-string", SMALL, `${QUERY}{"a": "x\n}`],
+  ["ellipsis", SMALL, `${QUERY}{"a": ...}`],
+  ["trailing-comma", SMALL, `${QUERY}{"a": 1,}`],
+  ["duplicate-key", SMALL, `${QUERY}{"a": 1, "a": 2}`],
+  ["prototype-key", SMALL, `${QUERY}{"__proto__": 1}`],
 ];
 
 /** What `read` threw. */
@@ -94,9 +68,9 @@ function shape(error: sdk.ConsoleRefusal | ConsoleRefusal) {
 
 describe("core's console readers bind the SDK's grammar", () => {
   test("core's console readers raise the SDK's refusal as core's ConsoleRefusal, a QueryError with the same reason, message, place and key, over one text per refusal reason", () => {
-    for (const [reason, spec, routes, text] of CASES) {
-      const fromSdk = thrownBy(() => sdk.parseConsole(spec, routes, text));
-      const fromCore = thrownBy(() => parseConsole(spec, routes, text));
+    for (const [reason, spec, text] of CASES) {
+      const fromSdk = thrownBy(() => sdk.readConsoleBody(spec, sdk.consoleTokens(spec, text)));
+      const fromCore = thrownBy(() => readConsoleBody(spec, consoleTokens(spec, text)));
       if (!(fromSdk instanceof sdk.ConsoleRefusal) || !(fromCore instanceof ConsoleRefusal)) {
         throw new Error(`${reason}: expected a refusal from both, found ${String(fromSdk)} and ${String(fromCore)}`);
       }
@@ -133,8 +107,7 @@ describe("core's console readers bind the SDK's grammar", () => {
   });
 
   test("a throw that is not the grammar's refusal passes untranslated", () => {
-    const hostile = [{ method: "GET", template: undefined }] as unknown as readonly RouteSpec[];
-    const thrown = thrownBy(() => parseConsole(SMALL, hostile, "GET collections"));
+    const thrown = thrownBy(() => consoleTokens(SMALL, undefined as unknown as string));
     expect([thrown instanceof TypeError, thrown instanceof QueryError]).toEqual([true, false]);
   });
 });

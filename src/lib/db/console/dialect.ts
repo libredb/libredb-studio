@@ -10,12 +10,7 @@ import { QueryError } from "@/lib/db/errors";
  * SDK's is a plain `Error` a provider package raises at its own error edge. Core's console parser module raises the
  * SDK grammar's refusals as core's classes (`ConsoleRefusal` there).
  */
-export type {
-  ConsoleDialectSpec,
-  RouteClass,
-  RouteSpec,
-  ValidationPhase,
-} from "@libredb/provider-sdk/console";
+export type { ConsoleDialectSpec, RouteSpec, ValidationPhase } from "@libredb/provider-sdk/console";
 
 /** A request refused before its execution call, with the phase whose rule refused it. */
 export class RequestRefusal extends QueryError {

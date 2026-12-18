@@ -4,8 +4,7 @@
  * routes record, the provider factory's log lines about a provider's or a tunnel's failure and the VS Code extension's
  * backend child.
  *
- * A provider scrubs the server's text at its own entry with `serverText` (src/lib/db/utils/server-text.ts); this is
- * the pass core runs after it, over every error, warning and notice text a provider hands core on those paths, and over
+ * This is the pass core runs over every error, warning and notice text a provider hands core on those paths, and over
  * the sentences an object read answers in a provider's words (`scrubKindCounts`, `scrubObjectDetail` and `scrubSourceDocument`, which read
  * them under the record's grant of a package's own words, `providerSentence`) and a success answer writes in them (`scrubMonitoringData`, `scrubMaintenanceResult`,
  * `scrubMaintenancePreview`, `scrubKeyScanPage`, and a provider package's object edit `readObjectEditRefusal`,
@@ -13,7 +12,7 @@
  * A code a record keeps goes through `recordedProviderCode`. It reads the secret-class values
  * of the calling connection that its providers receive (`ScrubbedProviders`) through the central walk
  * (`secretFieldValues`) and expands them with `secretForms`. A text holding any form is replaced whole by
- * `PROVIDER_TEXT_WITHHELD`, matched exactly as `serverText` matches (`holdsSecretForm`).
+ * `PROVIDER_TEXT_WITHHELD`, matched by `holdsSecretForm`.
  *
  * What it does not catch, stated in docs/AGENT_DATA_FLOW.md: a secret that is part of a field's value rather than
  * the whole of it, an echo in a different case, and database content, which is never scrubbed.

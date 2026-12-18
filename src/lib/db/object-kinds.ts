@@ -105,9 +105,8 @@ export function findKind<K extends ObjectKindView>(model: ObjectModelView<K>, id
  * (`use-tree-nodes.ts`), the default of `resolveKinds` for the `inventory` and `search` routes, the
  * agent's grounding walk (`readObjectInventoryForGrounding`), and the conformance helper's count
  * guards. A kind only the Keys panel enumerates stays DECLARED and `findKind` keeps resolving it,
- * because `kindHasSource`, `kindAcceptsSourceEdits`, `requireSourceKind` and `requireEditableKind`
- * resolve through `findKind` and the key's Source tab and both edit routes need them. What it never
- * gets is a folder, an inventory listing or a line of plan mode's prompt, any of which would put key
+ * because `kindHasSource`, `kindAcceptsSourceEdits` and `requireEditableKind` resolve through `findKind` and the
+ * key's Source tab and both edit routes need them. What it never gets is a folder, an inventory listing or a line of plan mode's prompt, any of which would put key
  * names where the tree and the agent read them.
  */
 export function enumerableKinds<K extends ObjectKindView>(model: ObjectModelView<K>): readonly K[] {
@@ -245,47 +244,13 @@ export function catalogOfPath(capabilities: ProviderCapabilities, path: readonly
 }
 
 /**
- * The engine half of `assertContainerPathShape`: the identity its error carries, and the one
- * spelling choice the fifteen hoisted copies disagreed on.
- *
- * WHAT MAY TRAVEL HERE, and the rule belongs to this file rather than to this type (#1147). This
- * file is the kernel through which every provider reads its declaration, and it takes only facts
- * that follow from the declaration and hold for every engine. Which depths an engine accepts is
- * such a fact, so it left this descriptor for `ProviderCapabilities.containerPathShapes`, read by
- * `acceptedContainerShapes()` below, where the HTTP object routes read it too; the wording for a
- * declaration that names no level follows from it and left with it. What stays is how an engine
- * SPEAKS: its opening words, and which field of a level spells a shape.
- *
- * A rule that only one engine's reads need stays in that engine's file, next to the reads it
- * protects, the way one package's `containerSchema` refuses a declaration that names no `schema`
- * level (#1092). A field here that only one engine would set is a sign that its rule belongs in
- * that engine.
- */
-export type ContainerPathShapeEngine = {
-  /** The engine code the thrown `QueryError` is stamped with. */
-  code: string;
-  /** The message's opening subject, article included: the engine's display name after "A" or "An". */
-  label: string;
-  /**
-   * Which field of a declared level spells the shape. `label` is the engine's own word for
-   * a person reading a refusal, which is what most engines print; `id` is what two shipped
-   * engines print, because a declaration whose label is prose would otherwise describe
-   * a shape no read accepts, since every read binds its segment by `id`. On both engines'
-   * own declarations the two are the same word, so only a varied declaration shows it.
-   * The HTTP route's refusal always spells by `label`, because it binds nothing (#1147).
-   */
-  shapeNames: "id" | "label";
-};
-
-/**
  * The container paths this engine accepts as an ADDRESS, as lists of its declared levels (#1147).
  *
- * The one reader of the model's `containerPathShapes`, and both refusals read it: the
- * provider's own `assertContainerPathShape` below, and the address check of the HTTP object routes
- * in `src/lib/api/object-route.ts`. `exact` answers the declared levels as the only shape;
+ * The one reader of the model's `containerPathShapes`, which the address check of the HTTP object
+ * routes in `src/lib/api/object-route.ts` reads. `exact` answers the declared levels as the only shape;
  * `prefixes` answers every leading slice of them, from one level up to all of them, because on
  * those engines a container named by its outer levels alone is a real address (a catalog with no
- * schema, a bucket with no scope). No shape is longer than `declaredLevels()`, so both refuse a
+ * schema, a bucket with no scope). No shape is longer than `declaredLevels()`, so the route refuses a
  * longer path.
  *
  * EVERY VALUE BUT `prefixes` READS AS `exact`, absent included, and the direction is a security
@@ -309,9 +274,8 @@ export function acceptedContainerShapes(model: ObjectModelView): readonly (reado
  * The accepted shapes spelled for a refusal: `[database]`, `[bucket] or [bucket, scope]`, or the
  * words for a declaration that names no level (#1147).
  *
- * Exported so the HTTP route spells shapes with the code the providers use. `shapeNames` picks the
- * field of each level that spells it: a provider passes its descriptor's choice, and the route
- * passes `label`, which prints lowercased.
+ * `shapeNames` picks the field of each level that spells it: the HTTP route passes `label`, which
+ * prints lowercased.
  *
  * The empty wording follows from the shapes, which is to say from the declared policy: over no
  * level, `exact` accepts the empty path alone and prints `empty`, and `prefixes` accepts nothing
@@ -321,42 +285,12 @@ export function acceptedContainerShapes(model: ObjectModelView): readonly (reado
  */
 export function renderContainerShapes(
   shapes: readonly (readonly ContainerLevelSpec[])[],
-  shapeNames: ContainerPathShapeEngine["shapeNames"],
+  shapeNames: "id" | "label",
 ): string {
   if (shapes.length === 0) return "nothing: this declaration carries no container level";
   if (shapes.every((shape) => shape.length === 0)) return "empty";
   const spell = (level: ContainerLevelSpec): string => (shapeNames === "id" ? level.id : level.label.toLowerCase());
   return shapes.map((shape) => `[${shape.map(spell).join(", ")}]`).join(" or ");
-}
-
-/**
- * Refuses a container path that is not one of the shapes the DECLARATION describes.
- *
- * Hoisted from fifteen provider-local copies (#1065): eleven threw on a depth mismatch and
- * four carried their own `shapeList()`, and two of those four had already drifted.
- * The shapes come from `acceptedContainerShapes()`, which reads the declared levels and the
- * declared `containerPathShapes`, so the check and its message are the same array and nothing
- * here can inherit a hardcoded 1 or a policy of its own. An engine's opening words and its shape
- * spelling travel through the descriptor, because those differ by design; which depths it accepts
- * is part of its declaration since #1147, which is what lets the HTTP route refuse by the same rule
- * before this function is reached. This check stays for every caller that bypasses the route:
- * MCP's `inspect-schema` and an embedded host reach the provider directly.
- *
- * It raises rather than reading a segment and carrying on: `undefined` bound to a
- * parameter answers an empty folder that looks exactly like a container holding nothing,
- * and a path one segment too long would bind the object's own name as the missing level.
- */
-export function assertContainerPathShape(
-  model: ObjectModelView,
-  container: readonly string[],
-  engine: ContainerPathShapeEngine,
-): void {
-  const shapes = acceptedContainerShapes(model);
-  if (shapes.some((shape) => shape.length === container.length)) return;
-  throw new QueryError(
-    `${engine.label} container path is ${renderContainerShapes(shapes, engine.shapeNames)}, received ${JSON.stringify(container)}`,
-    engine.code,
-  );
 }
 
 /**
@@ -517,32 +451,6 @@ export function kindNamesWithheld(kind: ObjectKindView | undefined): boolean {
 }
 
 /**
- * The one sentence every provider reports a CALLER's bulk-read bound with (#789).
- *
- * `ObjectDetailBatch.truncated.reason` is a sentence a person reads beside a partial
- * answer, and once the flat surface is gone it is the ONLY sentence explaining why an
- * answer is short. Eleven implementers wrote three unrelated phrasings for one event
- * ("column read limit reached", "the caller's limit on one <Engine> bulk column read",
- * and this one), so the same bound read three ways depending on which engine was open.
- * This is the shape that won, for two reasons that are not taste: it carries the NUMBER
- * that bit, which the terse spelling drops and a reader cannot recover, and it names no
- * engine, so there is nothing per-provider left to spell differently.
- *
- * It is a function rather than a constant because the number is the caller's and changes
- * per call, and it is here rather than in each provider because fourteen copies of a
- * sentence is how the three phrasings happened.
- *
- * A provider that applies a SECOND bound of its own - a provider that walks a bounded
- * keyspace - names that one in its own words and joins the two, because they are two
- * different bounds rather than two phrasings of one. The shared conformance guard asks
- * only that a caller-bounded batch's reason CONTAIN this sentence, never that it equal
- * it, so a composed sentence satisfies it.
- */
-export function callerBoundTruncationReason(limit: number): string {
-  return `the bulk column read was bounded at ${limit} object${limit === 1 ? "" : "s"} by its caller`;
-}
-
-/**
  * Whether THIS KIND has a readable definition (#789 Phase 2).
  *
  * Absent and undeclared both read as FALSE, and the name says the scope so a caller cannot
@@ -621,71 +529,20 @@ export function isSourcePartStatement(
 }
 
 /**
- * The entry guard every `readObjectSource` opens with, in ONE place (#789 Phase 2).
- *
- * Hoisted in the same spirit as the provider SDK's `applySourceBound` and for the same measured reason
- * standing ruling 5h gives for `comparePaths`: this preamble was written NINE times, verbatim,
- * across nine SQL providers, and SonarCloud's duplication report on PR #820 named one of its copies as a
- * block repeating across five providers at once. The only thing that ever differed between the
- * nine was the engine's display name and its type id, so both are arguments.
- *
- * THREE SEPARATE FACTS, THREE SEPARATE SENTENCES, and collapsing them would lose a distinction
- * a caller acts on. A kind the engine never declared is a caller asking for something that does
- * not exist here; a declared kind with no `hasSource` is the engine having no such text at all;
- * a source-bearing kind with no `sourceLanguage` is a DECLARATION missing half of itself, and
- * it raises rather than defaulting because an unregistered or absent Monaco id degrades to
- * plain text with no throw and nothing observable, so a kind that declared source and forgot
- * its language would ship a Source tab that had quietly stopped highlighting. The wording of
- * all three is carried over unchanged from the nine copies, because the provider suites assert
- * on those sentences and a reworded throw would be a behaviour change hiding inside a hoist.
- *
- * THE ENGINE IS ONE ARGUMENT rather than two adjacent strings: `displayName` and `type` are
- * both strings, a positional pair of them can be swapped silently, and an object at the call
- * site names each one. There is no display-name registry to read either from: `compatibility.ts`
- * holds no such map and `ProviderLabels` carries entity words rather than a product name, so
- * inventing one to serve one message would be a larger change than this one. Each provider
- * already writes its own name as a literal and passes that literal.
- *
- * The return narrows `sourceLanguage` to `string`, which is the whole point of the third throw:
- * the caller reads `spec.sourceLanguage` with no `??` and no second undefined check.
- */
-export function requireSourceKind<K extends ObjectKindView>(
-  model: ObjectModelView<K>,
-  kind: string,
-  engine: { readonly displayName: string; readonly type: string },
-): K & { readonly sourceLanguage: string } {
-  const spec = findKind(model, kind);
-  if (spec === undefined) {
-    throw new QueryError(`${engine.displayName} declares no object kind "${kind}"`, engine.type);
-  }
-  if (spec.hasSource !== true) {
-    throw new QueryError(`${engine.displayName} publishes no definition text for the kind "${kind}"`, engine.type);
-  }
-  const { sourceLanguage } = spec;
-  if (!stated(sourceLanguage)) {
-    throw new QueryError(
-      `${engine.displayName} declares readable source for the kind "${kind}" and no sourceLanguage to render it with`,
-      engine.type,
-    );
-  }
-  return { ...spec, sourceLanguage };
-}
-
-/**
  * The entry guard every `buildObjectEdit` opens with, in ONE place (#789 Phase 3).
  *
  * Hoisted before the first provider is written, rather than after nine copies of it exist:
- * the object path shape assert was written out eight times in this tree (D67) and `requireSourceKind`
- * exists because nine copies of the same preamble tripped the duplication gate on PR #820 (D69).
+ * the object path shape assert was written out eight times in this tree (D67), and nine copies of the read's
+ * preamble tripped the duplication gate on PR #820 (D69).
  * Three providers will call this one on day one and a later phase adds more.
  *
  * THREE SEPARATE FACTS, THREE SEPARATE SENTENCES, and collapsing them would lose a distinction a
  * caller acts on: a kind the engine never declared, a declared kind this engine will not write
  * back, and an editable kind with no `sourceLanguage`, which is a DECLARATION missing half of
- * itself. The third raises rather than defaulting for the reason `requireSourceKind` gives: an
+ * itself. The third raises rather than defaulting because an
  * unregistered or absent Monaco id degrades to plain text with no throw and nothing observable.
  *
- * THE ENGINE IS ONE ARGUMENT rather than two adjacent strings, for `requireSourceKind`'s measured
+ * THE ENGINE IS ONE ARGUMENT rather than two adjacent strings, for a measured
  * reason: both are strings, a positional pair of them can be swapped silently, and an object at
  * the call site names each one. `engine.type` names the refusal's provider, where it is defined; both callers, the
  * edit routes, pass undefined, since they ask a provider package's engine of the opened session's model.

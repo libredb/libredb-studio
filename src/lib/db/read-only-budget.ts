@@ -19,7 +19,7 @@ import { QueryError } from "./errors";
  * It is also the largest delay `setTimeout` accepts (a larger one fires after
  * 1 ms) and the largest server-side time limit a document engine takes, so a provider that arms its
  * own timer past the budget clamps it here. */
-export const MAX_STATEMENT_TIMEOUT_MS = 2_147_483_647;
+const MAX_STATEMENT_TIMEOUT_MS = 2_147_483_647;
 
 export function assertReadOnlyBudget(budget: ReadOnlyStatementBudget, provider: string | undefined): void {
   const fields: Array<[name: string, value: unknown, max: number]> = [
@@ -59,22 +59,11 @@ export function byteBudgetSentence(bytes: number, allowed: number): string {
 }
 
 /**
- * Byte size of a result set as it would be serialized to the caller. BigInt
- * values (node:sqlite and pg both emit them for 64-bit integers) have no JSON
- * representation, so they are measured as their decimal text.
- */
-export function measureResultBytes(rows: unknown[]): number {
-  return Buffer.byteLength(
-    JSON.stringify(rows, (_key, value: unknown) => (typeof value === "bigint" ? value.toString() : value)),
-  );
-}
-
-/**
- * One row's share of the byte budget: the JSON size `measureResultBytes` would count
- * for that row, taken per row because one engine's profile reads its results as a
- * stream and refuses on the row that crosses the budget rather than on a completed
- * result. BigInt values count as their decimal text, the same exception
- * `measureResultBytes` makes.
+ * One row's share of the byte budget: the row's JSON size, taken per row because one
+ * engine's profile reads its results as a stream and refuses on the row that crosses the
+ * budget rather than on a completed result. BigInt values (node:sqlite and pg both emit
+ * them for 64-bit integers) have no JSON representation, so they count as their decimal
+ * text.
  */
 export function measureRowBytes(row: unknown): number {
   return Buffer.byteLength(

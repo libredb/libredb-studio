@@ -2,7 +2,7 @@ import { describe, test, expect } from "bun:test";
 import { isDangerousQuery } from "../../helpers/browser-gate-by-type";
 import { committedPackageGrammar } from "../../helpers/committed-package-catalog";
 import { inspectAgentStatement } from "@/lib/db/operations/statement-guard";
-import { applyLimitUnderGrammar, applyQueryLimit } from "@/lib/db/utils/query-limiter";
+import { applyLimitUnderGrammar } from "@/lib/db/utils/query-limiter";
 import { checkReadOnlyStatement } from "@/lib/mcp/guards/execution-fence";
 import { resolveSqlGrammar, type SqlGrammar } from "@/lib/sql/grammar";
 import { hasLoneCarriageReturnInLineComment } from "@/lib/sql/spans";
@@ -128,6 +128,8 @@ describe("the row limiter leaves such a text unbounded rather than place a bound
   }
 
   test("a comment ended by CR LF is still bounded after it", () => {
-    expect(applyQueryLimit(UNAMBIGUOUS[0], 50, 0, {}).sql).toBe("SELECT id FROM t -- note\r\nWHERE id = 1 LIMIT 50");
+    expect(applyLimitUnderGrammar(UNAMBIGUOUS[0], 50, 0, resolveSqlGrammar(), {}).sql).toBe(
+      "SELECT id FROM t -- note\r\nWHERE id = 1 LIMIT 50",
+    );
   });
 });

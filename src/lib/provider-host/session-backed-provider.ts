@@ -61,7 +61,7 @@
  *
  * An optional member of the published shape is present exactly where the session's declared calls offer its call:
  * `readObjectSource` where they offer `objects.source`, `scanKeysPage` `objects.keyScan`, `previewMaintenance`
- * `maintenance.preview`, `cancelQuery` `console.cancel`, so `supportsQueryCancel` (src/lib/db/query-cancel.ts) answers
+ * `maintenance.preview`, `cancelQuery` `console.cancel`, so a check for `cancelQuery` answers
  * what `getCapabilities` answers before an open (a held session whose open withdrew the cancel keeps the member, which
  * then refuses, while `getCapabilities` answers `supportsQueryCancel` false), `queryReadOnly` where the record offers `readOnlyStatements`, and `testConnectionWarnings`
  * where it offers `testCautions`. A required member whose call the session does not offer is refused before the

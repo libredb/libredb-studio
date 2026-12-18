@@ -17,8 +17,7 @@ const QUERY_PREVIEW_MAX_LENGTH = 100;
  */
 export class DatabaseError extends Error {
   /**
-   * The five-character SQLSTATE the driver reported for the error this one was mapped from, when it reported one
-   * (`mapDatabaseError`), or the one a provider package's raised kind carried (`packageFailureAnswer` in
+   * The five-character SQLSTATE a provider package's raised kind carried (`packageFailureAnswer` in
    * src/lib/api/package-errors.ts). The query event of the failed statement records it (docs/GOVERNANCE.md, "Query
    * events"); no response carries it.
    */
@@ -261,8 +260,7 @@ export class AuthenticationError extends DatabaseError {
 /**
  * Permission denied - the database accepted the credential and refused the statement for a privilege that credential
  * lacks, such as a server's `permission denied for table orders`. Not an AuthenticationError, whose 401 tells the
- * user to re-enter a password that is right; `mapDatabaseError` reads which of the two a refusal is from the driver's
- * code.
+ * user to re-enter a password that is right.
  */
 export class PermissionDeniedError extends DatabaseError {
   constructor(message: string, provider?: string, query?: string) {
@@ -460,7 +458,7 @@ export class SerialisedResultRefusal extends QueryError {
 
 /**
  * Core's refusal of a provider's answer that held more rows than the read's row budget (`holdReadOnlyRows`, read by
- * `runReadOnlyExecute` and `runReadOnlyReading`). A `RowBudgetRefusal`, so a reader of the row
+ * `runReadOnlyPage` and the agent's statistics read). A `RowBudgetRefusal`, so a reader of the row
  * budget sees it whoever raised it; its own class, so its error record answers kind `studio-row-budget-refusal` and the
  * agent says it in Studio's voice where it fences a provider's as database content. Its `name` stays `QueryError`, so a
  * log line, an error body and a reader of the name see no difference. No provider constructs it;

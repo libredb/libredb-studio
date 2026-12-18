@@ -10,7 +10,6 @@ import {
   type PolicyEvaluationParams,
   createTargetScope,
   evaluateOperation,
-  executeWithPolicy,
 } from "@/lib/db/operations/policy";
 import type { ProviderCapabilities } from "@/lib/db/types";
 
@@ -22,8 +21,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
  *
  * Every case is asserted on BOTH layers, because they fail differently:
  *
- * (a) the policy pipeline denies it at the input stage with a reason code and
- *     the provider is never invoked. This layer is DEFENSE IN DEPTH — it reads
+ * (a) the policy pipeline denies it at the input stage with a reason code. This layer is DEFENSE IN DEPTH — it reads
  *     SQL, so it can be wrong.
  * (b) the same statement is driven STRAIGHT AT the read-only profile, as if (a)
  *     had been bypassed entirely, and the database itself refuses it. This is
@@ -104,19 +102,11 @@ function pipelineParams(operationId: string, sql: string): PolicyEvaluationParam
   };
 }
 
-/** Denies with `expected` AND proves the provider callback was never reached. */
+/** Denies with `expected`. */
 async function expectPipelineDeny(operationId: string, sql: string, expected: PolicyDenyCode): Promise<void> {
   const decision = evaluateOperation(pipelineParams(operationId, sql));
   expect(decision.kind).toBe("deny");
   if (decision.kind === "deny") expect(decision.reasonCode).toBe(expected);
-
-  let invocations = 0;
-  const outcome = await executeWithPolicy(pipelineParams(operationId, sql), async () => {
-    invocations++;
-    return "executed";
-  });
-  expect(invocations).toBe(0);
-  expect(outcome.decision.kind).toBe("deny");
 }
 
 // ─── The attack corpus ──────────────────────────────────────────────────────

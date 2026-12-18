@@ -3,20 +3,29 @@ import {
   analyzeQuery,
   analyzeUnderGrammar,
   appendedBoundNote,
+  appendedBoundNoteOf,
   applyLimitUnderGrammar,
-  applyQueryLimit,
-  hasQueryLimit,
-  noteAppendedBound,
   assertRowBounds,
   isRowBound,
-  isSelectQuery,
+  type LimitedQueryResult,
   type ParsedQueryInfo,
   type QueryLimitOptions,
   writtenPosition,
 } from "@/lib/db/utils/query-limiter";
 import { QueryError } from "@/lib/db/errors";
+import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { plantedSqlGrammar } from "../../helpers/planted-sql-grammar";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+
+/** The limiter under the no-connection grammar, as a reader holding no engine record writes the bound. */
+function limitUnderNoGrammar(
+  sql: string,
+  limit: number,
+  offset = 0,
+  options: Partial<QueryLimitOptions> = {},
+): LimitedQueryResult {
+  return applyLimitUnderGrammar(sql, limit, offset, resolveSqlGrammar(), options);
+}
 
 /**
  * The grammar of MySQL's served record, composed from its provider package's committed manifest as the server composes
@@ -406,7 +415,7 @@ describe("classification behind a leading comment", () => {
     });
 
     test("leaves that writing CTE unmodified rather than appending a LIMIT to it", () => {
-      const result = applyQueryLimit(writingCTE, 500);
+      const result = limitUnderNoGrammar(writingCTE, 500);
 
       expect(result.sql).toBe(writingCTE);
       expect(result.wasLimited).toBe(false);
@@ -443,7 +452,7 @@ describe("classification behind a leading comment", () => {
     test("does not bound a commented, already-bounded SELECT a second time", () => {
       const sql = "-- annotated\nSELECT * FROM users LIMIT 10";
 
-      const result = applyQueryLimit(sql, 500);
+      const result = limitUnderNoGrammar(sql, 500);
 
       expect(result.sql).toBe(sql);
       expect(result.wasLimited).toBe(false);
@@ -455,7 +464,7 @@ describe("classification behind a leading comment", () => {
 
   describe("limiting", () => {
     test("adds a LIMIT to a commented SELECT and keeps the comment", () => {
-      const result = applyQueryLimit("-- annotated\nSELECT * FROM users", 500);
+      const result = limitUnderNoGrammar("-- annotated\nSELECT * FROM users", 500);
 
       expect(result.sql).toBe("-- annotated\nSELECT * FROM users LIMIT 500");
       expect(result.wasLimited).toBe(true);
@@ -465,20 +474,20 @@ describe("classification behind a leading comment", () => {
     test("leaves a commented INSERT unmodified", () => {
       const sql = "-- annotated\nINSERT INTO users VALUES (1, 'a')";
 
-      const result = applyQueryLimit(sql, 500);
+      const result = limitUnderNoGrammar(sql, 500);
 
       expect(result.sql).toBe(sql);
       expect(result.wasLimited).toBe(false);
     });
 
-    test("reports a commented SELECT as a SELECT through isSelectQuery", () => {
-      expect(isSelectQuery("/* annotated */ SELECT 1")).toBe(true);
-      expect(isSelectQuery("-- annotated\nINSERT INTO t VALUES (1)")).toBe(false);
+    test("reports a commented SELECT as a SELECT", () => {
+      expect(analyzeQuery("/* annotated */ SELECT 1").type).toBe("SELECT");
+      expect(analyzeQuery("-- annotated\nINSERT INTO t VALUES (1)").type).not.toBe("SELECT");
     });
 
-    test("reports a commented bound through hasQueryLimit", () => {
-      expect(hasQueryLimit("-- annotated\nSELECT TOP 10 * FROM users")).toBe(true);
-      expect(hasQueryLimit("-- annotated\nSELECT * FROM users")).toBe(false);
+    test("reports a commented bound", () => {
+      expect(analyzeQuery("-- annotated\nSELECT TOP 10 * FROM users").hasLimit).toBe(true);
+      expect(analyzeQuery("-- annotated\nSELECT * FROM users").hasLimit).toBe(false);
     });
   });
 });
@@ -600,7 +609,7 @@ describe("a CTE is typed by the keyword its list operates", () => {
         "WITH src AS (SELECT 1 AS id) MERGE INTO target USING src ON target.id = src.id WHEN MATCHED THEN DELETE",
       ],
     ])("leaves a CTE that operates an %s byte-identical", (_label, sql) => {
-      const result = applyQueryLimit(sql, 500);
+      const result = limitUnderNoGrammar(sql, 500);
 
       expect(result.sql).toBe(sql);
       expect(result.wasLimited).toBe(false);
@@ -609,7 +618,7 @@ describe("a CTE is typed by the keyword its list operates", () => {
     test("still bounds a read-only CTE", () => {
       const sql = "WITH RECURSIVE t AS (SELECT 1 UNION ALL SELECT 2) SELECT * FROM t";
 
-      const result = applyQueryLimit(sql, 500);
+      const result = limitUnderNoGrammar(sql, 500);
 
       expect(result.sql).toBe(`${sql} LIMIT 500`);
       expect(result.wasLimited).toBe(true);
@@ -618,7 +627,7 @@ describe("a CTE is typed by the keyword its list operates", () => {
     test("bounds an expression CTE (#291)", () => {
       const sql = "WITH 1 AS one SELECT one, count(*) FROM events GROUP BY one";
 
-      const result = applyQueryLimit(sql, 500);
+      const result = limitUnderNoGrammar(sql, 500);
 
       expect(result.sql).toBe(`${sql} LIMIT 500`);
       expect(result.wasLimited).toBe(true);
@@ -627,7 +636,7 @@ describe("a CTE is typed by the keyword its list operates", () => {
     test("leaves a write after an expression CTE byte-identical", () => {
       const sql = "WITH 1 AS x INSERT INTO t VALUES (x)";
 
-      const result = applyQueryLimit(sql, 500);
+      const result = limitUnderNoGrammar(sql, 500);
 
       expect(result.sql).toBe(sql);
       expect(result.wasLimited).toBe(false);
@@ -667,7 +676,7 @@ describe("a CTE is typed by the keyword its list operates", () => {
     ])("leaves a SELECT over %s unbounded, typed %s", (_label, expected, sql) => {
       expect(analyzeQuery(sql).type).toBe(expected);
 
-      const result = applyQueryLimit(sql, 1000);
+      const result = limitUnderNoGrammar(sql, 1000);
 
       expect(result.sql).toBe(sql);
       expect(result.wasLimited).toBe(false);
@@ -711,34 +720,34 @@ describe("a CTE is typed by the keyword its list operates", () => {
     ])("still bounds a read-only CTE with %s", (_label, sql) => {
       expect(analyzeQuery(sql).type).toBe("SELECT");
 
-      const result = applyQueryLimit(sql, 1000);
+      const result = limitUnderNoGrammar(sql, 1000);
 
       expect(result.sql).toBe(`${sql} LIMIT 1000`);
       expect(result.wasLimited).toBe(true);
     });
 
-    test("reports a writing CTE as not a SELECT through isSelectQuery", () => {
-      expect(isSelectQuery("WITH t AS (SELECT 1) INSERT INTO u SELECT * FROM t")).toBe(false);
-      expect(isSelectQuery("WITH t AS (SELECT 1) SELECT * FROM t")).toBe(true);
+    test("reports a writing CTE as not a SELECT", () => {
+      expect(analyzeQuery("WITH t AS (SELECT 1) INSERT INTO u SELECT * FROM t").type).not.toBe("SELECT");
+      expect(analyzeQuery("WITH t AS (SELECT 1) SELECT * FROM t").type).toBe("SELECT");
     });
   });
 });
 
-// ─── applyQueryLimit ────────────────────────────────────────────────────────
+// ─── the limiter under the no-connection grammar ────────────────────────────
 
-describe("applyQueryLimit", () => {
+describe("the limiter under the no-connection grammar", () => {
   // ── Adding LIMIT ────────────────────────────────────────────────────────
 
   describe("adding LIMIT to SELECT", () => {
     test("adds LIMIT to bare SELECT", () => {
-      const result = applyQueryLimit("SELECT * FROM users", 100);
+      const result = limitUnderNoGrammar("SELECT * FROM users", 100);
       expect(result.sql).toBe("SELECT * FROM users LIMIT 100");
       expect(result.wasLimited).toBe(true);
       expect(result.appliedLimit).toBe(100);
     });
 
     test("adds LIMIT and OFFSET", () => {
-      const result = applyQueryLimit("SELECT * FROM users", 50, 20);
+      const result = limitUnderNoGrammar("SELECT * FROM users", 50, 20);
       expect(result.sql).toBe("SELECT * FROM users LIMIT 50 OFFSET 20");
       expect(result.wasLimited).toBe(true);
       expect(result.appliedLimit).toBe(50);
@@ -746,13 +755,13 @@ describe("applyQueryLimit", () => {
     });
 
     test("handles trailing semicolon", () => {
-      const result = applyQueryLimit("SELECT * FROM users;", 100);
+      const result = limitUnderNoGrammar("SELECT * FROM users;", 100);
       expect(result.sql).toBe("SELECT * FROM users LIMIT 100;");
       expect(result.wasLimited).toBe(true);
     });
 
     test("trims whitespace before adding LIMIT", () => {
-      const result = applyQueryLimit("  SELECT * FROM users  ", 100);
+      const result = limitUnderNoGrammar("  SELECT * FROM users  ", 100);
       expect(result.sql).toBe("SELECT * FROM users LIMIT 100");
     });
   });
@@ -761,7 +770,7 @@ describe("applyQueryLimit", () => {
 
   describe("preserving existing LIMIT", () => {
     test("preserves existing LIMIT when forceLimit is false (default)", () => {
-      const result = applyQueryLimit("SELECT * FROM users LIMIT 50", 100);
+      const result = limitUnderNoGrammar("SELECT * FROM users LIMIT 50", 100);
       expect(result.sql).toBe("SELECT * FROM users LIMIT 50");
       expect(result.wasLimited).toBe(false);
       expect(result.originalLimit).toBe(50);
@@ -796,7 +805,7 @@ describe("applyQueryLimit", () => {
     });
 
     test("preserves existing LIMIT OFFSET", () => {
-      const result = applyQueryLimit("SELECT * FROM users LIMIT 50 OFFSET 10", 100);
+      const result = limitUnderNoGrammar("SELECT * FROM users LIMIT 50 OFFSET 10", 100);
       expect(result.wasLimited).toBe(false);
       expect(result.appliedLimit).toBe(50);
       expect(result.appliedOffset).toBe(10);
@@ -863,7 +872,7 @@ describe("applyQueryLimit", () => {
 
   describe("forceLimit", () => {
     test("replaces existing LIMIT when forceLimit is true", () => {
-      const result = applyQueryLimit("SELECT * FROM users LIMIT 50", 200, 0, {
+      const result = limitUnderNoGrammar("SELECT * FROM users LIMIT 50", 200, 0, {
         forceLimit: true,
       });
       expect(result.sql).toBe("SELECT * FROM users LIMIT 200");
@@ -873,7 +882,7 @@ describe("applyQueryLimit", () => {
     });
 
     test("replaces existing LIMIT OFFSET when forceLimit is true", () => {
-      const result = applyQueryLimit("SELECT * FROM users LIMIT 50 OFFSET 10", 100, 5, {
+      const result = limitUnderNoGrammar("SELECT * FROM users LIMIT 50 OFFSET 10", 100, 5, {
         forceLimit: true,
       });
       expect(result.sql).toBe("SELECT * FROM users LIMIT 100 OFFSET 5");
@@ -886,7 +895,7 @@ describe("applyQueryLimit", () => {
   describe("non-SELECT queries", () => {
     test("INSERT returns unmodified", () => {
       const sql = "INSERT INTO users VALUES (1, 'a')";
-      const result = applyQueryLimit(sql, 100);
+      const result = limitUnderNoGrammar(sql, 100);
       expect(result.sql).toBe(sql);
       expect(result.wasLimited).toBe(false);
       expect(result.appliedLimit).toBe(0);
@@ -894,21 +903,21 @@ describe("applyQueryLimit", () => {
 
     test("UPDATE returns unmodified", () => {
       const sql = "UPDATE users SET name = 'x'";
-      const result = applyQueryLimit(sql, 100);
+      const result = limitUnderNoGrammar(sql, 100);
       expect(result.sql).toBe(sql);
       expect(result.wasLimited).toBe(false);
     });
 
     test("DELETE returns unmodified", () => {
       const sql = "DELETE FROM users WHERE id = 1";
-      const result = applyQueryLimit(sql, 100);
+      const result = limitUnderNoGrammar(sql, 100);
       expect(result.sql).toBe(sql);
       expect(result.wasLimited).toBe(false);
     });
 
     test("DDL (CREATE TABLE) returns unmodified", () => {
       const sql = "CREATE TABLE foo (id int)";
-      const result = applyQueryLimit(sql, 100);
+      const result = limitUnderNoGrammar(sql, 100);
       expect(result.sql).toBe(sql);
       expect(result.wasLimited).toBe(false);
     });
@@ -919,7 +928,7 @@ describe("applyQueryLimit", () => {
   describe("CTE and complex queries", () => {
     test("adds LIMIT to CTE query", () => {
       const sql = "WITH cte AS (SELECT 1) SELECT * FROM cte";
-      const result = applyQueryLimit(sql, 100);
+      const result = limitUnderNoGrammar(sql, 100);
       expect(result.sql).toBe("WITH cte AS (SELECT 1) SELECT * FROM cte LIMIT 100");
       expect(result.wasLimited).toBe(true);
     });
@@ -927,7 +936,7 @@ describe("applyQueryLimit", () => {
     test("adds LIMIT to UNION query", () => {
       const sql = "SELECT * FROM a UNION SELECT * FROM b";
       // analyzeQuery detects type=SELECT from first word, so it will add LIMIT
-      const result = applyQueryLimit(sql, 100);
+      const result = limitUnderNoGrammar(sql, 100);
       expect(result.sql).toContain("LIMIT 100");
       expect(result.wasLimited).toBe(true);
     });
@@ -937,13 +946,13 @@ describe("applyQueryLimit", () => {
 
   describe("offset behavior", () => {
     test("offset=0 does not add OFFSET clause", () => {
-      const result = applyQueryLimit("SELECT * FROM t", 100, 0);
+      const result = limitUnderNoGrammar("SELECT * FROM t", 100, 0);
       expect(result.sql).toBe("SELECT * FROM t LIMIT 100");
       expect(result.appliedOffset).toBe(0);
     });
 
     test("positive offset adds OFFSET clause", () => {
-      const result = applyQueryLimit("SELECT * FROM t", 100, 50);
+      const result = limitUnderNoGrammar("SELECT * FROM t", 100, 50);
       expect(result.sql).toBe("SELECT * FROM t LIMIT 100 OFFSET 50");
       expect(result.appliedOffset).toBe(50);
     });
@@ -977,13 +986,13 @@ describe("applyQueryLimit", () => {
     });
 
     test("refuses a value out of the rule whatever the query is", () => {
-      expect(() => applyQueryLimit("UPDATE t SET a = 1", "10" as unknown as number)).toThrow(QueryError);
-      expect(() => applyQueryLimit("SELECT * FROM t LIMIT 5", 100, "10" as unknown as number)).toThrow(QueryError);
+      expect(() => limitUnderNoGrammar("UPDATE t SET a = 1", "10" as unknown as number)).toThrow(QueryError);
+      expect(() => limitUnderNoGrammar("SELECT * FROM t LIMIT 5", 100, "10" as unknown as number)).toThrow(QueryError);
     });
 
     test("keeps zero and every larger safe integer as it was given", () => {
-      expect(applyQueryLimit("SELECT * FROM t", 0).sql).toBe("SELECT * FROM t LIMIT 0");
-      expect(applyQueryLimit("SELECT * FROM t", Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER).sql).toBe(
+      expect(limitUnderNoGrammar("SELECT * FROM t", 0).sql).toBe("SELECT * FROM t LIMIT 0");
+      expect(limitUnderNoGrammar("SELECT * FROM t", Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER).sql).toBe(
         "SELECT * FROM t LIMIT 9007199254740991 OFFSET 9007199254740991",
       );
     });
@@ -1002,63 +1011,63 @@ describe("applyQueryLimit", () => {
   });
 });
 
-// ─── hasQueryLimit ──────────────────────────────────────────────────────────
+// ─── analyzeQuery: hasLimit ─────────────────────────────────────────────────
 
-describe("hasQueryLimit", () => {
+describe("analyzeQuery: hasLimit", () => {
   test("returns false for query without LIMIT", () => {
-    expect(hasQueryLimit("SELECT * FROM users")).toBe(false);
+    expect(analyzeQuery("SELECT * FROM users").hasLimit).toBe(false);
   });
 
   test("returns true for query with LIMIT", () => {
-    expect(hasQueryLimit("SELECT * FROM users LIMIT 100")).toBe(true);
+    expect(analyzeQuery("SELECT * FROM users LIMIT 100").hasLimit).toBe(true);
   });
 
   test("returns true for query with TOP", () => {
-    expect(hasQueryLimit("SELECT TOP 10 * FROM users")).toBe(true);
+    expect(analyzeQuery("SELECT TOP 10 * FROM users").hasLimit).toBe(true);
   });
 
   test("returns true for query with FETCH FIRST", () => {
-    expect(hasQueryLimit("SELECT * FROM users FETCH FIRST 10 ROWS ONLY")).toBe(true);
+    expect(analyzeQuery("SELECT * FROM users FETCH FIRST 10 ROWS ONLY").hasLimit).toBe(true);
   });
 
   test("returns false for INSERT", () => {
-    expect(hasQueryLimit("INSERT INTO t VALUES (1)")).toBe(false);
+    expect(analyzeQuery("INSERT INTO t VALUES (1)").hasLimit).toBe(false);
   });
 });
 
-// ─── isSelectQuery ──────────────────────────────────────────────────────────
+// ─── analyzeQuery: a SELECT ─────────────────────────────────────────────────
 
-describe("isSelectQuery", () => {
+describe("analyzeQuery: a SELECT", () => {
   test("returns true for SELECT", () => {
-    expect(isSelectQuery("SELECT * FROM users")).toBe(true);
+    expect(analyzeQuery("SELECT * FROM users").type).toBe("SELECT");
   });
 
   test("returns true for lowercase select", () => {
-    expect(isSelectQuery("select 1")).toBe(true);
+    expect(analyzeQuery("select 1").type).toBe("SELECT");
   });
 
   test("returns true for WITH...SELECT (CTE)", () => {
-    expect(isSelectQuery("WITH cte AS (SELECT 1) SELECT * FROM cte")).toBe(true);
+    expect(analyzeQuery("WITH cte AS (SELECT 1) SELECT * FROM cte").type).toBe("SELECT");
   });
 
   test("returns false for INSERT", () => {
-    expect(isSelectQuery("INSERT INTO t VALUES (1)")).toBe(false);
+    expect(analyzeQuery("INSERT INTO t VALUES (1)").type).not.toBe("SELECT");
   });
 
   test("returns false for UPDATE", () => {
-    expect(isSelectQuery("UPDATE t SET x = 1")).toBe(false);
+    expect(analyzeQuery("UPDATE t SET x = 1").type).not.toBe("SELECT");
   });
 
   test("returns false for DELETE", () => {
-    expect(isSelectQuery("DELETE FROM t")).toBe(false);
+    expect(analyzeQuery("DELETE FROM t").type).not.toBe("SELECT");
   });
 
   test("returns false for DDL", () => {
-    expect(isSelectQuery("CREATE TABLE t (id int)")).toBe(false);
+    expect(analyzeQuery("CREATE TABLE t (id int)").type).not.toBe("SELECT");
   });
 
   test("returns false for EXPLAIN", () => {
-    expect(isSelectQuery("EXPLAIN SELECT * FROM t")).toBe(false);
+    expect(analyzeQuery("EXPLAIN SELECT * FROM t").type).not.toBe("SELECT");
   });
 });
 
@@ -1077,7 +1086,7 @@ describe("analyzeQuery: leading comments cannot answer for the statement body", 
     expect(info.type).toBe("SELECT");
     expect(info.hasLimit).toBe(false);
 
-    const limited = applyQueryLimit("-- switch to ROWNUM <= 10 on oracle\nSELECT * FROM huge_table", 500);
+    const limited = limitUnderNoGrammar("-- switch to ROWNUM <= 10 on oracle\nSELECT * FROM huge_table", 500);
     expect(limited.wasLimited).toBe(true);
     expect(limited.sql).toContain("LIMIT 500");
   });
@@ -1128,14 +1137,14 @@ describe("trailing trivia: placement", () => {
     ["a block comment", "SELECT * FROM t /* note */", "SELECT * FROM t LIMIT 500 /* note */"],
     ["mixed trivia", "SELECT * FROM t /* a */ ; -- b", "SELECT * FROM t LIMIT 500 /* a */ ; -- b"],
   ])("puts the bound before %s", (_label, sql, expected) => {
-    const result = applyQueryLimit(sql, 500);
+    const result = limitUnderNoGrammar(sql, 500);
 
     expect(result.sql).toBe(expected);
     expect(result.wasLimited).toBe(true);
   });
 
   test("an offset bound also lands before the comment", () => {
-    const result = applyQueryLimit("SELECT * FROM t -- note", 500, 20);
+    const result = limitUnderNoGrammar("SELECT * FROM t -- note", 500, 20);
 
     expect(result.sql).toBe("SELECT * FROM t LIMIT 500 OFFSET 20 -- note");
     expect(result.wasLimited).toBe(true);
@@ -1145,7 +1154,7 @@ describe("trailing trivia: placement", () => {
   // statement the engine ran unbounded is worse than no badge at all.
   test("never reports a bound the engine cannot see", () => {
     for (const sql of ["SELECT * FROM t -- note", "SELECT * FROM t /* note */", "SELECT * FROM t; -- note"]) {
-      const result = applyQueryLimit(sql, 500);
+      const result = limitUnderNoGrammar(sql, 500);
 
       // Everything the engine reads: the comment and what follows it removed.
       const executed = result.sql.split(/--|#/)[0];
@@ -1154,8 +1163,8 @@ describe("trailing trivia: placement", () => {
   });
 
   test("a statement with no trailing trivia is emitted exactly as before", () => {
-    expect(applyQueryLimit("SELECT * FROM t", 500).sql).toBe("SELECT * FROM t LIMIT 500");
-    expect(applyQueryLimit("SELECT * FROM t;", 500).sql).toBe("SELECT * FROM t LIMIT 500;");
+    expect(limitUnderNoGrammar("SELECT * FROM t", 500).sql).toBe("SELECT * FROM t LIMIT 500");
+    expect(limitUnderNoGrammar("SELECT * FROM t;", 500).sql).toBe("SELECT * FROM t LIMIT 500;");
   });
 });
 
@@ -1172,7 +1181,7 @@ describe("trailing trivia: detection", () => {
     const info = analyzeQuery(sql);
     expect(info.hasLimit).toBe(false);
 
-    const result = applyQueryLimit(sql, 500);
+    const result = limitUnderNoGrammar(sql, 500);
     expect(result.sql).toContain("LIMIT 500");
     expect(result.wasLimited).toBe(true);
   });
@@ -1188,7 +1197,7 @@ describe("trailing trivia: detection", () => {
     expect(info.existingLimit).toBe(expected);
 
     // Not doubled: a second bound after the first is a syntax error, not extra rows.
-    const result = applyQueryLimit(sql, 500);
+    const result = limitUnderNoGrammar(sql, 500);
     expect(result.sql).toBe(sql);
     expect(result.wasLimited).toBe(false);
   });
@@ -1200,16 +1209,16 @@ describe("trailing trivia: detection", () => {
     expect(info.existingOffset).toBe(5);
   });
 
-  test("hasQueryLimit reads the statement, not its trailing comment", () => {
-    expect(hasQueryLimit("SELECT * FROM t -- LIMIT 10")).toBe(false);
-    expect(hasQueryLimit("SELECT * FROM t LIMIT 10 -- note")).toBe(true);
+  test("hasLimit reads the statement, not its trailing comment", () => {
+    expect(analyzeQuery("SELECT * FROM t -- LIMIT 10").hasLimit).toBe(false);
+    expect(analyzeQuery("SELECT * FROM t LIMIT 10 -- note").hasLimit).toBe(true);
   });
 
   // forceLimit strips the old bound before writing the new one, and that strip is
   // end-anchored too: run against the raw text it either misses the bound (two
   // LIMITs) or tears the comment apart.
   test("forceLimit replaces a real bound and leaves the comment intact", () => {
-    const result = applyQueryLimit("SELECT * FROM t LIMIT 10 -- deliberate", 500, 0, { forceLimit: true });
+    const result = limitUnderNoGrammar("SELECT * FROM t LIMIT 10 -- deliberate", 500, 0, { forceLimit: true });
 
     expect(result.sql).toBe("SELECT * FROM t LIMIT 500 -- deliberate");
     expect(result.wasLimited).toBe(true);
@@ -1217,7 +1226,7 @@ describe("trailing trivia: detection", () => {
   });
 
   test("forceLimit replaces a MySQL-style bound behind a comment", () => {
-    const result = applyQueryLimit("SELECT * FROM t LIMIT 5, 10 -- deliberate", 500, 0, { forceLimit: true });
+    const result = limitUnderNoGrammar("SELECT * FROM t LIMIT 5, 10 -- deliberate", 500, 0, { forceLimit: true });
 
     expect(result.sql).toBe("SELECT * FROM t LIMIT 500 -- deliberate");
     expect(result.wasLimited).toBe(true);
@@ -1247,7 +1256,7 @@ describe("a statement whose end may not be cut is not rewritten", () => {
     ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t"],
     ["a MySQL trailing hash comment", "SELECT * FROM t # note"],
   ])("returns %s untouched", (_label, sql) => {
-    const result = applyQueryLimit(sql, 500);
+    const result = limitUnderNoGrammar(sql, 500);
 
     expect(result.sql).toBe(sql);
     expect(result.wasLimited).toBe(false);
@@ -1273,14 +1282,14 @@ describe("a statement whose end may not be cut is not rewritten", () => {
   test("a bound commented out with a hash is read as real, and the statement is left alone", () => {
     const sql = "SELECT * FROM t # LIMIT 10";
 
-    const result = applyQueryLimit(sql, 500);
+    const result = limitUnderNoGrammar(sql, 500);
 
     expect(result.sql).toBe(sql);
     expect(result.wasLimited).toBe(false);
   });
 
   test("a hash comment with code after it does not stop the statement", () => {
-    const result = applyQueryLimit("SELECT * FROM t # note\nWHERE a = 1", 500);
+    const result = limitUnderNoGrammar("SELECT * FROM t # note\nWHERE a = 1", 500);
 
     expect(result.sql).toBe("SELECT * FROM t # note\nWHERE a = 1 LIMIT 500");
     expect(result.wasLimited).toBe(true);
@@ -1296,20 +1305,22 @@ describe("a statement whose end may not be cut is not rewritten", () => {
 // regression this milestone introduced - before it, the bound was appended at the
 // end, which was harmless here.
 
-describe("applyQueryLimit: bracket-quoted identifiers", () => {
+describe("the limiter: bracket-quoted identifiers", () => {
   test("does not write the bound inside a bracketed name carrying a comment marker", () => {
-    const limited = applyQueryLimit("SELECT [a--b] FROM t", 500);
+    const limited = limitUnderNoGrammar("SELECT [a--b] FROM t", 500);
 
     expect(limited.sql).toBe("SELECT [a--b] FROM t LIMIT 500");
     expect(limited.wasLimited).toBe(true);
   });
 
   test("a doubled bracket inside the name does not end it either", () => {
-    expect(applyQueryLimit("SELECT [a]]b] FROM t", 500).sql).toBe("SELECT [a]]b] FROM t LIMIT 500");
+    expect(limitUnderNoGrammar("SELECT [a]]b] FROM t", 500).sql).toBe("SELECT [a]]b] FROM t LIMIT 500");
   });
 
   test("a real trailing comment after a bracketed name is still trivia", () => {
-    expect(applyQueryLimit("SELECT [a--b] FROM t -- daily", 500).sql).toBe("SELECT [a--b] FROM t LIMIT 500 -- daily");
+    expect(limitUnderNoGrammar("SELECT [a--b] FROM t -- daily", 500).sql).toBe(
+      "SELECT [a--b] FROM t LIMIT 500 -- daily",
+    );
   });
 });
 
@@ -1324,7 +1335,7 @@ describe("applyQueryLimit: bracket-quoted identifiers", () => {
 // mutually exclusive, so this is the dialect's answer and both sides are asserted
 // on the emitted text; the rows read a planted grammar that states the subscript reading.
 
-describe("applyQueryLimit: the bracket grammar", () => {
+describe("the limiter: the bracket grammar", () => {
   /** A planted grammar that reads `[…]` as an array or a subscript, and `#` as a comment. */
   const SUBSCRIPT = plantedSqlGrammar((facts) => {
     facts.bracket = "subscript";
@@ -1371,7 +1382,7 @@ describe("applyQueryLimit: the bracket grammar", () => {
     // Without the dialect the same text keeps today's answer, which for every
     // shape here is no bound at all: the name reading either cannot cross the
     // element or cannot close the run.
-    expect(applyQueryLimit(sql, 500).sql).not.toBe(expected);
+    expect(limitUnderNoGrammar(sql, 500).sql).not.toBe(expected);
   });
 
   test.each<[string, string, string]>([
@@ -1390,9 +1401,9 @@ describe("applyQueryLimit: the bracket grammar", () => {
     // Neither reading moves for these, and that is worth pinning: it is what says
     // the change is confined to the runs where the two grammars disagree.
     expect(applyLimitUnderGrammar("SELECT a[1] FROM t", 500, 0, SUBSCRIPT).sql).toBe("SELECT a[1] FROM t LIMIT 500");
-    expect(applyQueryLimit("SELECT a[1] FROM t", 500).sql).toBe("SELECT a[1] FROM t LIMIT 500");
+    expect(limitUnderNoGrammar("SELECT a[1] FROM t", 500).sql).toBe("SELECT a[1] FROM t LIMIT 500");
     expect(applyLimitUnderGrammar("SELECT 'a[b' FROM t", 500, 0, SUBSCRIPT).sql).toBe("SELECT 'a[b' FROM t LIMIT 500");
-    expect(applyQueryLimit("SELECT 'a[b' FROM t", 500).sql).toBe("SELECT 'a[b' FROM t LIMIT 500");
+    expect(limitUnderNoGrammar("SELECT 'a[b' FROM t", 500).sql).toBe("SELECT 'a[b' FROM t LIMIT 500");
   });
 
   test("a run the subscript grammar cannot close is not rewritten", () => {
@@ -1439,7 +1450,7 @@ describe("a named dialect changes the reading; naming none does not", () => {
     const sql = "SELECT * FROM t # LIMIT 10";
 
     expect(analyzeQuery(sql).hasLimit).toBe(true);
-    expect(applyQueryLimit(sql, 500).sql).toBe(sql);
+    expect(limitUnderNoGrammar(sql, 500).sql).toBe(sql);
 
     expect(analyzeMysql(sql).hasLimit).toBe(false);
     expect(limitMysql(sql, 500, 0, {})).toMatchObject({
@@ -1451,7 +1462,7 @@ describe("a named dialect changes the reading; naming none does not", () => {
   // The other side: under a code grammar the run is part of the statement, so the
   // cut is no longer refused and an ordinary temp-table read is bounded.
   test("a table name opening with a hash is bounded under the served Db2 grammar and left alone without one", () => {
-    expect(applyQueryLimit("SELECT * FROM #tmp", 500).wasLimited).toBe(false);
+    expect(limitUnderNoGrammar("SELECT * FROM #tmp", 500).wasLimited).toBe(false);
     expect(applyLimitUnderGrammar("SELECT * FROM #tmp", 500, 0, DB2_GRAMMAR)).toMatchObject({
       sql: "SELECT * FROM #tmp LIMIT 500",
       wasLimited: true,
@@ -1461,7 +1472,7 @@ describe("a named dialect changes the reading; naming none does not", () => {
   test.each<[string, string, "postgres", string]>([
     ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t", "postgres", "SELECT flags # 5 AS x FROM t LIMIT 500"],
   ])("%s is bounded under a code grammar and left alone without one", (_label, sql, type, expected) => {
-    expect(applyQueryLimit(sql, 500).wasLimited).toBe(false);
+    expect(limitUnderNoGrammar(sql, 500).wasLimited).toBe(false);
 
     const result = applyLimitUnderGrammar(sql, 500, 0, grammarOf(type));
     expect(result.sql).toBe(expected);
@@ -1522,7 +1533,7 @@ describe("a named dialect changes the reading; naming none does not", () => {
   ])(
     "%s is read as a literal under a grammar stating alternate quoting only",
     (_label, sql, withoutDialect, quoted) => {
-      expect(applyQueryLimit(sql, 500).sql).toBe(withoutDialect);
+      expect(limitUnderNoGrammar(sql, 500).sql).toBe(withoutDialect);
 
       const alternate = plantedSqlGrammar((facts) => {
         facts.alternateQuoting = true;
@@ -1533,10 +1544,10 @@ describe("a named dialect changes the reading; naming none does not", () => {
     },
   );
 
-  test("isSelectQuery takes the dialect too, so the multi-statement route agrees with the provider", () => {
+  test("the statement type takes the dialect too, so the multi-statement route agrees with the provider", () => {
     const nested =
       "WITH recent AS (\n  /* outer /* inner */ ) SELECT 1 */\n  SELECT id FROM logs\n)\nDELETE FROM users";
-    expect(isSelectQuery(nested)).toBe(true);
+    expect(analyzeQuery(nested).type).toBe("SELECT");
     // PostgreSQL's served grammar nests block comments, so the statement it reads is the DELETE.
     expect(analyzeUnderGrammar(nested, POSTGRES_GRAMMAR).type).not.toBe("SELECT");
   });
@@ -1586,7 +1597,7 @@ describe("a nested block comment under the dialect that reads it", () => {
   test("a read behind a nested comment is bounded, and the comment is emitted intact", () => {
     const sql = "/* outer /* inner */ still a note */ SELECT id FROM logs";
 
-    expect(applyQueryLimit(sql, 500).wasLimited).toBe(false);
+    expect(limitUnderNoGrammar(sql, 500).wasLimited).toBe(false);
 
     expect(limitPostgres(sql, 500, 0, {})).toMatchObject({
       sql: "/* outer /* inner */ still a note */ SELECT id FROM logs LIMIT 500",
@@ -1632,7 +1643,7 @@ describe("a nested block comment under the dialect that reads it", () => {
     ["a comment holding a lone star", "/* a * b */ SELECT 1", "/* a * b */ SELECT 1 LIMIT 500"],
     ["a multi-line comment", "/* one\n   two */ SELECT 1", "/* one\n   two */ SELECT 1 LIMIT 500"],
   ])("%s keeps its answer under both readings", (_label, sql, expected) => {
-    expect(applyQueryLimit(sql, 500).sql).toBe(expected);
+    expect(limitUnderNoGrammar(sql, 500).sql).toBe(expected);
     expect(limitPostgres(sql, 500, 0, {}).sql).toBe(expected);
   });
 });
@@ -1662,7 +1673,7 @@ describe("analyzeQuery: a mention in a comment or a literal is not the statement
 
       // The consequence the user sees: the bound is injected, so the statement
       // does not run unbounded.
-      const result = applyQueryLimit(sql, 500);
+      const result = limitUnderNoGrammar(sql, 500);
       expect(result.wasLimited).toBe(true);
       expect(result.sql).toBe(`${sql} LIMIT 500`);
     });
@@ -1674,7 +1685,7 @@ describe("analyzeQuery: a mention in a comment or a literal is not the statement
       ["after a mention of the same words in a literal", "SELECT * FROM t WHERE n = 'ROWNUM <= 1' AND ROWNUM <= 10"],
     ])("a real bound %s is still detected", (_label, sql) => {
       expect(analyzeQuery(sql).hasLimit).toBe(true);
-      expect(applyQueryLimit(sql, 500).wasLimited).toBe(false);
+      expect(limitUnderNoGrammar(sql, 500).wasLimited).toBe(false);
     });
 
     // Every code occurrence is asked, not just the first: the regex this replaced
@@ -1754,7 +1765,7 @@ describe("analyzeQuery: a mention in a comment or a literal is not the statement
 
       expect(analyzeQuery(sql).hasLimit).toBe(true);
       // Nothing is rewritten either way: the statement's end is undeterminable.
-      expect(applyQueryLimit(sql, 500)).toMatchObject({ sql, wasLimited: false });
+      expect(limitUnderNoGrammar(sql, 500)).toMatchObject({ sql, wasLimited: false });
     });
 
     test("a real UNION behind an unresolvable literal is still reported", () => {
@@ -2174,7 +2185,7 @@ describe("a position in the statement sent is answered in the statement written"
     // A plan's prefix.
     expect(places("\nt", "EXPLAIN \nt")).toEqual([...none(8), 1, 2, 3, ...none(1)]);
     // The limiter drops the leading line break and puts its clause before the terminator.
-    expect(applyQueryLimit("\nSELECT t;", 5).sql).toBe("SELECT t LIMIT 5;");
+    expect(limitUnderNoGrammar("\nSELECT t;", 5).sql).toBe("SELECT t LIMIT 5;");
     expect(places("\nSELECT t;", "SELECT t LIMIT 5;")).toEqual([
       2,
       3,
@@ -2206,20 +2217,16 @@ describe("a position in the statement sent is answered in the statement written"
 describe("an error that points into the bound Studio added says so (SF-022)", () => {
   const written = "SELECT * FROM D_PARENT WHERE";
   const sent = "SELECT * FROM D_PARENT WHERE LIMIT 501";
+  /** The message with the note `appendedBoundNoteOf` answers for it after it, or as it is where it answers none. */
   const noted = (message: string, w = written, x = sent) => {
-    const error = new Error(message);
-    noteAppendedBound(error, w, x);
-    return error.message;
+    const note = appendedBoundNoteOf(message, w, x);
+    return note === undefined ? message : `${message} ${note}`;
   };
 
-  test("Snowflake's position into the appended LIMIT gets the note, the error's class and text kept", () => {
-    const error = new SyntaxError(
-      "Snowflake: SQL compilation error: syntax error line 1 at position 35 unexpected '501'. (code 001003, SQLSTATE 42000)",
-    );
-    const original = error.message;
-    expect(noteAppendedBound(error, written, sent)).toBe(error);
-    expect(error).toBeInstanceOf(SyntaxError);
-    expect(error.message).toBe(`${original} ${appendedBoundNote("LIMIT 501")}`);
+  test("Snowflake's position into the appended LIMIT gets the note, the error's text kept", () => {
+    const original =
+      "Snowflake: SQL compilation error: syntax error line 1 at position 35 unexpected '501'. (code 001003, SQLSTATE 42000)";
+    expect(noted(original)).toBe(`${original} ${appendedBoundNote("LIMIT 501")}`);
   });
 
   test("the note is plain text, since the results panel shows an error message as text", () => {
@@ -2293,7 +2300,7 @@ describe("an error that points into the bound Studio added says so (SF-022)", ()
       "SELECT * FROM t WHERE -- note\n",
       " SELECT * FROM t WHERE ;\n",
     ]) {
-      const bounded = applyQueryLimit(statement, 501).sql;
+      const bounded = limitUnderNoGrammar(statement, 501).sql;
       expect(noted('syntax error at or near "LIMIT"', statement, bounded)).toEndWith(appendedBoundNote("LIMIT 501"));
       expect(noted('syntax error at or near "WHERE"', statement, bounded)).toBe('syntax error at or near "WHERE"');
     }
@@ -2307,18 +2314,16 @@ describe("an error that points into the bound Studio added says so (SF-022)", ()
     ).toEndWith(appendedBoundNote("LIMIT 501"));
   });
 
-  test("nothing changes when nothing was added, or it is not an Error", () => {
+  test("nothing changes when nothing was added", () => {
     expect(noted('syntax error at or near "LIMIT"', "SELECT 1 LIMIT", "SELECT 1 LIMIT")).toBe(
       'syntax error at or near "LIMIT"',
     );
-    expect(noteAppendedBound("LIMIT 501", written, sent)).toBe("LIMIT 501");
   });
 
   test("the note is added once, however often the error passes", () => {
-    const error = new Error("unexpected 'LIMIT'");
-    noteAppendedBound(error, written, sent);
-    noteAppendedBound(error, written, sent);
-    expect(error.message.split("Studio added").length).toBe(2);
+    const once = noted("unexpected 'LIMIT'");
+    expect(noted(once)).toBe(once);
+    expect(once.split("Studio added").length).toBe(2);
   });
 });
 

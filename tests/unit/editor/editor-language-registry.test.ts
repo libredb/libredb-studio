@@ -7,8 +7,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type * as Monaco from "monaco-editor";
 import { formatConsole } from "@/lib/db/console/format";
+import { ConsoleRefusal as SdkConsoleRefusal, parseConsole } from "@libredb/provider-sdk/console";
 import type { ConsoleData, EditorTokenizer } from "@libredb/provider-sdk/manifest";
-import { ConsoleRefusal, parseConsole } from "@/lib/db/console/parser";
+import { ConsoleRefusal } from "@/lib/db/console/parser";
 import {
   composeEditorLanguages,
   declaredConsoleLanguages,
@@ -356,7 +357,7 @@ describe("a console stated as data", () => {
         const request = parseConsole(row.console.spec, row.console.routes, text);
         parsed = { op: request.route.op, params: request.params, query: request.query };
       } catch (error) {
-        if (!(error instanceof ConsoleRefusal)) throw error;
+        if (!(error instanceof SdkConsoleRefusal)) throw error;
         parsed = { reason: error.reason, message: error.message };
       }
       return { tokens: providers.tokens(id, text), parsed };

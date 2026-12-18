@@ -74,16 +74,9 @@ const NATIVE_SPELLINGS: readonly string[] = [
 
 /** Every file's exported symbols, sorted. A change here is a reviewed change to what the shared modules publish. */
 const EXPORTS: Readonly<Record<string, readonly string[]>> = {
-  "src/lib/db/console/completion.ts": ["RouteCompletion", "routeCompletions", "routeListText"],
-  "src/lib/db/console/dialect.ts": [
-    "ConsoleDialectSpec",
-    "RequestRefusal",
-    "RouteClass",
-    "RouteSpec",
-    "ValidationPhase",
-  ],
+  "src/lib/db/console/completion.ts": ["RouteCompletion", "routeCompletions"],
+  "src/lib/db/console/dialect.ts": ["ConsoleDialectSpec", "RequestRefusal", "RouteSpec", "ValidationPhase"],
   "src/lib/db/console/format.ts": ["formatConsole"],
-  "src/lib/db/console/guard.ts": ["classifyConsole"],
   "src/lib/db/console/lexer.ts": [
     "ConsoleLineState",
     "ConsoleToken",
@@ -95,16 +88,14 @@ const EXPORTS: Readonly<Record<string, readonly string[]>> = {
   "src/lib/db/console/parser.ts": [
     "ConsoleRefusal",
     "ConsoleRefusalCode",
-    "ConsoleRequest",
     "ConsoleText",
     "consoleTokens",
-    "parseConsole",
     "readConsoleBody",
   ],
   "src/lib/db/console/tagged-json.ts": ["TaggedObject"],
   "src/lib/db/vector/sparse.ts": ["SparseVector", "sparseFromCell"],
   "src/lib/db/vector/types.ts": ["SparseEncoding", "VectorColumn", "VectorDType", "VectorKind"],
-  [SERVER_TEXT]: ["secretForms", "serverText"],
+  [SERVER_TEXT]: ["secretForms"],
 };
 
 const sortedNames = (names: Iterable<string>): string[] => [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -197,9 +188,9 @@ describe("the shared vector and console modules (spec 3.2)", () => {
     expect(sharedFiles().flatMap((file) => exportFindings(file, read(file)))).toEqual([]);
   });
 
-  test("server-text.ts names no engine and exports exactly secretForms, holdsSecretForm and serverText", () => {
+  test("server-text.ts names no engine and exports exactly secretForms and holdsSecretForm", () => {
     expect(contentFindings(SERVER_TEXT, read(SERVER_TEXT), true)).toEqual([]);
-    expect(exportedNames(SERVER_TEXT, read(SERVER_TEXT))).toEqual(["holdsSecretForm", "secretForms", "serverText"]);
+    expect(exportedNames(SERVER_TEXT, read(SERVER_TEXT))).toEqual(["holdsSecretForm", "secretForms"]);
   });
 });
 

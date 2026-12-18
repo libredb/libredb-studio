@@ -289,9 +289,9 @@ describe("planted violations fail by name", () => {
       "browser-safe set: src/lib/db/vector/sparse.ts imports monaco-editor, which the browser-safe set does not allow",
     ],
     [
-      "src/lib/db/console/guard.ts",
+      "src/lib/db/console/completion.ts",
       'const lexer = await import(["./lex", "er"].join(""));\n',
-      "browser-safe set: src/lib/db/console/guard.ts loads a module whose name is not a plain string",
+      "browser-safe set: src/lib/db/console/completion.ts loads a module whose name is not a plain string",
     ],
     [
       "src/lib/db/vector/sparse.ts",
@@ -339,9 +339,9 @@ describe("planted violations fail by name", () => {
     ["src/lib/db/vector/types.ts", 'import type { QueryResult } from "@/lib/types";\n'],
     ["src/lib/db/vector/sparse.ts", 'import { QueryError } from "@/lib/db/errors";\n'],
     ["src/lib/db/vector/sparse.ts", 'import { taggedNumber } from "../console/tagged-json";\n'],
-    ["src/lib/db/console/guard.ts", 'import type { SparseVector } from "@/lib/db/vector/sparse";\n'],
+    ["src/lib/db/console/completion.ts", 'import type { SparseVector } from "@/lib/db/vector/sparse";\n'],
     ["src/lib/db/vector/types.ts", 'import { probeVector } from "@libredb/provider-sdk/vector";\n'],
-    ["src/lib/db/console/guard.ts", 'import type { CallContext } from "@libredb/provider-sdk/calls";\n'],
+    ["src/lib/db/console/completion.ts", 'import type { CallContext } from "@libredb/provider-sdk/calls";\n'],
   ])("%s with %p passes", (file, planted) => {
     expect(seamFindings(file, planted + read(file))).toEqual([]);
   });

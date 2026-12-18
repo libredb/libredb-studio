@@ -4,10 +4,10 @@
  * Studio's review record is each engine's `agentExecution` grant, its row of the grant register, read here from the
  * engine's record (`servedEngineRecord` in src/lib/db/server-catalog.ts). Every statement-sending gate reads it here
  * at run time: the provider factory's acquisition of a profile that sends statements, the provider factory's open of a
- * provider package's read-only statement session (`getOrCreateReadOnlyStatementSession`), the core read path
- * (`runReadOnlyReading` in src/lib/db/operations/read-only-statement.ts) that every MCP read-only statement and every
- * budgeted reading passes, and the host core's read-only execute (`runReadOnlyExecute` in
- * src/lib/api/read-only-execute.ts) that every agent and hand-over statement passes, and the agent's statistics read
+ * provider package's read-only statement session (`getOrCreateReadOnlyStatementSession`), the host core's read-only
+ * execute (`runReadOnlyPage` in src/lib/api/read-only-execute.ts) that every agent, hand-over and MCP read-only
+ * statement passes, a provider package's curated agent reading (`runAgentReading` in src/lib/api/agent-reading.ts),
+ * and the agent's statistics read
  * (`readStatisticsForGrounding` in src/lib/agent/tools.ts) before either of its statements is sent, on whichever session
  * the run grounds on. A provider's `queryReadOnly` is required as well and is
  * never enough: an engine whose record does not grant agent execution is refused by name, whatever its provider

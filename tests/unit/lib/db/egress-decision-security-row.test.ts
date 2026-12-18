@@ -65,15 +65,15 @@ describe("control 0.6 names the egress decision", () => {
     expect(GUARD_BULLET).toContain("A change to the variable takes effect when the process restarts.");
   });
 
-  test("Known limits says the guard covers core's transports and the egress service, as row 0.6 does", () => {
+  test("Known limits says the guard covers the SDK's entries and the egress service, as row 0.6 does", () => {
     expect(GUARD_BULLET).toContain(
-      "When enabled, it covers every dial made through core's HTTP, byte and node transports, the SDK's net and gRPC entries and the socket egress service a provider package's open receives,",
+      "When enabled, it covers every dial made through the SDK's net and gRPC entries and the socket egress service a provider package's open receives,",
     );
     expect(GUARD_BULLET).toContain(
       "A provider whose driver dials on its own, and the SSH tunnel host, are outside this guard;",
     );
     expect(control).toContain(
-      "every dial made through core's HTTP, byte and node transports, the SDK's net and gRPC entries and the socket egress service a provider package's open receives (Known limits, under the HTTP destination guard)",
+      "every dial made through the SDK's net and gRPC entries and the socket egress service a provider package's open receives (Known limits, under the HTTP destination guard)",
     );
   });
 });

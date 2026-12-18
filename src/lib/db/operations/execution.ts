@@ -218,10 +218,7 @@ export function refuseAuditedInput(
 /**
  * Evaluates the request, audits the decision, and executes only on a plain
  * allow. The provider callback is unreachable on a denial or an approval
- * requirement (the spy-provider invariant `executeWithPolicy` pins, re-asserted
- * here because this entry point owns the audit and accounting around it — the
- * reason it is a separate function rather than a wrapper: there is no seam
- * between decision and invocation in `executeWithPolicy`).
+ * requirement (the spy-provider invariant).
  *
  * A provider failure is audited and rethrown untouched: the caller sees its own
  * error, and the audit line carries only the typed reason, never the message.

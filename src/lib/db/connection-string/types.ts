@@ -1,25 +1,6 @@
 import type { SSLMode } from "@/lib/types";
 
 /**
- * One query parameter kept in the spelling it was pasted in. The lookup is
- * case-insensitive, but a TLS reading hands an unmapped parameter back as written (`TLSIntent`),
- * so what a caution names is the person's text and not a normalised form of it.
- */
-export interface RawParam {
-  readonly name: string;
-  readonly value: string;
-}
-
-/**
- * What a TLS parameter resolved to: a mode the form can hold, or the parameter itself when
- * it has no representation. Never both, and never a fallback to "disable".
- */
-export interface TLSIntent {
-  sslMode?: SSLMode;
-  unmappedTLSParam?: string;
-}
-
-/**
  * What a pasted connection string parses to: the engine it names, the fields it fills, and the sentences the form shows
  * beside it. Declared here, beside the rows that produce it, so an engine's paste reader and the parser that walks the
  * rows import one shape and neither imports the other.

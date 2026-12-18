@@ -61,7 +61,6 @@ import {
   TransactionLostError,
   UnknownProviderError,
 } from "@/lib/db/errors";
-import { TransportError } from "@/lib/db/http/node-transport";
 import { errorRecord, isStudioRefusal, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
 import { placedProviderError } from "../../../helpers/placed-provider-error";
@@ -85,7 +84,7 @@ const pick = <T>(random: () => number, values: readonly T[]): T => values[int(ra
 
 const UPPER_DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-/** A SQLSTATE as `mapDatabaseError` keeps one: five digits or upper-case letters, with a digit. */
+/** A SQLSTATE: five digits or upper-case letters, with a digit. */
 function generatedSqlState(random: () => number): string {
   const chars = Array.from({ length: 5 }, () => pick(random, [...UPPER_DIGITS]));
   chars[int(random, 5)] = String(int(random, 10));
@@ -194,7 +193,7 @@ describe("kinds", () => {
     },
   );
 
-  test("a TransportError answers connection, whatever its own kind field says", () => {
+  test("a connection error answers connection, whatever its own kind field says", () => {
     for (const own of [
       "timeout",
       "unreachable",
@@ -205,7 +204,7 @@ describe("kinds", () => {
       "tls",
       "network",
     ] as const) {
-      const error = new TransportError(own, marker());
+      const error = Object.assign(new ConnectionError(marker()), { kind: own });
       expect(error.kind).toBe(own);
       expect(errorKind(error)).toBe("connection");
     }
@@ -266,7 +265,7 @@ describe("outcome", () => {
 
   test("a connection error raised by a statement answers unknown", () => {
     expect(errorOutcome(new ConnectionError(marker(), "postgres"))).toBe("unknown");
-    expect(errorOutcome(new TransportError("network", marker(), { truncated: true }))).toBe("unknown");
+    expect(errorOutcome(Object.assign(new ConnectionError(marker()), { truncated: true }))).toBe("unknown");
   });
 
   test("every other class answers unknown", () => {

@@ -802,8 +802,7 @@ export function assertContainerDepth(
  *
  * `container` on `counts` and `list`, and every entry of `containers` on `inventory`, names the
  * container a read binds its segments from. It is checked against `acceptedContainerShapes()`,
- * the kernel reader the provider's own `assertContainerPathShape` refuses by, so the edge and the
- * provider apply one rule to one declaration. Before #1147 this layer applied the depth ceiling
+ * the kernel reader of the declaration's shapes. Before #1147 this layer applied the depth ceiling
  * to addresses as well, so on an `exact` engine a path one segment short passed here and the
  * provider refused it with `code` and `statusCode`, while a path one segment long was refused
  * here with neither.
@@ -811,11 +810,11 @@ export function assertContainerDepth(
  * One sentence and one wire shape for both directions: a 400 in this module's own
  * `ObjectRouteError` family, `{ error, outcome: "not-sent" }` with no `code`, like every other caller
  * mistake this layer decides for itself. The shapes are spelled from the lowercased level LABELS by the
- * kernel's `renderContainerShapes()`, whichever field a provider's own sentence spells them by,
- * because this refusal binds nothing and is read by a person.
+ * kernel's `renderContainerShapes()`, because this refusal binds nothing and is read by a person.
  *
- * The provider check stays behind it: MCP's `inspect-schema` and an embedded host reach the
- * provider without this route.
+ * The host core's tree request check stays behind it (`checkTreeRequest` in `treeCall`,
+ * src/lib/provider-host/core/objects.ts): it refuses a container path the object model does not
+ * state before any provider call, for MCP's `inspect-schema` and an embedded host too.
  *
  * `model` is the object model of the session the read is made on, and `engine` the engine's id the sentence names.
  */

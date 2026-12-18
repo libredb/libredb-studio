@@ -1,25 +1,9 @@
-import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
-import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
-import path from "node:path";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { errorKind } from "@/lib/db/error-record";
-import {
-  ExecutionProfileError,
-  QueryError,
-  StudioByteBudgetRefusal,
-  StudioRowBudgetRefusal,
-  StudioTimeBudgetRefusal,
-} from "@/lib/db/errors";
-import { logger } from "@/lib/logger";
-import {
-  byteBudgetSentence,
-  MAX_STATEMENT_TIMEOUT_MS,
-  measureResultBytes,
-  measureRowBytes,
-  rowBudgetSentence,
-  TIME_BUDGET_PREFIX,
-} from "@/lib/db/read-only-budget";
-import { PROVIDER_TEXT_WITHHELD, type ProviderTextScrub, providerTextScrub } from "@/lib/db/operations/provider-text";
-import { runReadOnlyReading } from "@/lib/db/operations/read-only-statement";
+import { QueryError, StudioByteBudgetRefusal, StudioRowBudgetRefusal, StudioTimeBudgetRefusal } from "@/lib/db/errors";
+import { byteBudgetSentence, measureRowBytes, rowBudgetSentence } from "@/lib/db/read-only-budget";
+import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
+import { holdReadOnlyRows } from "@/lib/db/operations/read-only-statement";
 import type { DatabaseProvider, ReadOnlyStatementBudget } from "@/lib/db/types";
 import type { QueryResult } from "@/lib/types";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
@@ -31,19 +15,12 @@ beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres
 afterAll(forgetServerCatalog);
 
 /**
- * The one core call of a budgeted provider read (`runReadOnlyReading`) and its row and byte hold: core holds the
- * provider's answer to the row, byte and time budget it handed out, with the two exceptions the module docblock names:
- * a read whose rows are not data rows, as an estimating plan's, is held to the byte budget only, and a provider that
- * runs its read synchronously on the event loop (LibreDB, SQLite without its worker) is not stopped by core's timer.
- * The statement cases read a stand-in's `queryReadOnly` through it (`readStatement`), as the agent's family readings
- * read their provider's members; every statement the agent, the hand-over and MCP send runs through the host core's
- * read-only execute instead (tests/unit/lib/api/read-only-execute.test.ts).
+ * Core's row and byte hold of a read's answer (`holdReadOnlyRows`): core holds the provider's answer to the row and
+ * byte budget it handed out, and a read whose rows are not data rows, as an estimating plan's, is held to the byte
+ * budget only. The statement cases hold a stand-in's `queryReadOnly` answer (`readStatement`); the host core's
+ * read-only execute and its deadline are held by tests/unit/lib/api/read-only-execute.test.ts, and its review-record
+ * gate by tests/security/agent-mcp-statement-review.test.ts.
  */
-
-const ROOT = path.resolve(import.meta.dir, "../../../..");
-const MODULE = path.join(ROOT, "src/lib/db/operations/read-only-statement.ts");
-const SERVER_CATALOG_MODULE = path.join(ROOT, "src/lib/db/server-catalog.ts");
-const COMMITTED_CATALOG_HELPER = path.join(ROOT, "tests/helpers/committed-package-catalog.ts");
 
 const budget: ReadOnlyStatementBudget = { statementTimeoutMs: 5_000, maxResultRows: 10, maxResultBytes: 10_000 };
 
@@ -59,25 +36,49 @@ function providerAnswering(queryReadOnly: DatabaseProvider["queryReadOnly"]) {
   return { provider: { queryReadOnly, query } as unknown as DatabaseProvider, query };
 }
 
-/** One statement on `provider`'s read-only path, read through `runReadOnlyReading` and held to its budget. */
-function readStatement(
+/** One statement's answer on `provider`'s read-only path, held to its budget by `holdReadOnlyRows`. */
+async function readStatement(
   provider: DatabaseProvider,
   call: {
     readonly type: string;
     readonly scrub: ProviderTextScrub;
     readonly statement: string;
     readonly budget: ReadOnlyStatementBudget;
-    readonly holdUntilSettled?: (call: PromiseLike<unknown>) => void;
     readonly maxRows?: number | null;
   },
 ): Promise<QueryResult> {
-  const { maxRows, ...reading } = call;
-  return runReadOnlyReading({
-    ...reading,
-    read: () => (provider.queryReadOnly as NonNullable<DatabaseProvider["queryReadOnly"]>)(call.statement, call.budget),
-    servedRows: (result) => result.rows,
-    maxRows: maxRows === undefined ? call.budget.maxResultRows : maxRows,
+  const { maxRows, type, statement, budget: held } = call;
+  const result = await (provider.queryReadOnly as NonNullable<DatabaseProvider["queryReadOnly"]>)(statement, held);
+  holdReadOnlyRows(result.rows, {
+    type,
+    statement,
+    maxRows: maxRows === undefined ? held.maxResultRows : maxRows,
+    maxBytes: held.maxResultBytes,
   });
+  return result;
+}
+
+/** A reading's answer, with the rows it serves held to `call` by `holdReadOnlyRows`. */
+async function holdReading<T>(call: {
+  readonly type: string;
+  readonly statement: string;
+  readonly budget: ReadOnlyStatementBudget;
+  readonly read: () => Promise<T>;
+  readonly servedRows: (answer: T) => readonly Record<string, unknown>[];
+  readonly maxRows: number | null;
+  readonly refuseRows?: (rows: number, allowed: number) => Error;
+  readonly refuseBytes?: (bytes: number, allowed: number) => Error;
+}): Promise<T> {
+  const answer = await call.read();
+  holdReadOnlyRows(call.servedRows(answer), {
+    type: call.type,
+    statement: call.statement,
+    maxRows: call.maxRows,
+    maxBytes: call.budget.maxResultBytes,
+    ...(call.refuseRows === undefined ? {} : { refuseRows: call.refuseRows }),
+    ...(call.refuseBytes === undefined ? {} : { refuseBytes: call.refuseBytes }),
+  });
+  return answer;
 }
 
 /** Settles `promise` as its value or its error, so a refusal is asserted after a plain await. */
@@ -88,7 +89,7 @@ function settled<T>(promise: Promise<T>): Promise<T | unknown> {
   );
 }
 
-describe("a statement read through runReadOnlyReading", () => {
+describe("a statement's answer held by holdReadOnlyRows", () => {
   test("refuses an answer with more rows than the budget, in the row sentence every provider uses", async () => {
     const { provider } = providerAnswering(async () => answer([{ id: 1 }, { id: 2 }, { id: 3 }]));
     const error = await settled(
@@ -238,259 +239,17 @@ describe("a statement read through runReadOnlyReading", () => {
       type: "postgres",
       scrub: noForms("postgres"),
       statement: "SELECT id FROM t",
-      budget: { ...budget, maxResultBytes: measureResultBytes(rows) },
+      budget: { ...budget, maxResultBytes: Buffer.byteLength(JSON.stringify(rows)) },
     });
     expect(result).toBe(served);
-  });
-
-  test("refuses an answer that does not arrive within the statement timeout, in the time sentence", async () => {
-    const { provider } = providerAnswering(() => new Promise<QueryResult>(() => {}));
-    const error = await settled(
-      readStatement(provider, {
-        type: "postgres",
-        scrub: noForms("postgres"),
-        statement: "SELECT 1",
-        budget: { ...budget, statementTimeoutMs: 5 },
-      }),
-    );
-    expect(error).toBeInstanceOf(QueryError);
-    expect((error as QueryError).message.startsWith(TIME_BUDGET_PREFIX)).toBe(true);
-    expect((error as QueryError).message).toContain("5ms");
-    expect((error as QueryError).provider).toBe("postgres");
-  });
-
-  test("hands the provider's call to the caller's hold as soon as it is made, so a call it stopped waiting for stays held", async () => {
-    const call = new Promise<QueryResult>(() => {});
-    const { provider } = providerAnswering(() => call);
-    const holdUntilSettled = mock<(call: PromiseLike<unknown>) => void>(() => {});
-    const error = await settled(
-      readStatement(provider, {
-        type: "postgres",
-        scrub: noForms("postgres"),
-        statement: "SELECT 1",
-        budget: { ...budget, statementTimeoutMs: 5 },
-        holdUntilSettled,
-      }),
-    );
-    expect((error as QueryError).message.startsWith(TIME_BUDGET_PREFIX)).toBe(true);
-    expect(holdUntilSettled).toHaveBeenCalledTimes(1);
-    expect(holdUntilSettled.mock.calls[0][0]).toBe(call);
-  });
-
-  test("keeps a rejection handler on a call it stopped waiting for, so its late failure is no unhandled rejection", async () => {
-    let reject: (error: Error) => void = () => {};
-    const late = new Promise<QueryResult>((_resolve, rejectLate) => {
-      reject = rejectLate;
-    });
-    const { provider } = providerAnswering(() => late);
-    const unhandled: unknown[] = [];
-    const listener = (reason: unknown) => unhandled.push(reason);
-    process.on("unhandledRejection", listener);
-    const warned = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      const error = await settled(
-        readStatement(provider, {
-          type: "postgres",
-          scrub: noForms("postgres"),
-          statement: "SELECT 1",
-          budget: { ...budget, statementTimeoutMs: 1 },
-        }),
-      );
-      expect((error as QueryError).message.startsWith(TIME_BUDGET_PREFIX)).toBe(true);
-      reject(new Error("the engine gave up later"));
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(unhandled).toEqual([]);
-    } finally {
-      warned.mockRestore();
-      process.off("unhandledRejection", listener);
-    }
-  });
-
-  test("logs, without the statement or the error's text, how a call it stopped waiting for settled later", async () => {
-    let reject: (error: Error) => void = () => {};
-    const late = new Promise<QueryResult>((_resolve, rejectLate) => {
-      reject = rejectLate;
-    });
-    const { provider } = providerAnswering(() => late);
-    const warned = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      const statement = `SELECT ${crypto.randomUUID()}`;
-      await settled(
-        readStatement(provider, {
-          type: "postgres",
-          scrub: noForms("postgres"),
-          statement,
-          budget: { ...budget, statementTimeoutMs: 1 },
-        }),
-      );
-      expect(warned).not.toHaveBeenCalled();
-      const detail = crypto.randomUUID();
-      const failure = new Error(`connect ETIMEDOUT ${detail}`);
-      failure.name = "ConnectionError";
-      reject(failure);
-      await late.catch(() => {});
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(warned).toHaveBeenCalledTimes(1);
-      const [message, context] = warned.mock.calls[0];
-      expect(message).toBe("A read-only call settled after Studio stopped waiting for it");
-      expect(context).toMatchObject({ provider: "postgres", outcome: "failed", errorClass: "ConnectionError" });
-      expect(typeof context?.settledAfterMs).toBe("number");
-      expect(JSON.stringify(warned.mock.calls)).not.toContain(detail);
-      expect(JSON.stringify(warned.mock.calls)).not.toContain(statement);
-    } finally {
-      warned.mockRestore();
-    }
-  });
-
-  test("a call it stopped waiting for is logged with its class name scrubbed", async () => {
-    let reject: (error: Error) => void = () => {};
-    const late = new Promise<QueryResult>((_resolve, rejectLate) => {
-      reject = rejectLate;
-    });
-    const { provider } = providerAnswering(() => late);
-    const warned = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      const password = crypto.randomUUID();
-      const scrub = providerTextScrub(
-        { id: "c1", name: "c", type: "postgres", password, createdAt: new Date(0) },
-        "profiled",
-      );
-      await settled(
-        readStatement(provider, {
-          type: "postgres",
-          scrub,
-          statement: "SELECT 1",
-          budget: { ...budget, statementTimeoutMs: 1 },
-        }),
-      );
-      const failure = new Error("failed");
-      failure.name = `Error ${password}`;
-      reject(failure);
-      await late.catch(() => {});
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(warned).toHaveBeenCalledTimes(1);
-      expect(warned.mock.calls[0][1]).toMatchObject({ outcome: "failed", errorClass: PROVIDER_TEXT_WITHHELD });
-      expect(JSON.stringify(warned.mock.calls)).not.toContain(password);
-    } finally {
-      warned.mockRestore();
-    }
-  });
-
-  test("logs a call it stopped waiting for that answered later as answered, with no error class", async () => {
-    let resolve: (result: QueryResult) => void = () => {};
-    const late = new Promise<QueryResult>((resolveLate) => {
-      resolve = resolveLate;
-    });
-    const { provider } = providerAnswering(() => late);
-    const warned = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      await settled(
-        readStatement(provider, {
-          type: "postgres",
-          scrub: noForms("postgres"),
-          statement: "SELECT 1",
-          budget: { ...budget, statementTimeoutMs: 1 },
-        }),
-      );
-      resolve(answer([{ id: 1 }]));
-      await late;
-      await new Promise<void>((settle) => setImmediate(settle));
-      expect(warned).toHaveBeenCalledTimes(1);
-      const context = warned.mock.calls[0][1];
-      expect(context).toMatchObject({ provider: "postgres", outcome: "answered" });
-      expect(context).not.toHaveProperty("errorClass");
-    } finally {
-      warned.mockRestore();
-    }
-  });
-
-  test("logs nothing for a call that answered within the timeout", async () => {
-    const { provider } = providerAnswering(async () => answer([{ id: 1 }]));
-    const warned = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      await readStatement(provider, {
-        type: "postgres",
-        scrub: noForms("postgres"),
-        statement: "SELECT 1",
-        budget,
-      });
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(warned).not.toHaveBeenCalled();
-    } finally {
-      warned.mockRestore();
-    }
-  });
-
-  test("clears its timer once the provider answers, so a hand-over's 24-day timeout keeps no process alive", async () => {
-    // In a child process: a timer left armed keeps that process alive, so the child exits only if it was cleared. The
-    // child serves LibreDB's committed package, since the reading reviews the statement under the engine's record.
-    const script = `
-      const { installServerCatalog } = await import(${JSON.stringify(SERVER_CATALOG_MODULE)});
-      const { servingCommittedPackages } = await import(${JSON.stringify(COMMITTED_CATALOG_HELPER)});
-      installServerCatalog(servingCommittedPackages("provider-libredb"));
-      const { runReadOnlyReading } = await import(${JSON.stringify(MODULE)});
-      await runReadOnlyReading({
-        type: "libredb", scrub: { type: "libredb", forms: [] },
-        statement: "SELECT 1",
-        budget: { statementTimeoutMs: ${MAX_STATEMENT_TIMEOUT_MS}, maxResultRows: 10, maxResultBytes: 10000 },
-        read: async () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 }),
-        servedRows: (result) => result.rows,
-        maxRows: 10,
-      });
-    `;
-    const child = Bun.spawn([process.execPath, "-e", script], {
-      cwd: ROOT,
-      stdout: "pipe",
-      stderr: "pipe",
-      timeout: 10_000,
-    });
-    const exitCode = await child.exited;
-    expect({ exitCode, signal: child.signalCode, stderr: await new Response(child.stderr).text() }).toEqual({
-      exitCode: 0,
-      signal: null,
-      stderr: "",
-    });
-  }, 30_000);
-
-  test("passes a provider's own refusal through untouched", async () => {
-    const own = new QueryError(rowBudgetSentence(11, 10), "postgres");
-    const { provider } = providerAnswering(async () => {
-      throw own;
-    });
-    const error = await settled(
-      readStatement(provider, {
-        type: "postgres",
-        scrub: noForms("postgres"),
-        statement: "SELECT 1",
-        budget,
-      }),
-    );
-    expect(error).toBe(own);
-  });
-
-  test("refuses a malformed budget before the provider is called", async () => {
-    const queryReadOnly = mock(async () => answer([]));
-    const { provider } = providerAnswering(queryReadOnly);
-    const error = await settled(
-      readStatement(provider, {
-        type: "postgres",
-        scrub: noForms("postgres"),
-        statement: "SELECT 1",
-        budget: { ...budget, maxResultRows: 0 },
-      }),
-    );
-    expect(error).toBeInstanceOf(QueryError);
-    expect((error as QueryError).message).toContain("maxResultRows");
-    expect(queryReadOnly).not.toHaveBeenCalled();
   });
 });
 
 /**
- * The same hold for a provider read that is not a statement: the agent's catalog read on an engine whose catalog is
- * not a composed statement (`readCatalogReadOnly`). Its answer is not a `QueryResult`, so the caller names the rows it
- * serves from one, and those rows are what core holds to the budget.
+ * The same hold for a read whose answer is not a `QueryResult`: the caller names the rows it serves from one, and those
+ * rows are what core holds to the budget.
  */
-describe("runReadOnlyReading", () => {
+describe("a reading's served rows held by holdReadOnlyRows", () => {
   interface Reading {
     readonly listed: readonly Record<string, unknown>[];
   }
@@ -510,15 +269,8 @@ describe("runReadOnlyReading", () => {
     ...overrides,
   });
 
-  test("makes the read once and returns its answer unchanged when the rows it serves are within the budget", async () => {
-    const served = reading(budget.maxResultRows);
-    const read = mock(async () => served);
-    expect(await runReadOnlyReading(call(read))).toBe(served);
-    expect(read).toHaveBeenCalledTimes(1);
-  });
-
   test("refuses served rows past the row bound the caller names, in the row sentence every provider uses", async () => {
-    const error = await settled(runReadOnlyReading(call(async () => reading(4), { maxRows: 3 })));
+    const error = await settled(holdReading(call(async () => reading(4), { maxRows: 3 })));
     expect(error).toBeInstanceOf(QueryError);
     expect((error as QueryError).message).toBe(rowBudgetSentence(4, 3));
     expect((error as QueryError).provider).toBe("postgres");
@@ -526,9 +278,9 @@ describe("runReadOnlyReading", () => {
 
   test("holds the served rows to a row bound of the read's own above the budget's, where the caller names one", async () => {
     const served = reading(budget.maxResultRows + 5);
-    expect(await runReadOnlyReading(call(async () => served, { maxRows: budget.maxResultRows + 5 }))).toBe(served);
+    expect(await holdReading(call(async () => served, { maxRows: budget.maxResultRows + 5 }))).toBe(served);
     const error = await settled(
-      runReadOnlyReading(call(async () => reading(budget.maxResultRows + 6), { maxRows: budget.maxResultRows + 5 })),
+      holdReading(call(async () => reading(budget.maxResultRows + 6), { maxRows: budget.maxResultRows + 5 })),
     );
     expect((error as QueryError).message).toBe(rowBudgetSentence(budget.maxResultRows + 6, budget.maxResultRows + 5));
   });
@@ -543,7 +295,7 @@ describe("runReadOnlyReading", () => {
     );
     const sum = served.listed.slice(0, crossing + 1).reduce((total, each) => total + measureRowBytes(each), 0);
     expect(JSON.stringify(served.listed).length).toBeLessThan(budget.maxResultBytes);
-    const error = await settled(runReadOnlyReading(call(async () => served)));
+    const error = await settled(holdReading(call(async () => served)));
     expect(error).toBeInstanceOf(QueryError);
     expect((error as QueryError).message).toBe(byteBudgetSentence(sum, budget.maxResultBytes));
   });
@@ -551,71 +303,11 @@ describe("runReadOnlyReading", () => {
   test("refuses in the read's own sentences where the caller names them", async () => {
     const refuseRows = mock((rows: number, allowed: number) => new Error(`rows ${rows} of ${allowed}`));
     const refuseBytes = mock((bytes: number, allowed: number) => new Error(`bytes ${bytes} of ${allowed}`));
-    const rows = await settled(
-      runReadOnlyReading(call(async () => reading(4), { maxRows: 3, refuseRows, refuseBytes })),
-    );
+    const rows = await settled(holdReading(call(async () => reading(4), { maxRows: 3, refuseRows, refuseBytes })));
     expect((rows as Error).message).toBe("rows 4 of 3");
     const wide = { name: "w".repeat(budget.maxResultBytes) };
-    const bytes = await settled(
-      runReadOnlyReading(call(async () => reading(1, () => wide), { refuseRows, refuseBytes })),
-    );
+    const bytes = await settled(holdReading(call(async () => reading(1, () => wide), { refuseRows, refuseBytes })));
     expect((bytes as Error).message).toBe(`bytes ${measureRowBytes(wide)} of ${budget.maxResultBytes}`);
-  });
-
-  test("refuses a read that does not answer within the statement timeout, in the time sentence, and hands the call to the hold", async () => {
-    const pending = new Promise<Reading>(() => {});
-    const holdUntilSettled = mock<(call: PromiseLike<unknown>) => void>(() => {});
-    const warned = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      const error = await settled(
-        runReadOnlyReading(call(() => pending, { budget: { ...budget, statementTimeoutMs: 5 }, holdUntilSettled })),
-      );
-      expect(error).toBeInstanceOf(QueryError);
-      expect((error as QueryError).message).toBe(`${TIME_BUDGET_PREFIX}: no answer within 5ms`);
-      expect(holdUntilSettled).toHaveBeenCalledTimes(1);
-      expect(holdUntilSettled.mock.calls[0][0]).toBe(pending);
-    } finally {
-      warned.mockRestore();
-    }
-  });
-
-  test("logs a read it stopped waiting for in the same line as a statement, naming neither a statement nor the read's label", async () => {
-    let resolve: (answer: Reading) => void = () => {};
-    const late = new Promise<Reading>((resolveLate) => {
-      resolve = resolveLate;
-    });
-    const statement = `reading ${crypto.randomUUID()}`;
-    const warned = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      await settled(
-        runReadOnlyReading(
-          call(() => late, {
-            type: "postgres",
-            scrub: noForms("postgres"),
-            statement,
-            budget: { ...budget, statementTimeoutMs: 1 },
-          }),
-        ),
-      );
-      resolve(reading(1));
-      await late;
-      await new Promise<void>((resolveTurn) => setImmediate(resolveTurn));
-      expect(warned).toHaveBeenCalledTimes(1);
-      const [message, context] = warned.mock.calls[0];
-      expect(message).toBe("A read-only call settled after Studio stopped waiting for it");
-      expect(context).toMatchObject({ provider: "postgres", outcome: "answered" });
-      expect(JSON.stringify(warned.mock.calls)).not.toContain(statement);
-    } finally {
-      warned.mockRestore();
-    }
-  });
-
-  test("refuses a malformed budget before the read is made", async () => {
-    const read = mock(async () => reading(1));
-    const error = await settled(runReadOnlyReading(call(read, { budget: { ...budget, statementTimeoutMs: 0 } })));
-    expect(error).toBeInstanceOf(QueryError);
-    expect((error as QueryError).message).toContain("statementTimeoutMs");
-    expect(read).not.toHaveBeenCalled();
   });
 });
 
@@ -660,33 +352,11 @@ describe("Studio's own class for core's refusals of an answer", () => {
     );
   });
 
-  test("a call it stopped waiting for is refused with Studio's own class in the time sentence", async () => {
-    const { provider } = providerAnswering(() => new Promise<QueryResult>(() => {}));
-    const warned = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      const error = await settled(
-        readStatement(provider, {
-          type: "postgres",
-          scrub: noForms("postgres"),
-          statement: "SELECT 1",
-          budget: { ...budget, statementTimeoutMs: 5 },
-        }),
-      );
-      expect(error).toBeInstanceOf(StudioTimeBudgetRefusal);
-      expect(errorKind(error)).toBe("studio-time-budget-refusal");
-      expect((error as StudioTimeBudgetRefusal).name).toBe("QueryError");
-      expect((error as StudioTimeBudgetRefusal).message).toBe(`${TIME_BUDGET_PREFIX}: no answer within 5ms`);
-    } finally {
-      warned.mockRestore();
-    }
-  });
-
   test("a reading's caller-named refusals are the caller's, not Studio's core class", async () => {
     const refuseRows = (rows: number, allowed: number) => new QueryError(`rows ${rows} of ${allowed}`, "postgres");
     const error = await settled(
-      runReadOnlyReading({
+      holdReading({
         type: "postgres",
-        scrub: noForms("postgres"),
         statement: '{"object":"orders"}',
         budget,
         read: async () => [{ a: 1 }, { a: 2 }],
@@ -700,63 +370,5 @@ describe("Studio's own class for core's refusals of an answer", () => {
       expect(error, Class.name).not.toBeInstanceOf(Class);
     }
     expect(errorKind(error)).toBe("query");
-  });
-});
-
-describe("the review record", () => {
-  // Each case installs a crafted catalog of its own, so the file's PostgreSQL catalog is set aside meanwhile.
-  beforeAll(forgetServerCatalog);
-  afterAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
-
-  /** Studio's catalog with the embedded store's record crafted off the review record. */
-  const UNREVIEWED = craftedCatalog({ libredb: { agentExecution: false } });
-  const notReviewed = (type: string) =>
-    `Provider type "${type}" is not on the review record of engines that run agent and MCP statements, so no statement is sent on it, whatever its provider implements`;
-
-  test("refuses a statement on an engine the review record does not list by name, even when the provider implements queryReadOnly, and never calls or holds it", async () => {
-    const queryReadOnly = mock(async () => answer([{ id: 1 }]));
-    const { provider, query } = providerAnswering(queryReadOnly);
-    const holdUntilSettled = mock(() => {});
-    // Every legacy engine is on the review record since Snowflake's move, so the embedded store's record is crafted off
-    // it: PostgreSQL, which stood here, is served from its provider package since #3177, and Studio's own catalog,
-    // which the crafting starts from, holds no package record.
-    const error = await withCatalog(UNREVIEWED, () =>
-      settled(
-        readStatement(provider, {
-          type: "libredb",
-          scrub: noForms("libredb"),
-          statement: "SELECT 1",
-          budget,
-          holdUntilSettled,
-        }),
-      ),
-    );
-    expect(error).toBeInstanceOf(ExecutionProfileError);
-    expect((error as ExecutionProfileError).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
-    expect((error as ExecutionProfileError).message).toBe(notReviewed("libredb"));
-    expect(queryReadOnly).not.toHaveBeenCalled();
-    expect(query).not.toHaveBeenCalled();
-    expect(holdUntilSettled).not.toHaveBeenCalled();
-  });
-
-  test("refuses a budgeted reading on such an engine the same way, and never makes the read", async () => {
-    const read = mock(async () => answer([{ id: 1 }]));
-    const error = await withCatalog(UNREVIEWED, () =>
-      settled(
-        runReadOnlyReading({
-          type: "libredb",
-          scrub: noForms("libredb"),
-          statement: "catalog",
-          budget,
-          read,
-          servedRows: (result) => result.rows,
-          maxRows: budget.maxResultRows,
-        }),
-      ),
-    );
-    expect(error).toBeInstanceOf(ExecutionProfileError);
-    expect((error as ExecutionProfileError).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
-    expect((error as ExecutionProfileError).message).toBe(notReviewed("libredb"));
-    expect(read).not.toHaveBeenCalled();
   });
 });

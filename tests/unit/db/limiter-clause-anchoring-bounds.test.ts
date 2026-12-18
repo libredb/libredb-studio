@@ -16,8 +16,7 @@
  *
  * Each case answers whether the limiter gave the statement as written with the bound appended after it, the
  * answer a statement gets where no declared clause matches it, and the answer's tail.
- * tests/unit/db/query-limiter.test.ts and tests/unit/db/bounded-limiter.test.ts hold every shipped clause's answers, in
- * the test process.
+ * tests/unit/db/query-limiter.test.ts holds every shipped clause's answers, in the test process.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import path from "node:path";

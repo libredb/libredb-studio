@@ -102,7 +102,6 @@ import type {
 } from "@/lib/db/types";
 import { sourceBoundTruncationReason } from "@libredb/provider-sdk/calls";
 import {
-  callerBoundTruncationReason,
   declaredKinds,
   enumerableKinds,
   findKind,
@@ -117,6 +116,11 @@ import {
 // The SAME key the providers and the joins use. A helper keying paths its own way could
 // certify a provider whose own reader disagrees with it about what one path is.
 import { pathKey } from "@/lib/db/object-path";
+
+/** The one sentence a provider reports a CALLER's bulk-read bound with (#789), naming the number that bit. */
+export function callerBoundTruncationReason(limit: number): string {
+  return `the bulk column read was bounded at ${limit} object${limit === 1 ? "" : "s"} by its caller`;
+}
 
 export interface ObjectSurfaceExpectation {
   readonly containers: readonly (readonly string[])[];
