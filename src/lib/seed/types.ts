@@ -15,6 +15,7 @@ import { publishedDefaultPairWarningIn, readOnlySeedRefusalIn } from "@/lib/db/c
 import { type ComposedFormEntry, composeFormEntry, composeStringEntry } from "@/lib/db/connection-compose";
 import { isCredentialReference, isResolvableSeedField } from "./credential-resolver";
 import { connectionTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
+import { seedOnlyRefusal } from "@/lib/db/connection-fields";
 import { checkPackageSeed } from "@/lib/provider-host/package-functions";
 import { readRootsShapeRefusal } from "@/lib/db/read-roots";
 import { CONNECTION_FIELDS, type SecretFieldRecord } from "@/lib/storage/secret-fields";
@@ -869,6 +870,33 @@ function undeclaredMemberRefusal(id: string, type: string, key: string): string 
   return `Seed connection "${id}": ${key} is refused: the ${type} engine's provider package declares no such connection field, so its provider would never read it. Remove ${key} from this connection.`;
 }
 
+/**
+ * The refusal of each of `undeclared`, keys a seed entry `id` writes that its engine does not declare, keyed by the key
+ * it is raised at: a key a served engine's seed-only row (`connection.seedOnly`) names is refused in that row's sentence
+ * (`seedOnlyRefusal`), one refusal per present key of an "each" row and one for a "set" row's present keys, at its first
+ * present field in the row's order; a key two rows name is refused by the first row in catalog order; every other key
+ * in core's sentence (`undeclaredMemberRefusal`). The entry's own engine's row names no undeclared key, since its
+ * seed-only fields are members of its entries (`packageSeedFields`).
+ */
+function undeclaredMemberRefusals(
+  id: string,
+  type: string,
+  undeclared: readonly string[],
+): ReadonlyMap<string, string> {
+  const claimed = new Set<string>();
+  const refusals = new Map<string, string>();
+  for (const { connection } of servedEngines().values()) {
+    const row = connection.seedOnly;
+    if (row === null) continue;
+    const present = row.fields.filter((field) => undeclared.includes(field) && !claimed.has(field));
+    for (const field of present) claimed.add(field);
+    const raised = row.kind === "set" ? present.slice(0, 1) : present;
+    for (const field of raised) refusals.set(field, `Seed connection "${id}": ${seedOnlyRefusal(row, field)}`);
+  }
+  for (const key of undeclared) if (!claimed.has(key)) refusals.set(key, undeclaredMemberRefusal(id, type, key));
+  return refusals;
+}
+
 type SeedEntry = SeedFileConnection | UnavailableSeedEntry;
 
 /**
@@ -886,9 +914,9 @@ const CORE_SEED_SCHEMA = Object.freeze({
 
 /**
  * `value`, an entry of `engine`, a provider package's engine, parsed by that engine's seed schema for a file read in
- * literal mode or not (`packageSeedSchema`): refused for each key it writes that the schema does not take, one issue
- * per key at the key, naming it and never its value, beside the schema's own issues, which are forwarded to `ctx` as
- * `seedEntrySchema` describes.
+ * literal mode or not (`packageSeedSchema`): refused for each key it writes that the schema does not take, at the key,
+ * naming it and never its value, as `undeclaredMemberRefusals` groups and words each refusal, beside the schema's own
+ * issues, which are forwarded to `ctx` as `seedEntrySchema` describes.
  */
 function packageSeedEntry(
   engine: EngineRecord,
@@ -901,8 +929,10 @@ function packageSeedEntry(
   const written = typeof value === "object" && value !== null ? Object.keys(value) : [];
   const undeclared = fields.success ? written.filter((key) => !schema.members.has(key)) : [];
   if (fields.success) {
+    const refusals = undeclaredMemberRefusals(fields.data.id, engine.id, undeclared);
     for (const key of undeclared) {
-      const message = undeclaredMemberRefusal(fields.data.id, engine.id, key);
+      const message = refusals.get(key);
+      if (message === undefined) continue;
       ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [key], continue: true });
     }
   }
