@@ -310,15 +310,3 @@ export function resolveAlias(aliasOrTable: string, aliases: Map<string, TableAli
   const tableAlias = aliases.get(key);
   return tableAlias?.tableName ?? aliasOrTable;
 }
-
-/**
- * Get the schema for an alias if it was specified
- *
- * @param aliasOrTable - The identifier to look up
- * @param aliases - The alias map from extractAliases()
- * @returns The schema name or undefined
- */
-export function getAliasSchema(aliasOrTable: string, aliases: Map<string, TableAlias>): string | undefined {
-  const key = aliasOrTable.toLowerCase();
-  return aliases.get(key)?.schema;
-}

@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { extractAliases, resolveAlias, getAliasSchema } from "@/lib/sql/alias-extractor";
+import { extractAliases, resolveAlias } from "@/lib/sql/alias-extractor";
 
 // ============================================================================
 // extractAliases — FROM clause
@@ -334,32 +334,6 @@ describe("resolveAlias", () => {
   test("resolves alias case-insensitively", () => {
     const { aliases } = extractAliases("SELECT * FROM users U");
     expect(resolveAlias("u", aliases)).toBe("users");
-  });
-});
-
-// ============================================================================
-// getAliasSchema
-// ============================================================================
-
-describe("getAliasSchema", () => {
-  test("returns schema when alias has schema defined", () => {
-    const { aliases } = extractAliases("SELECT * FROM public.users u");
-    expect(getAliasSchema("u", aliases)).toBe("public");
-  });
-
-  test("returns undefined when alias has no schema", () => {
-    const { aliases } = extractAliases("SELECT * FROM users u");
-    expect(getAliasSchema("u", aliases)).toBeUndefined();
-  });
-
-  test("returns undefined when alias not found", () => {
-    const { aliases } = extractAliases("SELECT * FROM users u");
-    expect(getAliasSchema("unknown", aliases)).toBeUndefined();
-  });
-
-  test("returns schema for JOIN alias with schema prefix", () => {
-    const { aliases } = extractAliases("SELECT * FROM users u JOIN sales.orders o ON u.id = o.user_id");
-    expect(getAliasSchema("o", aliases)).toBe("sales");
   });
 });
 

@@ -21,15 +21,15 @@
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { activeTuning } from "@/lib/agent/model-tuning";
 import {
-  modelProfiles,
+  answersUnreadStop,
   ceilingFor,
   offersRefusalExamples,
-  planStatementRetriesFor,
+  planStatementAsksFor,
   presentReminderLimitFor,
   reportReminderLimitFor,
   retriesEmptyTurn,
-  retriesUnreadStop,
   samplingFor,
   suppressesAgentReasoning,
   compareHoldLimitFor,
@@ -789,12 +789,15 @@ const RESOLVED: ResolvedRow[] = [
 
 describe("every resolver's answer, pinned before the profiles moved", () => {
   test.each(RESOLVED)("$id resolves to the settings it was measured under", (row) => {
+    // A model with no entry is asked once and answered on an unread stop: the two resolvers read an absent entry
+    // apart from a stated value, so the row's stated value holds only where the model has an entry.
+    const measured = activeTuning().models[row.id.toLowerCase()] !== undefined;
     expect(ceilingFor(row.id)).toBe(row.unreportedCallCeiling);
     expect(reportReminderLimitFor(row.id)).toBe(row.reportReminderLimit);
-    expect(planStatementRetriesFor(row.id)).toBe(row.planStatementRetries);
+    expect(planStatementAsksFor(row.id)).toBe(measured ? row.planStatementRetries : 1);
     expect(presentReminderLimitFor(row.id)).toBe(row.presentReminderLimit);
     expect(retriesEmptyTurn(row.id)).toBe(row.retriesEmptyTurn);
-    expect(retriesUnreadStop(row.id)).toBe(row.retriesUnreadStop ?? false);
+    expect(answersUnreadStop(row.id)).toBe(measured ? (row.retriesUnreadStop ?? false) : true);
     expect(suppressesPlanReasoning(row.id)).toBe(row.suppressesPlanReasoning ?? false);
     expect(suppressesAgentReasoning(row.id)).toBe(row.suppressesAgentReasoning ?? false);
     expect(offersRefusalExamples(row.id)).toBe(row.refusalExamples);
@@ -817,14 +820,14 @@ describe("every resolver's answer, pinned before the profiles moved", () => {
 
   test("the table covers every registered model, so a new one cannot arrive unpinned", () => {
     const pinned = new Set(RESOLVED.map((row) => row.id));
-    for (const id of Object.keys(modelProfiles())) expect(pinned.has(id)).toBe(true);
+    for (const id of Object.keys(activeTuning().models)) expect(pinned.has(id)).toBe(true);
     // The literal stays literal HERE, and not for want of trying to derive it: `RESOLVED` is three
     // rows longer than the roster on purpose - a case variant, a tag-less name and a model released
     // tomorrow, which pin the resolver's fallbacks rather than a shipped profile. Deriving from it
     // would assert 43 against 40 and deriving from the profiles would assert nothing at all. The
     // loop above is what guarantees coverage; this is the second half, that the roster is the size
     // the change intended. `model-roster-docs.test.ts` derives the same count for the docs.
-    expect(Object.keys(modelProfiles())).toHaveLength(51);
+    expect(Object.keys(activeTuning().models)).toHaveLength(51);
   });
 });
 
@@ -924,9 +927,9 @@ describe("what each model records about the runs that earned its settings", () =
   };
 
   test("every model's record survives the move, character for character", () => {
-    for (const [id, profile] of Object.entries(modelProfiles())) {
+    for (const [id, profile] of Object.entries(activeTuning().models)) {
       expect(createHash("sha256").update(profile.measured).digest("hex")).toBe(MEASURED_DIGESTS[id]);
     }
-    expect(Object.keys(MEASURED_DIGESTS).sort()).toEqual(Object.keys(modelProfiles()).sort());
+    expect(Object.keys(MEASURED_DIGESTS).sort()).toEqual(Object.keys(activeTuning().models).sort());
   });
 });

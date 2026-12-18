@@ -80,13 +80,9 @@ const CRAFTED = withEngineRecord(craftedCatalog({ libredb: STAND_IN_GRANTS }), "
 }));
 installServerCatalog(CRAFTED);
 
-const {
-  AGENT_LANGUAGE_COPY,
-  AGENT_PLAN_ESTIMATE_OPERATION,
-  AGENT_WORKFLOW_VARIANTS,
-  agentVariant,
-  workflowAvailability,
-} = await import("@/lib/agent/agent-manifest");
+const { AGENT_PLAN_ESTIMATE_OPERATION, agentVariant, workflowAvailability } = await import(
+  "@/lib/agent/agent-manifest"
+);
 const { agentPosture } = await import("@/lib/agent/posture");
 const { servedClientCatalog } = await import("@/lib/catalog/served-client-catalog");
 const { servedLanguageData } = await import("@/lib/db/operations/served-language-data");
@@ -181,10 +177,8 @@ describe("a data-declared language in the language registries", () => {
 
     expect(servedClientPacks()[ACME]).toBe(client);
     expect(client.planEstimateOperation).toBeNull();
-    // The manifest's projections are of the module languages, which the browser holds: no declared language is there.
-    for (const projection of [AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS, AGENT_PLAN_ESTIMATE_OPERATION]) {
-      expect(Object.keys(projection)).toEqual(Object.keys(MODULE_CLIENT_PACKS));
-    }
+    // The manifest's projection is of the module languages, which the browser holds: no declared language is there.
+    expect(Object.keys(AGENT_PLAN_ESTIMATE_OPERATION)).toEqual(Object.keys(MODULE_CLIENT_PACKS));
     expect(workflowToolRules()[ACME]).toBe(server.workflowToolRules);
     expect(languageToolArms()[ACME]).toBe(pack.execution.arms);
     // After every module language; the bundled packages' declared languages may follow it, since LibreDB's crafted

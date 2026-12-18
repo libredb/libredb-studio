@@ -10,14 +10,16 @@ import {
 import {
   DISCOVERY_FILE_MAX_BYTES,
   type DiscoveredService,
+  type DiscoveryExport,
   DiscoveryExportSchema,
-  type ExporterStatus,
   parseDiscoveryExport,
 } from "@/lib/seed/discovery-export";
 import { declaredExporterForwarding } from "../../helpers/declared-forwarding";
 
 /** What the exporter forwards of the committed bundled packages. */
 const FORWARDING = declaredExporterForwarding();
+
+type ExporterStatus = DiscoveryExport["status"];
 
 const PG_SECRET = "pg-secret-value-7d1f";
 

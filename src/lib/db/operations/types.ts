@@ -17,9 +17,6 @@
 import type { z } from "zod";
 import type { ProviderCapabilities } from "@/lib/db/types";
 
-/** Full R0-R6 risk scale. Only 0 and 1 are registrable — see module doc. */
-export type RiskClass = 0 | 1 | 2 | 3 | 4 | 5 | 6;
-
 /** Registrable access levels. Write/admin levels intentionally do not exist. */
 type OperationAccessLevel = "metadata-read" | "data-read";
 

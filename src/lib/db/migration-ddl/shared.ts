@@ -56,8 +56,6 @@ export function defaultSql(col: ColumnDiff): string | undefined {
 
 export const BEGIN_COMMIT = { begin: "BEGIN;", commit: "COMMIT;" } as const;
 
-export const NO_FOREIGN_KEY_CONSTRAINT = "The engine has no foreign-key constraint.";
-
 export const standardColumnDef: TableDdlWritten["columnDef"] = (col, column) => {
   const type = col.targetType || col.sourceType || "TEXT";
   const nullable = col.targetNullable === false ? " NOT NULL" : "";

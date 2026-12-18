@@ -33,16 +33,6 @@ import { keyScanShape, type KeyScanShape } from "@/lib/db/types";
 const UNDECLARED: KeyScanShape = keyScanShape({ defaultCount: 1, maxCount: 1 });
 
 /**
- * What separates one segment from the next on a walk that declares no separator: `:`.
- *
- * A DECLARATION NOW, NOT A CONSTANT OF THIS MODULE. The server has no opinion on it, and while one
- * engine alone had a walk this module fixed it. Another engine's convention is `/`, so the separator is
- * read from the engine's declaration through `keyScanShape` and handed to each helper below as part
- * of its shape; this is the one a helper reads when it is handed none.
- */
-export const KEY_SEPARATOR = UNDECLARED.separator;
-
-/**
  * A path's identity as a map key.
  *
  * `JSON.stringify` rather than a join because a segment may contain any byte, the separator

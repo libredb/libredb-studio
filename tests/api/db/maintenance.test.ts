@@ -170,8 +170,6 @@ mock.module("@/lib/audit", () => ({
   // needs to change target.
   emitAuditEvent: (event: Record<string, unknown>) => mockAuditPush(event as never),
   AuditRingBuffer: class {},
-  loadAuditFromStorage: () => [],
-  saveAuditToStorage: () => {},
 }));
 
 // ─── The factory's opens, recorded around the real ones ─────────────────────

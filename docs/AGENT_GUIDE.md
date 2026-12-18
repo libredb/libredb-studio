@@ -329,7 +329,7 @@ and the bar its verdict is judged against.
 ### Investigate
 
 The default. The objective is a question about the database and the model answers it from what it
-establishes (the investigation variant's `objective` in `AGENT_WORKFLOW_VARIANTS`, `src/lib/agent/agent-manifest.ts`).
+establishes (the investigation variant's `objective` in `src/lib/agent/languages/sql/client.ts`).
 Tools: `inspect_schema`, `run_read_query`, `inspect_plan`, `compose_report` (the same variant's `tools`).
 
 **Answered when** the run composed at least one claim and the claims do not rest entirely on empty
@@ -338,7 +338,7 @@ results (`verifyInvestigationGoal`, `src/lib/agent/goal-claims.ts`).
 ### Optimize
 
 For a statement that is too slow.
-The model is told that what matters is *how the engine reaches its rows* (the query-optimization variant's `objective` in `AGENT_WORKFLOW_VARIANTS`, `src/lib/agent/agent-manifest.ts`), and it is offered two further tools: `compare_plans`, which takes the ids of two plans the run already inspected, and `recommend_change`, which records one index or rewrite (the same variant's `tools`).
+The model is told that what matters is *how the engine reaches its rows* (the query-optimization variant's `objective` in `src/lib/agent/languages/sql/client.ts`), and it is offered two further tools: `compare_plans`, which takes the ids of two plans the run already inspected, and `recommend_change`, which records one index or rewrite (the same variant's `tools`).
 
 Two things this workflow will not do, and it says so rather than implying otherwise:
 
@@ -358,7 +358,7 @@ to already exist — the recommendation citing the plan it diagnosed (`verifyQue
 
 ### Assess
 
-For the state of the data itself: where it is incomplete, inconsistent or surprising (the database-assessment variant's `objective` in `AGENT_WORKFLOW_VARIANTS`, `src/lib/agent/agent-manifest.ts`).
+For the state of the data itself: where it is incomplete, inconsistent or surprising (the database-assessment variant's `objective` in `src/lib/agent/languages/sql/client.ts`).
 It adds one tool, `profile_table` (the same variant's `tools`), and the rule that matters is worth reading before you point it at a table of personal data:
 
 **A profile records counts, never values.** Row counts, present counts, distinct counts, and how

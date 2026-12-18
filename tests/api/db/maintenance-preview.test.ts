@@ -94,8 +94,6 @@ mock.module("@/lib/audit", () => ({
   getServerAuditBuffer: () => ({ push: mockAuditPush }),
   emitAuditEvent: (event: Record<string, unknown>) => mockAuditPush(event as never),
   AuditRingBuffer: class {},
-  loadAuditFromStorage: () => [],
-  saveAuditToStorage: () => {},
 }));
 
 /**

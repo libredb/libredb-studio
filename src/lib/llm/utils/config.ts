@@ -215,20 +215,6 @@ export function validateConfig(config: LLMConfig): void {
 // ============================================================================
 
 /**
- * Check if a provider requires an API key
- */
-export function requiresApiKey(provider: LLMProviderType): boolean {
-  return provider === "gemini" || provider === "openai";
-}
-
-/**
- * Check if a provider requires a custom API URL
- */
-export function requiresApiUrl(provider: LLMProviderType): boolean {
-  return provider === "custom";
-}
-
-/**
  * Get safe config for logging (API key masked)
  */
 export function getSafeConfigForLogging(config: LLMConfig): Record<string, string | undefined> {

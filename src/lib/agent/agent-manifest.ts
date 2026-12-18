@@ -90,15 +90,6 @@ export interface AgentLanguageCopy {
 }
 
 /**
- * Each module language's copy, the entry its client pack (`languages/<id>/client.ts`) holds. The server reads a
- * language's copy, a declared language's included, from its own registry (`serverLanguageClientPack(language).copy` in
- * `languages/server.ts`).
- */
-export const AGENT_LANGUAGE_COPY: Readonly<Record<AgentModuleLanguageId, AgentLanguageCopy>> = projectClientPacks(
-  (pack) => pack.copy,
-);
-
-/**
  * The operation each language's `inspect_plan` drives, which is the id a run's plan artifacts are recorded under;
  * null for a language with no plan to read (a command-line language whose variants offer no `inspect_plan`). It is
  * projected from the module languages alone: a language declared as data has no plan to read
@@ -199,19 +190,6 @@ export interface AgentWorkflowVariant {
   /** The goal verifier a run of it is judged by. */
   readonly verifier: AgentGoalVerifierId;
 }
-
-/**
- * Every workflow on every language. A language with no entry for a workflow cannot run it in agent mode; a plan of it
- * reads the SQL variant's objective and deliverable instead, because planning is never gated by a language.
- *
- * The SQL record is total over `AgentRunWorkflowType`, in the union's order, which is the order the classifier
- * lists the workflows in. Each language's record is the one its client pack (`languages/<id>/client.ts`) holds. This is
- * the module languages' projection; a reader resolving a language reads the `variants` of the registry it is handed
- * (`agentVariant`), the server's from `servedClientPacks()`.
- */
-export const AGENT_WORKFLOW_VARIANTS: Readonly<
-  Record<AgentModuleLanguageId, Readonly<Partial<Record<AgentRunWorkflowType, AgentWorkflowVariant>>>>
-> = projectClientPacks((pack) => pack.variants);
 
 /**
  * The variant of one workflow on one language in the registry `packs`, or undefined when the language has none. An

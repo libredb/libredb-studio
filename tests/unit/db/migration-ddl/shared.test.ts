@@ -5,7 +5,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   BEGIN_COMMIT,
-  NO_FOREIGN_KEY_CONSTRAINT,
   commentName,
   defaultSql,
   standardAddColumn,
@@ -110,8 +109,7 @@ describe("migration-ddl shared building blocks", () => {
     ).toEqual([]);
   });
 
-  test("the constants", () => {
+  test("the constant", () => {
     expect(BEGIN_COMMIT).toEqual({ begin: "BEGIN;", commit: "COMMIT;" });
-    expect(NO_FOREIGN_KEY_CONSTRAINT).toBe("The engine has no foreign-key constraint.");
   });
 });

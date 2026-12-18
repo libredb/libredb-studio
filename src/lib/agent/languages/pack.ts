@@ -425,15 +425,15 @@ export type AgentPostureCopy = {
 
 /**
  * What a language contributes to the browser: data a client bundle may hold, with no server code behind it. A module
- * language's is reached in the browser through `languageClientPack` in `client.ts`, and read whole by
- * `agent-manifest.ts` through its projections; a language declared as data reaches the browser only as the agent rail
- * words its engine's catalog entry carries. The server reaches every one in its registry composed from the installed
+ * language's is reached in the browser through `languageClientPack` in `client.ts`, and its plan operation through
+ * `AGENT_PLAN_ESTIMATE_OPERATION` in `agent-manifest.ts`; a language declared as data reaches the browser only as the
+ * agent rail words its engine's catalog entry carries. The server reaches every one in its registry composed from the installed
  * catalog (`servedClientPacks` and `serverLanguageClientPack` in `server.ts`).
  */
 export interface AgentLanguageClientPack {
-  /** The words the run's sentences use: `AGENT_LANGUAGE_COPY` in `agent-manifest.ts` projects it. */
+  /** The words the run's sentences use. */
   readonly copy: AgentLanguageCopy;
-  /** The language's workflow variants: `AGENT_WORKFLOW_VARIANTS` in `agent-manifest.ts` projects it. */
+  /** The language's workflow variants. */
   readonly variants: Readonly<Partial<Record<AgentRunWorkflowType, AgentWorkflowVariant>>>;
   /** The operation the language's `inspect_plan` drives, or null with no plan to read: `AGENT_PLAN_ESTIMATE_OPERATION`. */
   readonly planEstimateOperation: AgentOperationId | null;

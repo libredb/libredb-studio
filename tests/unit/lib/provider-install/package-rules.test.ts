@@ -17,8 +17,8 @@ import {
   catalogRefusals,
   compareVersions,
   downgradeRefusal,
-  formatRefusal,
   INSTALL_CONTRACT,
+  type InstallRefusal,
   type PackageFacts,
   packageFacts,
   rowRefusals,
@@ -28,6 +28,10 @@ import type { ProviderSetPackage } from "@/lib/provider-install/set";
 import { readProviderTarball, type TarEntry } from "@/lib/provider-install/tarball";
 
 const FIXTURES = path.join(import.meta.dir, "../../../fixtures/provider-install");
+
+/** A refusal as one line, `<rule-id>: <name>@<version>: <sentence>`, so an assertion reads every field at once. */
+const formatRefusal = (refusal: InstallRefusal): string =>
+  `${refusal.rule}: ${refusal.name}@${refusal.version}: ${refusal.reason}`;
 const REDIS = { name: "@libredb/provider-redis", version: "0.1.4" };
 const REDIS_INTEGRITY =
   "sha512-uAPbAwkaqywIXKRWAt0Sc19uD4XETAhfxUMpvkXb5S20HwW2xguVxXwyp/uFlO68ZxtzA54UFoCe8b7BfSFkpw==";

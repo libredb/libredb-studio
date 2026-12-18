@@ -523,15 +523,6 @@ export const NO_TRANSACTION_OPENED =
 export const NO_ACTIVE_TRANSACTION = "No active transaction";
 
 /**
- * What `beginTransaction({ requireReportedState: true })` raises when the server answered the
- * BEGIN without reporting any transaction state (see `BeginTransactionResult`). SANDBOX asks
- * for that, because it tells the user their changes were rolled back, and on such a server
- * nothing Studio can read would show it. A manual transaction is still opened there.
- */
-export const TRANSACTION_STATE_UNREPORTED =
-  "This server does not report whether a transaction is open, so Studio cannot prove that SANDBOX rolled anything back. SANDBOX is not available on this connection; BEGIN, COMMIT and ROLLBACK still are.";
-
-/**
  * Timeout error - query or connection timeout
  */
 export class TimeoutError extends DatabaseError {
@@ -710,32 +701,6 @@ export function isDatabaseError(error: unknown): error is DatabaseError {
   return error instanceof DatabaseError;
 }
 
-export function isConnectionError(error: unknown): error is ConnectionError {
-  return error instanceof ConnectionError;
-}
-
-export function isQueryError(error: unknown): error is QueryError {
-  return error instanceof QueryError;
-}
-
-/**
- * Whether `error` is a budget refusal raised after the read began, a provider's or Studio's: an instance of one of the
- * five budget classes, Studio's three subclasses included. A provider's categorizer passes one through as it is, so it
- * keeps its class and its error kind. A refusal before send and a timeout are not budget refusals here: each already
- * keeps its own class.
- */
-export function isBudgetRefusal(
-  error: unknown,
-): error is RowBudgetRefusal | ByteBudgetRefusal | TimeBudgetRefusal | CutValueRefusal | SerialisedResultRefusal {
-  return (
-    error instanceof RowBudgetRefusal ||
-    error instanceof ByteBudgetRefusal ||
-    error instanceof TimeBudgetRefusal ||
-    error instanceof CutValueRefusal ||
-    error instanceof SerialisedResultRefusal
-  );
-}
-
 /**
  * A wait in milliseconds as the words a sentence names it with: tenths below 10 s and never fewer than 0.1, so a
  * deadline of a few milliseconds does not read as no wait at all; whole seconds from 10 s up; "1 second" in the
@@ -793,14 +758,6 @@ export async function buildPhase<T>(build: () => Promise<T>): Promise<T> {
 /** Marks a database error or an execution profile refusal `not-sent` on the instance; any other value is left as is. */
 export function markNotSent(error: unknown): void {
   if (error instanceof DatabaseError || error instanceof ExecutionProfileError) error.outcome = "not-sent";
-}
-
-export function isTimeoutError(error: unknown): error is TimeoutError {
-  return error instanceof TimeoutError;
-}
-
-export function isAuthenticationError(error: unknown): error is AuthenticationError {
-  return error instanceof AuthenticationError;
 }
 
 export function isQueryCancelledError(error: unknown): error is QueryCancelledError {

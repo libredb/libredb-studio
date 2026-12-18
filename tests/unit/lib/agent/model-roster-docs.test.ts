@@ -7,7 +7,7 @@
  * holding twenty-seven. Two pull requests and one review passed over it, because nothing anywhere
  * compared the sentence to the file it describes.
  *
- * So the comparison is here, derived on both sides: the count comes from `modelProfiles()` and the
+ * So the comparison is here, derived on both sides: the count comes from `activeTuning().models` and the
  * total from `count * RUNS_PER_MODEL`, which is what the protocol those pages describe produces -
  * six surfaces, five consecutive runs each.
  *
@@ -27,7 +27,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { modelProfiles } from "@/lib/agent/models";
+import { activeTuning } from "@/lib/agent/model-tuning";
 
 /** Six surfaces, five consecutive passing runs each - the bar `methodology.md` sets. */
 const RUNS_PER_MODEL = 30;
@@ -106,7 +106,7 @@ const PASS_CLAIMS: readonly { readonly page: string; readonly phrase: (n: number
 ];
 
 describe("the roster count the docs state is the roster the product ships", () => {
-  const count = Object.keys(modelProfiles()).length;
+  const count = Object.keys(activeTuning().models).length;
   const total = count * RUNS_PER_MODEL;
 
   test("each page's own roster sentence names the current count", () => {

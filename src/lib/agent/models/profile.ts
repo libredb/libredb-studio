@@ -102,7 +102,7 @@ export interface AgentModelProfile {
    * A stated `false` is obeyed even so. The ten models locked at 300/300 were measured without
    * it, and overruling a measurement is twice how this repository has handed back cells it had
    * won. What is NOT obeyed is an absent entry, which is not a measurement: the drive asks
-   * `answersUnreadStop`, not `retriesUnreadStop`, and that resolver offers the turn to a model
+   * `answersUnreadStop`, which offers the turn to a model
    * nobody has measured. All twenty-eight shipped entries stated this field when the two were
    * split, so no shipped model's turn count moved then; thirty state it now, three of them `true`
    * — which is a record of what their runs were driven with, not a preference.
