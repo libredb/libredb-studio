@@ -311,11 +311,11 @@ describe("routes that reach a provider require a session", () => {
     { label: "a handleSchemaRequest() call", pattern: /\bhandleSchemaRequest\s*\(/ },
   ];
 
-  // The two allowlist entries whose reasons do NOT claim to be provider-free (see the doc comment
-  // on ROUTES_WITHOUT_A_PROVIDER). Skipping them is itself verified below - the assertion requires
-  // each entry's reason to still say so, so this set cannot quietly grow into a second unchecked
+  // The allowlist entry whose reason does NOT claim to be provider-free (see the doc comment
+  // on ROUTES_WITHOUT_A_PROVIDER). Skipping it is itself verified below - the assertion requires
+  // its reason to still say so, so this set cannot quietly grow into a second unchecked
   // allowlist.
-  const ALLOWLISTED_BUT_REACHES_A_PROVIDER = ["agent/drive", "mcp"];
+  const ALLOWLISTED_BUT_REACHES_A_PROVIDER = ["mcp"];
 
   /** Blanks out comments while preserving line numbering, so a mention in prose is not a hit. */
   function withoutComments(source: string): string {

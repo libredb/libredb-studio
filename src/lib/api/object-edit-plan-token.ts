@@ -278,11 +278,11 @@ function frame(value: string): string {
 }
 
 /**
- * HMAC(JWT_SECRET, label), the same derivation `src/lib/agent/drive-token.ts` uses for its own
+ * HMAC(JWT_SECRET, label), the same derivation `src/lib/mcp/token.ts` uses under its own
  * label: a key that can neither mint nor verify a session, so a session cookie is not a plan token
  * and a plan token is not a session.
  *
- * Derived per call rather than cached, for the reason recorded there: it is two symmetric
+ * Derived per call rather than cached: it is two symmetric
  * operations on 32 bytes, while a cache would hold a key that outlived a rotated secret.
  */
 async function planSigningKey(): Promise<Uint8Array> {

@@ -207,8 +207,8 @@ const mockWorkflowAvailability = mock(realWorkflowAvailability);
 
 /**
  * Re-applied in `beforeEach` as well as at import time: `mock.module` replaces a
- * module process-wide, and `tests/api/agent/drive.test.ts` mocks the same runtime
- * module in the same process under `bun run test`. Re-registering makes the file
+ * module process-wide, and another agent route test may mock the same runtime
+ * module in the same process. Re-registering makes the file
  * that is currently running own the module, whatever order the runner loaded them in.
  */
 function installMocks(): void {

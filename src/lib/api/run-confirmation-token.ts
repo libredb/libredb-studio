@@ -17,7 +17,7 @@
  *   handlers, held only in its memory, so a token from another child or from before a restart is not verifiable.
  *
  * HS256 through `jose` under HMAC(secret, `RUN_CONFIRMATION_KEY_LABEL`), the derivation the object edit plan token
- * and the agent drive token use under their own labels, so neither a session cookie nor any other token of this server
+ * and the MCP token use under their own labels, so neither a session cookie nor any other token of this server
  * verifies as a run confirmation, and a run confirmation is neither of those.
  *
  * The payload of a JWS is readable by whoever holds the token, so each binding claim (`sid`, `cid`, `sd`, `vd`) is

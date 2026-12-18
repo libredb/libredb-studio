@@ -185,13 +185,13 @@ export async function driveAgentRun(runId: string): Promise<AgentInvestigationRe
 
 /**
  * Drives one run to its conclusion: start it if it is queued, resume it if a
- * previous process left it running. For the drive route, which answers a failure with its own class: a failure after
- * the run's connection resolved is answered as the `failed` outcome, recorded on the run first.
+ * previous process left it running. A failure after the run's connection resolved is answered as the `failed`
+ * outcome, recorded on the run first.
  *
  * Called two ways, and both must behave identically — in-process right after the
- * run is opened, and from the authenticated drive callback when the durable
- * transport asks for the run to be picked up again. Which one is driving is not
- * something the run may observe: everything it needs is re-derived from the ledger.
+ * run is opened, and from the resume sweep when a dead process left the run running.
+ * Which one is driving is not something the run may observe: everything it needs is
+ * re-derived from the ledger.
  *
  * @throws AgentRunServiceError when the run does not exist or has already ended.
  * @throws AgentRunUnavailableError when the run's ledger names a statement language
@@ -345,7 +345,7 @@ interface DriveFailureWords {
 /**
  * Records a drive's failure on the run, unless the drive was refused because another already owns the run. That is
  * not a failure OF the run: it is healthy and in flight. Recording `failed` here would end the very run the first
- * drive is still carrying, so the refusal is left to the caller (the drive route answers 409) and nothing is written
+ * drive is still carrying, so the refusal is left to the caller and nothing is written
  * to the ledger.
  */
 async function recordUnlessDrivenElsewhere(

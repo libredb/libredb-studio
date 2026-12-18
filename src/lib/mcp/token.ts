@@ -6,12 +6,12 @@ import { McpConfigError, readMcpTokenLabel, readMcpTokenTtlDays, readMcpUrl } fr
 
 /**
  * The credential an MCP client presents on /api/mcp (#246), verified by src/proxy.ts and again by
- * the route, in the shape of src/lib/agent/drive-token.ts:
+ * the route:
  *
  *  - Not a session, by construction rather than by inspection. The signing key is DERIVED from
  *    JWT_SECRET under "libredb.mcp.token:" plus the configured label, so a session token does not
  *    verify here and an MCP token does not verify as a session. The fixed prefix frames the label,
- *    so no configured value can reproduce the session key or the drive key.
+ *    so no configured value can reproduce the session key.
  *  - Revoked only by rotating LIBREDB_MCP_TOKEN_LABEL, which changes the key under every token at
  *    once. Nothing about a token is stored, so there is no per-token revocation and no list.
  *  - Bound to one deployment: aud is the canonical LIBREDB_MCP_URL, read from configuration and
@@ -22,7 +22,7 @@ import { McpConfigError, readMcpTokenLabel, readMcpTokenTtlDays, readMcpUrl } fr
  *  - It carries the owner's role at minting time. What that role may reach is decided again on
  *    every call, over the seed file, so a claimed role is never sufficient on its own.
  *
- * Every token fault is one answer to the caller, as the drive token answers; the closed reason
+ * Every token fault is one answer to the caller; the closed reason
  * goes to the audit line through the OAuthError's cause.
  */
 

@@ -241,16 +241,6 @@ function fingerprintOf(hostKey: Buffer): string {
   return `SHA256:${digest.replace(/=+$/, "")}`;
 }
 
-/**
- * Forget the remembered host key for a bastion, so the next contact is a first contact.
- *
- * The remedy for a key that legitimately changed (a rebuilt bastion). Deliberately NOT an
- * "accept the new key?" prompt: whether to offer that, and where, is a separate decision.
- */
-export function clearSSHHostKeyPin(host: string, port?: number): void {
-  hostKeyPins.delete(pinAddress(host, port));
-}
-
 export interface CreateSSHTunnelOptions {
   /**
    * Whether the tunnel joins the by-connection-id pool every other provider for that

@@ -49,7 +49,7 @@ import { composedClaims, planArtifacts, recommendsIndex, verifyInvestigationGoal
 import type { AgentFamilyVerifierIds, AgentGoalRule, AgentPackShortfall } from "./languages/pack";
 import { LANGUAGE_GOAL_RULES, servedDeclaredGoalRule } from "./languages/verifiers";
 import { isPlanRefusal } from "./plan-draft";
-import type { AgentRunMode, AgentRunRecord, AgentRunWorkflowType } from "./types";
+import type { AgentRunMode, AgentRunRecord } from "./types";
 
 declare const declaredVerifier: unique symbol;
 
@@ -653,14 +653,6 @@ function goalOf(verifier: AgentGoalVerifierId): AgentWorkflowGoal {
   if (verify === undefined) throw new AgentGoalVerifierError(`no rule for verifier ${verifier}`);
   return { verifier, verify };
 }
-
-export const AGENT_WORKFLOW_GOALS: Readonly<Record<AgentRunWorkflowType, AgentWorkflowGoal>> = Object.freeze({
-  investigation: goalOf("agent-investigation.1"),
-  "query-optimization": goalOf("agent-query-optimization.3"),
-  "database-assessment": goalOf("agent-database-assessment.1"),
-  operations: goalOf("agent-operations.2"),
-  "data-analysis": goalOf("agent-data-analysis.1"),
-} satisfies Record<AgentRunWorkflowType, AgentWorkflowGoal>);
 
 /**
  * The goal this run is judged against. Mode decides first and the workflow cannot
