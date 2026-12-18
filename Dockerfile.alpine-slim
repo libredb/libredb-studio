@@ -105,7 +105,7 @@ RUN set -eux; \
 # step most sensitive to the toolchain, and pinning it keeps this file's output
 # a function of the lockfile rather than of Alpine's current package index.
 # The RUNTIME below is a different Node on purpose - see that stage.
-FROM node:26.15.0-alpine3.25 AS builder
+FROM node:26.15.1-alpine3.25 AS builder
 WORKDIR /usr/src/app
 RUN apk add --no-cache bash
 COPY --from=deps /usr/src/app/node_modules ./node_modules
@@ -187,9 +187,11 @@ RUN set -eux; \
 # the binary plus ~7 MB for the libraries it pulls in.
 #
 # TWO REAL COSTS, both measured rather than waved away:
-#   - The version follows Alpine's index (v24.18.1 today), not a Dependabot-
-#     tracked pin. It satisfies package.json `engines` (>=24) and it is the
-#     runtime, not the compiler - the build above is still pinned.
+#   - The version follows Alpine's index (v26.15.1 on 2026-12-19), not a
+#     Dependabot-tracked pin, so a security release of Node.js reaches this
+#     image only when it is rebuilt. It satisfies package.json `engines`
+#     (>=24) and it is the runtime, not the compiler - the build above is
+#     still pinned.
 #   - Alpine ships English-only ICU data, so a default-locale `Intl` call
 #     formats in English. Safe HERE, and that is read off the code: every
 #     server-side locale call in `src` passes "en-US" explicitly, and every

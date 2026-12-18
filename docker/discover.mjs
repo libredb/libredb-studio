@@ -24,7 +24,8 @@
  *     root exporter follows.
  *
  * Like docker/bind-address.mjs it is hand-written ESM on Node core modules only, every API it uses exists
- * in Node 24 (Dockerfile.alpine-slim ships Alpine's nodejs 24), it sits outside src/ and outside the
+ * in Node 24 and later (Dockerfile.alpine-slim runs Alpine's own nodejs, whose release line follows
+ * Alpine's index), it sits outside src/ and outside the
  * standalone payload, and every I/O dependency is a seam so tests/unit/docker-discover.test.ts can drive
  * it without Docker.
  */
