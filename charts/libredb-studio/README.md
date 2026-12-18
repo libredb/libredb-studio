@@ -41,7 +41,7 @@ helm install libredb libredb/libredb-studio \
 
 ```bash
 helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
-  --version 0.1.133 \
+  --version 0.1.134 \
   --set secrets.jwtSecret=$(openssl rand -base64 32) \
   --set secrets.adminPassword=MyAdmin123
 ```
@@ -176,9 +176,8 @@ asked for can never keep the pod from starting. `values.schema.json` applies the
 does, base32 and at least the 128 bits RFC 4226 requires, so a bad secret fails at install time
 rather than at the login screen.
 
-Under `authProvider=oidc` the login page shows no password form and MFA belongs to the identity
-provider - but `POST /api/auth/login` stays reachable whenever `secrets.adminPassword` is also set,
-and this guards that route in every mode. Full setup, enrolment and recovery:
+Under `authProvider=oidc` the identity provider is the only sign-in and MFA belongs to it: `POST /api/auth/login` refuses every password before reading one, and `secrets.adminPassword` is ignored.
+Full setup, enrolment and recovery:
 [`docs/MFA.md`](https://github.com/libredb/libredb-studio/blob/main/docs/MFA.md).
 
 ## OIDC SSO
@@ -1047,7 +1046,7 @@ A typical OpenShift install, with the Route, the cluster's trusted CA bundle and
 
 ```bash
 helm install studio libredb/libredb-studio \
-  --version 0.1.133 \
+  --version 0.1.134 \
   --set openshiftRoute.enabled=true \
   --set openshift.trustedCABundle.enabled=true \
   --set openshift.topology.partOf=libredb \
@@ -1088,7 +1087,7 @@ openshift:
 ```
 
 ```bash
-helm install studio libredb/libredb-studio --version 0.1.133 --namespace data -f openshift-values.yaml
+helm install studio libredb/libredb-studio --version 0.1.134 --namespace data -f openshift-values.yaml
 ```
 
 The chart annotates the ServiceAccount with `serviceaccounts.openshift.io/oauth-redirectreference.first`, naming the Route, and `serviceaccounts.openshift.io/oauth-redirecturi.first`, the callback path under `config.basePath`, so the OAuth server accepts that one callback.
