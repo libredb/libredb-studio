@@ -4,6 +4,121 @@ entries:
   - annotations:
       artifacthub.io/category: database
       artifacthub.io/changes: |
+        - "The default image runs Node.js 26.15.1, a security release of the runtime"
+        - "With config.authProvider=oidc and server storage, back up the store and upgrade every replica at once: saved work moves to the identity provider's subject, and every OIDC user signs in once more"
+        - "With config.authProvider=oidc, POST /api/auth/login refuses every password and secrets.adminPassword is ignored; the README and the adminTotpSecret comment say so"
+        - "Track app release 2.4.0 (appVersion bump; default image tag follows)"
+      artifacthub.io/containsSecurityUpdates: "true"
+      artifacthub.io/images: |
+        - name: libredb-studio
+          image: ghcr.io/libredb/libredb-studio:2.4.0
+          platforms:
+            - linux/amd64
+            - linux/arm64
+        - name: libredb-studio-openshift-plugin
+          image: ghcr.io/libredb/libredb-studio-openshift-plugin:0.1.0@sha256:39698233d019f4e69fe106e634af789291011d59d27d5858a7e4d0b41283d86e
+          platforms:
+            - linux/amd64
+            - linux/arm64
+      artifacthub.io/license: MIT
+      artifacthub.io/links: |
+        - name: Documentation
+          url: https://github.com/libredb/libredb-studio#readme
+        - name: Container Image
+          url: https://github.com/libredb/libredb-studio/pkgs/container/libredb-studio
+        - name: Source
+          url: https://github.com/libredb/libredb-studio
+      artifacthub.io/prerelease: "false"
+      charts.openshift.io/name: LibreDB Studio
+      charts.openshift.io/provider: LibreDB
+      charts.openshift.io/providerType: community
+      charts.openshift.io/supportURL: https://github.com/libredb/libredb-studio/issues
+    apiVersion: v2
+    appVersion: 2.4.0
+    created: "2026-12-18T23:14:20.509088744Z"
+    dependencies:
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: https://charts.bitnami.com/bitnami
+      version: 16.x.x
+    description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL,
+      SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served
+      by a provider package the image bundles
+    digest: 99265dcb513c129bf28be18a230af8ee7a83df50de368bc346edc6caafb96c5d
+    home: https://github.com/libredb/libredb-studio
+    icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
+    keywords:
+    - sql
+    - ide
+    - database
+    - postgresql
+    - mysql
+    - mongodb
+    - redis
+    - sqlite
+    - oracle
+    - mssql
+    - couchbase
+    - clickhouse
+    - druid
+    - elasticsearch
+    - opensearch
+    - trino
+    - cassandra
+    - libsql
+    - turso
+    - duckdb
+    - prometheus
+    - promql
+    - kafka
+    - etcd
+    - db2
+    - ibm-db2
+    - firebird
+    - neo4j
+    - cypher
+    - victoriametrics
+    - redpanda
+    - milvus
+    - qdrant
+    - weaviate
+    - influxdb
+    - influxql
+    - influxdb3
+    - oxia
+    - databend
+    - s3
+    - object-storage
+    - minio
+    - kubernetes
+    - bigquery
+    - snowflake
+    - spark
+    - mqtt
+    - firestore
+    - rabbitmq
+    - amqp
+    - opcua
+    - mtconnect
+    - modbus
+    - netconf
+    - snmp
+    - sparkplug
+    - web-ide
+    kubeVersion: '>=1.26.0-0'
+    maintainers:
+    - name: cevheri
+      url: https://github.com/cevheri
+    name: libredb-studio
+    sources:
+    - https://github.com/libredb/libredb-studio
+    type: application
+    urls:
+    - https://github.com/libredb/libredb-studio/releases/download/libredb-studio-0.1.134/libredb-studio-0.1.134.tgz
+    version: 0.1.134
+  - annotations:
+      artifacthub.io/category: database
+      artifacthub.io/changes: |
         - "governance.allowedEngines is required with governance.enabled: Studio refuses to start without it, where it used to skip every governed connection"
         - "A governed row that names no host is skipped at admission, so the address always comes from the control plane"
         - "With DB_HTTP_BLOCK_PRIVATE_HOSTS on, a connection of the operator's own seed file reaches a private database again"
@@ -10632,4 +10747,4 @@ entries:
     urls:
     - https://github.com/libredb/libredb-studio/releases/download/libredb-studio-0.1.0/libredb-studio-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-16T00:46:57.384873226Z"
+generated: "2026-12-18T23:14:20.500510344Z"
